@@ -299,3 +299,57 @@ describe('progress stream (#225)', () => {
     );
   });
 });
+
+type Transient = { status: number } | 'network';
+
+const transient = fc.oneof(
+  fc.constantFrom(500, 502, 503, 504, 429).map((status): Transient => ({ status })),
+  fc.constant<Transient>('network')
+);
+
+const info = { status: 'Ready', fetchedAtUtc: '2026-01-01T00:00:00Z' };
+
+describe('music video info (#416)', () => {
+  it('settles only on info or a 404, however many transient failures come first', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(transient, { maxLength: 6 }),
+        fc.boolean(),
+        async (failures, attached) => {
+          vi.useFakeTimers();
+          let calls = 0;
+          vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => {
+              const failure = failures[calls++];
+              if (failure === 'network') throw new TypeError('Failed to fetch');
+              if (failure) return new Response('gateway', { status: failure.status });
+              return attached
+                ? new Response(JSON.stringify(info), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' }
+                  })
+                : new Response('{}', {
+                    status: 404,
+                    headers: { 'content-type': 'application/json' }
+                  });
+            })
+          );
+          const onRetry = vi.fn();
+
+          const settled = getSongVideoInfoUntilSettled(7, {
+            signal: new AbortController().signal,
+            onRetry
+          });
+          await vi.runAllTimersAsync();
+
+          expect(await settled).toEqual(attached ? info : null);
+          expect(calls).toBe(failures.length + 1);
+          expect(onRetry).toHaveBeenCalledTimes(failures.length);
+          vi.useRealTimers();
+        }
+      ),
+      { numRuns: 50 }
+    );
+  });
+});
