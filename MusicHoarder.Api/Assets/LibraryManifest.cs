@@ -130,7 +130,9 @@ public sealed class LibraryManifestWriter(
         organized = organized[destination.Length..];
         // The resolver names the file with the song's extension; the stored file's is the one that is true.
         // Only that suffix is swapped, so a title with a dot in it keeps its whole name.
-        var songExtension = song.Extension ?? string.Empty;
+        var songExtension = string.IsNullOrEmpty(song.Extension) || song.Extension.StartsWith('.')
+            ? song.Extension ?? string.Empty
+            : "." + song.Extension;
         if (songExtension.Length > 0 && organized.EndsWith(songExtension, StringComparison.OrdinalIgnoreCase))
             organized = organized[..^songExtension.Length];
         organized += Path.GetExtension(stored);
