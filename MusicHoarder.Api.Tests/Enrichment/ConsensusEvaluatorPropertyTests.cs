@@ -135,4 +135,116 @@ public class ConsensusEvaluatorPropertyTests
             AttemptedAtUtc = DateTime.UtcNow,
             MatchedDataJson = JsonSerializer.Serialize(candidate),
         });
+
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(30);
+    private static readonly DateTime Now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private static readonly EnrichmentProvider[] Pool =
+    [
+        EnrichmentProvider.AcoustID,
+        EnrichmentProvider.MusicBrainzWeb,
+        EnrichmentProvider.SpotifyAPI,
+        EnrichmentProvider.Deezer,
+        EnrichmentProvider.AppleMusic,
+    ];
+
+    private static readonly (string Artist, string Title, string Mbid)[] Recordings =
+    [
+        ("Daft Punk", "One More Time", "mb-1"),
+        ("Daft Punk", "Around the World", "mb-2"),
+    ];
+
+    private sealed record Answer(ProviderAttemptStatus Status, int Recording, double Confidence, bool RecommendMatched);
+
+    private static readonly Gen<Answer> AnswerGen = Gen.Select(
+        Gen.OneOf(ProviderAttemptStatus.Matched, ProviderAttemptStatus.Matched, ProviderAttemptStatus.NoMatch, ProviderAttemptStatus.Failed),
+        Gen.Int[0, Recordings.Length - 1],
+        Gen.Double[0.6, 0.99],
+        Gen.Bool,
+        (status, recording, confidence, recommend) => new Answer(status, recording, confidence, recommend));
+
+    // The providers that answered, and the rate-limited one, which is never among them.
+    private static readonly Gen<(EnrichmentProvider[] Answered, Answer[] Answers, EnrichmentProvider Limited)> Picture =
+        from order in Gen.Shuffle(Pool)
+        from count in Gen.Int[1, Pool.Length - 1]
+        from answers in AnswerGen.Array[count]
+        select (order[..count], answers, order[count]);
+
+    [Fact]
+    [Trait("Regression", "#190")]
+    public void A_rate_limited_provider_never_unseats_a_match_two_others_corroborate()
+    {
+        Gen.Select(Picture, Gen.Int[0, 120]).Sample((picture, minutesLimited) =>
+        {
+            var answered = Song(picture.Answered, picture.Answers);
+            var baseline = Evaluate(answered, picture.Answered);
+            if (baseline.Status != EnrichmentStatus.Matched || baseline.AgreeingProviders.Count < 2)
+                return;
+
+            var limited = Song(picture.Answered, picture.Answers);
+            AddRateLimited(limited, picture.Limited, Now - TimeSpan.FromMinutes(minutesLimited));
+
+            Assert.Equal(EnrichmentStatus.Matched, Evaluate(limited, [.. picture.Answered, picture.Limited]).Status);
+        });
+    }
+
+    [Fact]
+    [Trait("Regression", "#190")]
+    public void A_rate_limit_older_than_the_deferral_window_never_holds_a_song_in_pending()
+    {
+        Gen.Select(Picture, Gen.Int[31, 600]).Sample((picture, minutesLimited) =>
+        {
+            var song = Song(picture.Answered, picture.Answers);
+            AddRateLimited(song, picture.Limited, Now - TimeSpan.FromMinutes(minutesLimited));
+
+            Assert.NotEqual(EnrichmentStatus.Pending, Evaluate(song, [.. picture.Answered, picture.Limited]).Status);
+        });
+    }
+
+    private static ConsensusEvaluator.ConsensusResult Evaluate(SongMetadata song, EnrichmentProvider[] enabled)
+        => ConsensusEvaluator.Evaluate(
+            song, new HashSet<EnrichmentProvider>(enabled), IdentityMatchOptions.Default,
+            utcNow: Now, maxRateLimitDeferral: Window);
+
+    private static SongMetadata Song(EnrichmentProvider[] providers, Answer[] answers)
+    {
+        var song = new SongMetadata
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SourcePath = "/x.mp3",
+            FileName = "x.mp3",
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = Now,
+            IndexedAtUtc = Now,
+            EnrichmentStatus = EnrichmentStatus.Pending,
+        };
+        for (var i = 0; i < providers.Length; i++)
+        {
+            var answer = answers[i];
+            var (artist, title, mbid) = Recordings[answer.Recording];
+            EnrichmentProviderResult? result = answer.Status == ProviderAttemptStatus.Matched
+                ? new(artist, artist, title, null, null, mbid, null, null, null, null,
+                    providers[i].ToString(), answer.Confidence, [],
+                    answer.RecommendMatched ? EnrichmentStatus.Matched : EnrichmentStatus.NeedsReview)
+                : null;
+            song.ProviderAttempts.Add(new SongProviderAttempt
+            {
+                Provider = providers[i],
+                Status = answer.Status,
+                AttemptedAtUtc = Now,
+                MatchedDataJson = result is null ? null : JsonSerializer.Serialize(result),
+            });
+        }
+        return song;
+    }
+
+    private static void AddRateLimited(SongMetadata song, EnrichmentProvider provider, DateTime since)
+        => song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            Provider = provider,
+            Status = ProviderAttemptStatus.RateLimited,
+            AttemptedAtUtc = Now,
+            RateLimitedSinceUtc = since,
+        });
 }

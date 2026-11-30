@@ -1,4 +1,5 @@
 using CsCheck;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -50,4 +51,73 @@ public class DestinationPathResolverPropertyTests
                 Assert.StartsWith(Path.Combine(DestinationRoot, albumArtist) + Path.DirectorySeparatorChar, path);
             });
     }
+
+    private static readonly DestinationPathResolver Resolver = new(Microsoft.Extensions.Options.Options.Create(
+        new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
+
+
+    [Fact]
+    [Trait("Regression", "#379")]
+    public void Titleless_tracks_of_one_album_with_distinct_file_names_never_share_a_destination()
+    {
+        var stems = Gen.String[Gen.Char['a', 'z'], 1, 20].HashSet[2, 8];
+        Gen.Select(Word, Word, stems, Gen.OneOf<string?>(null, "", "   "), Gen.Bool)
+            .Sample((artist, album, fileStems, blankTitle, unreleased) =>
+            {
+                var paths = fileStems
+                    .Select(stem => Song(artist, album, stem + ".mp3", blankTitle, unreleased))
+                    .Select(song => Resolver.ResolvePath(song))
+                    .ToList();
+
+                Assert.Equal(paths.Count, paths.Distinct(StringComparer.Ordinal).Count());
+            });
+    }
+
+    [Fact]
+    [Trait("Regression", "#331")]
+    public void Tracks_of_one_album_whose_years_and_releases_drift_resolve_to_one_folder_whatever_the_batch()
+    {
+        var member = Gen.Select(Gen.Int[1990, 1995].Nullable(), Gen.OneOf<string?>(null, "rel-a", "rel-b"), Gen.Int[1, 20]);
+        Gen.Select(Word, Word, member.Array[2, 10], Gen.Int[0, int.MaxValue])
+            .Sample((artist, album, members, seed) =>
+            {
+                var songs = members
+                    .Select((m, i) =>
+                    {
+                        var song = Song(artist, album, $"t{i}.mp3", $"Track {i}", unreleased: false);
+                        song.Year = m.Item1;
+                        song.MusicBrainzReleaseId = m.Item2;
+                        song.TrackNumber = m.Item3;
+                        return song;
+                    })
+                    .ToList();
+
+                var group = Assert.Single(songs.GroupBy(AlbumGroupKey.For));
+                var shuffled = group.OrderBy(_ => new Random(seed).Next()).ToList();
+                var identity = new AlbumIdentityReconciler().Reconcile(shuffled);
+
+                var folders = songs
+                    .Select(song => Path.GetDirectoryName(Resolver.ResolvePath(song, identity)))
+                    .Distinct(StringComparer.Ordinal);
+                Assert.Single(folders);
+                Assert.Equal(identity, new AlbumIdentityReconciler().Reconcile(songs));
+            });
+    }
+
+    private static SongMetadata Song(string artist, string album, string fileName, string? title, bool unreleased) => new()
+    {
+        OwnerUserId = WellKnownUsers.OwnerId,
+        SourcePath = $"/source/{fileName}",
+        FileName = fileName,
+        Extension = ".mp3",
+        FileSizeBytes = 1,
+        LastModifiedUtc = DateTime.UtcNow,
+        IndexedAtUtc = DateTime.UtcNow,
+        Artist = artist,
+        AlbumArtist = artist,
+        Album = album,
+        Title = title,
+        IsUnreleased = unreleased,
+        EnrichmentStatus = EnrichmentStatus.Matched,
+    };
 }

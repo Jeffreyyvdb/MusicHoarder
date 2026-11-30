@@ -46,4 +46,26 @@ public class SongSearchTextPropertyTests
                 Assert.Equal(title, resolvedTitle);
             });
     }
+
+    [Fact]
+    [Trait("Regression", "#148")]
+    public void An_untagged_loose_download_searches_as_the_artist_and_title_its_file_name_spells()
+    {
+        Gen.Select(Title, Title, Title, Gen.OneOf(".mp3", ".flac", ".opus"))
+            .Where(t => !string.Equals(t.Item1, t.Item2, StringComparison.OrdinalIgnoreCase))
+            .Sample((category, artist, title, extension) =>
+            {
+                var song = new SongMetadata
+                {
+                    SourcePath = $"{Root}/{category}/{artist} - {title}{extension}",
+                    FileName = $"{artist} - {title}{extension}",
+                    Extension = extension,
+                    FileSizeBytes = 1,
+                    LastModifiedUtc = DateTime.UtcNow,
+                    IndexedAtUtc = DateTime.UtcNow,
+                };
+
+                Assert.Equal((artist, title), SongSearchText.Resolve(song, Root));
+            });
+    }
 }
