@@ -39,10 +39,9 @@ describe('Overview shelves (#793)', () => {
         userId,
         day,
         shelf,
-        fc.uniqueArray(fc.string({ minLength: 1, maxLength: 24 }), {
-          minLength: 12,
-          maxLength: 40
-        }),
+        // Ids, not arbitrary strings: keys built from djb2-colliding pairs ("Aa", "B@") hash
+        // alike under every seed, so no seed can reorder them.
+        fc.uniqueArray(fc.uuid(), { minLength: 12, maxLength: 40 }),
         (user, d, salt, keys) => {
           const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
           const today = seededOrder(keys, (k) => k, `${overviewDailySeed(user, d)}:${salt}`);
