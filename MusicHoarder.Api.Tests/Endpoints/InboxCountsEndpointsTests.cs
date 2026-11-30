@@ -5,8 +5,10 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 
@@ -23,8 +25,9 @@ public class InboxCountsEndpointsTests
     public async Task An_admin_gets_both_counts_for_their_own_account()
     {
         var counter = new FakeCounter(new InboxNameCounts(Artists: 6, Albums: 825));
+        await using var app = NameCountsApp(TestCurrentUserAccessor.OwnerUser, counter);
 
-        var (status, body) = await GetNameCounts(TestCurrentUserAccessor.OwnerUser, counter);
+        var (status, body) = await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
 
         Assert.Equal(StatusCodes.Status200OK, status);
         Assert.Equal("""{"artists":6,"albums":825}""", body);
@@ -36,10 +39,65 @@ public class InboxCountsEndpointsTests
     {
         var counter = new FakeCounter(new InboxNameCounts(6, 825));
 
-        Assert.Equal(StatusCodes.Status403Forbidden, (await GetNameCounts(TestCurrentUserAccessor.FriendUser, counter)).Status);
-        Assert.Equal(StatusCodes.Status403Forbidden, (await GetNameCounts(TestCurrentUserAccessor.DemoUser, counter)).Status);
-        Assert.Equal(StatusCodes.Status401Unauthorized, (await GetNameCounts(null, counter)).Status);
+        foreach (var (caller, expected) in new[]
+        {
+            (TestCurrentUserAccessor.FriendUser, StatusCodes.Status403Forbidden),
+            (TestCurrentUserAccessor.DemoUser, StatusCodes.Status403Forbidden),
+            ((CurrentUser?)null, StatusCodes.Status401Unauthorized),
+        })
+        {
+            await using var app = NameCountsApp(caller, counter);
+            Assert.Equal(expected, (await app.Send(HttpMethods.Get, "/api/inbox/name-counts")).Status);
+        }
         Assert.Empty(counter.AskedFor);
+    }
+
+    [Fact]
+    public async Task Later_requests_read_the_stored_counts_without_counting_again()
+    {
+        var counter = new FakeCounter(new InboxNameCounts(6, 825));
+        await using var app = NameCountsApp(TestCurrentUserAccessor.OwnerUser, counter);
+
+        await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
+        counter.Counts = new InboxNameCounts(7, 1);
+        var (_, body) = await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
+
+        Assert.Equal("""{"artists":6,"albums":825}""", body);
+        Assert.Single(counter.AskedFor);
+    }
+
+    [Fact]
+    public async Task After_a_decision_the_next_request_counts_again()
+    {
+        var counter = new FakeCounter(new InboxNameCounts(6, 825));
+        await using var app = NameCountsApp(TestCurrentUserAccessor.OwnerUser, counter);
+        await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
+
+        counter.Counts = new InboxNameCounts(5, 825);
+        await app.Send(HttpMethods.Post, "/decide");
+        var (_, body) = await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
+
+        Assert.Equal("""{"artists":5,"albums":825}""", body);
+        Assert.Equal(2, counter.AskedFor.Count);
+    }
+
+    [Fact]
+    public async Task Every_decision_on_the_name_pages_marks_the_counts_stale()
+    {
+        var app = WebApplication.CreateSlimBuilder().Build();
+        var routes = new AnyServiceRouteBuilder(app.Services);
+        routes.MapArtistDedupEndpoints();
+        routes.MapAlbumDedupEndpoints();
+        routes.MapEnrichmentEndpoints();
+
+        var marked = routes.DataSources.SelectMany(source => source.Endpoints)
+            .Where(e => e.Metadata.GetMetadata<InboxCountsEndpoints.MarksInboxNameCountsStaleMetadata>() is not null)
+            .Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName)
+            .Order();
+
+        Assert.Equal(
+            ["DismissAlbumDuplicates", "DismissArtistDuplicates", "HealSplitAlbums", "MergeAlbums", "MergeArtists", "SplitArtistCredit"],
+            marked);
     }
 
     [Fact]
@@ -137,27 +195,44 @@ public class InboxCountsEndpointsTests
     };
 
     // Through the mapped route rather than the handler, so the admin gate is part of what is tested.
-    private static async Task<(int Status, string Body)> GetNameCounts(CurrentUser? caller, IInboxNameCounter counter)
+    private static TestApp NameCountsApp(CurrentUser? caller, IInboxNameCounter counter)
     {
+        var dbName = Guid.NewGuid().ToString("N");
         var builder = WebApplication.CreateSlimBuilder();
         builder.Services.AddSingleton(counter);
         builder.Services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(caller));
-        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
+        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+        builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(
+            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<BackgroundWorkStatus>();
+        builder.Services.AddSingleton<InboxNameCountRefresher>();
         var app = builder.Build();
         app.MapInboxCountsEndpoints();
-        var endpoint = Assert.Single(
-            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
-            e => e.RoutePattern.RawText == "/api/inbox/name-counts");
-        Assert.Equal(["GET"], endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
+        app.MapPost("/decide", () => Results.Ok()).MarksInboxNameCountsStale();
+        return new TestApp(app);
+    }
 
-        using var scope = app.Services.CreateScope();
-        var body = new MemoryStream();
-        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        http.Request.Method = HttpMethods.Get;
-        http.Response.Body = body;
-        http.SetEndpoint(endpoint);
-        await endpoint.RequestDelegate!(http);
-        return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+    private sealed class TestApp(WebApplication app) : IAsyncDisposable
+    {
+        public async Task<(int Status, string Body)> Send(string method, string path)
+        {
+            var endpoint = Assert.Single(
+                ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
+                e => e.RoutePattern.RawText == path);
+            Assert.Equal([method], endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
+
+            using var scope = app.Services.CreateScope();
+            var body = new MemoryStream();
+            var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            http.Request.Method = method;
+            http.Response.Body = body;
+            http.SetEndpoint(endpoint);
+            await endpoint.RequestDelegate!(http);
+            return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        }
+
+        public ValueTask DisposeAsync() => app.DisposeAsync();
     }
 
     private static async Task<(int Status, string Body)> GetDecisionCounts(CurrentUser? caller, string dbName)
@@ -183,14 +258,33 @@ public class InboxCountsEndpointsTests
         return (http.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
     }
 
+    /// <summary>Builds a route table without the handlers' services: every class or interface parameter counts as one.</summary>
+    private sealed class AnyServiceRouteBuilder(IServiceProvider inner) : IEndpointRouteBuilder, IServiceProvider, IServiceProviderIsService
+    {
+        public IServiceProvider ServiceProvider => this;
+        public ICollection<EndpointDataSource> DataSources { get; } = new List<EndpointDataSource>();
+        public IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IServiceProviderIsService) ? this : inner.GetService(serviceType);
+
+        public bool IsService(Type serviceType) =>
+            (serviceType.IsInterface || serviceType.IsClass) && serviceType != typeof(string) && !serviceType.IsArray;
+    }
+
     private sealed class FakeCounter(InboxNameCounts counts) : IInboxNameCounter
     {
         public List<Guid> AskedFor { get; } = [];
+        public InboxNameCounts Counts { get; set; } = counts;
 
         public Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default)
         {
             AskedFor.Add(ownerUserId);
-            return Task.FromResult(counts);
+            return Task.FromResult(Counts);
         }
+
+        public Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default) => Task.FromResult<byte[]?>(null);
+
+        public Task<string?> ActivityAsync(CancellationToken ct = default) => Task.FromResult<string?>(null);
     }
 }

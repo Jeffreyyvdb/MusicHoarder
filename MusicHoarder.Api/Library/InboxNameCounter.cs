@@ -20,20 +20,32 @@ public interface IInboxNameCounter
 {
     /// <summary>
     /// The counts the three name detectors' reports would have for this owner, without building or
-    /// sending the reports.
+    /// sending the reports. A full detection: <see cref="InboxNameCountRefresher"/> calls it, and
+    /// stores the answer under <see cref="StampAsync"/>, so a request does not.
     /// </summary>
     Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default);
+
+    /// <summary>
+    /// A fingerprint of every input <see cref="CountAsync"/> reads for this owner: equal stamps,
+    /// equal counts. Null where the database cannot take one (anything but PostgreSQL).
+    /// </summary>
+    Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Postgres's running write counters for the tables <see cref="StampAsync"/> reads: when this
+    /// has not moved, neither has the stamp. A catalog read, so it is cheap enough to poll; the
+    /// stamp is a pass over every song. Null off PostgreSQL.
+    /// </summary>
+    Task<string?> ActivityAsync(CancellationToken ct = default);
 }
 
 /// <summary>
-/// The app shell shows two numbers beside the Inbox's name queues, on every page load. Getting them
-/// from the detectors' own endpoints meant three reads of the whole library, three full detections
-/// and three reports sent to be counted. This reads the library once, for all three, and asks each
-/// detector for its count — which the two duplicate detectors remember until a name changes.
+/// The app shell shows two numbers beside the Inbox's name queues. Getting them from the detectors'
+/// own endpoints meant three reads of the whole library, three full detections and three reports
+/// sent to be counted. This reads the library once, for all three, and asks each detector for its
+/// count — which the two duplicate detectors remember until a name changes.
 /// <para>
-/// On PostgreSQL, an L1 row-version stamp over every table the three detectors read lets repeated
-/// calls return immediately without transferring 10,000+ rows or re-running the unmemoized
-/// split-album dry run whenever nothing in those tables has moved. A song's version there is its
+/// The stamp covers every table the three detectors read. A song's version there is its
 /// <see cref="RowVersions.Names"/>, which a play, a like, a lyrics fetch or a build leaves alone:
 /// the detectors load only <see cref="Columns"/>, and none of those writes touches one of them.
 /// </para>
@@ -44,24 +56,22 @@ public sealed class InboxNameCounter : IInboxNameCounter
     private readonly IArtistDuplicateService _artistDuplicates;
     private readonly IAlbumDuplicateDetector _albumDuplicates;
     private readonly IAlbumSplitHealer _splitHealer;
-    private readonly DetectionCountMemo? _memo;
-    private readonly IOptions<MusicEnricherOptions>? _options;
+    private readonly IOptions<MusicEnricherOptions> _options;
 
     private static string? _versionSql;
+    private static string? _activitySql;
 
     public InboxNameCounter(
         MusicHoarderDbContext db,
         IArtistDuplicateService artistDuplicates,
         IAlbumDuplicateDetector albumDuplicates,
         IAlbumSplitHealer splitHealer,
-        DetectionCountMemo? memo = null,
-        IOptions<MusicEnricherOptions>? options = null)
+        IOptions<MusicEnricherOptions> options)
     {
         _db = db;
         _artistDuplicates = artistDuplicates;
         _albumDuplicates = albumDuplicates;
         _splitHealer = splitHealer;
-        _memo = memo;
         _options = options;
     }
 
@@ -73,14 +83,6 @@ public sealed class InboxNameCounter : IInboxNameCounter
 
     public async Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default)
     {
-        byte[]? versionStamp = null;
-        if (_memo is not null && _options is not null && _db.Database.IsNpgsql())
-        {
-            versionStamp = await TryComputePostgresStampAsync(ownerUserId, ct);
-            if (versionStamp is not null && _memo.TryGetPair("InboxNameCounter:pg", ownerUserId, versionStamp, out var cached))
-                return new InboxNameCounts(cached.First, cached.Second);
-        }
-
         // The part of the three detectors' own queries they all share; each applies the rest of its
         // filter to these rows. Every account's, because the split-album report is instance-wide.
         // In id order so that an unchanged library reads the same way twice: the duplicate counts
@@ -99,16 +101,15 @@ public sealed class InboxNameCounter : IInboxNameCounter
         // read them as the database has them.
         var splitAlbums = await _splitHealer.CountAsync(library, ct);
 
-        var counts = new InboxNameCounts(artists, splitAlbums + albumPairs);
-        if (_memo is not null && versionStamp is not null)
-            _memo.SetPair("InboxNameCounter:pg", ownerUserId, versionStamp, (counts.Artists, counts.Albums));
-
-        return counts;
+        return new InboxNameCounts(artists, splitAlbums + albumPairs);
     }
 
-    private async Task<byte[]?> TryComputePostgresStampAsync(Guid ownerUserId, CancellationToken ct)
+    public async Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default)
     {
-        var opts = _options!.Value;
+        if (!_db.Database.IsNpgsql())
+            return null;
+
+        var opts = _options.Value;
         var rows = await _db.Database
             .SqlQueryRaw<string>(
                 _versionSql ??= BuildVersionSql(_db),
@@ -128,16 +129,56 @@ public sealed class InboxNameCounter : IInboxNameCounter
         return stamp.Finish();
     }
 
-    private static string BuildVersionSql(MusicHoarderDbContext db)
+    public async Task<string?> ActivityAsync(CancellationToken ct = default)
+    {
+        if (!_db.Database.IsNpgsql())
+            return null;
+
+        var rows = await _db.Database.SqlQueryRaw<string>(_activitySql ??= BuildActivitySql(_db)).ToListAsync(ct);
+        return rows.Single();
+    }
+
+    /// <summary>The tables <see cref="BuildVersionSql"/> folds, so the activity read watches the same ones.</summary>
+    internal static readonly Type[] StampedTables =
+    [
+        typeof(SongMetadata),
+        typeof(DedupDismissal),
+        typeof(CanonicalAlbum),
+        typeof(CanonicalAlbumTrack),
+        typeof(ArtistAlias),
+        typeof(SongMetadataChange),
+    ];
+
+    private static string TableName(MusicHoarderDbContext db, Type entityType)
+    {
+        var entity = db.Model.FindEntityType(entityType)!;
+        return db.GetService<ISqlGenerationHelper>().DelimitIdentifier(entity.GetTableName()!, entity.GetSchema());
+    }
+
+    /// <summary>
+    /// Inserts, updates and deletes Postgres has counted on the stamped tables since its statistics
+    /// were last reset, with the server's start time so a restart or reset reads as a change. A
+    /// backend reports its counts when its transaction ends, within about a second.
+    /// </summary>
+    internal static string BuildActivitySql(MusicHoarderDbContext db)
+    {
+        var tables = string.Join(", ", StampedTables.Select(t => $"'{TableName(db, t)}'::regclass"));
+        return $"""
+            SELECT concat_ws('|',
+              pg_postmaster_start_time()::text,
+              (SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::text
+                 FROM pg_stat_user_tables
+                WHERE relid IN ({tables}))
+            ) AS "Value"
+            """;
+    }
+
+    internal static string BuildVersionSql(MusicHoarderDbContext db)
     {
         var model = db.Model;
         var sql = db.GetService<ISqlGenerationHelper>();
 
-        string Table<T>()
-        {
-            var entity = model.FindEntityType(typeof(T))!;
-            return sql.DelimitIdentifier(entity.GetTableName()!, entity.GetSchema());
-        }
+        string Table<T>() => TableName(db, typeof(T));
 
         string Column<T>(string property)
         {

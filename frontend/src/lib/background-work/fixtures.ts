@@ -1033,6 +1033,62 @@ const assetsDetail: BackgroundJobDetail = {
   ]
 };
 
+const nameCountsSummary: BackgroundJobSummary = {
+  id: 'inbox-name-counts',
+  title: 'Inbox name counts',
+  description:
+    'Recounts the Artist names and Album names suggestions when a name they depend on changes, so the Inbox reads stored counts.',
+  state: 'idle',
+  stateLabel: 'Counts match the library.',
+  lastWorkedAtUtc: '2026-11-25T10:12:00Z',
+  nextRunAtUtc: '2026-11-25T10:30:05Z',
+  headline: {
+    value: 477,
+    of: null,
+    format: 'count',
+    caption: 'name suggestions waiting in the Inbox',
+    etaUtc: null,
+    etaLabel: null
+  },
+  trend: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  trendLabel: 'day of the latest recount'
+};
+
+const nameCountsDetail: BackgroundJobDetail = {
+  summary: nameCountsSummary,
+  panels: [
+    {
+      kind: 'figures',
+      title: 'Stored counts',
+      caption: 'What the Inbox shows beside its two name queues.',
+      items: [
+        {
+          label: 'Artist names',
+          value: 401,
+          format: 'count',
+          sublabel: 'spelling clusters and combined credits',
+          tone: 'neutral'
+        },
+        {
+          label: 'Album names',
+          value: 76,
+          format: 'count',
+          sublabel: 'split albums and duplicate-name pairs',
+          tone: 'neutral'
+        },
+        {
+          label: 'Last recount',
+          value: null,
+          format: 'count',
+          atUtc: '2026-11-25T10:12:00Z',
+          sublabel: 'recounted when a name they depend on changed',
+          tone: 'neutral'
+        }
+      ]
+    }
+  ]
+};
+
 export const FIXTURE_DETAILS: Record<BackgroundJobId, BackgroundJobDetail> = {
   lyrics: lyricsDetail,
   'transcription-allowance': allowanceDetail,
@@ -1042,7 +1098,8 @@ export const FIXTURE_DETAILS: Record<BackgroundJobId, BackgroundJobDetail> = {
   'quality-grading': qualityDetail,
   'enrichment-retries': retriesDetail,
   'album-fill-follows': followsDetail,
-  'audio-assets': assetsDetail
+  'audio-assets': assetsDetail,
+  'inbox-name-counts': nameCountsDetail
 };
 
 export const FIXTURE_SUMMARY: BackgroundWorkSummary = {

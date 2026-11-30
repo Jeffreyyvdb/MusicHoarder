@@ -14,9 +14,10 @@ public static class BackgroundJobIds
     public const string EnrichmentRetries = "enrichment-retries";
     public const string AlbumFillAndFollows = "album-fill-follows";
     public const string AudioAssets = "audio-assets";
+    public const string InboxNameCounts = "inbox-name-counts";
 
     public static readonly IReadOnlyList<string> All =
-        [Lyrics, TranscriptionAllowance, CoverArt, MusicVideos, MusicVideoDownloads, QualityGrading, EnrichmentRetries, AlbumFillAndFollows, AudioAssets];
+        [Lyrics, TranscriptionAllowance, CoverArt, MusicVideos, MusicVideoDownloads, QualityGrading, EnrichmentRetries, AlbumFillAndFollows, AudioAssets, InboxNameCounts];
 }
 
 /// <summary>What a job is doing right now, as its service last reported it.</summary>

@@ -357,7 +357,7 @@ public static class EnrichmentEndpoints
             })
             .WithName("HealSplitAlbums")
             .WithSummary("Run the split-album self-heal now: elect one identity per logical album, correct disagreeing tracks and re-queue built ones for re-tag. Same pass the builder runs when idle.")
-            .RequireAdmin();
+            .RequireAdmin().MarksInboxNameCountsStale();
 
         group.MapGet("/missing-artist-credits", async (IArtistCreditHealer healer, CancellationToken ct) =>
             {

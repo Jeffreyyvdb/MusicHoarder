@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
@@ -18,6 +19,12 @@ public static class InboxCountsEndpoints
 {
     public sealed record InboxDecisionCounts(int Dupes, int Ai);
 
+    /// <summary>On a route that <see cref="MarksInboxNameCountsStale"/>, so a test can list them.</summary>
+    public sealed class MarksInboxNameCountsStaleMetadata
+    {
+        public static readonly MarksInboxNameCountsStaleMetadata Instance = new();
+    }
+
     public static IEndpointRouteBuilder MapInboxCountsEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/inbox/name-counts", NameCounts)
@@ -34,11 +41,25 @@ public static class InboxCountsEndpoints
     }
 
     internal static async Task<IResult> NameCounts(
-        IInboxNameCounter counter, ICurrentUserAccessor currentUser, CancellationToken ct)
-    {
-        var counts = await counter.CountAsync(currentUser.UserId, ct);
-        return Results.Ok(counts);
-    }
+        [FromServices] InboxNameCountRefresher counts, ICurrentUserAccessor currentUser, CancellationToken ct)
+        => Results.Ok(await counts.GetAsync(currentUser.UserId, ct));
+
+    /// <summary>
+    /// For a route that changes what the Inbox's name counts are counted from by a person's decision:
+    /// after it runs, the next read of a count recounts instead of answering from before the decision.
+    /// </summary>
+    public static RouteHandlerBuilder MarksInboxNameCountsStale(this RouteHandlerBuilder route)
+        => route.WithMetadata(MarksInboxNameCountsStaleMetadata.Instance).AddEndpointFilter(async (context, next) =>
+        {
+            try
+            {
+                return await next(context);
+            }
+            finally
+            {
+                context.HttpContext.RequestServices.GetRequiredService<InboxNameCountRefresher>().MarkStale();
+            }
+        });
 
     internal static async Task<IResult> DecisionCounts(
         MusicHoarderDbContext db, CancellationToken ct)

@@ -1252,6 +1252,23 @@ public class MusicEnricherOptions
     [Range(1, 10080)]
     public int AudioAssetAdoptionIntervalMinutes { get; set; } = 60;
 
+    /// <summary>
+    /// Seconds between the Inbox name-count refresher's looks at Postgres's write counters for the
+    /// tables the name detectors read. A look costs one read of <c>pg_stat_user_tables</c>; only when
+    /// those counters moved does it stamp the inputs (a pass over every song) and, when the stamp
+    /// moved too, recount.
+    /// </summary>
+    [Range(1, 3600)]
+    public int InboxNameCountPollSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// The shortest gap between two stamp checks the library's own writes can cause, so an ingest
+    /// that renames songs every second recounts at most this often. A merge, split or dismiss from
+    /// the Inbox recounts at once regardless.
+    /// </summary>
+    [Range(1, 3600)]
+    public int InboxNameCountMinRecountSeconds { get; set; } = 30;
+
     /// <summary>The content store as configured, or its default under <see cref="DownloadDirectory"/>; empty when neither is set.</summary>
     public string ResolvedContentStoreDirectory =>
         !string.IsNullOrWhiteSpace(ContentStoreDirectory) ? ContentStoreDirectory

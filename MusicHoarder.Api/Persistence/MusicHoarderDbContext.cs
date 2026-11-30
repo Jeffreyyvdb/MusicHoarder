@@ -124,6 +124,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<SongDuplicateLink> SongDuplicateLinks { get; set; } = null!;
     public DbSet<ArtistAlias> ArtistAliases { get; set; } = null!;
     public DbSet<DedupDismissal> DedupDismissals { get; set; } = null!;
+    public DbSet<InboxNameCountSnapshot> InboxNameCounts { get; set; } = null!;
     public DbSet<SongProviderAttempt> SongProviderAttempts { get; set; } = null!;
     public DbSet<SongMusicVideo> SongMusicVideos { get; set; } = null!;
     public DbSet<SongVideoCandidateSet> SongVideoCandidateSets { get; set; } = null!;
@@ -282,6 +283,13 @@ public class MusicHoarderDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.ScopeKey, e.KeyLow, e.KeyHigh }).IsUnique();
 
+            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<InboxNameCountSnapshot>(entity =>
+        {
+            entity.ToTable("InboxNameCounts");
+            entity.HasKey(e => e.OwnerUserId);
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 

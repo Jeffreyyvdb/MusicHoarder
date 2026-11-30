@@ -33,12 +33,12 @@ public static class AlbumDedupEndpoints
         app.MapPost("/api/library/albums/merge", Merge)
             .WithName("MergeAlbums")
             .WithSummary("Rewrite one album spelling onto the other so both halves share a grouping key; built tracks re-queue for re-tag and the identity heal converges the rest.")
-            .WithTags("Library").RequireAdmin();
+            .WithTags("Library").RequireAdmin().MarksInboxNameCountsStale();
 
         app.MapPost("/api/library/albums/dismiss", Dismiss)
             .WithName("DismissAlbumDuplicates")
             .WithSummary("Mark two album titles as NOT the same album; the decision persists across detections.")
-            .WithTags("Library").RequireAdmin();
+            .WithTags("Library").RequireAdmin().MarksInboxNameCountsStale();
 
         return app;
     }

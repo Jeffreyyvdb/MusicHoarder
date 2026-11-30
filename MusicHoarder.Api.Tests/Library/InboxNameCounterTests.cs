@@ -211,7 +211,7 @@ public class InboxNameCounterTests
 
     // Two artist suggestions (a misspelling, and two spellings sharing an id), one album pair, and
     // two split albums (a release split, and one whose tracks disagree on the year).
-    private static void SeedLibrary(MusicHoarderDbContext db)
+    internal static void SeedLibrary(MusicHoarderDbContext db)
     {
         db.Songs.AddRange(
             Song("/g/1.flac", "Good Morning", album: "Graduation", artist: "Kanye West", year: 2007, releaseId: "rel-a"),
@@ -237,7 +237,8 @@ public class InboxNameCounterTests
         db,
         new ArtistDuplicateService(db, EnricherOptions(), memo, NullLogger<ArtistDuplicateService>.Instance),
         new AlbumDuplicateDetector(db, EnricherOptions(), memo),
-        Healer(db));
+        Healer(db),
+        EnricherOptions());
 
     private static AlbumSplitHealer Healer(MusicHoarderDbContext db) => new(
         db,

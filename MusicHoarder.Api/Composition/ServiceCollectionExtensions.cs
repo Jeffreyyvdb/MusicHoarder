@@ -249,6 +249,8 @@ public static class ServiceCollectionExtensions
         // Outlives the request on purpose: it is what lets the next page load skip a detection.
         services.AddSingleton<DetectionCountMemo>();
         services.AddScoped<IInboxNameCounter, InboxNameCounter>();
+        services.AddSingleton<InboxNameCountRefresher>();
+        services.AddHostedService(sp => sp.GetRequiredService<InboxNameCountRefresher>());
         services.AddScoped<IDedupActionHistory, DedupActionHistoryService>();
 
         // History feed. Every source derives its entries from rows the pipeline already writes, and all

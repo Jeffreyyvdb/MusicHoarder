@@ -8,6 +8,7 @@ import {
   Gauge,
   HardDrive,
   Image,
+  Inbox,
   RefreshCw
 } from '@lucide/svelte';
 import type { BackgroundJobId } from '#lib/background-work/types.ts';
@@ -23,5 +24,6 @@ export const JOB_ICONS: Record<BackgroundJobId, Icon> = {
   'quality-grading': Gauge,
   'enrichment-retries': RefreshCw,
   'album-fill-follows': DiscAlbum,
-  'audio-assets': HardDrive
+  'audio-assets': HardDrive,
+  'inbox-name-counts': Inbox
 };

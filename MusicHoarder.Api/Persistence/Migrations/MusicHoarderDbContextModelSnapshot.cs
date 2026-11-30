@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261127195719_AddAudioAssets";
+    public override string LastMigrationId => "20261130172813_AddInboxNameCounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1352,6 +1352,29 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("GraderTrialLabels");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameCountSnapshot", b =>
+            {
+                b.Property<Guid>("OwnerUserId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Albums")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Artists")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("ComputedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<byte[]>("InputStamp")
+                    .HasColumnType("bytea");
+
+                b.HasKey("OwnerUserId");
+
+                b.ToTable("InboxNameCounts");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.IngestRun", b =>
