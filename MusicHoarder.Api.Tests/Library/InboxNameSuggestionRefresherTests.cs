@@ -173,7 +173,8 @@ public class InboxNameSuggestionRefresherTests
         await ((IHostedService)refresher).StartAsync(CancellationToken.None);
         try
         {
-            // The loop's first pass reads the stamp once more than the first read did.
+            // The loop's first pass has taken its stamp once it has read it once more than the first read did;
+            // what it does after that uses only what it read.
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (detector.StampReads < 2 && DateTime.UtcNow < deadline)
                 await Task.Delay(20);
@@ -460,15 +461,22 @@ public class InboxNameSuggestionRefresherTests
             return Task.FromResult(new InboxNameReports(new ArtistDuplicateReport(clusters, []), [], []));
         }
 
+        /// <summary>Counts a read once it has taken its inputs, so a test that waits on the count changes none mid-read.</summary>
         public Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default)
         {
-            Interlocked.Increment(ref _stampReads);
-            if (FailNextStamp)
+            try
             {
-                FailNextStamp = false;
-                throw new TimeoutException("stamp read timed out");
+                if (FailNextStamp)
+                {
+                    FailNextStamp = false;
+                    throw new TimeoutException("stamp read timed out");
+                }
+                return Task.FromResult(Stamp);
             }
-            return Task.FromResult(Stamp);
+            finally
+            {
+                Interlocked.Increment(ref _stampReads);
+            }
         }
 
         public Task<string?> ActivityAsync(CancellationToken ct = default) =>
