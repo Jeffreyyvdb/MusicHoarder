@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -115,13 +116,11 @@ public sealed class InboxNameDetector(
         // The reports are stored across restarts: a build whose detectors find differently must not
         // inherit the last build's suggestions.
         stamp.Add(_build);
-        stamp.Add(opts.ArtistMergeFuzzyThreshold);
-        stamp.Add(opts.ArtistMergeIdentityFuzzyThreshold);
-        stamp.Add(opts.DuplicateMaxBlockSize);
-        stamp.Add(opts.AlbumMergeFuzzyThreshold);
-        stamp.Add(opts.EnableCanonicalDrivenBuild);
-        stamp.Add(opts.IdentityTitleThreshold);
-        stamp.Add(opts.IdentityArtistThreshold);
+        // Every setting, not the ones known to be read today: the split report's folders alone read
+        // the destination settings through the path resolver, and a setting that changes what a
+        // detector finds but is missing here would keep a stale report standing. A setting changes
+        // only with a restart, so this costs at most one detection per changed restart.
+        stamp.Add(JsonSerializer.Serialize(opts));
         return stamp.Finish();
     }
 

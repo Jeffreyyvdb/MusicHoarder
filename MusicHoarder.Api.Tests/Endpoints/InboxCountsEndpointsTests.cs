@@ -81,6 +81,21 @@ public class InboxCountsEndpointsTests
         Assert.Single(detector.AskedFor);
     }
 
+    // A revert names no rows to remove; the page reads its report straight back, so the route
+    // must not answer before the suggestions it restores are stored again.
+    [Fact]
+    public async Task A_decision_that_names_no_rows_detects_again_before_it_answers()
+    {
+        var detector = new FakeDetector(clusters: 6, albumPairs: 825);
+        await using var app = NameCountsApp(TestCurrentUserAccessor.OwnerUser, detector);
+        await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
+
+        detector.Clusters = 7;
+        await app.Send(HttpMethods.Post, "/revert");
+
+        Assert.Equal("""{"artists":7,"albums":825}""", (await app.Send(HttpMethods.Get, "/api/inbox/name-counts")).Body);
+    }
+
     [Fact]
     public async Task Every_decision_on_the_name_pages_settles_the_stored_suggestions()
     {
@@ -212,6 +227,7 @@ public class InboxCountsEndpointsTests
         app.MapInboxCountsEndpoints();
         app.MapPost("/decide", () => Results.Ok())
             .SettlesInboxNameSuggestions(_ => new InboxNameDecision.ArtistNames(["Artist 0"]));
+        app.MapPost("/revert", () => Results.Ok()).SettlesInboxNameSuggestions(_ => null);
         app.MapPost("/decide-and-fail", () => Results.BadRequest())
             .SettlesInboxNameSuggestions(_ => new InboxNameDecision.ArtistNames(["Artist 1"]));
         return new TestApp(app);

@@ -281,6 +281,87 @@ public class InboxNameSuggestionRefresherTests
         Assert.Equal(0, (await refresher.CountAsync(Owner)).Artists);
     }
 
+    // A decision removes rows by what the page sent. When it changed nothing the stamp covers
+    // (a dismissal of two spellings with one key answers 0 pairs), the next detection must put
+    // the rows back rather than trust an unchanged stamp.
+    [PostgresFact]
+    public async Task A_settled_row_the_library_still_has_comes_back_at_the_next_detection()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        using var services = Services(() => database.NewContext());
+        await Seed(services);
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+        Assert.Equal(new InboxNameCounts(2, 3), await refresher.CountAsync(Owner));
+
+        await refresher.SettleAsync(Owner, new InboxNameDecision.ArtistNames(["Kanye Wst"]));
+        await refresher.SettleAsync(Owner, new InboxNameDecision.SplitAlbumsHealed());
+        Assert.Equal(new InboxNameCounts(1, 1), await refresher.CountAsync(Owner));
+
+        Assert.True(await refresher.RefreshAsync(Owner));
+        Assert.Equal(new InboxNameCounts(2, 3), await refresher.CountAsync(Owner));
+    }
+
+    // During a deploy the old and the new API both run, each with its own write lock.
+    [PostgresFact]
+    public async Task Two_processes_detecting_at_once_never_store_a_suggestion_twice()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        using var first = Services(() => database.NewContext());
+        using var second = Services(() => database.NewContext());
+        await Seed(first);
+        await first.GetRequiredService<InboxNameSuggestionRefresher>().CountAsync(Owner);
+        await RenameArtist(first, "Lauryn Hill", "Lauryn Hil");
+
+        for (var round = 0; round < 5; round++)
+        {
+            using (var scope = first.CreateScope())
+            {
+                foreach (var set in scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameSuggestionSets)
+                    set.InputStamp = null;
+                await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().SaveChangesAsync();
+            }
+            await Task.WhenAll(
+                Attempt(first.GetRequiredService<InboxNameSuggestionRefresher>().RefreshAsync(Owner)),
+                Attempt(second.GetRequiredService<InboxNameSuggestionRefresher>().RefreshAsync(Owner)));
+
+            Assert.Equal(Json(await DetectNow(first)), Json(new InboxNameReports(
+                await first.GetRequiredService<InboxNameSuggestionRefresher>().ReadArtistsAsync(Owner),
+                await first.GetRequiredService<InboxNameSuggestionRefresher>().ReadAlbumPairsAsync(Owner),
+                await first.GetRequiredService<InboxNameSuggestionRefresher>().ReadSplitAlbumsAsync(Owner))));
+        }
+
+        // The loser of a race fails its save; the loop tries again later.
+        static async Task Attempt(Task<bool> refresh)
+        {
+            try { await refresh; }
+            catch (DbUpdateException) { }
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_changed_setting_moves_the_stamp()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        using var services = Services(() => database.NewContext());
+        await Seed(services);
+        using var scope = services.CreateScope();
+        var p = scope.ServiceProvider;
+        InboxNameDetector With(string destination)
+        {
+            var options = Microsoft.Extensions.Options.Options.Create(
+                new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = destination });
+            return new InboxNameDetector(
+                p.GetRequiredService<MusicHoarderDbContext>(),
+                p.GetRequiredService<IArtistDuplicateService>(),
+                p.GetRequiredService<IAlbumDuplicateDetector>(),
+                p.GetRequiredService<IAlbumSplitHealer>(),
+                options);
+        }
+
+        Assert.Equal(await With("/old").StampAsync(Owner), await With("/old").StampAsync(Owner));
+        Assert.NotEqual(await With("/old").StampAsync(Owner), await With("/new").StampAsync(Owner));
+    }
+
     [PostgresFact]
     public async Task The_background_job_follows_a_rename_with_no_decision_and_leaves_a_play_alone()
     {

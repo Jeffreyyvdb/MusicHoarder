@@ -82,28 +82,45 @@ public sealed class InboxNameSuggestionRefresher(
     }
 
     /// <summary>
-    /// Removes the rows <paramref name="decision"/> settles, then wakes the loop to detect whatever
-    /// else it changed. Under the write lock, so a detection that started before the decision cannot
-    /// write its rows back after.
+    /// Removes the rows <paramref name="decision"/> settles and forgets the stamp of every set it
+    /// touched, then has the next detection find whatever else it changed: at once for a decision
+    /// that names no rows (a revert, which the page reads back straight after), from the woken loop
+    /// otherwise. Forgetting the stamp is what makes the removal safe: a decision that changed nothing
+    /// the stamp covers (a dismissal of two spellings of one key), or a detection that stored a newer
+    /// row just before a heal removed every split album, is put right by that next detection instead
+    /// of standing until some unrelated write. Under the write lock, so a detection that started
+    /// before the decision cannot write its rows back after.
     /// </summary>
-    public async Task SettleAsync(Guid ownerUserId, InboxNameDecision decision, CancellationToken ct = default)
+    public async Task SettleAsync(Guid ownerUserId, InboxNameDecision? decision, CancellationToken ct = default)
     {
         await _write.WaitAsync(ct);
         try
         {
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            var rows = await db.InboxNameSuggestions.IgnoreQueryFilters()
-                .Where(r => r.Kind == decision.Kind && (decision.EveryOwner || r.OwnerUserId == ownerUserId))
-                .ToListAsync(ct);
-            db.InboxNameSuggestions.RemoveRange(rows.Where(decision.Settles));
+            var everyOwner = decision?.EveryOwner ?? false;
+            if (decision is not null)
+            {
+                var rows = await db.InboxNameSuggestions.IgnoreQueryFilters()
+                    .Where(r => r.Kind == decision.Kind && (everyOwner || r.OwnerUserId == ownerUserId))
+                    .ToListAsync(ct);
+                db.InboxNameSuggestions.RemoveRange(rows.Where(decision.Settles));
+            }
+            foreach (var set in await db.InboxNameSuggestionSets.IgnoreQueryFilters()
+                         .Where(s => everyOwner || s.OwnerUserId == ownerUserId)
+                         .ToListAsync(ct))
+                set.InputStamp = null;
             await db.SaveChangesAsync(ct);
         }
         finally
         {
             _write.Release();
         }
-        Wake();
+
+        if (decision is null)
+            await RefreshAsync(ownerUserId, ct);
+        else
+            Wake();
     }
 
     /// <summary>Asks the loop to look again now rather than at its next poll.</summary>

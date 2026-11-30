@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261130191110_AddInboxNameSuggestions : Migration
+public partial class _20261130211823_AddInboxNameSuggestions : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -44,7 +44,8 @@ public partial class _20261130191110_AddInboxNameSuggestions : Migration
         migrationBuilder.CreateIndex(
             name: "IX_InboxNameSuggestions_OwnerUserId_Kind_Position",
             table: "InboxNameSuggestions",
-            columns: new[] { "OwnerUserId", "Kind", "Position" });
+            columns: new[] { "OwnerUserId", "Kind", "Position" },
+            unique: true);
     }
 
     /// <inheritdoc />

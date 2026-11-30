@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261130191110_AddInboxNameSuggestions")]
-partial class _20261130191110_AddInboxNameSuggestions
+[Migration("20261130211823_AddInboxNameSuggestions")]
+partial class _20261130211823_AddInboxNameSuggestions
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1375,7 +1375,8 @@ partial class _20261130191110_AddInboxNameSuggestions
 
                 b.HasKey("Id");
 
-                b.HasIndex("OwnerUserId", "Kind", "Position");
+                b.HasIndex("OwnerUserId", "Kind", "Position")
+                    .IsUnique();
 
                 b.ToTable("InboxNameSuggestions");
             });

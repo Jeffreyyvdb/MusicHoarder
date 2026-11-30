@@ -291,7 +291,9 @@ public class MusicHoarderDbContext : DbContext
         modelBuilder.Entity<InboxNameSuggestion>(entity =>
         {
             entity.HasKey(e => e.Id);
-            entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.Position });
+            // Unique, so a second API process writing the same set (both run for a moment during a
+            // deploy) fails its save rather than doubling every suggestion.
+            entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.Position }).IsUnique();
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 

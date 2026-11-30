@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130191110_AddInboxNameSuggestions";
+    public override string LastMigrationId => "20261130211823_AddInboxNameSuggestions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1377,7 +1377,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("OwnerUserId", "Kind", "Position");
+                b.HasIndex("OwnerUserId", "Kind", "Position")
+                    .IsUnique();
 
                 b.ToTable("InboxNameSuggestions");
             });

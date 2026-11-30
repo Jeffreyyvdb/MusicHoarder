@@ -47,8 +47,8 @@ public static class InboxCountsEndpoints
     /// <summary>
     /// For a route where a person decides something the stored Inbox name suggestions are detected
     /// from. When it succeeds, the suggestions <paramref name="decision"/> names (from the route's
-    /// arguments; null for none) are removed at once, and the refresher looks again for anything else
-    /// it changed.
+    /// arguments) are removed at once and the refresher looks again for anything else it changed; a
+    /// route whose decision names none (null) waits for that look, so the page's next read has it.
     /// </summary>
     public static RouteHandlerBuilder SettlesInboxNameSuggestions(
         this RouteHandlerBuilder route, Func<EndpointFilterInvocationContext, InboxNameDecision?> decision)
@@ -57,9 +57,9 @@ public static class InboxCountsEndpoints
             var result = await next(context);
             var services = context.HttpContext.RequestServices;
             var suggestions = services.GetRequiredService<InboxNameSuggestionRefresher>();
-            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } && decision(context) is { } settled)
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 })
                 await suggestions.SettleAsync(
-                    services.GetRequiredService<ICurrentUserAccessor>().UserId, settled, context.HttpContext.RequestAborted);
+                    services.GetRequiredService<ICurrentUserAccessor>().UserId, decision(context), context.HttpContext.RequestAborted);
             else
                 suggestions.Wake();
             return result;
