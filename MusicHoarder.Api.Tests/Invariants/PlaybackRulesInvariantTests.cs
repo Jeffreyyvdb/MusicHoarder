@@ -4,7 +4,6 @@ using MusicHoarder.Api.Tests.Playback;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
-/// <summary>Invariants of the pure playback-sync rules (slice F1), checked over every input of a stated grid.</summary>
 public sealed class PlaybackRulesInvariantTests
 {
     private static readonly DateTime Reported = new(2026, 9, 25, 10, 0, 0, DateTimeKind.Utc);
@@ -104,93 +103,38 @@ public sealed class PlaybackRulesInvariantTests
         Assert.True(cases > 12_000, $"only {cases} cases");
     }
 
-    // ── Counterexample: Project's overrun arithmetic is unchecked ────────────────────────────────
-
-    [Fact(Skip = "counterexample: a report with durationMs >= ~2.6e14 or a tiny positive playbackRate makes Project throw "
-        + "(DateTime/TimeSpan overflow); pinned by " + nameof(A_huge_duration_or_tiny_rate_makes_Project_throw))]
+    [Fact]
     public void Project_is_total_over_every_value_the_report_normalisers_admit()
     {
-        var now = Reported + TimeSpan.FromSeconds(1);
-        foreach (var duration in new[] { PlaybackRules.NormalizeDuration(3e14), PlaybackRules.NormalizeDuration(1e300) })
-            PlaybackRules.Project(0, Reported, duration, true, 1.0, now, null);
-        PlaybackRules.Project(0, Reported, 200_000, true, PlaybackRules.NormalizeRate(1e-12), now, null);
-    }
-
-    [Fact]
-    public void A_huge_duration_or_tiny_rate_makes_Project_throw()
-    {
-        var now = Reported + TimeSpan.FromSeconds(1);
-        Assert.True(PlaybackRules.NormalizeDuration(1e300) > 4e18);
-        Assert.Equal(1e-12, PlaybackRules.NormalizeRate(1e-12));
-
-        PlaybackRules.Project(0, Reported, PlaybackRules.NormalizeDuration(2.5e14), true, 1.0, now, null);
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            PlaybackRules.Project(0, Reported, PlaybackRules.NormalizeDuration(2.6e14), true, 1.0, now, null));
-        Assert.Throws<OverflowException>(() =>
-            PlaybackRules.Project(0, Reported, PlaybackRules.NormalizeDuration(1e300), true, 1.0, now, null));
-        Assert.Throws<OverflowException>(() =>
-            PlaybackRules.Project(0, Reported, 200_000, true, PlaybackRules.NormalizeRate(1e-12), now, null));
-    }
-
-    private sealed class ManualTimer(TimerCallback callback, object? state) : ITimer
-    {
-        public void Fire() => callback(state);
-        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-        public void Dispose() { }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    /// <summary>A clock that hands its timers to the test, so the flush loop ticks on demand.</summary>
-    private sealed class TickingClock(DateTimeOffset start) : TimeProvider
-    {
-        public List<ManualTimer> Timers { get; } = [];
-        public override DateTimeOffset GetUtcNow() => start;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        double[] durations = [1, 1e3, 2.5e14, 2.6e14, 1e15, 1e18, 1e300, double.MaxValue];
+        double[] rates = [double.Epsilon, 1e-300, 1e-12, 1e-3, 0.5, 1, 16, 1e300];
+        TimeSpan[] since = [TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromDays(365), TimeSpan.FromDays(3650)];
+        foreach (var d in durations)
+        foreach (var r in rates)
+        foreach (var s in since)
+        foreach (var playing in new[] { true, false })
+        foreach (DateTime? unreachable in new DateTime?[] { null, Reported, Reported + s })
         {
-            var timer = new ManualTimer(callback, state);
-            Timers.Add(timer);
-            return timer;
+            var duration = PlaybackRules.NormalizeDuration(d);
+            var rate = PlaybackRules.NormalizeRate(r);
+            var p = PlaybackRules.Project(0, Reported, duration, playing, rate, Reported + s, unreachable);
+            Assert.InRange(p.PositionMs, 0, duration ?? long.MaxValue);
         }
     }
 
-    [Fact(Skip = "counterexample: one member's report with durationMs=1e300 faults PlaybackSessionFlushService.ExecuteAsync "
-        + "(TakeDirty throws outside its try), which with the default BackgroundServiceExceptionBehavior stops the host; pinned by "
-        + nameof(One_accounts_report_with_a_huge_duration_poisons_sweep_and_kills_the_flush_loop))]
+    [Fact]
     public async Task A_report_can_never_stop_the_flush_loop_or_other_accounts_sweep()
     {
-        var clock = new TickingClock(PlaybackTestKit.Start);
-        var store = new InMemoryPlaybackSessionStore();
-        var coordinator = new PlaybackCoordinator(store, clock, NullLogger<PlaybackCoordinator>.Instance);
-        await coordinator.ReportAsync(PlaybackTestKit.Bob,
-            PlaybackTestKit.Report(PlaybackTestKit.Phone, claim: true, queue: [1], durationMs: (long)1e15), CancellationToken.None);
-        coordinator.Sweep();
-        await new PlaybackSessionFlushService(coordinator, store, clock, NullLogger<PlaybackSessionFlushService>.Instance)
-            .FlushAsync(includePlaying: false, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task One_accounts_report_with_a_huge_duration_poisons_sweep_and_kills_the_flush_loop()
-    {
-        var clock = new TickingClock(PlaybackTestKit.Start);
+        var clock = new ManualTimeProvider(PlaybackTestKit.Start);
         var store = new InMemoryPlaybackSessionStore();
         var coordinator = new PlaybackCoordinator(store, clock, NullLogger<PlaybackCoordinator>.Instance);
         var report = PlaybackTestKit.Report(PlaybackTestKit.Phone, claim: true, queue: [1], durationMs: null) with { DurationMs = 1e300 };
 
-        await Assert.ThrowsAsync<OverflowException>(() => coordinator.ReportAsync(PlaybackTestKit.Bob, report, CancellationToken.None));
-        await Assert.ThrowsAsync<OverflowException>(() => coordinator.GetSnapshotAsync(PlaybackTestKit.Bob, CancellationToken.None));
-        Assert.Throws<OverflowException>(coordinator.Sweep);
-        Assert.Throws<OverflowException>(() => coordinator.TakeDirty());
-
-        var service = new PlaybackSessionFlushService(coordinator, store, clock, NullLogger<PlaybackSessionFlushService>.Instance);
-        await service.StartAsync(CancellationToken.None);
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (clock.Timers.Count == 0 && waited.Elapsed < TimeSpan.FromSeconds(2))
-            await Task.Delay(5);
-        Assert.Single(clock.Timers).Fire();
-        var loop = service.ExecuteTask!;
-        var finished = await Task.WhenAny(loop, Task.Delay(TimeSpan.FromSeconds(2)));
-        Assert.Same(loop, finished);
-        Assert.IsType<OverflowException>(loop.Exception?.InnerException);
+        await coordinator.ReportAsync(PlaybackTestKit.Bob, report, CancellationToken.None);
+        await coordinator.GetSnapshotAsync(PlaybackTestKit.Bob, CancellationToken.None);
+        coordinator.Sweep();
+        await new PlaybackSessionFlushService(coordinator, store, clock, NullLogger<PlaybackSessionFlushService>.Instance)
+            .FlushAsync(includePlaying: true, CancellationToken.None);
+        Assert.NotNull(await store.LoadAsync(PlaybackTestKit.Bob, CancellationToken.None));
     }
 }
