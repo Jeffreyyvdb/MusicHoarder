@@ -34,6 +34,7 @@ using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Quality.Jev;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Settings.Instance;
 using MusicHoarder.Api.Snapshots;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
@@ -46,7 +47,11 @@ namespace MusicHoarder.Api.Composition;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddMusicHoarderServices(this IServiceCollection services)
+    /// <summary>
+    /// Every options class, bound and validated as the app runs it. A method of its own so a test can
+    /// run the real registrations against a test configuration.
+    /// </summary>
+    public static IServiceCollection AddMusicHoarderOptions(this IServiceCollection services)
     {
         services
             .AddOptions<MusicEnricherOptions>()
@@ -133,6 +138,14 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<WebAuthnOptions>()
             .BindConfiguration(WebAuthnOptions.SectionName);
+
+        return services;
+    }
+
+    public static IServiceCollection AddMusicHoarderServices(this IServiceCollection services)
+    {
+        services.AddMusicHoarderOptions();
+        services.AddInstanceSettingsServices();
 
         services.AddHttpContextAccessor();
         services.AddScoped<HttpContextCurrentUserAccessor>();

@@ -152,6 +152,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
+    public DbSet<InstanceSetting> InstanceSettings { get; set; } = null!;
     public DbSet<YouTubeCookieJar> YouTubeCookieJars { get; set; } = null!;
     public DbSet<IngestRun> IngestRuns { get; set; } = null!;
     public DbSet<LibraryWriteEvent> LibraryWriteEvents { get; set; } = null!;
@@ -493,6 +494,15 @@ public class MusicHoarderDbContext : DbContext
             }
 
             entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
+        });
+
+        // Instance-wide, like RuntimeSettings: no owner, so no query filter.
+        modelBuilder.Entity<InstanceSetting>(entity =>
+        {
+            entity.HasKey(e => e.Key);
+            entity.Property(e => e.Key).HasMaxLength(128);
+            if (_secretProtector is not null)
+                entity.Property(e => e.SecretValue).HasConversion(new ProtectedStringConverter(_secretProtector));
         });
 
         // Instance-wide singleton row: yt-dlp's cookies belong to the instance, not to an account.

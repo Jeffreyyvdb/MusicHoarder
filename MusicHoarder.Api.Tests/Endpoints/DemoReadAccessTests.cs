@@ -64,6 +64,7 @@ public class DemoReadAccessTests
         "/api/inbox/name-counts",
         "/api/background-work",
         "/api/background-work/{id}",
+        "/api/settings/instance",
     };
 
     [Theory]
@@ -168,6 +169,7 @@ public class DemoReadAccessTests
         routes.MapEnrichmentEndpoints();
         routes.MapInboxCountsEndpoints();
         routes.MapBackgroundWorkEndpoints();
+        routes.MapInstanceSettingsEndpoints();
         return _endpoints = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
     }
 

@@ -1,0 +1,131 @@
+using MusicHoarder.Api.Settings.Instance;
+
+namespace MusicHoarder.Api.Tests.Settings.Instance;
+
+/// <summary>The three-row precedence table, for every setting in the catalog.</summary>
+public class ResolvedSettingsTests
+{
+    public static TheoryData<string> AllKeys => InstanceSettingsHarness.AllKeys();
+
+    public static TheoryData<string> KeysWithABakedValue =>
+        new([.. InstanceSettingsCatalog.All.Where(d => d.ComposeBakedValues.Count > 0).Select(d => d.Key)]);
+
+    private static ResolvedSetting Resolve(string key, string? operatorValue, string? saved = null)
+    {
+        var settings = ResolvedSettings.Resolve(
+            new Dictionary<string, string?> { [key] = operatorValue },
+            saved is null ? new Dictionary<string, string>() : new Dictionary<string, string> { [key] = saved });
+        return settings[key];
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKeys))]
+    public void A_non_blank_environment_value_pins_and_beats_a_saved_one(string key)
+    {
+        var setting = Resolve(key, "from-the-environment", saved: "saved-in-the-app");
+
+        Assert.Equal(SettingSource.Environment, setting.Source);
+        Assert.True(setting.IsPinned);
+        Assert.Equal("from-the-environment", setting.Value);
+        Assert.True(setting.HasSavedValue);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKeys))]
+    public void A_blank_environment_value_is_unset_so_the_saved_value_wins(string key)
+    {
+        foreach (var blank in new string?[] { null, "", "   " })
+        {
+            var setting = Resolve(key, blank, saved: "saved-in-the-app");
+
+            Assert.Equal(SettingSource.Saved, setting.Source);
+            Assert.Equal("saved-in-the-app", setting.Value);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKeys))]
+    public void A_blank_environment_value_never_blanks_the_default(string key)
+    {
+        var def = InstanceSettingsHarness.Def(key);
+        foreach (var blank in new string?[] { null, "", "   " })
+        {
+            var setting = Resolve(key, blank);
+
+            Assert.Equal(SettingSource.Default, setting.Source);
+            Assert.Equal(def.Default, setting.Value);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(KeysWithABakedValue))]
+    public void A_value_an_older_compose_file_bakes_in_is_not_a_pin(string key)
+    {
+        var def = InstanceSettingsHarness.Def(key);
+        foreach (var baked in def.ComposeBakedValues)
+        {
+            var withSaved = Resolve(key, baked, saved: "saved-in-the-app");
+            Assert.Equal(SettingSource.Saved, withSaved.Source);
+            Assert.Equal("saved-in-the-app", withSaved.Value);
+
+            var withoutSaved = Resolve(key, $" {baked} ");
+            Assert.Equal(SettingSource.Default, withoutSaved.Source);
+            Assert.Equal(def.Default, withoutSaved.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData("QualityGrading:Model", "openai/gpt-4o-mini")]
+    [InlineData("Resend:FromAddress", "auth@example.com")]
+    [InlineData("QualityGrading:BaseUrl", "https://openrouter.ai/api/v1/")]
+    public void A_value_that_was_never_baked_in_pins(string key, string value)
+    {
+        var setting = Resolve(key, value, saved: "saved-in-the-app");
+
+        Assert.Equal(SettingSource.Environment, setting.Source);
+        Assert.Equal(value, setting.Value);
+    }
+
+    [Fact]
+    public void The_overlay_names_every_unpinned_key_and_no_pinned_key()
+    {
+        var pinned = InstanceSettingsCatalog.All.Where((_, i) => i % 2 == 0).ToList();
+        var environment = InstanceSettingsCatalog.All.ToDictionary(
+            d => d.Key, d => (string?)(pinned.Contains(d) ? "from-the-environment" : ""));
+
+        var settings = ResolvedSettings.Resolve(environment, new Dictionary<string, string>());
+
+        foreach (var def in InstanceSettingsCatalog.All)
+        {
+            if (pinned.Contains(def))
+                Assert.DoesNotContain(def.Key, settings.Overlay.Keys);
+            else
+                Assert.Equal(def.Default, settings.Overlay[def.Key]);
+        }
+    }
+
+    [Fact]
+    public void A_saved_value_named_in_ignored_is_left_out_and_not_counted_as_saved()
+    {
+        var def = InstanceSettingsCatalog.All[2];
+        var problem = new SettingsProblem([def.Key], "why");
+
+        var settings = ResolvedSettings.Resolve(
+            new Dictionary<string, string?>(),
+            new Dictionary<string, string> { [def.Key] = "saved-in-the-app" },
+            [problem]);
+
+        Assert.Equal(SettingSource.Default, settings[def].Source);
+        Assert.False(settings[def].HasSavedValue);
+        Assert.Same(problem, Assert.Single(settings.Problems));
+    }
+
+    [Fact]
+    public void A_setting_prints_its_key_and_source_never_its_value()
+    {
+        var setting = Resolve("Navidrome:Password", "hunter2-sentinel");
+
+        Assert.DoesNotContain("hunter2-sentinel", setting.ToString());
+        Assert.DoesNotContain("hunter2-sentinel", InstanceSettingsHarness.Def("Navidrome:Password").ToString());
+    }
+}

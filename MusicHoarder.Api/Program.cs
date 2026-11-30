@@ -8,6 +8,7 @@ using MusicHoarder.Api.OpenApi;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Persistence.Interceptors;
+using MusicHoarder.Api.Settings.Instance;
 using MusicHoarder.ServiceDefaults;
 using OpenTelemetry.Logs;
 using Scalar.AspNetCore;
@@ -62,6 +63,9 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer<CookieSecuritySchemeTransformer>();
 });
 
+// Last, so the saved settings layer sits above every other configuration source.
+builder.Configuration.AddInstanceSettings();
+
 var app = builder.Build();
 // Observable instruments exist only once their owner is built, and nothing else asks for it.
 app.Services.GetRequiredService<MusicHoarder.Api.BackgroundWork.BackgroundWorkMetrics>();
@@ -69,6 +73,7 @@ app.Services.GetRequiredService<MusicHoarder.Api.BackgroundWork.BackgroundWorkMe
 app.MapDefaultEndpoints();
 
 await app.ApplyPendingMigrationsAsync();
+await app.LoadInstanceSettingsAsync();
 
 // Capability banner: one line summarizing resolved optional-subsystem state, so an operator can see at
 // a glance what's actually on (several of these are gated by keys/flags that are easy to misconfigure).
