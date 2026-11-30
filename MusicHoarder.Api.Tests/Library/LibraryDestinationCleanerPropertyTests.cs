@@ -26,8 +26,7 @@ public class LibraryDestinationCleanerPropertyTests
         Outside.Sample(AssertKept);
     }
 
-    [Fact(Skip = "Production bug: IsWithinRoot compares the full path with a bare StartsWith(root), so a sibling "
-        + "folder that shares the root as a name prefix counts as inside. Counterexample: /music/library-old/a/a.flac.")]
+    [Fact]
     [Trait("Regression", "#203")]
     public void A_file_in_a_sibling_folder_whose_name_starts_with_the_root_is_never_deleted()
     {
