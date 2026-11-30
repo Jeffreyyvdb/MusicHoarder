@@ -240,28 +240,27 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     /// <summary>
     /// Writes (or clears) an iTunes freeform dash atom, mirroring the empty-array handling of the
-    /// ID3/Xiph helpers above. TagLibSharp's <c>SetDashBoxes</c> dereferences <c>datastring[0]</c>
-    /// whenever the atom already exists, so calling it with an empty array on a re-tag throws
-    /// <see cref="IndexOutOfRangeException"/> — and the AppleTag branch, unlike ID3/Xiph, has no
-    /// guard of its own (issue #239). So: with no values, remove any existing atom instead of
-    /// writing; only call <c>SetDashBoxes</c> with a non-empty array.
+    /// ID3/Xiph helpers above. TagLibSharp stores a multi-value dash atom as one DASH box per value,
+    /// and its <c>SetDashBoxes</c> only rewrites the boxes that already exist when the atom is
+    /// present: a shorter list leaves the surplus boxes behind ("Alice" over "Alice; Bob" reads back
+    /// both), a longer one is cut to the old count, and an empty one dereferences
+    /// <c>datastring[0]</c> and throws <see cref="IndexOutOfRangeException"/> (issue #239). So every
+    /// write first removes the existing boxes, then writes the new list onto a clean atom.
     /// </summary>
     private static void SetDash(TagLib.Mpeg4.AppleTag apple, string name, string[] values)
     {
         const string mean = "com.apple.iTunes";
-        if (values.Length == 0)
+        // GetDashBoxes returns null when the atom is absent. SetDashBox("") removes only a single box,
+        // so clear them one at a time until none remain (bounded so a non-progressing remove can't spin).
+        for (var guard = 0; apple.GetDashBoxes(mean, name)?.Length > 0 && guard < 64; guard++)
         {
-            // GetDashBoxes returns null when the atom is absent. TagLibSharp stores a multi-value dash
-            // atom as one DASH box per value, and SetDashBox("") removes only a single box, so clear
-            // them one at a time until none remain (bounded so a non-progressing remove can't spin).
-            for (var guard = 0; apple.GetDashBoxes(mean, name)?.Length > 0 && guard < 64; guard++)
-            {
-                apple.SetDashBox(mean, name, string.Empty);
-            }
-            return;
+            apple.SetDashBox(mean, name, string.Empty);
         }
 
-        apple.SetDashBoxes(mean, name, values);
+        if (values.Length > 0)
+        {
+            apple.SetDashBoxes(mean, name, values);
+        }
     }
 
     private static void SetId3UserText(TagLib.Id3v2.Tag id3, string description, string[] values)

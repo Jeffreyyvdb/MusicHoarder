@@ -33,8 +33,7 @@ public class TagLibLibraryTagWriterPropertyTests
         }, iter: 40);
     }
 
-    [Fact(Skip = "Production bug: SetDash writes a shorter list over a longer one with SetDashBoxes, which leaves "
-        + "the extra DASH boxes behind. Counterexample: ARTISTS \"Alice; Bob\" then \"Alice\" reads back [Alice, Bob].")]
+    [Fact]
     [Trait("Regression", "#242")]
     public void Re_tagging_an_m4a_leaves_exactly_the_last_written_artists()
     {
