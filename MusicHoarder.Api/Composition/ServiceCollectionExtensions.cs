@@ -404,6 +404,9 @@ public static class ServiceCollectionExtensions
         // MusicEnricher:EnableAudioAssetAdoption is set; it reads every file once.
         services.AddScoped<Assets.AudioAssetAdoptionService>();
         services.AddHostedService<Assets.AudioAssetAdoptionBackgroundService>();
+        // Hosted storage only: the organized-tree manifest a backup host rebuilds the library from.
+        services.AddScoped<Assets.LibraryManifestWriter>();
+        services.AddHostedService<Assets.LibraryManifestBackgroundService>();
         // Storage usage: a background walk of every managed root, cached for the sidebar's storage bar
         // and its breakdown. The endpoints only read the store or ask it to refresh.
         services.AddScoped<Storage.StorageUsageCalculator>();

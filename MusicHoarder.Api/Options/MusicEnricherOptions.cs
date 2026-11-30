@@ -1252,6 +1252,14 @@ public class MusicEnricherOptions
     [Range(1, 10080)]
     public int AudioAssetAdoptionIntervalMinutes { get; set; } = 60;
 
+    /// <summary>
+    /// Minutes between rewrites of the library manifest in hosted storage
+    /// (<c>&lt;content store&gt;/.manifest/library.tsv</c>), which a backup host reads to rebuild an
+    /// organized folder tree from the hash-named files.
+    /// </summary>
+    [Range(1, 1440)]
+    public int LibraryManifestIntervalMinutes { get; set; } = 60;
+
     /// <summary>The content store as configured, or its default under <see cref="DownloadDirectory"/>; empty when neither is set.</summary>
     public string ResolvedContentStoreDirectory =>
         !string.IsNullOrWhiteSpace(ContentStoreDirectory) ? ContentStoreDirectory
