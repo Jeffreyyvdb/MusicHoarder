@@ -36,7 +36,8 @@
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
-  import TrackRowMenu, { activateTrack } from '#lib/components/v2/TrackRowMenu.svelte';
+  import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
+  import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import ArtistActionsV2 from '#lib/components/v2/ArtistActionsV2.svelte';
   import ArtistDiscographyV2 from '#lib/components/v2/ArtistDiscographyV2.svelte';

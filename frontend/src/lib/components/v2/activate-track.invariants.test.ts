@@ -1,36 +1,5 @@
-import { readFileSync } from 'node:fs';
-import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
-
-/**
- * `activateTrack` lives in the module script of TrackRowMenu.svelte, whose import pulls in the
- * whole UI kit and a DOM. So its exact source text is cut out of the component, its types stripped
- * by the TypeScript compiler, and it is run bound to the real `playerStore`, `songDetail` and
- * `tapActionFor`.
- */
-function realActivateTrack(deps: Record<string, unknown>) {
-  const file = readFileSync(new URL('./TrackRowMenu.svelte', import.meta.url), 'utf8');
-  const start = file.indexOf('export function activateTrack(');
-  const open = file.indexOf('{', file.indexOf(')', start));
-  let depth = 0;
-  let end = open;
-  for (; end < file.length; end++) {
-    if (file[end] === '{') depth++;
-    else if (file[end] === '}' && --depth === 0) break;
-  }
-  const source = file.slice(start, end + 1).replace(/^export /, '');
-  const js = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 }
-  }).outputText;
-  return {
-    source,
-    // eslint-disable-next-line no-new-func, typescript/no-implied-eval -- runs the component's own source text, cut out above
-    fn: new Function(...Object.keys(deps), `${js}\nreturn activateTrack;`)(
-      ...Object.values(deps)
-    ) as (songId: number, play: () => void, albumKey?: string) => void
-  };
-}
 
 /**
  * The row-tap rule (`activateTrack`, via `tapActionFor`), checked against the real player store
@@ -133,13 +102,7 @@ describe('the row-tap rule', () => {
   it('opens and never pauses or restarts the loaded song; plays any other: every state', async () => {
     const { playerStore, localPlayback, initPlayer } = await import('#lib/stores/player.svelte.ts');
     const { songDetail } = await import('#lib/stores/song-detail.svelte.ts');
-    const { tapActionFor } = await import('#lib/track-list-view.svelte.ts');
-    const { fn: activateTrack, source } = realActivateTrack({
-      playerStore,
-      songDetail,
-      tapActionFor
-    });
-    expect(source, 'the extracted text is the tap rule').toContain('tapActionFor(songId');
+    const { activateTrack } = await import('./activate-track.ts');
     initPlayer();
     const cases = (['none', 'playing', 'paused', 'gaveUp'] as Loaded[]).flatMap((loaded) =>
       [0, 2].flatMap((loadedAt) =>

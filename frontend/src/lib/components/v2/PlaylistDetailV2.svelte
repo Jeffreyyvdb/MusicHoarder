@@ -22,7 +22,8 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
-  import TrackRowMenu, { activateTrack } from '#lib/components/v2/TrackRowMenu.svelte';
+  import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
+  import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';

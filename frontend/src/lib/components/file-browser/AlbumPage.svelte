@@ -41,7 +41,8 @@
   import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
   import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import TrackRowMenu, { activateTrack } from '#lib/components/v2/TrackRowMenu.svelte';
+  import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
+  import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
