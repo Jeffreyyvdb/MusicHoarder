@@ -9,7 +9,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { activateTrack } from '#lib/components/v2/TrackRowMenu.svelte';
+  import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import {
     albumKeyForSong,
     fetchListeningStats,

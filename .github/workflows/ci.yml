@@ -79,7 +79,9 @@ jobs:
         run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj -c Release
 
       - name: Test
-        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-build -c Release --verbosity normal
+        run: >-
+          dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-build -c Release --verbosity normal
+          --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"
         env:
           MUSICHOARDER_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres
 
@@ -117,3 +119,42 @@ jobs:
       - uses: ./.github/actions/budget
         with:
           seconds: 90
+
+  invariants:
+    # The exhaustive and state-space invariant checkers (MusicHoarder.Api.Tests/Invariants and the
+    # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
+    # leave, so they run here, beside those jobs. Not a required check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.csproj', '**/Directory.*.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: API invariants
+        run: >-
+          dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
+          --filter "FullyQualifiedName~MusicHoarder.Api.Tests.Invariants"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Frontend invariants
+        working-directory: frontend
+        run: bun install --frozen-lockfile && bun run test:invariants
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 480

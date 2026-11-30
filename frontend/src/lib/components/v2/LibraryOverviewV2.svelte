@@ -14,7 +14,8 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import TrackRowMenu, { activateTrack } from '#lib/components/v2/TrackRowMenu.svelte';
+  import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
+  import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { verticalWheel } from '#lib/actions/vertical-wheel.ts';
