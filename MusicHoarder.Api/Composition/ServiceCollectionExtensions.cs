@@ -337,7 +337,10 @@ public static class ServiceCollectionExtensions
         // register their single instance under BOTH interfaces so the download chain and the upgrade
         // chain share one object.
         services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
-        services.AddHttpClient(YouTubeCookieChecker.HttpClientName);
+        // The check sends exactly the cookies it was given: a pooled handler's CookieContainer would
+        // add what YouTube set on an earlier check, for an earlier jar.
+        services.AddHttpClient(YouTubeCookieChecker.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
         services.AddSingleton<IYouTubeCookieChecker, YouTubeCookieChecker>();
         services.AddSingleton<YouTubeCookieService>();
         services.AddSingleton<IDownloadProvider, YtDlpDownloadProvider>();
