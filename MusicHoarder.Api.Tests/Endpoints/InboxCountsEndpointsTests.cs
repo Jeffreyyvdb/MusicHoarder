@@ -89,6 +89,7 @@ public class InboxCountsEndpointsTests
         routes.MapArtistDedupEndpoints();
         routes.MapAlbumDedupEndpoints();
         routes.MapEnrichmentEndpoints();
+        routes.MapDedupActionsEndpoints();
 
         var marked = routes.DataSources.SelectMany(source => source.Endpoints)
             .Where(e => e.Metadata.GetMetadata<InboxCountsEndpoints.MarksInboxNameCountsStaleMetadata>() is not null)
@@ -96,7 +97,7 @@ public class InboxCountsEndpointsTests
             .Order();
 
         Assert.Equal(
-            ["DismissAlbumDuplicates", "DismissArtistDuplicates", "HealSplitAlbums", "MergeAlbums", "MergeArtists", "SplitArtistCredit"],
+            ["DismissAlbumDuplicates", "DismissArtistDuplicates", "HealSplitAlbums", "MergeAlbums", "MergeArtists", "RevertDedupAction", "SplitArtistCredit"],
             marked);
     }
 
