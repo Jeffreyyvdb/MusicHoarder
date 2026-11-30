@@ -129,7 +129,7 @@ public class TagLibLibraryTagWriterPropertyTests
     [Trait("Regression", "#467")]
     public void A_file_cut_short_so_the_tagger_cannot_open_it_is_refused_as_unreadable()
     {
-        CutShort.Sample((fixture, keep) => WithCutCopy(fixture, keep, path =>
+        CutShort.Sample((fixture, keep) => WithCopy(fixture, bytes => bytes[..(int)(bytes.Length * keep)], path =>
         {
             var opens = Record.Exception(() => TagLib.File.Create(path).Dispose()) is null;
             var error = WriteFixture(path, fixture);
@@ -142,11 +142,30 @@ public class TagLibLibraryTagWriterPropertyTests
     [Trait("Regression", "#467")]
     public void A_file_cut_short_anywhere_is_either_tagged_or_refused_as_unreadable()
     {
-        CutShort.Sample((fixture, keep) => WithCutCopy(fixture, keep, path =>
+        CutShort.Sample((fixture, keep) => WithCopy(fixture, bytes => bytes[..(int)(bytes.Length * keep)], path =>
         {
             var error = WriteFixture(path, fixture);
             Assert.True(error is null or UnreadableAudioFileException, $"{error?.GetType().Name}: {error?.Message}");
         }));
+    }
+
+    // One byte anywhere in the file replaced: a header, a box or block size, a tag, or audio.
+    private static readonly Gen<(string Fixture, double At, byte Mask)> OneByteCorrupted = Gen.Select(
+        Gen.OneOf("silence.mp3", "silence.flac", "silence.opus", "silence.m4a"), Gen.Double[0, 1], Gen.Byte[1, 255]);
+
+    [Fact]
+    [Trait("Regression", "#467")]
+    public void A_file_with_any_one_byte_corrupted_is_either_tagged_or_refused_as_unreadable()
+    {
+        OneByteCorrupted.Sample((fixture, at, mask) => WithCopy(fixture, bytes =>
+        {
+            bytes[Math.Min((int)(bytes.Length * at), bytes.Length - 1)] ^= mask;
+            return bytes;
+        }, path =>
+        {
+            var error = WriteFixture(path, fixture);
+            Assert.True(error is null or UnreadableAudioFileException, $"{error?.GetType().Name}: {error?.Message}");
+        }), iter: 400);
     }
 
     private static Exception? WriteFixture(string path, string fixture)
@@ -156,11 +175,11 @@ public class TagLibLibraryTagWriterPropertyTests
             .WriteTagsAsync(path, song, AlbumIdentity.FromSong(song)).GetAwaiter().GetResult());
     }
 
-    private static void WithCutCopy(string fixture, double keep, Action<string> act)
+    private static void WithCopy(string fixture, Func<byte[], byte[]> change, Action<string> act)
     {
         var bytes = File.ReadAllBytes(Path.Combine(FixtureDir, fixture));
         var path = Path.Combine(Path.GetTempPath(), $"mh-tagprop-{Guid.NewGuid():N}{Path.GetExtension(fixture)}");
-        File.WriteAllBytes(path, bytes[..(int)(bytes.Length * keep)]);
+        File.WriteAllBytes(path, change(bytes));
         try
         {
             act(path);
