@@ -136,6 +136,7 @@ public sealed class YtDlpDownloadRunTests : IDisposable
                 YtDlpPath = script,
                 DownloadSleepSeconds = 0,
             }),
+            new NoCookieJar(),
             NullLogger<YtDlpDownloadProvider>.Instance);
     }
 

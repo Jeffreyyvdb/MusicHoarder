@@ -35,7 +35,7 @@ public static class YtDlpErrors
         if (Has("Precondition check failed"))
             return "YouTube rejected this server's yt-dlp player requests (\"Precondition check failed\"), which usually means the yt-dlp binary in the container is out of date. Redeploy so the image rebuilds it, or update it in place.";
         if (Has("Sign in to confirm") || Has("not a bot") || Has("confirm you’re") || Has("confirm you're"))
-            return "YouTube is asking this server to sign in (datacenter bot check). Set MusicEnricher:YtDlpCookiesPath to a cookies.txt exported from a logged-in browser.";
+            return "YouTube is asking this server to sign in (datacenter bot check). Upload fresh cookies in Settings → YouTube (a cookies.txt exported from a logged-in browser), or set MusicEnricher:YtDlpCookiesPath.";
         if (Has("No supported JavaScript runtime"))
             return "yt-dlp needs a JavaScript runtime (deno) to read YouTube, and none was found on the server.";
         if (Has("Private video"))
@@ -45,7 +45,7 @@ public static class YtDlpErrors
         if (Has("playlist type is unviewable"))
             return "That link is a YouTube Mix, which YouTube makes for you and keeps changing. Save the songs to a playlist of your own and use its link.";
         if (Has("playlist does not exist"))
-            return "That playlist does not exist, or it is private. Make it public or unlisted — or, for a private playlist, set MusicEnricher:YtDlpCookiesPath to cookies from the account that owns it.";
+            return "That playlist does not exist, or it is private. Make it public or unlisted — or, for a private playlist, upload cookies from the account that owns it in Settings → YouTube.";
         if (Has("age") && Has("restrict"))
             return "That video is age-restricted and needs authenticated cookies.";
         if (Has("Video unavailable") || Has("This video is not available"))

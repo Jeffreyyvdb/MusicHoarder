@@ -15,8 +15,7 @@ public class SongMetadataBuildStatePropertyTests
         Gen.OneOf(Step.Retag, Step.Built).Array[1, 12].Sample(steps => AssertAddedTimeHolds(steps));
     }
 
-    [Fact(Skip = "Production bug: MarkBuildFailed clears LibraryBuiltAtUtc, so a re-tag that fails once and then "
-        + "succeeds re-stamps the album as just added. Counterexample (shrunk): [Failed], one failed re-build then a success.")]
+    [Fact]
     [Trait("Regression", "#332")]
     public void A_failed_re_tag_attempt_never_moves_the_added_to_library_time_either()
     {

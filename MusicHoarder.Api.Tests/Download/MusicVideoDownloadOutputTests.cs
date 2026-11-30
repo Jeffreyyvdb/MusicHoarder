@@ -141,6 +141,7 @@ public class MusicVideoDownloadOutputTests : IDisposable
                 DownloadSleepSeconds = 0,
             }),
             new UnusedProbe(),
+            new NoCookieJar(),
             NullLogger<MusicVideoDownloader>.Instance);
     }
 

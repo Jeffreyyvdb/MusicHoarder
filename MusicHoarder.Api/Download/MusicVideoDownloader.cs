@@ -8,6 +8,8 @@ using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 
+using MusicHoarder.Api.Download.Cookies;
+
 namespace MusicHoarder.Api.Download;
 
 /// <summary>
@@ -86,6 +88,7 @@ public interface IMusicVideoDownloader
 public partial class MusicVideoDownloader(
     IOptions<MusicEnricherOptions> options,
     IMusicVideoProbe probe,
+    IYtDlpCookieJar cookieJar,
     ILogger<MusicVideoDownloader> logger) : IMusicVideoDownloader
 {
     private const int SearchCandidateCount = 6;
@@ -111,7 +114,8 @@ public partial class MusicVideoDownloader(
         if (string.IsNullOrWhiteSpace(directory))
             return MusicVideoDownloadResult.Failed("no video directory configured (MusicEnricher:DownloadDirectory / MusicVideoDirectory)");
 
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
         try
         {
             Directory.CreateDirectory(directory);
@@ -132,10 +136,6 @@ public partial class MusicVideoDownloader(
             logger.LogWarning(ex, "music video download failed for '{Artist} - {Title}'",
                 LogSanitizer.ForLog(request.Artist), LogSanitizer.ForLog(request.Title));
             return MusicVideoDownloadResult.Failed(ex.Message);
-        }
-        finally
-        {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
         }
     }
 
@@ -233,36 +233,29 @@ public partial class MusicVideoDownloader(
     public async Task<IReadOnlyList<MusicVideoCandidate>> SuggestAsync(
         MusicVideoFetchRequest request, CancellationToken ct)
     {
-        var opts = options.Value;
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
-        try
-        {
-            var target = SongTarget.For(request.Artist, request.Title);
-            var candidates = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
-            var ranked = RankCandidatesWithScores(candidates, request.DurationMs, target);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
+        var target = SongTarget.For(request.Artist, request.Title);
+        var candidates = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
+        var ranked = RankCandidatesWithScores(candidates, request.DurationMs, target);
 
-            // A pinned video is the audio's own source: offer it alongside the search hits (first,
-            // since it is the only one guaranteed to be in sync) rather than hiding it. The search
-            // gave us no row for it, so it carries no title until it is probed.
-            var pinned = CanonicalizePin(request.PinnedIdOrUrl);
-            if (pinned is not null && ImportUrlParser.TryParse(pinned, out _, out var pinnedId)
-                && !ranked.Any(x => x.Candidate.Id == pinnedId))
-            {
-                ranked.Insert(0, (new SearchCandidate(pinnedId, "", "", null), 0));
-            }
-
-            return [.. ranked.Select(x => new MusicVideoCandidate(
-                x.Candidate.Id,
-                x.Candidate.Title,
-                x.Candidate.Channel,
-                x.Candidate.DurationSeconds is > 0 ? (int)x.Candidate.DurationSeconds.Value : null,
-                x.Score,
-                x.Candidate.ThumbnailUrl))];
-        }
-        finally
+        // A pinned video is the audio's own source: offer it alongside the search hits (first,
+        // since it is the only one guaranteed to be in sync) rather than hiding it. The search
+        // gave us no row for it, so it carries no title until it is probed.
+        var pinned = CanonicalizePin(request.PinnedIdOrUrl);
+        if (pinned is not null && ImportUrlParser.TryParse(pinned, out _, out var pinnedId)
+            && !ranked.Any(x => x.Candidate.Id == pinnedId))
         {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
+            ranked.Insert(0, (new SearchCandidate(pinnedId, "", "", null), 0));
         }
+
+        return [.. ranked.Select(x => new MusicVideoCandidate(
+            x.Candidate.Id,
+            x.Candidate.Title,
+            x.Candidate.Channel,
+            x.Candidate.DurationSeconds is > 0 ? (int)x.Candidate.DurationSeconds.Value : null,
+            x.Score,
+            x.Candidate.ThumbnailUrl))];
     }
 
     private async Task<MusicVideoDownloadResult> DownloadTargetAsync(

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261130183629_AddInboxNameSuggestions")]
-partial class _20261130183629_AddInboxNameSuggestions
+[Migration("20261130191110_AddInboxNameSuggestions")]
+partial class _20261130191110_AddInboxNameSuggestions
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3408,6 +3408,26 @@ partial class _20261130183629_AddInboxNameSuggestions
                 b.HasIndex("WishlistSourceId", "Position");
 
                 b.ToTable("WishlistSourceTracks");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.YouTubeCookieJar", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Content")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RefreshedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("UploadedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.ToTable("YouTubeCookieJars");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Auth.MagicLinkToken", b =>

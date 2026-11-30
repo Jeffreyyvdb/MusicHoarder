@@ -119,17 +119,16 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         // ID3 tag on a FLAC, which is non-spec and breaks some players.
         WriteExtendedTags(tagFile, song, albumIdentity, albumArtists, compilation);
 
-        tagFile.Save();
+        SaveTagged(tagFile, path);
         return Task.CompletedTask;
     }
 
     /// <summary>
-    /// Opens the file for tagging, translating "TagLib cannot read this container at all" into
+    /// Opens the file for tagging, translating "TagLib cannot read these bytes" into
     /// <see cref="UnreadableAudioFileException"/>. Two reasons: the stored build error then names the
     /// real problem instead of TagLib's internal one (a malformed Ogg Opus surfaces as "Value cannot
     /// be null. (Parameter 'data')"), and the builder can quarantine broken bytes at once rather than
-    /// re-copying them on every attempt. Only format/parse failures qualify — an IO error (locked or
-    /// missing file) stays transient and keeps its bounded retries.
+    /// re-copying them on every attempt.
     /// </summary>
     private static TagLib.File OpenForTagging(string path)
     {
@@ -137,16 +136,52 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         {
             return TagLib.File.Create(path);
         }
-        catch (Exception ex) when (
-            ex is TagLib.CorruptFileException
-            or TagLib.UnsupportedFormatException
-            // TagLib parses header packets without validating them first, so a malformed stream comes
-            // out as an argument exception from deep inside its readers.
-            or ArgumentException)
+        catch (Exception ex) when (IsUnparseable(ex))
         {
             throw new UnreadableAudioFileException(path, ex);
         }
     }
+
+    /// <summary>
+    /// Saves the tags. TagLib re-reads the file to write it, so corruption the open did not reach
+    /// shows here and is translated the same way (#467): a FLAC cut short inside its metadata padding
+    /// opens, then fails with "Data count not equal to block size", and an M4A whose box tables TagLib
+    /// flagged as corrupt while parsing refuses to save at all. Left untranslated, the builder retried
+    /// those bytes to the attempt cap.
+    /// </summary>
+    private static void SaveTagged(TagLib.File tagFile, string path)
+    {
+        // TagLib's own save check throws InvalidOperationException("File not writeable.") for this,
+        // which is too general a type to catch; ask the file instead.
+        if (tagFile.PossiblyCorrupt)
+        {
+            throw new UnreadableAudioFileException(path, new TagLib.CorruptFileException(
+                string.Join(" ", tagFile.CorruptionReasons ?? [])));
+        }
+
+        try
+        {
+            tagFile.Save();
+        }
+        catch (Exception ex) when (IsUnparseable(ex))
+        {
+            throw new UnreadableAudioFileException(path, ex);
+        }
+    }
+
+    /// <summary>
+    /// What TagLib throws when the bytes it is reading do not hold together. Its readers trust the
+    /// sizes, offsets and ids they find without validating them first, so a broken file comes out of
+    /// them as an argument, overflow or missing-key error as often as a <see cref="TagLib.CorruptFileException"/>.
+    /// Every one of these fails the same way on every attempt. An IO error (a locked or missing file)
+    /// is none of them, so it stays transient and keeps its bounded retries.
+    /// </summary>
+    private static bool IsUnparseable(Exception ex) => ex
+        is TagLib.CorruptFileException
+        or TagLib.UnsupportedFormatException
+        or ArgumentException
+        or OverflowException
+        or KeyNotFoundException;
 
     private static void SetIfPresent(string? value, Action<string> set)
     {
@@ -238,31 +273,80 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
     private static string[] SingleOrEmpty(string? value)
         => NullIfEmpty(value) is string v ? [v] : [];
 
+    private const string DashMean = "com.apple.iTunes";
+
+    // TagLibSharp's own box ids (TagLib.Mpeg4.BoxType) are internal.
+    private static readonly TagLib.ByteVector DashBox = TagLib.ByteVector.FromString("----", TagLib.StringType.Latin1);
+    private static readonly TagLib.ByteVector MeanBox = TagLib.ByteVector.FromString("mean", TagLib.StringType.Latin1);
+    private static readonly TagLib.ByteVector NameBox = TagLib.ByteVector.FromString("name", TagLib.StringType.Latin1);
+    private static readonly TagLib.ByteVector DataBox = TagLib.ByteVector.FromString("data", TagLib.StringType.Latin1);
+
     /// <summary>
-    /// Writes (or clears) an iTunes freeform dash atom, mirroring the empty-array handling of the
-    /// ID3/Xiph helpers above. TagLibSharp's <c>SetDashBoxes</c> dereferences <c>datastring[0]</c>
-    /// whenever the atom already exists, so calling it with an empty array on a re-tag throws
-    /// <see cref="IndexOutOfRangeException"/> — and the AppleTag branch, unlike ID3/Xiph, has no
-    /// guard of its own (issue #239). So: with no values, remove any existing atom instead of
-    /// writing; only call <c>SetDashBoxes</c> with a non-empty array.
+    /// Writes (or clears) an iTunes freeform ("----") atom as one atom holding the mean, the name and
+    /// one data box per value, the layout Picard and mutagen write. TagLibSharp's own multi-value
+    /// writer cannot be used. Its <c>SetDashBoxes</c> rewrites only the data boxes an existing atom
+    /// already has, so a shorter list leaves the old values behind and a longer one is cut to the
+    /// old count. It throws on an empty list (#239). And when it does build a fresh atom, it adds that
+    /// atom once per value, so a file saved with N values holds N copies of it. So every write first
+    /// removes every atom of that name, then builds the new one.
     /// </summary>
     private static void SetDash(TagLib.Mpeg4.AppleTag apple, string name, string[] values)
     {
-        const string mean = "com.apple.iTunes";
+        // The tag offers no way to remove an atom other than SetDashBox(""), one atom per call. It finds
+        // the atom by a case-insensitive name but its parent by an exact one, and dereferences that
+        // parent unchecked, so each call names the atom exactly as the file spells it ("Artists" from
+        // another tagger). It also creates an atom instead when the one it found holds no data box,
+        // so give such an atom one first. The count bounds the loop: each call removes an atom.
+        var existing = DashAtoms(apple, name).Count;
+        for (var i = 0; i < existing && DashAtoms(apple, name) is [var atom, ..]; i++)
+        {
+            if (atom.Box.GetChild(DataBox) is null)
+            {
+                atom.Box.AddChild(DashData(string.Empty));
+            }
+
+            apple.SetDashBox(DashMean, atom.Name, string.Empty);
+        }
+
+        if (DashAtoms(apple, name).Count > 0)
+        {
+            throw new InvalidOperationException($"Could not clear the {name} atom before rewriting it.");
+        }
+
         if (values.Length == 0)
         {
-            // GetDashBoxes returns null when the atom is absent. TagLibSharp stores a multi-value dash
-            // atom as one DASH box per value, and SetDashBox("") removes only a single box, so clear
-            // them one at a time until none remain (bounded so a non-progressing remove can't spin).
-            for (var guard = 0; apple.GetDashBoxes(mean, name)?.Length > 0 && guard < 64; guard++)
-            {
-                apple.SetDashBox(mean, name, string.Empty);
-            }
             return;
         }
 
-        apple.SetDashBoxes(mean, name, values);
+        // With no atom left, SetDashBox creates one (mean, name, data); the other values join it.
+        apple.SetDashBox(DashMean, name, values[0]);
+        var created = DashAtoms(apple, name).Single().Box;
+        foreach (var value in values.Skip(1))
+        {
+            created.AddChild(DashData(value));
+        }
     }
+
+    /// <summary>The freeform atoms TagLibSharp would match for this name: same mean, name in any case.</summary>
+    private static List<(TagLib.Mpeg4.Box Box, string Name)> DashAtoms(TagLib.Mpeg4.AppleTag apple, string name)
+    {
+        var atoms = new List<(TagLib.Mpeg4.Box, string)>();
+        foreach (var box in apple)
+        {
+            if (box.BoxType == DashBox
+                && box.GetChild(MeanBox) is TagLib.Mpeg4.AppleAdditionalInfoBox { Text: DashMean }
+                && box.GetChild(NameBox) is TagLib.Mpeg4.AppleAdditionalInfoBox { Text: { } atomName }
+                && atomName.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                atoms.Add((box, atomName));
+            }
+        }
+
+        return atoms;
+    }
+
+    private static TagLib.Mpeg4.AppleDataBox DashData(string value)
+        => new(new TagLib.ByteVector(), (uint)TagLib.Mpeg4.AppleDataBox.FlagType.ContainsText) { Text = value };
 
     private static void SetId3UserText(TagLib.Id3v2.Tag id3, string description, string[] values)
     {
@@ -1085,9 +1169,9 @@ public class LibraryBuilderService(
                 "Library build failed for {Track} (SongId={SongId}). Source={SourcePath}, Temp={TempPath}, Destination={DestinationPath}",
                 song.TrackLabel, songId, song.SourcePath, tempPath, destinationPath);
             song.MarkBuildFailed(ex.Message);
-            // A file the tagger cannot open at all is broken bytes, not a transient write failure:
-            // every further attempt copies the same file and fails identically. Quarantine it on the
-            // first failure instead of four more copies later.
+            // A file the tagger cannot read (on open, or when it re-reads the file to save) is broken
+            // bytes, not a transient write failure: every further attempt copies the same file and
+            // fails identically. Quarantine it on the first failure instead of four more copies later.
             var unreadable = ex is UnreadableAudioFileException;
             if (unreadable)
             {
