@@ -74,6 +74,18 @@ public class GradingCompletionPropertyTests
         });
     }
 
+    [Fact]
+    [Trait("Regression", "83dce19b")]
+    public void A_grades_attempts_count_every_http_request_its_replies_took() =>
+        Gen.Int[0, 4].Array[0, 6].Sample(httpAttempts =>
+        {
+            var stats = new GradingCallStats();
+            foreach (var attempts in httpAttempts)
+                stats.Add(new ChatCompletionResult("{}", 10, 10, HttpAttempts: attempts));
+
+            Assert.Equal(httpAttempts.Sum(attempts => Math.Max(1, attempts)), stats.Attempts);
+        });
+
     private static Task<(GradingResult Grade, string RawContent)> RequestAsync(ScriptedChatClient client) =>
         GradingCompletion.RequestGradeAsync(
             client,

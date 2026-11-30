@@ -145,4 +145,74 @@ public class SyncIngestServicePropertyTests
         Bitrate = 128,
         EnrichmentStatus = EnrichmentStatus.Matched,
     };
+
+    private static readonly Gen<string> PeerExtension = Gen.OneOf(
+        Gen.OneOf(".flac", "flac", ".MP3", ".opus", ".exe", ".flac/../../x", "/../../../planted", "..", "."),
+        Gen.String[Gen.OneOf('.', '/', '\\', 'f', 'l', 'a', 'c', 'm', 'p', '3', ' '), 0, 10]);
+
+    [Fact]
+    [Trait("Regression", "59d38f7a")]
+    public void An_accepted_peer_extension_is_one_dotted_segment_from_the_supported_audio_set() =>
+        PeerExtension.Sample(raw =>
+        {
+            if (SyncIngestService.NormalizeExtension(raw) is not { } ext)
+                return;
+            Assert.Matches("^\\.[a-z0-9]+$", ext);
+            Assert.Contains(ext, MusicHoarder.Api.Scanner.IndexService.SupportedExtensions);
+        });
+
+    [Fact]
+    [Trait("Regression", "59d38f7a")]
+    public Task A_sync_upload_never_writes_outside_the_synced_directory() =>
+        Gen.Select(PeerExtension, Gen.String[Gen.OneOf('.', '/', 'a', ' '), 0, 4], Gen.String[Gen.OneOf('.', '/', 'x'), 0, 4])
+            .SampleAsync(async (extension, artist, fileName) =>
+            {
+                var baseDir = Path.Combine(Path.GetTempPath(), $"mh-sync-prop-{Guid.NewGuid():N}");
+                var synced = Path.Combine(baseDir, "lib", "synced");
+                Directory.CreateDirectory(synced);
+                try
+                {
+                    await using var db = CreateDb();
+                    var service = new SyncIngestService(
+                        db, new OwnerLookupService(), new JobManager(),
+                        new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+                        {
+                            Mode = SyncMode.Receive,
+                            ApiKey = new string('k', 40),
+                            SyncedSourceDirectory = synced,
+                            DurationToleranceMs = 3000,
+                        }),
+                        NullLogger<SyncIngestService>.Instance);
+
+                    try
+                    {
+                        await service.IngestAsync(Upload(extension, artist, fileName), new MemoryStream(new byte[32]), default);
+                    }
+                    catch (Exception) { }
+
+                    var outside = Directory.EnumerateFiles(baseDir, "*", SearchOption.AllDirectories)
+                        .Where(f => !f.StartsWith(synced + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+                    Assert.Empty(outside);
+                    foreach (var song in db.Songs)
+                        Assert.StartsWith(synced + Path.DirectorySeparatorChar, Path.GetFullPath(song.SourcePath), StringComparison.Ordinal);
+                }
+                finally
+                {
+                    Directory.Delete(baseDir, recursive: true);
+                }
+            }, iter: 60);
+
+    private static SyncTrackPayload Upload(string extension, string albumArtist, string fileName) => new(
+        FileName: fileName, Extension: extension, FileSizeBytes: 32, Bitrate: 900,
+        DurationSeconds: 200, DurationMs: 200_000, Fingerprint: "FP-sync-upload",
+        Isrc: null, MusicBrainzId: null, MusicBrainzReleaseId: null, MusicBrainzReleaseGroupId: null,
+        SpotifyId: null, AcoustIdTrackId: null, LrclibId: null,
+        Artist: albumArtist, AlbumArtist: albumArtist, Album: "Album", Title: "Title",
+        Year: 2020, TrackNumber: 1, DiscNumber: 1, TotalDiscs: 1, TotalTracks: 1,
+        Artists: albumArtist, ArtistMusicBrainzIds: null, AlbumArtistMusicBrainzId: null,
+        IsCompilation: false, ReleaseTypePrimary: "album", ReleaseTypes: "album",
+        IsUnreleased: false, MatchedBy: "consensus", MatchConfidence: 0.97,
+        PlainLyrics: null, SyncedLyrics: null, IsInstrumental: false,
+        LyricsStatus: LyricsStatus.NotFetched, LikedAtUtc: null,
+        AcquisitionIntent: SongAcquisitionIntent.Explicit);
 }

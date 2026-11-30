@@ -60,6 +60,32 @@ public sealed class AppleMusicCatalogServicePropertyTests : IDisposable
             }, threads: 1, iter: 30);
     }
 
+    [Fact]
+    [Trait("Regression", "01a37595")]
+    public void A_retry_after_past_the_inline_cap_in_either_form_is_thrown_at_once_after_one_request()
+    {
+        Gen.Select(Throttled, Gen.Int[32, 86_400], Gen.Bool, Query)
+            .Sample((status, seconds, asDate, query) =>
+            {
+                ITunesThrottle.ResetBackoffForTests();
+                var handler = new CountingHandler(() =>
+                {
+                    var response = new HttpResponseMessage(status);
+                    response.Headers.RetryAfter = asDate
+                        ? new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddSeconds(seconds))
+                        : new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+                    return response;
+                });
+                using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+                var thrown = Assert.ThrowsAsync<ProviderRateLimitedException>(() => Service(handler).SearchTracksAsync(query, patience.Token))
+                    .GetAwaiter().GetResult();
+
+                Assert.True(thrown.RetryAfter > TimeSpan.FromSeconds(30));
+                Assert.Equal(1, handler.SendCount);
+            }, threads: 1, iter: 30);
+    }
+
     private static HttpResponseMessage Throttle(HttpStatusCode status, TimeSpan retryAfter)
     {
         var response = new HttpResponseMessage(status);

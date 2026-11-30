@@ -104,6 +104,21 @@ public class DestinationPathResolverPropertyTests
             });
     }
 
+    [Fact]
+    [Trait("Regression", "8da3a868")]
+    public void Whatever_the_tags_say_a_resolved_path_stays_strictly_inside_the_destination_root()
+    {
+        var tag = Gen.String[Gen.OneOf('.', '.', '/', '\\', ' ', 'a'), 0, 5];
+        Gen.Select(tag, tag, tag, Gen.Bool)
+            .Sample((artist, album, title, unreleased) =>
+            {
+                var resolved = Path.GetFullPath(Resolver.ResolvePath(Song(artist, album, "t.mp3", title, unreleased)));
+
+                Assert.StartsWith("/dest/", resolved, StringComparison.Ordinal);
+                Assert.DoesNotContain(resolved.Split('/'), segment => segment is "." or "..");
+            });
+    }
+
     private static SongMetadata Song(string artist, string album, string fileName, string? title, bool unreleased) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,

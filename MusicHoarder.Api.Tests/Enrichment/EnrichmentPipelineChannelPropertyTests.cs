@@ -43,4 +43,33 @@ public class EnrichmentPipelineChannelPropertyTests
                 Assert.Equal(built ? 1 : 0, triggers);
             });
     }
+
+    [Fact]
+    [Trait("Regression", "3d77c260")]
+    public Task Each_waiting_song_is_queued_and_read_once_with_every_priority_song_ahead_of_the_rest() =>
+        Gen.Select(Gen.Bool, Gen.Int[1, 6].Array[1, 4]).Array[1, 6].SampleAsync(async enqueues =>
+        {
+            var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
+            foreach (var (priority, ids) in enqueues)
+            {
+                if (priority) channel.EnqueueRangePriority(ids);
+                else channel.EnqueueRange(ids);
+            }
+
+            var everPriority = enqueues.Where(e => e.Item1).SelectMany(e => e.Item2).Distinct().ToList();
+            var normalOnly = enqueues.SelectMany(e => e.Item2).Distinct().Except(everPriority).ToList();
+            List<int> expected = [.. everPriority, .. normalOnly];
+            Assert.Equal(expected.Count, channel.InFlight);
+
+            var read = new List<int>();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await foreach (var id in channel.ReadAllPrioritizedAsync(cts.Token))
+            {
+                read.Add(id);
+                if (read.Count == expected.Count) break;
+            }
+
+            Assert.Equal(expected, read);
+            Assert.Equal(0, channel.Waiting);
+        });
 }
