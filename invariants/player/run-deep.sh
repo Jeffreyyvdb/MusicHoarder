@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Deeper explicit-state runs of the slice A store checkers than CI runs by default.
-# Usage: invariants/sliceA/run-deep.sh [depth]   (default 6)
 set -euo pipefail
 cd "$(dirname "$0")/../../frontend"
 depth="${1:-6}"

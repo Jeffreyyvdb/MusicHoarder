@@ -2,7 +2,7 @@
 
 Model of MusicHoarder.Api/Audio/WavStreamResult.cs and PcmDecoder.cs (line numbers at the
 transcribed expressions), over unbounded integers. Run:
-    /home/lab/.cache/invariants/z3venv/bin/python -I invariants/F1/wav_range.py [--emit cases.json]
+    python3 -I invariants/audio/wav_range.py [--emit cases.json]
 `--emit` writes random cases with the model's expected outputs, which
 MusicHoarder.Api.Tests/Invariants/WavRangeInvariantTests.cs replays against the real code.
 """

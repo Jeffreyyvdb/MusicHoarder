@@ -1,7 +1,7 @@
 """SMT proof that a resolved googlevideo URL is never cached past its expire= less the safety margin,
 and never for more than an hour. Model of AudioUrlExpiry.CacheLifetime
 (MusicHoarder.Api/Catalog/CatalogAudioResolver.cs:144-153) and the cache.Set guard (:111-113), over
-integer ticks. Run: /home/lab/.cache/invariants/z3venv/bin/python -I invariants/F1/catalog_expiry.py
+integer ticks. Run: python3 -I invariants/audio/catalog_expiry.py
 The bounded cross-check against the real function is CatalogInvariantTests.
 """
 import sys

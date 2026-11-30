@@ -1,4 +1,3 @@
-// Run: bun invariants/C/relative_time_crosscheck.ts
 // Closes the model gap of relative_time_monotone.py: its integer formulas against the real
 // formatRelativeTime, on every boundary (k*30, k*60, k*1800, k*3600, k*43200, k*86400 seconds, ±1)
 // up to 40 days and 300,000 random elapsed times (seeded), including fractional milliseconds.

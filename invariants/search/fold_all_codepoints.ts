@@ -1,4 +1,3 @@
-// Run: bun invariants/C/fold_all_codepoints.ts
 import { normalizeForSearch, matchesQuery } from '../../frontend/src/lib/search/match.ts';
 
 const FOLDED_SHAPE = /^(?:[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)?$/u;

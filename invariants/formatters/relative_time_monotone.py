@@ -1,4 +1,3 @@
-# Run: /home/lab/.cache/invariants/z3venv/bin/python -I invariants/C/relative_time_monotone.py
 # Model of frontend/src/lib/formatters.ts:168-189 (formatRelativeTime), the "ago" cascade.
 # secs = Math.round(elapsed / 1000) is an integer (formatters.ts:171), so the domain is Int >= 0.
 # Math.round(x) = floor(x + 1/2) for every finite x, so for integers a >= 0, b > 0:

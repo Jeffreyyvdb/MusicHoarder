@@ -2,7 +2,7 @@
 Proof that every random draw in the player's shuffles lands inside its range.
 
 Transcribed lines (each is Math.floor(r * k) for r = rng() in [0, 1), a JS double):
-  frontend/src/lib/player-shuffle.ts:13     const j = Math.floor(rng() * (i + 1));          k = i + 1 >= 2
+  frontend/src/lib/player-shuffle.ts:14     const j = Math.floor(rng() * (i + 1));          k = i + 1 >= 2
   frontend/src/lib/player-shuffle.ts:36     const drawn = index ?? Math.floor(rng() * list.length);   k >= 1
   frontend/src/lib/stores/player.svelte.ts:1189  index = Math.floor(Math.random() * contextQueue.length); k >= 1
 
