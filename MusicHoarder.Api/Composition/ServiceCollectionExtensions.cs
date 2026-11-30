@@ -337,6 +337,9 @@ public static class ServiceCollectionExtensions
         // register their single instance under BOTH interfaces so the download chain and the upgrade
         // chain share one object.
         services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
+        services.AddHttpClient(YouTubeCookieChecker.HttpClientName);
+        services.AddSingleton<IYouTubeCookieChecker, YouTubeCookieChecker>();
+        services.AddSingleton<YouTubeCookieService>();
         services.AddSingleton<IDownloadProvider, YtDlpDownloadProvider>();
         services.AddSingleton<SlskdDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());
