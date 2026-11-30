@@ -51,7 +51,9 @@ public sealed class InboxNameSuggestionsInsight(
                 "name suggestions waiting in the Inbox", null, null),
             TimeBuckets.DailyCounts(d.Now, TimeBuckets.TrendDays, d.DetectedAtUtc is { } at ? [at] : []),
             "day of the latest detection",
-            "Suggestions match the library.");
+            d.DetectedAtUtc is null
+                ? "Nothing detected yet: the first look at the Inbox's name pages detects."
+                : "Suggestions match the library.");
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {

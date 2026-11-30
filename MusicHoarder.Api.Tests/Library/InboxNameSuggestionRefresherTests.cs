@@ -191,6 +191,57 @@ public class InboxNameSuggestionRefresherTests
         }
     }
 
+    [Fact]
+    public async Task A_gate_that_cannot_be_read_lets_detection_through()
+    {
+        var detector = new ScriptedDetector { Activity = "a", Stamp = [1], Clusters = 2, ActivityFails = true };
+        using var services = Services(InMemory(), detector);
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            SeedUsers(db);
+            await db.SaveChangesAsync();
+        }
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+        await refresher.CountAsync(Owner);
+        (detector.Stamp, detector.Clusters) = ([2], 1);
+
+        await ((IHostedService)refresher).StartAsync(CancellationToken.None);
+        try
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (await StoredArtists(services) != 1 && DateTime.UtcNow < deadline)
+                await Task.Delay(50);
+            Assert.Equal(1, await StoredArtists(services));
+        }
+        finally
+        {
+            await ((IHostedService)refresher).StopAsync(CancellationToken.None);
+        }
+    }
+
+    // The rows outlive a deploy, so a build whose detectors find differently must detect again.
+    [PostgresFact]
+    public async Task Another_build_of_the_detectors_moves_the_stamp()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        using var services = Services(() => database.NewContext());
+        await Seed(services);
+        using var scope = services.CreateScope();
+        var p = scope.ServiceProvider;
+        InboxNameDetector Build(string build) => new(
+            p.GetRequiredService<MusicHoarderDbContext>(),
+            p.GetRequiredService<IArtistDuplicateService>(),
+            p.GetRequiredService<IAlbumDuplicateDetector>(),
+            p.GetRequiredService<IAlbumSplitHealer>(),
+            p.GetRequiredService<Microsoft.Extensions.Options.IOptions<MusicEnricherOptions>>(),
+            build);
+
+        var stamp = await Build("one").StampAsync(Owner);
+        Assert.Equal(stamp, await Build("one").StampAsync(Owner));
+        Assert.NotEqual(stamp, await Build("two").StampAsync(Owner));
+    }
+
     [PostgresFact]
     public async Task A_refresh_detects_when_and_only_when_an_input_moved()
     {
@@ -389,6 +440,7 @@ public class InboxNameSuggestionRefresherTests
         public volatile byte[]? Stamp;
         public volatile int Clusters;
         public volatile bool FailNextStamp;
+        public volatile bool ActivityFails;
         public int Detections { get; private set; }
 
         public Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default)
@@ -410,6 +462,7 @@ public class InboxNameSuggestionRefresherTests
             return Task.FromResult(Stamp);
         }
 
-        public Task<string?> ActivityAsync(CancellationToken ct = default) => Task.FromResult(Activity);
+        public Task<string?> ActivityAsync(CancellationToken ct = default) =>
+            ActivityFails ? throw new InvalidOperationException("permission denied for pg_stat_user_tables") : Task.FromResult(Activity);
     }
 }

@@ -199,12 +199,15 @@ public sealed class InboxNameSuggestionRefresher(
         var checkedAt = DateTime.MinValue;
         status.Idle(BackgroundJobIds.InboxNameSuggestions, time.GetUtcNow().UtcDateTime + poll);
 
+        // The first check runs at once: after a deploy the stored rows may be the last build's.
+        var first = true;
         while (!stoppingToken.IsCancellationRequested)
         {
             bool woken;
             try
             {
-                woken = await WaitAsync(poll, stoppingToken);
+                woken = !first && await WaitAsync(poll, stoppingToken);
+                first = false;
             }
             catch (OperationCanceledException)
             {
@@ -213,11 +216,8 @@ public sealed class InboxNameSuggestionRefresher(
 
             try
             {
-                string? activity;
-                using (var scope = scopes.CreateScope())
-                    activity = await scope.ServiceProvider.GetRequiredService<IInboxNameDetector>().ActivityAsync(stoppingToken);
-
                 var now = time.GetUtcNow().UtcDateTime;
+                var activity = await ReadActivityAsync(now, stoppingToken);
                 // Off Postgres there is nothing to watch: only decisions start a pass.
                 var due = woken
                     || (activity is not null && now - checkedAt >= minGap
@@ -247,6 +247,25 @@ public sealed class InboxNameSuggestionRefresher(
                 logger.LogError(ex, "Inbox name suggestion refresh failed");
                 status.Failing(BackgroundJobIds.InboxNameSuggestions, ex, time.GetUtcNow().UtcDateTime + poll);
             }
+        }
+    }
+
+    /// <summary>
+    /// The write counters, or, when they cannot be read (a role without access to the statistics
+    /// views, say), a value that differs every time: the counters are only a cheap gate in front of
+    /// the stamp, and a gate that cannot be read must let every check through, at most once a gap.
+    /// </summary>
+    private async Task<string?> ReadActivityAsync(DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IInboxNameDetector>().ActivityAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not read Postgres write counters; checking the stamp instead");
+            return $"unreadable {now.Ticks}";
         }
     }
 

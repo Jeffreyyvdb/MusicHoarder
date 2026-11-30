@@ -61,8 +61,12 @@ public sealed class InboxNameDetector(
     IArtistDuplicateService artistDuplicates,
     IAlbumDuplicateDetector albumDuplicates,
     IAlbumSplitHealer splitHealer,
-    IOptions<MusicEnricherOptions> options) : IInboxNameDetector
+    IOptions<MusicEnricherOptions> options,
+    string? build = null) : IInboxNameDetector
 {
+    /// <summary>Which build of the detectors this is; part of the stamp. A test can name one.</summary>
+    private readonly string _build = build ?? typeof(InboxNameDetector).Assembly.ManifestModule.ModuleVersionId.ToString();
+
     private static string? _versionSql;
     private static string? _activitySql;
 
@@ -110,7 +114,7 @@ public sealed class InboxNameDetector(
         stamp.Add(rows.Single());
         // The reports are stored across restarts: a build whose detectors find differently must not
         // inherit the last build's suggestions.
-        stamp.Add(typeof(InboxNameDetector).Assembly.ManifestModule.ModuleVersionId.ToString());
+        stamp.Add(_build);
         stamp.Add(opts.ArtistMergeFuzzyThreshold);
         stamp.Add(opts.ArtistMergeIdentityFuzzyThreshold);
         stamp.Add(opts.DuplicateMaxBlockSize);
