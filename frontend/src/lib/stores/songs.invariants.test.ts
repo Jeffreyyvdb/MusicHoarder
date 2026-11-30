@@ -258,6 +258,23 @@ async function run(sequence: Event[]): Promise<Outcome> {
 }
 
 const DEPTH = Number(import.meta.env.SONGS_INVARIANT_DEPTH ?? 5);
+
+/** A violation's shape, with the specifics (versions, answers, events) erased. */
+const kindOf = (v: string) =>
+  v
+    .replace(
+      / after (load|like|play|server-change|reset|refresh-albums|open-detail|deliver-\d+)/,
+      ' after _'
+    )
+    .replace(/\d+/g, '_');
+
+/** The pinned counterexamples' outputs, and therefore the only violations the search may find. */
+const PINNED_PLAYS = 'PLAYS: shown count fell from 1 to 0 after deliver-1';
+const PINNED_LIKE = 'LIKE: heart shows true while the server holds false';
+const PINNED_FRESH = 'FRESH: rows went back from server v2 to v1 after deliver-0';
+const PINNED_GRANTORS = 'PAIR: grantors [{"userId":"g0"}] beside rows of v1';
+const PINNED_COVERS = 'PAIR: folder covers of v2 beside rows of v1';
+const KNOWN = [PINNED_PLAYS, PINNED_LIKE, PINNED_FRESH, PINNED_GRANTORS, PINNED_COVERS].map(kindOf);
 const MAX_PENDING = Number(import.meta.env.SONGS_INVARIANT_MAX_PENDING ?? 3);
 const EVENTS: Event[] = import.meta.env.SONGS_INVARIANT_EVENTS
   ? (import.meta.env.SONGS_INVARIANT_EVENTS.split(',') as Event[])
@@ -278,10 +295,10 @@ async function explore(): Promise<{ sequences: number; byInvariant: Map<string, 
     const outcome = await run([...start, ...prefix]);
     sequences += 1;
     for (const v of outcome.violations) {
-      const tag = /^[A-Z]+/.exec(v)![0];
-      const prev = byInvariant.get(tag);
+      const kind = kindOf(v);
+      const prev = byInvariant.get(kind);
       if (!prev || prev.length > start.length + prefix.length)
-        byInvariant.set(tag, [...start, ...prefix]);
+        byInvariant.set(kind, [...start, ...prefix]);
     }
     if (prefix.length === DEPTH) return;
     const options: Event[] = [
@@ -296,7 +313,7 @@ async function explore(): Promise<{ sequences: number; byInvariant: Map<string, 
 
 describe(`songs store, every sequence of ${EVENTS.join('/')} up to depth ${DEPTH} from ${STARTS.length === 2 ? 'empty and loaded' : import.meta.env.SONGS_INVARIANT_START} (≤${MAX_PENDING} requests in flight)`, () => {
   it(
-    'explores the space and reports the shortest witness per invariant',
+    'explores the space and fails on any violation but the documented counterexamples',
     { timeout: 600_000 },
     async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -306,10 +323,10 @@ describe(`songs store, every sequence of ${EVENTS.join('/')} up to depth ${DEPTH
       console.log(
         `songs store: ${sequences} sequences explored; witnesses ${JSON.stringify(witnesses)}`
       );
-      expect(
-        Object.keys(witnesses).filter((k) => k === 'ETAG'),
-        'ETAG never violated'
-      ).toEqual([]);
+      const unknown = [...byInvariant]
+        .filter(([kind]) => !KNOWN.includes(kind))
+        .map(([kind, trace]) => `${kind}: ${trace.join(' → ')}`);
+      expect(unknown, 'no violation but the documented counterexamples').toEqual([]);
     }
   );
 });
@@ -358,16 +375,12 @@ describe('songs store counterexamples, replayed', () => {
   }
 
   it('pins the observed outputs', async () => {
-    expect((await replay(PLAYS)).violations).toEqual([
-      'PLAYS: shown count fell from 1 to 0 after deliver-1'
-    ]);
-    expect((await replay(LIKE)).violations).toEqual([
-      'LIKE: heart shows true while the server holds false'
-    ]);
+    expect((await replay(PLAYS)).violations).toEqual([PINNED_PLAYS]);
+    expect((await replay(LIKE)).violations).toEqual([PINNED_LIKE]);
     expect((await replay(OUT_OF_ORDER)).violations).toEqual([
-      'FRESH: rows went back from server v2 to v1 after deliver-0',
-      'PAIR: grantors [{"userId":"g0"}] beside rows of v1',
-      'PAIR: folder covers of v2 beside rows of v1'
+      PINNED_FRESH,
+      PINNED_GRANTORS,
+      PINNED_COVERS
     ]);
   });
 

@@ -94,7 +94,7 @@ function explore(start: World, depth: number, userBudget: number) {
         const k = key(child);
         if (seen.has(k)) continue;
         seen.add(k);
-        if (vs.length === 0) next.push(child);
+        next.push(child);
       }
     }
     frontier = next;

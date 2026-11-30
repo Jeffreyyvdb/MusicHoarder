@@ -265,13 +265,13 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
                     if (checkTransitions)
                         foreach (var v in TransitionViolations(name, state, after))
                             violations.Add($"{v} at [{string.Join(" > ", newPath)}]");
+                    foreach (var v in stateCheck(after))
+                        violations.Add($"{v} at [{string.Join(" > ", newPath)}]");
                     var k = Key(after);
                     if (seen.ContainsKey(k))
                         continue;
                     seen[k] = (after, newPath);
                     next.Add(k);
-                    foreach (var v in stateCheck(after))
-                        violations.Add($"{v} at [{string.Join(" > ", newPath)}]");
                 }
             }
 

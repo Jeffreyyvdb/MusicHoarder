@@ -320,7 +320,11 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             .Where(p => !Domain(p, null, [1]).Any())
             .Select(p => $"{clr.Name}.{p.Name}:{p.ClrType.Name}"));
 
-    internal sealed record Outcome(int Total, int Covered, int Checked, int Invalid, List<string> Misses);
+    internal sealed record Outcome(int Total, int Covered, int Checked, int Invalid, List<string> Rejected, List<string> Misses);
+
+    /// <summary>The (table, column) a mutation's label belongs to.</summary>
+    private static string Group(string label) =>
+        System.Text.RegularExpressions.Regex.Replace(label, @"\[[^\]]*\]| = .*$", "");
 
     /// <summary>
     /// The stamp moves for a write when it touches a row the stamp reads (before or after the write)
@@ -338,6 +342,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
 
         var before = await Snapshot.TakeAsync(baselineOptions, caller.Id);
         int covered = 0, checkedCount = 0, invalid = 0;
+        var rejected = new List<string>();
         var misses = new List<string>();
         foreach (var mutation in mutations)
         {
@@ -353,6 +358,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
                 catch (Exception)
                 {
                     invalid++;
+                    rejected.Add(mutation.Label);
                     continue;
                 }
             }
@@ -376,7 +382,10 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             }
             if (responses != baseline) misses.Add(mutation.Label);
         }
-        return new Outcome(mutations.Count, covered, checkedCount, invalid, misses);
+        foreach (var group in mutations.GroupBy(m => Group(m.Label)))
+            if (group.All(m => rejected.Contains(m.Label)))
+                misses.Add($"{group.Key}: every sampled edit was rejected; the column went unchecked");
+        return new Outcome(mutations.Count, covered, checkedCount, invalid, rejected, misses);
     }
 
     /// <summary>
@@ -386,8 +395,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     /// </summary>
     private static List<Mutation> Sample(List<Mutation> all)
     {
-        static string Group(string label) =>
-            System.Text.RegularExpressions.Regex.Replace(label, @"\[[^\]]*\]| = .*$", "");
         static uint Fnv(string text)
         {
             var h = 2166136261u;
