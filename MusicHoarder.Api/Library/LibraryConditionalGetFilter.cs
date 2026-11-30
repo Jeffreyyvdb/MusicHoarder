@@ -15,10 +15,11 @@ namespace MusicHoarder.Api.Library;
 /// <para>
 /// The tag is the caller's change stamp folded with the path and query string, so one account's
 /// tag never matches another's and <c>?includeDeleted=true</c> never matches the default list. It is
-/// a weak tag: the frontend proxy re-encodes the body on its way to the browser. Nothing is cached
-/// here — the stamp is read from the database on every request, so a write, a revoked grant or a
-/// different account takes effect on the next one. A client that sends no <c>If-None-Match</c>
-/// (every shipped Android build) gets the same 200 and body as before, plus the header.
+/// a weak tag: the frontend proxy re-encodes the body on its way to the browser. The stamp is read
+/// from the database on every request, so a write, a revoked grant or a different account takes
+/// effect on the next one. The body sent under a tag is kept in <see cref="LibraryListBodyCache"/>
+/// and sent again for that same tag instead of building the list a second time, so a client that
+/// sends no <c>If-None-Match</c> (any cold start) gets the same 200 and body, built once.
 /// </para>
 /// </summary>
 public sealed class LibraryConditionalGetFilter : IEndpointFilter
@@ -43,11 +44,63 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
 
+        var cache = http.RequestServices.GetService<LibraryListBodyCache>();
+        var caller = http.RequestServices.GetService<Auth.ICurrentUserAccessor>()?.UserId ?? Guid.Empty;
+        var variant = $"{http.Request.PathBase}{http.Request.Path}{http.Request.QueryString}";
+        if (cache is not null && cache.TryGet(caller, variant, etag, out var stored))
+        {
+            http.Response.Headers.ETag = etag.ToString();
+            return new StoredBodyResult(stored);
+        }
+
         var result = await next(context);
         // Only once the handler has produced the list: a failure must not go out carrying a tag.
-        if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
-            http.Response.Headers.ETag = etag.ToString();
-        return result;
+        if (result is not (IResult list and IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }))
+            return result;
+
+        http.Response.Headers.ETag = etag.ToString();
+        if (cache is null)
+            return result;
+
+        var body = await RenderAsync(list, http);
+        cache.Set(caller, variant, etag, body);
+        return new StoredBodyResult(body);
+    }
+
+    /// <summary>
+    /// Writes the handler's result into memory instead of the response, so the bytes can be kept.
+    /// It runs against the real context, so the serializer settings and content type are exactly
+    /// what the handler's own result would have sent.
+    /// </summary>
+    private static async Task<LibraryListBodyCache.Body> RenderAsync(IResult result, HttpContext http)
+    {
+        var original = http.Response.Body;
+        using var buffer = new MemoryStream();
+        http.Response.Body = buffer;
+        try
+        {
+            await result.ExecuteAsync(http);
+        }
+        finally
+        {
+            http.Response.Body = original;
+        }
+
+        return new LibraryListBodyCache.Body(buffer.ToArray(), http.Response.ContentType);
+    }
+
+    private sealed class StoredBodyResult(LibraryListBodyCache.Body body) : IResult, IStatusCodeHttpResult, IContentTypeHttpResult
+    {
+        public int? StatusCode => StatusCodes.Status200OK;
+        public string? ContentType => body.ContentType;
+
+        public Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status200OK;
+            httpContext.Response.ContentType = body.ContentType;
+            httpContext.Response.ContentLength = body.Bytes.Length;
+            return httpContext.Response.Body.WriteAsync(body.Bytes, httpContext.RequestAborted).AsTask();
+        }
     }
 
     /// <summary>
