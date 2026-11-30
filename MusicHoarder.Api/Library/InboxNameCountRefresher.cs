@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -23,7 +24,8 @@ namespace MusicHoarder.Api.Library;
 /// <para>
 /// A decision on the Inbox's name pages calls <see cref="MarkStale"/>: the next read of a count waits
 /// for a recount instead of returning the row from before the decision, and the loop recounts at
-/// once. Only the library's own writes can leave a count behind, for at most one poll plus the gap.
+/// once. Only the library's own writes can leave a count behind: Postgres publishes an idle
+/// writer's counters about 10 s after its commit, so for up to that plus one poll plus the gap.
 /// </para>
 /// </summary>
 public sealed class InboxNameCountRefresher(
@@ -115,6 +117,7 @@ public sealed class InboxNameCountRefresher(
         var minGap = TimeSpan.FromSeconds(options.Value.InboxNameCountMinRecountSeconds);
         string? checkedActivity = null;
         var checkedAt = DateTime.MinValue;
+        var failing = false;
         status.Idle(BackgroundJobIds.InboxNameCounts, time.GetUtcNow().UtcDateTime + poll);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -141,12 +144,19 @@ public sealed class InboxNameCountRefresher(
                     || (activity is not null && now - checkedAt >= minGap
                         && (activity != checkedActivity || now - checkedAt >= FullCheckEvery));
                 if (!due)
+                {
+                    if (!failing)
+                        status.Idle(BackgroundJobIds.InboxNameCounts, now + poll);
                     continue;
+                }
 
                 status.Working(BackgroundJobIds.InboxNameCounts);
-                checkedActivity = activity;
                 checkedAt = now;
                 var recounted = await RefreshEveryOwnerAsync(stoppingToken);
+                // Only once every owner is current: a failed pass leaves the activity unseen, so the
+                // next pass after the gap tries again.
+                checkedActivity = activity;
+                failing = false;
                 status.Idle(BackgroundJobIds.InboxNameCounts, time.GetUtcNow().UtcDateTime + poll, worked: recounted > 0);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -155,19 +165,29 @@ public sealed class InboxNameCountRefresher(
             }
             catch (Exception ex)
             {
+                failing = true;
                 logger.LogError(ex, "Inbox name count refresh failed");
                 status.Failing(BackgroundJobIds.InboxNameCounts, ex, time.GetUtcNow().UtcDateTime + poll);
             }
         }
     }
 
-    /// <summary>Every owner who has asked for counts has a row; those are the ones kept current.</summary>
+    /// <summary>
+    /// Every owner who has asked for counts has a row; those still able to ask (an enabled admin) are
+    /// kept current.
+    /// </summary>
     private async Task<int> RefreshEveryOwnerAsync(CancellationToken ct)
     {
         List<Guid> owners;
         using (var scope = scopes.CreateScope())
-            owners = await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameCounts
-                .IgnoreQueryFilters().Select(r => r.OwnerUserId).ToListAsync(ct);
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            owners = await db.InboxNameCounts.IgnoreQueryFilters()
+                .Where(r => db.Users.IgnoreQueryFilters()
+                    .Any(u => u.Id == r.OwnerUserId && u.Role == UserRole.Admin && !u.IsDisabled))
+                .Select(r => r.OwnerUserId)
+                .ToListAsync(ct);
+        }
 
         var recounted = 0;
         foreach (var owner in owners)

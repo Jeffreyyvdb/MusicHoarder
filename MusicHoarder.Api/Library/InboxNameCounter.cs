@@ -119,6 +119,9 @@ public sealed class InboxNameCounter : IInboxNameCounter
 
         using var stamp = new ContentStamp();
         stamp.Add(rows.Single());
+        // The counts are stored across restarts: a build whose detectors count differently must not
+        // inherit the last build's numbers.
+        stamp.Add(typeof(InboxNameCounter).Assembly.ManifestModule.ModuleVersionId.ToString());
         stamp.Add(opts.ArtistMergeFuzzyThreshold);
         stamp.Add(opts.ArtistMergeIdentityFuzzyThreshold);
         stamp.Add(opts.DuplicateMaxBlockSize);
@@ -158,7 +161,8 @@ public sealed class InboxNameCounter : IInboxNameCounter
     /// <summary>
     /// Inserts, updates and deletes Postgres has counted on the stamped tables since its statistics
     /// were last reset, with the server's start time so a restart or reset reads as a change. A
-    /// backend reports its counts when its transaction ends, within about a second.
+    /// backend publishes its counts after its transaction ends: within a second while it stays busy,
+    /// about 10 s after it goes idle.
     /// </summary>
     internal static string BuildActivitySql(MusicHoarderDbContext db)
     {

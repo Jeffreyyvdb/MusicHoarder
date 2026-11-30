@@ -78,6 +78,42 @@ public class InboxNameCountRefresherTests
         }
     }
 
+    [Fact]
+    public async Task A_pass_that_fails_is_tried_again_once_the_gap_has_passed()
+    {
+        var counter = new ScriptedCounter { Activity = "a", Stamp = [1], Counts = new InboxNameCounts(2, 0) };
+        var database = InMemory();
+        using var services = Services(database, counter);
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            SeedOwner(db);
+            await db.SaveChangesAsync();
+        }
+        var refresher = services.GetRequiredService<InboxNameCountRefresher>();
+        await refresher.GetAsync(Owner);
+
+        await ((IHostedService)refresher).StartAsync(CancellationToken.None);
+        try
+        {
+            await Task.Delay(1500);
+            counter.Activity = "b";
+            counter.Stamp = [2];
+            counter.Counts = new InboxNameCounts(1, 0);
+            counter.FailNextStamp = true;
+
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (await StoredArtists(services) != 1 && DateTime.UtcNow < deadline)
+                await Task.Delay(50);
+            Assert.Equal(1, await StoredArtists(services));
+            Assert.False(counter.FailNextStamp);
+        }
+        finally
+        {
+            await ((IHostedService)refresher).StopAsync(CancellationToken.None);
+        }
+    }
+
     [PostgresFact]
     public async Task A_refresh_recounts_when_and_only_when_an_input_moved()
     {
@@ -106,6 +142,40 @@ public class InboxNameCountRefresherTests
             await scope.ServiceProvider.GetRequiredService<IArtistDuplicateService>()
                 .DismissAsync(Owner, ["Lauryn Hill", "Ms. Lauryn Hill"]);
         Assert.Equal(0, (await refresher.RefreshAsync(Owner)).Counts.Artists);
+    }
+
+    [PostgresFact]
+    public async Task The_background_job_follows_a_rename_with_no_decision_and_leaves_a_play_alone()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        using var services = Services(() => database.NewContext());
+        await Seed(services);
+        var refresher = services.GetRequiredService<InboxNameCountRefresher>();
+        await refresher.GetAsync(Owner);
+
+        await ((IHostedService)refresher).StartAsync(CancellationToken.None);
+        try
+        {
+            var counted = await StoredComputedAt(services);
+            using (var scope = services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+                (await db.Songs.FirstAsync(s => s.Album == "The Blueprint 3")).PlayCount += 1;
+                await db.SaveChangesAsync();
+            }
+            await RenameArtist(services, "Kanye Wst", "Kanye West");
+
+            // Postgres publishes an idle writer's counters about 10 s after its commit.
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (await StoredArtists(services) != 1 && DateTime.UtcNow < deadline)
+                await Task.Delay(200);
+            Assert.Equal(1, await StoredArtists(services));
+            Assert.NotEqual(counted, await StoredComputedAt(services));
+        }
+        finally
+        {
+            await ((IHostedService)refresher).StopAsync(CancellationToken.None);
+        }
     }
 
     [PostgresFact]
@@ -162,7 +232,11 @@ public class InboxNameCountRefresherTests
         services.AddLogging();
         services.AddScoped(_ => database());
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(
-            new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest", InboxNameCountPollSeconds = 1 }));
+            new MusicEnricherOptions
+            {
+                SourceDirectory = "/source", DestinationDirectory = "/dest",
+                InboxNameCountPollSeconds = 1, InboxNameCountMinRecountSeconds = 1,
+            }));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<BackgroundWorkStatus>();
         services.AddSingleton<DetectionCountMemo>();
@@ -183,8 +257,16 @@ public class InboxNameCountRefresherTests
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        SeedOwner(db);
         InboxNameCounterTests.SeedLibrary(db);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>The owner is an admin; a migrated database already has the row.</summary>
+    private static void SeedOwner(MusicHoarderDbContext db)
+    {
+        if (!db.Users.IgnoreQueryFilters().Any(u => u.Id == Owner))
+            db.Users.Add(new User { Id = Owner, Email = "owner@example.com", EmailNormalized = "OWNER@EXAMPLE.COM", Role = UserRole.Admin });
     }
 
     private static async Task RenameArtist(IServiceProvider services, string from, string to)
@@ -207,6 +289,36 @@ public class InboxNameCountRefresherTests
         using var scope = services.CreateScope();
         return (await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameCounts
             .AsNoTracking().FirstOrDefaultAsync(r => r.OwnerUserId == Owner))?.Artists;
+    }
+
+    private static async Task<DateTime?> StoredComputedAt(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameCounts
+            .AsNoTracking().FirstOrDefaultAsync(r => r.OwnerUserId == Owner))?.ComputedAtUtc;
+    }
+
+    /// <summary>Inputs a test sets by hand; the stamp read can be made to fail once.</summary>
+    private sealed class ScriptedCounter : IInboxNameCounter
+    {
+        public volatile string? Activity;
+        public volatile byte[]? Stamp;
+        public volatile InboxNameCounts Counts = new(0, 0);
+        public volatile bool FailNextStamp;
+
+        public Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default) => Task.FromResult(Counts);
+
+        public Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default)
+        {
+            if (FailNextStamp)
+            {
+                FailNextStamp = false;
+                throw new TimeoutException("stamp read timed out");
+            }
+            return Task.FromResult(Stamp);
+        }
+
+        public Task<string?> ActivityAsync(CancellationToken ct = default) => Task.FromResult(Activity);
     }
 
     private sealed class CountingCounter : IInboxNameCounter
