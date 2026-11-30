@@ -5,12 +5,15 @@ import {
   ApiError,
   electFolderCovers,
   fetchAlbums,
+  fetchTrackLyrics,
   getSongVideoInfo,
   getSongVideoInfoUntilSettled,
+  lastFetchedTrackLyrics,
   openProgressStream,
   songAddedIso,
   songLikedTime,
   sortAlbumsByRecency,
+  transcribeSongLyrics,
   type AlbumSummary,
   type ApiSong
 } from './api-client.ts';
@@ -350,6 +353,78 @@ describe('music video info (#416)', () => {
         }
       ),
       { numRuns: 50 }
+    );
+  });
+});
+
+describe('the remembered track lyrics (#738)', () => {
+  type Answer = 'lyrics' | 'refused' | 'unavailable';
+  const op = fc.oneof(
+    fc.constant({ kind: 'read' as const }),
+    fc.constant({ kind: 'write' as const }),
+    fc.record({
+      kind: fc.constant('answer' as const),
+      pick: fc.nat(),
+      answer: fc.constantFrom<Answer>('lyrics', 'refused', 'unavailable')
+    })
+  );
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let nextTrack = 1;
+
+  it('is always the newest answer read since the last write, and nothing after a refusal or a write', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(op, { minLength: 1, maxLength: 25 }), async (ops) => {
+        const track = nextTrack++;
+        const reads: { answer: (r: Response) => void; writesBefore: number; done: boolean }[] = [];
+        let writes = 0;
+        let inFlight: (typeof reads)[number] | null = null;
+        let remembered: string | undefined;
+        let served = 0;
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async (url: string) => {
+            if (url.includes('/lyrics/transcribe')) return Response.json({ id: track });
+            return new Promise<Response>((answer) => {
+              reads.push({ answer, writesBefore: writes, done: false });
+            });
+          })
+        );
+
+        for (const o of ops) {
+          if (o.kind === 'read') {
+            const before = reads.length;
+            fetchTrackLyrics(track).catch(() => {});
+            await tick();
+            // A read while another is on its way shares it.
+            expect(reads.length).toBe(inFlight === null ? before + 1 : before);
+            inFlight ??= reads.at(-1)!;
+          } else if (o.kind === 'write') {
+            await transcribeSongLyrics(track);
+            writes += 1;
+            remembered = undefined;
+            inFlight = null;
+          } else {
+            const open = reads.filter((r) => !r.done);
+            if (open.length === 0) continue;
+            const read = open[o.pick % open.length];
+            read.done = true;
+            const current = read.writesBefore === writes;
+            if (o.answer === 'lyrics') {
+              const synced = `[00:01.00] answer ${++served}`;
+              read.answer(Response.json({ id: track, lyricsStatus: 'Fetched', synced }));
+              if (current) remembered = synced;
+            } else {
+              const status = o.answer === 'refused' ? 404 : 503;
+              read.answer(Response.json({ error: 'nope' }, { status }));
+              if (current && o.answer === 'refused') remembered = undefined;
+            }
+            if (inFlight === read) inFlight = null;
+            await tick();
+          }
+          expect(lastFetchedTrackLyrics(track)?.synced).toBe(remembered);
+        }
+      }),
+      { numRuns: 200 }
     );
   });
 });
