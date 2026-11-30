@@ -1,3 +1,7 @@
+# syntax=docker/dockerfile:1
+# The line above must stay first. `ADD --checksum` below needs Dockerfile 1.6, and Docker 24's
+# built-in frontend is 1.5: with the directive BuildKit fetches a current frontend instead.
+
 # Build stage
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
@@ -6,11 +10,13 @@ WORKDIR /src
 COPY MusicHoarder.Api/MusicHoarder.Api.csproj MusicHoarder.Api/
 COPY MusicHoarder.ServiceDefaults/MusicHoarder.ServiceDefaults.csproj MusicHoarder.ServiceDefaults/
 
-# Restore and publish for linux-x64 only, as the SDK container target does for the released image
-# (and as the x86_64 deno download below already assumes). Without a runtime id the publish output
-# carries every platform's native libraries: 486 MB of `runtimes/`, 320 MB of it for Windows, in
-# the one layer that every source change replaces.
-RUN dotnet restore MusicHoarder.Api/MusicHoarder.Api.csproj -r linux-x64
+# Restore and publish for the image's own architecture only, as the SDK container target does for
+# the released image. Without one the publish output carries every platform's native libraries:
+# 486 MB of `runtimes/`, 320 MB of it for Windows, in the one layer that every source change
+# replaces. (The yt-dlp and deno downloads below are x86_64, so only an amd64 image has working
+# tools; on arm64 the API itself still gets the right native libraries.)
+ARG TARGETARCH
+RUN dotnet restore MusicHoarder.Api/MusicHoarder.Api.csproj -a $TARGETARCH
 
 # Copy source and publish
 COPY MusicHoarder.Api/ MusicHoarder.Api/
@@ -18,15 +24,17 @@ COPY MusicHoarder.ServiceDefaults/ MusicHoarder.ServiceDefaults/
 
 RUN dotnet publish MusicHoarder.Api/MusicHoarder.Api.csproj \
     -c Release \
-    -r linux-x64 \
+    -a $TARGETARCH \
     --self-contained false \
     -o /app/publish \
     --no-restore
 
 # yt-dlp is fetched in a stage of its own so that the runtime stage can take it with a plain
-# `COPY --link`: that layer does not depend on the ones under it, and a deno bump leaves it alone.
-# (--link is not applied to a copy that also sets a mode, hence the mode is set here.) --checksum
-# fails the build on a mismatch, as `sha256sum -c` does for deno.
+# `COPY --link`. Under buildx or the containerd image store that layer does not depend on the
+# ones under it, so a deno bump leaves it alone. (--link is not applied to a copy that also sets
+# a mode, hence the mode is set here.) The classic image store, which the deploy job's
+# `docker build` uses, has no independent layers: there a deno bump also replaces the yt-dlp
+# layer. --checksum fails the build on a mismatch, as `sha256sum -c` does for deno.
 FROM scratch AS ytdlp
 ARG YTDLP_VERSION=2026.11.23
 ARG YTDLP_SHA256=249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d
@@ -60,8 +68,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #
 # The deno pair sits below the apt layer on purpose, and the yt-dlp pair in its own stage: a RUN
 # is rebuilt when any ARG declared above it changes, used or not, so pins at the top of this stage
-# would make every bump reinstall ffmpeg. Here a deno bump rebuilds the deno layer and a yt-dlp
-# bump the yt-dlp layer, and nothing else.
+# would make every bump reinstall ffmpeg. Here neither bump touches the apt layer: a yt-dlp bump
+# replaces the yt-dlp layer, and a deno bump the deno layer (and, on the classic image store, the
+# yt-dlp layer above it).
 ARG DENO_VERSION=v2.9.8
 ARG DENO_SHA256=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
 RUN curl -fsSL "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" -o /tmp/deno.zip \
