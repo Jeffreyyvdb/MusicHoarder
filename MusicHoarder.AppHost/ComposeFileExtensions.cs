@@ -725,9 +725,10 @@ internal static class ComposeFileExtensions
             Networks = ["aspire"],
             Environment = new()
             {
-                // Optional self-hosted backends instead of the module's built-in community relay.
+                // Optional self-hosted backends / extension registry override instead of the defaults.
                 ["SPOTIFLAC_TIDAL_CUSTOM_API"] = "${SPOTIFLAC_TIDAL_CUSTOM_API:-}",
                 ["SPOTIFLAC_QOBUZ_LOCAL_API_URL"] = "${SPOTIFLAC_QOBUZ_LOCAL_API_URL:-}",
+                ["SPOTIFLAC_REGISTRIES"] = "${SPOTIFLAC_REGISTRIES:-}",
             },
             Volumes =
             [
@@ -735,11 +736,13 @@ internal static class ComposeFileExtensions
             ],
             Healthcheck = new Healthcheck
             {
-                Test = ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"],
+                // Check local container liveness (/live), never third-party provider reachability (/health),
+                // so an upstream Tidal/Qobuz outage cannot cause Swarm to kill-loop the task or block deploys.
+                Test = ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/live').status==200 else 1)"],
                 Interval = "30s",
                 Timeout = "10s",
                 Retries = 3,
-                StartPeriod = "20s",
+                StartPeriod = "45s",
             },
             Logging = new Logging
             {

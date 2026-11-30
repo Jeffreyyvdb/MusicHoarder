@@ -1,8 +1,9 @@
 # spotiflac sidecar
 
-A thin FastAPI wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) pip module that
-MusicHoarder's `spotiflac` download provider calls to fetch true-lossless FLAC. MusicHoarder owns all
-metadata, so this wrapper runs with enrichment + lyrics **off** and just writes one untagged FLAC.
+A thin FastAPI wrapper around the [`mornye`](https://pypi.org/project/mornye/) pip module (the
+active successor to `SpotiFLAC`) that MusicHoarder's `spotiflac` download provider calls to fetch
+true-lossless FLAC. MusicHoarder owns all metadata, so this wrapper runs with enrichment, lyrics,
+canvas, and artwork **off** and just writes one untagged FLAC.
 
 > **Opt-in and legally grey.** This sidecar is a **separate** container, never baked into the published
 > MusicHoarder images, and off unless the operator wires it up (the self-host compose keeps it behind a
@@ -13,21 +14,32 @@ metadata, so this wrapper runs with enrichment + lyrics **off** and just writes 
 
 ## Credits
 
-Wraps **SpotiFLAC** by [@ShuShuzinhuu](https://github.com/ShuShuzinhuu/SpotiFLAC-Module-Version)
-(the Python module) — itself derived from [@afkarxyz/SpotiFLAC](https://github.com/afkarxyz/SpotiFLAC).
-Both are MIT-licensed. This wrapper only imports the published `SpotiFLAC` PyPI package; it does not
-vendor their source. All acquisition logic lives in that module — this folder is just the HTTP glue.
+Wraps **Mornye** ([mornyeapp/Mornye-Python](https://github.com/mornyeapp/Mornye-Python), formerly
+`SpotiFLAC-Module-Version`) and its official extension registry
+([mornyeapp/Mornye-Extension](https://github.com/mornyeapp/Mornye-Extension)) — originally derived
+from [@afkarxyz/SpotiFLAC](https://github.com/afkarxyz/SpotiFLAC). This wrapper only installs the
+published `mornye` PyPI package and syncs extensions from the configured registry; it does not
+vendor their source. All acquisition logic lives in that module and its extensions — this folder is
+just the HTTP glue.
 
 ## HTTP contract (matches `StreamingFlacSidecarClient.cs`)
 
 | Endpoint | Response |
 |---|---|
-| `GET /health` | `{"status":"ok","providers":["qobuz","tidal"]}` |
-| `POST /acquire` | `{"status":"ok","file":"<abs path>","provider":"qobuz"}` · `{"status":"not_found","error":...}` · `{"status":"error","error":...}` |
+| `GET /health` | `200` `{"status":"ok","providers":["tidal"],"unhealthy_providers":{"qobuz":"HTTP 503"}}` (at least one working lossless provider) · `503` `{"status":"unhealthy","providers":[],"error":"..."}` (zero working providers) |
+| `POST /acquire` | `{"status":"ok","file":"<abs path>","provider":"tidal"}` · `{"status":"not_found","error":"no lossless source"}` · `{"status":"error","error":"..."}` |
 
 `POST /acquire` body: `{spotify_url, quality, services, output_dir, filename_stem, timeout_s, isrc}` (`isrc` optional). The file
 is written to `{output_dir}/{filename_stem}.flac` — `output_dir` is the shared staging volume, mounted
 into **both** containers at the same absolute path so the returned path resolves on the API side too.
+
+Error classification:
+- `not_found` is returned **only** when every attempted provider affirmatively reports that the
+  track (or requested lossless tier) is absent from its catalog and no provider suffered an upstream
+  outage, auth, session, config, or transport error.
+- `error` is returned for upstream outages (e.g. HTTP 403/429/503, dead relays, Cloudflare/session
+  failures, missing extensions, timeouts) so MusicHoarder stops the chain and retries instead of
+  silently falling through on every track.
 
 ## Enable it (Compose)
 
@@ -40,10 +52,11 @@ COMPOSE_PROFILES=spotiflac          # starts the sidecar container
 SPOTIFLAC_SIDECAR_URL=http://spotiflac:8000
 # The default chain already leads with spotiflac (spotiflac -> slskd -> yt-dlp), so DOWNLOAD_PROVIDER_*
 # only needs setting to change that order.
-# optional: pin the image / use your own backends
+# optional: pin the image / use your own backends / override extension registry
 # SPOTIFLAC_VERSION=latest
 # SPOTIFLAC_TIDAL_CUSTOM_API=...
 # SPOTIFLAC_QOBUZ_LOCAL_API_URL=...
+# SPOTIFLAC_REGISTRIES=...
 ```
 
 Then `docker compose up -d`. Leave `COMPOSE_PROFILES` unset and the sidecar never starts.
@@ -82,12 +95,13 @@ docker run --rm -p 8000:8000 \
   spotiflac-sidecar
 ```
 
-## Optional: self-hosted backends
+## Optional: self-hosted backends & registries
 
-Instead of the built-in community relay, point at your own instances:
+Instead of the default community relay, point at your own instances:
 
-- `SPOTIFLAC_TIDAL_CUSTOM_API` — a self-hosted hifi-api URL
-- `SPOTIFLAC_QOBUZ_LOCAL_API_URL` — a local Qobuz-DL stream API URL
+- `SPOTIFLAC_TIDAL_CUSTOM_API` — a self-hosted hifi-api URL (forwarded to `tidal-web`'s `customEndpoint`)
+- `SPOTIFLAC_QOBUZ_LOCAL_API_URL` — a local Qobuz-DL / `qobuz-rest-api` URL (forwarded to `qobuz-web`'s `customEndpoint`)
+- `SPOTIFLAC_REGISTRIES` (or `MORNYE_REGISTRIES`) — comma-separated Mornye extension registry URLs; defaults to `https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry-unified.json`
 
 ## Notes
 
@@ -95,16 +109,21 @@ Instead of the built-in community relay, point at your own instances:
   `/data/downloads`, which matches the API's `MusicEnricher__DownloadDirectory` in the self-host
   compose) and the filename is limited to a safe charset. If you run the API with a non-default
   download dir, set `SPOTIFLAC_STAGING_DIR` on the sidecar to match.
-- **Pin the module.** It ships frequently (v1.3.1 as of Jul 2026); bump `requirements.txt` deliberately.
-- The `SpotiFLAC()` return value is undocumented, so the wrapper decides success by checking the output
-  file exists and is non-empty. If the module API changes, adjust `_run_spotiflac` / `_looks_like_no_source`.
+- **Pin the module.** `mornye` ships frequently (`v2.2.8`); bump `requirements.txt` deliberately
+  and verify both the extension registry and a live track download.
+- **Extension runtime dependencies.** `mornye` 2.x executes provider integrations (`qobuz-web`,
+  `tidal-web`) as Node.js extensions and bootstraps signed gateway sessions via headless Chromium +
+  Xvfb (`tini` runs as PID 1 to reap child processes). On first download after container start,
+  session bootstrap takes ~15–25s; subsequent downloads reuse the persisted session (~5s).
 - Amazon is out of scope (needs CENC decryption) — stick to Tidal/Qobuz (and Deezer if you want a third).
-- **Explicit vs clean.** The module resolves the Spotify track to Tidal/Qobuz by its ISRC, so it fetches
-  the edition that Spotify id names: a clean edit's id yields a clean file. Choosing the edition is
-  MusicHoarder's job: with `StreamingFlac:PreferExplicit` (on by default) the API swaps a clean edit's id
-  for its explicit edition's before calling `/acquire`, and sends that track's ISRC as `isrc`. The
-  module's own ISRC lookup can come back empty, and it then searches by title, which picked the clean
-  single of an explicit track. So the wrapper answers the module's ISRC lookup with the sent ISRC for
-  that Spotify id, and makes Qobuz's title search prefer an explicit hit with the requested title for an
-  explicit Spotify track. Both wrap private names of the pinned module; check they still apply when you
-  bump `requirements.txt` (a warning is logged at the first download when one does not).
+- **Liveness vs. provider readiness.** Docker/Swarm `HEALTHCHECK` polls `GET /live`, which only checks local process/runtime readiness (`node` installed) so upstream Tidal/Qobuz outages never cause Swarm to restart the container or block rollouts. `GET /health` probes upstream providers and returns `503` when zero lossless providers are reachable.
+- **Runtime hooks.** The wrapper applies two targeted runtime patches to `mornye` / its `utilities`
+  extension:
+  1. **ISRC forwarding:** answers `IsrcHelper.get_isrc_async` with the ISRC MusicHoarder sent for
+     that Spotify id so edition selection (`StreamingFlac:PreferExplicit`) doesn't lose the exact
+     ISRC when third-party ISRC lookups come back empty.
+  2. **HTTP/1.1 signed-session client:** wraps `signed_session_mobile.httpx` with a module-scoped
+     proxy forcing `http2=False` (preserving all other `httpx.AsyncClient` kwargs) because
+     Cloudflare rejects Python `h2` HTTP/2 fingerprints on the signed-session gateway with HTTP 403
+     before session verification can run.
+  Check both still apply when bumping `requirements.txt`.
