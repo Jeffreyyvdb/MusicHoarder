@@ -86,4 +86,74 @@ public class TagLibLibraryTagWriterPropertyTests
         Year = 2020,
         TrackNumber = 1,
     };
+
+    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+
+    private static readonly Gen<(string Fixture, double Keep)> CutShort =
+        Gen.Select(Gen.OneOf("silence.mp3", "silence.flac", "silence.opus", "silence.m4a"), Gen.Double[0, 1]);
+
+    [Fact]
+    [Trait("Regression", "#467")]
+    public void A_file_cut_short_so_the_tagger_cannot_open_it_is_refused_as_unreadable()
+    {
+        CutShort.Sample((fixture, keep) => WithCutCopy(fixture, keep, path =>
+        {
+            var opens = Record.Exception(() => TagLib.File.Create(path).Dispose()) is null;
+            var error = WriteFixture(path, fixture);
+            if (!opens)
+                Assert.IsType<UnreadableAudioFileException>(error);
+        }));
+    }
+
+    [Fact(Skip = "Production gap: a FLAC cut to 2/9 of silence.flac opens, then Save throws TagLib.CorruptFileException "
+        + "(\"Data count not equal to block size.\"), which is not translated, so the build retries it to the cap. "
+        + "Seed 0AboxJZeazV9.")]
+    [Trait("Regression", "#467")]
+    public void A_file_cut_short_anywhere_is_either_tagged_or_refused_as_unreadable()
+    {
+        CutShort.Sample((fixture, keep) => WithCutCopy(fixture, keep, path =>
+        {
+            var error = WriteFixture(path, fixture);
+            Assert.True(error is null or UnreadableAudioFileException, $"{error?.GetType().Name}: {error?.Message}");
+        }));
+    }
+
+    private static Exception? WriteFixture(string path, string fixture)
+    {
+        var song = Song(Path.GetExtension(fixture));
+        return Record.Exception(() => new TagLibLibraryTagWriter()
+            .WriteTagsAsync(path, song, AlbumIdentity.FromSong(song)).GetAwaiter().GetResult());
+    }
+
+    private static void WithCutCopy(string fixture, double keep, Action<string> act)
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(FixtureDir, fixture));
+        var path = Path.Combine(Path.GetTempPath(), $"mh-tagprop-{Guid.NewGuid():N}{Path.GetExtension(fixture)}");
+        File.WriteAllBytes(path, bytes[..(int)(bytes.Length * keep)]);
+        try
+        {
+            act(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static SongMetadata Song(string extension) => new()
+    {
+        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+        SourcePath = "/source/song",
+        FileSizeBytes = 1,
+        FileName = "song",
+        Extension = extension,
+        LastModifiedUtc = DateTime.UtcNow,
+        IndexedAtUtc = DateTime.UtcNow,
+        Title = "A Title",
+        Album = "An Album",
+        Artist = "An Artist",
+        AlbumArtist = "An Artist",
+        Year = 2020,
+        TrackNumber = 1,
+    };
 }

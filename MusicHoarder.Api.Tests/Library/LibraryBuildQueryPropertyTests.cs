@@ -112,4 +112,58 @@ public class LibraryBuildQueryPropertyTests
         EnrichmentStatus = status,
         LyricsStatus = LyricsStatus.Fetched,
     };
+
+    private static readonly Guid[] Owners = [Guid.Parse("11111111-0000-0000-0000-000000000001"), Guid.Parse("11111111-0000-0000-0000-000000000002")];
+
+    private static readonly Gen<string> SourcePath = Gen.Int[0, 5].Select(i => $"/downloads/upgrade-{i}.flac");
+
+    private static readonly Gen<(Guid Owner, string Path)> OwnedPath =
+        Gen.Select(Gen.OneOf(Owners), SourcePath);
+
+    private static readonly Gen<(Guid Owner, string Path, UpgradeRequestStatus Status)> Request =
+        Gen.Select(Gen.OneOf(Owners), SourcePath, Gen.OneOf(Enum.GetValues<UpgradeRequestStatus>()));
+
+    [Fact]
+    [Trait("Regression", "#485")]
+    public void An_upgrade_download_awaiting_ingest_is_never_built_and_nothing_else_is_held_back()
+    {
+        Gen.Select(OwnedPath.Array[1, 6], Request.Array[0, 6]).Sample((songs, requests) =>
+        {
+            var rows = songs.Select((s, i) => Row(i + 1, s.Owner, s.Path)).ToList();
+            var upgradeRequests = requests.Select(r => new UpgradeRequest
+            {
+                OwnerUserId = r.Owner,
+                DownloadedFilePath = r.Path,
+                Status = r.Status,
+            }).ToList();
+
+            var built = LibraryBuildQuery
+                .BuildCandidates(rows.AsQueryable(), null, 5, upgradeRequests: upgradeRequests.AsQueryable())
+                .Select(s => s.Id)
+                .ToHashSet();
+
+            foreach (var row in rows)
+            {
+                var awaitingIngest = requests.Any(r =>
+                    r.Status == UpgradeRequestStatus.AwaitingIngest && r.Owner == row.OwnerUserId && r.Path == row.SourcePath);
+                Assert.Equal(!awaitingIngest, built.Contains(row.Id));
+            }
+        });
+    }
+
+    private static SongMetadata Row(int id, Guid owner, string sourcePath) => new()
+    {
+        Id = id,
+        OwnerUserId = owner,
+        SourcePath = sourcePath,
+        FileName = Path.GetFileName(sourcePath),
+        Extension = ".flac",
+        FileSizeBytes = 1,
+        LastModifiedUtc = DateTime.UtcNow,
+        IndexedAtUtc = DateTime.UtcNow,
+        Artist = "Artist",
+        Title = "Title",
+        EnrichmentStatus = EnrichmentStatus.Matched,
+        LibraryBuildStatus = LibraryBuildStatus.Pending,
+    };
 }

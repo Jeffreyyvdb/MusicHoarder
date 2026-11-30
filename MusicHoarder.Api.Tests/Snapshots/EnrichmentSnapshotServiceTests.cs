@@ -242,7 +242,7 @@ public class EnrichmentSnapshotServiceTests
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
-    private static EnrichmentSnapshotService CreateService(
+    internal static EnrichmentSnapshotService CreateService(
         MusicHoarderDbContext db, MusicEnricherOptions? enricherOptions = null) =>
         new(db,
             new Monitor<MusicEnricherOptions>(enricherOptions ?? new MusicEnricherOptions()),
@@ -251,7 +251,7 @@ public class EnrichmentSnapshotServiceTests
 
     private static int _seq;
 
-    private static SongMetadata AddSong(
+    internal static SongMetadata AddSong(
         MusicHoarderDbContext db, EnrichmentStatus status, double? confidence = null,
         string? matchedBy = null, bool isDuplicate = false)
     {

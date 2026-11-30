@@ -29,4 +29,40 @@ public class QualityGradingPromptPropertyTests
          select (g.score, Reply: prose + g.Json[..cut]))
             .Sample((score, reply) => Assert.Equal(score, QualityGradingPrompt.Parse(reply).Score));
     }
+
+    private static readonly Gen<string> Noise =
+        Gen.String[Gen.Char['a', 'z'], 1, 8].Array[0, 6].Select(words => string.Join(' ', words));
+
+    private static readonly Gen<string> GradelessKey = Gen.OneOf(
+        Gen.OneOf("analysis", "reasoning", "summary", "notes", "commentary"),
+        Gen.String[Gen.Char['a', 'z'], 1, 8].Where(k => k is not ("score" or "verdict" or "final")));
+
+    private static readonly Gen<string> GradelessObject =
+        Gen.Select(GradelessKey, Noise).Array[0, 4].Select(fields =>
+            JsonSerializer.Serialize(fields.DistinctBy(f => f.Item1).ToDictionary(f => f.Item1, f => f.Item2)));
+
+    [Fact]
+    [Trait("Regression", "011a3a64")]
+    public void A_reply_without_a_score_or_a_verdict_holds_no_grade()
+    {
+        Gen.Select(Noise, GradelessObject, Noise).Sample((before, json, after) =>
+            Assert.False(QualityGradingPrompt.TryParse($"{before}{json}{after}", out _)));
+    }
+
+    [Fact]
+    [Trait("Regression", "011a3a64")]
+    public void A_grade_leaked_as_a_string_under_final_is_read_as_that_grade()
+    {
+        Gen.Select(Noise, Gen.Int[0, 100]).Sample((analysis, score) =>
+        {
+            var reply = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["analysis"] = analysis,
+                ["final"] = JsonSerializer.Serialize(new { score }),
+            });
+
+            Assert.True(QualityGradingPrompt.TryParse(reply, out var grade));
+            Assert.Equal(score, grade.Score);
+        });
+    }
 }

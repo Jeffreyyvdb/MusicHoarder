@@ -7,6 +7,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sync;
+using MusicHoarder.Api.Tests.Enrichment;
 
 namespace MusicHoarder.Api.Tests.Sync;
 
@@ -95,4 +96,53 @@ public class SyncIngestServicePropertyTests
         public T Get(string? name) => value;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
+
+    private const string SyncedDir = "/synced";
+
+    [Fact]
+    [Trait("Regression", "#426")]
+    public Task Same_audio_asks_for_a_byte_repair_only_when_no_local_copy_holds_the_offered_bytes() =>
+        Gen.Long[1_000, 1_100].Array[1, 5]
+            .SelectMany(sizes => Gen.OneOf(Gen.OneOf(sizes), Gen.Long[1_000, 1_100]).Select(offered => (sizes, offered)))
+            .SampleAsync(async (localSizes, offeredSize) =>
+        {
+            await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+            for (var i = 0; i < localSizes.Length; i++)
+                db.Songs.Add(LocalSong(i + 1, localSizes[i]));
+            await db.SaveChangesAsync();
+            var service = new SyncIngestService(
+                db, new OwnerLookupService(), new JobManager(),
+                new StaticOptionsMonitor<SyncOptions>(new SyncOptions
+                {
+                    Mode = SyncMode.Receive,
+                    ApiKey = new string('k', 40),
+                    SyncedSourceDirectory = SyncedDir,
+                    DurationToleranceMs = 3000,
+                }),
+                NullLogger<SyncIngestService>.Instance);
+
+            var check = await service.CheckAsync(
+                new SyncCheckRequest("FP1", null, null, null, null, null, ".opus", 128, FileSizeBytes: offeredSize), default);
+
+            var held = localSizes.Contains(offeredSize);
+            Assert.Equal(held ? SyncVerdict.PresentSameOrBetter : SyncVerdict.PresentDifferentBytes, check.Verdict);
+        });
+
+    private static SongMetadata LocalSong(int id, long size) => new()
+    {
+        Id = id,
+        OwnerUserId = WellKnownUsers.OwnerId,
+        SourcePath = $"{SyncedDir}/Artist {id}/track [{id:x4}].opus",
+        FileSizeBytes = size,
+        FileName = $"track [{id:x4}].opus",
+        Extension = ".opus",
+        LastModifiedUtc = DateTime.UtcNow,
+        IndexedAtUtc = DateTime.UtcNow,
+        Fingerprint = "FP1",
+        Artist = "Artist",
+        Title = "Song",
+        Bitrate = 128,
+        EnrichmentStatus = EnrichmentStatus.Matched,
+    };
 }

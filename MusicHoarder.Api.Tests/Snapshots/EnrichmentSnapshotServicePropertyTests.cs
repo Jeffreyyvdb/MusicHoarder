@@ -88,4 +88,31 @@ public class EnrichmentSnapshotServicePropertyTests
         public T Get(string? name) => value;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
+
+    [Fact]
+    [Trait("Regression", "f53c9e9a")]
+    public Task A_snapshot_refreshed_in_place_from_a_background_scope_holds_one_row_per_song() =>
+        Gen.Select(Gen.Int[1, 6], Gen.Double[0, 1].Array[1, 5]).SampleAsync(async (songCount, refreshes) =>
+        {
+            // A hosted service's context: a request-less current-user accessor, so the tenancy filters are on.
+            await using var db = new MusicHoarderDbContext(
+                new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options,
+                new HttpContextCurrentUserAccessor(new Microsoft.AspNetCore.Http.HttpContextAccessor()));
+            var songs = Enumerable.Range(0, songCount)
+                .Select(_ => EnrichmentSnapshotServiceTests.AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4))
+                .ToList();
+            await db.SaveChangesAsync();
+            var service = EnrichmentSnapshotServiceTests.CreateService(db);
+            await service.CaptureAsync(WellKnownUsers.OwnerId, SnapshotTrigger.PipelineRun, null);
+
+            foreach (var confidence in refreshes)
+            {
+                songs[(int)(confidence * (songCount - 1))].MatchConfidence = confidence;
+                await db.SaveChangesAsync();
+                await service.CaptureAsync(WellKnownUsers.OwnerId, SnapshotTrigger.PipelineRun, null);
+
+                var rows = await db.EnrichmentSnapshotSongs.IgnoreQueryFilters().Select(s => s.SongId).ToListAsync();
+                Assert.Equal(songs.Select(s => s.Id).Order(), rows.Order());
+            }
+        });
 }

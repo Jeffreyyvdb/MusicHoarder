@@ -895,7 +895,7 @@ public class AlbumCompletionSweepTests
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
     }
 
-    private static CanonicalAlbum AddCanonicalAlbum(
+    internal static CanonicalAlbum AddCanonicalAlbum(
         MusicHoarderDbContext db, string artist, string album, params string[] trackTitles)
         => AddCanonicalAlbumAs(db, artist, album, displayArtist: null, trackTitles);
 
@@ -920,7 +920,7 @@ public class AlbumCompletionSweepTests
         return row;
     }
 
-    private static SongMetadata Song(
+    internal static SongMetadata Song(
         string sourcePath, string? albumArtist, string album, string title, int track, string? artist = null) => new()
         {
             OwnerUserId = WellKnownUsers.OwnerId,
@@ -939,7 +939,7 @@ public class AlbumCompletionSweepTests
             TrackNumber = track,
         };
 
-    private static AlbumCompletionSweep CreateSweep(
+    internal static AlbumCompletionSweep CreateSweep(
         MusicHoarderDbContext db,
         bool runtimeEnabled = true,
         Action<MusicEnricherOptions>? configure = null,
@@ -965,7 +965,7 @@ public class AlbumCompletionSweepTests
             NullLogger<AlbumCompletionSweep>.Instance);
     }
 
-    private static MusicHoarderDbContext NewContext()
+    internal static MusicHoarderDbContext NewContext()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
