@@ -155,20 +155,13 @@ public static class ServiceCollectionExtensions
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
-        // Pick the magic-link sender at startup: Resend when an API key is configured, otherwise
-        // the console-logging fallback. Registered as a singleton; no Resend → no Resend client.
-        services.AddSingleton<IMagicLinkSender>(sp =>
-        {
-            var resendOpts = sp.GetRequiredService<IOptionsMonitor<ResendOptions>>().CurrentValue;
-            if (string.IsNullOrWhiteSpace(resendOpts.ApiKey))
-                return sp.GetRequiredService<ConsoleMagicLinkSender>();
-            var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            return new ResendMagicLinkSender(
-                http,
-                sp.GetRequiredService<IOptionsMonitor<ResendOptions>>(),
-                sp.GetRequiredService<ConsoleMagicLinkSender>(),
-                sp.GetRequiredService<ILogger<ResendMagicLinkSender>>());
-        });
+        // Resend when an API key is set, the console fallback otherwise. The sender decides per send,
+        // from the live options, so a key saved in Settings takes effect without a restart.
+        services.AddSingleton<IMagicLinkSender>(sp => new ResendMagicLinkSender(
+            new HttpClient { Timeout = TimeSpan.FromSeconds(10) },
+            sp.GetRequiredService<IOptionsMonitor<ResendOptions>>(),
+            sp.GetRequiredService<ConsoleMagicLinkSender>(),
+            sp.GetRequiredService<ILogger<ResendMagicLinkSender>>()));
 
         services.AddDataProtection()
             .SetApplicationName("MusicHoarder")
@@ -531,7 +524,7 @@ public static class ServiceCollectionExtensions
             {
                 BaseAddress = new Uri("https://api.acoustid.org/")
             };
-            var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
+            var options = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
             var logger = sp.GetRequiredService<ILogger<AcoustIdService>>();
             return new AcoustIdService(httpClient, options, logger);
         });

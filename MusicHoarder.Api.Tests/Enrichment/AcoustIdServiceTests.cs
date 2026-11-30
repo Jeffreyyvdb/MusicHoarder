@@ -66,13 +66,52 @@ public class AcoustIdServiceTests
             }
             """;
         var httpClient = new HttpClient(new StubHandler(json)) { BaseAddress = new Uri("https://api.acoustid.org/") };
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
             AcoustIdApiKey = "test-key",
         });
         return new AcoustIdService(httpClient, options, NullLogger<AcoustIdService>.Instance).LookupAsync("fp", 200);
+    }
+
+    [Fact]
+    public async Task Lookup_UsesAKeySavedAfterTheServiceWasBuilt()
+    {
+        var urls = new List<string>();
+        var httpClient = new HttpClient(new RecordingHandler(urls)) { BaseAddress = new Uri("https://api.acoustid.org/") };
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+        });
+        var service = new AcoustIdService(httpClient, options, NullLogger<AcoustIdService>.Instance);
+
+        Assert.Null(await service.LookupAsync("fp", 200));
+        Assert.Empty(urls);
+
+        options.CurrentValue = new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+            AcoustIdApiKey = "saved-later",
+        };
+        await service.LookupAsync("fp", 200);
+
+        Assert.Single(urls);
+        Assert.Contains("client=saved-later", urls[0]);
+    }
+
+    private sealed class RecordingHandler(List<string> urls) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            urls.Add(request.RequestUri!.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{ \"status\": \"ok\", \"results\": [] }", Encoding.UTF8, "application/json"),
+            });
+        }
     }
 
     private sealed class StubHandler(string json) : HttpMessageHandler
