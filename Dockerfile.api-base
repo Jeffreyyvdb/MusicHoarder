@@ -11,17 +11,19 @@
 #   - deno                  → JS runtime yt-dlp REQUIRES to solve YouTube's player challenge
 #                             ("No supported JavaScript runtime could be found" → ERROR otherwise).
 #                             yt-dlp auto-detects it on PATH. Keep in sync with ./Dockerfile (preview).
-#   - curl / unzip          → container healthchecks + fetching the yt-dlp & deno binaries.
-FROM mcr.microsoft.com/dotnet/aspnet:11.0
+#   - curl / unzip          → container healthchecks + fetching the deno binary.
 
-# Pinned tool versions. The checksums are the ones each project publishes for the asset
-# (yt-dlp: SHA2-256SUMS, deno: <asset>.sha256sum); the build fails if a download differs.
-# .github/workflows/tool-pins.yml opens a PR when a newer release is out. Keep these four lines
-# identical in Dockerfile and Dockerfile.api-base.
+# yt-dlp is fetched in a stage of its own so that the runtime stage can take it with a plain
+# `COPY --link`: that layer does not depend on the ones under it, and a deno bump leaves it alone.
+# (--link is not applied to a copy that also sets a mode, hence the mode is set here.) --checksum
+# fails the build on a mismatch, as `sha256sum -c` does for deno.
+FROM scratch AS ytdlp
 ARG YTDLP_VERSION=2026.11.23
 ARG YTDLP_SHA256=249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d
-ARG DENO_VERSION=v2.9.8
-ARG DENO_SHA256=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+ADD --chmod=755 --checksum=sha256:${YTDLP_SHA256} \
+    https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux /yt-dlp
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libchromaprint-tools \
@@ -29,15 +31,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     unzip \
     ca-certificates \
-    && curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux" -o /usr/local/bin/yt-dlp \
-    && echo "${YTDLP_SHA256}  /usr/local/bin/yt-dlp" | sha256sum -c - \
-    && chmod a+rx /usr/local/bin/yt-dlp \
-    && curl -fsSL "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" -o /tmp/deno.zip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pinned tool versions. The checksums are the ones each project publishes for the asset
+# (yt-dlp: SHA2-256SUMS, deno: <asset>.sha256sum); the build fails if a download differs.
+# .github/workflows/tool-pins.yml opens a PR when a newer release is out. Keep these four ARG
+# lines identical in Dockerfile and Dockerfile.api-base.
+#
+# The deno pair sits below the apt layer on purpose, and the yt-dlp pair in its own stage: a RUN
+# is rebuilt when any ARG declared above it changes, used or not, so pins at the top of this stage
+# would make every bump reinstall ffmpeg. Here a deno bump rebuilds the deno layer and a yt-dlp
+# bump the yt-dlp layer, and nothing else.
+ARG DENO_VERSION=v2.9.8
+ARG DENO_SHA256=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+RUN curl -fsSL "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" -o /tmp/deno.zip \
     && echo "${DENO_SHA256}  /tmp/deno.zip" | sha256sum -c - \
     && unzip -o /tmp/deno.zip -d /usr/local/bin \
     && chmod a+rx /usr/local/bin/deno \
-    && rm -f /tmp/deno.zip \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -f /tmp/deno.zip
+
+COPY --link --from=ytdlp /yt-dlp /usr/local/bin/yt-dlp
 
 # Runs the app as PUID/PGID when they are set, else as root (see the script). The SDK container
 # target keeps this ENTRYPOINT and passes the app command as its arguments, because the API project
