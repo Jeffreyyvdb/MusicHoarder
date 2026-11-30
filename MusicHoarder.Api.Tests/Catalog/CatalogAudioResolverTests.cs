@@ -131,8 +131,13 @@ public class CatalogAudioResolverTests
             NullLogger<CatalogAudioResolver>.Instance);
 
         var calls = new[] { "1", "2", "3", "4" }.Select(id => Task.Run(() => resolver.ResolveAsync(id, default))).ToList();
+        // Wait for two runs rather than a fixed time: under a busy thread pool the calls can take
+        // longer than any fixed delay just to start. Then give a third the chance to slip in.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (Volatile.Read(ref running) < 2 && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
         await Task.Delay(300);
-        var peakWhileBlocked = peak;
+        var peakWhileBlocked = Volatile.Read(ref peak);
         gate.SetResult();
         await Task.WhenAll(calls);
 

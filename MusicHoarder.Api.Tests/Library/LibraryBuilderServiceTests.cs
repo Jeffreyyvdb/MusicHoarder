@@ -1777,7 +1777,7 @@ public class LibraryBuilderServiceTests
             song.SourcePath == sourcePath ? escapingPath : inner.ResolveLegacyPath(song);
     }
 
-    private static LibraryBuilderService CreateService(
+    internal static LibraryBuilderService CreateService(
         MusicHoarderDbContext db,
         IFileSystem fileSystem,
         ILibraryTagWriter tagWriter,
@@ -1829,7 +1829,7 @@ public class LibraryBuilderServiceTests
             NullLogger<LibraryBuilderService>.Instance);
     }
 
-    private static SongMetadata CreateMatchedSong(
+    internal static SongMetadata CreateMatchedSong(
         string sourcePath,
         long size,
         string title = "Track",
@@ -1870,7 +1870,7 @@ public class LibraryBuilderServiceTests
         };
     }
 
-    private static MusicHoarderDbContext CreateDbContext()
+    internal static MusicHoarderDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
@@ -1878,7 +1878,7 @@ public class LibraryBuilderServiceTests
         return new MusicHoarderDbContext(options);
     }
 
-    private sealed class RecordingTagWriter : ILibraryTagWriter
+    internal sealed class RecordingTagWriter : ILibraryTagWriter
     {
         public List<string> Paths { get; } = [];
         // The album identity each track was tagged with, keyed by source path (the temp path varies).
@@ -2095,7 +2095,7 @@ public class LibraryBuilderServiceTests
     // Hands out the shared context, but from the SECOND scope onward first applies a mutation —
     // modeling another actor changing rows after the builder selected its candidates and ran its
     // guards (scope 1: candidate query) but before ProcessTrackAsync re-reads them (scope 2+).
-    private sealed class MutateFromSecondScopeFactory(
+    internal sealed class MutateFromSecondScopeFactory(
         MusicHoarderDbContext db, ILibraryTagWriter tagWriter, Action<MusicHoarderDbContext> mutate)
         : IServiceScopeFactory
     {
