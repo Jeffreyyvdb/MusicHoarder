@@ -258,30 +258,80 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
     private static string[] SingleOrEmpty(string? value)
         => NullIfEmpty(value) is string v ? [v] : [];
 
+    private const string DashMean = "com.apple.iTunes";
+
+    // TagLibSharp's own box ids (TagLib.Mpeg4.BoxType) are internal.
+    private static readonly TagLib.ByteVector DashBox = TagLib.ByteVector.FromString("----", TagLib.StringType.Latin1);
+    private static readonly TagLib.ByteVector MeanBox = TagLib.ByteVector.FromString("mean", TagLib.StringType.Latin1);
+    private static readonly TagLib.ByteVector NameBox = TagLib.ByteVector.FromString("name", TagLib.StringType.Latin1);
+    private static readonly TagLib.ByteVector DataBox = TagLib.ByteVector.FromString("data", TagLib.StringType.Latin1);
+
     /// <summary>
-    /// Writes (or clears) an iTunes freeform dash atom, mirroring the empty-array handling of the
-    /// ID3/Xiph helpers above. TagLibSharp stores a multi-value dash atom as one DASH box per value,
-    /// and its <c>SetDashBoxes</c> only rewrites the boxes that already exist when the atom is
-    /// present: a shorter list leaves the surplus boxes behind ("Alice" over "Alice; Bob" reads back
-    /// both), a longer one is cut to the old count, and an empty one dereferences
-    /// <c>datastring[0]</c> and throws <see cref="IndexOutOfRangeException"/> (issue #239). So every
-    /// write first removes the existing boxes, then writes the new list onto a clean atom.
+    /// Writes (or clears) an iTunes freeform ("----") atom as one atom holding the mean, the name and
+    /// one data box per value, the layout Picard and mutagen write. TagLibSharp's own multi-value
+    /// writer cannot be used. Its <c>SetDashBoxes</c> rewrites only the data boxes an existing atom
+    /// already has, so a shorter list leaves the old values behind and a longer one is cut to the
+    /// old count. It throws on an empty list (#239). And when it does build a fresh atom, it adds that
+    /// atom once per value, so a file saved with N values holds N copies of it. So every write first
+    /// removes every atom of that name, then builds the new one.
     /// </summary>
     private static void SetDash(TagLib.Mpeg4.AppleTag apple, string name, string[] values)
     {
-        const string mean = "com.apple.iTunes";
-        // GetDashBoxes returns null when the atom is absent. SetDashBox("") removes only a single box,
-        // so clear them one at a time until none remain (bounded so a non-progressing remove can't spin).
-        for (var guard = 0; apple.GetDashBoxes(mean, name)?.Length > 0 && guard < 64; guard++)
+        // The tag offers no way to remove an atom other than SetDashBox(""), one atom per call. It finds
+        // the atom by a case-insensitive name but its parent by an exact one, and dereferences that
+        // parent unchecked, so each call names the atom exactly as the file spells it ("Artists" from
+        // another tagger). It also creates an atom instead when the one it found holds no data box,
+        // so give such an atom one first. The count bounds the loop: each call removes an atom.
+        var existing = DashAtoms(apple, name).Count;
+        for (var i = 0; i < existing && DashAtoms(apple, name) is [var atom, ..]; i++)
         {
-            apple.SetDashBox(mean, name, string.Empty);
+            if (atom.Box.GetChild(DataBox) is null)
+            {
+                atom.Box.AddChild(DashData(string.Empty));
+            }
+
+            apple.SetDashBox(DashMean, atom.Name, string.Empty);
         }
 
-        if (values.Length > 0)
+        if (DashAtoms(apple, name).Count > 0)
         {
-            apple.SetDashBoxes(mean, name, values);
+            throw new InvalidOperationException($"Could not clear the {name} atom before rewriting it.");
+        }
+
+        if (values.Length == 0)
+        {
+            return;
+        }
+
+        // With no atom left, SetDashBox creates one (mean, name, data); the other values join it.
+        apple.SetDashBox(DashMean, name, values[0]);
+        var created = DashAtoms(apple, name).Single().Box;
+        foreach (var value in values.Skip(1))
+        {
+            created.AddChild(DashData(value));
         }
     }
+
+    /// <summary>The freeform atoms TagLibSharp would match for this name: same mean, name in any case.</summary>
+    private static List<(TagLib.Mpeg4.Box Box, string Name)> DashAtoms(TagLib.Mpeg4.AppleTag apple, string name)
+    {
+        var atoms = new List<(TagLib.Mpeg4.Box, string)>();
+        foreach (var box in apple)
+        {
+            if (box.BoxType == DashBox
+                && box.GetChild(MeanBox) is TagLib.Mpeg4.AppleAdditionalInfoBox { Text: DashMean }
+                && box.GetChild(NameBox) is TagLib.Mpeg4.AppleAdditionalInfoBox { Text: { } atomName }
+                && atomName.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                atoms.Add((box, atomName));
+            }
+        }
+
+        return atoms;
+    }
+
+    private static TagLib.Mpeg4.AppleDataBox DashData(string value)
+        => new(new TagLib.ByteVector(), (uint)TagLib.Mpeg4.AppleDataBox.FlagType.ContainsText) { Text = value };
 
     private static void SetId3UserText(TagLib.Id3v2.Tag id3, string description, string[] values)
     {
