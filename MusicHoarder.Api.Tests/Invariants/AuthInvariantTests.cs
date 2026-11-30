@@ -16,8 +16,6 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 public class AuthInvariantTests
 {
-    // ---- Capabilities -------------------------------------------------------------------------
-
     [Fact]
     public void CapabilityDefaults_All_is_every_defined_flag()
     {
@@ -58,11 +56,6 @@ public class AuthInvariantTests
         Assert.Equal(roles.Count * masks.Count * masks.Count, cases);
     }
 
-    /// <summary>
-    /// Every read of the raw <see cref="CurrentUser.Capabilities"/> in the compiled API, outside the
-    /// record's own members. Authorization must go through <see cref="CurrentUser.Can"/> or
-    /// <see cref="CurrentUser.Effective"/>.
-    /// </summary>
     [Fact]
     public void Nothing_reads_the_raw_capability_column_of_the_current_user()
     {
@@ -75,8 +68,6 @@ public class AuthInvariantTests
             .ToList();
         Assert.True(readers.Count == 0, "reads CurrentUser.Capabilities directly: " + string.Join("; ", readers));
     }
-
-    // ---- Session cache invalidation -----------------------------------------------------------
 
     private static readonly HashSet<string> CachedUserMembers =
     [
@@ -235,10 +226,6 @@ public class AuthInvariantTests
         typeof(AuthService).GetMethod(nameof(AuthService.InvalidateUser))!,
     ];
 
-    /// <summary>
-    /// Owners (source methods, with their lambdas and async bodies folded in) that write a cached
-    /// field and contain no call to InvalidateSession/InvalidateUser after a save.
-    /// </summary>
     internal static SortedDictionary<string, SortedSet<string>> UninvalidatedWrites()
     {
         var byOwner = new Dictionary<string, List<MethodBase>>();
@@ -267,10 +254,6 @@ public class AuthInvariantTests
         return result;
     }
 
-    /// <summary>
-    /// The writes that leave a cached session as it was, each with why that is safe, plus one that is
-    /// not (pinned in the counterexample test below). Anything new fails here.
-    /// </summary>
     private static readonly Dictionary<string, string[]> KnownUninvalidated = new()
     {
         // Session.ExpiresAtUtc: the sliding extension writes the very object it then caches.
@@ -353,8 +336,6 @@ public class AuthInvariantTests
         await using var verify = ctx();
         return (after!.Value.User.DisplayName, (await verify.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).DisplayName);
     }
-
-    // ---- Demo session cap ---------------------------------------------------------------------
 
     /// <summary>
     /// Bounded: limit 1-4; 0-5 live demo sessions before the login, each issued at one of two

@@ -10,8 +10,8 @@ using MusicHoarder.Api.Tests.Audio;
 namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
-/// Invariants of the <c>?format=wav</c> stream (slice F1). The arithmetic is proved for unbounded
-/// integers in <c>invariants/F1/wav_range.py</c>; these tests close the model gap by replaying that
+/// Invariants of the <c>?format=wav</c> stream. The arithmetic is proved for unbounded
+/// integers in <c>invariants/audio/wav_range.py</c>; these tests close the model gap by replaying that
 /// script's cases against the real code, and check every range of a few small streams end to end.
 /// </summary>
 public sealed class WavRangeInvariantTests : IDisposable
@@ -59,7 +59,6 @@ public sealed class WavRangeInvariantTests : IDisposable
             lifetime.Aborted);
     }
 
-    /// <summary>What a range of the stream must hold: the header, then decoder byte <c>p - 44</c> at position <c>p</c>.</summary>
     private static byte[] FullStream(long frames)
     {
         var header = WavStreamResult.Header(frames);
@@ -140,7 +139,6 @@ public sealed class WavRangeInvariantTests : IDisposable
         Assert.True(checkedRanges > 15_000, $"only {checkedRanges} satisfiable ranges checked");
     }
 
-    /// <summary>Lazily produces <see cref="FakePcmDecoder.PatternAt"/> bytes, so a six-hour stream costs nothing.</summary>
     private sealed class LazyPatternDecoder(long frames) : IPcmDecoder
     {
         public List<long> Opened { get; } = [];
@@ -194,7 +192,7 @@ public sealed class WavRangeInvariantTests : IDisposable
     public async Task The_smt_model_agrees_with_the_real_code_on_its_4000_random_cases()
     {
         var cases = JsonSerializer.Deserialize<List<ModelCase>>(
-            await File.ReadAllTextAsync(RepoFile("invariants/F1/wav_range_cases.json")),
+            await File.ReadAllTextAsync(RepoFile("invariants/audio/wav_range_cases.json")),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         Assert.Equal(4000, cases.Count);
 
@@ -243,8 +241,6 @@ public sealed class WavRangeInvariantTests : IDisposable
         }
         Assert.True(executed > 500, $"only {executed} model cases served end to end");
     }
-
-    // ── ffmpeg: the lead-in drop must make a part-way decode bit-identical to a decode from the start ──
 
     private static FfmpegPcmDecoder RealDecoder() =>
         new(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StreamDecodeConcurrency = 16 }),

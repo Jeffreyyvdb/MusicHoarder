@@ -28,7 +28,6 @@ export type Dev = string;
 
 export interface ServerSession {
   version: number;
-  /** Claims processed (only read by the dropStaleCommands fix). */
   claims: number;
   active: Dev | null;
   playing: boolean;
@@ -53,7 +52,6 @@ export interface Client {
   session: PlaybackSession | null;
   lastVersion: number | null;
   claimPending: boolean;
-  /** Bumped by every claim() (a fix's bookkeeping; constant 0 without it). */
   claimGen: number;
   /** The server's claim count when this device's last claim was answered (dropStaleCommands). */
   claimEpoch: number;
@@ -75,10 +73,6 @@ export interface Client {
   connected: boolean;
 }
 
-/**
- * The two fixes the report suggests, as switches, so the check can show what each closes. Off is
- * the code as it is.
- */
 export interface Fixes {
   /** A snapshot older than the session already applied is ignored (store:357-372). */
   ignoreOlderSnapshot: boolean;
@@ -111,15 +105,12 @@ export interface World {
   };
   clients: Record<Dev, Client>;
   commandSeq: number;
-  /** Checker bookkeeping, not protocol state. */
   ghost: {
     /** A user action asked for the session on this device and no claim of its has landed since. */
     owed: Record<Dev, boolean>;
-    /** Commands each device carried out, by id, in order. */
     executed: Record<Dev, string[]>;
     /** Per device, the commands already on their way to it when a person last pressed Play there. */
     staleFor: Record<Dev, string[]>;
-    /** Times the server's active device changed. */
     moves: number;
     /** The device the most recent user action asked to play here (intent or Play here), if that was the latest action. */
     lastPlay: Dev | null;
@@ -144,7 +135,6 @@ export type Event =
   | { kind: 'disconnect'; d: Dev }
   | { kind: 'reconnect'; d: Dev };
 
-/** Events a person causes; every other event is the protocol acting on its own. */
 export const USER_EVENTS = new Set<Event['kind']>([
   'intent',
   'localPause',
@@ -207,8 +197,6 @@ export function initialWorld(
   }
   return world;
 }
-
-// ── server ───────────────────────────────────────────────────────────────────
 
 /** coord:548-551 with Reachability (coord:580-602) at "within the window". */
 function isLive(w: World): boolean {
@@ -326,8 +314,6 @@ function serverCommand(
   return { id };
 }
 
-// ── client store ─────────────────────────────────────────────────────────────
-
 function holdsSessionHere(c: Client, d: Dev): boolean {
   return c.claimPending || (c.session !== null && c.session.activeDeviceId === d); // store:327-332
 }
@@ -392,7 +378,6 @@ function settleCommands(w: World, c: Client): void {
   }
 }
 
-/** A command reported as landed was carried out by its target, or one sent after it was. */
 function checkLanded(w: World, c: Client, entry: { command: PendingCommand; seq: number }): void {
   const target = entry.command.targetDeviceId!;
   const later = c.pending
@@ -560,8 +545,6 @@ function send(w: World, c: Client, d: Dev, command: PlaybackCommandName, target:
   });
   settleCommands(w, c);
 }
-
-// ── events ───────────────────────────────────────────────────────────────────
 
 export function enabled(w: World): Event[] {
   const out: Event[] = [];

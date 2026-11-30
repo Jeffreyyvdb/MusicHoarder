@@ -17,7 +17,6 @@ function powerset<T>(items: readonly T[]): T[][] {
 
 type Audience = Parameters<typeof can>[0];
 
-/** 5 roles × 3 isAdmin × 17 capability shapes, plus null and undefined: 257 audiences. */
 const AUDIENCES: Audience[] = [
   null,
   undefined,

@@ -135,7 +135,6 @@ function* snapshots(): Generator<PlaybackSnapshot> {
   }
 }
 
-/** A key-order-independent rendering, so two snapshots compare by content. */
 function canon(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v)
@@ -205,8 +204,6 @@ describe('player-snapshot round trip', () => {
   });
 });
 
-// ── Write sequences ─────────────────────────────────────────────────────────────────────────────
-
 const OPS = [
   'wA1',
   'wA2',
@@ -271,7 +268,7 @@ const SNAPSHOT_OF: Record<Op, (arrays: Arrays) => PlaybackSnapshot | null | unde
 };
 
 describe('player-snapshot write sequences', () => {
-  // eslint-disable-next-line node/no-process-env -- the deep run (invariants/sliceA/run-deep.sh) sets the depth
+  // eslint-disable-next-line node/no-process-env -- the deep run (invariants/player/run-deep.sh) sets the depth
   const depth = Number(process.env.SNAPSHOT_INVARIANT_DEPTH ?? 3);
   it(`a reload reads nothing or the last snapshot written, never a mix; depth ${depth}`, () => {
     const songs = songVariants();

@@ -7,7 +7,7 @@ using MusicHoarder.Api.Tests.Catalog;
 namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
-/// Invariants of the catalog audio paths (slice F1). <c>invariants/F1/catalog_expiry.py</c> proves the
+/// Invariants of the catalog audio paths. <c>invariants/audio/catalog_expiry.py</c> proves the
 /// expiry arithmetic for every instant; the first test cross-checks that model against the real function.
 /// </summary>
 public sealed class CatalogInvariantTests

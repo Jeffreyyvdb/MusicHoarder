@@ -31,7 +31,6 @@ internal static class RouteTable
 
     internal static bool IsSafe(string verb) => verb is "GET" or "HEAD" or "OPTIONS";
 
-    /// <summary>The endpoint the router picks for a path that has already been through Kestrel's decoding.</summary>
     internal static Route? Resolve(string method, string path)
     {
         var http = new DefaultHttpContext();
@@ -94,7 +93,6 @@ internal static class RouteTable
         return p;
     }
 
-    /// <summary>A concrete path the pattern matches, each parameter filled with a value its constraints accept.</summary>
     private static string Sample(RoutePattern pattern)
     {
         var segments = new List<string>();

@@ -9,7 +9,7 @@ using MusicHoarder.Api.Tests.Playback;
 namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
-/// Explicit-state model check of the real <see cref="PlaybackCoordinator"/> (slice F1): breadth-first
+/// Explicit-state model check of the real <see cref="PlaybackCoordinator"/>: breadth-first
 /// over every sequence of stream, report, command, clock, flush and restart events for one account
 /// and two devices, deduplicated on the coordinator's own internal state (read by reflection, times
 /// relative to the clock), with the Connect rules from CLAUDE.md asserted on every transition.
@@ -48,7 +48,6 @@ public sealed class PlaybackCoordinatorInvariantTests
         new Restart(),
     ];
 
-    /// <summary>What the Connect rules say a device's connection is, from the events alone.</summary>
     private sealed class DeviceTruth
     {
         public int Open;
@@ -80,7 +79,6 @@ public sealed class PlaybackCoordinatorInvariantTests
         public readonly List<IssuedCommand> Commands = [];
         public readonly Dictionary<PlaybackSubscription, DateTime> LastWrite = [];
 
-        /// <summary>The stream loop's 15 s ping: every open stream is written to, and reports itself heard, after 15 s without a write.</summary>
         public bool Pings = true;
         public readonly Dictionary<string, int> Receipts = [];
 
@@ -134,7 +132,6 @@ public sealed class PlaybackCoordinatorInvariantTests
                     Drain(device, i);
         }
 
-        /// <summary>Applies one step to the real coordinator, asserting the rules that relate the state before and after it.</summary>
         public void Apply(Step step)
         {
             var now = Now;
@@ -336,7 +333,6 @@ public sealed class PlaybackCoordinatorInvariantTests
                     $"{step}: the session changed since its last flush but is not marked dirty");
         }
 
-        /// <summary>The coordinator's whole state for the account plus the harness's, with every time relative to now.</summary>
         public string Fingerprint()
         {
             var now = Now;

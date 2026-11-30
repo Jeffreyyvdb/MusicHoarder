@@ -53,7 +53,7 @@ vi.mock('#lib/native/shell.ts', () => ({
   })
 }));
 
-// eslint-disable-next-line node/no-process-env -- the deep run (invariants/sliceA/run-deep.sh) sets the depth
+// eslint-disable-next-line node/no-process-env -- the deep run (invariants/player/run-deep.sh) sets the depth
 const DEPTH = Number(process.env.NATIVE_INVARIANT_DEPTH ?? 0);
 const ORIGIN = 'https://music.example';
 const url = (id: number) => `${ORIGIN}/api/mh/songs/${id}/stream`;

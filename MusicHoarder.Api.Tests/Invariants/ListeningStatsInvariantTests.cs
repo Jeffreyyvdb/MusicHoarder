@@ -4,7 +4,7 @@ using MusicHoarder.Api.Listening;
 namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
-/// Invariants of <see cref="ListeningStatsCalculator.Compute"/> (slice F1) against an independent
+/// Invariants of <see cref="ListeningStatsCalculator.Compute"/> against an independent
 /// oracle: a play's local day is <c>floor((utcTicks + offsetTicks) / ticksPerDay)</c>, its hour the
 /// remainder over ticks per hour, and its weekday that day number mod 7 (0001-01-01 is a Monday).
 /// </summary>

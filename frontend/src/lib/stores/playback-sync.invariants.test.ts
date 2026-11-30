@@ -21,7 +21,6 @@ const api = vi.hoisted(() => ({
   fetchPlayback: vi.fn(),
   reportSongPlayed: vi.fn(async () => {})
 }));
-/** The library's rows; a test that needs them reactive swaps in a `SvelteMap`. */
 const library = vi.hoisted(() => ({ rows: new Map<number, unknown>() }));
 
 vi.mock('$app/env', () => ({ browser: true }));
@@ -88,10 +87,6 @@ class FakeAudio {
     this.readyState = 0;
     this.error = null;
   }
-  /**
-   * The track plays out. The element loops (see the player's `songFinished`), so the end is audio
-   * flowing near it and then the jump back to 0:00, never an `ended`.
-   */
   end() {
     this.readyState = 4;
     this.currentTime = this.duration - 1;
@@ -129,7 +124,6 @@ const USER = { id: 'u1', email: 'a@example.com', role: 'Admin' as const, display
 
 let audio: FakeAudio | undefined;
 let sessionStore: Map<string, string>;
-/** Every session the "server" produces is newer than the last, as versions are. */
 let version = 0;
 const nextVersion = () => ++version;
 
@@ -144,7 +138,6 @@ beforeEach(() => {
   api.opened = 0;
   audio = undefined;
   api.reportPlaybackState.mockReset();
-  // The server's answer to an accepted report: the session as this device just described it.
   api.reportPlaybackState.mockImplementation(async (report: PlaybackStateReport) => ({
     accepted: true,
     session: remoteSession({
@@ -271,7 +264,6 @@ const phoneDevice = {
   isActive: true
 };
 
-/** Let promise chains and anything due within `ms` run. */
 const flush = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 async function boot(
@@ -280,7 +272,7 @@ async function boot(
   const player = await import('./player.svelte');
   const { playbackSync } = await import('./playback-sync.svelte');
   playbackSync.start(user);
-  await flush(); // the tab's id settles, the stream opens
+  await flush();
   return { ...player, playbackSync };
 }
 

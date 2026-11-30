@@ -31,9 +31,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         typeof(AlbumsEndpoints).GetMethod(nameof(AlbumsEndpoints.ListAlbums), Il.All)!,
     ];
 
-    // ---- What the stamp reads ----------------------------------------------------------------
-
-    /// <summary>The stamp's statement exactly as production builds it, from the Npgsql model (no connection needed).</summary>
     private static string StampSql()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -44,10 +41,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         return (string)build.Invoke(null, [db])!;
     }
 
-    /// <summary>
-    /// The coverage predicate the perturbation check uses, one line per sub-select of the stamp's
-    /// SQL; <see cref="The_coverage_model_is_the_stamps_own_sql"/> ties each line to the text.
-    /// </summary>
     internal static bool StampCovers(object row, Guid caller, IReadOnlyCollection<Guid> grantors, Func<int, SongMetadata?> song) => row switch
     {
         SongMetadata s => s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId),
@@ -89,8 +82,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         Assert.Contains("RowVersions\"", sql.Replace("\"ListVersion\"", "RowVersions\""), StringComparison.Ordinal);
         Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(sql, "\"ListVersion\"").Count);
     }
-
-    // ---- What the handlers read --------------------------------------------------------------
 
     private sealed record Reads(HashSet<Type> Roots, HashSet<(Type Entity, string Member)> Members);
 
@@ -165,8 +156,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         Assert.True(leaks.Count == 0, "read but on the ListVersion ignore list: " + string.Join(", ", leaks));
     }
 
-    // ---- What else the handlers read ---------------------------------------------------------
-
     private static readonly string[] ClockOrDisk =
     [
         "System.DateTime.get_Now", "System.DateTime.get_UtcNow", "System.DateTime.get_Today",
@@ -222,8 +211,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         Assert.Contains(stampFacts, n => n.EndsWith("MusicEnricherOptions.get_DownloadDirectory", StringComparison.Ordinal));
         Assert.Contains(stampFacts, n => n.EndsWith("SyncOptions.get_SyncedSourceDirectory", StringComparison.Ordinal));
     }
-
-    // ---- Every unseen write leaves the responses unchanged -----------------------------------
 
     internal sealed record Mutation(string Label, Action<MusicHoarderDbContext> Apply);
 
@@ -414,7 +401,6 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
 
     internal static bool Full => Environment.GetEnvironmentVariable("MH_INVARIANTS_FULL") == "1";
 
-    /// <summary>Each stamped row's identity and tracked content, as the stamp's SQL would fold it.</summary>
     internal sealed record Snapshot(IReadOnlyList<Guid> Grantors, HashSet<string> Stamped)
     {
         public static async Task<Snapshot> TakeAsync(DbContextOptions<MusicHoarderDbContext> options, Guid caller)

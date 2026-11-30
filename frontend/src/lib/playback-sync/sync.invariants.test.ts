@@ -75,7 +75,6 @@ function record(found: Map<string, string>, vs: string[], path: string[]): void 
   for (const v of vs) if (!found.has(kindOf(v))) found.set(kindOf(v), `${path.join(' → ')}: ${v}`);
 }
 
-/** Every violation class reachable within the bound, each with the first (shortest) trace found. */
 function explore(start: World, depth: number, userBudget: number) {
   type Node = { w: World; path: string[]; users: number };
   const key = (n: Node) => `${n.users}|${stateKey(n.w)}`;

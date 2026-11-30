@@ -48,7 +48,6 @@ function powerset<T>(items: readonly T[]): T[][] {
   return sets;
 }
 
-/** 5 roles × 3 isAdmin × 17 capability shapes, plus null and undefined: 257 audiences. */
 const AUDIENCES: NavAudience[] = [
   null,
   undefined,
@@ -83,7 +82,6 @@ const CLASSES: NavAudience[] = [
 
 const ROUTES_DIR = fileURLToPath(new URL('../routes/(app)', import.meta.url));
 
-/** Every (app) route on disk, `[param]` segments filled with a sample value. */
 function diskRoutes(dir = ROUTES_DIR, base = ''): string[] {
   const found: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -134,7 +132,6 @@ const URLS: URL[] = ROUTES.flatMap((route) =>
 const allowed = (url: URL, user: NavAudience) => isPathAllowedFor(url.pathname, user);
 const show = (user: NavAudience) => JSON.stringify(user ?? null);
 
-/** Follows Back from `url` until a page with none: each step allowed, new, and at most 7 long. */
 function backChainFailures(url: URL, user: NavAudience): string[] {
   const at = `${show(user)} ${url.href}`;
   const seen = new Set<string>([normUrl(url)]);
@@ -266,10 +263,6 @@ describe('the route guard and the nav it is derived from', () => {
   });
 });
 
-/**
- * Whether a route's page paints the grouped background itself: its own file or the page component
- * it renders carries `bg-background-grouped`, or passes `grouped` to its PageToolbarV2.
- */
 function paintsGrouped(route: string): boolean {
   const dir = join(
     ROUTES_DIR,

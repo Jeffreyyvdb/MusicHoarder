@@ -13,8 +13,6 @@ import {
 } from './session';
 import type { PlaybackCommandName, PlaybackSession } from './wire';
 
-/** Exhaustive bounded checks of the pure session rules the sync store and the server lean on. */
-
 const sameIds = <T>(x: T[], y: T[]) => x.length === y.length && x.every((v, i) => v === y[i]);
 
 function powerset<T>(items: readonly T[]): T[][] {
@@ -112,7 +110,7 @@ describe('picking a session up (adoptStart, resolveAdoptQueue)', () => {
 
 /**
  * PlaybackRules.TrimQueue (MusicHoarder.Api/Playback/PlaybackRules.cs:58-66), transcribed. The
- * client trims before sending "by the same rule the server enforces" (session.ts:96-104), and the
+ * client trims before sending by the same rule the server enforces (`trimQueue` in session.ts), and the
  * server returns a queue within the cap unchanged, so the two must agree wherever the server
  * accepts the index (PlaybackCoordinator.cs:183-195 rejects one out of range).
  */

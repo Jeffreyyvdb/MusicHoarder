@@ -48,7 +48,6 @@ public class MatchingInvariantTests
         return na == nb || Fuzz.Ratio(na, nb) >= Threshold;
     }
 
-    /// <summary>The rule as CanonicalAlbumMatch's summary states it: close whole strings, or one name is the other plus whole words.</summary>
     private static bool DocumentedResemblance(string a, string b)
     {
         if (CloseAsWholeStrings(a, b)) return true;

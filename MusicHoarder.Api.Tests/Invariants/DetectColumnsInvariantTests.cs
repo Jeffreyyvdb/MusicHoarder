@@ -20,11 +20,6 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
 {
     private static readonly Assembly Api = typeof(SongMetadata).Assembly;
 
-    private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)
-        .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Select(f => (OpCode)f.GetValue(null)!)
-        .ToDictionary(o => o.Value);
-
     private static readonly Dictionary<string, string> PrivateFieldToProperty = new(StringComparer.Ordinal)
     {
         ["_fingerprint"] = nameof(SongMetadata.Fingerprint),
@@ -94,42 +89,20 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
         if (method.GetCustomAttribute<AsyncIteratorStateMachineAttribute>() is { } asyncIterSm)
             Visit(asyncIterSm.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!, walk, via);
 
-        var body = method.GetMethodBody()?.GetILAsByteArray();
-        if (body is null)
-            return;
-        var typeArgs = method.DeclaringType?.IsGenericType == true ? method.DeclaringType.GetGenericArguments() : null;
-        var methodArgs = method.IsGenericMethod ? method.GetGenericArguments() : null;
         var here = $"{method.DeclaringType?.Name}.{method.Name}";
 
-        var pc = 0;
-        while (pc < body.Length)
+        foreach (var instr in Il.Read(method))
         {
-            short value = body[pc++];
-            if (value == 0xFE)
-                value = (short)(0xFE00 | body[pc++]);
-            var op = OpCodesByValue[value];
-            var operandStart = pc;
-            pc += op.OperandType switch
-            {
-                OperandType.InlineNone => 0,
-                OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
-                OperandType.InlineVar => 2,
-                OperandType.InlineI8 or OperandType.InlineR => 8,
-                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(body, pc),
-                _ => 4,
-            };
+            var op = instr.Op;
             if (op.OperandType is not (OperandType.InlineMethod or OperandType.InlineField))
                 continue;
-            var token = BitConverter.ToInt32(body, operandStart);
 
             if (op.OperandType == OperandType.InlineField)
             {
                 if (op != OpCodes.Ldfld && op != OpCodes.Ldflda)
                     continue;
-                FieldInfo? field;
-                try { field = method.Module.ResolveField(token, typeArgs, methodArgs); }
-                catch (ArgumentException) { walk.Unresolved++; continue; }
-                if (field?.DeclaringType != typeof(SongMetadata))
+                if (instr.Operand is not FieldInfo field) { walk.Unresolved++; continue; }
+                if (field.DeclaringType != typeof(SongMetadata))
                     continue;
                 var name = field.Name.StartsWith('<') ? field.Name[1..field.Name.IndexOf('>')]
                     : PrivateFieldToProperty.GetValueOrDefault(field.Name, field.Name);
@@ -137,11 +110,7 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
                 continue;
             }
 
-            MethodBase? callee;
-            try { callee = method.Module.ResolveMethod(token, typeArgs, methodArgs); }
-            catch (ArgumentException) { walk.Unresolved++; continue; }
-            if (callee is null)
-                continue;
+            if (instr.Operand is not MethodBase callee) { walk.Unresolved++; continue; }
 
             if (callee.DeclaringType == typeof(SongMetadata) && callee.Name.StartsWith("get_", StringComparison.Ordinal))
                 walk.Reads.TryAdd(callee.Name[4..], here + " <- " + via);

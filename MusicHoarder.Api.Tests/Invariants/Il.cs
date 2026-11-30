@@ -4,10 +4,6 @@ using System.Runtime.CompilerServices;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
-/// <summary>
-/// A minimal CIL reader over the compiled API assembly, for invariants that are about every call
-/// site or every write in the shipped code rather than about one input.
-/// </summary>
 internal static class Il
 {
     internal sealed record Instr(int Offset, OpCode Op, object? Operand, int[]? Targets = null);
@@ -84,7 +80,6 @@ internal static class Il
         return result;
     }
 
-    /// <summary>The method a compiler-generated body (lambda, local function, async or iterator state machine) was written in.</summary>
     internal static string OwnerKey(MethodBase method)
     {
         var name = method.Name;
@@ -106,7 +101,6 @@ internal static class Il
         return $"{type.FullName}.{owner ?? name}";
     }
 
-    /// <summary>The generic definition a constructed member came from, so call-graph nodes are unique.</summary>
     internal static MethodBase Definition(MethodBase method)
     {
         if (method is MethodInfo { IsGenericMethod: true, IsGenericMethodDefinition: false } mi)

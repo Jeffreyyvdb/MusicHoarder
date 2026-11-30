@@ -5,7 +5,7 @@ import { formatRelativeTime, formatTotalDuration } from './formatters';
  * formatRelativeTime first rounds the elapsed time to whole seconds, so every integer second is
  * every input it can distinguish. The claim checked: the label never reads as more recent for an
  * older instant. Here exhaustively from 0 to 2 days (every minute and hour boundary); for all
- * integers by Z3 in invariants/C/relative_time_monotone.py.
+ * integers by Z3 in invariants/formatters/relative_time_monotone.py.
  */
 
 const THEN = '2026-11-01T00:00:00Z';

@@ -165,7 +165,6 @@ public class ConsensusInvariantTests
             + string.Join("\n", violations.Take(20)));
     }
 
-    /// <summary>The attempts of a disabled provider never move the verdict, over every enabled subset.</summary>
     [Fact]
     public void Attempts_of_disabled_providers_never_change_the_summary()
     {

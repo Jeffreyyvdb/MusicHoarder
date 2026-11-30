@@ -9,10 +9,6 @@ using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
-/// <summary>
-/// <see cref="RadioRanker.Rank"/>: what a station may contain, how the per-artist caps relax, and
-/// that one seed gives one station in every process.
-/// </summary>
 public class RadioRankerInvariantTests(ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);

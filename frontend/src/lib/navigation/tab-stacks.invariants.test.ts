@@ -144,7 +144,6 @@ const allowedFor = (url: string, a: Audience) =>
 const rootFor = (url: string, a: Audience) =>
   cached(`r|${a.name}|${url}`, () => isTabRoot(u(url), a.user));
 
-/** Properties every reachable world must have. */
 function stateViolations(world: World, a: Audience): string[] {
   const out: string[] = [];
   for (const [id, stack] of Object.entries(world.memory.stacks)) {
@@ -169,7 +168,6 @@ function stateViolations(world: World, a: Audience): string[] {
   return out;
 }
 
-/** Properties of one transition. */
 function transitionViolations(before: World, action: Action, after: World, a: Audience): string[] {
   const out: string[] = [];
   const changed = Object.keys({ ...before.memory.stacks, ...after.memory.stacks }).filter(
@@ -246,7 +244,7 @@ describe(`tab stacks, BFS to depth ${DEPTH} over every action`, () => {
 });
 
 /**
- * The cap (tab-stacks.ts:136-141) keeps stack[0] and the newest 29. A stack that began at a deep
+ * The cap (`capped` in tab-stacks.ts) keeps stack[0] and the newest 29. A stack that began at a deep
  * link (not a tab root) can hold its bottom page again higher up, and the cap then puts the two
  * next to each other.
  */

@@ -7,7 +7,7 @@ import { shuffleUpcoming, shuffled, startShuffled, unshuffle, type Rng } from '.
  * (j + 0.5) / (i + 1) makes it draw exactly j, so enumerating every j-vector enumerates every
  * execution of the real function. Lists up to 6 items (720 executions each); the code only swaps
  * by index, so no larger list has a different shape. That `Math.floor(r * (i + 1))` lies in
- * [0, i] for every double r in [0, 1) is proved separately (invariants/sliceA/floor_draw.py).
+ * [0, i] for every double r in [0, 1) is proved separately (invariants/player/floor_draw.py).
  */
 
 interface Song {

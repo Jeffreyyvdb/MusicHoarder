@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backPreviews } from './back-preview';
 
 /**
- * The preview cache's bound (back-preview.ts:60-63): every capture sequence of length 0-6 over 6
- * hrefs (two of which differ only by their hash, which the key drops) is replayed against the real
- * cache, which must hold exactly the 4 most recently captured distinct path+query keys. The cache
- * compares keys only for equality and evicts by insertion order, so 6 hrefs and length 6 reach
- * every eviction shape (an eviction, a refresh before eviction, a refresh of the oldest).
+ * The preview cache's bound (back-preview.ts:60-63): every capture sequence of length 0-6 over 5
+ * distinct path+query keys is replayed against the real cache, which must hold exactly the 4 most
+ * recently captured keys. The cache compares keys only for equality and evicts by insertion order,
+ * so 5 keys and length 6 reach every eviction shape (an eviction, a refresh before eviction, a
+ * refresh of the oldest). That the key drops the hash is checked on its own.
  */
 
-const HREFS = ['/a', '/a#x', '/b', '/c?x=1', '/d', '/e'];
+const HREFS = ['/a', '/b', '/c?x=1', '/d', '/e'];
 const keyOf = (href: string) => {
   const url = new URL(href, 'https://musichoarder.test');
   return url.pathname + url.search;
@@ -79,7 +79,14 @@ describe('backPreviews, every capture sequence to length 6', () => {
         }
       }
     }
-    expect(runs).toBe((6 ** 7 - 1) / 5);
+    expect(runs).toBe((5 ** 7 - 1) / 4);
     expect(failures.slice(0, 5), `${failures.length} wrong answers`).toEqual([]);
+  });
+
+  it('keys a page by path and query, so a hash change hits the same preview', () => {
+    const node = fakeNode();
+    backPreviews.capture('/c?x=1#top', node);
+    expect(backPreviews.get('/c?x=1', node)).not.toBeNull();
+    expect(backPreviews.get('/c?x=2', node)).toBeNull();
   });
 });

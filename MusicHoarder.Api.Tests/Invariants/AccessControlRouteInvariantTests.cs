@@ -44,12 +44,6 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         return passed;
     }
 
-    /// <summary>
-    /// Every (verb, route) each guard lets through, read off its comments: the sign-in and
-    /// account-switch ceremony, the share-link beacons, and for a member their own listening state,
-    /// playlists, playback devices, chat and passkeys. Demo and member list unsafe verbs only, since
-    /// both pass every GET/HEAD/OPTIONS by design.
-    /// </summary>
     private static readonly Dictionary<Guard, string[]> Intended = new()
     {
         [Guard.Anonymous] =
@@ -237,12 +231,6 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         Assert.True(leaks.Count == 0, $"{guard} admits {leaks.Count} request(s) the router sends to an unintended endpoint: " + string.Join("; ", leaks.Take(20)));
     }
 
-    /// <summary>
-    /// A route the anonymous guard admits but that is no sign-in ceremony must turn an anonymous
-    /// caller away itself. Runs the route's real request delegate (filters included) with inert
-    /// services: a 401/403 means it refused before touching any service; a thrown "dummy service
-    /// used" means it went on to serve the anonymous caller.
-    /// </summary>
     [Fact]
     public async Task Anonymous_admitted_routes_outside_the_anonymous_surface_refuse_an_anonymous_caller()
     {

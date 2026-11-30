@@ -11,8 +11,6 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 public class SharingInvariantTests
 {
-    // ---- Likes and plays: own row iff you own it, never by role --------------------------------
-
     private static readonly Guid A = WellKnownUsers.OwnerId;
     private static readonly Guid G = new("44444444-4444-4444-8444-444444444444");
     private static readonly Guid M = new("55555555-5555-4555-8555-555555555555");
@@ -52,7 +50,6 @@ public class SharingInvariantTests
         new(G, M, ShareGrantScope.Artist, "zed", null),
     ];
 
-    /// <summary>The oracle: may <paramref name="caller"/> read the song, independently of the resolver.</summary>
     private static bool Visible(Guid caller, SongSeed s)
     {
         if (s.Owner == caller) return !s.Deleted;
@@ -194,8 +191,6 @@ public class SharingInvariantTests
         return options;
     }
 
-    // ---- Share-visit counting --------------------------------------------------------------------
-
     private static readonly DateTime Noon = new(2026, 9, 24, 12, 0, 0, DateTimeKind.Utc);
     private const string Ua1 = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0";
     private const string Ua2 = "Mozilla/5.0 (Macintosh) Safari/605.1.15";
@@ -211,11 +206,6 @@ public class SharingInvariantTests
         _ => new ShareVisitor(null, "198.51.100.3", Ua1, null),
     };
 
-    /// <summary>
-    /// The reference: a beacon counts iff it is not the owner's and no counted beacon of the same
-    /// kind and track from the same (address, user agent) lies at most 30 minutes before it on the
-    /// same UTC day. A signed-in visitor is the same visitor as their address and agent.
-    /// </summary>
     private static List<bool> Reference(IReadOnlyList<Beacon> beacons)
     {
         var counted = new List<(string Key, ShareVisitKind Kind, int? Song, DateTime At)>();
@@ -303,7 +293,6 @@ public class SharingInvariantTests
         Assert.Equal([true, true], recorded);
     }
 
-    /// <summary>Every string the tracker stores, for every beacon above: none holds the address or the user agent.</summary>
     [Fact]
     public async Task No_stored_share_visit_holds_the_visitors_address_or_user_agent()
     {

@@ -7,10 +7,6 @@ using MusicHoarder.Api.Tests.BackgroundWork;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
-/// <summary>
-/// Rules that exist twice and must agree: the download queue's claim order, the background-work
-/// lyrics classifier against the entity's display rules, and the cover URL version against the row.
-/// </summary>
 public class DerivedRuleInvariantTests
 {
     private static readonly string ApiRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../MusicHoarder.Api"));
@@ -222,8 +218,6 @@ public class DerivedRuleInvariantTests
         Assert.Equal(a, b);
     }
 
-    /// <summary>Every write of a cover into a destination folder is followed, in the same method, by
-    /// DestinationCoverFlagger.FlagFolderAsync, which is what moves CoverUpdatedAtUtc.</summary>
     [Fact]
     public void Every_destination_cover_write_moves_the_cover_version()
     {

@@ -27,7 +27,6 @@ function* sequences(depth: number): Generator<Event[]> {
   for (const head of sequences(depth - 1)) for (const e of EVENTS) yield [...head, e];
 }
 
-/** Runs one sequence; returns the first violated property, or null. */
 function run(
   start: Visibility,
   immediate: boolean,

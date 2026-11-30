@@ -5,7 +5,7 @@ import type { PlayerSong } from './player.svelte';
  * Explicit-state checks of the real player store against a fake audio element: every sequence of
  * environment events (the element's own) and user actions up to a depth, from one initial state,
  * with the invariant asserted after every step. `PLAYER_INVARIANT_DEPTH` deepens the search
- * (invariants/sliceA/run-deep.sh); the default keeps the file within a few seconds.
+ * (invariants/player/run-deep.sh); the default keeps the file within a few seconds.
  *
  * A fresh module per sequence costs ~30 ms, so sequences run on one store reset between them
  * (`stop()`, cleared timers, a fresh pick). `the reset is a fresh store` replays a sample of
@@ -27,7 +27,7 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 }));
 vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
-// eslint-disable-next-line node/no-process-env -- the deep run (invariants/sliceA/run-deep.sh) sets the depth
+// eslint-disable-next-line node/no-process-env -- the deep run (invariants/player/run-deep.sh) sets the depth
 const DEPTH = Number(process.env.PLAYER_INVARIANT_DEPTH ?? 0);
 const TIMEOUT = DEPTH ? 7_200_000 : 120_000;
 const MEDIA_ERR_NETWORK = 2;
@@ -89,7 +89,6 @@ class FakeAudio extends EventTarget {
   fire(type: string) {
     this.dispatchEvent(new Event(type));
   }
-  /** Audio flowing at `to`, as the element reports it. */
   flow(to: number) {
     this.readyState = 4;
     this.duration = 10;
@@ -174,8 +173,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
-// ── The loop coming round: one advance per song end, never one otherwise ─────────────────────
 
 const LOOP_EVENTS = [
   'tick',
@@ -321,8 +318,6 @@ describe('the loop hand-off (cameRoundToStart / songFinished)', () => {
   });
 });
 
-// ── Previous: past 3 s restarts, else steps back, never dark while loaded ───────────────────────
-
 describe('Previous', () => {
   it('restarts past 3 s, steps back at or before it, restarts on the first track: every boundary', async () => {
     const b = await boot();
@@ -352,8 +347,6 @@ describe('Previous', () => {
     }
   });
 });
-
-// ── Recovering a stream ─────────────────────────────────────────────────────────────────────────
 
 const RECOVERY_EVENTS = [
   'fail',
@@ -513,8 +506,6 @@ describe('stream recovery', () => {
     }
   }, 60_000);
 });
-
-// ── The queue and Shuffle: what the hand-added run and the history keep through every edit ────
 
 const QUEUE_EVENTS = [
   'addLast',
