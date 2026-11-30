@@ -1,14 +1,27 @@
 # Multi-stage build for SvelteKit + Bun + adapter-node.
-# Build stage uses Bun for fast installs; runtime stage uses Bun to serve
+# Build stages use Bun for fast installs; the runtime stage uses Bun to serve
 # the adapter-node output via `bun build/index.js`.
+#
+# The stages are cut by what invalidates them. Both installs read only package.json and bun.lock,
+# so a source change runs `bun run build` and replaces the small build layer, and nothing else:
+# the runtime's node_modules layer changes only when a dependency does.
 
-FROM oven/bun:1-alpine AS build
+FROM oven/bun:1-alpine AS deps
 WORKDIR /app
-
 COPY package.json bun.lock ./
-RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache \
+# sharing=locked: the two installs share one download cache and may start together.
+RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache,sharing=locked \
     bun install --frozen-lockfile
 
+# Runtime dependencies only, in a stage of their own: pruning the build stage's node_modules
+# instead would run again after every source change.
+FROM oven/bun:1-alpine AS prod-deps
+WORKDIR /app
+COPY package.json bun.lock ./
+RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache,sharing=locked \
+    bun install --frozen-lockfile --production
+
+FROM deps AS build
 COPY . .
 
 ARG PUBLIC_SITE_URL
@@ -19,7 +32,6 @@ ENV PUBLIC_SITE_URL=$PUBLIC_SITE_URL
 
 ENV NODE_ENV=production
 RUN bun run build
-RUN bun install --frozen-lockfile --production
 
 # ─────────────────────────────────────────────────────────
 FROM oven/bun:1-alpine AS runtime
@@ -32,9 +44,12 @@ RUN apk add --no-cache curl \
     && addgroup --system --gid 1001 svelte \
     && adduser --system --uid 1001 svelte
 
-COPY --from=build --chown=svelte:svelte /app/build ./build
-COPY --from=build --chown=svelte:svelte /app/node_modules ./node_modules
-COPY --from=build --chown=svelte:svelte /app/package.json ./package.json
+# Ordered from what changes least to what changes with every commit. --link makes each layer
+# independent of the ones under it, so it is reused when they change; it cannot look a user name
+# up in the image, hence the numeric ids (svelte:svelte, created above).
+COPY --link --from=prod-deps --chown=1001:1001 /app/node_modules /app/node_modules
+COPY --link --chown=1001:1001 package.json /app/package.json
+COPY --link --from=build --chown=1001:1001 /app/build /app/build
 
 USER svelte
 

@@ -44,7 +44,9 @@ public sealed class AudioAssetsInsight(
     private BackgroundJobSummaryDto Summarize(Data d)
         => BackgroundJobSummaries.Build(
             BackgroundJobDefinitions.AudioAssets,
-            options.Value.EnableAudioAssetAdoption ? null : "Off: MusicEnricher:EnableAudioAssetAdoption is not set.",
+            options.Value.EnableAudioAssetAdoption || options.Value.StorageMode == StorageMode.Hosted
+                ? null
+                : "Off: neither adoption nor hosted storage is on.",
             status.Get(Id),
             d.LastCreated,
             new BackgroundHeadlineDto(d.Waiting, null, BackgroundFormat.Count, "songs have a file not yet registered as a stored asset", null, null),
