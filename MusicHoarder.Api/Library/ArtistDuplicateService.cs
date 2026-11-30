@@ -191,6 +191,7 @@ public sealed class ArtistDuplicateService(
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
         var keyOf = names.ToDictionary(n => n, TitleNormalizer.NormalizeForSearch, StringComparer.Ordinal);
+        var fuzzyKeyOf = keyOf.ToDictionary(e => e.Key, e => new FuzzyKey(e.Value), StringComparer.Ordinal);
 
         bool IsDismissed(string a, string b)
         {
@@ -211,6 +212,15 @@ public sealed class ArtistDuplicateService(
             var (ka, kb) = (keyOf[a], keyOf[b]);
             if (ka.Length > 0 && string.Equals(ka, kb, StringComparison.Ordinal))
                 return true;
+
+            // Most pairs in a first-letter bucket are unrelated names. The ceiling rules them out
+            // without scoring them, and scoring them was most of this detection's time.
+            if (ka.Length > 0 && kb.Length > 0)
+            {
+                var ceiling = FuzzyTextMatch.WeightedRatioCeiling(fuzzyKeyOf[a], fuzzyKeyOf[b]);
+                if (ceiling < threshold && (ceiling < identityFloor || !stats[a].Mbids.Overlaps(stats[b].Mbids)))
+                    return false;
+            }
 
             var ratio = FuzzyTextMatch.RatioPreNormalized(ka, kb, a, b) ?? 0;
             if (ratio >= threshold)

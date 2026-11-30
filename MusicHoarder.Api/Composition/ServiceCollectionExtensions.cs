@@ -150,6 +150,7 @@ public static class ServiceCollectionExtensions
         // What lets GET /songs and GET /api/albums answer 304. Scoped: it reads through the
         // request's own DbContext, as the caller the request resolved.
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
+        services.AddSingleton<LibraryListBodyCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
