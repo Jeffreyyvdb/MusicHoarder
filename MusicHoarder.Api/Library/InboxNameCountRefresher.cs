@@ -117,7 +117,6 @@ public sealed class InboxNameCountRefresher(
         var minGap = TimeSpan.FromSeconds(options.Value.InboxNameCountMinRecountSeconds);
         string? checkedActivity = null;
         var checkedAt = DateTime.MinValue;
-        var failing = false;
         status.Idle(BackgroundJobIds.InboxNameCounts, time.GetUtcNow().UtcDateTime + poll);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -145,7 +144,8 @@ public sealed class InboxNameCountRefresher(
                         && (activity != checkedActivity || now - checkedAt >= FullCheckEvery));
                 if (!due)
                 {
-                    if (!failing)
+                    // A failed pass leaves its activity unseen and stays reported until it is retried.
+                    if (activity == checkedActivity)
                         status.Idle(BackgroundJobIds.InboxNameCounts, now + poll);
                     continue;
                 }
@@ -156,7 +156,6 @@ public sealed class InboxNameCountRefresher(
                 // Only once every owner is current: a failed pass leaves the activity unseen, so the
                 // next pass after the gap tries again.
                 checkedActivity = activity;
-                failing = false;
                 status.Idle(BackgroundJobIds.InboxNameCounts, time.GetUtcNow().UtcDateTime + poll, worked: recounted > 0);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -165,7 +164,6 @@ public sealed class InboxNameCountRefresher(
             }
             catch (Exception ex)
             {
-                failing = true;
                 logger.LogError(ex, "Inbox name count refresh failed");
                 status.Failing(BackgroundJobIds.InboxNameCounts, ex, time.GetUtcNow().UtcDateTime + poll);
             }
