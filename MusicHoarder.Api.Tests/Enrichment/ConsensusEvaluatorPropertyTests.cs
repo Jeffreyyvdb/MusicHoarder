@@ -247,4 +247,91 @@ public class ConsensusEvaluatorPropertyTests
             AttemptedAtUtc = Now,
             RateLimitedSinceUtc = since,
         });
+
+    private static readonly EnrichmentProvider[] Trackers = [EnrichmentProvider.Tracker, EnrichmentProvider.YeTracker];
+
+    private static readonly Gen<EnrichmentProvider[]> SomeNameBased =
+        Gen.Int[0, NameBasedProviders.Length].SelectMany(count => Gen.Shuffle(NameBasedProviders, count));
+
+    private static readonly Gen<EnrichmentProvider[]> SomeTrackers =
+        Gen.Int[1, Trackers.Length].SelectMany(count => Gen.Shuffle(Trackers, count));
+
+    private static void AddEmpty(SongMetadata song, EnrichmentProvider provider, ProviderAttemptStatus status)
+        => song.ProviderAttempts.Add(new SongProviderAttempt { Provider = provider, Status = status, AttemptedAtUtc = DateTime.UtcNow });
+
+    [Fact]
+    [Trait("Regression", "#763")]
+    public void A_clean_lone_fingerprint_matches_once_every_applicable_provider_answered_whatever_trackers_are_enabled()
+    {
+        Gen.Select(NameA, NameA, SomeNameBased, SomeTrackers)
+            .Sample((artist, title, nameBased, trackers) =>
+            {
+                var song = Song();
+                Add(song, EnrichmentProvider.AcoustID, Result(artist, title, 0.95, EnrichmentStatus.Matched, mbid: "mb-1"));
+                foreach (var provider in nameBased)
+                    AddEmpty(song, provider, ProviderAttemptStatus.NoMatch);
+                EnrichmentProvider[] applicable = [EnrichmentProvider.AcoustID, .. nameBased];
+
+                var r = ConsensusEvaluator.Evaluate(
+                    song, Enabled([.. applicable, .. trackers]), Opts, applicableProviders: Enabled(applicable));
+
+                Assert.Equal(EnrichmentStatus.Matched, r.Status);
+            });
+    }
+
+    [Fact]
+    [Trait("Regression", "#763")]
+    public void An_error_from_a_provider_that_no_longer_applies_never_fails_the_song()
+    {
+        Gen.Select(SomeNameBased, Gen.OneOf(Trackers), Gen.Bool)
+            .Sample((nameBased, tracker, trackerApplies) =>
+            {
+                var song = Song();
+                AddEmpty(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.NoMatch);
+                foreach (var provider in nameBased)
+                    AddEmpty(song, provider, ProviderAttemptStatus.NoMatch);
+                AddEmpty(song, tracker, ProviderAttemptStatus.Failed);
+                EnrichmentProvider[] answered = [EnrichmentProvider.AcoustID, .. nameBased];
+
+                var r = ConsensusEvaluator.Evaluate(
+                    song, Enabled([.. answered, tracker]), Opts,
+                    applicableProviders: trackerApplies ? Enabled([.. answered, tracker]) : Enabled(answered));
+
+                Assert.Equal(trackerApplies ? EnrichmentStatus.Failed : EnrichmentStatus.NeedsReview, r.Status);
+            });
+    }
+
+    [Fact]
+    [Trait("Regression", "#763")]
+    public void A_lone_fingerprint_never_retitles_an_untagged_file_whose_path_names_another_song()
+    {
+        Gen.Select(Gen.Select(NameA, NameA), Gen.Select(NameB, NameB, NameB), Gen.Int[1, 20])
+            .Sample((match, path, track) =>
+            {
+                var song = Song();
+                song.SourcePath = $"/source/{path.Item1}/{path.Item2}/{track:00} {path.Item3}.mp3";
+                Add(song, EnrichmentProvider.AcoustID, Result(match.Item1, match.Item2, 0.95, EnrichmentStatus.Matched, mbid: "mb-1"));
+
+                var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.AcoustID), Opts, sourceRoot: "/source");
+
+                Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
+            });
+    }
+
+    [Fact]
+    [Trait("Regression", "#763")]
+    public void A_lone_fingerprint_of_the_song_an_untagged_path_names_matches()
+    {
+        Gen.Select(NameA, NameA, NameB, Gen.Int[1, 20])
+            .Sample((artist, title, album, track) =>
+            {
+                var song = Song();
+                song.SourcePath = $"/source/{artist}/{album}/{track:00} {title}.mp3";
+                Add(song, EnrichmentProvider.AcoustID, Result(artist, title, 0.95, EnrichmentStatus.Matched, mbid: "mb-1"));
+
+                var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.AcoustID), Opts, sourceRoot: "/source");
+
+                Assert.Equal(EnrichmentStatus.Matched, r.Status);
+            });
+    }
 }

@@ -863,7 +863,7 @@ public class AlbumCompletionSweepTests
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    private static void LinkToSource(
+    internal static void LinkToSource(
         MusicHoarderDbContext db,
         SongMetadata song,
         WishlistSourceType sourceType,

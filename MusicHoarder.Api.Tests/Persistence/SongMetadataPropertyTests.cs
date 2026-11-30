@@ -34,4 +34,37 @@ public class SongMetadataPropertyTests
             Assert.Equal(acquiredBefore, song.AcquiredAtUtc ?? SongMetadata.SeedAcquiredAt(song.LastModifiedUtc, song.IndexedAtUtc));
         });
     }
+
+    private static readonly Gen<string> Words =
+        Gen.String[Gen.Char['a', 'z'], 3, 8].Array[1, 6].Select(words => string.Join(' ', words));
+
+    [Fact]
+    [Trait("Regression", "#752")]
+    public void Lrclib_plain_text_replaces_genius_plain_text_and_never_the_other_way_round()
+    {
+        Gen.Select(Gen.Enum<LyricsOrigin>(), Words, Gen.Enum<LyricsOrigin>(), Words, Gen.Int[1, 99].Nullable())
+            .Where((_, held, _, offered, _) => held != offered)
+            .Sample((heldOrigin, held, offeredOrigin, offered, lrclibId) =>
+            {
+                var song = new SongMetadata
+                {
+                    OwnerUserId = WellKnownUsers.OwnerId,
+                    SourcePath = "/source/a.flac",
+                    FileName = "a.flac",
+                    Extension = ".flac",
+                    FileSizeBytes = 1,
+                    LastModifiedUtc = Epoch,
+                    IndexedAtUtc = Epoch,
+                };
+                song.ApplyLyricsResult(null, held, false, origin: heldOrigin, geniusSongId: heldOrigin == LyricsOrigin.Genius ? 7 : null);
+
+                song.TryApplyLyricsUpgrade(null, offered, false, lrclibId, origin: offeredOrigin,
+                    geniusSongId: offeredOrigin == LyricsOrigin.Genius ? 8 : null);
+
+                if (heldOrigin == LyricsOrigin.Genius && offeredOrigin == LyricsOrigin.Lrclib)
+                    Assert.Equal(offered, song.PlainLyrics);
+                if (heldOrigin == LyricsOrigin.Lrclib && offeredOrigin == LyricsOrigin.Genius)
+                    Assert.Equal(held, song.PlainLyrics);
+            });
+    }
 }
