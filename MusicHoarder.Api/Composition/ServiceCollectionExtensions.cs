@@ -15,6 +15,7 @@ using MusicHoarder.Api.CoverArtArchive;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.AlbumTracklist;
 using MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
@@ -335,6 +336,13 @@ public static class ServiceCollectionExtensions
         // download-only (it can't produce lossless, so it's not an IUpgradeProvider). slskd + spotiflac
         // register their single instance under BOTH interfaces so the download chain and the upgrade
         // chain share one object.
+        services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
+        // The check sends exactly the cookies it was given: a pooled handler's CookieContainer would
+        // add what YouTube set on an earlier check, for an earlier jar.
+        services.AddHttpClient(YouTubeCookieChecker.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
+        services.AddSingleton<IYouTubeCookieChecker, YouTubeCookieChecker>();
+        services.AddSingleton<YouTubeCookieService>();
         services.AddSingleton<IDownloadProvider, YtDlpDownloadProvider>();
         services.AddSingleton<SlskdDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());

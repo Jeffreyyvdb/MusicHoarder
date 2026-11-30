@@ -152,6 +152,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
+    public DbSet<YouTubeCookieJar> YouTubeCookieJars { get; set; } = null!;
     public DbSet<IngestRun> IngestRuns { get; set; } = null!;
     public DbSet<LibraryWriteEvent> LibraryWriteEvents { get; set; } = null!;
     public DbSet<EnrichmentSnapshot> EnrichmentSnapshots { get; set; } = null!;
@@ -492,6 +493,15 @@ public class MusicHoarderDbContext : DbContext
             }
 
             entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
+        });
+
+        // Instance-wide singleton row: yt-dlp's cookies belong to the instance, not to an account.
+        modelBuilder.Entity<YouTubeCookieJar>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            if (_secretProtector is not null)
+                entity.Property(e => e.Content).HasConversion(new ProtectedStringConverter(_secretProtector));
         });
 
         modelBuilder.Entity<SpotifyTrackLibraryMatch>(entity =>

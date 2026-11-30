@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Web;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
@@ -15,6 +16,7 @@ namespace MusicHoarder.Api.Catalog;
 /// </summary>
 public sealed class YtDlpAudioLocator(
     IOptions<MusicEnricherOptions> options,
+    IYtDlpCookieJar cookieJar,
     ILogger<YtDlpAudioLocator> logger) : ICatalogAudioLocator
 {
     internal const string AudioFormat = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]";
@@ -23,7 +25,8 @@ public sealed class YtDlpAudioLocator(
     public async Task<ResolvedAudio> LocateAsync(DownloadRequest track, CancellationToken ct)
     {
         var opts = options.Value;
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
         try
         {
             var search = await YtDlpSearch.RunAsync(opts, track, cookiesPath, ct);
@@ -72,10 +75,6 @@ public sealed class YtDlpAudioLocator(
         {
             logger.LogWarning(ex, "yt-dlp could not be started");
             throw new CatalogResolveException(CatalogResolveFailure.YtDlpMissing, "yt-dlp is not available on this server.");
-        }
-        finally
-        {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
         }
     }
 

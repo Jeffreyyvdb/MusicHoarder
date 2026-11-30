@@ -5011,6 +5011,56 @@ export async function updateSettings(update: SettingsUpdateRequest): Promise<voi
   });
 }
 
+export type YouTubeSignInState = 'signedIn' | 'signedOut' | 'unknown';
+
+export interface YouTubeCookieCheck {
+  state: YouTubeSignInState;
+  checkedAtUtc: string;
+  accountName: string | null;
+  channelHandle: string | null;
+  email: string | null;
+  /** Why the check could not tell (state `unknown`). */
+  error: string | null;
+}
+
+/** Where yt-dlp's YouTube cookies come from and how healthy they are. Never carries a cookie value. */
+export interface YouTubeCookieStatus {
+  /** `uploaded` (Settings), `file` (the server's configured cookies file) or `none`. */
+  source: 'uploaded' | 'file' | 'none';
+  uploadedAtUtc: string | null;
+  refreshedAtUtc: string | null;
+  fileModifiedAtUtc: string | null;
+  cookieCount: number;
+  /** The earliest expiry among the sign-in cookies; null when they all last only for the session. */
+  signInExpiresAtUtc: string | null;
+  hasSignIn: boolean;
+  /** Null when there are no cookies to check. */
+  check: YouTubeCookieCheck | null;
+}
+
+export async function fetchYouTubeCookies(): Promise<YouTubeCookieStatus> {
+  return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies');
+}
+
+/** Asks YouTube again, skipping the server's 15-minute cache. */
+export async function checkYouTubeCookies(): Promise<YouTubeCookieStatus> {
+  return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies/check', {
+    method: 'POST'
+  });
+}
+
+/** Rejects with an {@link ApiError} whose message says why the cookies were refused. */
+export async function replaceYouTubeCookies(content: string): Promise<YouTubeCookieStatus> {
+  return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', {
+    method: 'PUT',
+    body: JSON.stringify({ content })
+  });
+}
+
+export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
+  return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', { method: 'DELETE' });
+}
+
 export async function fetchReviewTracks(): Promise<ApiSong[]> {
   const result = await requestJson<SongsResponse>('/songs?enrichmentStatus=needsreview');
   return result.songs ?? [];

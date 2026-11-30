@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
@@ -44,6 +45,7 @@ public interface IYouTubeMetadataResolver
 /// </summary>
 public sealed class YouTubeMetadataResolver(
     IOptions<MusicEnricherOptions> options,
+    IYtDlpCookieJar cookieJar,
     ILogger<YouTubeMetadataResolver> logger) : IYouTubeMetadataResolver
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
@@ -53,9 +55,8 @@ public sealed class YouTubeMetadataResolver(
         if (string.IsNullOrWhiteSpace(url)) return YouTubeProbeOutcome.Failed(null, null);
         var opts = options.Value;
 
-        // yt-dlp rewrites the --cookies file on exit; a read-only mount makes that write crash it (after
-        // it already emitted the JSON). Give it a writable copy (cleaned up in finally).
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
         try
         {
             var psi = new ProcessStartInfo(opts.YtDlpPath)
@@ -123,10 +124,6 @@ public sealed class YouTubeMetadataResolver(
         {
             logger.LogWarning(ex, "yt-dlp probe failed for {Url}", LogSanitizer.ForLog(url));
             return YouTubeProbeOutcome.Failed(null, ex.Message);
-        }
-        finally
-        {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
         }
     }
 

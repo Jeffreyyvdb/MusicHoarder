@@ -72,6 +72,7 @@ public static class WebApplicationExtensions
         app.MapPlaylistSyncEndpoints();
         app.MapPlaylistsEndpoints();
         app.MapSettingsEndpoints();
+        app.MapYouTubeCookieEndpoints();
         app.MapAuthEndpoints();
         app.MapWebAuthnEndpoints();
         app.MapDebugEndpoints();

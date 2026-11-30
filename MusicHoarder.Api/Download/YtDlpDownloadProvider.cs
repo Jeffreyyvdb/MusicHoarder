@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Metadata;
@@ -28,6 +29,7 @@ namespace MusicHoarder.Api.Download;
 /// </summary>
 public class YtDlpDownloadProvider(
     IOptions<MusicEnricherOptions> options,
+    IYtDlpCookieJar cookieJar,
     ILogger<YtDlpDownloadProvider> logger) : IDownloadProvider
 {
     public string Name => "yt-dlp";
@@ -53,15 +55,11 @@ public class YtDlpDownloadProvider(
         var opts = options.Value;
         var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
 
-        // yt-dlp rewrites the --cookies file on exit; when it's a read-only mount that write crashes the
-        // process. Hand it a writable temp copy (cleaned up in finally).
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
         try
         {
             Directory.CreateDirectory(req.DestinationDirectory);
-
-            if (cookiesPath is null && !string.IsNullOrWhiteSpace(opts.YtDlpCookiesPath))
-                logger.LogWarning("YtDlpCookiesPath is set but the file does not exist: {Path}", LogSanitizer.ForLog(opts.YtDlpCookiesPath));
 
             var target = DirectUrl(req);
             if (target is null)
@@ -114,10 +112,6 @@ public class YtDlpDownloadProvider(
             // Missing binary (Win32Exception / file-not-found) lands here — degrade gracefully.
             logger.LogWarning(ex, "yt-dlp download failed for '{Artist} - {Title}'", LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             return DownloadResult.Failed(ex.Message);
-        }
-        finally
-        {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
         }
     }
 

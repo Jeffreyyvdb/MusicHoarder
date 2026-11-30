@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
@@ -50,6 +51,7 @@ public interface IYouTubePlaylistReader
 /// </summary>
 public sealed class YouTubePlaylistReader(
     IOptions<MusicEnricherOptions> options,
+    IYtDlpCookieJar cookieJar,
     ILogger<YouTubePlaylistReader> logger) : IYouTubePlaylistReader
 {
     // A long playlist pages in continuations of 100; give a big one room, but never hang a sync.
@@ -66,7 +68,8 @@ public sealed class YouTubePlaylistReader(
         var opts = options.Value;
         var url = PlaylistUrl(playlistId.Trim());
 
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
         try
         {
             var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false);
@@ -103,10 +106,6 @@ public sealed class YouTubePlaylistReader(
         {
             logger.LogWarning(ex, "yt-dlp binary unavailable for playlist listing ({Path})", LogSanitizer.ForLog(opts.YtDlpPath));
             return YouTubePlaylistOutcome.Failed("yt-dlp is not installed on the server.", null);
-        }
-        finally
-        {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
         }
     }
 
