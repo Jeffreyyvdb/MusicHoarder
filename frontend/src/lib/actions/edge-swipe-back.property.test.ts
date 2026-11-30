@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DISMISS_VELOCITY } from '#lib/motion.ts';
 import { navBack } from '#lib/stores/nav-back.svelte.ts';
-import { EDGE, edgeSwipeBack } from './edge-swipe-back';
+import { EDGE, edgeSwipeBack } from './edge-swipe-back.ts';
 
 vi.mock('#lib/navigation/back-preview.ts', () => ({
   backPreviews: { get: () => null },

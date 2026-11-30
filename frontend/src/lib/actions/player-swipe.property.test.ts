@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { playerSwipe } from './player-swipe';
+import { playerSwipe } from './player-swipe.ts';
 
 class Bar extends EventTarget {
   captured = false;

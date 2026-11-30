@@ -6,15 +6,17 @@ import { parseLrc, type LrcLine } from './parse-lrc.ts';
 type Stamp = { text: string; timeMs: number };
 
 const stamp: fc.Arbitrary<Stamp> = fc
-  .record({
-    minutes: fc.integer({ min: 0, max: 999 }),
-    minuteWidth: fc.integer({ min: 1, max: 3 }),
-    seconds: fc.integer({ min: 0, max: 59 }),
-    padSeconds: fc.boolean(),
-    fraction: fc.option(fc.stringMatching(/^\d{1,3}$/), { nil: null }),
-    separator: fc.constantFrom('.', ':')
-  })
-  .filter(({ minutes, minuteWidth }) => String(minutes).length <= minuteWidth)
+  .integer({ min: 1, max: 3 })
+  .chain((minuteWidth) =>
+    fc.record({
+      minutes: fc.integer({ min: 0, max: 10 ** minuteWidth - 1 }),
+      minuteWidth: fc.constant(minuteWidth),
+      seconds: fc.integer({ min: 0, max: 59 }),
+      padSeconds: fc.boolean(),
+      fraction: fc.option(fc.stringMatching(/^\d{1,3}$/), { nil: null }),
+      separator: fc.constantFrom('.', ':')
+    })
+  )
   .map(({ minutes, minuteWidth, seconds, padSeconds, fraction, separator }) => {
     const mm = String(minutes).padStart(minuteWidth, '0');
     const ss = padSeconds ? String(seconds).padStart(2, '0') : String(seconds);

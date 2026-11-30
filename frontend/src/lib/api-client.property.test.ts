@@ -270,36 +270,40 @@ describe('progress stream (#225)', () => {
         .map((built) => ({ ok: true, data: JSON.stringify({ built }) })),
       fc.constantFrom('{', 'not json', '', '{"built":').map((data) => ({ ok: false, data }))
     );
-    fc.assert(
-      fc.property(fc.array(message, { maxLength: 20 }), (messages) => {
-        vi.stubGlobal('EventSource', FakeEventSource);
-        vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const seen: unknown[] = [];
-        let closes = 0;
-        openProgressStream(
-          (snapshot) => seen.push(snapshot),
-          () => closes++
-        );
-        const es = FakeEventSource.last!;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fc.assert(
+        fc.property(fc.array(message, { maxLength: 20 }), (messages) => {
+          vi.stubGlobal('EventSource', FakeEventSource);
+          const seen: unknown[] = [];
+          let closes = 0;
+          openProgressStream(
+            (snapshot) => seen.push(snapshot),
+            () => closes++
+          );
+          const es = FakeEventSource.last!;
 
-        let badRun = 0;
-        let shouldClose = false;
-        const delivered: unknown[] = [];
-        for (const m of messages) {
-          es.onmessage!({ data: m.data });
-          if (m.ok) {
-            badRun = 0;
-            delivered.push(JSON.parse(m.data));
-          } else if (++badRun === 3) {
-            shouldClose = true;
-            break;
+          let badRun = 0;
+          let shouldClose = false;
+          const delivered: unknown[] = [];
+          for (const m of messages) {
+            es.onmessage!({ data: m.data });
+            if (m.ok) {
+              badRun = 0;
+              delivered.push(JSON.parse(m.data));
+            } else if (++badRun === 3) {
+              shouldClose = true;
+              break;
+            }
           }
-        }
-        expect(seen).toEqual(delivered);
-        expect(closes).toBe(shouldClose ? 1 : 0);
-        expect(es.closed).toBe(shouldClose ? 1 : 0);
-      })
-    );
+          expect(seen).toEqual(delivered);
+          expect(closes).toBe(shouldClose ? 1 : 0);
+          expect(es.closed).toBe(shouldClose ? 1 : 0);
+        })
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

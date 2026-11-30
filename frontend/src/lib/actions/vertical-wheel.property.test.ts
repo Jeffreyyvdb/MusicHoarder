@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { verticalWheel } from './vertical-wheel';
+import { verticalWheel } from './vertical-wheel.ts';
 
 class FakeElement extends EventTarget {
   overflowY = 'visible';

@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { swipeRow } from './swipe-row';
+import { swipeRow } from './swipe-row.ts';
 
 class FakeElement extends EventTarget {
   style: Record<string, string> = {};
