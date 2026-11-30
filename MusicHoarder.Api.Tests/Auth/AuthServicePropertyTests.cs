@@ -1,6 +1,7 @@
 using CsCheck;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -81,7 +82,7 @@ public class AuthServicePropertyTests
         public string EnvironmentName { get; set; } = "Development";
         public string ApplicationName { get; set; } = "MusicHoarder.Api.Tests";
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
+        public IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 
     private sealed class FixedOptions(AuthOptions value) : IOptionsMonitor<AuthOptions>
@@ -89,5 +90,76 @@ public class AuthServicePropertyTests
         public AuthOptions CurrentValue { get; } = value;
         public AuthOptions Get(string? name) => CurrentValue;
         public IDisposable? OnChange(Action<AuthOptions, string?> listener) => null;
+    }
+
+    private enum Ended { No, Revoked, Expired }
+
+    private static readonly Gen<(int IssuedMinutes, Ended Ended)> ExistingSession =
+        Gen.Select(Gen.Int[-600, 600], Gen.Enum<Ended>());
+
+    [Fact]
+    [Trait("Regression", "#801")]
+    public void A_demo_login_leaves_at_most_the_limit_of_live_demo_sessions_keeping_its_own_and_the_newest()
+    {
+        Gen.Select(Gen.Int[1, 6], ExistingSession.Array[0, 12])
+            .Sample((limit, existing) =>
+            {
+                var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                    .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                    .Options;
+                var now = DateTime.UtcNow;
+                var ownerSession = new Session { Id = Guid.NewGuid(), UserId = WellKnownUsers.OwnerId, IssuedAtUtc = now, ExpiresAtUtc = now.AddDays(1) };
+                var seeded = existing.Select(e => new Session
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = WellKnownUsers.DemoId,
+                    IssuedAtUtc = now.AddMinutes(e.IssuedMinutes),
+                    ExpiresAtUtc = e.Ended == Ended.Expired ? now.AddMinutes(-1) : now.AddDays(1),
+                    RevokedAtUtc = e.Ended == Ended.Revoked ? now : null,
+                }).ToList();
+                using (var seed = new MusicHoarderDbContext(options))
+                {
+                    seed.Users.Add(new User
+                    {
+                        Id = WellKnownUsers.DemoId,
+                        Email = "demo@example.com",
+                        EmailNormalized = User.Normalize("demo@example.com"),
+                        DisplayName = "Demo",
+                        Role = UserRole.Demo,
+                        CreatedAtUtc = now,
+                    });
+                    seed.Sessions.Add(ownerSession);
+                    seed.Sessions.AddRange(seeded);
+                    seed.SaveChanges();
+                }
+
+                var created = DemoService(options, limit).StartDemoSessionAsync(null, null, default).GetAwaiter().GetResult()!;
+
+                using var db = new MusicHoarderDbContext(options);
+                var demo = db.Sessions.Where(s => s.UserId == WellKnownUsers.DemoId).ToList();
+                Assert.Contains(created.Id, demo.Select(s => s.Id));
+                Assert.True(demo.Count <= limit, $"{demo.Count} demo sessions under a limit of {limit}");
+                Assert.All(demo, s => Assert.True(s.RevokedAtUtc is null && s.ExpiresAtUtc > now, "an ended demo session was kept"));
+                Assert.Contains(ownerSession.Id, db.Sessions.Select(s => s.Id));
+
+                var keptIds = demo.Select(s => s.Id).ToHashSet();
+                var liveBefore = seeded.Where(s => s.RevokedAtUtc is null && s.ExpiresAtUtc > now).ToList();
+                var kept = liveBefore.Where(s => keptIds.Contains(s.Id)).ToList();
+                var dropped = liveBefore.Where(s => !keptIds.Contains(s.Id)).ToList();
+                if (kept.Count > 0 && dropped.Count > 0)
+                    Assert.True(dropped.Max(s => s.IssuedAtUtc) <= kept.Min(s => s.IssuedAtUtc), "a newer live session was dropped before an older one");
+            });
+    }
+
+    private static AuthService DemoService(DbContextOptions<MusicHoarderDbContext> options, int limit)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new MusicHoarderDbContext(options));
+        return new AuthService(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
+            new DevelopmentHost(),
+            new FixedOptions(new AuthOptions { DemoUserEmail = "demo@example.com", DemoSessionLimit = limit }),
+            NullLogger<AuthService>.Instance);
     }
 }
