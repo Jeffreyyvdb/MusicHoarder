@@ -36,7 +36,7 @@ public class QualityGradingOptions
     public string ApiKey { get; set; } = string.Empty;
 
     /// <summary>Model id, in the provider's namespace (e.g. <c>openai/gpt-4o-mini</c>, <c>google/gemini-2.0-flash-001</c>).</summary>
-    public string Model { get; set; } = "openai/gpt-4o-mini";
+    public string Model { get; set; } = "deepseek/deepseek-v4-flash";
 
     /// <summary>Optional OpenRouter attribution header (HTTP-Referer). Ignored when blank.</summary>
     public string Referer { get; set; } = "https://github.com/Jeffreyyvdb/MusicHoarder";
