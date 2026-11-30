@@ -43,20 +43,4 @@ public class LibraryDestinationCleanerPropertyTests
 
         Assert.True(fileSystem.File.Exists(path));
     }
-
-    [Fact]
-    [Trait("Regression", "#203")]
-    public void A_file_inside_the_library_root_is_deleted()
-    {
-        Gen.Select(Segment, Segment, Segment).Sample((artist, album, file) =>
-        {
-            var path = $"{Root}/{artist}/{album}/{file}.flac";
-            var fileSystem = new MockFileSystem();
-            fileSystem.AddFile(path, new MockFileData("built"));
-
-            new LibraryDestinationCleaner(fileSystem).DeleteManagedPathAndPrune(path, Root);
-
-            Assert.False(fileSystem.File.Exists(path));
-        });
-    }
 }

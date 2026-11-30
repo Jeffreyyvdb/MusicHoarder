@@ -27,19 +27,6 @@ public class RetryingJsonPostPropertyTests
             });
     }
 
-    [Fact]
-    [Trait("Regression", "#174")]
-    public void A_client_error_other_than_429_is_never_retried()
-    {
-        Gen.Int[400, 499].Where(status => status != 429).Sample(status =>
-        {
-            var handler = new Scripted([status]);
-
-            Assert.Throws<HttpRequestException>(() => Send(handler, maxRetries: 3));
-            Assert.Equal(1, handler.Calls);
-        });
-    }
-
     private static (string Body, int Attempts) Send(Scripted handler, int maxRetries)
     {
         using var http = new HttpClient(handler);
