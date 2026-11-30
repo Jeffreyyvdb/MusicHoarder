@@ -16,18 +16,26 @@ namespace MusicHoarder.Api.Library;
 /// </summary>
 public sealed record InboxNameCounts(int Artists, int Albums);
 
-public interface IInboxNameCounter
+/// <summary>Everything the Artist names and Album names pages list for one owner.</summary>
+public sealed record InboxNameReports(
+    ArtistDuplicateReport Artists,
+    IReadOnlyList<AlbumDuplicatePair> AlbumPairs,
+    IReadOnlyList<AlbumSplitGroup> SplitAlbums);
+
+public interface IInboxNameDetector
 {
     /// <summary>
-    /// The counts the three name detectors' reports would have for this owner, without building or
-    /// sending the reports. A full detection: <see cref="InboxNameCountRefresher"/> calls it, and
-    /// stores the answer under <see cref="StampAsync"/>, so a request does not.
+    /// The three name detectors' reports for this owner, from one read of the library. A full
+    /// detection: <see cref="InboxNameSuggestionRefresher"/> runs it and stores the result under
+    /// <see cref="StampAsync"/>, so a request does not. The split-album report covers every account's
+    /// library, so it is only run with <paramref name="splitAlbums"/> (for an admin).
     /// </summary>
-    Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default);
+    Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default);
 
     /// <summary>
-    /// A fingerprint of every input <see cref="CountAsync"/> reads for this owner: equal stamps,
-    /// equal counts. Null where the database cannot take one (anything but PostgreSQL).
+    /// A fingerprint of every input <see cref="DetectAsync"/> reads for this owner, and of the build
+    /// that reads them: equal stamps, equal reports. Null where the database cannot take one
+    /// (anything but PostgreSQL).
     /// </summary>
     Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default);
 
@@ -40,88 +48,69 @@ public interface IInboxNameCounter
 }
 
 /// <summary>
-/// The app shell shows two numbers beside the Inbox's name queues. Getting them from the detectors'
-/// own endpoints meant three reads of the whole library, three full detections and three reports
-/// sent to be counted. This reads the library once, for all three, and asks each detector for its
-/// count — which the two duplicate detectors remember until a name changes.
+/// Runs the three name detectors behind the Inbox's Artist names and Album names pages from one read
+/// of the library, where their own report methods would read it three times.
 /// <para>
 /// The stamp covers every table the three detectors read. A song's version there is its
 /// <see cref="RowVersions.Names"/>, which a play, a like, a lyrics fetch or a build leaves alone:
 /// the detectors load only <see cref="Columns"/>, and none of those writes touches one of them.
 /// </para>
 /// </summary>
-public sealed class InboxNameCounter : IInboxNameCounter
+public sealed class InboxNameDetector(
+    MusicHoarderDbContext db,
+    IArtistDuplicateService artistDuplicates,
+    IAlbumDuplicateDetector albumDuplicates,
+    IAlbumSplitHealer splitHealer,
+    IOptions<MusicEnricherOptions> options) : IInboxNameDetector
 {
-    private readonly MusicHoarderDbContext _db;
-    private readonly IArtistDuplicateService _artistDuplicates;
-    private readonly IAlbumDuplicateDetector _albumDuplicates;
-    private readonly IAlbumSplitHealer _splitHealer;
-    private readonly IOptions<MusicEnricherOptions> _options;
-
     private static string? _versionSql;
     private static string? _activitySql;
 
-    public InboxNameCounter(
-        MusicHoarderDbContext db,
-        IArtistDuplicateService artistDuplicates,
-        IAlbumDuplicateDetector albumDuplicates,
-        IAlbumSplitHealer splitHealer,
-        IOptions<MusicEnricherOptions> options)
-    {
-        _db = db;
-        _artistDuplicates = artistDuplicates;
-        _albumDuplicates = albumDuplicates;
-        _splitHealer = splitHealer;
-        _options = options;
-    }
-
     /// <summary>Everything any of the three reads, or filters on, in one projection.</summary>
     internal static readonly SongColumnSet Columns = SongColumnSet.Union(
-        ArtistDuplicateService.CountColumns,
-        AlbumDuplicateDetector.CountColumns,
-        AlbumSplitHealer.CountColumns);
+        ArtistDuplicateService.SharedReadColumns,
+        AlbumDuplicateDetector.SharedReadColumns,
+        AlbumSplitHealer.SharedReadColumns);
 
-    public async Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default)
+    public async Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default)
     {
         // The part of the three detectors' own queries they all share; each applies the rest of its
         // filter to these rows. Every account's, because the split-album report is instance-wide.
-        // In id order so that an unchanged library reads the same way twice: the duplicate counts
-        // are remembered under a stamp of these rows in the order they come.
-        var library = await _db.Songs
+        var library = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
             .ExcludingDemoTenant()
             .OrderBy(s => s.Id)
-            .WithOnly(_db, Columns)
+            .WithOnly(db, Columns)
             .ToListAsync(ct);
 
-        var artists = await _artistDuplicates.CountAsync(ownerUserId, library, ct);
-        var albumPairs = await _albumDuplicates.CountAsync(ownerUserId, library, ct);
-        // Last: the split dry run rewrites the rows it is given, and the other two must stamp and
-        // read them as the database has them.
-        var splitAlbums = await _splitHealer.CountAsync(library, ct);
+        var artists = await artistDuplicates.DetectInLibraryAsync(ownerUserId, library, ct);
+        var albumPairs = await albumDuplicates.DetectInLibraryAsync(ownerUserId, library, ct);
+        // Last: the split dry run rewrites the rows it is given, and the other two must read them as
+        // the database has them.
+        IReadOnlyList<AlbumSplitGroup> splitGroups = splitAlbums ? await splitHealer.DetectInLibraryAsync(library, ct) : [];
 
-        return new InboxNameCounts(artists, splitAlbums + albumPairs);
+        return new InboxNameReports(artists, albumPairs, splitGroups);
     }
 
     public async Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default)
     {
-        if (!_db.Database.IsNpgsql())
+        if (!db.Database.IsNpgsql())
             return null;
 
-        var opts = _options.Value;
-        var rows = await _db.Database
+        var opts = options.Value;
+        var rows = await db.Database
             .SqlQueryRaw<string>(
-                _versionSql ??= BuildVersionSql(_db),
+                _versionSql ??= BuildVersionSql(db),
                 new NpgsqlParameter<Guid>("owner", ownerUserId),
                 new NpgsqlParameter<Guid>("demo", Auth.WellKnownUsers.DemoId))
             .ToListAsync(ct);
 
         using var stamp = new ContentStamp();
         stamp.Add(rows.Single());
-        // The counts are stored across restarts: a build whose detectors count differently must not
-        // inherit the last build's numbers.
-        stamp.Add(typeof(InboxNameCounter).Assembly.ManifestModule.ModuleVersionId.ToString());
+        // The reports are stored across restarts: a build whose detectors find differently must not
+        // inherit the last build's suggestions.
+        stamp.Add(typeof(InboxNameDetector).Assembly.ManifestModule.ModuleVersionId.ToString());
         stamp.Add(opts.ArtistMergeFuzzyThreshold);
         stamp.Add(opts.ArtistMergeIdentityFuzzyThreshold);
         stamp.Add(opts.DuplicateMaxBlockSize);
@@ -134,10 +123,10 @@ public sealed class InboxNameCounter : IInboxNameCounter
 
     public async Task<string?> ActivityAsync(CancellationToken ct = default)
     {
-        if (!_db.Database.IsNpgsql())
+        if (!db.Database.IsNpgsql())
             return null;
 
-        var rows = await _db.Database.SqlQueryRaw<string>(_activitySql ??= BuildActivitySql(_db)).ToListAsync(ct);
+        var rows = await db.Database.SqlQueryRaw<string>(_activitySql ??= BuildActivitySql(db)).ToListAsync(ct);
         return rows.Single();
     }
 

@@ -171,10 +171,10 @@ public class SummaryMatchesSheetTests
                 SongId = songs[1].Id, OwnerUserId = BackgroundWorkTestData.Owner, Verdict = SongQualityVerdict.Wrong, Score = 10,
                 GradedAtUtc = now.AddDays(-8), Summary = "no", PromptVersion = QualityGradingPrompt.Version, Model = "m",
             });
-        db.InboxNameCounts.Add(new InboxNameCountSnapshot
-        {
-            OwnerUserId = BackgroundWorkTestData.Owner, Artists = 3, Albums = 2, ComputedAtUtc = now.AddHours(-1),
-        });
+        db.InboxNameSuggestionSets.Add(new InboxNameSuggestionSet { OwnerUserId = BackgroundWorkTestData.Owner, ComputedAtUtc = now.AddHours(-1) });
+        db.InboxNameSuggestions.AddRange(
+            new InboxNameSuggestion { OwnerUserId = BackgroundWorkTestData.Owner, Kind = InboxNameSuggestionKind.ArtistSpelling, Payload = "{}" },
+            new InboxNameSuggestion { OwnerUserId = BackgroundWorkTestData.Owner, Kind = InboxNameSuggestionKind.AlbumPair, Payload = "{}" });
         db.SaveChanges();
     }
 }

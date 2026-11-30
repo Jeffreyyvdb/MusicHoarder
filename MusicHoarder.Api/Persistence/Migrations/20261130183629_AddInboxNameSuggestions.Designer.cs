@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261130172813_AddInboxNameCounts")]
-partial class _20261130172813_AddInboxNameCounts
+[Migration("20261130183629_AddInboxNameSuggestions")]
+partial class _20261130183629_AddInboxNameSuggestions
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1352,17 +1352,39 @@ partial class _20261130172813_AddInboxNameCounts
                 b.ToTable("GraderTrialLabels");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameCountSnapshot", b =>
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestion", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OwnerUserId", "Kind", "Position");
+
+                b.ToTable("InboxNameSuggestions");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestionSet", b =>
             {
                 b.Property<Guid>("OwnerUserId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
-
-                b.Property<int>("Albums")
-                    .HasColumnType("integer");
-
-                b.Property<int>("Artists")
-                    .HasColumnType("integer");
 
                 b.Property<DateTime>("ComputedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -1372,7 +1394,7 @@ partial class _20261130172813_AddInboxNameCounts
 
                 b.HasKey("OwnerUserId");
 
-                b.ToTable("InboxNameCounts");
+                b.ToTable("InboxNameSuggestionSets");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.IngestRun", b =>

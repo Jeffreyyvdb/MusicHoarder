@@ -21,7 +21,7 @@ public static class BackgroundWorkServiceCollectionExtensions
         services.AddScoped<IBackgroundJobInsight, EnrichmentRetriesInsight>();
         services.AddScoped<IBackgroundJobInsight, AlbumFillFollowsInsight>();
         services.AddScoped<IBackgroundJobInsight, AudioAssetsInsight>();
-        services.AddScoped<IBackgroundJobInsight, InboxNameCountsInsight>();
+        services.AddScoped<IBackgroundJobInsight, InboxNameSuggestionsInsight>();
         return services;
     }
 }

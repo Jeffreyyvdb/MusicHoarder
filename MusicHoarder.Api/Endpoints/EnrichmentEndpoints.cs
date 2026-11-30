@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -322,9 +323,10 @@ public static class EnrichmentEndpoints
             .WithSummary("Consolidate an album against its canonical tracklist (fix split year-folders / duplicate track numbers) and re-queue it for re-tag; falls back to a plain in-place re-tag when no canonical album exists.")
             .RequireAdmin();
 
-        group.MapGet("/split-albums", async (IAlbumSplitHealer healer, CancellationToken ct) =>
+        group.MapGet("/split-albums", async (
+                [FromServices] InboxNameSuggestionRefresher suggestions, ICurrentUserAccessor currentUser, CancellationToken ct) =>
             {
-                var splitGroups = await healer.DetectAsync(ct);
+                var splitGroups = await suggestions.ReadSplitAlbumsAsync(currentUser.UserId, ct);
                 return Results.Ok(new { count = splitGroups.Count, groups = splitGroups });
             })
             .WithName("ListSplitAlbums")
@@ -357,7 +359,8 @@ public static class EnrichmentEndpoints
             })
             .WithName("HealSplitAlbums")
             .WithSummary("Run the split-album self-heal now: elect one identity per logical album, correct disagreeing tracks and re-queue built ones for re-tag. Same pass the builder runs when idle.")
-            .RequireAdmin().MarksInboxNameCountsStale();
+            .RequireAdmin()
+            .SettlesInboxNameSuggestions(_ => new InboxNameDecision.SplitAlbumsHealed());
 
         group.MapGet("/missing-artist-credits", async (IArtistCreditHealer healer, CancellationToken ct) =>
             {

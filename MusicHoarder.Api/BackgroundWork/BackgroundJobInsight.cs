@@ -61,13 +61,13 @@ public static class BackgroundJobDefinitions
         "Stored files",
         "Reads the files songs already have and registers each as a stored file, named by its hash, without moving or changing it.");
 
-    public static readonly BackgroundJobDefinition InboxNameCounts = new(
-        BackgroundJobIds.InboxNameCounts,
-        "Inbox name counts",
-        "Recounts the Artist names and Album names suggestions when a name they depend on changes, so the Inbox reads stored counts.");
+    public static readonly BackgroundJobDefinition InboxNameSuggestions = new(
+        BackgroundJobIds.InboxNameSuggestions,
+        "Inbox name suggestions",
+        "Finds the Artist names and Album names suggestions again when a name they depend on changes, so the Inbox reads stored ones.");
 
     public static readonly IReadOnlyList<BackgroundJobDefinition> All =
-        [Lyrics, TranscriptionAllowance, CoverArt, MusicVideos, MusicVideoDownloads, QualityGrading, EnrichmentRetries, AlbumFillAndFollows, AudioAssets, InboxNameCounts];
+        [Lyrics, TranscriptionAllowance, CoverArt, MusicVideos, MusicVideoDownloads, QualityGrading, EnrichmentRetries, AlbumFillAndFollows, AudioAssets, InboxNameSuggestions];
 }
 
 public static class BackgroundJobSummaries

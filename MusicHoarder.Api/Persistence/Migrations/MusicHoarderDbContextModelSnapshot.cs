@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130172813_AddInboxNameCounts";
+    public override string LastMigrationId => "20261130183629_AddInboxNameSuggestions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1354,17 +1354,39 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("GraderTrialLabels");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameCountSnapshot", b =>
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestion", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OwnerUserId", "Kind", "Position");
+
+                b.ToTable("InboxNameSuggestions");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestionSet", b =>
             {
                 b.Property<Guid>("OwnerUserId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
-
-                b.Property<int>("Albums")
-                    .HasColumnType("integer");
-
-                b.Property<int>("Artists")
-                    .HasColumnType("integer");
 
                 b.Property<DateTime>("ComputedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -1374,7 +1396,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("OwnerUserId");
 
-                b.ToTable("InboxNameCounts");
+                b.ToTable("InboxNameSuggestionSets");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.IngestRun", b =>

@@ -25,5 +25,5 @@ export const JOB_ICONS: Record<BackgroundJobId, Icon> = {
   'enrichment-retries': RefreshCw,
   'album-fill-follows': DiscAlbum,
   'audio-assets': HardDrive,
-  'inbox-name-counts': Inbox
+  'inbox-name-suggestions': Inbox
 };

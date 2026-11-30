@@ -19,10 +19,10 @@ public static class InboxCountsEndpoints
 {
     public sealed record InboxDecisionCounts(int Dupes, int Ai);
 
-    /// <summary>On a route that <see cref="MarksInboxNameCountsStale"/>, so a test can list them.</summary>
-    public sealed class MarksInboxNameCountsStaleMetadata
+    /// <summary>On a route that <see cref="SettlesInboxNameSuggestions"/>, so a test can list them.</summary>
+    public sealed class SettlesInboxNameSuggestionsMetadata
     {
-        public static readonly MarksInboxNameCountsStaleMetadata Instance = new();
+        public static readonly SettlesInboxNameSuggestionsMetadata Instance = new();
     }
 
     public static IEndpointRouteBuilder MapInboxCountsEndpoints(this IEndpointRouteBuilder app)
@@ -41,25 +41,32 @@ public static class InboxCountsEndpoints
     }
 
     internal static async Task<IResult> NameCounts(
-        [FromServices] InboxNameCountRefresher counts, ICurrentUserAccessor currentUser, CancellationToken ct)
-        => Results.Ok(await counts.GetAsync(currentUser.UserId, ct));
+        [FromServices] InboxNameSuggestionRefresher suggestions, ICurrentUserAccessor currentUser, CancellationToken ct)
+        => Results.Ok(await suggestions.CountAsync(currentUser.UserId, ct));
 
     /// <summary>
-    /// For a route that changes what the Inbox's name counts are counted from by a person's decision:
-    /// after it runs, the next read of a count recounts instead of answering from before the decision.
+    /// For a route where a person decides something the stored Inbox name suggestions are detected
+    /// from. When it succeeds, the suggestions <paramref name="decision"/> names (from the route's
+    /// arguments; null for none) are removed at once, and the refresher looks again for anything else
+    /// it changed.
     /// </summary>
-    public static RouteHandlerBuilder MarksInboxNameCountsStale(this RouteHandlerBuilder route)
-        => route.WithMetadata(MarksInboxNameCountsStaleMetadata.Instance).AddEndpointFilter(async (context, next) =>
+    public static RouteHandlerBuilder SettlesInboxNameSuggestions(
+        this RouteHandlerBuilder route, Func<EndpointFilterInvocationContext, InboxNameDecision?> decision)
+        => route.WithMetadata(SettlesInboxNameSuggestionsMetadata.Instance).AddEndpointFilter(async (context, next) =>
         {
-            try
-            {
-                return await next(context);
-            }
-            finally
-            {
-                context.HttpContext.RequestServices.GetRequiredService<InboxNameCountRefresher>().MarkStale();
-            }
+            var result = await next(context);
+            var services = context.HttpContext.RequestServices;
+            var suggestions = services.GetRequiredService<InboxNameSuggestionRefresher>();
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } && decision(context) is { } settled)
+                await suggestions.SettleAsync(
+                    services.GetRequiredService<ICurrentUserAccessor>().UserId, settled, context.HttpContext.RequestAborted);
+            else
+                suggestions.Wake();
+            return result;
         });
+
+    /// <summary>The route's argument of type <typeparamref name="T"/>, for a decision built from its request body.</summary>
+    public static T Argument<T>(this EndpointFilterInvocationContext context) => context.Arguments.OfType<T>().Single();
 
     internal static async Task<IResult> DecisionCounts(
         MusicHoarderDbContext db, CancellationToken ct)

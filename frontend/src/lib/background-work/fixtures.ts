@@ -1033,13 +1033,13 @@ const assetsDetail: BackgroundJobDetail = {
   ]
 };
 
-const nameCountsSummary: BackgroundJobSummary = {
-  id: 'inbox-name-counts',
-  title: 'Inbox name counts',
+const nameSuggestionsSummary: BackgroundJobSummary = {
+  id: 'inbox-name-suggestions',
+  title: 'Inbox name suggestions',
   description:
-    'Recounts the Artist names and Album names suggestions when a name they depend on changes, so the Inbox reads stored counts.',
+    'Finds the Artist names and Album names suggestions again when a name they depend on changes, so the Inbox reads stored ones.',
   state: 'idle',
-  stateLabel: 'Counts match the library.',
+  stateLabel: 'Suggestions match the library.',
   lastWorkedAtUtc: '2026-11-25T10:12:00Z',
   nextRunAtUtc: '2026-11-25T10:30:05Z',
   headline: {
@@ -1051,37 +1051,51 @@ const nameCountsSummary: BackgroundJobSummary = {
     etaLabel: null
   },
   trend: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-  trendLabel: 'day of the latest recount'
+  trendLabel: 'day of the latest detection'
 };
 
-const nameCountsDetail: BackgroundJobDetail = {
-  summary: nameCountsSummary,
+const nameSuggestionsDetail: BackgroundJobDetail = {
+  summary: nameSuggestionsSummary,
   panels: [
     {
       kind: 'figures',
-      title: 'Stored counts',
-      caption: 'What the Inbox shows beside its two name queues.',
+      title: 'Stored suggestions',
+      caption: "What the Inbox's Artist names and Album names pages list.",
       items: [
         {
-          label: 'Artist names',
-          value: 401,
+          label: 'Artist spellings',
+          value: 159,
           format: 'count',
-          sublabel: 'spelling clusters and combined credits',
+          sublabel: 'Artist names',
           tone: 'neutral'
         },
         {
-          label: 'Album names',
+          label: 'Combined credits',
+          value: 242,
+          format: 'count',
+          sublabel: 'Artist names',
+          tone: 'neutral'
+        },
+        {
+          label: 'Album title pairs',
           value: 76,
           format: 'count',
-          sublabel: 'split albums and duplicate-name pairs',
+          sublabel: 'Album names',
           tone: 'neutral'
         },
         {
-          label: 'Last recount',
+          label: 'Split albums',
+          value: 0,
+          format: 'count',
+          sublabel: 'Album names',
+          tone: 'neutral'
+        },
+        {
+          label: 'Last detection',
           value: null,
           format: 'count',
           atUtc: '2026-11-25T10:12:00Z',
-          sublabel: 'recounted when a name they depend on changed',
+          sublabel: 'found again when a name they depend on changed',
           tone: 'neutral'
         }
       ]
@@ -1099,7 +1113,7 @@ export const FIXTURE_DETAILS: Record<BackgroundJobId, BackgroundJobDetail> = {
   'enrichment-retries': retriesDetail,
   'album-fill-follows': followsDetail,
   'audio-assets': assetsDetail,
-  'inbox-name-counts': nameCountsDetail
+  'inbox-name-suggestions': nameSuggestionsDetail
 };
 
 export const FIXTURE_SUMMARY: BackgroundWorkSummary = {

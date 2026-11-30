@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
@@ -33,20 +34,22 @@ public static class AlbumDedupEndpoints
         app.MapPost("/api/library/albums/merge", Merge)
             .WithName("MergeAlbums")
             .WithSummary("Rewrite one album spelling onto the other so both halves share a grouping key; built tracks re-queue for re-tag and the identity heal converges the rest.")
-            .WithTags("Library").RequireAdmin().MarksInboxNameCountsStale();
+            .WithTags("Library").RequireAdmin()
+            .SettlesInboxNameSuggestions(c => c.Argument<AlbumMergeRequest>() is { } r ? new InboxNameDecision.AlbumTitles(r.Artist, r.KeepAlbum, r.MergeAlbum) : null);
 
         app.MapPost("/api/library/albums/dismiss", Dismiss)
             .WithName("DismissAlbumDuplicates")
             .WithSummary("Mark two album titles as NOT the same album; the decision persists across detections.")
-            .WithTags("Library").RequireAdmin().MarksInboxNameCountsStale();
+            .WithTags("Library").RequireAdmin()
+            .SettlesInboxNameSuggestions(c => c.Argument<AlbumDismissRequest>() is { } r ? new InboxNameDecision.AlbumTitles(r.Artist, r.AlbumA, r.AlbumB) : null);
 
         return app;
     }
 
     internal static async Task<IResult> Detect(
-        IAlbumDuplicateDetector detector, ICurrentUserAccessor currentUser, CancellationToken ct)
+        [FromServices] InboxNameSuggestionRefresher suggestions, ICurrentUserAccessor currentUser, CancellationToken ct)
     {
-        var pairs = await detector.DetectAsync(currentUser.UserId, ct);
+        var pairs = await suggestions.ReadAlbumPairsAsync(currentUser.UserId, ct);
         return Results.Ok(new { count = pairs.Count, pairs });
     }
 
