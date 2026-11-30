@@ -173,13 +173,19 @@ public class InboxNameSuggestionRefresherTests
         await ((IHostedService)refresher).StartAsync(CancellationToken.None);
         try
         {
-            await Task.Delay(1500);
-            detector.Activity = "b";
+            // The loop's first pass reads the stamp once more than the first read did.
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (detector.StampReads < 2 && DateTime.UtcNow < deadline)
+                await Task.Delay(20);
+            Assert.True(detector.StampReads >= 2);
+
+            // Activity last: a pass that sees it moved must also see the new stamp.
             detector.Stamp = [2];
             detector.Clusters = 1;
             detector.FailNextStamp = true;
+            detector.Activity = "b";
 
-            var deadline = DateTime.UtcNow.AddSeconds(10);
+            deadline = DateTime.UtcNow.AddSeconds(10);
             while (await StoredArtists(services) != 1 && DateTime.UtcNow < deadline)
                 await Task.Delay(50);
             Assert.Equal(1, await StoredArtists(services));
@@ -441,6 +447,8 @@ public class InboxNameSuggestionRefresherTests
         public volatile int Clusters;
         public volatile bool FailNextStamp;
         public volatile bool ActivityFails;
+        private int _stampReads;
+        public int StampReads => Volatile.Read(ref _stampReads);
         public int Detections { get; private set; }
 
         public Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default)
@@ -454,6 +462,7 @@ public class InboxNameSuggestionRefresherTests
 
         public Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default)
         {
+            Interlocked.Increment(ref _stampReads);
             if (FailNextStamp)
             {
                 FailNextStamp = false;
