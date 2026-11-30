@@ -72,6 +72,42 @@ public sealed class LibraryManifestTests : IDisposable
     }
 
     [Fact]
+    public async Task Paths_that_differ_only_in_case_or_already_carry_an_id_stay_distinct_and_dotted_titles_keep_their_name()
+    {
+        await using (var db = NewContext())
+        {
+            Song(db, $"{Store}/aa/aa/aaaa.opus", "Artist", "Album", "Mr. Brightside", 1, s => s.AudioAsset = Asset('a', $"{Store}/aa/aa/aaaa.opus"));
+            Song(db, $"{Store}/bb/bb/bbbb.opus", "Artist", "Album", "mr. brightside", 1, s => s.AudioAsset = Asset('b', $"{Store}/bb/bb/bbbb.opus"));
+            Song(db, $"{Store}/cc/cc/cccc.opus", "Artist", "Album", "Mr. Brightside", 1, s => s.AudioAsset = Asset('c', $"{Store}/cc/cc/cccc.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = NewContext();
+        var paths = (await Writer(read).BuildAsync(default)).Select(e => e.OrganizedPath).ToList();
+
+        Assert.Equal(3, paths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(paths, p => Assert.EndsWith(".opus", p));
+        Assert.All(paths, p => Assert.Contains("Brightside", p, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Hosted_tracks_of_one_album_share_the_folder_the_build_would_elect()
+    {
+        await using (var db = NewContext())
+        {
+            Song(db, $"{Store}/aa/aa/aaaa.opus", "Artist", "Album", "One", 1, s => { s.AudioAsset = Asset('d', $"{Store}/aa/aa/aaaa.opus"); s.Year = 2020; });
+            Song(db, $"{Store}/bb/bb/bbbb.opus", "Artist", "Album", "Two", 2, s => { s.AudioAsset = Asset('e', $"{Store}/bb/bb/bbbb.opus"); s.Year = 2020; });
+            Song(db, $"{Store}/cc/cc/cccc.opus", "Artist", "Album", "Three", 3, s => { s.AudioAsset = Asset('f', $"{Store}/cc/cc/cccc.opus"); s.Year = 2021; });
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = NewContext();
+        var folders = (await Writer(read).BuildAsync(default)).Select(e => Path.GetDirectoryName(e.OrganizedPath)).Distinct().ToList();
+
+        Assert.Single(folders);
+    }
+
+    [Fact]
     public async Task The_manifest_is_written_into_the_content_store_once_until_it_changes()
     {
         await using (var db = NewContext())
@@ -102,7 +138,7 @@ public sealed class LibraryManifestTests : IDisposable
             StorageMode = StorageMode.Hosted,
         });
         return new LibraryManifestWriter(
-            db, new DestinationPathResolver(options), new OwnerLookupService(), options,
+            db, new DestinationPathResolver(options), new AlbumIdentityReconciler(), new OwnerLookupService(), options,
             NullLogger<LibraryManifestWriter>.Instance);
     }
 

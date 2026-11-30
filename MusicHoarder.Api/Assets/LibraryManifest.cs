@@ -40,6 +40,7 @@ public sealed record LibraryManifestEntry(string OrganizedPath, LibraryManifestS
 public sealed class LibraryManifestWriter(
     MusicHoarderDbContext db,
     IDestinationPathResolver paths,
+    IAlbumIdentityReconciler albumIdentities,
     IOwnerLookupService owner,
     IOptions<MusicEnricherOptions> options,
     ILogger<LibraryManifestWriter> logger)
@@ -66,11 +67,17 @@ public sealed class LibraryManifestWriter(
             .OrderBy(s => s.Id)
             .ToListAsync(ct);
 
+        var identities = opts.EnableAlbumIdentityReconciliation
+            ? await ElectAlbumIdentitiesAsync(ownerId, ct)
+            : new Dictionary<AlbumGroupKey, AlbumIdentity>();
+
         var entries = new List<LibraryManifestEntry>(songs.Count);
-        var taken = new HashSet<string>(StringComparer.Ordinal);
+        // Case-insensitive: the backup may sit on a case-insensitive share, where two names that differ
+        // only in case are one file.
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var song in songs)
         {
-            var entry = EntryFor(song, destination, store);
+            var entry = EntryFor(song, destination, store, IdentityOf(song, identities));
             if (entry is null)
                 continue;
             entries.Add(entry with { OrganizedPath = Unique(entry.OrganizedPath, song.Id, taken) });
@@ -78,7 +85,33 @@ public sealed class LibraryManifestWriter(
         return [.. entries.OrderBy(e => e.OrganizedPath, StringComparer.Ordinal)];
     }
 
-    private LibraryManifestEntry? EntryFor(SongMetadata song, string destination, string? store)
+    /// <summary>
+    /// The album identity a folder-mode build would elect for each logical album, over all its matched
+    /// tracks, so a hosted album lands in the one folder the build would have used.
+    /// </summary>
+    private async Task<Dictionary<AlbumGroupKey, AlbumIdentity>> ElectAlbumIdentitiesAsync(Guid ownerId, CancellationToken ct)
+    {
+        var members = await db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && !s.IsSynthetic
+                && !s.IsDuplicate && !s.IsUnreleased && s.EnrichmentStatus == EnrichmentStatus.Matched)
+            .ToListAsync(ct);
+        return members
+            .Select(s => (Key: AlbumGroupKey.For(s), Song: s))
+            .Where(x => x.Key is not null)
+            .GroupBy(x => x.Key!, x => x.Song)
+            .ToDictionary(g => g.Key, g => albumIdentities.Reconcile(g.ToList()));
+    }
+
+    private static AlbumIdentity? IdentityOf(SongMetadata song, Dictionary<AlbumGroupKey, AlbumIdentity> identities)
+    {
+        if (identities.Count == 0 || song.EnrichmentStatus != EnrichmentStatus.Matched || song.IsUnreleased)
+            return null;
+        return AlbumGroupKey.For(song) is { } key && identities.TryGetValue(key, out var identity) ? identity : null;
+    }
+
+    private LibraryManifestEntry? EntryFor(SongMetadata song, string destination, string? store, AlbumIdentity? identity)
     {
         var copy = Normalize(song.DestinationPath);
         if (copy is not null && copy.StartsWith(destination, StringComparison.Ordinal))
@@ -91,27 +124,34 @@ public sealed class LibraryManifestWriter(
         if (store is null || stored is null || !stored.StartsWith(store, StringComparison.Ordinal))
             return null;
 
-        var organized = Normalize(paths.ResolvePath(song))!;
+        var organized = Normalize(paths.ResolvePath(song, identity))!;
         if (!organized.StartsWith(destination, StringComparison.Ordinal))
             return null;
         organized = organized[destination.Length..];
-        var extension = Path.GetExtension(stored);
-        if (!string.IsNullOrEmpty(extension))
-            organized = Path.ChangeExtension(organized, extension).Replace('\\', '/');
+        // The resolver names the file with the song's extension; the stored file's is the one that is true.
+        // Only that suffix is swapped, so a title with a dot in it keeps its whole name.
+        var songExtension = song.Extension ?? string.Empty;
+        if (songExtension.Length > 0 && organized.EndsWith(songExtension, StringComparison.OrdinalIgnoreCase))
+            organized = organized[..^songExtension.Length];
+        organized += Path.GetExtension(stored);
         return new LibraryManifestEntry(organized, LibraryManifestSource.Content, stored[store.Length..]);
     }
 
     private static string? Normalize(string? path) => path?.Replace('\\', '/');
 
-    /// <summary>Two songs can resolve to one path; the later one gets its id in the name.</summary>
+    /// <summary>Two songs can resolve to one path; the later one gets its id in the name, and a counter if even that is taken.</summary>
     private static string Unique(string path, int songId, HashSet<string> taken)
     {
         if (taken.Add(path))
             return path;
         var extension = Path.GetExtension(path);
-        var unique = $"{path[..^extension.Length]} [{songId}]{extension}";
-        taken.Add(unique);
-        return unique;
+        var stem = path[..^extension.Length];
+        for (var n = 1; ; n++)
+        {
+            var unique = n == 1 ? $"{stem} [{songId}]{extension}" : $"{stem} [{songId}-{n}]{extension}";
+            if (taken.Add(unique))
+                return unique;
+        }
     }
 
     /// <summary>The manifest's text. Paths holding a tab or a line break cannot be listed and are skipped.</summary>
@@ -143,9 +183,18 @@ public sealed class LibraryManifestWriter(
 
         Directory.CreateDirectory(folder);
         var temporary = Path.Combine(folder, $".{FileName}.{Guid.NewGuid():N}.tmp");
-        await File.WriteAllTextAsync(temporary, text, new UTF8Encoding(false), ct);
-        File.Move(temporary, target, overwrite: true);
-        logger.LogInformation("Wrote the library manifest ({Bytes} bytes) to {Path}", text.Length, target);
+        var bytes = new UTF8Encoding(false).GetBytes(text);
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, bytes, ct);
+            File.Move(temporary, target, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temporary); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+        logger.LogInformation("Wrote the library manifest ({Bytes} bytes) to {Path}", bytes.Length, target);
         return true;
     }
 }

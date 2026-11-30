@@ -59,7 +59,7 @@ public static class BackgroundJobDefinitions
     public static readonly BackgroundJobDefinition AudioAssets = new(
         BackgroundJobIds.AudioAssets,
         "Stored files",
-        "Reads the files songs already have and registers each as a stored file, named by its hash, without moving or changing it.");
+        "Reads the files songs already have and registers each as a stored file, named by its hash, without moving or changing it. In hosted storage it also writes the manifest a backup rebuilds an organized library from.");
 
     public static readonly IReadOnlyList<BackgroundJobDefinition> All =
         [Lyrics, TranscriptionAllowance, CoverArt, MusicVideos, MusicVideoDownloads, QualityGrading, EnrichmentRetries, AlbumFillAndFollows, AudioAssets];
