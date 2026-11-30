@@ -21,6 +21,7 @@
   } from '#lib/components/settings/StagedSourceReleaseBanner.svelte';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
   import PeopleCard from '#lib/components/settings/PeopleCard.svelte';
+  import YouTubeCookiesCard from '#lib/components/settings/YouTubeCookiesCard.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
@@ -1346,6 +1347,11 @@
         />
       {/if}
     </GroupedList.Section>
+  {/if}
+
+  <!-- YouTube cookies for yt-dlp: an instance-wide credential, so admin-only (not even read by the demo). -->
+  {#if admin}
+    <YouTubeCookiesCard />
   {/if}
 
   <!-- Download staging (admin-only housekeeping) -->
