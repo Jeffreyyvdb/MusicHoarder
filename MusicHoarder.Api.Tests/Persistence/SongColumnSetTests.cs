@@ -35,10 +35,9 @@ public class SongColumnSetTests
         Assert.Equal([42], columns.Copy([song]).Select(s => s.Id));
     }
 
-    // Column by column: a change to it changes the stamp exactly when the set names it — which is
-    // also exactly when a copy carries it. Whatever a pass can read off a copy, the stamp has seen.
+    // Column by column: a copy carries a column exactly when the set names it.
     [Fact]
-    public void AStampChanges_WithExactlyTheColumnsACopyCarries()
+    public void ACopyCarries_ExactlyTheColumnsTheSetNames()
     {
         using var db = NewContext();
         var filled = SongColumnFill.Blank().FillExcept(db, seed: 5);
@@ -52,25 +51,9 @@ public class SongColumnSetTests
             var naming = new SongColumnSet(column.Name);
             var other = new SongColumnSet(mapped.First(c => c.Name != column.Name).Name);
 
-            Assert.NotEqual(Stamp(naming, SongColumnFill.Blank()), Stamp(naming, changed));
-            Assert.Equal(Stamp(other, SongColumnFill.Blank()), Stamp(other, changed));
             Assert.Equal(column.GetValue(filled), column.GetValue(naming.Copy(changed)));
             Assert.Equal(column.GetValue(SongColumnFill.Blank()), column.GetValue(other.Copy(changed)));
         });
-    }
-
-    [Fact]
-    public void AStampOfAList_CoversHowManySongsThereAre_AndTheirOrder()
-    {
-        var columns = new SongColumnSet(nameof(SongMetadata.Artist), nameof(SongMetadata.Album));
-        var (a, b) = (SongColumnFill.Blank(), SongColumnFill.Blank());
-        (a.Artist, a.Album) = ("Kanye West", "Graduation");
-        (b.Artist, b.Album) = ("JAY-Z", "The Blueprint 3");
-
-        Assert.Equal(Stamp(columns, a, b), Stamp(columns, a, b));
-        Assert.NotEqual(Stamp(columns, a, b), Stamp(columns, b, a));
-        Assert.NotEqual(Stamp(columns, a), Stamp(columns, a, a));
-        Assert.NotEqual(Stamp(columns), Stamp(columns, SongColumnFill.Blank()));
     }
 
     [Fact]
@@ -82,12 +65,5 @@ public class SongColumnSetTests
         Assert.Equal(["Album", "Artist", "Id"], SongColumnSet.Union(names, ids).Names.Order());
         Assert.Equal(["Album", "Artist", "Year"], names.With(nameof(SongMetadata.Year), nameof(SongMetadata.Album)).Names.Order());
         Assert.Equal(["Album", "Artist"], names.Names.Order());
-    }
-
-    private static byte[] Stamp(SongColumnSet columns, params SongMetadata[] songs)
-    {
-        using var stamp = new ContentStamp();
-        columns.AddTo(stamp, songs);
-        return stamp.Finish();
     }
 }

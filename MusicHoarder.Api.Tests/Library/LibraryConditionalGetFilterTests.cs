@@ -141,9 +141,75 @@ public class LibraryConditionalGetFilterTests
         Assert.False(http.Response.Headers.ContainsKey("ETag"));
     }
 
+    [Fact]
+    public async Task The_same_tag_is_answered_from_the_body_it_was_sent_with()
+    {
+        var cache = new LibraryListBodyCache();
+        var first = await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.Ok(new { Count = 1 }));
+
+        var second = await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.Ok(new { Count = 2 }));
+
+        Assert.True(first.HandlerRan);
+        Assert.False(second.HandlerRan);
+        Assert.Equal(200, second.Status);
+        Assert.Equal(first.Etag, second.Etag);
+        Assert.Equal("{\"count\":1}", second.Body);
+        Assert.Equal(first.ContentType, second.ContentType);
+    }
+
+    [Fact]
+    public async Task A_changed_stamp_builds_the_list_again()
+    {
+        var cache = new LibraryListBodyCache();
+        await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.Ok(new { Count = 1 }));
+
+        var second = await Run(new FakeStamp(() => "s2"), cache: cache, handler: () => Results.Ok(new { Count = 2 }));
+
+        Assert.True(second.HandlerRan);
+        Assert.Equal("{\"count\":2}", second.Body);
+    }
+
+    [Fact]
+    public async Task Another_variant_of_the_list_is_built_for_itself()
+    {
+        var cache = new LibraryListBodyCache();
+        await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.Ok(new { Count = 1 }));
+
+        var other = await Run(
+            new FakeStamp(() => "s1"), query: "?includeDeleted=true", cache: cache,
+            handler: () => Results.Ok(new { Count = 2 }));
+
+        Assert.True(other.HandlerRan);
+        Assert.Equal("{\"count\":2}", other.Body);
+    }
+
+    [Fact]
+    public async Task A_response_that_is_not_the_list_is_never_kept()
+    {
+        var cache = new LibraryListBodyCache();
+        await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.NotFound());
+
+        var second = await Run(new FakeStamp(() => "s1"), cache: cache);
+
+        Assert.True(second.HandlerRan);
+        Assert.Equal(200, second.Status);
+    }
+
+    [Fact]
+    public async Task Without_a_stamp_nothing_is_kept()
+    {
+        var cache = new LibraryListBodyCache();
+        await Run(new FakeStamp(() => null), cache: cache, handler: () => Results.Ok(new { Count = 1 }));
+
+        var second = await Run(new FakeStamp(() => null), cache: cache, handler: () => Results.Ok(new { Count = 2 }));
+
+        Assert.True(second.HandlerRan);
+        Assert.Equal("{\"count\":2}", second.Body);
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
-    private sealed record Call(int Status, string? Etag, bool HandlerRan);
+    private sealed record Call(int Status, string? Etag, bool HandlerRan, string Body, string? ContentType);
 
     private sealed class FakeStamp(Func<string?> value) : ILibraryChangeStamp
     {
@@ -159,9 +225,10 @@ public class LibraryConditionalGetFilterTests
         string path = "/songs",
         string query = "",
         string? ifNoneMatch = null,
-        Func<IResult>? handler = null)
+        Func<IResult>? handler = null,
+        LibraryListBodyCache? cache = null)
     {
-        var http = NewContext(path, query, ifNoneMatch, stamp);
+        var http = NewContext(path, query, ifNoneMatch, stamp, cache);
         var handlerRan = false;
 
         var result = await new LibraryConditionalGetFilter().InvokeAsync(
@@ -174,14 +241,17 @@ public class LibraryConditionalGetFilterTests
 
         await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
         var etag = http.Response.Headers.ETag.ToString();
-        return new Call(http.Response.StatusCode, etag.Length > 0 ? etag : null, handlerRan);
+        var body = System.Text.Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
+        return new Call(http.Response.StatusCode, etag.Length > 0 ? etag : null, handlerRan, body, http.Response.ContentType);
     }
 
     private static DefaultHttpContext NewContext(
-        string path, string query, string? ifNoneMatch, ILibraryChangeStamp stamp)
+        string path, string query, string? ifNoneMatch, ILibraryChangeStamp stamp, LibraryListBodyCache? cache = null)
     {
         var services = new ServiceCollection().AddLogging().AddOptions();
         services.AddSingleton(stamp);
+        if (cache is not null)
+            services.AddSingleton(cache);
         var http = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         http.Request.Method = HttpMethods.Get;
         http.Request.Path = path;

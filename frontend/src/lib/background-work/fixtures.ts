@@ -1033,6 +1033,76 @@ const assetsDetail: BackgroundJobDetail = {
   ]
 };
 
+const nameSuggestionsSummary: BackgroundJobSummary = {
+  id: 'inbox-name-suggestions',
+  title: 'Inbox name suggestions',
+  description:
+    'Finds the Artist names and Album names suggestions again when a name they depend on changes, so the Inbox reads stored ones.',
+  state: 'idle',
+  stateLabel: 'Suggestions match the library.',
+  lastWorkedAtUtc: '2026-11-25T10:12:00Z',
+  nextRunAtUtc: '2026-11-25T10:30:05Z',
+  headline: {
+    value: 477,
+    of: null,
+    format: 'count',
+    caption: 'name suggestions waiting in the Inbox',
+    etaUtc: null,
+    etaLabel: null
+  },
+  trend: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  trendLabel: 'day of the latest detection'
+};
+
+const nameSuggestionsDetail: BackgroundJobDetail = {
+  summary: nameSuggestionsSummary,
+  panels: [
+    {
+      kind: 'figures',
+      title: 'Stored suggestions',
+      caption: "What the Inbox's Artist names and Album names pages list.",
+      items: [
+        {
+          label: 'Artist spellings',
+          value: 159,
+          format: 'count',
+          sublabel: 'Artist names',
+          tone: 'neutral'
+        },
+        {
+          label: 'Combined credits',
+          value: 242,
+          format: 'count',
+          sublabel: 'Artist names',
+          tone: 'neutral'
+        },
+        {
+          label: 'Album title pairs',
+          value: 76,
+          format: 'count',
+          sublabel: 'Album names',
+          tone: 'neutral'
+        },
+        {
+          label: 'Split albums',
+          value: 0,
+          format: 'count',
+          sublabel: 'Album names',
+          tone: 'neutral'
+        },
+        {
+          label: 'Last detection',
+          value: null,
+          format: 'count',
+          atUtc: '2026-11-25T10:12:00Z',
+          sublabel: 'found again when a name they depend on changed',
+          tone: 'neutral'
+        }
+      ]
+    }
+  ]
+};
+
 export const FIXTURE_DETAILS: Record<BackgroundJobId, BackgroundJobDetail> = {
   lyrics: lyricsDetail,
   'transcription-allowance': allowanceDetail,
@@ -1042,7 +1112,8 @@ export const FIXTURE_DETAILS: Record<BackgroundJobId, BackgroundJobDetail> = {
   'quality-grading': qualityDetail,
   'enrichment-retries': retriesDetail,
   'album-fill-follows': followsDetail,
-  'audio-assets': assetsDetail
+  'audio-assets': assetsDetail,
+  'inbox-name-suggestions': nameSuggestionsDetail
 };
 
 export const FIXTURE_SUMMARY: BackgroundWorkSummary = {

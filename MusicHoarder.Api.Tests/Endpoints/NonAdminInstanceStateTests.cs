@@ -56,8 +56,9 @@ public class NonAdminInstanceStateTests
             Assert.DoesNotContain(SourceDir, body);
             Assert.DoesNotContain(DestDir, body);
             Assert.DoesNotContain(ProviderText, body);
-            Assert.DoesNotContain("7654", body);
-            Assert.DoesNotContain("5432", body);
+            // As JSON numbers: the bare digits turn up inside a timestamp's fraction of a second.
+            Assert.DoesNotContain(":7654", body);
+            Assert.DoesNotContain(":5432", body);
             if (path != "/api/quality/progress")
                 Assert.Equal(StatusCodes.Status200OK, status);
             else
@@ -91,11 +92,11 @@ public class NonAdminInstanceStateTests
         var overview = (await Get(Caller("admin"), "/overview")).Body;
         Assert.Contains(SourceDir, overview);
         Assert.Contains(DestDir, overview);
-        Assert.Contains("7654", overview);
+        Assert.Contains(":7654", overview);
         Assert.Contains(SourceDir, (await Get(Caller("admin"), "/library/directory-tree")).Body);
-        Assert.Contains("7654", (await Get(Caller("admin"), "/api/enrichment/status")).Body);
-        Assert.Contains("7654", (await Get(Caller("admin"), "/api/enrichment/progress")).Body);
-        Assert.Contains("5432", (await Get(Caller("admin"), "/api/enrichment/purge-status")).Body);
+        Assert.Contains(":7654", (await Get(Caller("admin"), "/api/enrichment/status")).Body);
+        Assert.Contains(":7654", (await Get(Caller("admin"), "/api/enrichment/progress")).Body);
+        Assert.Contains(":5432", (await Get(Caller("admin"), "/api/enrichment/purge-status")).Body);
         var progress = await Get(Caller("admin"), "/api/quality/progress");
         Assert.Equal(StatusCodes.Status200OK, progress.Status);
         Assert.Contains(ProviderText, progress.Body);

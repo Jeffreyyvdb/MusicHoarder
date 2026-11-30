@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261127195719_AddAudioAssets";
+    public override string LastMigrationId => "20261130211823_AddInboxNameSuggestions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1352,6 +1352,52 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("GraderTrialLabels");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestion", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OwnerUserId", "Kind", "Position")
+                    .IsUnique();
+
+                b.ToTable("InboxNameSuggestions");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestionSet", b =>
+            {
+                b.Property<Guid>("OwnerUserId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ComputedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<byte[]>("InputStamp")
+                    .HasColumnType("bytea");
+
+                b.HasKey("OwnerUserId");
+
+                b.ToTable("InboxNameSuggestionSets");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.IngestRun", b =>
@@ -3365,6 +3411,26 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WishlistSourceId", "Position");
 
                 b.ToTable("WishlistSourceTracks");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.YouTubeCookieJar", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Content")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RefreshedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("UploadedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.ToTable("YouTubeCookieJars");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Auth.MagicLinkToken", b =>

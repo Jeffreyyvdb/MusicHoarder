@@ -1,4 +1,7 @@
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SLEEP_GAP_MS, WAKE_GUARD_MS } from '#lib/wake-guard.ts';
 
 /**
  * The player store owns a real `new Audio()` and the OS Media Session, neither of which exists
@@ -306,6 +309,31 @@ describe('Media Session play after the computer wakes', () => {
     await settle();
     expect(audio.paused).toBe(false);
     vi.restoreAllMocks();
+  });
+
+  it('an OS play within the guard of any sleep leaves paused music paused, and one with no sleep plays (f50d89cb)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.boolean(),
+        fc.integer({ min: SLEEP_GAP_MS + 1, max: 8 * 60 * 60 * 1000 }),
+        fc.integer({ min: 0, max: WAKE_GUARD_MS - 1 }),
+        async (slept, gap, sincePause) => {
+          vi.resetModules();
+          const mac = onAMac();
+          const player = await freshStore();
+          await player.playSong(QUEUE[0], QUEUE, 0);
+          player.pause();
+          if (slept) mac.sleep(gap);
+          else mac.pass(gap);
+          mac.pass(sincePause);
+          osPlay();
+          await settle();
+          expect(audio.paused).toBe(slept);
+          vi.restoreAllMocks();
+        }
+      ),
+      { numRuns: 30 }
+    );
   });
 
   it('plays at once when the computer never slept', async () => {

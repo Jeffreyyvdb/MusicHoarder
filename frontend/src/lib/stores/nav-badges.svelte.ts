@@ -70,8 +70,9 @@ function songCount(status: NormalizedEnrichmentStatus): number | null {
 
 /**
  * Resolves once the library's first load is out of the way (or after eight seconds regardless).
- * The name counts make the server walk every song; started alongside the song list they took
- * the same CPU and held back the one request the page is waiting for, for a number in a sidebar.
+ * The server stores the name suggestions, but an account's first ask detects them, which walks
+ * every song; started alongside the song list that took the same CPU and held back the one request
+ * the page is waiting for, for a number in a sidebar.
  */
 async function afterLibraryLoad(): Promise<void> {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -99,8 +100,8 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
         .catch(() => {});
     } else {
       if (!force) await afterLibraryLoad();
-      // One request for both figures: the server counts them from a single read of the library
-      // and sends two numbers. The reports themselves belong to the Artist names and Album names
+      // One request for both figures: the server counts the suggestions it has stored and sends
+      // two numbers. The reports themselves belong to the Artist names and Album names
       // pages; asking for all three here made the server walk the library three times per page
       // load and send every suggestion just to have it counted.
       await fetchInboxNameCounts()

@@ -511,7 +511,8 @@
         <!-- CENTER: now-playing, LEFT-aligned — art + title/artist with a slim seek
              line directly under it (Apple-Music compact bar). -->
         <div class="flex min-w-0 flex-1 flex-col items-start justify-center gap-1">
-          <div class="-m-1 grid max-w-full min-w-0 overflow-hidden p-1">
+          <!-- data-mh-mini-track: the hardware skin stretches this cell so its LCD spans the column. -->
+          <div data-mh-mini-track class="-m-1 grid max-w-full min-w-0 overflow-hidden p-1">
             {#key song.id}
               <button
                 in:trackSlideIn={{ step: playerStore.trackStep }}

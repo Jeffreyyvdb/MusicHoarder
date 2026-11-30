@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
@@ -78,6 +79,7 @@ public interface IMusicVideoProbe
 public class MusicVideoProbe(
     IOptions<MusicEnricherOptions> options,
     IHttpClientFactory httpClientFactory,
+    IYtDlpCookieJar cookieJar,
     ILogger<MusicVideoProbe> logger) : IMusicVideoProbe
 {
     /// <summary>
@@ -106,7 +108,8 @@ public class MusicVideoProbe(
             return Unknown(videoId, "not a usable YouTube id or URL");
 
         var opts = options.Value;
-        var cookiesPath = YtDlpCookies.PrepareWritableCopy(opts.YtDlpCookiesPath, logger);
+        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var cookiesPath = cookies?.Path;
         try
         {
             var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false);
@@ -174,10 +177,6 @@ public class MusicVideoProbe(
             // A missing binary or a YouTube hiccup must degrade to "no opinion", never to a veto.
             logger.LogWarning(ex, "Music video probe failed for {VideoId}", LogSanitizer.ForLog(videoId));
             return Unknown(videoId, ex.Message);
-        }
-        finally
-        {
-            YtDlpCookies.Cleanup(cookiesPath, opts.YtDlpCookiesPath);
         }
     }
 

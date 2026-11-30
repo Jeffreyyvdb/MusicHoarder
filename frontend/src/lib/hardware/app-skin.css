@@ -30,9 +30,10 @@
  * `data-variant`, and a few `data-mh-*` hooks in the shell: `data-mh-nav-item` / `-nav-heading` /
  * `-brand` (AppSidebarV2), `data-mh-topbar`, `data-mh-banner`, `data-mh-navbar`
  * (PageToolbarV2), `data-mh-tracks` / `-tracks-head` (TrackList), `data-mh-mini` /
- * `-transport` (MiniPlayer), `data-mh-tabbar` / `-tabbar-search` / `-tab-badge` (BottomNavV2),
- * `data-mh-desk` / `-tv-on` (Now Playing), `data-mh-np` (TrackPanel's parts: body, screen, readout,
- * keys, modes, volume), `data-mh-rocker` (SongTransport's buttons, TrackPanel's mode row),
+ * `-transport` / `-mini-track` (MiniPlayer), `data-mh-tabbar` / `-tabbar-search` / `-tab-badge`
+ * (BottomNavV2), `data-mh-desk` / `-tv-on` (Now Playing), `data-mh-np` (TrackPanel's parts: body,
+ * screen, readout, keys, modes, volume), `data-mh-rocker` (SongTransport's buttons, TrackPanel's
+ * mode row),
  * `--np-volume` / `data-muted` (VolumeControl), `data-mh-crt` (VideoBackdrop), `data-mh-lcd`,
  * `data-mh-readout`, `data-mh-screen`, `data-mh-tray-list` / `-tray-head`, `data-mh-cards`
  * (BackgroundWorkSection's card grid),
@@ -1059,6 +1060,14 @@
     inset 0 0 0 1px rgb(0 0 0 / 0.15),
     0 1px 0 rgb(255 255 255 / 0.7);
   color: var(--mh-lcd-ink);
+}
+/* At md+ the LCD spans the whole centre column, whatever the title's length: the cell the track
+   slides in and its opener button stretch instead of hugging their text. */
+:root[data-mh-skin='hardware'] [data-mh-mini-track] {
+  align-self: stretch;
+}
+:root[data-mh-skin='hardware'] [data-mh-mini-track] > button {
+  width: 100%;
 }
 :root[data-mh-skin='hardware'] [data-mh-lcd] > :first-child {
   font-weight: 700;

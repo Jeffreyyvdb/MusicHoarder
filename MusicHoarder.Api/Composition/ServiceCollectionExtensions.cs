@@ -15,6 +15,7 @@ using MusicHoarder.Api.CoverArtArchive;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.AlbumTracklist;
 using MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
@@ -150,6 +151,7 @@ public static class ServiceCollectionExtensions
         // What lets GET /songs and GET /api/albums answer 304. Scoped: it reads through the
         // request's own DbContext, as the caller the request resolved.
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
+        services.AddSingleton<LibraryListBodyCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
@@ -245,9 +247,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IArtistCreditRepairHealer, ArtistCreditRepairHealer>();
         services.AddScoped<IArtistDuplicateService, ArtistDuplicateService>();
         services.AddScoped<IAlbumDuplicateDetector, AlbumDuplicateDetector>();
-        // Outlives the request on purpose: it is what lets the next page load skip a detection.
-        services.AddSingleton<DetectionCountMemo>();
-        services.AddScoped<IInboxNameCounter, InboxNameCounter>();
+        services.AddScoped<IInboxNameDetector, InboxNameDetector>();
+        services.AddSingleton<InboxNameSuggestionRefresher>();
+        services.AddHostedService(sp => sp.GetRequiredService<InboxNameSuggestionRefresher>());
         services.AddScoped<IDedupActionHistory, DedupActionHistoryService>();
 
         // History feed. Every source derives its entries from rows the pipeline already writes, and all
@@ -334,6 +336,13 @@ public static class ServiceCollectionExtensions
         // download-only (it can't produce lossless, so it's not an IUpgradeProvider). slskd + spotiflac
         // register their single instance under BOTH interfaces so the download chain and the upgrade
         // chain share one object.
+        services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
+        // The check sends exactly the cookies it was given: a pooled handler's CookieContainer would
+        // add what YouTube set on an earlier check, for an earlier jar.
+        services.AddHttpClient(YouTubeCookieChecker.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
+        services.AddSingleton<IYouTubeCookieChecker, YouTubeCookieChecker>();
+        services.AddSingleton<YouTubeCookieService>();
         services.AddSingleton<IDownloadProvider, YtDlpDownloadProvider>();
         services.AddSingleton<SlskdDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());
@@ -395,6 +404,9 @@ public static class ServiceCollectionExtensions
         // MusicEnricher:EnableAudioAssetAdoption is set; it reads every file once.
         services.AddScoped<Assets.AudioAssetAdoptionService>();
         services.AddHostedService<Assets.AudioAssetAdoptionBackgroundService>();
+        // Hosted storage only: the organized-tree manifest a backup host rebuilds the library from.
+        services.AddScoped<Assets.LibraryManifestWriter>();
+        services.AddHostedService<Assets.LibraryManifestBackgroundService>();
         // Storage usage: a background walk of every managed root, cached for the sidebar's storage bar
         // and its breakdown. The endpoints only read the store or ask it to refresh.
         services.AddScoped<Storage.StorageUsageCalculator>();

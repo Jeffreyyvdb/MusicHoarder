@@ -7,7 +7,8 @@ export type BackgroundJobId =
   | 'quality-grading'
   | 'enrichment-retries'
   | 'album-fill-follows'
-  | 'audio-assets';
+  | 'audio-assets'
+  | 'inbox-name-suggestions';
 
 export type BackgroundJobState = 'off' | 'idle' | 'working' | 'waiting' | 'failing' | 'unknown';
 

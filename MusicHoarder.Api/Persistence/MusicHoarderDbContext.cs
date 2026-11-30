@@ -124,6 +124,8 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<SongDuplicateLink> SongDuplicateLinks { get; set; } = null!;
     public DbSet<ArtistAlias> ArtistAliases { get; set; } = null!;
     public DbSet<DedupDismissal> DedupDismissals { get; set; } = null!;
+    public DbSet<InboxNameSuggestion> InboxNameSuggestions { get; set; } = null!;
+    public DbSet<InboxNameSuggestionSet> InboxNameSuggestionSets { get; set; } = null!;
     public DbSet<SongProviderAttempt> SongProviderAttempts { get; set; } = null!;
     public DbSet<SongMusicVideo> SongMusicVideos { get; set; } = null!;
     public DbSet<SongVideoCandidateSet> SongVideoCandidateSets { get; set; } = null!;
@@ -152,6 +154,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
+    public DbSet<YouTubeCookieJar> YouTubeCookieJars { get; set; } = null!;
     public DbSet<IngestRun> IngestRuns { get; set; } = null!;
     public DbSet<LibraryWriteEvent> LibraryWriteEvents { get; set; } = null!;
     public DbSet<EnrichmentSnapshot> EnrichmentSnapshots { get; set; } = null!;
@@ -282,6 +285,21 @@ public class MusicHoarderDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.ScopeKey, e.KeyLow, e.KeyHigh }).IsUnique();
 
+            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<InboxNameSuggestion>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            // Unique, so a second API process writing the same set (both run for a moment during a
+            // deploy) fails its save rather than doubling every suggestion.
+            entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.Position }).IsUnique();
+            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<InboxNameSuggestionSet>(entity =>
+        {
+            entity.HasKey(e => e.OwnerUserId);
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 
@@ -492,6 +510,15 @@ public class MusicHoarderDbContext : DbContext
             }
 
             entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
+        });
+
+        // Instance-wide singleton row: yt-dlp's cookies belong to the instance, not to an account.
+        modelBuilder.Entity<YouTubeCookieJar>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            if (_secretProtector is not null)
+                entity.Property(e => e.Content).HasConversion(new ProtectedStringConverter(_secretProtector));
         });
 
         modelBuilder.Entity<SpotifyTrackLibraryMatch>(entity =>

@@ -13,6 +13,7 @@ using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
+[Collection(nameof(PlaylistExportService))]
 public class PlaylistExportServiceTests
 {
     [Fact]
@@ -343,7 +344,7 @@ public class PlaylistExportServiceTests
     private static SpotifyTrackItem Track(string id, string artist, string title) =>
         new(id, title, artist, "Album", null, 200_000, DateTime.UtcNow);
 
-    private static MusicHoarderDbContext CreateDb()
+    internal static MusicHoarderDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
@@ -407,7 +408,7 @@ public class PlaylistExportServiceTests
         });
     }
 
-    private static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot)
+    internal static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot)
     {
         var scopeFactory = new TestScopeFactory(db);
         var owner = new TestOwnerLookupService();
@@ -426,7 +427,7 @@ public class PlaylistExportServiceTests
             NullLogger<PlaylistExportService>.Instance);
     }
 
-    private sealed class StubApi(
+    internal sealed class StubApi(
         SpotifyLikedSongsResponse liked,
         SpotifyPlaylistsResponse? playlists = null,
         SpotifyPlaylistTracksResponse? playlistTracks = null,
@@ -479,7 +480,7 @@ public class PlaylistExportServiceTests
             serviceType == typeof(MusicHoarderDbContext) ? db : null;
     }
 
-    private sealed class TempDir : IDisposable
+    internal sealed class TempDir : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "mh-export-test-" + Guid.NewGuid().ToString("N"));
         public TempDir() => Directory.CreateDirectory(Root);
