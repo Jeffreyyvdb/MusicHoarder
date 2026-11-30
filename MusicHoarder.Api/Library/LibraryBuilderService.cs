@@ -119,7 +119,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         // ID3 tag on a FLAC, which is non-spec and breaks some players.
         WriteExtendedTags(tagFile, song, albumIdentity, albumArtists, compilation);
 
-        tagFile.Save();
+        SaveTagged(tagFile, path);
         return Task.CompletedTask;
     }
 
@@ -143,6 +143,26 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
             // TagLib parses header packets without validating them first, so a malformed stream comes
             // out as an argument exception from deep inside its readers.
             or ArgumentException)
+        {
+            throw new UnreadableAudioFileException(path, ex);
+        }
+    }
+
+    /// <summary>
+    /// Saves the tags, translating corruption that only shows once TagLib re-reads the file to write
+    /// it into <see cref="UnreadableAudioFileException"/>, as <see cref="OpenForTagging"/> does. A FLAC
+    /// cut short inside its metadata padding opens, then fails here with "Data count not equal to
+    /// block size" (#467); left untranslated, the builder retried those bytes to the cap. Only
+    /// <see cref="TagLib.CorruptFileException"/> qualifies: an IO error stays transient and retryable,
+    /// and an argument error on save would be a bad value this writer set, not a bad file.
+    /// </summary>
+    private static void SaveTagged(TagLib.File tagFile, string path)
+    {
+        try
+        {
+            tagFile.Save();
+        }
+        catch (TagLib.CorruptFileException ex)
         {
             throw new UnreadableAudioFileException(path, ex);
         }
@@ -1084,9 +1104,9 @@ public class LibraryBuilderService(
                 "Library build failed for {Track} (SongId={SongId}). Source={SourcePath}, Temp={TempPath}, Destination={DestinationPath}",
                 song.TrackLabel, songId, song.SourcePath, tempPath, destinationPath);
             song.MarkBuildFailed(ex.Message);
-            // A file the tagger cannot open at all is broken bytes, not a transient write failure:
-            // every further attempt copies the same file and fails identically. Quarantine it on the
-            // first failure instead of four more copies later.
+            // A file the tagger cannot read (on open, or when it re-reads the file to save) is broken
+            // bytes, not a transient write failure: every further attempt copies the same file and
+            // fails identically. Quarantine it on the first failure instead of four more copies later.
             var unreadable = ex is UnreadableAudioFileException;
             if (unreadable)
             {

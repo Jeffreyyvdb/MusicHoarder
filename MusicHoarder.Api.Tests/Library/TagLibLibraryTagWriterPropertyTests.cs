@@ -104,9 +104,7 @@ public class TagLibLibraryTagWriterPropertyTests
         }));
     }
 
-    [Fact(Skip = "Production gap: a FLAC cut to 2/9 of silence.flac opens, then Save throws TagLib.CorruptFileException "
-        + "(\"Data count not equal to block size.\"), which is not translated, so the build retries it to the cap. "
-        + "Seed 0AboxJZeazV9.")]
+    [Fact]
     [Trait("Regression", "#467")]
     public void A_file_cut_short_anywhere_is_either_tagged_or_refused_as_unreadable()
     {
