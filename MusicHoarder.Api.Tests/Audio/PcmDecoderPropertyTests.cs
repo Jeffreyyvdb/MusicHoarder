@@ -19,7 +19,8 @@ public sealed class PcmDecoderPropertyTests : IDisposable
     {
         var ffmpeg = Path.Combine(root.FullName, "ffmpeg");
         File.WriteAllText(ffmpeg, "#!/bin/sh\nexec sleep 60\n");
-        File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         Gen.OneOf(DecodePool.Library, DecodePool.Share).Array[1, 10].Sample(pools =>
         {

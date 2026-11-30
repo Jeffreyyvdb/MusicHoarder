@@ -255,7 +255,7 @@ public class EnrichmentSnapshotServiceTests
         MusicHoarderDbContext db, EnrichmentStatus status, double? confidence = null,
         string? matchedBy = null, bool isDuplicate = false)
     {
-        var n = ++_seq;
+        var n = Interlocked.Increment(ref _seq);
         var song = new SongMetadata
         {
             OwnerUserId = Owner,

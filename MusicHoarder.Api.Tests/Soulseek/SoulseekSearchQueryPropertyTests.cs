@@ -13,7 +13,8 @@ public class SoulseekSearchQueryPropertyTests
     private static readonly Gen<string> Word = Gen.String[Gen.Char['a', 'z'], 3, 8]
         .Where(w => !SeparatorWords.Contains(w));
 
-    private static readonly Gen<string> Name = Gen.Select(Gen.Char['A', 'Z'], Word, (head, tail) => head + tail);
+    private static readonly Gen<string> Name = Gen.Select(Gen.Char['A', 'Z'], Gen.String[Gen.Char['a', 'z'], 3, 8], (head, tail) => head + tail)
+        .Where(w => !SeparatorWords.Contains(w));
 
     private static readonly Gen<string> ArtistName = Gen.OneOf(Name, Gen.Select(Name, Name, (a, b) => $"{a} {b}"));
 

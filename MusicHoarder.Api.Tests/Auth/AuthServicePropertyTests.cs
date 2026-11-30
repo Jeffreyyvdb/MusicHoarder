@@ -151,6 +151,44 @@ public class AuthServicePropertyTests
             });
     }
 
+    [Fact]
+    [Trait("Regression", "d98d766f")]
+    public Task Signing_out_everywhere_removes_exactly_that_accounts_push_subscriptions() =>
+        Gen.Select(Gen.Bool, Gen.Int[0, 4], Gen.Int[0, 4], Gen.Bool)
+            .SampleAsync(async (ownersSession, ownerPushes, demoPushes, allForUser) =>
+            {
+                var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                    .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+                var now = DateTime.UtcNow;
+                var signingOut = ownersSession ? WellKnownUsers.OwnerId : WellKnownUsers.DemoId;
+                var session = new Session { Id = Guid.NewGuid(), UserId = signingOut, IssuedAtUtc = now, ExpiresAtUtc = now.AddDays(1) };
+                await using (var seed = new MusicHoarderDbContext(options))
+                {
+                    seed.Sessions.Add(session);
+                    seed.WebPushSubscriptions.AddRange(
+                        Enumerable.Range(0, ownerPushes).Select(i => Push(WellKnownUsers.OwnerId, $"owner-{i}"))
+                            .Concat(Enumerable.Range(0, demoPushes).Select(i => Push(WellKnownUsers.DemoId, $"demo-{i}"))));
+                    await seed.SaveChangesAsync();
+                }
+
+                await DemoService(options, 1).RevokeAsync(session.Id, allForUser, default);
+
+                await using var db = new MusicHoarderDbContext(options);
+                var left = await db.WebPushSubscriptions.IgnoreQueryFilters().ToListAsync();
+                int Expected(Guid user, int had) => allForUser && user == signingOut ? 0 : had;
+                Assert.Equal(Expected(WellKnownUsers.OwnerId, ownerPushes), left.Count(p => p.UserId == WellKnownUsers.OwnerId));
+                Assert.Equal(Expected(WellKnownUsers.DemoId, demoPushes), left.Count(p => p.UserId == WellKnownUsers.DemoId));
+            });
+
+    private static WebPushSubscription Push(Guid userId, string name) => new()
+    {
+        UserId = userId,
+        Endpoint = $"https://push.example.com/{name}",
+        P256dh = "p256dh",
+        Auth = "auth",
+        CreatedAtUtc = DateTime.UtcNow,
+    };
+
     private static AuthService DemoService(DbContextOptions<MusicHoarderDbContext> options, int limit)
     {
         var services = new ServiceCollection();

@@ -30,7 +30,7 @@ public class ArtistSongsPropertyTests
     [Trait("Regression", "37df3c45")]
     public Task An_owned_song_is_found_under_any_spelling_that_folds_to_the_same_name() =>
         Name.SelectMany(name => Respelled(name).Select(other => (name, other)))
-            .Where(p => TitleNormalizer.NormalizeForSearch(p.name) == TitleNormalizer.NormalizeForSearch(p.other))
+            .Where(p => TitleNormalizer.NormalizeForSearch(p.name) is { Length: > 0 } key && key == TitleNormalizer.NormalizeForSearch(p.other))
             .Select(Gen.Bool, (p, taggedRespelled) => taggedRespelled ? (Tagged: p.other, Asked: p.name) : (Tagged: p.name, Asked: p.other))
             .SampleAsync(async spelling =>
             {

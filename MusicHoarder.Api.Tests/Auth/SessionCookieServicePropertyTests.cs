@@ -37,7 +37,7 @@ public class SessionCookieServicePropertyTests
                 Writes[write](service, ctx);
 
                 var browserOnHttps = requestIsHttps || publicScheme.Equals("https://", StringComparison.OrdinalIgnoreCase);
-                var cookies = SetCookieHeaderValue.ParseList(ctx.Response.Headers.SetCookie.ToArray());
+                var cookies = SetCookieHeaderValue.ParseList(ctx.Response.Headers.SetCookie.OfType<string>().ToArray());
                 Assert.NotEmpty(cookies);
                 Assert.All(cookies, cookie => Assert.Equal(browserOnHttps, cookie.Secure));
             });

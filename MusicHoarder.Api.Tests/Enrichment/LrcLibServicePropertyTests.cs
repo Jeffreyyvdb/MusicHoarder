@@ -17,8 +17,9 @@ public class LrcLibServicePropertyTests
 
     private static readonly Gen<string> Name = Gen.Select(
         Gen.Char['A', 'Z'],
-        Gen.String[Gen.Char['a', 'z'], 3, 8].Where(w => !SeparatorWords.Contains(w)),
-        (head, tail) => head + tail);
+        Gen.String[Gen.Char['a', 'z'], 3, 8],
+        (head, tail) => head + tail)
+        .Where(w => !SeparatorWords.Contains(w));
 
     private static readonly Gen<string> CreditSeparator = Gen.OneOf(", ", " & ", " x ", " feat. ", "; ");
 

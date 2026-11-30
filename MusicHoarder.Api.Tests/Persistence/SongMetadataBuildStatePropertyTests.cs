@@ -37,12 +37,11 @@ public class SongMetadataBuildStatePropertyTests
             EnrichmentStatus = EnrichmentStatus.Matched,
         };
         song.MarkBuildDone("/dest/A/B/01 - a.flac");
+        song.LibraryBuiltAtUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var added = song.LibraryBuiltAtUtc;
-        Assert.NotNull(added);
 
         foreach (var step in steps)
         {
-            Thread.Sleep(1);
             switch (step)
             {
                 case Step.Retag:

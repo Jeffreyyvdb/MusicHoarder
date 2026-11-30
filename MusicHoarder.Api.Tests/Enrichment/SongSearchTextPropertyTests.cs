@@ -9,7 +9,8 @@ public class SongSearchTextPropertyTests
     private const string Root = "/music";
 
     private static readonly Gen<string> Word =
-        Gen.String[Gen.Char['a', 'z'], 3, 8].Select(s => char.ToUpperInvariant(s[0]) + s[1..]);
+        Gen.String[Gen.Char['a', 'z'], 3, 8].Select(s => char.ToUpperInvariant(s[0]) + s[1..])
+            .Where(w => w is not "Feat"); // a credit starting "Feat " folds to nothing, so nothing is stripped
 
     private static readonly Gen<string> Title =
         Word.Array[1, 3].Select(words => string.Join(' ', words));

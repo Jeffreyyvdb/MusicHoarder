@@ -93,7 +93,8 @@ public class DestinationPathResolverPropertyTests
                     .ToList();
 
                 var group = Assert.Single(songs.GroupBy(AlbumGroupKey.For));
-                var shuffled = group.OrderBy(_ => new Random(seed).Next()).ToList();
+                var random = new Random(seed);
+                var shuffled = group.OrderBy(_ => random.Next()).ToList();
                 var identity = new AlbumIdentityReconciler().Reconcile(shuffled);
 
                 var folders = songs
