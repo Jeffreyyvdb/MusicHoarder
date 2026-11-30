@@ -1197,7 +1197,10 @@ public class SongMetadata
     {
         LibraryBuildStatus = LibraryBuildStatus.Failed;
         LibraryBuildError = Truncate(error, MaxErrorLength);
-        LibraryBuiltAtUtc = null;
+        // LibraryBuiltAtUtc is left alone: it is the first-build ("added to library") time, which a
+        // failed attempt does not undo. A track that never built still has none, and a failed re-tag
+        // must keep the old one, or MarkBuildDone's ??= stamps the retry as a fresh addition (#332).
+        // Only ResetLibraryBuild (a genuine re-add) clears it.
         LibraryBuildLastAttemptedAtUtc = DateTime.UtcNow;
         LibraryBuildAttempts++;
     }

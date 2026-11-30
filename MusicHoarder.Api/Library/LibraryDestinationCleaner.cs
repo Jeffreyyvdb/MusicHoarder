@@ -19,7 +19,8 @@ public class LibraryDestinationCleaner(
         // destination root). A path outside it is a source file (the non-destructive invariant) or a
         // bug upstream — never delete it. Without this, a polluted PreviousDestinationPath (e.g. a demo
         // row whose DestinationPath == SourcePath) would delete the source.
-        if (!IsWithinRoot(path, fileSystem.Path.GetFullPath(destinationRoot)))
+        var rootFullPath = RootFullPath(destinationRoot);
+        if (!IsUnderRoot(path, rootFullPath))
         {
             logger?.LogWarning(
                 "Refusing to delete {Path}: outside the managed destination root {Root}. This path is not library-managed.",
@@ -38,10 +39,10 @@ public class LibraryDestinationCleaner(
             return;
         }
 
-        PruneEmptyDirectories(fileSystem.Path.GetDirectoryName(path), destinationRoot);
+        PruneEmptyDirectories(fileSystem.Path.GetDirectoryName(path), rootFullPath);
     }
 
-    private void PruneEmptyDirectories(string? startDirectory, string destinationRoot)
+    private void PruneEmptyDirectories(string? startDirectory, string rootFullPath)
     {
         if (string.IsNullOrWhiteSpace(startDirectory))
         {
@@ -49,8 +50,8 @@ public class LibraryDestinationCleaner(
         }
 
         var current = startDirectory;
-        var rootFullPath = fileSystem.Path.GetFullPath(destinationRoot);
-        while (!string.IsNullOrWhiteSpace(current) && IsWithinRoot(current, rootFullPath))
+        // Strictly below the root: the root itself is never pruned, even when it ends up empty.
+        while (!string.IsNullOrWhiteSpace(current) && IsUnderRoot(current, rootFullPath))
         {
             if (!fileSystem.Directory.Exists(current))
             {
@@ -94,11 +95,6 @@ public class LibraryDestinationCleaner(
                 break;
             }
 
-            if (PathsEqual(current, rootFullPath))
-            {
-                break;
-            }
-
             current = fileSystem.Path.GetDirectoryName(current);
         }
     }
@@ -111,12 +107,20 @@ public class LibraryDestinationCleaner(
             && CoverImageExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
     }
 
-    private bool IsWithinRoot(string path, string rootFullPath)
+    /// <summary>The root as a full path with no trailing separator, so "/music/library/" and "/music/library" are one folder.</summary>
+    private string RootFullPath(string destinationRoot)
+        => fileSystem.Path.TrimEndingDirectorySeparator(fileSystem.Path.GetFullPath(destinationRoot));
+
+    /// <summary>
+    /// Below the root on a directory boundary: a sibling such as "/music/library-old" shares the
+    /// root's name as a prefix but is not inside "/music/library". The root itself is not below it.
+    /// </summary>
+    private bool IsUnderRoot(string path, string rootFullPath)
     {
         var fullPath = fileSystem.Path.GetFullPath(path);
-        return fullPath.StartsWith(rootFullPath, StringComparison.Ordinal);
+        var prefix = fileSystem.Path.EndsInDirectorySeparator(rootFullPath)
+            ? rootFullPath
+            : rootFullPath + fileSystem.Path.DirectorySeparatorChar;
+        return fullPath.StartsWith(prefix, StringComparison.Ordinal);
     }
-
-    private static bool PathsEqual(string a, string b)
-        => string.Equals(a, b, StringComparison.Ordinal);
 }
