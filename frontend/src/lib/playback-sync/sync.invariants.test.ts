@@ -89,11 +89,11 @@ function explore(start: World, depth: number, userBudget: number) {
         const users = n.users + (USER_EVENTS.has(e.kind) ? 1 : 0);
         if (users > userBudget) continue;
         const child: Node = { w: apply(n.w, e), path: [...n.path, label(e)], users };
+        const vs = violations(child.w);
+        record(found, vs, child.path);
         const k = key(child);
         if (seen.has(k)) continue;
         seen.add(k);
-        const vs = violations(child.w);
-        record(found, vs, child.path);
         if (vs.length === 0) next.push(child);
       }
     }

@@ -109,6 +109,8 @@ export interface World {
     /** A user action asked for the session on this device and no claim of its has landed since. */
     owed: Record<Dev, boolean>;
     executed: Record<Dev, string[]>;
+    /** Commands a device acknowledged without carrying out, because a later Play of its own superseded them. */
+    discarded: Record<Dev, string[]>;
     /** Per device, the commands already on their way to it when a person last pressed Play there. */
     staleFor: Record<Dev, string[]>;
     moves: number;
@@ -169,6 +171,7 @@ export function initialWorld(
     ghost: {
       owed: Object.fromEntries(devices.map((d) => [d, false])),
       executed: Object.fromEntries(devices.map((d) => [d, []])),
+      discarded: Object.fromEntries(devices.map((d) => [d, []])),
       staleFor: Object.fromEntries(devices.map((d) => [d, []])),
       moves: 0,
       lastPlay: null,
@@ -383,9 +386,8 @@ function checkLanded(w: World, c: Client, entry: { command: PendingCommand; seq:
   const later = c.pending
     .filter((e) => e.command.targetDeviceId === target && e.seq >= entry.seq)
     .map((e) => e.command.commandId);
-  const ran = w.ghost.executed[target].some(
-    (id) => later.includes(id) || id === entry.command.commandId
-  );
+  const settled = [...w.ghost.executed[target], ...w.ghost.discarded[target]];
+  const ran = settled.some((id) => later.includes(id) || id === entry.command.commandId);
   const movedThere = entry.command.command === 'transfer' && w.server.session?.active === target;
   if (!ran && !movedThere)
     w.ghost.violations.push(
@@ -488,15 +490,16 @@ function takeTransfer(c: Client, commandId: string): void {
 
 /** store:864-899 */
 function execute(w: World, c: Client, d: Dev, m: Extract<StreamMessage, { t: 'command' }>): void {
-  w.ghost.executed[d].push(m.id);
   if (
     w.fixes.dropStaleCommands &&
     m.command !== 'transfer' &&
     (c.claimPending || m.epoch < c.claimEpoch)
   ) {
+    w.ghost.discarded[d].push(m.id);
     scheduleReport(c, { inResponseTo: m.id });
     return;
   }
+  w.ghost.executed[d].push(m.id);
   if (m.command !== 'transfer' && w.ghost.staleFor[d].includes(m.id))
     w.ghost.violations.push(
       `${d} carried out a ${m.command} sent before a person last pressed Play there`
@@ -728,6 +731,8 @@ export function stateKey(w: World): string {
     w.server,
     w.clients,
     w.ghost.owed,
+    w.ghost.executed,
+    w.ghost.discarded,
     w.ghost.lastPlay,
     w.ghost.staleFor
   ]);
