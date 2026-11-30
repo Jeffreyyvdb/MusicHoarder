@@ -10,3 +10,24 @@ build
 .env.*
 !.env.example
 README.md
+
+# Nothing below can reach the built app, but `COPY . .` takes whatever the context holds, so
+# left in, an edit to a test, a lint rule or a note rebuilds the image. One thing does read
+# them: Tailwind scans every file for class names. A class that only a test or a lint rule
+# names is therefore no longer generated, which is right, since no component uses it.
+**/*.test.ts
+src/test-setup.ts
+vitest.config.ts
+oxlint
+.oxlintrc.json
+.oxfmtrc.json
+.releaserc
+components.json
+scripts
+*.md
+Dockerfile
+.dockerignore
+.vscode
+.cursor
+.opencode
+.mcp.json

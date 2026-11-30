@@ -103,10 +103,18 @@ jobs:
       # The API image's base (set via <ContainerBaseImage>) bundles fpcalc + curl, which the .NET
       # SDK container target can't apt-install. Build + push it before `aspire do push` pulls it.
       # Plain `docker build` (not buildx) keeps the default builder so Aspire's build+tag flow works.
+      # A runner starts with no build cache, so without --cache-from every run reinstalls ffmpeg
+      # and gives that 256 MB layer a new digest, which the deploy pushes and the host pulls
+      # though nothing in it changed. The inline cache is the previous image's own layers, the
+      # one kind of cache the default builder can both write and read. APT_REFRESH changes once
+      # a week, which is when the apt layer is reinstalled, so its packages are never older.
       - name: Build & push API base image
         run: |
           IMG=ghcr.io/jeffreyyvdb/musichoarder/api-base:latest
-          docker build -f Dockerfile.api-base -t "$IMG" .
+          docker build -f Dockerfile.api-base \
+            --cache-from "$IMG" --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --build-arg APT_REFRESH="$(date -u +%G-W%V)" \
+            -t "$IMG" .
           docker push "$IMG"
 
       # The AppHost models config as parameters; the pipeline resolves them before the push even
