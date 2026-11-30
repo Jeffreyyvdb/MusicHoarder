@@ -31,7 +31,7 @@ public class MusicVideoStaticSkipTests
         {
             SourceDirectory = "/tmp",
             DestinationDirectory = "/tmp",
-        }), probe, NullLogger<MusicVideoDownloader>.Instance);
+        }), probe, new NoCookieJar(), NullLogger<MusicVideoDownloader>.Instance);
 
     private static List<MusicVideoDownloader.SearchCandidate> Ranked(params string[] ids) =>
         [.. ids.Select(id => new MusicVideoDownloader.SearchCandidate(id, $"{id} title", "channel", 200))];
