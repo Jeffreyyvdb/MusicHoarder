@@ -161,6 +161,7 @@ services:
     environment:
       SPOTIFLAC_TIDAL_CUSTOM_API: "${SPOTIFLAC_TIDAL_CUSTOM_API:-}"
       SPOTIFLAC_QOBUZ_LOCAL_API_URL: "${SPOTIFLAC_QOBUZ_LOCAL_API_URL:-}"
+      SPOTIFLAC_REGISTRIES: "${SPOTIFLAC_REGISTRIES:-}"
     volumes:
       - type: "volume"
         target: "/data/downloads"
@@ -173,11 +174,11 @@ services:
         - "CMD"
         - "python"
         - "-c"
-        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/live').status==200 else 1)"
       interval: "30s"
       timeout: "10s"
       retries: 3
-      start_period: "20s"
+      start_period: "45s"
     logging:
       driver: "json-file"
       options:
