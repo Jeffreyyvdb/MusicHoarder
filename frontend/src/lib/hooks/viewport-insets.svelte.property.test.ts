@@ -19,7 +19,9 @@ const geometry: fc.Arbitrary<Geometry> = fc
     offsetTop
   }));
 
-const change = fc.record({
+type Change = { geometry: Geometry; event: 'vv-resize' | 'vv-scroll' | 'window-resize' };
+
+const change: fc.Arbitrary<Change> = fc.record({
   geometry,
   event: fc.constantFrom('vv-resize', 'vv-scroll', 'window-resize')
 });
@@ -45,7 +47,7 @@ function browser(start: Geometry, installed: 'tab' | 'standalone' | 'ios') {
       }
     }
   });
-  const apply = ({ geometry: g, event }: fc.ValueOf<typeof change>) => {
+  const apply = ({ geometry: g, event }: Change) => {
     win.innerHeight = g.innerHeight;
     vv.height = g.height;
     vv.offsetTop = g.offsetTop;

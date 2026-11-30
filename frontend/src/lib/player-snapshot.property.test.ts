@@ -77,8 +77,9 @@ describe('reload snapshot (eb641f17)', () => {
             };
           } else {
             if (!queue || !last) continue;
+            const before: PlaybackSnapshot = last;
             last = {
-              ...last,
+              ...before,
               queueIndex: s.indexSeed % queue.length,
               position: s.position,
               wasPlaying: s.wasPlaying,
