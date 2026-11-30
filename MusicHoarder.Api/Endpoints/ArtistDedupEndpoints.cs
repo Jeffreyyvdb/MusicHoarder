@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Library;
@@ -29,27 +30,27 @@ public static class ArtistDedupEndpoints
         app.MapPost("/api/library/artists/merge", Merge)
             .WithName("MergeArtists")
             .WithSummary("Merge variant spellings onto a canonical artist name; rewrites tags and re-queues built files for re-tag.")
-            .WithTags("Library").RequireAdmin();
+            .WithTags("Library").RequireAdmin()
+            .SettlesInboxNameSuggestions(c => c.Argument<ArtistMergeRequest>() is { } r ? new InboxNameDecision.ArtistNames([r.CanonicalName, .. r.VariantNames]) : null);
 
         app.MapPost("/api/library/artists/split-credit", SplitCredit)
             .WithName("SplitArtistCredit")
             .WithSummary("Split a combined credit (\"A & B\", \"Hef met Jayh\"): backfill blank discrete Artists lists with its artists and move an album artist equal to the credit to the lead; re-queues built files for re-tag.")
-            .WithTags("Library").RequireAdmin();
+            .WithTags("Library").RequireAdmin()
+            .SettlesInboxNameSuggestions(c => new InboxNameDecision.CreditSplit(c.Argument<ArtistSplitCreditRequest>().CreditName));
 
         app.MapPost("/api/library/artists/dismiss", Dismiss)
             .WithName("DismissArtistDuplicates")
             .WithSummary("Mark artist-name spellings as NOT the same artist; the decision persists across detections.")
-            .WithTags("Library").RequireAdmin();
+            .WithTags("Library").RequireAdmin()
+            .SettlesInboxNameSuggestions(c => new InboxNameDecision.ArtistNames(c.Argument<ArtistDismissRequest>().Names));
 
         return app;
     }
 
     internal static async Task<IResult> Detect(
-        IArtistDuplicateService service, ICurrentUserAccessor currentUser, CancellationToken ct)
-    {
-        var report = await service.DetectAsync(currentUser.UserId, ct);
-        return Results.Ok(report);
-    }
+        [FromServices] InboxNameSuggestionRefresher suggestions, ICurrentUserAccessor currentUser, CancellationToken ct)
+        => Results.Ok(await suggestions.ReadArtistsAsync(currentUser.UserId, ct));
 
     internal static async Task<IResult> Merge(
         ArtistMergeRequest request, IArtistDuplicateService service, ICurrentUserAccessor currentUser,

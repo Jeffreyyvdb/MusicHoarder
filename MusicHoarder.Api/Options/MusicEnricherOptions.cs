@@ -1253,6 +1253,23 @@ public class MusicEnricherOptions
     public int AudioAssetAdoptionIntervalMinutes { get; set; } = 60;
 
     /// <summary>
+    /// Seconds between the Inbox name-suggestion refresher's looks at Postgres's write counters for
+    /// the tables the name detectors read. A look costs one read of <c>pg_stat_user_tables</c>; only
+    /// when those counters moved does it stamp the inputs (a pass over every song) and, when the
+    /// stamp moved too, detect again.
+    /// </summary>
+    [Range(1, 3600)]
+    public int InboxNameSuggestionPollSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// The shortest gap between two stamp checks the library's own writes can cause, so an ingest
+    /// that renames songs every second detects at most this often. A decision from the Inbox's name
+    /// pages starts a check at once regardless.
+    /// </summary>
+    [Range(1, 3600)]
+    public int InboxNameSuggestionMinRecheckSeconds { get; set; } = 30;
+
+    /// <summary>
     /// Minutes between rewrites of the library manifest in hosted storage
     /// (<c>&lt;content store&gt;/.manifest/library.tsv</c>), which a backup host reads to rebuild an
     /// organized folder tree from the hash-named files.

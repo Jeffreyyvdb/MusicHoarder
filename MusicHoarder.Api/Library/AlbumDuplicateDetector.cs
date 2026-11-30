@@ -25,13 +25,12 @@ public interface IAlbumDuplicateDetector
     Task<IReadOnlyList<AlbumDuplicatePair>> DetectAsync(Guid ownerUserId, CancellationToken ct = default);
 
     /// <summary>
-    /// How many pairs <see cref="DetectAsync"/> would report for this owner, from songs the caller
-    /// has already read for several detectors at once (see <see cref="InboxNameCounter"/>):
-    /// <paramref name="library"/> is every song that is not deleted, synthetic or the demo account's,
-    /// in id order, carrying at least <see cref="AlbumDuplicateDetector.CountColumns"/>. The count is
-    /// remembered for as long as the names, the dismissals and the threshold it came from stay the same.
+    /// <see cref="DetectAsync(Guid, CancellationToken)"/> over songs the caller has already read for
+    /// several detectors at once (see <see cref="InboxNameDetector"/>): <paramref name="library"/> is
+    /// every song that is not deleted, synthetic or the demo account's, carrying at least
+    /// <see cref="AlbumDuplicateDetector.SharedReadColumns"/>.
     /// </summary>
-    Task<int> CountAsync(Guid ownerUserId, IReadOnlyList<SongMetadata> library, CancellationToken ct = default);
+    Task<IReadOnlyList<AlbumDuplicatePair>> DetectInLibraryAsync(Guid ownerUserId, IReadOnlyList<SongMetadata> library, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -43,8 +42,7 @@ public interface IAlbumDuplicateDetector
 /// </summary>
 public sealed partial class AlbumDuplicateDetector(
     MusicHoarderDbContext db,
-    IOptions<MusicEnricherOptions> options,
-    DetectionCountMemo memo) : IAlbumDuplicateDetector
+    IOptions<MusicEnricherOptions> options) : IAlbumDuplicateDetector
 {
     /// <summary>
     /// Every song column <see cref="Detect"/> reads: the album title and the fields
@@ -77,55 +75,20 @@ public sealed partial class AlbumDuplicateDetector(
     }
 
     /// <summary>
-    /// What <see cref="CountAsync"/> needs on a row it did not load itself: the columns detection
-    /// reads, and the one the rest of <see cref="DetectAsync"/>'s filter tests.
+    /// What the shared read must carry for <see cref="DetectInLibraryAsync"/>:
+    /// the columns detection reads, and the one the rest of the other overload's filter tests.
     /// </summary>
-    internal static readonly SongColumnSet CountColumns = DetectColumns.With(nameof(SongMetadata.IsDuplicate));
+    internal static readonly SongColumnSet SharedReadColumns = DetectColumns.With(nameof(SongMetadata.IsDuplicate));
 
-    public async Task<int> CountAsync(
+    public async Task<IReadOnlyList<AlbumDuplicatePair>> DetectInLibraryAsync(
         Guid ownerUserId, IReadOnlyList<SongMetadata> library, CancellationToken ct = default)
     {
-        // The part of DetectAsync's filter the shared read has not applied.
+        // The part of the other overload's filter the shared read has not applied.
         var songs = library
             .Where(s => s.OwnerUserId == ownerUserId && !s.IsDuplicate && !string.IsNullOrEmpty(s.Album))
             .ToList();
         var dismissedPairs = await LoadDismissedPairsAsync(ownerUserId, ct);
-        var threshold = options.Value.AlbumMergeFuzzyThreshold;
-
-        // The stamp and the detection take the same three arguments. Detect gets copies that carry
-        // DetectColumns only — these rows hold other detectors' columns too, and a column the stamp
-        // does not cover must be one Detect cannot see.
-        return memo.GetOrCount(
-            nameof(AlbumDuplicateDetector),
-            ownerUserId,
-            StampOf(songs, dismissedPairs, threshold),
-            () => Detect(DetectColumns.Copy(songs), dismissedPairs, threshold).Count);
-    }
-
-    /// <summary>
-    /// A fingerprint of everything <see cref="Detect"/> is given, parameter for parameter: its
-    /// columns of its songs in order, the dismissals (which it only looks up, so in a fixed order)
-    /// and the threshold. A parameter added to one must be added to the other.
-    /// </summary>
-    internal static byte[] StampOf(
-        IReadOnlyList<SongMetadata> songs,
-        HashSet<(string Scope, string Low, string High)> dismissedPairs,
-        double threshold)
-    {
-        using var stamp = new ContentStamp();
-        DetectColumns.AddTo(stamp, songs);
-        stamp.Add(dismissedPairs.Count);
-        foreach (var (scope, low, high) in dismissedPairs
-            .OrderBy(p => p.Scope, StringComparer.Ordinal)
-            .ThenBy(p => p.Low, StringComparer.Ordinal)
-            .ThenBy(p => p.High, StringComparer.Ordinal))
-        {
-            stamp.Add(scope);
-            stamp.Add(low);
-            stamp.Add(high);
-        }
-        stamp.Add(threshold);
-        return stamp.Finish();
+        return Detect(songs, dismissedPairs, options.Value.AlbumMergeFuzzyThreshold);
     }
 
     private async Task<HashSet<(string Scope, string Low, string High)>> LoadDismissedPairsAsync(
