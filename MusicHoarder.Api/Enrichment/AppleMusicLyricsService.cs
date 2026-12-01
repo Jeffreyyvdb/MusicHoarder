@@ -58,17 +58,23 @@ public sealed partial class AppleMusicLyricsService(
             }
 
             // Apple lists one recording on several albums, and Paxsenix may have lyrics for one copy and
-            // not another, so a "not found" moves on to the next copy. A failure does not.
+            // not another (or plain lyrics on one and synced on another), so a "not found" or plain-only
+            // answer keeps checking the remaining copies for synced lyrics. A failure stops the loop and
+            // returns any plain fallback already fetched.
+            LyricsResult? plainFallback = null;
             foreach (var hit in hits)
             {
                 var answer = await ReadLyricsAsync(hit.Id, song.Id, ct);
                 if (answer is PaxsenixAnswer.Failed)
-                    return null;
-                if (answer is PaxsenixAnswer.Found found && ToResult(found.Lyrics, hit) is { } result)
+                    return plainFallback;
+                if (answer is not PaxsenixAnswer.Found found || ToResult(found.Lyrics, hit) is not { } result)
+                    continue;
+                if (!string.IsNullOrWhiteSpace(result.SyncedLyrics))
                     return result;
+                plainFallback ??= result;
             }
 
-            return null;
+            return plainFallback;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -107,14 +113,16 @@ public sealed partial class AppleMusicLyricsService(
                     c.track.Title, ArtistCreditNormalizer.GetPrimaryArtist(c.track.Artist) ?? c.track.Artist, c.track.ReleaseYear,
                     opts.IdentityTitleThreshold, opts.IdentityArtistThreshold)
                 && SameLength(song, c.track)
-                && SameWords(song.Title!, ourKey, c.track.Title));
+                && SameWords(song.Title!, c.track.Title));
 
-        // An exact title first, then the closest length, since the lyrics are timed against their own
-        // recording, then Apple's order.
+        // An exact title first, then the closest confirmed length (unknown lengths last), since the lyrics
+        // are timed against their own recording, then Apple's order.
         return candidates
             .OrderBy(c => TitleKey(c.track.Title) == ourKey ? 0 : 1)
-            .ThenBy(c => song.DurationSeconds is > 0 && c.track.DurationMs > 0
-                ? Math.Abs(c.track.DurationMs / 1000.0 - song.DurationSeconds.Value)
+            .ThenBy(c => song.DurationSeconds is > 0
+                ? (c.track.DurationMs > 0
+                    ? Math.Abs(c.track.DurationMs / 1000.0 - song.DurationSeconds.Value)
+                    : double.MaxValue)
                 : 0)
             .ThenBy(c => c.rank)
             .Select(c => c.track)
@@ -127,13 +135,44 @@ public sealed partial class AppleMusicLyricsService(
 
     /// <summary>
     /// The song matcher ignores bracketed text, so "Despacito (Mandarin Version)" passes for "Despacito", and
-    /// its lyrics are another language. Titles that differ in brackets count only when the difference is an
-    /// edition marker (remaster, deluxe, edit, extended, radio), which leaves the words alone.
+    /// its lyrics are another language. The base title was already verified by <see cref="GeniusHitMatcher.IsSameSong"/>;
+    /// here we require every non-edition bracketed segment to agree, ignoring only brackets that consist
+    /// purely of edition markers (remaster, deluxe, edit, extended, radio) and optional years/descriptors.
     /// </summary>
-    private static bool SameWords(string ourTitle, string ourKey, string theirTitle) =>
-        TitleKey(theirTitle) == ourKey
-        || ((VersionQualifier.Detect(ourTitle) | VersionQualifier.Detect(theirTitle)) & ~VersionQualifier.StrongMask)
-            != VersionQualifiers.None;
+    private static bool SameWords(string ourTitle, string theirTitle) =>
+        NonEditionBrackets(ourTitle).SequenceEqual(NonEditionBrackets(theirTitle));
+
+    private static string[] NonEditionBrackets(string title)
+    {
+        var stripped = GeniusHitMatcher.WithoutFeaturing(title);
+        var kept = new List<string>();
+        foreach (Match match in BracketedText().Matches(stripped))
+        {
+            var inner = match.Groups[1].Value;
+            if (IsEditionMarker(inner))
+                continue;
+
+            var key = TitleNormalizer.NormalizeArtistKey(inner);
+            if (key.Length > 0)
+                kept.Add(key);
+        }
+
+        kept.Sort(StringComparer.Ordinal);
+        return [.. kept];
+    }
+
+    private static bool IsEditionMarker(string text)
+    {
+        var qualifiers = VersionQualifier.Detect(text);
+        if ((qualifiers & VersionQualifier.StrongMask) != VersionQualifiers.None
+            || (qualifiers & ~VersionQualifier.StrongMask) == VersionQualifiers.None)
+        {
+            return false;
+        }
+
+        var remainder = EditionWord().Replace(text, string.Empty);
+        return !LetterOrDigit().IsMatch(remainder);
+    }
 
     private static bool SameLength(SongMetadata song, AppleMusicCatalogTrack track) =>
         song.DurationSeconds is not > 0
@@ -240,6 +279,15 @@ public sealed partial class AppleMusicLyricsService(
     [GeneratedRegex(@"^\s*\[[^\]]*\]\s*$")]
     private static partial Regex SectionHeader();
 
+    [GeneratedRegex(@"[\(\[]([^()\[\]]*)[\)\]]")]
+    private static partial Regex BracketedText();
+
+    [GeneratedRegex(@"\b(?:re-?master(?:ed|ing)?|deluxe|super|radio|single|club|extended|short|edit(?:ed)?|album|original|digital|version|ver|edition|mix|mono|stereo|(?:19|20)\d{2})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex EditionWord();
+
+    [GeneratedRegex(@"[\p{L}\p{N}]")]
+    private static partial Regex LetterOrDigit();
+
     private abstract record PaxsenixAnswer
     {
         public sealed record Found(PaxsenixLyrics Lyrics) : PaxsenixAnswer;
@@ -288,7 +336,7 @@ internal sealed class PaxsenixBackoff
         lock (_lock)
         {
             // A request sent before the gate closed that fails afterwards is not a new run of failures.
-            if (++_consecutiveFailures < FailuresToTrip || now < _closedUntil)
+            if (now < _closedUntil || ++_consecutiveFailures < FailuresToTrip)
                 return null;
 
             _lastCooldown = _lastCooldown == TimeSpan.Zero

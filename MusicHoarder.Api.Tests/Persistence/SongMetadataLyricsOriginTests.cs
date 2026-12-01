@@ -130,17 +130,31 @@ public class SongMetadataLyricsOriginTests
     }
 
     [Fact]
-    public void AppleSynced_UpgradesLrclibPlainAndCarriesItsOwnPlain()
+    public void LrclibPlain_ReplacesApplePlain()
     {
         var song = NewSong();
-        song.ApplyLyricsResult(null, "lrclib words", false, lrclibId: 5);
+        song.ApplyLyricsResult(null, "apple words", false, origin: LyricsOrigin.AppleMusic);
+
+        Assert.True(song.TryApplyLyricsUpgrade(null, "lrclib words", false, lrclibId: 9));
+
+        Assert.Equal(LyricsOrigin.Lrclib, song.LyricsOrigin);
+        Assert.Equal("lrclib words", song.PlainLyrics);
+        Assert.Equal("9", song.LrclibId);
+    }
+
+    [Fact]
+    public void AppleSynced_UpgradesLrclibPlainAndClearsStaleLrclibDuration()
+    {
+        var song = NewSong();
+        song.ApplyLyricsResult(null, "lrclib words", false, lrclibId: 5, lrclibDuration: 260.0);
 
         Assert.True(song.TryApplyLyricsUpgrade(
-            "[00:01.00]apple words", "apple words", false, origin: LyricsOrigin.AppleMusic));
+            "[00:01.00]apple words", "apple words", false, lrclibDuration: null, origin: LyricsOrigin.AppleMusic));
 
         Assert.Equal(LyricsOrigin.AppleMusic, song.LyricsOrigin);
         Assert.Equal("[00:01.00]apple words", song.SyncedLyrics);
         Assert.Equal("apple words", song.PlainLyrics);
+        Assert.Null(song.LrclibDurationSeconds);
     }
 
     [Theory]

@@ -2304,6 +2304,55 @@ public class EnrichmentOrchestratorTests
         Assert.Equal(0, genius.CallCount);
     }
 
+    [Fact]
+    public async Task RecheckLyrics_PlainSong_AsksAppleWhenLrclibReturnsInstrumental()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.ApplyLyricsResult(null, "Held plain words", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
+        await db.SaveChangesAsync();
+
+        var apple = AppleAnswering(AppleLyrics(synced: true));
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], lrcLibService: LrcLibAnswering(new LyricsResult(null, null, IsInstrumental: true, LrclibId: 9)),
+            appleService: apple);
+
+        Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.Equal(1, apple.CallCount);
+        Assert.Equal(LyricsOrigin.AppleMusic, updated.LyricsOrigin);
+        Assert.Equal("[00:01.00]Apple words", updated.SyncedLyrics);
+    }
+
+    [Fact]
+    public async Task RecheckLyrics_LrclibPlainWithMismatchedDuration_UpgradesToAppleSyncedWithoutStaleSuspectVerdict()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.DurationSeconds = 200;
+        song.ApplyLyricsResult(null, "Hello", false, lrclibId: 7, lrclibDuration: 260.0);
+        await db.SaveChangesAsync();
+
+        var appleResult = new LyricsResult(
+            "[00:10.00]Line one\n[01:00.00]Line two\n[02:40.00]Line three",
+            "Line one\nLine two\nLine three",
+            false,
+            DurationSeconds: null,
+            Origin: LyricsOrigin.AppleMusic);
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], lrcLibService: LrcLibAnswering(null), appleService: AppleAnswering(appleResult));
+
+        Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.Equal(LyricsOrigin.AppleMusic, updated.LyricsOrigin);
+        Assert.Null(updated.LrclibDurationSeconds);
+        Assert.NotEqual(LyricsSyncStatus.Suspect, updated.LyricsSyncStatus);
+    }
+
     private static EnrichmentOrchestrator CreateOrchestrator(
         MusicHoarderDbContext db,
         IAcoustIdService acoustIdService,

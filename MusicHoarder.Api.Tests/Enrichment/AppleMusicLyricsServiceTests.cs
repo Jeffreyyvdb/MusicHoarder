@@ -247,6 +247,98 @@ public class AppleMusicLyricsServiceTests
     }
 
     [Fact]
+    public async Task RemasteredOwnTitle_AcceptsPlainStudioCopy()
+    {
+        var song = Song();
+        song.Title = "Invented Song (2019 Remaster)";
+        var catalog = new StubCatalog(_ => [Hit(title: "Invented Song")]);
+        var handler = new Handler(_ => Json(SyncedBody));
+
+        Assert.NotNull(await Create(handler, catalog).FetchLyricsAsync(song));
+    }
+
+    [Fact]
+    public async Task RemasteredOwnTitle_StillRejectsAnotherLanguageVersion()
+    {
+        var song = Song();
+        song.Title = "Invented Song (2019 Remaster)";
+        var catalog = new StubCatalog(_ => [Hit(title: "Invented Song (Mandarin Version)")]);
+        var handler = new Handler(_ => Json(SyncedBody));
+
+        Assert.Null(await Create(handler, catalog).FetchLyricsAsync(song));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("Invented Song (Mandarin Version - Radio Edit)")]
+    [InlineData("Invented Song (Mandarin Version) (2011 Remaster)")]
+    public async Task CombinedLanguageAndEditionMarker_IsNotUsed(string hitTitle)
+    {
+        var catalog = new StubCatalog(_ => [Hit(title: hitTitle)]);
+        var handler = new Handler(_ => Json(SyncedBody));
+
+        Assert.Null(await Create(handler, catalog).FetchLyricsAsync(Song()));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("Don't Stop Believin'", "Don't Stop Believing")]
+    [InlineData("Semi-Charmed Life", "Semi Charmed Life")]
+    public async Task MinorTitleSpellingOrHyphenDifference_WithoutExtraBrackets_IsUsed(string ourTitle, string hitTitle)
+    {
+        var song = Song();
+        song.Title = ourTitle;
+        var catalog = new StubCatalog(_ => [Hit(title: hitTitle)]);
+        var handler = new Handler(_ => Json(SyncedBody));
+
+        Assert.NotNull(await Create(handler, catalog).FetchLyricsAsync(song));
+    }
+
+    [Fact]
+    public async Task ConfirmedDurationHit_OutranksUnknownDurationHit()
+    {
+        var catalog = new StubCatalog(_ =>
+        [
+            Hit(id: "unknown", durationMs: 0),
+            Hit(id: "confirmed", durationMs: 200_100),
+        ]);
+        var handler = new Handler(_ => Json(SyncedBody));
+
+        await Create(handler, catalog).FetchLyricsAsync(Song(durationSeconds: 200));
+
+        Assert.Equal("/apple-music/lyrics?id=confirmed", Assert.Single(handler.Requests));
+    }
+
+    [Fact]
+    public async Task PlainCopy_ChecksRemainingCopiesForSyncedLyrics()
+    {
+        var catalog = new StubCatalog(_ => [Hit(id: "1"), Hit(id: "2", durationMs: 201_000)]);
+        var handler = new Handler(r => r.RequestUri!.Query.Contains("id=1")
+            ? Json(UnsyncedBody)
+            : Json(SyncedBody));
+
+        var result = await Create(handler, catalog).FetchLyricsAsync(Song());
+
+        Assert.NotNull(result?.SyncedLyrics);
+        Assert.Equal(["/apple-music/lyrics?id=1", "/apple-music/lyrics?id=2"], handler.Requests);
+    }
+
+    [Fact]
+    public async Task PlainCopy_IsReturnedWhenLaterCopyFails()
+    {
+        var catalog = new StubCatalog(_ => [Hit(id: "1"), Hit(id: "2", durationMs: 201_000)]);
+        var handler = new Handler(r => r.RequestUri!.Query.Contains("id=1")
+            ? Json(UnsyncedBody)
+            : new HttpResponseMessage(HttpStatusCode.BadGateway));
+
+        var result = await Create(handler, catalog).FetchLyricsAsync(Song());
+
+        Assert.NotNull(result);
+        Assert.Null(result.SyncedLyrics);
+        Assert.Equal("Only invented words\nStill invented", result.PlainLyrics);
+    }
+
+    [Fact]
     public async Task NotFoundForOneCopy_TriesTheNextCopy()
     {
         var catalog = new StubCatalog(_ => [Hit(id: "1"), Hit(id: "2", durationMs: 201_000)]);
@@ -320,5 +412,73 @@ public class AppleMusicLyricsServiceTests
 
         Assert.Null(await Create(new Handler(_ => Json(SyncedBody)), catalog).FetchLyricsAsync(song));
         Assert.Empty(catalog.Queries);
+    }
+
+    [Fact]
+    public async Task Cancellation_RethrowsWithoutTrippingBackoff()
+    {
+        CancellationTokenSource? activeCts = null;
+        var handler = new Handler(_ =>
+        {
+            if (activeCts is not null)
+            {
+                activeCts.Cancel();
+                throw new OperationCanceledException(activeCts.Token);
+            }
+
+            return Json(SyncedBody);
+        });
+        var service = Create(handler, OneHit());
+
+        for (var i = 0; i < 6; i++)
+        {
+            using var cts = new CancellationTokenSource();
+            activeCts = cts;
+            await Assert.ThrowsAsync<OperationCanceledException>(() => service.FetchLyricsAsync(Song(), cts.Token));
+        }
+
+        activeCts = null;
+        Assert.NotNull(await service.FetchLyricsAsync(Song()));
+    }
+
+    [Fact]
+    public void Backoff_DoublesUpToSixHours_ResetsOnAnswer_AndIgnoresFailuresWhileClosed()
+    {
+        var backoff = new PaxsenixBackoff();
+        var now = Start;
+
+        // First trip: 10 minutes.
+        for (var i = 0; i < 4; i++)
+            Assert.Null(backoff.Failed(now));
+        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now));
+        Assert.True(backoff.IsClosed(now + TimeSpan.FromMinutes(9)));
+
+        // Late in-flight failures arriving while the gate is already closed must not pre-charge the next run.
+        for (var i = 0; i < 4; i++)
+            Assert.Null(backoff.Failed(now + TimeSpan.FromSeconds(1)));
+
+        // After cooldown expires, a full 5 failures are required to trip the doubled 20-minute cooldown.
+        now += TimeSpan.FromMinutes(11);
+        Assert.False(backoff.IsClosed(now));
+        for (var i = 0; i < 4; i++)
+            Assert.Null(backoff.Failed(now));
+        Assert.Equal(now + TimeSpan.FromMinutes(20), backoff.Failed(now));
+
+        // Subsequent trips double until capped at 6 hours (40m, 80m, 160m, 320m, 360m).
+        var expectedMinutes = new[] { 40, 80, 160, 320, 360, 360 };
+        foreach (var minutes in expectedMinutes)
+        {
+            now += TimeSpan.FromHours(7);
+            for (var i = 0; i < 4; i++)
+                Assert.Null(backoff.Failed(now));
+            Assert.Equal(now + TimeSpan.FromMinutes(minutes), backoff.Failed(now));
+        }
+
+        // Any answer resets both the failure run and the cooldown back to 10 minutes.
+        now += TimeSpan.FromHours(7);
+        backoff.Answered();
+        for (var i = 0; i < 4; i++)
+            Assert.Null(backoff.Failed(now));
+        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now));
     }
 }

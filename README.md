@@ -104,9 +104,10 @@ a mock-up. The image above follows your GitHub light or dark theme.</sub>
   tier and bitrate, then metadata trustworthiness, then file size) so only the best version is built.
 - **Synced lyrics + AI transcription** — fetches time-synced (karaoke-style) or plain lyrics from
   LRCLIB. When LRCLIB has no synced version it asks Apple Music, through the third-party Paxsenix
-  proxy (`MusicEnricher:EnableAppleMusicLyrics`, on by default; only the song's title and artist are
-  sent, and it is best-effort since Paxsenix is an unofficial service), and it falls back to Genius's
-  plain lyrics when neither has any (`MusicEnricher:EnableGeniusLyrics`, on by default). The lyrics
+  proxy (`MusicEnricher:EnableAppleMusicLyrics`, on by default; iTunes search receives the song's
+  title and artist to find its Apple catalog ID, Paxsenix receives only that ID, and it is
+  best-effort since Paxsenix is an unofficial service), and it falls back to Genius's plain lyrics
+  when neither has any (`MusicEnricher:EnableGeniusLyrics`, on by default). The lyrics
   are embedded into the built file. *Optional, experimental:* when no lyrics exist
   anywhere, an OpenAI-compatible **Whisper** pass (default `whisper-1`; repoint it at Groq or a
   self-hosted model) transcribes the audio into a fresh synced `.lrc` — stored **separately** from

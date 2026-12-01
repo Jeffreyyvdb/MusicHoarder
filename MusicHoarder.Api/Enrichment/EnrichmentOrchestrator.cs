@@ -626,7 +626,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     private async Task<LyricsResult?> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
     {
         var lrcLib = await _lrcLibService.FetchLyricsAsync(song, ct);
-        if (lrcLib is not null && (lrcLib.IsInstrumental || HasText(lrcLib.SyncedLyrics)))
+        if (lrcLib is not null && (HasText(lrcLib.SyncedLyrics) || (songHasNoLyrics && lrcLib.IsInstrumental)))
             return lrcLib;
 
         // Apple is asked even for a song that already has plain lyrics: its synced ones are an upgrade.

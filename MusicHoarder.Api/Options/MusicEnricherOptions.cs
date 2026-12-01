@@ -648,15 +648,15 @@ public class MusicEnricherOptions
     /// Ask Apple Music for lyrics, through the third-party Paxsenix proxy (an unofficial, single-server
     /// service, so strictly best-effort). Synced lyrics from Apple beat LRCLIB's plain text, and Apple's
     /// plain text fills in when LRCLIB has none; LRCLIB's own synced lyrics are never replaced. The song is
-    /// found through the iTunes search, and only its title and artist leave the server. A Paxsenix failure
-    /// leaves the song exactly as the other sources left it. Set false to use LRCLIB and Genius only.
-    /// Default on.
+    /// found through the iTunes search by title and artist, and Paxsenix receives only the Apple catalog ID.
+    /// A Paxsenix failure leaves the song exactly as the other sources left it. Set false to use LRCLIB and
+    /// Genius only. Default on.
     /// </summary>
     public bool EnableAppleMusicLyrics { get; set; } = true;
 
     /// <summary>
-    /// Max Paxsenix requests per second, across every worker. A song costs one (the iTunes search has its
-    /// own limit).
+    /// Max Paxsenix requests per second, across every worker. A song costs up to three when earlier copies
+    /// have no synced lyrics (the iTunes search has its own limit).
     /// </summary>
     [Range(1, 5)]
     public int AppleMusicLyricsRequestsPerSecond { get; set; } = 1;
