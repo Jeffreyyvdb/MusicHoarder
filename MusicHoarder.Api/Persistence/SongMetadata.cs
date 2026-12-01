@@ -1197,6 +1197,22 @@ public class SongMetadata
     }
 
     /// <summary>
+    /// A duplicate row gives its library file up to the row that was just built over the same path.
+    /// The file is now the other row's bytes, so this row must not keep claiming it: two rows holding
+    /// one path is what made the staged-source release re-check (and skip) the duplicate every sweep,
+    /// and what would let a later delete or rebuild of the duplicate remove the keeper's file. Back to
+    /// Pending with no path and no <see cref="PreviousDestinationPath"/> (that would make a rebuild
+    /// delete the keeper's file as "its old copy"); duplicates are never build candidates, so it rests
+    /// there until un-retired, and then builds fresh through the path guards.
+    /// </summary>
+    public void YieldDestinationPath()
+    {
+        LibraryBuildStatus = LibraryBuildStatus.Pending;
+        DestinationPath = null;
+        PreviousDestinationPath = null;
+    }
+
+    /// <summary>
     /// Hosted storage: the song joins the library as the file it already has, with no copy and no tags
     /// written. <see cref="DestinationPath"/> is left as it was, so a copy an earlier folder-mode build
     /// made is neither deleted nor read.
