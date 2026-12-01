@@ -1499,6 +1499,89 @@ public class LibraryBuilderServiceTests
         Assert.True(storedOccupant.IsDuplicate);
         Assert.Equal(candidate.Id, storedOccupant.DuplicateOfId);
         Assert.Equal("BBBBBBBBBB", fileSystem.File.ReadAllText(occupantDestination));
+        // The retired occupant gives the path up: the file is the candidate's bytes now, and two rows
+        // holding one path is what kept the staged-source release skipping the occupant forever.
+        Assert.Null(storedOccupant.DestinationPath);
+        Assert.Null(storedOccupant.PreviousDestinationPath);
+        Assert.Equal(LibraryBuildStatus.Pending, storedOccupant.LibraryBuildStatus);
+        Assert.Single(await db.Songs.Where(s => s.DestinationPath == occupantDestination).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_DuplicateStillHoldingThePath_GivesItUpWhenAnotherRowBuildsThere()
+    {
+        // Legacy shape: a row retired as a duplicate kept its DestinationPath. The cross-batch guard
+        // ignores duplicates, so a candidate resolving to that path builds there; the duplicate must
+        // not keep claiming the file the candidate now owns.
+        var sharedDestination = "/dest/Artist/2026 - Album/Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/dup.mp3"] = new("AAAAA"),
+            [sharedDestination] = new("AAAAA"),
+            ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
+        keeper.TrackNumber = null;
+        db.Songs.Add(keeper);
+        await db.SaveChangesAsync();
+        var duplicate = CreateMatchedSong("/source/a/dup.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
+        duplicate.TrackNumber = null;
+        duplicate.DestinationPath = sharedDestination;
+        duplicate.MarkAsDuplicate(keeper.Id);
+        db.Songs.Add(duplicate);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedKeeper = await db.Songs.SingleAsync(s => s.Id == keeper.Id);
+        var storedDuplicate = await db.Songs.SingleAsync(s => s.Id == duplicate.Id);
+        Assert.Equal(1, result.Done);
+        Assert.Equal(sharedDestination, storedKeeper.DestinationPath);
+        Assert.Null(storedDuplicate.DestinationPath);
+        Assert.Null(storedDuplicate.PreviousDestinationPath);
+        Assert.Equal(LibraryBuildStatus.Pending, storedDuplicate.LibraryBuildStatus);
+        Assert.True(storedDuplicate.IsDuplicate);
+        Assert.Equal("BBBBBBBBBB", fileSystem.File.ReadAllText(sharedDestination));
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_DuplicateKeepsItsPath_WhenTheBuildOverItFails()
+    {
+        // The duplicate's claim is cleared only in the save that marks the new row Done: a build that
+        // fails leaves the duplicate's file in place, so the duplicate must still point at it.
+        var sharedDestination = "/dest/Artist/2026 - Album/Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/dup.mp3"] = new("AAAAA"),
+            [sharedDestination] = new("AAAAA"),
+            ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
+        keeper.TrackNumber = null;
+        db.Songs.Add(keeper);
+        await db.SaveChangesAsync();
+        var duplicate = CreateMatchedSong("/source/a/dup.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
+        duplicate.TrackNumber = null;
+        duplicate.DestinationPath = sharedDestination;
+        duplicate.MarkAsDuplicate(keeper.Id);
+        db.Songs.Add(duplicate);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingThrowingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedKeeper = await db.Songs.SingleAsync(s => s.Id == keeper.Id);
+        var storedDuplicate = await db.Songs.SingleAsync(s => s.Id == duplicate.Id);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(LibraryBuildStatus.Failed, storedKeeper.LibraryBuildStatus);
+        Assert.Equal(sharedDestination, storedDuplicate.DestinationPath);
+        Assert.Equal(LibraryBuildStatus.Done, storedDuplicate.LibraryBuildStatus);
+        Assert.Equal("AAAAA", fileSystem.File.ReadAllText(sharedDestination));
     }
 
     [Fact]
