@@ -511,6 +511,15 @@
       });
     }
 
+    if (lyricsOrigin === 'apple-music') {
+      sources.push({
+        key: 'apple-music-lyrics',
+        name: 'Apple Music (Lyrics)',
+        connected: true,
+        url: lyricsSourceUrl('apple-music', null, trackArtist, trackTitle)
+      });
+    }
+
     if (attemptByProvider.has('Tracker')) {
       sources.push({
         key: 'tracker',

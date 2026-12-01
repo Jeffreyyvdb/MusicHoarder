@@ -207,6 +207,10 @@ public class ActivitySourceTests
         Fetched(2, "Only Genius", LyricsOrigin.Genius);
         Fetched(3, "Both", LyricsOrigin.Lrclib);
         Fetched(4, "Both", LyricsOrigin.Genius);
+        Fetched(6, "Only Apple", LyricsOrigin.AppleMusic);
+        Fetched(7, "Three", LyricsOrigin.AppleMusic);
+        Fetched(8, "Three", LyricsOrigin.Genius);
+        Fetched(9, "Three", LyricsOrigin.Lrclib);
         var missing = AddSong(db, 5, "Track 5", "Nothing");
         missing.MarkLyricsNotFound();
         missing.LyricsLastAttemptedAtUtc = Now.AddHours(-1);
@@ -219,6 +223,8 @@ public class ActivitySourceTests
         Assert.Equal("From LRCLIB", DetailFor("Only LRCLIB"));
         Assert.Equal("From Genius", DetailFor("Only Genius"));
         Assert.Equal("From LRCLIB and Genius", DetailFor("Both"));
+        Assert.Equal("From Apple Music", DetailFor("Only Apple"));
+        Assert.Equal("From LRCLIB, Genius and Apple Music", DetailFor("Three"));
         Assert.Equal(
             "No lyrics found for 1 track of 'Nothing'",
             Assert.Single(entries, e => e.Kind == "lyrics-missing").Headline);

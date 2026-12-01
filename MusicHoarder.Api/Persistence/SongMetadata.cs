@@ -1373,7 +1373,7 @@ public class SongMetadata
         LyricsOrigin = origin;
         GeniusSongId = origin == LyricsOrigin.Genius ? geniusSongId : null;
         if (lrclibId is not null) LrclibId = lrclibId.Value.ToString();
-        if (lrclibDuration is > 0) LrclibDurationSeconds = lrclibDuration;
+        LrclibDurationSeconds = lrclibDuration is > 0 ? lrclibDuration : null;
         // New text means any earlier timing verdict (and any offset we applied to the old text) is void.
         ResetLyricsSyncCheck();
         if (instrumental)
@@ -1491,7 +1491,7 @@ public class SongMetadata
     /// results shift over time, so a later query returning nothing (or a bare instrumental flag) for a
     /// song we already have plain lyrics for is treated as noise and ignored rather than clearing them.
     /// Anything that would leave the song unchanged returns false so the caller skips the re-tag.
-    /// LRCLIB's plain text replaces Genius's.
+    /// Plain text follows a strict one-way upgrade order: Genius → Apple Music → LRCLIB.
     /// </summary>
     public bool TryApplyLyricsUpgrade(
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
@@ -1514,7 +1514,10 @@ public class SongMetadata
         }
 
         var gainedSynced = !string.IsNullOrWhiteSpace(syncedLyrics);
-        var gainedPlain = (!hasPlain || (LyricsOrigin == LyricsOrigin.Genius && origin == LyricsOrigin.Lrclib))
+        // Plain text upgrades one-way along the source order: Genius → Apple Music → LRCLIB.
+        var gainedPlain = (!hasPlain
+                || (LyricsOrigin == LyricsOrigin.Genius && origin is LyricsOrigin.Lrclib or LyricsOrigin.AppleMusic)
+                || (LyricsOrigin == LyricsOrigin.AppleMusic && origin == LyricsOrigin.Lrclib))
             && !string.IsNullOrWhiteSpace(plainLyrics);
         // The same LRCLIB entry with different words is a correction someone made there. A different entry is
         // not: search results shift over time, and taking each new one would swap the words back and forth.
@@ -1751,6 +1754,7 @@ public enum LyricsOrigin
 {
     Lrclib = 0,
     Genius = 1,
+    AppleMusic = 2,
 }
 
 public enum PreferredLyricsSource
