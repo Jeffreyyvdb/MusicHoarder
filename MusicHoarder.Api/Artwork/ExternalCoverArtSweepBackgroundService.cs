@@ -4,6 +4,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Artwork;
 
@@ -21,7 +22,8 @@ public sealed class ExternalCoverArtSweepBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<MusicEnricherOptions> options,
     ILogger<ExternalCoverArtSweepBackgroundService> logger,
-    BackgroundWorkStatus? status = null) : BackgroundService
+    BackgroundWorkStatus? status = null,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     // Let startup work (migrations, demo seeding) settle first.
     private static readonly TimeSpan InitialDelay = TimeSpan.FromMinutes(5);
@@ -29,7 +31,7 @@ public sealed class ExternalCoverArtSweepBackgroundService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
-        if (!opts.EnableExternalCoverArtFetch)
+        if (providerRegistry is null && !opts.EnableExternalCoverArtFetch)
         {
             logger.LogInformation("External cover art sweep disabled (EnableExternalCoverArtFetch=false)");
             return;
@@ -40,18 +42,35 @@ public sealed class ExternalCoverArtSweepBackgroundService(
             opts.ExternalCoverArtSweepIntervalMinutes, opts.ExternalCoverArtSweepBatchSize);
 
         status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + InitialDelay);
-        try
+        if (providerRegistry is not null)
         {
-            await Task.Delay(InitialDelay, stoppingToken);
+            if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, InitialDelay, stoppingToken))
+                return;
         }
-        catch (OperationCanceledException)
+        else
         {
-            return;
+            try
+            {
+                await Task.Delay(InitialDelay, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
         }
 
         while (!stoppingToken.IsCancellationRequested)
         {
             var interval = TimeSpan.FromMinutes(options.Value.ExternalCoverArtSweepIntervalMinutes);
+            if (providerRegistry is not null
+                && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, stoppingToken))
+            {
+                status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + interval);
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken))
+                    break;
+                continue;
+            }
+
             status?.Working(BackgroundJobIds.CoverArt);
             try
             {
@@ -72,13 +91,21 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                 status?.Failing(BackgroundJobIds.CoverArt, ex, DateTime.UtcNow + interval);
             }
 
-            try
+            if (providerRegistry is not null)
             {
-                await Task.Delay(interval, stoppingToken);
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken))
+                    break;
             }
-            catch (OperationCanceledException)
+            else
             {
-                break;
+                try
+                {
+                    await Task.Delay(interval, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
         }
     }
@@ -207,7 +234,7 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                         NewValue = result.Source == "source" ? "written" : $"fetched:{result.Source}",
                     });
                 }
-                else
+                else if (!result.Skipped)
                 {
                     RecordCooldown(
                         db, cooldowns, folder, opts,
@@ -220,9 +247,15 @@ public sealed class ExternalCoverArtSweepBackgroundService(
             }
         }
 
-        // Pass 2: upgrade existing Cover Art Archive covers to Spotify when Spotify is preferred.
+        // Pass 2: upgrade existing Cover Art Archive covers to Spotify when Spotify is enabled and outranks CAA.
+        var spotifyUpgradesEnabled = providerRegistry is not null
+            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
+                && (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverArtArchive, ct)
+                    || await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverSpotify, ct)
+                        < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct))
+            : opts.EnableSpotifyCovers;
         var remainingBudget = opts.ExternalCoverArtSweepBatchSize - attempted;
-        if (opts.EnableSpotifyCovers && remainingBudget > 0 && coveredFolders.Count > 0)
+        if (spotifyUpgradesEnabled && remainingBudget > 0 && coveredFolders.Count > 0)
         {
             var coveredKeys = coveredFolders.Select(f => f.Folder).ToList();
             var coverEvents = await db.LibraryWriteEvents

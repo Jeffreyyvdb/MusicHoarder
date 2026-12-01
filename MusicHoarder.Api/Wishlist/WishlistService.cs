@@ -5,6 +5,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Wishlist;
@@ -53,7 +54,8 @@ public class WishlistService(
     ISpotifyIsrcResolver isrcResolver,
     IYouTubePlaylistReader youTubePlaylists,
     IYouTubeMetadataResolver youTubeVideos,
-    ILogger<WishlistService> logger) : IWishlistService
+    ILogger<WishlistService> logger,
+    IProviderRegistry? providerRegistry = null) : IWishlistService
 {
     private const int Page = 50;
 
@@ -237,6 +239,13 @@ public class WishlistService(
     {
         if (string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
             return new WishlistSyncResult(source.Id, 0, 0);
+
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+        {
+            logger.LogDebug("Skipping archived Spotify playlist sync for source {SourceId}: archive provider disabled", source.Id);
+            return new WishlistSyncResult(source.Id, 0, 0);
+        }
 
         var archived = await spotifyArchive.GetTracksAsync(source.SpotifyPlaylistId, ct);
         if (archived is null)

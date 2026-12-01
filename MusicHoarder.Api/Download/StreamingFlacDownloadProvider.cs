@@ -3,6 +3,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
 
@@ -35,7 +36,8 @@ public sealed class StreamingFlacDownloadProvider(
     ISpotifyCatalogSearchService catalogSearch,
     ISpotifyAppCredentialsProvider spotifyCredentials,
     IOptionsMonitor<StreamingFlacOptions> options,
-    ILogger<StreamingFlacDownloadProvider> logger) : IDownloadProvider, IUpgradeProvider
+    ILogger<StreamingFlacDownloadProvider> logger,
+    IProviderRegistry? providerRegistry = null) : IDownloadProvider, IUpgradeProvider
 {
     public string Name => "spotiflac";
 
@@ -43,11 +45,14 @@ public sealed class StreamingFlacDownloadProvider(
     /// or ISRC lookup), so it can never acquire unreleased or identity-less tracks.</summary>
     public bool RequiresStreamingIdentity => true;
 
+    private bool HasRuntimeEndpoint =>
+        providerRegistry is not null ? options.CurrentValue.HasEndpoint : options.CurrentValue.IsConfigured;
+
     /// <summary>The sidecar only ever produces lossless FLAC, so it can upgrade a lossy target but can't
     /// improve on one that's already lossless — skip those rather than download a same-tier file the
     /// merge would reject.</summary>
     public bool CanUpgrade(UpgradeFloor floor) =>
-        options.CurrentValue.IsConfigured && floor.Tier < AudioCodecTier.Lossless;
+        HasRuntimeEndpoint && floor.Tier < AudioCodecTier.Lossless;
 
     /// <summary>Acquisition is identical to a wishlist download (the sidecar yields a verified FLAC);
     /// the merge stage confirms it actually beats the target and is the same recording.</summary>
@@ -56,7 +61,7 @@ public sealed class StreamingFlacDownloadProvider(
 
     public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
+        if (!HasRuntimeEndpoint)
             return DownloadResult.Missing("streaming-flac sidecar not configured");
 
         try

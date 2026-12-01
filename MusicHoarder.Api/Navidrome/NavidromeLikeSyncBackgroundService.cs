@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Navidrome;
 
@@ -8,17 +9,27 @@ namespace MusicHoarder.Api.Navidrome;
 /// drains <see cref="NavidromeLikeSyncChannel"/> for near-immediate MH → Navidrome pushes after a
 /// toggle. A plain hosted service, not a JobManager step — like sync is a light background side-effect
 /// that must never hold or wait on the one-job-at-a-time pipeline locks. Entirely inert unless
-/// <see cref="NavidromeOptions.IsConfigured"/>.
+/// credentials are configured and the <c>integration:navidrome</c> provider module is enabled.
 /// </summary>
 public sealed class NavidromeLikeSyncBackgroundService(
     IServiceScopeFactory scopeFactory,
     NavidromeLikeSyncChannel channel,
     IOptionsMonitor<NavidromeOptions> options,
-    ILogger<NavidromeLikeSyncBackgroundService> logger) : BackgroundService
+    ILogger<NavidromeLikeSyncBackgroundService> logger,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.WhenAll(RunSweepLoopAsync(stoppingToken), RunWorkerAsync(stoppingToken));
+    }
+
+    private async Task<bool> IsActiveAsync(CancellationToken ct)
+    {
+        var opts = options.CurrentValue;
+        if (providerRegistry is null)
+            return opts.IsConfigured;
+        return opts.HasConnection
+            && await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct);
     }
 
     private async Task RunSweepLoopAsync(CancellationToken ct)
@@ -27,7 +38,7 @@ public sealed class NavidromeLikeSyncBackgroundService(
         {
             try
             {
-                if (options.CurrentValue.IsConfigured)
+                if (await IsActiveAsync(ct))
                 {
                     using var scope = scopeFactory.CreateScope();
                     var reconciler = scope.ServiceProvider.GetRequiredService<NavidromeLikeReconciler>();
@@ -43,13 +54,22 @@ public sealed class NavidromeLikeSyncBackgroundService(
                 logger.LogError(ex, "Navidrome like reconcile sweep failed");
             }
 
-            try
+            var delay = TimeSpan.FromSeconds(options.CurrentValue.ReconcileIntervalSeconds);
+            if (providerRegistry is not null)
             {
-                await Task.Delay(TimeSpan.FromSeconds(options.CurrentValue.ReconcileIntervalSeconds), ct);
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.Integrations, delay, ct))
+                    return;
             }
-            catch (OperationCanceledException)
+            else
             {
-                return;
+                try
+                {
+                    await Task.Delay(delay, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
             }
         }
     }
@@ -60,8 +80,8 @@ public sealed class NavidromeLikeSyncBackgroundService(
         {
             try
             {
-                if (!options.CurrentValue.IsConfigured)
-                    continue; // config may flip at runtime; drain quietly when off
+                if (!await IsActiveAsync(ct))
+                    continue; // config or runtime module toggle may flip at runtime; drain quietly when off
 
                 using var scope = scopeFactory.CreateScope();
                 var reconciler = scope.ServiceProvider.GetRequiredService<NavidromeLikeReconciler>();

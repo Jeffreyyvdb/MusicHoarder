@@ -65,7 +65,7 @@ public class QualityGradingBackgroundService(
             {
                 var opts = options.CurrentValue;
                 var enabled = (await runtimeSettings.GetAsync(token).ConfigureAwait(false)).QualityGradingEnabled;
-                if (!(enabled && opts.IsConfigured && opts.AutoGradeAfterEnrichment))
+                if (!(enabled && opts.HasCredentials && opts.AutoGradeAfterEnrichment))
                     return false;
 
                 status?.Working(BackgroundJobIds.QualityGrading);

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Settings;
 
@@ -11,20 +12,34 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
     private readonly IOptionsMonitor<MusicEnricherOptions> _options;
     private readonly IOptionsMonitor<QualityGradingOptions> _qualityOptions;
     private readonly IOptionsMonitor<LyricsTimingOptions> _lyricsTimingOptions;
+    private readonly IProviderRegistry? _providerRegistry;
 
     private readonly SemaphoreSlim _cacheLock = new(1, 1);
-    private EffectiveSettings? _cache;
+    private volatile EffectiveSettings? _cache;
 
     public RuntimeSettingsService(
         IServiceScopeFactory scopeFactory,
         IOptionsMonitor<MusicEnricherOptions> options,
         IOptionsMonitor<QualityGradingOptions> qualityOptions,
-        IOptionsMonitor<LyricsTimingOptions> lyricsTimingOptions)
+        IOptionsMonitor<LyricsTimingOptions> lyricsTimingOptions,
+        IProviderRegistry? providerRegistry = null)
     {
         _scopeFactory = scopeFactory;
         _options = options;
         _qualityOptions = qualityOptions;
         _lyricsTimingOptions = lyricsTimingOptions;
+        _providerRegistry = providerRegistry;
+
+        if (_providerRegistry is not null)
+        {
+            _providerRegistry.Changed += OnProviderChanged;
+        }
+    }
+
+    private void OnProviderChanged(ProviderCategory category)
+    {
+        if (category is ProviderCategory.Enrichment or ProviderCategory.AiGrading)
+            _cache = null;
     }
 
     public async Task<EffectiveSettings> GetAsync(CancellationToken ct = default)
@@ -41,7 +56,7 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             var row = await db.RuntimeSettings.AsNoTracking().OrderBy(r => r.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-            _cache = Build(row);
+            _cache = await BuildAsync(row, ct).ConfigureAwait(false);
             return _cache;
         }
         finally
@@ -80,7 +95,25 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
             row.UpdatedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-            _cache = Build(row);
+            if (_providerRegistry is not null)
+            {
+                if (update.EnableAcoustIdProvider.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.EnrichmentAcoustId, update.EnableAcoustIdProvider, ct).ConfigureAwait(false);
+                if (update.EnableMusicBrainzWebProvider.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.EnrichmentMusicBrainz, update.EnableMusicBrainzWebProvider, ct).ConfigureAwait(false);
+                if (update.EnableSpotifyApiProvider.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.EnrichmentSpotify, update.EnableSpotifyApiProvider, ct).ConfigureAwait(false);
+                if (update.EnableTrackerProvider.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.EnrichmentTracker, update.EnableTrackerProvider, ct).ConfigureAwait(false);
+                if (update.EnableDeezerProvider.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.EnrichmentDeezer, update.EnableDeezerProvider, ct).ConfigureAwait(false);
+                if (update.EnableAppleMusicProvider.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.EnrichmentAppleMusic, update.EnableAppleMusicProvider, ct).ConfigureAwait(false);
+                if (update.QualityGradingEnabled.HasValue)
+                    await _providerRegistry.SetEnabledAsync(ProviderModuleIds.AiGradingChat, update.QualityGradingEnabled, ct).ConfigureAwait(false);
+            }
+
+            _cache = await BuildAsync(row, ct).ConfigureAwait(false);
             return _cache;
         }
         finally
@@ -89,19 +122,42 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
         }
     }
 
-    private EffectiveSettings Build(RuntimeSettings? row)
+    private async Task<EffectiveSettings> BuildAsync(RuntimeSettings? row, CancellationToken ct)
     {
         var defaults = _options.CurrentValue;
         var qualityDefaults = _qualityOptions.CurrentValue;
         var autoSync = row?.LyricsAutoSyncEnabled ?? _lyricsTimingOptions.CurrentValue.EnableAutoSync;
+
+        var acoustId = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAcoustId, ct).ConfigureAwait(false)
+            : row?.EnableAcoustIdProvider ?? defaults.EnableAcoustIdProvider;
+        var mbWeb = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentMusicBrainz, ct).ConfigureAwait(false)
+            : row?.EnableMusicBrainzWebProvider ?? defaults.EnableMusicBrainzWebProvider;
+        var spotify = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentSpotify, ct).ConfigureAwait(false)
+            : row?.EnableSpotifyApiProvider ?? defaults.EnableSpotifyApiProvider;
+        var tracker = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentTracker, ct).ConfigureAwait(false)
+            : row?.EnableTrackerProvider ?? defaults.EnableTrackerProvider;
+        var deezer = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentDeezer, ct).ConfigureAwait(false)
+            : row?.EnableDeezerProvider ?? defaults.EnableDeezerProvider;
+        var apple = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAppleMusic, ct).ConfigureAwait(false)
+            : row?.EnableAppleMusicProvider ?? defaults.EnableAppleMusicProvider;
+        var qualityGrading = _providerRegistry is not null
+            ? await _providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingChat, ct).ConfigureAwait(false)
+            : row?.QualityGradingEnabled ?? qualityDefaults.Enabled;
+
         return new EffectiveSettings(
-            EnableAcoustIdProvider: row?.EnableAcoustIdProvider ?? defaults.EnableAcoustIdProvider,
-            EnableMusicBrainzWebProvider: row?.EnableMusicBrainzWebProvider ?? defaults.EnableMusicBrainzWebProvider,
-            EnableSpotifyApiProvider: row?.EnableSpotifyApiProvider ?? defaults.EnableSpotifyApiProvider,
-            EnableTrackerProvider: row?.EnableTrackerProvider ?? defaults.EnableTrackerProvider,
-            EnableDeezerProvider: row?.EnableDeezerProvider ?? defaults.EnableDeezerProvider,
-            EnableAppleMusicProvider: row?.EnableAppleMusicProvider ?? defaults.EnableAppleMusicProvider,
-            QualityGradingEnabled: row?.QualityGradingEnabled ?? qualityDefaults.Enabled,
+            EnableAcoustIdProvider: acoustId,
+            EnableMusicBrainzWebProvider: mbWeb,
+            EnableSpotifyApiProvider: spotify,
+            EnableTrackerProvider: tracker,
+            EnableDeezerProvider: deezer,
+            EnableAppleMusicProvider: apple,
+            QualityGradingEnabled: qualityGrading,
             AutoDownloadWishlist: row?.AutoDownloadWishlist ?? defaults.AutoDownloadWishlist,
             AlbumCompletionEnabled: row?.AlbumCompletionEnabled ?? defaults.EnableAlbumCompletion,
             ReleaseStagedSourcesEnabled: row?.ReleaseStagedSourcesEnabled ?? defaults.ReleaseStagedSourcesAfterBuild,

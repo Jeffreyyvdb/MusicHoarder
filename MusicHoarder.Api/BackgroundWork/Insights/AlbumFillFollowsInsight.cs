@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.BackgroundWork.Insights;
@@ -12,7 +13,8 @@ public sealed class AlbumFillFollowsInsight(
     IOptionsMonitor<MusicEnricherOptions> options,
     IRuntimeSettingsService runtimeSettings,
     BackgroundWorkStatus status,
-    TimeProvider time) : IBackgroundJobInsight
+    TimeProvider time,
+    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const int RateWindowDays = 7;
@@ -65,7 +67,10 @@ public sealed class AlbumFillFollowsInsight(
 
         var opts = options.CurrentValue;
         var fillOn = opts.EnableWishlistDownloads && (await runtimeSettings.GetAsync(ct)).AlbumCompletionEnabled;
-        var off = !fillOn && !opts.EnableArtistMonitor
+        var monitorOn = providerRegistry is not null
+            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
+            : opts.EnableArtistMonitor;
+        var off = !fillOn && !monitorOn
             ? "Off: album completion and the artist monitor are both switched off."
             : null;
         return new Data(now, groups, downloaded, off);

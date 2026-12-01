@@ -4,6 +4,7 @@ using MusicHoarder.Api.Catalog;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Enrichment;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -48,8 +49,17 @@ public static class CatalogEndpoints
         IDeezerCatalogService deezer,
         MusicHoarderDbContext db,
         ILogger<CatalogTrack> logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.CatalogDeezer, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "Deezer catalog search is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         var query = q?.Trim() ?? "";
         if (query.Length < MinQueryLength)
             return Results.Ok(new CatalogSearchResponse([]));
@@ -90,8 +100,17 @@ public static class CatalogEndpoints
         HttpContext http,
         CatalogPreviewService previews,
         ILogger<CatalogPreviewService> logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.CatalogDeezer, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "Deezer catalog previews are switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (!CatalogIds.IsValid(deezerId))
             return InvalidId();
 
@@ -118,8 +137,17 @@ public static class CatalogEndpoints
     internal static async Task<IResult> ResolveFull(
         string deezerId,
         ICatalogAudioResolver resolver,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.CatalogYouTube, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "YouTube full-song audition is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (!CatalogIds.IsValid(deezerId))
             return InvalidId();
 
@@ -134,16 +162,27 @@ public static class CatalogEndpoints
         }
     }
 
-    internal static Task<IResult> StreamFull(
+    internal static async Task<IResult> StreamFull(
         string deezerId,
         HttpContext context,
         ICatalogAudioResolver resolver,
         CatalogHttpClient audioHttp,
         ILogger<CatalogAudioResolver> logger,
-        CancellationToken ct) =>
-        CatalogIds.IsValid(deezerId)
-            ? CatalogAudioProxy.StreamAsync(deezerId, context, resolver, audioHttp, logger, ct)
-            : Task.FromResult(InvalidId());
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
+    {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.CatalogYouTube, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "YouTube full-song audition is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return CatalogIds.IsValid(deezerId)
+            ? await CatalogAudioProxy.StreamAsync(deezerId, context, resolver, audioHttp, logger, ct)
+            : InvalidId();
+    }
 
     internal static IResult ResolveFailure(CatalogResolveException ex) => ex.Kind switch
     {

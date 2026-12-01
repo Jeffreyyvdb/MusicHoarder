@@ -5011,6 +5011,71 @@ export async function updateSettings(update: SettingsUpdateRequest): Promise<voi
   });
 }
 
+export interface ProviderModuleDto {
+  id: string;
+  category: string;
+  displayName: string;
+  description: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  enabledOverridden: boolean;
+  priority: number;
+  defaultPriority: number;
+  priorityOverridden: boolean;
+  supportsOrdering: boolean;
+  ready: boolean;
+  readinessReason: string | null;
+  updatedAtUtc: string | null;
+}
+
+export interface ProviderCategoryDto {
+  id: string;
+  label: string;
+  description: string;
+  supportsOrdering: boolean;
+  providers: ProviderModuleDto[];
+}
+
+export interface ProviderCatalogResponse {
+  categories: ProviderCategoryDto[];
+}
+
+export async function fetchProviderModules(): Promise<ProviderCatalogResponse> {
+  return requestJson<ProviderCatalogResponse>('/api/settings/providers');
+}
+
+export async function updateProviderModule(
+  id: string,
+  enabled: boolean | null
+): Promise<ProviderModuleDto> {
+  return requestJson<ProviderModuleDto>(`/api/settings/providers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled })
+  });
+}
+
+export async function reorderProviderCategory(
+  category: string,
+  order: string[]
+): Promise<ProviderCategoryDto> {
+  return requestJson<ProviderCategoryDto>(
+    `/api/settings/providers/categories/${encodeURIComponent(category)}/order`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ order })
+    }
+  );
+}
+
+export async function resetProviderCategory(category: string): Promise<ProviderCategoryDto> {
+  return requestJson<ProviderCategoryDto>(
+    `/api/settings/providers/categories/${encodeURIComponent(category)}/reset`,
+    {
+      method: 'POST'
+    }
+  );
+}
+
 export type YouTubeSignInState = 'signedIn' | 'signedOut' | 'unknown';
 
 export interface YouTubeCookieCheck {

@@ -7,6 +7,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Download;
 
@@ -26,7 +27,8 @@ public class QualityUpgradeService(
     JobManager jobManager,
     IOwnerLookupService ownerLookup,
     IOptions<MusicEnricherOptions> enricherOptions,
-    ILogger<QualityUpgradeService> logger)
+    ILogger<QualityUpgradeService> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -69,13 +71,16 @@ public class QualityUpgradeService(
         // isn't an IUpgradeProvider at all, so passing all registered IDownloadProvider names
         // suppresses false "unknown provider" warnings).
         var hasStreamingIdentity = UpgradeEligibility.HasStreamingIdentity(song);
-        var capableProviders = DownloadProviderChain
-            .Resolve(
+        var orderedUpgraders = providerRegistry is not null
+            ? await providerRegistry.GetEnabledAsync(
+                ProviderCategory.QualityUpgrade, upgradeProviders, p => ProviderModuleIds.ForUpgradeProvider(p.Name), ct)
+            : DownloadProviderChain.Resolve(
                 DownloadProviderChain.Names(enricherOptions.Value),
                 upgradeProviders,
                 p => p.Name,
                 logger,
-                ignoreNames: downloadProviders.Select(p => p.Name))
+                ignoreNames: downloadProviders.Select(p => p.Name));
+        var capableProviders = orderedUpgraders
             .Where(p => p.CanUpgrade(floor))
             .ToList();
         var providers = capableProviders

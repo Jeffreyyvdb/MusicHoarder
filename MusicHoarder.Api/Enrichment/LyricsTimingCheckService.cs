@@ -195,7 +195,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunProbePassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.EnableProbeSweep || !probe.IsAvailable)
+        if (!opts.EnableProbeSweep || !await probe.IsAvailableAsync(ct).ConfigureAwait(false))
             return false;
 
         if (DateTime.UtcNow < _probeDeferredUntilUtc)
@@ -277,7 +277,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunResyncPassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.EnableAutoResync || !opts.EnableProbeSweep || !opts.EnableAiProbe || !transcriber.IsConfigured)
+        if (!opts.EnableAutoResync || !opts.EnableProbeSweep || !opts.EnableAiProbe || !await transcriber.IsAvailableAsync(ct).ConfigureAwait(false))
             return false;
 
         if (DateTime.UtcNow < _resyncDeferredUntilUtc)
@@ -380,7 +380,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunAutoSyncPassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!transcriber.IsConfigured || !(await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled)
+        if (!await transcriber.IsAvailableAsync(ct).ConfigureAwait(false) || !(await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled)
             return false;
 
         if (DateTime.UtcNow < _autoSyncDeferredUntilUtc)

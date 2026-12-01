@@ -784,9 +784,9 @@ public static class SongsEndpoints
         TranscriptionAudioBudget budget,
         CancellationToken ct)
     {
-        if (!transcriber.IsConfigured)
+        if (!await transcriber.IsAvailableAsync(ct))
             return Results.Json(
-                new { message = "Lyrics transcription is not configured. Set LyricsTranscription:ApiKey (and optionally BaseUrl/Model)." },
+                new { message = "Lyrics transcription is disabled or not configured. Enable it in Settings → Providers and set LyricsTranscription:ApiKey." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
@@ -907,9 +907,9 @@ public static class SongsEndpoints
         ILyricsTranslationService translator,
         CancellationToken ct)
     {
-        if (!translator.IsConfigured)
+        if (!await translator.IsAvailableAsync(ct))
             return Results.Json(
-                new { message = "Lyrics translation is not configured. Set QualityGrading:ApiKey/BaseUrl (and optionally LyricsTranslation:Model)." },
+                new { message = "Lyrics translation is disabled or not configured. Enable it in Settings → Providers and set QualityGrading:ApiKey/BaseUrl." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);

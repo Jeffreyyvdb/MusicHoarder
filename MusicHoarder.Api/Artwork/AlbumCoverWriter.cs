@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Artwork;
 
@@ -63,7 +64,8 @@ public class AlbumCoverWriter(
     ICoverResolutionCache coverCache,
     ICoverThumbnailService thumbnails,
     IOptions<MusicEnricherOptions> options,
-    ILogger<AlbumCoverWriter> logger) : IAlbumCoverWriter
+    ILogger<AlbumCoverWriter> logger,
+    IProviderRegistry? providerRegistry = null) : IAlbumCoverWriter
 {
     public bool WriteIfMissing(string destinationDirectory, string sourceAudioPath)
     {
@@ -97,12 +99,24 @@ public class AlbumCoverWriter(
                 return new AlbumCoverWriteResult(true, "source");
             }
 
-            if (externalQuery is null || !options.Value.EnableExternalCoverArtFetch)
+            if (externalQuery is null)
             {
                 return new AlbumCoverWriteResult(false, null);
             }
 
+            var externalEnabled = providerRegistry is not null
+                ? await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, ct)
+                : options.Value.EnableExternalCoverArtFetch;
+            if (!externalEnabled)
+            {
+                return new AlbumCoverWriteResult(false, null, Skipped: true);
+            }
+
             var fetched = await externalFetcher.FetchAsync(externalQuery, ct);
+            if (fetched.Skipped)
+            {
+                return new AlbumCoverWriteResult(false, null, Skipped: true);
+            }
             if (fetched.Cover is null)
             {
                 return new AlbumCoverWriteResult(false, null, fetched.HadTransientFailure);
@@ -129,9 +143,10 @@ public class AlbumCoverWriter(
     {
         try
         {
-            if (!options.Value.EnableExternalCoverArtFetch
-                || !options.Value.EnableSpotifyCovers
-                || !fileSystem.Directory.Exists(destinationDirectory))
+            var spotifyEnabled = providerRegistry is not null
+                ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
+                : options.Value.EnableExternalCoverArtFetch && options.Value.EnableSpotifyCovers;
+            if (!spotifyEnabled || !fileSystem.Directory.Exists(destinationDirectory))
             {
                 return new AlbumCoverWriteResult(false, null, Skipped: true);
             }

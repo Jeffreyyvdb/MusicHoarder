@@ -21,10 +21,13 @@
   } from '#lib/components/settings/StagedSourceReleaseBanner.svelte';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
   import PeopleCard from '#lib/components/settings/PeopleCard.svelte';
+  import ProviderModulesPanel from '#lib/components/settings/ProviderModulesPanel.svelte';
+  import { countEnabledProviders } from '#lib/components/settings/provider-order.ts';
   import YouTubeCookiesCard from '#lib/components/settings/YouTubeCookiesCard.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { featuresStore } from '#lib/stores/features.svelte.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
   import {
@@ -51,6 +54,7 @@
     fetchSpotifyConnectUrl,
     disconnectSpotify,
     fetchSettings,
+    fetchProviderModules,
     updateSettings,
     purgeAll,
     purgePostFingerprint,
@@ -75,8 +79,8 @@
     type StagedSourceReleasePreview,
     type StagedSourceReleaseSnapshot,
     type SettingsResponse,
-    type SettingsProvidersView,
-    type SettingsQualityGradingView,
+    type ProviderCategoryDto,
+    type ProviderModuleDto,
     type SpotifyCredentialsResponse,
     type SpotifyStatusResponse
   } from '#lib/api-client.ts';
@@ -402,8 +406,8 @@
   // a retry) rather than showing "Not set" paths and switches that are disabled for no reason.
   let settingsFailed = $state(false);
   let loadAttempt = $state(0);
-  let providers = $state<SettingsProvidersView | null>(null);
-  let qualityGrading = $state<SettingsQualityGradingView | null>(null);
+  let providerCategories = $state<ProviderCategoryDto[] | null>(null);
+  let providersFailed = $state(false);
 
   // Spotify credential form state
   let clientId = $state('');
@@ -540,7 +544,7 @@
     void (async () => {
       isLoading = true;
       try {
-        const [creds, status, purge, settingsResp, staged] = await Promise.all([
+        const [creds, status, purge, settingsResp, staged, providerCatalog] = await Promise.all([
           fetchSpotifyCredentials().catch(
             () => ({ clientId: null, hasClientSecret: false }) as SpotifyCredentialsResponse
           ),
@@ -554,7 +558,8 @@
           ),
           fetchPurgeStatus().catch(() => null),
           fetchSettings().catch(() => null),
-          fetchStagedSourceStatus().catch(() => null)
+          fetchStagedSourceStatus().catch(() => null),
+          fetchProviderModules().catch(() => null)
         ]);
         if (cancelled) return;
         savedCredentials = creds;
@@ -563,10 +568,12 @@
         if (purge) purgeSnapshot = purge;
         if (staged) stagedSnapshot = staged;
         settingsFailed = settingsResp === null;
+        providersFailed = providerCatalog === null;
+        if (providerCatalog) {
+          providerCategories = providerCatalog.categories;
+        }
         if (settingsResp) {
           settings = settingsResp;
-          providers = { ...settingsResp.providers };
-          qualityGrading = { ...settingsResp.qualityGrading };
           if (settingsResp.downloads.enabled) void refreshStagedPreview();
         }
       } finally {
@@ -657,6 +664,7 @@
       saveResult = { success: true, message: 'Spotify credentials saved.' };
       savedCredentials = { clientId: clientId.trim(), hasClientSecret: true };
       clientSecret = '';
+      void refreshProviderModules();
     } catch (err) {
       saveResult = {
         success: false,
@@ -718,31 +726,39 @@
   // on the server's value rather than the first flip's (optimistic.ts).
   const commitSetting = createOptimisticCommitter<boolean>();
 
-  type ProviderKey = keyof SettingsProvidersView;
-  // Writes in flight per switch (a count: a second flip must not clear the first one's spinner).
-  let providersSaving = $state<Partial<Record<ProviderKey, number>>>({});
-  let providersError = $state<string | null>(null);
-
-  async function toggleProvider(key: ProviderKey, value: boolean) {
-    if (!providers) return;
-    providersError = null;
-    providersSaving = { ...providersSaving, [key]: (providersSaving[key] ?? 0) + 1 };
-    const err = await commitSetting(`provider:${key}`, {
-      read: () => providers?.[key] ?? false,
-      write: (v) => {
-        if (providers) providers = { ...providers, [key]: v };
-      },
-      next: value,
-      save: async () => {
-        await inOrder(() => updateSettings({ providers: { [key]: value } }));
-      }
-    });
-    if (err) providersError = err instanceof Error ? err.message : 'Failed to save providers.';
-    providersSaving = { ...providersSaving, [key]: (providersSaving[key] ?? 1) - 1 };
+  async function refreshProviderModules() {
+    try {
+      const catalog = await fetchProviderModules();
+      providerCategories = catalog.categories;
+      providersFailed = false;
+    } catch {
+      // Leave existing provider state in place on transient error.
+    }
   }
 
-  let gradingSaving = $state(0);
-  let gradingError = $state<string | null>(null);
+  function syncSettingsForModule(mod: ProviderModuleDto) {
+    featuresStore.syncFromProviderModule(mod.id, mod.enabled, mod.ready);
+    if (!settings) return;
+    if (mod.id === 'lyrics:ai-transcription') {
+      settings = {
+        ...settings,
+        lyricsTranscription: {
+          ...settings.lyricsTranscription,
+          enabled: mod.enabled && mod.ready
+        }
+      };
+    } else if (mod.id === 'lyrics:ai-translation') {
+      settings = {
+        ...settings,
+        lyricsTranslation: { enabled: mod.enabled && mod.ready }
+      };
+    } else if (mod.id === 'ai-grading:chat') {
+      settings = {
+        ...settings,
+        qualityGrading: { ...settings.qualityGrading, enabled: mod.enabled }
+      };
+    }
+  }
 
   let autoSyncSaving = $state(0);
   let autoSyncError = $state<string | null>(null);
@@ -805,26 +821,6 @@
     videoAutoSaving -= 1;
   }
 
-  async function toggleQualityGrading(value: boolean) {
-    if (!qualityGrading) return;
-    gradingError = null;
-    gradingSaving += 1;
-    const err = await commitSetting('qualityGrading', {
-      read: () => qualityGrading?.enabled ?? false,
-      write: (v) => {
-        if (qualityGrading) qualityGrading = { ...qualityGrading, enabled: v };
-      },
-      next: value,
-      save: async () => {
-        await inOrder(() => updateSettings({ qualityGrading: { enabled: value } }));
-      }
-    });
-    if (err) {
-      gradingError = err instanceof Error ? err.message : 'Failed to save the AI grading setting.';
-    }
-    gradingSaving -= 1;
-  }
-
   // A failed copy says so (plain-http LAN hosts have no async clipboard); the text is selectable.
   async function copyRedirectUri() {
     if (!(await copyText(redirectUri))) {
@@ -848,70 +844,12 @@
     setTimeout(() => (updateCmdCopied = false), 2000);
   }
 
-  // ── provider catalog (real provider keys) ───────────────────────────────────────
-  // No leading dot: grey for all but Spotify's brand green, it carried nothing and read as a
-  // status light. What a provider needs is said in words on its second line.
-  const PROVIDER_CATALOG: {
-    key: ProviderKey;
-    name: string;
-    desc: string;
-    auth: string;
-  }[] = [
-    {
-      key: 'acoustId',
-      name: 'AcoustID',
-      desc: 'Fingerprint → MusicBrainz recording match',
-      auth: 'Free'
-    },
-    {
-      key: 'spotifyApi',
-      name: 'Spotify API',
-      desc: 'Artist + title catalog search with ISRC verification',
-      auth: 'OAuth'
-    },
-    {
-      key: 'deezer',
-      name: 'Deezer',
-      desc: 'ISRC-first, then artist + title catalog search (no sign-in)',
-      auth: 'Free'
-    },
-    {
-      key: 'appleMusic',
-      name: 'Apple Music',
-      desc: 'iTunes artist + title catalog search (no sign-in)',
-      auth: 'Free'
-    },
-    {
-      key: 'musicBrainzWeb',
-      name: 'MusicBrainz web',
-      desc: 'Direct ISRC / artist+title lookups against MusicBrainz',
-      auth: 'Free'
-    },
-    {
-      key: 'tracker',
-      name: 'Community trackers',
-      desc: 'Juice WRLD unreleased / leak files (best-effort)',
-      auth: 'Community'
-    }
-  ];
-
-  // A provider's second line: what it needs, then what it does. Only Spotify's credentials are
-  // known here (the others are free, or configured on the server), so only Spotify can say it
-  // still needs them — in words, where a coloured dot used to sit.
-  function providerSublabel(p: (typeof PROVIDER_CATALOG)[number]): string {
-    const needsCredentials =
-      p.key === 'spotifyApi' &&
-      savedCredentials != null &&
-      !(savedCredentials.clientId && savedCredentials.hasClientSecret);
-    return `${needsCredentials ? 'Needs credentials (Sources)' : p.auth} · ${p.desc}`;
-  }
-
-  // The trailing value on the Providers row of the list: how many are on.
-  const providersValue = $derived(
-    providers
-      ? `${PROVIDER_CATALOG.filter((p) => providers?.[p.key]).length} of ${PROVIDER_CATALOG.length}`
-      : undefined
-  );
+  // The trailing value on the Providers row of the list: how many runtime modules are enabled.
+  const providersValue = $derived.by(() => {
+    if (!providerCategories) return undefined;
+    const { enabled, total } = countEnabledProviders(providerCategories);
+    return total > 0 ? `${enabled} of ${total}` : undefined;
+  });
 
   // A disclosure's summary line in a section footer: the 18px footnote line plus py-2 is 34px,
   // so a pseudo-element grows the hit area to 44pt without spacing the footer out.
@@ -1435,91 +1373,26 @@
 {/snippet}
 
 {#snippet providersSection()}
-  {#snippet providersFooter()}
-    <div class="flex flex-col gap-2">
-      {#if providersError}
-        <StatusLine tone="error">{providersError}</StatusLine>
-      {/if}
-      <p>
-        Queried in parallel during match. A change applies from the next enrichment cycle; songs
-        already attempted keep their per-provider history.
-      </p>
-      <!-- What used to be two "Soon" sections (and a whole Filename rules page), kept as the one
-           line of news it is. -->
-      <p>
-        The auto-accept threshold, single-source minimum and per-provider weights are set in the
-        server’s MusicEnricher configuration; an in-app editor for them is coming, and so are
-        filename rules that turn the parts of a filename into metadata for music public databases
-        don’t track.
-      </p>
-    </div>
-  {/snippet}
-
-  <!-- No section header: it would only repeat the page title. -->
-  <GroupedList.Section footer={providersFooter}>
-    {#each PROVIDER_CATALOG as p (p.key)}
-      {@const sublabel = providerSublabel(p)}
-      {#if demo || settingsFailed}
-        <!-- The demo cannot read the settings document (and it may have failed to load): six
-             switches all off would say every provider is off. -->
-        <GroupedList.Row
-          label={p.name}
-          {sublabel}
-          value={demo ? 'Hidden in the demo' : 'Unavailable'}
-        />
-      {:else}
-        <SwitchRow
-          label={p.name}
-          {sublabel}
-          checked={providers?.[p.key] ?? false}
-          disabled={!providers}
-          busy={(providersSaving[p.key] ?? 0) > 0}
-          onCheckedChange={(v) => void toggleProvider(p.key, v)}
-        />
-      {/if}
-    {/each}
-  </GroupedList.Section>
-
-  <!-- AI quality grading (real toggle) -->
-  {#snippet gradingFooter()}
-    <div class="flex flex-col gap-2">
-      {#if gradingError}
-        <StatusLine tone="error">{gradingError}</StatusLine>
-      {/if}
-      <p>
-        An LLM grades each enrichment result so you can benchmark and debug the algorithm. Turn it
-        off to stop the background grading sweep.
-      </p>
-    </div>
-  {/snippet}
-
-  <GroupedList.Section footer={gradingFooter}>
-    {#if demo || settingsFailed}
-      <GroupedList.Row
-        label="AI quality grading"
-        sublabel="Grades enriched songs in the background and powers the AI quality page."
-        value={demo ? 'Hidden in the demo' : 'Unavailable'}
-      />
-    {:else}
-      <SwitchRow
-        label="AI quality grading"
-        checked={qualityGrading?.enabled ?? false}
-        disabled={!qualityGrading}
-        busy={gradingSaving > 0}
-        onCheckedChange={(v) => void toggleQualityGrading(v)}
-      >
-        {#snippet sublabel()}
-          {#if qualityGrading && !qualityGrading.configured}
-            No API key on the server — also set
-            <code class="bg-muted rounded px-1 font-mono">QUALITY_GRADING_API_KEY</code> for grading to
-            run.
-          {:else}
-            Grades enriched songs in the background and powers the AI quality page.
-          {/if}
-        {/snippet}
-      </SwitchRow>
-    {/if}
-  </GroupedList.Section>
+  <ProviderModulesPanel
+    categories={providerCategories}
+    loading={isLoading && !providerCategories}
+    failed={providersFailed}
+    {demo}
+    onRetry={() => {
+      providersFailed = false;
+      loadAttempt += 1;
+    }}
+    onCategoriesChange={(next) => {
+      providerCategories = next;
+    }}
+    onModuleUpdated={syncSettingsForModule}
+    onCategoryReset={(updated) => {
+      for (const mod of updated.providers) syncSettingsForModule(mod);
+    }}
+    onAnnounce={(message) => {
+      liveMessage = message;
+    }}
+  />
 
   <!-- An API too old to report the choice would ignore the switch, so it is not offered there. -->
   {#if admin && settings?.lyricsTranscription.enabled && settings.lyricsTranscription.autoSyncChosen !== undefined}
@@ -1538,7 +1411,11 @@
       </div>
     {/snippet}
 
-    <GroupedList.Section footer={autoSyncFooter}>
+    <GroupedList.Section
+      header="Background lyrics automation"
+      headingLevel={2}
+      footer={autoSyncFooter}
+    >
       <SwitchRow
         label="AI-timed lyrics in the background"
         sublabel="Gives every song without synced lyrics AI-timed ones, a few at a time."

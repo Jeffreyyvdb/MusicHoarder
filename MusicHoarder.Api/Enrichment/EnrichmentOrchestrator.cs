@@ -7,6 +7,7 @@ using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -62,6 +63,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     private readonly IRuntimeSettingsService _runtimeSettings;
     private readonly PipelineMetrics _metrics;
     private readonly ILogger<EnrichmentOrchestrator> _logger;
+    private readonly IProviderRegistry? _providerRegistry;
+    private readonly ILyricsFetcher? _lyricsFetcher;
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _providerSemaphores = new();
 
@@ -73,7 +76,9 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         IOptions<MusicEnricherOptions> options,
         IRuntimeSettingsService runtimeSettings,
         PipelineMetrics metrics,
-        ILogger<EnrichmentOrchestrator> logger)
+        ILogger<EnrichmentOrchestrator> logger,
+        IProviderRegistry? providerRegistry = null,
+        ILyricsFetcher? lyricsFetcher = null)
     {
         _scopeFactory = scopeFactory;
         _providers = providers;
@@ -83,6 +88,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         _runtimeSettings = runtimeSettings;
         _metrics = metrics;
         _logger = logger;
+        _providerRegistry = providerRegistry;
+        _lyricsFetcher = lyricsFetcher;
 
         InitializeSemaphores(options.Value);
     }
@@ -109,9 +116,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return EnrichmentOutcome.Skipped;
         }
 
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        var enabledProviders = GetEnabledProviders(effective);
-        var enabledEnums = BuildEnabledEnums(effective);
+        var enabledProviders = await GetEnabledProvidersAsync(ct).ConfigureAwait(false);
+        var enabledEnums = BuildEnabledEnums(enabledProviders);
 
         if (enabledProviders.Count == 0)
         {
@@ -364,15 +370,15 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
     public async Task<IReadOnlySet<EnrichmentProvider>> GetEnabledProviderEnumsAsync(CancellationToken ct = default)
     {
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        return BuildEnabledEnums(effective);
+        var enabledProviders = await GetEnabledProvidersAsync(ct).ConfigureAwait(false);
+        return BuildEnabledEnums(enabledProviders);
     }
 
     public async Task<IReadOnlySet<EnrichmentProvider>> GetApplicableProvidersAsync(
         SongMetadata song, CancellationToken ct = default)
     {
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        return ApplicableProviders(GetEnabledProviders(effective), song).Select(p => p.Enum).ToHashSet();
+        var enabledProviders = await GetEnabledProvidersAsync(ct).ConfigureAwait(false);
+        return ApplicableProviders(enabledProviders, song).Select(p => p.Enum).ToHashSet();
     }
 
     private static IEnumerable<(IEnrichmentProvider Provider, EnrichmentProvider Enum)> ApplicableProviders(
@@ -385,12 +391,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private IReadOnlySet<EnrichmentProvider> BuildEnabledEnums(EffectiveSettings effective)
+    private static IReadOnlySet<EnrichmentProvider> BuildEnabledEnums(IEnumerable<IEnrichmentProvider> enabledProviders)
     {
         var set = new HashSet<EnrichmentProvider>();
-        foreach (var p in _providers)
+        foreach (var p in enabledProviders)
         {
-            if (!IsProviderEnabled(p, effective)) continue;
             var e = MapProviderName(p.Name);
             if (e is not null) set.Add(e.Value);
         }
@@ -528,8 +533,16 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         };
     }
 
-    private IReadOnlyList<IEnrichmentProvider> GetEnabledProviders(EffectiveSettings effective)
+    private async Task<IReadOnlyList<IEnrichmentProvider>> GetEnabledProvidersAsync(CancellationToken ct)
     {
+        if (_providerRegistry is not null)
+        {
+            return await _providerRegistry
+                .GetEnabledAsync(ProviderCategory.Enrichment, _providers, p => p.ModuleId, ct)
+                .ConfigureAwait(false);
+        }
+
+        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
         return _providers
             .Where(p => IsProviderEnabled(p, effective))
             .OrderBy(p => p.Priority)
@@ -620,17 +633,25 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private async Task<LyricsResult?> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
+    private async Task<LyricsFetchOutcome> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
     {
-        var lrcLib = await _lrcLibService.FetchLyricsAsync(song, ct);
-        var lrcLibHasAnswer = lrcLib is not null
-            && (lrcLib.IsInstrumental
-                || !string.IsNullOrWhiteSpace(lrcLib.SyncedLyrics)
-                || !string.IsNullOrWhiteSpace(lrcLib.PlainLyrics));
-        if (lrcLibHasAnswer || !songHasNoLyrics || !_options.Value.EnableGeniusLyrics)
-            return lrcLib;
+        if (_lyricsFetcher is not null)
+            return await _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
 
-        return await _geniusLyricsService.FetchLyricsAsync(song, ct) ?? lrcLib;
+        if (_providerRegistry is not null)
+        {
+            var fetcher = new LyricsFetcher(
+                [new LrcLibLyricsProvider(_lrcLibService), new GeniusLyricsProvider(_geniusLyricsService)],
+                _providerRegistry);
+            return await fetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
+        }
+
+        var lrcLib = await _lrcLibService.FetchLyricsAsync(song, ct);
+        var lrcLibHasAnswer = LyricsFetcher.HasUsableAnswer(lrcLib);
+        if (lrcLibHasAnswer || !songHasNoLyrics || !_options.Value.EnableGeniusLyrics)
+            return LyricsFetchOutcome.Answered(lrcLib);
+
+        return LyricsFetchOutcome.Answered(await _geniusLyricsService.FetchLyricsAsync(song, ct) ?? lrcLib);
     }
 
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>
@@ -644,11 +665,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return false;
         }
 
-        LyricsResult? result = null;
+        LyricsFetchOutcome? outcome = null;
         Exception? failure = null;
         try
         {
-            result = await FetchFromSourcesAsync(song, songHasNoLyrics: true, ct);
+            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics: true, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -658,6 +679,15 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         {
             failure = ex;
         }
+
+        if (failure is null && outcome is { Skipped: true })
+        {
+            _logger.LogDebug("Skipping lyrics fetch for {Track} (SongId={SongId}): all lyrics providers are disabled",
+                song.TrackLabel, song.Id);
+            return false;
+        }
+
+        var result = outcome?.Result;
 
         // The lookup takes seconds, in which "Sync with AI" may have stored words it found itself, so the
         // answer is applied to the song as it is now.
@@ -722,11 +752,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (!force && song.LyricsNextRecheckAfterUtc > DateTime.UtcNow)
             return false;
 
-        LyricsResult? result = null;
+        LyricsFetchOutcome? outcome = null;
         try
         {
             var songHasNoLyrics = string.IsNullOrWhiteSpace(song.SyncedLyrics) && string.IsNullOrWhiteSpace(song.PlainLyrics);
-            result = await FetchFromSourcesAsync(song, songHasNoLyrics, ct);
+            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -738,6 +768,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             // recorded, which pushes the next re-check out by one rung of the backoff.
             _logger.LogWarning(ex, "Lyrics re-check failed for {Track} (SongId={SongId})", song.TrackLabel, song.Id);
         }
+
+        if (outcome is { Skipped: true })
+            return false;
+
+        var result = outcome?.Result;
 
         // The lookup takes seconds, in which the AI sync may have saved the song (an instrumental mark, a
         // transcription), so the answer is applied to the song as it is now.

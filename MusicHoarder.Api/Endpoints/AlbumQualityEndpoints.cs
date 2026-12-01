@@ -168,7 +168,7 @@ public static class AlbumQualityEndpoints
         string artist, string album, MusicHoarderDbContext db, IAlbumGradingService grader,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured) return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials) return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return GradingDisabledProblem();
 
         var albumId = await ResolveAlbumIdAsync(artist, album, db, ct);
@@ -198,7 +198,7 @@ public static class AlbumQualityEndpoints
         MusicHoarderDbContext db, AlbumGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured) return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials) return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return GradingDisabledProblem();
 
         var ids = await db.CanonicalAlbums
@@ -214,7 +214,7 @@ public static class AlbumQualityEndpoints
         MusicHoarderDbContext db, AlbumGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured) return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials) return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return GradingDisabledProblem();
 
         var currentModel = options.CurrentValue.Model;

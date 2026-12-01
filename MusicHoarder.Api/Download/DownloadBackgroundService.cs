@@ -4,6 +4,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Download;
 
@@ -23,7 +24,8 @@ public class DownloadBackgroundService(
     IOwnerLookupService ownerLookup,
     IOptions<MusicEnricherOptions> options,
     Settings.IRuntimeSettingsService runtimeSettings,
-    ILogger<DownloadBackgroundService> logger) : BackgroundService
+    ILogger<DownloadBackgroundService> logger,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -55,8 +57,10 @@ public class DownloadBackgroundService(
             int pendingCount;
 
             // Downloads land in the dedicated writable staging dir (not the read-only source mount).
-            // Ready = feature on + a directory configured that we can create.
-            var ready = opts.EnableWishlistDownloads && EnsureDownloadDirectory(opts.DownloadDirectory);
+            // Ready = feature on + a directory configured that we can create + at least one enabled download provider.
+            var hasProvider = providerRegistry is null
+                || await providerRegistry.HasAnyEnabledAsync(ProviderCategory.Download, stoppingToken);
+            var ready = opts.EnableWishlistDownloads && hasProvider && EnsureDownloadDirectory(opts.DownloadDirectory);
 
             if (jobManager.DownloadTriggers.TryRead(out var manualJobId))
             {
@@ -68,7 +72,9 @@ public class DownloadBackgroundService(
                         "Download {JobId} skipped — {Reason}", jobId,
                         !opts.EnableWishlistDownloads
                             ? "wishlist downloads are disabled"
-                            : "no writable download directory is configured");
+                            : !hasProvider
+                                ? "all download providers are disabled in Settings"
+                                : "no writable download directory is configured");
                     jobManager.SignalComplete(jobId, cancelled: true);
                     continue;
                 }
@@ -88,7 +94,10 @@ public class DownloadBackgroundService(
                 if (!autoSweep || pendingCount == 0)
                 {
                     var triggerTask = jobManager.DownloadTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
+                    var delayTask = providerRegistry is not null
+                        ? providerRegistry.WaitForChangeOrDelayAsync(
+                            ProviderCategory.Download, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken)
+                        : Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
                     await Task.WhenAny(triggerTask, delayTask);
                     continue;
                 }

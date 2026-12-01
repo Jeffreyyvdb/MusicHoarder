@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -43,6 +44,9 @@ public interface ILyricsTranscriptionService
 {
     /// <summary>True when a key + base URL are configured (the transcribe endpoint 503s otherwise).</summary>
     bool IsConfigured { get; }
+
+    /// <summary>True when credentials are present AND the <c>lyrics:ai-transcription</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
 
     /// <summary>
     /// Transcodes the file to a compact mono mp3 with ffmpeg, POSTs it to the configured
@@ -93,18 +97,29 @@ public sealed class LyricsTranscriptionService(
     LyricsTranscriptionRateLimiter rateLimiter,
     IOptionsMonitor<LyricsTranscriptionOptions> options,
     IOptions<MusicEnricherOptions> enricherOptions,
-    ILogger<LyricsTranscriptionService> logger) : ILyricsTranscriptionService
+    ILogger<LyricsTranscriptionService> logger,
+    IProviderRegistry? providerRegistry = null) : ILyricsTranscriptionService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public bool IsConfigured => options.CurrentValue.IsConfigured;
 
+    public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
+    {
+        var opts = options.CurrentValue;
+        if (!opts.HasCredentials)
+            return false;
+        return providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.LyricsAiTranscription, ct).ConfigureAwait(false);
+    }
+
     public async Task<TranscriptionResult> TranscribeAsync(
         SongMetadata song, string audioFilePath, CancellationToken ct = default, Func<CancellationToken, Task>? beforeRetry = null)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
-            throw new InvalidOperationException("Lyrics transcription is not configured (missing BaseUrl/ApiKey).");
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
@@ -197,8 +212,8 @@ public sealed class LyricsTranscriptionService(
         Func<CancellationToken, Task>? beforeRetry = null)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
-            throw new InvalidOperationException("Lyrics transcription is not configured (missing BaseUrl/ApiKey).");
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
@@ -255,6 +270,9 @@ public sealed class LyricsTranscriptionService(
     {
         if (!string.IsNullOrWhiteSpace(song.PlainLyrics))
             return (song.PlainLyrics, null);
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.LyricsLrcLib, ct).ConfigureAwait(false))
+            return (null, null);
         try
         {
             var result = await lrcLib.FetchLyricsAsync(song, ct);

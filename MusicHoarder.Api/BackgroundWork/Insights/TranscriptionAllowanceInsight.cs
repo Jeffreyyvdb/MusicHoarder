@@ -39,6 +39,7 @@ public sealed class TranscriptionAllowanceInsight(
     private sealed record Ledger(
         DateTime Now,
         LyricsTimingOptions Options,
+        bool TranscriberAvailable,
         bool OnGroq,
         List<TranscriptionAudioSpend> Spend,
         double HourSpent,
@@ -63,8 +64,9 @@ public sealed class TranscriptionAllowanceInsight(
 
         var lastDay = spend.Where(e => e.AtUtc > now - Day).ToList();
         var smallestRequest = opts.ProbeWindowSeconds;
+        var available = await transcriber.IsAvailableAsync(ct);
         return new Ledger(
-            now, opts, TranscriptionAudioBudget.IsGroq(transcription.CurrentValue), spend,
+            now, opts, available, TranscriptionAudioBudget.IsGroq(transcription.CurrentValue), spend,
             HourSpent: spend.Where(e => e.AtUtc > now - Hour).Sum(e => e.AudioSeconds),
             DaySpent: lastDay.Sum(e => e.AudioSeconds),
             HourWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Hour, opts.AudioSecondsPerHour, smallestRequest),
@@ -99,7 +101,7 @@ public sealed class TranscriptionAllowanceInsight(
         var perDay = (double)l.Options.AudioSecondsPerDay;
         return BackgroundJobSummaries.Build(
             BackgroundJobDefinitions.TranscriptionAllowance,
-            transcriber.IsConfigured ? null : "No transcription provider is configured, so nothing is sent for transcription.",
+            l.TranscriberAvailable ? null : "AI transcription is turned off or not configured, so nothing is sent for transcription.",
             runtime,
             lastBackground,
             new BackgroundHeadlineDto(
