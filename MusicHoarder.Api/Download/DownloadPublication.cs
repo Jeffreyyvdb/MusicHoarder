@@ -14,34 +14,58 @@ public static class DownloadPublication
         return Path.Combine(directory, $".{Path.GetFileName(finalPath)}.part").Replace('\\', '/');
     }
 
-    /// <summary>Moves <paramref name="source"/> to the hidden name for <paramref name="finalPath"/>.</summary>
+    /// <summary>
+    /// Moves <paramref name="source"/> to the hidden name for <paramref name="finalPath"/>. A move across
+    /// volumes is a copy, so it goes through a temporary name of its own first: the hidden name only
+    /// ever holds a whole file.
+    /// </summary>
     public static void Park(string source, string finalPath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
-        File.Move(source, HiddenPathFor(finalPath), overwrite: true);
+        var directory = Path.GetDirectoryName(finalPath)!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.Move(source, temporary);
+            File.Move(temporary, HiddenPathFor(finalPath), overwrite: true);
+        }
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
     }
 
     /// <summary>
-    /// Renames the parked file to <paramref name="finalPath"/>. A file already there wins: that only
-    /// happens in the content store, where the name is the hash, so the bytes are the same.
+    /// Renames the parked file to <paramref name="finalPath"/>. A file already there wins: in the content
+    /// store the name is the hash, so the bytes are the same, and anywhere else it was this same file,
+    /// published by another process (a deploy runs the old and the new API side by side for a while).
     /// </summary>
     public static void Publish(string finalPath)
     {
-        var hidden = HiddenPathFor(finalPath);
         if (File.Exists(finalPath))
         {
-            File.Delete(hidden);
+            Discard(finalPath);
             return;
         }
-        File.Move(hidden, finalPath);
+        try
+        {
+            File.Move(HiddenPathFor(finalPath), finalPath);
+        }
+        catch (IOException) when (File.Exists(finalPath))
+        {
+            Discard(finalPath);
+        }
     }
 
     /// <summary>Deletes a parked file that will not be published.</summary>
-    public static void Discard(string finalPath)
+    public static void Discard(string finalPath) => TryDelete(HiddenPathFor(finalPath));
+
+    private static void TryDelete(string path)
     {
         try
         {
-            File.Delete(HiddenPathFor(finalPath));
+            File.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

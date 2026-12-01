@@ -60,9 +60,36 @@ public sealed class DownloadPublicationTests : IDisposable
 
         Assert.Empty(ScannableFiles());
 
-        await using (var db = NewContext())
-            await Processor(new WritingProvider(), StorageMode.Folders).RecoverParkedDownloadsAsync(db, Owner, default);
+        var leftovers = Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories).ToList();
+        Assert.NotEmpty(leftovers);
+        await Recover();
+        Assert.Equal(leftovers, Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories));
+
+        foreach (var file in leftovers)
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
+        await Recover();
         Assert.Empty(Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Publishing_a_file_another_process_already_published_succeeds()
+    {
+        var finalPath = Path.Combine(Downloads, "track.opus");
+        var staged = Path.Combine(_root, "staged.opus");
+        await File.WriteAllBytesAsync(staged, [1, 2, 3]);
+        DownloadPublication.Park(staged, finalPath);
+        File.Copy(DownloadPublication.HiddenPathFor(finalPath), finalPath);
+
+        DownloadPublication.Publish(finalPath);
+
+        Assert.Equal([finalPath.Replace('\\', '/')], ScannableFiles());
+        Assert.False(File.Exists(DownloadPublication.HiddenPathFor(finalPath)));
+    }
+
+    private async Task Recover()
+    {
+        await using var db = NewContext();
+        await Processor(new WritingProvider(), StorageMode.Folders).RecoverParkedDownloadsAsync(db, Owner, default);
     }
 
     [Fact]
@@ -87,6 +114,60 @@ public sealed class DownloadPublicationTests : IDisposable
             await Processor(new WritingProvider(), StorageMode.Folders).RecoverParkedDownloadsAsync(db, Owner, default);
 
         Assert.Equal([finalPath], ScannableFiles());
+    }
+
+    [Fact]
+    public async Task A_batch_whose_save_fails_leaves_no_parked_file_behind()
+    {
+        await using (var db = NewContext(new FailingDownloadedSave()))
+        {
+            db.WishlistItems.Add(Pending());
+            await db.SaveChangesAsync();
+            await Assert.ThrowsAsync<DbUpdateException>(
+                () => Processor(new WritingProvider(), StorageMode.Folders).ProcessBatchAsync(db, Owner, default));
+        }
+
+        var outsideStaging = Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories)
+            .Where(f => !f.Replace('\\', '/').Contains("/.staging/"));
+        Assert.Empty(outsideStaging);
+    }
+
+    [Fact]
+    public async Task A_hosted_redownload_of_the_same_bytes_keeps_the_song_it_is_linked_to()
+    {
+        await using (var db = NewContext())
+        {
+            db.WishlistItems.Add(Pending());
+            await db.SaveChangesAsync();
+            await Processor(new WritingProvider(), StorageMode.Hosted).ProcessBatchAsync(db, Owner, default);
+        }
+
+        int songId;
+        await using (var db = NewContext())
+        {
+            var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+            var song = new SongMetadata
+            {
+                OwnerUserId = Owner,
+                SourcePath = item.DownloadedFilePath!,
+                FileName = Path.GetFileName(item.DownloadedFilePath!),
+                Extension = ".opus",
+                FileSizeBytes = 1,
+                IndexedAtUtc = DateTime.UtcNow,
+                LastModifiedUtc = DateTime.UtcNow,
+            };
+            db.Songs.Add(song);
+            await db.SaveChangesAsync();
+            songId = song.Id;
+            item.DownloadedSongId = songId;
+            item.Status = WishlistItemStatus.Pending;
+            await db.SaveChangesAsync();
+            await Processor(new WritingProvider(), StorageMode.Hosted).ProcessBatchAsync(db, Owner, default);
+        }
+
+        var redownloaded = await NewContext().WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(WishlistItemStatus.Downloaded, redownloaded.Status);
+        Assert.Equal(songId, redownloaded.DownloadedSongId);
     }
 
     private IEnumerable<string> ScannableFiles() =>
@@ -150,6 +231,18 @@ public sealed class DownloadPublicationTests : IDisposable
             afterWrite?.Invoke();
             ct.ThrowIfCancellationRequested();
             return DownloadResult.Ok(target);
+        }
+    }
+
+    private sealed class FailingDownloadedSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<WishlistItem>()
+                .Any(e => e.Entity.Status == WishlistItemStatus.Downloaded))
+                throw new DbUpdateException("the item was deleted meanwhile");
+            return base.SavingChangesAsync(eventData, result, ct);
         }
     }
 

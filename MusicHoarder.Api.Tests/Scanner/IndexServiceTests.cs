@@ -389,6 +389,29 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Index_LeavesAnItemLinkedToALiveSongWithThatSong()
+    {
+        var path = Path.Combine(tempDir, "old-bytes.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        var upgradedPath = Path.Combine(tempDir, "upgraded.flac");
+        await File.WriteAllBytesAsync(upgradedPath, [1, 2, 3]);
+
+        await using var db = NewContext();
+        var upgraded = Seed(upgradedPath.Replace('\\', '/'));
+        db.Songs.Add(upgraded);
+        await db.SaveChangesAsync();
+        var item = DownloadedItem(path, WishlistItemOrigin.UserRequested);
+        item.DownloadedSongId = upgraded.Id;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(upgraded.Id, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadedSongId);
+    }
+
+    [Fact]
     public async Task Index_TakesADownloadNoItemClaims()
     {
         await File.WriteAllBytesAsync(Path.Combine(tempDir, "dropped.flac"), [1, 2, 3]);

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -323,7 +324,10 @@ public class IndexService(
         List<SongMetadata> created, List<SongMetadata> revived, CancellationToken ct)
     {
         var promoted = new List<SongMetadata>();
-        var rows = created.Concat(revived).ToList();
+        var downloadRoot = options.Value.DownloadDirectory;
+        var rows = created.Concat(revived)
+            .Where(s => SongOriginResolver.IsUnder(s.SourcePath, downloadRoot))
+            .ToList();
         if (rows.Count == 0) return promoted;
 
         var ownerId = ownerLookup.OwnerUserId;
@@ -332,7 +336,9 @@ public class IndexService(
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == ownerId
                 && w.Status == WishlistItemStatus.Downloaded
-                && paths.Contains(w.DownloadedFilePath!))
+                && paths.Contains(w.DownloadedFilePath!)
+                // An item linked to a live song keeps it; a revived row is still deleted here.
+                && (w.DownloadedSongId == null || w.DownloadedSong!.DeletedAtUtc != null))
             .ToListAsync(ct);
         if (claims.Count == 0) return promoted;
 
