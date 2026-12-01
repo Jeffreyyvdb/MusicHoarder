@@ -72,9 +72,10 @@
         toast.success(`Removed ${label}`, {
           description: 'Reported as a wrong download and deleted from your library.'
         });
-        // Its files are gone: playing on would only fail.
+        // Its files are gone: playing on would only fail. Not a skip (null): the report already
+        // says what was wrong with it.
         if (playerStore.currentSong?.id === songId) {
-          if (playerStore.hasNext) playerStore.playNext();
+          if (playerStore.hasNext) playerStore.playNext(null);
           else playerStore.stop();
         }
         void songsStore.loadSongs({ silent: true });

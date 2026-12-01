@@ -154,6 +154,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 function fakeSync(overrides: Partial<PlayerRemote> = {}) {
   const remote = {
     active: false,
+    live: true,
     song: song(9) as PlayerSong | null,
     isPlaying: true,
     currentTime: 42,

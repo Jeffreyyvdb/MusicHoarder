@@ -924,6 +924,9 @@ const remote: PlayerRemote = {
   get active() {
     return showing;
   },
+  get live() {
+    return mode === 'remote';
+  },
   get song() {
     return shownSong;
   },

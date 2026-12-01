@@ -47,6 +47,7 @@ import {
   type QueueEdit,
   type QueuedBlock
 } from '#lib/player-queue.ts';
+import { recordSkip, tracksSkips, type SkipPress, type SkipSource } from '#lib/skip-outbox.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';
 import {
@@ -190,6 +191,8 @@ let airPlayAvailable = $state(false);
 export interface PlayerRemote {
   /** True in remote/remembered mode: the getters and the transport route here. */
   readonly active: boolean;
+  /** A reachable device holds the session; false while it is only remembered. */
+  readonly live: boolean;
   readonly song: PlayerSong | null;
   readonly isPlaying: boolean;
   /** Seconds, extrapolated from the last report. */
@@ -443,7 +446,9 @@ function nativeTrack(song: PlayerSong): NativeTrack {
     album: song.album ?? '',
     // Our own cover endpoint is sized to the 512px WebP bucket; external URLs (Spotify CDN) pass
     // through unchanged.
-    artwork: coverThumbUrl(song.coverUrl, 512) ?? null
+    artwork: coverThumbUrl(song.coverUrl, 512) ?? null,
+    // What lets the device record a Next it carries out while the page sleeps.
+    ...(tracksSkips(song) ? { songId: song.id } : {})
   };
 }
 
@@ -500,20 +505,24 @@ function osPlay() {
  * A press on the lock screen, Control Center, a media key or a headset: one table for the page's
  * Media Session and the native shell's remote commands.
  */
-function remoteCommand(command: RemoteCommand, time?: number | null) {
+function remoteCommand(command: RemoteCommand, time?: number | null, origin?: 'widget') {
   if (command === 'pause' || (command === 'toggle' && isPlaying)) localPause();
   else if (command === 'play' || command === 'toggle') mediaKey('none');
   else if (command === 'next' || command === 'previous') {
-    if (remoteAvailable(command)) mediaKey(command);
+    if (remoteAvailable(command)) mediaKey(command, origin ?? 'system');
   } else if (typeof time === 'number') mediaSeek(time);
 }
 
-function mediaKey(step: 'none' | 'next' | 'previous') {
+function mediaKey(step: 'none' | 'next' | 'previous', source: SkipSource = 'system') {
   if (sync && remoteView()) {
+    if (step === 'next') {
+      const skip = skipToRecord(source);
+      if (skip) recordSkip(skip);
+    }
     sync.playHere(step);
     return;
   }
-  if (step === 'next') playNext();
+  if (step === 'next') playNext(source);
   else if (step === 'previous') playPrevious();
   else localResume();
 }
@@ -1226,21 +1235,51 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
   await loadAndPlay(song);
 }
 
-/** Next, pressed by someone: steers the session where it plays, else a local play intent. */
-function playNext() {
+/**
+ * The skip a Next pressed now would be, or null when the press is none: nothing follows, the song
+ * is not the account's own, or nobody was listening to it. That is a pick still in its pre-flight
+ * (never heard), a song that has played out (heard whole) and a session that is only remembered.
+ * While the session plays on another device the press is recorded here, as this device saw the
+ * song; the device that carries the command out records nothing.
+ */
+function skipToRecord(source: SkipSource): SkipPress | null {
   const remote = remoteView();
   if (remote) {
+    if (!remote.live || !remote.song || !remote.hasNext || !tracksSkips(remote.song)) return null;
+    return { songId: remote.song.id, positionSeconds: remote.currentTime, source };
+  }
+  const song = currentSong;
+  if (!song || pendingPick() !== null || sourceFinished || !canAdvance()) return null;
+  if (!tracksSkips(song)) return null;
+  return { songId: song.id, positionSeconds: audioEl?.currentTime ?? currentTime, source };
+}
+
+/**
+ * Next, pressed by someone: steers the session where it plays, else a local play intent. The press
+ * counts as a skip of the song it leaves, from `source`; null is for a caller moving on from a
+ * song for a reason of its own (it was just removed), which says nothing about the song.
+ */
+function playNext(source: SkipSource | null = 'app') {
+  const skip = source === null ? null : skipToRecord(source);
+  const remote = remoteView();
+  if (remote) {
+    if (skip) recordSkip(skip);
     remote.next();
     return;
   }
   if (queueIndex >= 0) sync?.playIntent();
-  nextTrack();
+  nextTrack(skip);
 }
 
-/** Move one on in the local queue (or let the station supply the next track). */
-function nextTrack() {
+/**
+ * Move one on in the local queue (or let the station supply the next track). `skip` is the press
+ * that asked for it, recorded once the queue does move: a station with nothing to give leaves the
+ * song where it was.
+ */
+function nextTrack(skip: SkipPress | null = null) {
   if (queueIndex < 0) return;
   if (queueIndex < queue.length - 1) {
+    if (skip) recordSkip(skip);
     advance();
     return;
   }
@@ -1248,12 +1287,13 @@ function nextTrack() {
   // station is what keeps the music going instead of the bar going silent.
   void topUpRadio().then((appended) => {
     if (appended) {
+      if (skip) recordSkip(skip);
       advance();
     } else if (wantsPlayback && canAdvance() && trackRetries < RETRY_DELAYS_MS.length) {
       // The station could not be asked (a redeploy, a dropped connection): ask again inside the
       // window a hidden page has before iOS suspends it, rather than ending on silence.
       if (recoveryTimer !== null) clearTimeout(recoveryTimer);
-      recoveryTimer = afterDelay(RETRY_DELAYS_MS[trackRetries++], nextTrack);
+      recoveryTimer = afterDelay(RETRY_DELAYS_MS[trackRetries++], () => nextTrack());
     }
   });
 }
@@ -2095,7 +2135,7 @@ export const localPlayback = {
     if (!ensureAudioEl() || !currentSong) return Promise.resolve('failed');
     return attemptPlay({ quietBlock: true });
   },
-  next: nextTrack,
+  next: () => nextTrack(),
   previous: () => previousTrack(false),
   seek: localSeek,
   adopt: adoptQueue,

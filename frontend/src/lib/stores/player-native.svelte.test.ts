@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkipPress } from '#lib/skip-outbox.ts';
 import type { PlayerSong } from './player.svelte';
 
 /**
@@ -21,6 +22,13 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 }));
 vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
+/** The skip outbox: whether an account's skips are recorded, and the presses it was handed. */
+const skips = { tracked: false, recorded: [] as SkipPress[] };
+vi.mock('#lib/skip-outbox.ts', () => ({
+  tracksSkips: () => skips.tracked,
+  recordSkip: (press: SkipPress) => skips.recorded.push(press)
+}));
+
 interface Call {
   method: string;
   options: Record<string, unknown>;
@@ -29,6 +37,8 @@ interface Call {
 /** The Swift plugin, as far as the page can tell. */
 const device = {
   calls: [] as Call[],
+  /** What the plugin answers a method with, where a test cares. */
+  answers: new Map<string, unknown>(),
   listeners: new Map<string, (data: unknown) => void>(),
   of(method: string): Call[] {
     return this.calls.filter((call) => call.method === method);
@@ -69,7 +79,7 @@ vi.mock('#lib/native/shell.ts', () => ({
   nativePlugin: () => ({
     call: async (method: string, options: Record<string, unknown> = {}) => {
       device.calls.push({ method, options });
-      return {};
+      return device.answers.get(method) ?? {};
     },
     listen: (event: string, handler: (data: unknown) => void) => {
       device.listeners.set(event, handler);
@@ -105,7 +115,10 @@ async function loadPlayer() {
 beforeEach(() => {
   vi.resetModules();
   platform = 'ios';
+  skips.tracked = false;
+  skips.recorded = [];
   device.calls = [];
+  device.answers = new Map();
   device.listeners = new Map();
   fetchMock = vi.fn(async () => ({ ok: true }));
   vi.stubGlobal('document', {
@@ -278,6 +291,68 @@ describe('the device moving on by itself', () => {
     expect(playerStore.currentSong?.id).toBe(2);
     expect(device.of('loadTrack')).toHaveLength(2);
     expect(device.last('loadTrack')).toMatchObject({ url: url(2), autoplay: true });
+  });
+});
+
+describe('skips', () => {
+  it('tells the device which song each track is, so it can record a Next the page sleeps through', async () => {
+    skips.tracked = true;
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2), song(3)]);
+    await settle();
+
+    expect(device.last('loadTrack')).toMatchObject({ url: url(1), songId: 1 });
+    expect(
+      (device.last('setUpcoming').items as { songId?: number }[]).map((item) => item.songId)
+    ).toEqual([2, 3]);
+  });
+
+  it('names no song where skips are not recorded, so the device records none', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2)]);
+    await settle();
+
+    expect(device.last('loadTrack')).not.toHaveProperty('songId');
+    expect((device.last('setUpcoming').items as object[])[0]).not.toHaveProperty('songId');
+  });
+
+  it("records a lock-screen Next the page carries out, and a widget's as the widget's", async () => {
+    skips.tracked = true;
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2), song(3)]);
+    await settle();
+    device.state({ trail: [url(1)], position: 5 });
+
+    device.emit('remote', { id: 1, command: 'next' });
+    await settle();
+    device.state({ trail: [url(2)], position: 9 });
+    device.emit('remote', { id: 2, command: 'next', source: 'widget' });
+    await settle();
+
+    expect(playerStore.currentSong?.id).toBe(3);
+    expect(skips.recorded).toMatchObject([
+      { songId: 1, source: 'system' },
+      { songId: 2, source: 'widget' }
+    ]);
+    expect(skips.recorded[0].positionSeconds).toBeGreaterThanOrEqual(5);
+  });
+
+  it('records nothing for a Next the device had already carried out itself', async () => {
+    skips.tracked = true;
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2), song(3)]);
+    await settle();
+    device.state({ trail: [url(1)], position: 5 });
+    device.answers.set('ackRemote', { expired: true });
+
+    device.emit('remote', { id: 1, command: 'next' });
+    await settle();
+    // The device moved on, and the page follows it as it follows a song's end.
+    device.state({ trail: [url(1), url(2)], position: 0 });
+    await settle();
+
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(skips.recorded).toEqual([]);
   });
 });
 

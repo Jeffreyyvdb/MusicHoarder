@@ -6229,6 +6229,31 @@ export interface ListeningRecentStream {
   playedAtUtc: string;
 }
 
+export interface ListeningSkippedTrack {
+  songId: number;
+  title: string;
+  artist?: string;
+  album?: string;
+  skips: number;
+  /** Plays of the song in the same range: a skipped song still counted as a play. */
+  plays: number;
+  /** Where in the song Next was usually pressed; absent when no skip carried a position. */
+  medianPositionSeconds?: number | null;
+}
+
+export interface ListeningSkippedArtist {
+  name: string;
+  skips: number;
+  plays: number;
+}
+
+/** Next presses in the range: only the ones a person made, never a song ending. */
+export interface ListeningSkips {
+  total: number;
+  topTracks: ListeningSkippedTrack[];
+  topArtists: ListeningSkippedArtist[];
+}
+
 export interface ListeningStats {
   range: ListeningRange;
   fromUtc?: string;
@@ -6245,6 +6270,31 @@ export interface ListeningStats {
   days: ListeningDay[];
   facts: ListeningFacts;
   recent: ListeningRecentStream[];
+  /** Absent from a server that does not record skips yet. */
+  skips?: ListeningSkips;
+}
+
+export type ListeningSkipSource = 'app' | 'system' | 'widget' | 'assistant';
+
+/** One Next a person pressed. `id` is made on the device, so sending one twice counts it once. */
+export interface ListeningSkip {
+  id: string;
+  songId: number;
+  skippedAtUtc: string;
+  positionSeconds: number | null;
+  source: ListeningSkipSource;
+}
+
+/**
+ * Record skips (at most 200 a call). `keepalive`, because a Next is often the last thing pressed
+ * before the tab closes or the app leaves the screen.
+ */
+export async function postListeningSkips(skips: readonly ListeningSkip[]): Promise<void> {
+  await requestJson<{ recorded: number }>('/api/listening/skips', {
+    method: 'POST',
+    body: JSON.stringify({ skips }),
+    keepalive: true
+  });
 }
 
 /** The caller's own listening stats; the offset puts the clock and the day buckets in local time. */

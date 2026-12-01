@@ -26,6 +26,8 @@
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
+  import { watchNativeSkips } from '#lib/native/skips.ts';
+  import { startSkipOutbox } from '#lib/skip-outbox.ts';
   import { runLaunchAction } from '#lib/native/widget-actions.ts';
   import {
     buildShelf,
@@ -163,6 +165,21 @@
   // Friends have no pipeline — skip the SSE subscription entirely.
   $effect(() => {
     if (!isFriendSession) return pipelineOverlay.mount();
+  });
+
+  // Skips (a Next somebody pressed) are recorded for the signed-in account, and what the app shell's
+  // player wrote down while this page slept is collected. Declared before the player starts, whose
+  // restored queue tells the device which songs to record for. Never for the demo account: the
+  // server refuses its writes, and strangers share it.
+  const skipAccount = $derived(isDemo(page.data.user) ? null : (page.data.user?.id ?? null));
+  $effect(() => {
+    if (!skipAccount) return;
+    const stopOutbox = startSkipOutbox(skipAccount);
+    const stopNative = watchNativeSkips();
+    return () => {
+      stopNative();
+      stopOutbox();
+    };
   });
 
   // The player owns its audio element in JS (not the DOM), so warm it up once for
