@@ -1,5 +1,5 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 // Standalone config for server-side unit tests. We deliberately do NOT load the SvelteKit/Tailwind
 // plugin chain here: the units under test (e.g. src/lib/server/*) are plain Node modules, so a bare
@@ -14,11 +14,21 @@ import { defineConfig } from 'vitest/config';
 // nav's icon components alongside its routes and matchers (one source of truth for both), so
 // importing it drags in `@lucide/svelte`'s `.svelte` files. Node can't load those unaided. No test
 // renders a component — this just lets the import succeed.
+//
+// The exhaustive invariant checkers (*.invariants.test.ts) take longer than the frontend CI job's
+// budget allows, so they run on their own: `bun run test:invariants`, and the `invariants` CI job.
+const invariants = process.env.MH_INVARIANTS === '1';
+
 export default defineConfig({
   plugins: [svelte()],
   test: {
     environment: 'node',
-    include: ['src/**/*.{test,spec}.ts', 'oxlint/**/*.test.ts'],
+    include: invariants
+      ? ['src/**/*.invariants.test.ts']
+      : ['src/**/*.{test,spec}.ts', 'oxlint/**/*.test.ts'],
+    exclude: invariants
+      ? configDefaults.exclude
+      : [...configDefaults.exclude, '**/*.invariants.test.ts'],
     // Files share a worker's module cache instead of each loading the app again, which
     // src/test-setup.ts makes safe by resetting modules and stubs around every file. Files and
     // the tests in them run in a random order, so a test that leans on another's leftovers

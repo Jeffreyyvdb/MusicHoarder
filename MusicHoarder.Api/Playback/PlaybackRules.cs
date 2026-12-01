@@ -100,10 +100,11 @@ public static partial class PlaybackRules
         if (durationMs is { } duration)
         {
             var remainingMs = duration + StaleAfterEnd.TotalMilliseconds - positionMs;
-            var overrunAt = reportedAtUtc + TimeSpan.FromMilliseconds(Math.Max(0, remainingMs / playbackRate));
-            if (now >= overrunAt)
+            var overrunMs = Math.Max(0, remainingMs / playbackRate);
+            if ((now - reportedAtUtc).TotalMilliseconds >= overrunMs)
             {
                 playing = false;
+                var overrunAt = reportedAtUtc.AddMilliseconds(overrunMs);
                 if (overrunAt < until) until = overrunAt;
             }
         }

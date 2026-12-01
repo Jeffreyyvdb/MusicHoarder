@@ -31,12 +31,12 @@ public class RowVersionTests
     private static readonly CurrentUser Owner = TestCurrentUserAccessor.OwnerUser;
     private static readonly CurrentUser Friend = TestCurrentUserAccessor.FriendUser;
 
-    // No Postgres needed: the detectors load exactly InboxNameCounter.Columns, and its stamp
+    // No Postgres needed: the detectors load exactly InboxNameDetector.Columns, and its stamp
     // statement filters on three more.
     [Fact]
     public void The_name_version_ignores_no_column_the_name_detectors_read()
     {
-        var read = InboxNameCounter.Columns.Names.Concat(
+        var read = InboxNameDetector.Columns.Names.Concat(
         [
             nameof(SongMetadata.Id),
             nameof(SongMetadata.OwnerUserId),
@@ -240,42 +240,32 @@ public class RowVersionTests
     }
 
     [PostgresFact]
-    public async Task The_name_counts_are_kept_across_a_play_and_a_build_and_recounted_after_a_rename()
+    public async Task The_name_suggestion_stamp_holds_across_a_play_and_a_build_and_moves_on_a_rename()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        var statements = new RecordedStatements();
-        await using var db = database.NewContext(null, statements);
+        await using var db = database.NewContext();
         await Seed(db);
-        var memo = new DetectionCountMemo();
         var options = Microsoft.Extensions.Options.Options.Create(
             new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
-        async Task<(InboxNameCounts Counts, bool ReadTheLibrary)> Count()
-        {
-            statements.Sql.Clear();
-            var counts = await new InboxNameCounter(
-                db,
-                new ArtistDuplicateService(db, options, memo, NullLogger<ArtistDuplicateService>.Instance),
-                new AlbumDuplicateDetector(db, options, memo),
-                new AlbumSplitHealer(db, new AlbumIdentityReconciler(), new DestinationPathResolver(options), options, NullLogger<AlbumSplitHealer>.Instance),
-                memo,
-                options).CountAsync(Owner.Id);
-            return (counts, statements.Sql.Count > 1);
-        }
+        var detector = new InboxNameDetector(
+            db,
+            new ArtistDuplicateService(db, options, NullLogger<ArtistDuplicateService>.Instance),
+            new AlbumDuplicateDetector(db, options),
+            new AlbumSplitHealer(db, new AlbumIdentityReconciler(), new DestinationPathResolver(options), options, NullLogger<AlbumSplitHealer>.Instance),
+            options);
 
-        var first = await Count();
-        Assert.True(first.ReadTheLibrary);
-        Assert.Equal(1, first.Counts.Artists);
+        var first = await detector.StampAsync(Owner.Id);
+        Assert.Single((await detector.DetectAsync(Owner.Id, splitAlbums: true)).Artists.Clusters);
 
         // A play, a like, a lyrics probe and a build: the lists show these, a name detector reads none.
         await Execute(db, "UPDATE \"Songs\" SET \"PlayCount\" = \"PlayCount\" + 1, \"LastPlayedAtUtc\" = now(), \"LikedAtUtc\" = now()");
         await Execute(db, "UPDATE \"Songs\" SET \"LyricsSyncCheckedAtUtc\" = now(), \"LyricsSyncStatus\" = 1");
         await Execute(db, "UPDATE \"Songs\" SET \"LibraryBuildStatus\" = 3, \"DestinationPath\" = '/dest/a.flac', \"LibraryBuiltAtUtc\" = now()");
-        Assert.Equal((first.Counts, false), await Count());
+        Assert.Equal(first, await detector.StampAsync(Owner.Id));
 
         await Execute(db, "UPDATE \"Songs\" SET \"Artist\" = 'Kanye West', \"AlbumArtist\" = 'Kanye West' WHERE \"Artist\" = 'Kanye Wst'");
-        var renamed = await Count();
-        Assert.True(renamed.ReadTheLibrary);
-        Assert.Equal(0, renamed.Counts.Artists);
+        Assert.NotEqual(first, await detector.StampAsync(Owner.Id));
+        Assert.Empty((await detector.DetectAsync(Owner.Id, splitAlbums: true)).Artists.Clusters);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

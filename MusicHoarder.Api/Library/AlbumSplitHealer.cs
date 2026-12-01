@@ -30,14 +30,14 @@ public interface IAlbumSplitHealer
     Task<IReadOnlyList<AlbumSplitGroup>> DetectAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// How many groups <see cref="DetectAsync(CancellationToken)"/> would report, from songs the
-    /// caller has already read for several detectors at once (see <see cref="InboxNameCounter"/>):
-    /// <paramref name="library"/> is every song that is not deleted, synthetic or the demo account's,
-    /// carrying at least <see cref="AlbumSplitHealer.CountColumns"/>. Like the dry run, it counts
-    /// every account's albums, and its foreign-album-artist restore step can still mutate rows it
-    /// is given: call it last, on rows nothing else will read.
+    /// <see cref="DetectAsync(CancellationToken)"/> over songs the caller has already read for several
+    /// detectors at once (see <see cref="InboxNameDetector"/>): <paramref name="library"/> is every
+    /// song that is not deleted, synthetic or the demo account's, carrying at least
+    /// <see cref="AlbumSplitHealer.SharedReadColumns"/>. Like the dry run, it reports every account's
+    /// albums, and its foreign-album-artist restore step can still mutate rows it is given: call it
+    /// last, on rows nothing else will read.
     /// </summary>
-    Task<int> CountAsync(IReadOnlyList<SongMetadata> library, CancellationToken ct = default);
+    Task<IReadOnlyList<AlbumSplitGroup>> DetectInLibraryAsync(IReadOnlyList<SongMetadata> library, CancellationToken ct = default);
 
     /// <summary>
     /// The split-album safeguard: groups all buildable songs by logical album, elects one
@@ -105,22 +105,19 @@ public sealed class AlbumSplitHealer(
     }
 
     /// <summary>
-    /// What <see cref="CountAsync"/> needs on a row it did not load itself: the columns the dry run
+    /// What the shared read must carry for <see cref="DetectInLibraryAsync"/>: the columns the dry run
     /// reads, and the ones the rest of <see cref="QueryEligible"/>'s filter tests.
     /// </summary>
-    internal static readonly SongColumnSet CountColumns = DetectColumns.With(
+    internal static readonly SongColumnSet SharedReadColumns = DetectColumns.With(
         nameof(SongMetadata.IsDuplicate), nameof(SongMetadata.EnrichmentStatus));
 
-    // Not remembered between calls the way the two duplicate counts are. Besides the songs, the dry
-    // run reads the canonical albums and their tracklists, the alias map and, group by group, the
-    // heal's own change log; a remembered count would have to be stamped with every one of those.
-    public async Task<int> CountAsync(IReadOnlyList<SongMetadata> library, CancellationToken ct = default)
+    public Task<IReadOnlyList<AlbumSplitGroup>> DetectInLibraryAsync(IReadOnlyList<SongMetadata> library, CancellationToken ct = default)
     {
         // The part of QueryEligible the shared read has not applied.
         var songs = library
             .Where(s => !s.IsDuplicate && !s.IsUnreleased && s.EnrichmentStatus == EnrichmentStatus.Matched)
             .ToList();
-        return await CountSplitGroupsAsync(songs, ct);
+        return DetectAsync(songs, ct);
     }
 
     /// <summary>
@@ -180,31 +177,6 @@ public sealed class AlbumSplitHealer(
             .OrderBy(g => g.ArtistKey, StringComparer.Ordinal)
             .ThenBy(g => g.AlbumKey, StringComparer.Ordinal)
             .ToList();
-    }
-
-    /// <summary>
-    /// Counts split groups without computing destination folders or release-id lists. Same election
-    /// and correction logic as <see cref="DetectAsync(IReadOnlyList{SongMetadata}, CancellationToken)"/>.
-    /// </summary>
-    private async Task<int> CountSplitGroupsAsync(IReadOnlyList<SongMetadata> songs, CancellationToken ct)
-    {
-        var canonicalAlbums = await LoadCanonicalAlbumsAsync(ct);
-        var artistAliases = await ArtistAliasMap.LoadAsync(db, ct);
-        var (restored, _) = await RestoreForeignAlbumArtistsAsync(songs, canonicalAlbums, DateTime.UtcNow, persist: false, ct);
-
-        var candidates = PrepareGroups(songs, canonicalAlbums);
-        var healHistory = await LoadHealHistoryBatchAsync(candidates, ct);
-
-        var count = 0;
-        foreach (var (key, members, overlaidIdentity) in candidates)
-        {
-            var identity = FreezeOscillatingAlbumArtist(overlaidIdentity, members, healHistory);
-            identity = ApplyArtistAlias(identity, key.OwnerUserId, artistAliases);
-            if (members.Any(s => s.NeedsIdentityCorrection(identity) || restored.Contains(s.Id)))
-                count++;
-        }
-
-        return count;
     }
 
     public async Task<AlbumSplitHealResult> HealAsync(CancellationToken ct = default)

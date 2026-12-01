@@ -253,9 +253,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IArtistCreditRepairHealer, ArtistCreditRepairHealer>();
         services.AddScoped<IArtistDuplicateService, ArtistDuplicateService>();
         services.AddScoped<IAlbumDuplicateDetector, AlbumDuplicateDetector>();
-        // Outlives the request on purpose: it is what lets the next page load skip a detection.
-        services.AddSingleton<DetectionCountMemo>();
-        services.AddScoped<IInboxNameCounter, InboxNameCounter>();
+        services.AddScoped<IInboxNameDetector, InboxNameDetector>();
+        services.AddSingleton<InboxNameSuggestionRefresher>();
+        services.AddHostedService(sp => sp.GetRequiredService<InboxNameSuggestionRefresher>());
         services.AddScoped<IDedupActionHistory, DedupActionHistoryService>();
 
         // History feed. Every source derives its entries from rows the pipeline already writes, and all
@@ -410,6 +410,9 @@ public static class ServiceCollectionExtensions
         // MusicEnricher:EnableAudioAssetAdoption is set; it reads every file once.
         services.AddScoped<Assets.AudioAssetAdoptionService>();
         services.AddHostedService<Assets.AudioAssetAdoptionBackgroundService>();
+        // Hosted storage only: the organized-tree manifest a backup host rebuilds the library from.
+        services.AddScoped<Assets.LibraryManifestWriter>();
+        services.AddHostedService<Assets.LibraryManifestBackgroundService>();
         // Storage usage: a background walk of every managed root, cached for the sidebar's storage bar
         // and its breakdown. The endpoints only read the store or ask it to refresh.
         services.AddScoped<Storage.StorageUsageCalculator>();

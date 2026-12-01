@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261130190029_AddInstanceSettings")]
-partial class _20261130190029_AddInstanceSettings
+[Migration("20261130211823_AddInboxNameSuggestions")]
+partial class _20261130211823_AddInboxNameSuggestions
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1352,6 +1352,52 @@ partial class _20261130190029_AddInstanceSettings
                 b.ToTable("GraderTrialLabels");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestion", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OwnerUserId", "Kind", "Position")
+                    .IsUnique();
+
+                b.ToTable("InboxNameSuggestions");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InboxNameSuggestionSet", b =>
+            {
+                b.Property<Guid>("OwnerUserId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ComputedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<byte[]>("InputStamp")
+                    .HasColumnType("bytea");
+
+                b.HasKey("OwnerUserId");
+
+                b.ToTable("InboxNameSuggestionSets");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.IngestRun", b =>
             {
                 b.Property<Guid>("Id")
@@ -1425,26 +1471,6 @@ partial class _20261130190029_AddInstanceSettings
                 b.HasIndex("OwnerUserId", "StartedAtUtc");
 
                 b.ToTable("IngestRuns");
-            });
-
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.InstanceSetting", b =>
-            {
-                b.Property<string>("Key")
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)");
-
-                b.Property<string>("SecretValue")
-                    .HasColumnType("text");
-
-                b.Property<DateTime>("UpdatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("Value")
-                    .HasColumnType("text");
-
-                b.HasKey("Key");
-
-                b.ToTable("InstanceSettings");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.LibraryShareGrant", b =>

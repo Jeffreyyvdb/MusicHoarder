@@ -8,12 +8,11 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Tests.Library;
 
 /// <summary>
-/// The Inbox's name counts used to be the lengths of three reports. They are now counted from one
-/// read of the library that each detector filters for itself, two of them from memory when nothing
-/// they read has changed. Every test here asks the same question of that shortcut: is it still the
-/// number the reports would give?
+/// The Inbox's name suggestions used to be three reports, each reading the library for itself. They
+/// are now detected from one read of the library that each detector filters for itself. Every test
+/// here asks the same question of that shortcut: is it still exactly what the three reports give?
 /// </summary>
-public class InboxNameCounterTests
+public class InboxNameDetectorTests
 {
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
     private static readonly Guid SecondAdmin = new("22222222-2222-2222-2222-222222222222");
@@ -25,7 +24,7 @@ public class InboxNameCounterTests
         SeedLibrary(db);
         await db.SaveChangesAsync();
 
-        var counts = await Counter(db, new DetectionCountMemo()).CountAsync(Owner);
+        var counts = await Count(db, Owner);
 
         var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
         // Each queue has something in it, or equal counts would prove little.
@@ -42,7 +41,7 @@ public class InboxNameCounterTests
         await using var db = NewContext();
         SeedLibrary(db);
         await db.SaveChangesAsync();
-        var before = await Counter(db, new DetectionCountMemo()).CountAsync(Owner);
+        var before = await Count(db, Owner);
 
         // Rows that would each add a suggestion if a detector that leaves them out counted them:
         // a second spelling of an artist on a misspelt copy of an album, and a second year for a
@@ -76,7 +75,7 @@ public class InboxNameCounterTests
         ]);
         await db.SaveChangesAsync();
 
-        var after = await Counter(db, new DetectionCountMemo()).CountAsync(Owner);
+        var after = await Count(db, Owner);
 
         var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
         Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), after);
@@ -94,32 +93,29 @@ public class InboxNameCounterTests
             Song("/o/1.mp3", "One", album: "Discovery", artist: "Daft Punk", owner: SecondAdmin),
             Song("/o/2.mp3", "Two", album: "Discovery", artist: "Daft Pnk", owner: SecondAdmin));
         await db.SaveChangesAsync();
-        var memo = new DetectionCountMemo();
 
-        var first = await Counter(db, memo).CountAsync(Owner);
-        var second = await Counter(db, memo).CountAsync(SecondAdmin);
+        var first = await Count(db, Owner);
+        var second = await Count(db, SecondAdmin);
 
         var (artists, albumPairs, splitAlbums) = await Reports(db, SecondAdmin);
         Assert.Equal((1, 0, 2), (artists, albumPairs, splitAlbums));
         Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), second);
         Assert.Equal(new InboxNameCounts(2, 3), first);
-        // And asking for one account has not disturbed what is remembered for the other.
-        Assert.Equal(first, await Counter(db, memo).CountAsync(Owner));
+        // And asking for one account changes nothing for the other.
+        Assert.Equal(first, await Count(db, Owner));
     }
 
-    // The memo's whole risk in one test: with one memo kept across requests, as the running API
-    // keeps it, the counts must follow every write that changes a report, at once.
+    // Detection must follow every write that changes a report, at once.
     [Fact]
-    public async Task Counts_FollowEveryChange_WithTheMemoKeptBetweenRequests()
+    public async Task Detection_FollowsEveryWriteThatChangesAReport()
     {
         await using var db = NewContext();
         SeedLibrary(db);
         await db.SaveChangesAsync();
-        var memo = new DetectionCountMemo();
         async Task AssertCountsMatchReports()
         {
             var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
-            Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), await Counter(db, memo).CountAsync(Owner));
+            Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), await Count(db, Owner));
         }
 
         await AssertCountsMatchReports();
@@ -136,7 +132,7 @@ public class InboxNameCounterTests
         foreach (var song in await db.Songs.Where(s => s.Artist == "Kanye Wst").ToListAsync())
             song.Artist = song.AlbumArtist = "Kanye West";
         await db.SaveChangesAsync();
-        Assert.Equal(1, (await Counter(db, memo).CountAsync(Owner)).Artists);
+        Assert.Equal(1, (await Count(db, Owner)).Artists);
         await AssertCountsMatchReports();
 
         // An album merge.
@@ -146,9 +142,9 @@ public class InboxNameCounterTests
         await AssertCountsMatchReports();
 
         // A dismissal.
-        await new ArtistDuplicateService(db, EnricherOptions(), memo, NullLogger<ArtistDuplicateService>.Instance)
+        await new ArtistDuplicateService(db, EnricherOptions(), NullLogger<ArtistDuplicateService>.Instance)
             .DismissAsync(Owner, ["Lauryn Hill", "Ms. Lauryn Hill"]);
-        Assert.Equal(0, (await Counter(db, memo).CountAsync(Owner)).Artists);
+        Assert.Equal(0, (await Count(db, Owner)).Artists);
         await AssertCountsMatchReports();
 
         // A split album healed, and a new one appearing.
@@ -169,7 +165,7 @@ public class InboxNameCounterTests
     }
 
     // The split dry run rewrites the rows it is handed with the identity it would elect — here an
-    // album artist. Were it to run before the artist detector stamped and read those same rows, a
+    // album artist. Were it to run before the artist detector read those same rows, a
     // spelling cluster would vanish from the count.
     [Fact]
     public async Task TheSplitDryRun_DoesNotChangeWhatTheOtherTwoCount()
@@ -198,7 +194,7 @@ public class InboxNameCounterTests
             Miseducation("/m/4.flac", "Doo Wop (That Thing)", "Ms. Lauryn Hill"));
         await db.SaveChangesAsync();
 
-        var counts = await Counter(db, new DetectionCountMemo()).CountAsync(Owner);
+        var counts = await Count(db, Owner);
 
         // The heal would move the "Lauryn Hill" half onto "Ms. Lauryn Hill" — one split album — and
         // until it does the library holds both spellings: one cluster.
@@ -211,7 +207,7 @@ public class InboxNameCounterTests
 
     // Two artist suggestions (a misspelling, and two spellings sharing an id), one album pair, and
     // two split albums (a release split, and one whose tracks disagree on the year).
-    private static void SeedLibrary(MusicHoarderDbContext db)
+    internal static void SeedLibrary(MusicHoarderDbContext db)
     {
         db.Songs.AddRange(
             Song("/g/1.flac", "Good Morning", album: "Graduation", artist: "Kanye West", year: 2007, releaseId: "rel-a"),
@@ -226,18 +222,35 @@ public class InboxNameCounterTests
 
     private static async Task<(int Artists, int AlbumPairs, int SplitAlbums)> Reports(MusicHoarderDbContext db, Guid owner)
     {
-        var artists = await new ArtistDuplicateService(
-            db, EnricherOptions(), new DetectionCountMemo(), NullLogger<ArtistDuplicateService>.Instance).DetectAsync(owner);
-        var albumPairs = await new AlbumDuplicateDetector(db, EnricherOptions(), new DetectionCountMemo()).DetectAsync(owner);
-        var splitAlbums = await Healer(db).DetectAsync();
-        return (artists.Clusters.Count + artists.CombinedCredits.Count, albumPairs.Count, splitAlbums.Count);
+        var reports = await ReportsOf(db, owner);
+        return (reports.Artists.Clusters.Count + reports.Artists.CombinedCredits.Count, reports.AlbumPairs.Count, reports.SplitAlbums.Count);
     }
 
-    private static InboxNameCounter Counter(MusicHoarderDbContext db, DetectionCountMemo memo) => new(
+    /// <summary>What the three report endpoints each found, reading the library for themselves.</summary>
+    private static async Task<InboxNameReports> ReportsOf(MusicHoarderDbContext db, Guid owner) => new(
+        await new ArtistDuplicateService(db, EnricherOptions(), NullLogger<ArtistDuplicateService>.Instance).DetectAsync(owner),
+        await new AlbumDuplicateDetector(db, EnricherOptions()).DetectAsync(owner),
+        await Healer(db).DetectAsync());
+
+    /// <summary>The counts of one shared detection, after checking it found exactly what the reports do.</summary>
+    private static async Task<InboxNameCounts> Count(MusicHoarderDbContext db, Guid owner)
+    {
+        var detected = await Detector(db).DetectAsync(owner, splitAlbums: true);
+        Assert.Equal(Json(await ReportsOf(db, owner)), Json(detected));
+        return new InboxNameCounts(
+            detected.Artists.Clusters.Count + detected.Artists.CombinedCredits.Count,
+            detected.AlbumPairs.Count + detected.SplitAlbums.Count);
+    }
+
+    // The reports hold lists, which records compare by reference.
+    private static string Json(InboxNameReports reports) => System.Text.Json.JsonSerializer.Serialize(reports);
+
+    private static InboxNameDetector Detector(MusicHoarderDbContext db) => new(
         db,
-        new ArtistDuplicateService(db, EnricherOptions(), memo, NullLogger<ArtistDuplicateService>.Instance),
-        new AlbumDuplicateDetector(db, EnricherOptions(), memo),
-        Healer(db));
+        new ArtistDuplicateService(db, EnricherOptions(), NullLogger<ArtistDuplicateService>.Instance),
+        new AlbumDuplicateDetector(db, EnricherOptions()),
+        Healer(db),
+        EnricherOptions());
 
     private static AlbumSplitHealer Healer(MusicHoarderDbContext db) => new(
         db,
@@ -255,7 +268,7 @@ public class InboxNameCounterTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
 
-    private static SongMetadata Song(
+    internal static SongMetadata Song(
         string sourcePath,
         string title,
         string album,
