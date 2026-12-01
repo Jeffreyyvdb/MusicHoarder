@@ -34,11 +34,16 @@ public class DownloadBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            // Link any already-downloaded items the scanner has since ingested, regardless of new work,
-            // and reclaim any items left Downloading by a crash/restart mid-fetch (we're between runs
-            // here, so a Downloading item can only be stale).
+            // Finish publishing downloads a crash left parked, link any already-downloaded items the
+            // scanner has since ingested, and reclaim any items left Downloading by a crash/restart
+            // mid-fetch (we're between runs here, so a Downloading item can only be stale).
             try
             {
+                await RunInScopeAsync(async (db, processor, ownerId) =>
+                {
+                    await processor.RecoverParkedDownloadsAsync(db, ownerId, stoppingToken);
+                    return 0;
+                }, stoppingToken);
                 await RunInScopeAsync((db, processor, ownerId) =>
                     processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken), stoppingToken);
                 await RunInScopeAsync((db, processor, ownerId) =>

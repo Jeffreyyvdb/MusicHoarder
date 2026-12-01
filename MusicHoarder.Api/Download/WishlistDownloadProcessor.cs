@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
@@ -24,10 +25,10 @@ public class WishlistDownloadProcessor(
     ILogger<WishlistDownloadProcessor> logger)
 {
     /// <summary>
-    /// Where hosted storage has providers write. The scanner skips folders whose name starts with a dot,
-    /// so a download is never indexed here before it is hashed and moved into the content store.
+    /// Where providers write. The scanner skips folders whose name starts with a dot, so a download is
+    /// never indexed from here; it reaches a scanned folder only through <see cref="DownloadPublication"/>.
     /// </summary>
-    public static string HostedStagingDirectory(MusicEnricherOptions options)
+    public static string StagingDirectory(MusicEnricherOptions options)
         => Path.Combine(options.DownloadDirectory, ".staging");
 
     /// <summary>
@@ -40,7 +41,7 @@ public class WishlistDownloadProcessor(
     {
         var opts = options.Value;
         var hosted = opts.StorageMode == StorageMode.Hosted;
-        var destinationDir = hosted ? HostedStagingDirectory(opts) : opts.DownloadDirectory;
+        var destinationDir = StagingDirectory(opts);
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
         var claimTime = DateTime.UtcNow;
 
@@ -208,6 +209,7 @@ public class WishlistDownloadProcessor(
         // UpdatedAtUtc stamps reflect when each item actually finished, not when the batch started.
         var finishedAt = DateTime.UtcNow;
         var downloadedCount = 0;
+        var parked = new List<(WishlistItem Item, string Path)>();
         // Hosted downloads link to assets: hold the claim from the first store to the save.
         using var assetClaim = hosted && results.Count > 0 ? await AudioAssetRegistry.ClaimAsync(ct) : null;
         foreach (var item in toDownload)
@@ -225,16 +227,21 @@ public class WishlistDownloadProcessor(
             item.DownloadProvider = providerName;
             item.UpdatedAtUtc = finishedAt;
 
-            var filePath = result.FilePath;
-            if (hosted && result.Success && filePath is not null)
+            string? filePath = null;
+            if (result.Success && result.FilePath is not null)
             {
-                filePath = await StoreHostedAsync(db, staged, ct);
-                if (filePath is null)
+                var placed = hosted
+                    ? await StoreHostedAsync(db, staged, ct)
+                    : ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
+                if (placed is not { } place)
                 {
-                    item.MarkFailed("The download could not be moved into the content store.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
                 }
+                filePath = NormalizePath(place.Path);
+                if (place.Parked)
+                    parked.Add((item, filePath));
             }
 
             if (result.Success && filePath is not null)
@@ -242,7 +249,9 @@ public class WishlistDownloadProcessor(
                 item.Status = WishlistItemStatus.Downloaded;
                 item.AttemptCount += 1;
                 item.NextAttemptAtUtc = null;
-                item.DownloadedFilePath = NormalizePath(filePath);
+                item.DownloadedFilePath = filePath;
+                // A retried item's earlier song is not this file's song.
+                item.DownloadedSongId = null;
                 item.DownloadedSourceId = Truncate(result.SourceId, 128);
                 item.LastError = null;
                 // Delivered by a provider behind one that was down: remember which, so the upgrade
@@ -284,20 +293,117 @@ public class WishlistDownloadProcessor(
         }
 
         await db.SaveChangesAsync(ct);
-        return (batch.Count, downloadedCount);
+
+        // Only now may the files appear where a scan finds them. Not cancellable: once the items are
+        // saved, a file still parked is published by the next RecoverParkedDownloads instead.
+        var unpublished = PublishParked(parked, opts, finishedAt);
+        if (unpublished > 0)
+            await db.SaveChangesAsync(CancellationToken.None);
+        return (batch.Count, downloadedCount - unpublished);
     }
 
     /// <summary>
-    /// Moves a hosted download into the content store, or drops it when the same bytes are stored
-    /// already. Returns where the item's file now is, or null when it could not be stored.
+    /// Parks a download a provider wrote to staging beside its place in the download root. A provider
+    /// that wrote somewhere else has already put its file where it stays.
     /// </summary>
-    private async Task<string?> StoreHostedAsync(MusicHoarderDbContext db, AudioFileFacts? staged, CancellationToken ct)
+    private (string Path, bool Parked)? ParkInDownloadRoot(string downloaded, string staging, string downloadRoot)
+    {
+        if (!SongOriginResolver.IsUnder(NormalizePath(downloaded), NormalizePath(staging)))
+            return (downloaded, false);
+
+        var finalPath = Path.Combine(downloadRoot, Path.GetRelativePath(staging, downloaded));
+        try
+        {
+            DownloadPublication.Park(downloaded, finalPath);
+            return (finalPath, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not move download {Path} out of staging", Logging.LogSanitizer.ForLog(downloaded));
+            try { File.Delete(downloaded); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            return null;
+        }
+    }
+
+    /// <summary>Publishes the parked files; an item whose file cannot be published fails and retries.</summary>
+    private int PublishParked(List<(WishlistItem Item, string Path)> parked, MusicEnricherOptions opts, DateTime now)
+    {
+        var unpublished = 0;
+        foreach (var (item, path) in parked)
+        {
+            try
+            {
+                DownloadPublication.Publish(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not publish download {Path}", Logging.LogSanitizer.ForLog(path));
+                DownloadPublication.Discard(path);
+                item.DownloadedFilePath = null;
+                item.DownloadedSourceId = null;
+                item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
+                unpublished++;
+            }
+        }
+        return unpublished;
+    }
+
+    /// <summary>
+    /// Finishes what a crash between a batch's save and its publish left undone: a Downloaded item whose
+    /// file is still parked gets it published. Then empties staging, which holds only the files of
+    /// batches that never saved; their items were reset to Pending and download again. Runs between
+    /// download runs only, when no batch has files in either place.
+    /// </summary>
+    public async Task RecoverParkedDownloadsAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+    {
+        var paths = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => w.OwnerUserId == ownerId
+                && w.Status == WishlistItemStatus.Downloaded
+                && w.DownloadedSongId == null
+                && w.DownloadedFilePath != null)
+            .Select(w => w.DownloadedFilePath!)
+            .ToListAsync(ct);
+        foreach (var path in paths.Distinct())
+        {
+            if (File.Exists(path) || !File.Exists(DownloadPublication.HiddenPathFor(path)))
+                continue;
+            try
+            {
+                DownloadPublication.Publish(path);
+                logger.LogInformation("Published parked download {Path}", Logging.LogSanitizer.ForLog(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not publish parked download {Path}", Logging.LogSanitizer.ForLog(path));
+            }
+        }
+
+        var staging = StagingDirectory(options.Value);
+        if (string.IsNullOrWhiteSpace(options.Value.DownloadDirectory) || !Directory.Exists(staging))
+            return;
+        foreach (var file in Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories))
+        {
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not delete abandoned download {Path}", Logging.LogSanitizer.ForLog(file));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Parks a hosted download in the content store, or drops it when the same bytes are stored already.
+    /// Returns where the item's file goes, or null when it could not be stored.
+    /// </summary>
+    private async Task<(string Path, bool Parked)?> StoreHostedAsync(MusicHoarderDbContext db, AudioFileFacts? staged, CancellationToken ct)
     {
         if (staged is null)
             return null;
         try
         {
-            return await assetRegistry.StoreDownloadAsync(db, staged, ct);
+            var (path, _, isParked) = await assetRegistry.StoreDownloadAsync(db, staged, ct);
+            return (path, isParked);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -393,10 +499,8 @@ public class WishlistDownloadProcessor(
 
     /// <summary>
     /// Promotes a video carried on a now-linked wishlist item into the song's
-    /// <see cref="SongMusicVideo"/> row. Same-source videos (audio extracted from that exact video)
-    /// are Ready with offset 0 by construction; anything else starts <c>Unaligned</c> and an Align
-    /// work item estimates the real offset in the background. Idempotent: a song that already has a
-    /// video row is left alone.
+    /// <see cref="SongMusicVideo"/> row (<see cref="DownloadedVideoRow"/>), and queues an Align work
+    /// item for it. Idempotent: a song that already has a video row is left alone.
     /// </summary>
     private async Task PromoteDownloadedVideosAsync(
         MusicHoarderDbContext db, List<WishlistItem> items, CancellationToken ct)
@@ -424,18 +528,9 @@ public class WishlistDownloadProcessor(
             if (existingSet.Contains(songId)) continue;
             if (!File.Exists(item.DownloadedVideoFilePath!)) continue;
 
-            db.SongMusicVideos.Add(new SongMusicVideo
-            {
-                SongId = songId,
-                FilePath = item.DownloadedVideoFilePath,
-                YouTubeVideoId = item.DownloadedVideoYouTubeId,
-                Status = MusicVideoStatus.Ready,
-                SyncOffsetMs = 0,
-                SyncSource = item.DownloadedVideoIsSameSource
-                    ? MusicVideoSyncSource.SameSource
-                    : MusicVideoSyncSource.Unaligned,
-                FetchedAtUtc = now,
-            });
+            var video = DownloadedVideoRow(item, now);
+            video.SongId = songId;
+            db.SongMusicVideos.Add(video);
             // Every promoted video visits the worker: it fetches the YouTube thumbnail (the artless-
             // song cover fallback) and estimates the sync offset — the latter skipped for SameSource
             // rows, whose offset is exact by construction.
@@ -451,9 +546,26 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
+    /// The video row for an item's downloaded clip, not yet tied to a song. Same-source videos (audio
+    /// extracted from that exact video) are Ready with offset 0 by construction; anything else starts
+    /// <c>Unaligned</c> until an Align work item estimates the offset.
+    /// </summary>
+    internal static SongMusicVideo DownloadedVideoRow(WishlistItem item, DateTime now) => new()
+    {
+        FilePath = item.DownloadedVideoFilePath,
+        YouTubeVideoId = item.DownloadedVideoYouTubeId,
+        Status = MusicVideoStatus.Ready,
+        SyncOffsetMs = 0,
+        SyncSource = item.DownloadedVideoIsSameSource
+            ? MusicVideoSyncSource.SameSource
+            : MusicVideoSyncSource.Unaligned,
+        FetchedAtUtc = now,
+    };
+
+    /// <summary>
     /// Recomputes <see cref="SongMetadata.AcquisitionIntent"/> for the given songs from every wishlist
-    /// item pointing at them. This is the single writer of that column, and the only place a song
-    /// becomes <see cref="SongAcquisitionIntent.AlbumFill"/>.
+    /// item pointing at them, by <see cref="WishlistItemOrigins.IntentOf"/>. The index sets the same
+    /// column, by the same rule, on a row it creates or revives for a claimed download.
     /// <para>
     /// <b>Explicit is absorbing.</b> A song is AlbumFill only when <em>every</em> link is an album-fill
     /// item; one <see cref="WishlistItemOrigin.UserRequested"/> link makes it Explicit and it never goes
@@ -478,11 +590,7 @@ public class WishlistDownloadProcessor(
 
         var intentBySong = links
             .GroupBy(l => l.SongId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.All(l => l.Origin == WishlistItemOrigin.AlbumCompletion)
-                    ? SongAcquisitionIntent.AlbumFill
-                    : SongAcquisitionIntent.Explicit);
+            .ToDictionary(g => g.Key, g => WishlistItemOrigins.IntentOf(g.Select(l => l.Origin)));
 
         var songs = await db.Songs
             .IgnoreQueryFilters()
