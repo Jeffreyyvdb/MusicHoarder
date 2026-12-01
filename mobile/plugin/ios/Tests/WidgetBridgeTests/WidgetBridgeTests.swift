@@ -235,4 +235,85 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertEqual(outcomes, [.carriedOut, .needsApp])
         XCTAssertEqual(store.readNowPlaying(), track(.needsApp))
     }
+
+    // MARK: - The skip outbox
+
+    private func temporaryOutbox() -> SkipOutbox {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("skip-outbox-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return SkipOutbox(file: folder.appendingPathComponent("skips.json"))
+    }
+
+    func test_skips_readNothingBeforeTheFirstOne() {
+        XCTAssertTrue(temporaryOutbox().pending().isEmpty)
+    }
+
+    func test_skips_writeTheContractsKeys_andSurviveARestart() throws {
+        let outbox = temporaryOutbox()
+        let id = outbox.append(songId: 12, position: 31.5, source: "widget", at: asOf)
+
+        let entries = SkipOutbox(file: outbox.file).pending()
+        XCTAssertEqual(entries.count, 1)
+        let entry = try XCTUnwrap(entries.first)
+        XCTAssertEqual(Set(entry.keys), ["id", "songId", "skippedAtMs", "positionSeconds", "source"])
+        XCTAssertEqual(entry["id"] as? String, id)
+        XCTAssertNotNil(UUID(uuidString: id))
+        XCTAssertEqual(entry["songId"] as? Int, 12)
+        XCTAssertEqual((entry["skippedAtMs"] as? NSNumber)?.int64Value, 1_763_337_600_000)
+        XCTAssertEqual(entry["positionSeconds"] as? Double, 31.5)
+        XCTAssertEqual(entry["source"] as? String, "widget")
+    }
+
+    func test_skips_aPositionNobodyHeardIsNull() {
+        let outbox = temporaryOutbox()
+        outbox.append(songId: 1, position: nil, source: "system")
+        outbox.append(songId: 2, position: .nan, source: "system")
+        outbox.append(songId: 3, position: -1, source: "system")
+
+        let entries = outbox.pending()
+        XCTAssertEqual(entries.count, 3)
+        for entry in entries {
+            XCTAssertTrue(entry["positionSeconds"] is NSNull)
+        }
+    }
+
+    func test_skips_keepTheNewestFiveHundred() {
+        let outbox = temporaryOutbox()
+        for song in 0...SkipOutbox.capacity {
+            outbox.append(songId: song, position: 1, source: "system")
+        }
+
+        let songs = outbox.pending().compactMap { $0["songId"] as? Int }
+        XCTAssertEqual(songs.count, SkipOutbox.capacity)
+        XCTAssertEqual(songs.first, 1)
+        XCTAssertEqual(songs.last, SkipOutbox.capacity)
+    }
+
+    func test_skips_forgetTheNamedOnes_orAll() {
+        let outbox = temporaryOutbox()
+        let first = outbox.append(songId: 1, position: 1, source: "system")
+        let second = outbox.append(songId: 2, position: 1, source: "system")
+        let third = outbox.append(songId: 3, position: 1, source: "system")
+
+        outbox.clear(ids: [first, third, "never-stored"])
+        XCTAssertEqual(outbox.pending().compactMap { $0["id"] as? String }, [second])
+
+        outbox.clear(ids: [])
+        XCTAssertEqual(outbox.pending().count, 1)
+
+        outbox.clear()
+        XCTAssertTrue(outbox.pending().isEmpty)
+    }
+
+    func test_skips_anUnreadableFileIsEmpty_andIsReplaced() throws {
+        let outbox = temporaryOutbox()
+        try FileManager.default.createDirectory(
+            at: outbox.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: outbox.file)
+        XCTAssertTrue(outbox.pending().isEmpty)
+
+        outbox.append(songId: 4, position: 2, source: "system")
+        XCTAssertEqual(outbox.pending().count, 1)
+    }
 }

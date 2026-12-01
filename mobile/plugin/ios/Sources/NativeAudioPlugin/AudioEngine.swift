@@ -11,6 +11,8 @@ struct Track {
     let artist: String
     let album: String
     let artworkUrl: URL?
+    /// The library song, when the page wants a Next on it recorded as a skip.
+    let songId: Int?
 }
 
 /// What the engine tells the web player. Every call arrives on the main thread.
@@ -86,6 +88,7 @@ final class AudioEngine: NSObject {
 
     private var artwork: (url: URL, image: MPMediaItemArtwork, picture: UIImage)?
     private let widgets = WidgetPublisher.shared
+    private let skips = SkipOutbox.forThisApp()
     private var artworkTask: URLSessionDataTask?
     /// The lock-screen handlers added here, so `shutdown()` can take them off again.
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
@@ -670,7 +673,7 @@ final class AudioEngine: NSObject {
     /// out here only when the page does not answer (it is asleep). `dealtWith` runs once either
     /// has happened.
     @discardableResult
-    private func remote(_ command: String, time: Double? = nil,
+    private func remote(_ command: String, time: Double? = nil, fromWidget: Bool = false,
                         dealtWith: @escaping () -> Void = {}) -> MPRemoteCommandHandlerStatus {
         guard current != nil else { return .noActionableNowPlayingItem }
         remoteId += 1
@@ -678,16 +681,17 @@ final class AudioEngine: NSObject {
         pendingRemotes[id] = dealtWith
         var data: [String: Any] = ["id": id, "command": command]
         if let time { data["time"] = time }
+        if fromWidget { data["source"] = "widget" }
         emit("remote", data)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.remoteAckTimeout) { [weak self] in
             guard let self, let dealtWith = self.pendingRemotes.removeValue(forKey: id) else { return }
-            self.carryOut(command, time: time)
+            self.carryOut(command, time: time, fromWidget: fromWidget)
             dealtWith()
         }
         return .success
     }
 
-    private func carryOut(_ command: String, time: Double?) {
+    private func carryOut(_ command: String, time: Double?, fromWidget: Bool) {
         switch command {
         case "play":
             play(seq: seq)
@@ -697,6 +701,12 @@ final class AudioEngine: NSObject {
             if wantsPlay { pause(seq: seq) } else { play(seq: seq) }
         case "next":
             guard !upcoming.isEmpty, player.currentItem != nil else { return }
+            // The page will see only a song that ended, so the skip is written down here, before
+            // the player lets go of the song and its position.
+            if let songId = current?.track.songId {
+                skips?.append(songId: songId, position: player.currentTime().seconds,
+                              source: fromWidget ? "widget" : "system")
+            }
             player.advanceToNextItem()
             if wantsPlay { startPlayback() }
         case "previous":
@@ -774,7 +784,7 @@ final class AudioEngine: NSObject {
     func widgetCommand(_ command: WidgetCommand, done: @escaping (Bool) -> Void) {
         guard let entry = current, !loadPending else { return done(false) }
         let timeout = command == .play ? Self.widgetPlayTimeout : Self.widgetCommandTimeout
-        remote(command.rawValue) { [weak self] in
+        remote(command.rawValue, fromWidget: true) { [weak self] in
             guard let self else { return done(false) }
             self.settle(command, from: entry, by: Date().addingTimeInterval(timeout), done: done)
         }

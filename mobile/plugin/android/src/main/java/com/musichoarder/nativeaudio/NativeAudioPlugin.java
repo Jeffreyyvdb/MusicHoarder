@@ -155,6 +155,35 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         call.resolve();
     }
 
+    /** The skips the engine recorded while the page slept (see SkipOutbox). Needs no service. */
+    @PluginMethod
+    public void pendingSkips(PluginCall call) {
+        main.post(() -> {
+            JSObject answer = new JSObject();
+            answer.put("skips", SkipOutbox.get(getContext()).pending());
+            call.resolve(answer);
+        });
+    }
+
+    /** Forget the skips with these `ids`, or all of them when the page names none. */
+    @PluginMethod
+    public void clearSkips(PluginCall call) {
+        JSArray ids = call.getArray("ids", null);
+        List<String> named = null;
+        if (ids != null) {
+            named = new ArrayList<>();
+            for (int i = 0; i < ids.length(); i++) {
+                Object id = ids.opt(i);
+                if (id instanceof String) named.add((String) id);
+            }
+        }
+        final List<String> gone = named;
+        main.post(() -> {
+            SkipOutbox.get(getContext()).clear(gone);
+            call.resolve();
+        });
+    }
+
     @Override
     protected void handleOnDestroy() {
         main.post(() -> {
@@ -221,12 +250,14 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         String url = data.optString("url", "");
         if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
         String artwork = data.isNull("artwork") ? null : data.optString("artwork", null);
+        Object songId = data.opt("songId");
         return new Track(
             url,
             data.optString("title", ""),
             data.optString("artist", ""),
             data.optString("album", ""),
-            artwork == null || artwork.isEmpty() ? null : artwork
+            artwork == null || artwork.isEmpty() ? null : artwork,
+            songId instanceof Number ? ((Number) songId).longValue() : null
         );
     }
 }

@@ -113,7 +113,7 @@ final class WidgetStore {
     }
 
     @Nullable
-    private static String read(File file) {
+    static String read(File file) {
         if (!file.isFile()) return null;
         try (InputStream in = new FileInputStream(file)) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -130,7 +130,7 @@ final class WidgetStore {
         return ensureDir(root) && writeBytes(file, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static boolean writeBytes(File file, byte[] bytes) {
+    static boolean writeBytes(File file, byte[] bytes) {
         File temp = new File(file.getParentFile(), file.getName() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(temp)) {
             out.write(bytes);
