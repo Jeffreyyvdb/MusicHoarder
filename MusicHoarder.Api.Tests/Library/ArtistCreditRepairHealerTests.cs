@@ -26,6 +26,35 @@ public class ArtistCreditRepairHealerTests
     // --- (a) album artist ---
 
     [Fact]
+    public async Task HealAsync_SongDeletedBeforeTheSave_RepairsTheRest()
+    {
+        // A dedup action or upgrade merge deleted one song between the repair's load and its save; in
+        // Postgres its audit rows then fail FK_SongMetadataChanges_Songs_SongId and took the whole pass.
+        var (db, deleter) = SongDeletedBeforeSave.NewContext();
+        await using var _ = db;
+        db.Songs.AddRange(
+            Song("/a/1.flac", artist: "2Pac + Outlawz", albumArtist: "2Pac + Outlawz", artists: "2Pac; Outlawz",
+                artistMbids: "mbid-2pac; mbid-outlawz", albumArtistMbid: "mbid-2pac"),
+            Song("/a/2.flac", artist: "2Pac + Outlawz", albumArtist: "2Pac + Outlawz", artists: "2Pac; Outlawz",
+                artistMbids: "mbid-2pac; mbid-outlawz", albumArtistMbid: "mbid-2pac"));
+        await db.SaveChangesAsync();
+        var ids = await db.Songs.OrderBy(s => s.Id).Select(s => s.Id).ToListAsync();
+        db.ChangeTracker.Clear();
+        deleter.Arm(ids[1]);
+
+        var result = await Healer(db).HealAsync();
+
+        Assert.Equal(1, result.SongsRepaired);
+        db.ChangeTracker.Clear();
+        var song = await db.Songs.SingleAsync();
+        Assert.Equal(ids[0], song.Id);
+        Assert.Equal("2Pac", song.AlbumArtist);
+        var changes = await db.SongMetadataChanges.ToListAsync();
+        Assert.Equal(result.FieldsRepaired, changes.Count);
+        Assert.All(changes, c => Assert.Equal(ids[0], c.SongId));
+    }
+
+    [Fact]
     public async Task HealAsync_CollabAlbumWithAGuestOnOneTrack_MovesEveryTrackTogether()
     {
         // "2Pac + Outlawz feat. Big Syke" was mapped to album artist "2Pac + Outlawz" like its

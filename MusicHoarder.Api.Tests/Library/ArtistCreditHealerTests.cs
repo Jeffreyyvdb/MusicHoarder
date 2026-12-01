@@ -13,6 +13,37 @@ public class ArtistCreditHealerTests
     private static readonly DateTime EnrichedAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task HealAsync_SongDeletedBeforeTheSave_HealsTheRest()
+    {
+        // A dedup action or upgrade merge deleted one song between the heal's load and its save; in
+        // Postgres its audit rows then fail FK_SongMetadataChanges_Songs_SongId and took the whole pass.
+        var (db, deleter) = SongDeletedBeforeSave.NewContext();
+        await using var _ = db;
+        var kept = Song("/a.flac", musicBrainzId: "rec-1");
+        AddAttempt(kept, EnrichmentProvider.MusicBrainzWeb,
+            Candidate(mbid: "rec-1", artists: "Alice; Bob", artistMbids: "mbid-a; mbid-b"));
+        var deleted = Song("/b.flac", musicBrainzId: "rec-2");
+        AddAttempt(deleted, EnrichmentProvider.MusicBrainzWeb,
+            Candidate(mbid: "rec-2", artists: "Carol; Dan", artistMbids: "mbid-c; mbid-d"));
+        db.Songs.AddRange(kept, deleted);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        deleter.Arm(deleted.Id);
+
+        var result = await Healer(db).HealAsync();
+
+        Assert.Equal(1, result.SongsHealed);
+        Assert.Equal(1, result.SongsRequeued);
+        db.ChangeTracker.Clear();
+        var healed = await db.Songs.SingleAsync();
+        Assert.Equal(kept.Id, healed.Id);
+        Assert.Equal("Alice; Bob", healed.Artists);
+        var changes = await db.SongMetadataChanges.ToListAsync();
+        Assert.Equal(2, changes.Count);
+        Assert.All(changes, c => Assert.Equal(kept.Id, c.SongId));
+    }
+
+    [Fact]
     public async Task HealAsync_BackfillsArtistsAndAlignedIdsFromMusicBrainzAttempt()
     {
         await using var db = NewContext();
