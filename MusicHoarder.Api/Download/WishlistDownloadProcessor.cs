@@ -237,7 +237,7 @@ public class WishlistDownloadProcessor(
             if (result.Success && result.FilePath is not null)
             {
                 var placed = hosted
-                    ? await StoreHostedAsync(db, staged, ct)
+                    ? await StoreHostedAsync(db, staged, CancellationToken.None)
                     : ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
                 if (placed is not { } place)
                 {
@@ -403,13 +403,15 @@ public class WishlistDownloadProcessor(
         var parkedFiles = new List<(string HiddenPath, string FinalPath)>();
         foreach (var root in roots)
         {
-            foreach (var file in Directory.EnumerateFiles(root, DownloadPublication.ParkedPattern, allFiles))
+            foreach (var file in Directory.EnumerateFiles(root, DownloadPublication.AnyParkedOrTempPattern, allFiles))
             {
                 var normalized = NormalizePath(file);
                 if (normalizedStaging is not null && SongOriginResolver.IsUnder(normalized, normalizedStaging))
                     continue;
                 if (DownloadPublication.FinalPathFor(normalized) is { } finalPath)
                     parkedFiles.Add((normalized, finalPath));
+                else if (DownloadPublication.IsParkTempFile(normalized))
+                    TryDeleteIfAbandoned(normalized, cutoff);
             }
         }
 
@@ -449,17 +451,6 @@ public class WishlistDownloadProcessor(
                 {
                     TryDeleteIfAbandoned(hiddenPath, cutoff);
                 }
-            }
-        }
-
-        foreach (var root in roots)
-        {
-            foreach (var file in Directory.EnumerateFiles(root, DownloadPublication.TempPattern, allFiles))
-            {
-                var normalized = NormalizePath(file);
-                if (normalizedStaging is not null && SongOriginResolver.IsUnder(normalized, normalizedStaging))
-                    continue;
-                TryDeleteIfAbandoned(normalized, cutoff);
             }
         }
 

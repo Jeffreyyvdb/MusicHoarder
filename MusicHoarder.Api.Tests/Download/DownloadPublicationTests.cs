@@ -144,8 +144,10 @@ public sealed class DownloadPublicationTests : IDisposable
         foreach (var file in parkedOutsideStaging)
             File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
         await Recover(mode);
-        Assert.Empty(Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories)
-            .Where(f => !f.Replace('\\', '/').Contains("/.staging/")));
+        var remaining = Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories)
+            .Where(f => !f.Replace('\\', '/').Contains("/.staging/"))
+            .ToList();
+        Assert.Empty(remaining);
     }
 
     [Fact]

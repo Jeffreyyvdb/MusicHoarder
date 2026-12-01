@@ -8,13 +8,15 @@ namespace MusicHoarder.Api.Download;
 /// </summary>
 public static class DownloadPublication
 {
-    public const string ParkedPattern = ".*.part";
-    public const string TempPattern = ".*.part.tmp";
+    public const string AnyParkedOrTempPattern = ".*.part*";
+    public const string TempSuffix = ".part.tmp";
 
     public static string HiddenPathFor(string finalPath)
     {
-        var directory = Path.GetDirectoryName(finalPath) ?? string.Empty;
-        return Path.Combine(directory, $".{Path.GetFileName(finalPath)}.part").Replace('\\', '/');
+        var normalized = finalPath.Replace('\\', '/');
+        var slash = normalized.LastIndexOf('/');
+        var fileName = slash >= 0 ? normalized[(slash + 1)..] : normalized;
+        return slash >= 0 ? $"{normalized[..(slash + 1)]}.{fileName}.part" : $".{fileName}.part";
     }
 
     /// <summary>
@@ -23,11 +25,20 @@ public static class DownloadPublication
     /// </summary>
     public static string? FinalPathFor(string hiddenPath)
     {
-        var fileName = Path.GetFileName(hiddenPath);
+        var normalized = hiddenPath.Replace('\\', '/');
+        var slash = normalized.LastIndexOf('/');
+        var fileName = slash >= 0 ? normalized[(slash + 1)..] : normalized;
         if (!fileName.StartsWith('.') || !fileName.EndsWith(".part", StringComparison.Ordinal) || fileName.Length <= 6)
             return null;
-        var directory = Path.GetDirectoryName(hiddenPath) ?? string.Empty;
-        return Path.Combine(directory, fileName[1..^5]).Replace('\\', '/');
+        var finalName = fileName[1..^5];
+        return slash >= 0 ? $"{normalized[..(slash + 1)]}{finalName}" : finalName;
+    }
+
+    /// <summary>True when <paramref name="path"/> is a temporary file created by <see cref="Park"/>.</summary>
+    public static bool IsParkTempFile(string path)
+    {
+        var fileName = Path.GetFileName(path);
+        return fileName.StartsWith('.') && fileName.EndsWith(TempSuffix, StringComparison.Ordinal);
     }
 
     /// <summary>
