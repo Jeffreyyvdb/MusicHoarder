@@ -1,0 +1,155 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Pipeline;
+using MusicHoarder.Api.Scanner;
+
+namespace MusicHoarder.Api.Tests.Scanner;
+
+/// <summary>
+/// A file fpcalc cannot read stays unreadable across API restarts, so its failure is kept on the row
+/// and a fresh service (a restart) must not fingerprint it again until the file changes.
+/// </summary>
+public class FingerprintBackgroundServiceTests
+{
+    private const string BrokenPath = "/source/broken.mp3";
+
+    [Fact]
+    public async Task Failed_song_is_not_requeued_after_a_restart()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, BrokenPath);
+        await db.SaveChangesAsync();
+
+        var fpcalc = new StubFpcalc();
+        Assert.Equal(1, await CreateService(db, fpcalc).ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Equal(1, fpcalc.Calls);
+        Assert.StartsWith("exited 3", song.FingerprintError);
+
+        // A new service instance has no memory of the failure: only the row can tell it.
+        var restarted = CreateService(db, fpcalc);
+        Assert.Equal(0, await restarted.ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Equal(1, fpcalc.Calls);
+    }
+
+    [Fact]
+    public async Task Changed_file_is_retried_and_a_success_clears_the_failure()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, BrokenPath);
+        await db.SaveChangesAsync();
+
+        var fpcalc = new StubFpcalc();
+        await CreateService(db, fpcalc).ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None);
+        Assert.NotNull(song.FingerprintError);
+
+        // The file was repaired: a re-scan writes its new size and mtime.
+        song.FileSizeBytes += 1;
+        song.LastModifiedUtc = song.LastModifiedUtc.AddMinutes(5);
+        await db.SaveChangesAsync();
+        fpcalc.Succeed = true;
+
+        Assert.Equal(1, await CreateService(db, fpcalc).ProcessNextBatchAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Equal(2, fpcalc.Calls);
+        Assert.Equal("AQAA", song.Fingerprint);
+        Assert.Null(song.FingerprintError);
+        Assert.Null(song.FingerprintFailedFileSizeBytes);
+        Assert.Null(song.FingerprintFailedLastModifiedUtc);
+    }
+
+    [Fact]
+    public async Task Pending_query_skips_only_failures_whose_file_is_unchanged()
+    {
+        await using var db = CreateDbContext();
+        var fresh = AddSong(db, "/source/fresh.mp3");
+        var failed = AddSong(db, "/source/failed.mp3");
+        failed.MarkFingerprintFailed("exited 3");
+        var touched = AddSong(db, "/source/touched.mp3");
+        touched.MarkFingerprintFailed("exited 3");
+        touched.LastModifiedUtc = touched.LastModifiedUtc.AddSeconds(1);
+        await db.SaveChangesAsync();
+
+        var pending = await FingerprintBackgroundService.WherePending(db.Songs.IgnoreQueryFilters())
+            .Select(s => s.Id)
+            .ToListAsync();
+
+        Assert.Equal([fresh.Id, touched.Id], pending.Order());
+    }
+
+    private static SongMetadata AddSong(MusicHoarderDbContext db, string path)
+    {
+        var song = new SongMetadata
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = path,
+            FileName = Path.GetFileName(path),
+            Extension = ".mp3",
+            FileSizeBytes = 1000,
+            LastModifiedUtc = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc),
+            IndexedAtUtc = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc),
+        };
+        db.Songs.Add(song);
+        return song;
+    }
+
+    private static FingerprintBackgroundService CreateService(MusicHoarderDbContext db, IFpcalcService fpcalc)
+    {
+        var jobManager = new JobManager();
+        return new FingerprintBackgroundService(
+            new TestScopeFactory(db),
+            jobManager,
+            new FingerprintProgressTracker(),
+            fpcalc,
+            null!, // duplicate detection runs after a whole run, not per batch
+            new EnrichmentPipelineChannel(jobManager, new EnrichmentProgressTracker()),
+            null!, // availability is checked by the run loop, not per batch
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            {
+                SourceDirectory = "/source",
+                DestinationDirectory = "/dest",
+            }),
+            NullLogger<FingerprintBackgroundService>.Instance);
+    }
+
+    private static MusicHoarderDbContext CreateDbContext() =>
+        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options);
+
+    private sealed class StubFpcalc : IFpcalcService
+    {
+        public int Calls { get; private set; }
+        public bool Succeed { get; set; }
+
+        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(Succeed
+                ? FpcalcOutcome.Success(new FpcalcResult(200, "AQAA"))
+                : FpcalcOutcome.Failure("exited 3: Error reading from the audio source (Invalid data found when processing input)"));
+        }
+    }
+
+    private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new TestScope(new TestServiceProvider(db));
+    }
+
+    private sealed class TestScope(IServiceProvider provider) : IServiceScope
+    {
+        public IServiceProvider ServiceProvider { get; } = provider;
+        public void Dispose() { }
+    }
+
+    private sealed class TestServiceProvider(MusicHoarderDbContext db) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(MusicHoarderDbContext) ? db : null;
+    }
+}

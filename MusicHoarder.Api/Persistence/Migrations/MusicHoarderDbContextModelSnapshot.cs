@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130211823_AddInboxNameSuggestions";
+    public override string LastMigrationId => "20261201071233_AddSongFingerprintFailure";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2038,6 +2038,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Fingerprint")
                     .HasColumnType("text");
+
+                b.Property<string>("FingerprintError")
+                    .HasColumnType("text");
+
+                b.Property<long?>("FingerprintFailedFileSizeBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTime?>("FingerprintFailedLastModifiedUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int?>("GeniusSongId")
                     .HasColumnType("integer");
