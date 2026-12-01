@@ -101,7 +101,7 @@ public class SyncIngestServiceTests : IDisposable
         // every push miss — and every miss wrote yet another copy.
         await using var db = CreateDbContext();
         var duplicate = Song(1, "/lib/dup.mp3", fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         var canonical = Song(2, "/lib/keeper.mp3", fingerprint: "FP1");
         db.Songs.AddRange(duplicate, canonical);
         await db.SaveChangesAsync();
@@ -124,7 +124,7 @@ public class SyncIngestServiceTests : IDisposable
     {
         await using var db = CreateDbContext();
         var duplicate = Song(1, "/lib/dup.mp3", artist: "Artist", title: "Song", durationMs: 200_000);
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         var canonical = Song(2, "/lib/keeper.mp3", artist: "Artist", title: "Song", durationMs: 200_000);
         db.Songs.AddRange(duplicate, canonical);
         await db.SaveChangesAsync();
@@ -276,7 +276,7 @@ public class SyncIngestServiceTests : IDisposable
         await using var db = CreateDbContext();
         var duplicate = Song(1, $"{syncedDir.Replace('\\', '/')}/Artist/track [aaaa].opus",
             extension: ".opus", bitrate: 128, fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate); // FileSizeBytes = 1000
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -361,7 +361,7 @@ public class SyncIngestServiceTests : IDisposable
         // making the next push miss again. One track reached 1,347 copies this way.
         await using var db = CreateDbContext();
         var duplicate = Song(1, "/lib/a.opus", extension: ".opus", bitrate: 128, fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate);
         await db.SaveChangesAsync();
         var service = CreateService(db);

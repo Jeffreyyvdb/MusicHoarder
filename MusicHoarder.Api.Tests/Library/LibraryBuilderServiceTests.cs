@@ -1529,7 +1529,7 @@ public class LibraryBuilderServiceTests
         var duplicate = CreateMatchedSong("/source/a/dup.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         duplicate.TrackNumber = null;
         duplicate.DestinationPath = sharedDestination;
-        duplicate.MarkAsDuplicate(keeper.Id);
+        duplicate.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate);
         await db.SaveChangesAsync();
 
@@ -1568,7 +1568,7 @@ public class LibraryBuilderServiceTests
         var duplicate = CreateMatchedSong("/source/a/dup.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
         duplicate.TrackNumber = null;
         duplicate.DestinationPath = sharedDestination;
-        duplicate.MarkAsDuplicate(keeper.Id);
+        duplicate.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate);
         await db.SaveChangesAsync();
 

@@ -161,7 +161,7 @@ public class AlbumSplitHealerTests
         var deleted = Song("/e1.flac", title: "One", trackNumber: 1, year: 2008);
         deleted.SoftDelete();
         var duplicate = Song("/e2.flac", title: "Two", trackNumber: 2, year: 2008);
-        duplicate.MarkAsDuplicate(1);
+        duplicate.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
         var unreleased = Song("/e3.flac", title: "Three", trackNumber: 3, year: 2008);
         unreleased.IsUnreleased = true;
         var synthetic = Song("/e4.flac", title: "Four", trackNumber: 4, year: 2008);

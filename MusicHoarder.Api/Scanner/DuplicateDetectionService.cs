@@ -189,12 +189,17 @@ public class DuplicateDetectionService(
         var cleared = 0;
         var currentDuplicateIds = new HashSet<int>();
 
+        // Detection writes only flags that are absent or its own: the library builder's path and
+        // track-position collision flags are its to set and clear, never this run's.
+        static bool OwnedByDetection(SongMetadata song)
+            => song.IsDuplicate && song.DuplicateFlaggedBy == DuplicateFlagOwner.Detection;
+
         foreach (var cluster in clusters)
         {
             var ranked = IDuplicateDetectionService.RankKeeperFirst(cluster);
             var best = ranked[0];
 
-            if (best.IsDuplicate)
+            if (OwnedByDetection(best))
             {
                 best.ClearDuplicate();
                 cleared++;
@@ -205,15 +210,18 @@ public class DuplicateDetectionService(
                 var dup = ranked[i];
                 currentDuplicateIds.Add(dup.Id);
 
+                if (dup.IsDuplicate && dup.DuplicateFlaggedBy != DuplicateFlagOwner.Detection)
+                    continue;
+
                 if (!dup.IsDuplicate || dup.DuplicateOfId != best.Id)
                 {
-                    dup.MarkAsDuplicate(best.Id);
+                    dup.MarkAsDuplicate(best.Id, DuplicateFlagOwner.Detection);
                     flagged++;
                 }
             }
         }
 
-        foreach (var song in ownerSongs.Where(s => s.IsDuplicate && !currentDuplicateIds.Contains(s.Id)))
+        foreach (var song in ownerSongs.Where(s => OwnedByDetection(s) && !currentDuplicateIds.Contains(s.Id)))
         {
             song.ClearDuplicate();
             cleared++;

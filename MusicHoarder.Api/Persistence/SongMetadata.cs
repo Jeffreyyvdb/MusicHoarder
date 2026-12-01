@@ -249,6 +249,14 @@ public class SongMetadata
 
     public bool IsDuplicate { get; set; }
     public int? DuplicateOfId { get; set; }
+
+    /// <summary>
+    /// Which component set <see cref="IsDuplicate"/>. Duplicate detection clears only the flags it
+    /// set itself: clearing the library builder's path and track-position collision flags made the
+    /// two oscillate, and left the rows reading as not-duplicates between a detection run and the
+    /// next build. Meaningless while <see cref="IsDuplicate"/> is false.
+    /// </summary>
+    public DuplicateFlagOwner DuplicateFlaggedBy { get; set; }
     public SongMetadata? DuplicateOf { get; set; }
 
     /// <summary>
@@ -1157,16 +1165,18 @@ public class SongMetadata
 
     // --- Duplicate detection lifecycle ---
 
-    public void MarkAsDuplicate(int duplicateOfId)
+    public void MarkAsDuplicate(int duplicateOfId, DuplicateFlagOwner flaggedBy)
     {
         IsDuplicate = true;
         DuplicateOfId = duplicateOfId;
+        DuplicateFlaggedBy = flaggedBy;
     }
 
     public void ClearDuplicate()
     {
         IsDuplicate = false;
         DuplicateOfId = null;
+        DuplicateFlaggedBy = DuplicateFlagOwner.Detection;
     }
 
     // --- Library build lifecycle ---
@@ -1337,8 +1347,7 @@ public class SongMetadata
         // so it must survive the reset for the builder to re-copy from it.
         if (!IsSourceReleased)
             PreviousDestinationPath = null;
-        IsDuplicate = false;
-        DuplicateOfId = null;
+        ClearDuplicate();
         DuplicateKeeperPinnedAtUtc = null;
         IsUnreleased = false;
         // A re-fingerprint invalidates everything we knew about prior writes; drop the snapshot so the
