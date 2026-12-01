@@ -125,15 +125,19 @@ public sealed class ArtistCreditRepairHealer(
             }
         }
 
-        if (plans.Count > 0)
+        var repaired = plans.Count;
+        if (repaired > 0)
         {
-            await db.SaveChangesAsync(ct);
+            var vanished = await SelfHealSave.SaveSkippingVanishedSongsAsync(db, logger, ct);
+            repaired -= vanished.Songs;
+            fields -= vanished.Changes;
+            requeued -= vanished.Requeued;
             logger.LogInformation(
                 "Artist-credit repair: {Songs} songs repaired ({Fields} fields), {Requeued} re-queued for re-tag",
-                plans.Count, fields, requeued);
+                repaired, fields, requeued);
         }
 
-        return new ArtistCreditRepairResult(plans.Count, fields, requeued);
+        return new ArtistCreditRepairResult(repaired, fields, requeued);
     }
 
     private async Task<List<SongPlan>> PlanAsync(bool tracked, CancellationToken ct)
