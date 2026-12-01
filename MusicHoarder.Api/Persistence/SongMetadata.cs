@@ -202,6 +202,30 @@ public class SongMetadata
     /// private-setter flags are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
     /// <c>SongColumnSet</c>, so do not read them on light-projected entities.</summary>
     public bool HasFingerprint { get; private set; }
+
+    /// <summary>
+    /// Why fpcalc last failed on this file, with the <see cref="FileSizeBytes"/> and
+    /// <see cref="LastModifiedUtc"/> it had then. The fingerprint sweep skips the row while both
+    /// stamps still match, so an unreadable file is not retried on every API start; a changed file
+    /// (a re-scan writes the new size and mtime) is retried. Cleared by a successful fingerprint.
+    /// </summary>
+    public string? FingerprintError { get; set; }
+    public long? FingerprintFailedFileSizeBytes { get; set; }
+    public DateTime? FingerprintFailedLastModifiedUtc { get; set; }
+
+    public void MarkFingerprintFailed(string? reason)
+    {
+        FingerprintError = Truncate(string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason, MaxErrorLength);
+        FingerprintFailedFileSizeBytes = FileSizeBytes;
+        FingerprintFailedLastModifiedUtc = LastModifiedUtc;
+    }
+
+    public void ClearFingerprintFailure()
+    {
+        FingerprintError = null;
+        FingerprintFailedFileSizeBytes = null;
+        FingerprintFailedLastModifiedUtc = null;
+    }
     public int? Bitrate { get; set; }
 
     /// <summary>

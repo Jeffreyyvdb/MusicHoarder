@@ -409,6 +409,7 @@ public class IndexService(
                 // and enrichment re-run for this track.
                 existing.ResetEnrichment(restoreOriginal: false);
                 existing.ResetLibraryBuild();
+                existing.ClearFingerprintFailure();
             }
             else
             {
