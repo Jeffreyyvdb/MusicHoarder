@@ -103,4 +103,57 @@ public class SongMetadataLyricsOriginTests
             Assert.Null(song.GeniusSongId);
         }
     }
+
+    [Fact]
+    public void ApplePlain_ReplacesGeniusPlain()
+    {
+        var song = NewSong();
+        song.ApplyLyricsResult(null, "genius words", false, origin: LyricsOrigin.Genius, geniusSongId: 42);
+
+        Assert.True(song.TryApplyLyricsUpgrade(null, "apple words", false, origin: LyricsOrigin.AppleMusic));
+
+        Assert.Equal(LyricsOrigin.AppleMusic, song.LyricsOrigin);
+        Assert.Equal("apple words", song.PlainLyrics);
+        Assert.Null(song.GeniusSongId);
+    }
+
+    [Fact]
+    public void ApplePlain_DoesNotReplaceLrclibPlain()
+    {
+        var song = NewSong();
+        song.ApplyLyricsResult(null, "lrclib words", false, lrclibId: 5);
+
+        Assert.False(song.TryApplyLyricsUpgrade(null, "apple words", false, origin: LyricsOrigin.AppleMusic));
+
+        Assert.Equal(LyricsOrigin.Lrclib, song.LyricsOrigin);
+        Assert.Equal("lrclib words", song.PlainLyrics);
+    }
+
+    [Fact]
+    public void AppleSynced_UpgradesLrclibPlainAndCarriesItsOwnPlain()
+    {
+        var song = NewSong();
+        song.ApplyLyricsResult(null, "lrclib words", false, lrclibId: 5);
+
+        Assert.True(song.TryApplyLyricsUpgrade(
+            "[00:01.00]apple words", "apple words", false, origin: LyricsOrigin.AppleMusic));
+
+        Assert.Equal(LyricsOrigin.AppleMusic, song.LyricsOrigin);
+        Assert.Equal("[00:01.00]apple words", song.SyncedLyrics);
+        Assert.Equal("apple words", song.PlainLyrics);
+    }
+
+    [Theory]
+    [InlineData(LyricsOrigin.Lrclib, LyricsOrigin.AppleMusic)]
+    [InlineData(LyricsOrigin.AppleMusic, LyricsOrigin.Lrclib)]
+    public void SyncedLyrics_AreNeverReplacedByAnotherSource(LyricsOrigin held, LyricsOrigin incoming)
+    {
+        var song = NewSong();
+        song.ApplyLyricsResult("[00:01.00]held", "held", false, origin: held);
+
+        Assert.False(song.TryApplyLyricsUpgrade("[00:01.00]other", "other", false, origin: incoming));
+
+        Assert.Equal("[00:01.00]held", song.SyncedLyrics);
+        Assert.Equal(held, song.LyricsOrigin);
+    }
 }

@@ -58,6 +58,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     private readonly IEnumerable<IEnrichmentProvider> _providers;
     private readonly ILrcLibService _lrcLibService;
     private readonly IGeniusLyricsService _geniusLyricsService;
+    private readonly IAppleMusicLyricsService _appleMusicLyricsService;
     private readonly IOptions<MusicEnricherOptions> _options;
     private readonly IRuntimeSettingsService _runtimeSettings;
     private readonly PipelineMetrics _metrics;
@@ -70,6 +71,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         IEnumerable<IEnrichmentProvider> providers,
         ILrcLibService lrcLibService,
         IGeniusLyricsService geniusLyricsService,
+        IAppleMusicLyricsService appleMusicLyricsService,
         IOptions<MusicEnricherOptions> options,
         IRuntimeSettingsService runtimeSettings,
         PipelineMetrics metrics,
@@ -79,6 +81,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         _providers = providers;
         _lrcLibService = lrcLibService;
         _geniusLyricsService = geniusLyricsService;
+        _appleMusicLyricsService = appleMusicLyricsService;
         _options = options;
         _runtimeSettings = runtimeSettings;
         _metrics = metrics;
@@ -623,15 +626,26 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     private async Task<LyricsResult?> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
     {
         var lrcLib = await _lrcLibService.FetchLyricsAsync(song, ct);
-        var lrcLibHasAnswer = lrcLib is not null
-            && (lrcLib.IsInstrumental
-                || !string.IsNullOrWhiteSpace(lrcLib.SyncedLyrics)
-                || !string.IsNullOrWhiteSpace(lrcLib.PlainLyrics));
-        if (lrcLibHasAnswer || !songHasNoLyrics || !_options.Value.EnableGeniusLyrics)
+        if (lrcLib is not null && (lrcLib.IsInstrumental || HasText(lrcLib.SyncedLyrics)))
+            return lrcLib;
+
+        // Apple is asked even for a song that already has plain lyrics: its synced ones are an upgrade.
+        var apple = _options.Value.EnableAppleMusicLyrics
+            ? await _appleMusicLyricsService.FetchLyricsAsync(song, ct)
+            : null;
+        if (HasText(apple?.SyncedLyrics))
+            return apple;
+        if (HasText(lrcLib?.PlainLyrics))
+            return lrcLib;
+        if (HasText(apple?.PlainLyrics))
+            return apple;
+        if (!songHasNoLyrics || !_options.Value.EnableGeniusLyrics)
             return lrcLib;
 
         return await _geniusLyricsService.FetchLyricsAsync(song, ct) ?? lrcLib;
     }
+
+    private static bool HasText(string? text) => !string.IsNullOrWhiteSpace(text);
 
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>
     private async Task<bool> FetchLyricsForSongAsync(

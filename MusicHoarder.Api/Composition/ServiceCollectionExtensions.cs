@@ -601,6 +601,25 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<TimeProvider>());
         });
 
+        services.AddSingleton<IAppleMusicLyricsService>(sp =>
+        {
+            var httpClient = new HttpClient
+            {
+                BaseAddress = new Uri("https://lyrics.paxsenix.org/"),
+                Timeout = TimeSpan.FromSeconds(20),
+                DefaultRequestHeaders =
+                {
+                    { "User-Agent", "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)" }
+                }
+            };
+            return new AppleMusicLyricsService(
+                httpClient,
+                sp.GetRequiredService<IAppleMusicCatalogService>(),
+                sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
+                sp.GetRequiredService<ILogger<AppleMusicLyricsService>>(),
+                sp.GetRequiredService<TimeProvider>());
+        });
+
         // Experimental AI lyrics transcription (OpenAI-compatible /audio/transcriptions). Infinite
         // HttpClient timeout — the service bounds each call itself via LyricsTranscriptionOptions.TimeoutSeconds.
         // The aligner calls OpenRouter (same creds as QualityGrading) with its own fast LlmModel + reasoning off.

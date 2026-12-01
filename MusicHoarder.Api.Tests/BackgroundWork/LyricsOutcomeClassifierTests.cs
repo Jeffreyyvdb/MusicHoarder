@@ -29,6 +29,7 @@ public class LyricsOutcomeClassifierTests
     [
         [LyricsOutcomes.LrclibSynced, Facts(LyricsStatus.Fetched, synced: true, plain: true)],
         [LyricsOutcomes.GeniusSynced, Facts(LyricsStatus.Fetched, LyricsOrigin.Genius, synced: true)],
+        [LyricsOutcomes.AppleMusicSynced, Facts(LyricsStatus.Fetched, LyricsOrigin.AppleMusic, synced: true, plain: true)],
         [LyricsOutcomes.AiTimedOfficial, Facts(LyricsStatus.Fetched, synced: true, offset: true)],
         [LyricsOutcomes.AiTimedOfficial, Facts(LyricsStatus.Fetched, plain: true, tSynced: true, tPlain: true, preferred: PreferredLyricsSource.Transcribed, aligned: true)],
         [LyricsOutcomes.AiWritten, Facts(LyricsStatus.NotFound, tSynced: true, tPlain: true, transcription: TranscriptionStatus.Completed)],

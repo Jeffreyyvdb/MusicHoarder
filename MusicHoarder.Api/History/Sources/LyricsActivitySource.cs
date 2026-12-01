@@ -215,7 +215,19 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
         [LyricsOrigin.Lrclib] when allSynced => "From LRCLIB, timed line by line",
         [LyricsOrigin.Lrclib] => "From LRCLIB",
         [LyricsOrigin.Genius] => "From Genius",
-        _ => "From LRCLIB and Genius",
+        [LyricsOrigin.AppleMusic] when allSynced => "From Apple Music, timed line by line",
+        [LyricsOrigin.AppleMusic] => "From Apple Music",
+        _ => "From " + JoinNames([.. origins.Order().Select(OriginName)]),
+    };
+
+    private static string JoinNames(IReadOnlyList<string> names) =>
+        names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+
+    private static string OriginName(LyricsOrigin origin) => origin switch
+    {
+        LyricsOrigin.Genius => "Genius",
+        LyricsOrigin.AppleMusic => "Apple Music",
+        _ => "LRCLIB",
     };
 
     private static string ModelSuffix(string? model) =>

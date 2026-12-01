@@ -1442,7 +1442,7 @@ public class SongMetadata
     /// results shift over time, so a later query returning nothing (or a bare instrumental flag) for a
     /// song we already have plain lyrics for is treated as noise and ignored rather than clearing them.
     /// Anything that would leave the song unchanged returns false so the caller skips the re-tag.
-    /// LRCLIB's plain text replaces Genius's.
+    /// LRCLIB's or Apple Music's plain text replaces Genius's.
     /// </summary>
     public bool TryApplyLyricsUpgrade(
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
@@ -1465,7 +1465,9 @@ public class SongMetadata
         }
 
         var gainedSynced = !string.IsNullOrWhiteSpace(syncedLyrics);
-        var gainedPlain = (!hasPlain || (LyricsOrigin == LyricsOrigin.Genius && origin == LyricsOrigin.Lrclib))
+        // Genius's scraped text gives way to LRCLIB's or Apple's; LRCLIB's is never replaced by Apple's.
+        var gainedPlain = (!hasPlain
+                || (LyricsOrigin == LyricsOrigin.Genius && origin is LyricsOrigin.Lrclib or LyricsOrigin.AppleMusic))
             && !string.IsNullOrWhiteSpace(plainLyrics);
         // The same LRCLIB entry with different words is a correction someone made there. A different entry is
         // not: search results shift over time, and taking each new one would swap the words back and forth.
@@ -1702,6 +1704,7 @@ public enum LyricsOrigin
 {
     Lrclib = 0,
     Genius = 1,
+    AppleMusic = 2,
 }
 
 public enum PreferredLyricsSource
