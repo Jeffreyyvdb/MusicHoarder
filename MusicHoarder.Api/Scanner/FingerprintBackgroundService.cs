@@ -238,6 +238,17 @@ public class FingerprintBackgroundService(
             .Where(r => r.Outcome.Result is not null)
             .Select(r => r.Id)
             .ToList();
+        // An upgrade's provisional row is fingerprinted for the merge sweep only, which then deletes it.
+        if (fingerprintedIds.Count > 0)
+        {
+            var provisionalIds = await db2.Songs
+                .IgnoreQueryFilters()
+                .Where(s => fingerprintedIds.Contains(s.Id))
+                .OnlyUpgradeProvisionals(db2.UpgradeRequests.IgnoreQueryFilters())
+                .Select(s => s.Id)
+                .ToListAsync(ct);
+            fingerprintedIds = fingerprintedIds.Except(provisionalIds).ToList();
+        }
         if (fingerprintedIds.Count > 0)
         {
             var priorityIds = enqueuePrefix is null

@@ -36,6 +36,31 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
+    public async Task DetectDuplicates_IgnoresAQualityUpgradesProvisionalRow()
+    {
+        // The upgrade's download is the target's recording by design, and the merge sweep hard-deletes
+        // its row: a link to it failed its save on the foreign key once the row was gone.
+        await using var db = CreateDbContext();
+        db.Songs.AddRange(
+            CreateSong(1, "/a/track.mp3", ".mp3", "FP_U", bitrate: 128, size: 4_000_000),
+            CreateSong(2, "/downloads/track.flac", ".flac", "FP_U", bitrate: null, size: 50_000_000));
+        db.UpgradeRequests.Add(new UpgradeRequest
+        {
+            SongId = 1,
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            Status = UpgradeRequestStatus.AwaitingIngest,
+            DownloadedFilePath = "/downloads/track.flac",
+        });
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).DetectDuplicatesAsync();
+
+        Assert.Equal(0, result.GroupsFound);
+        Assert.Empty(await db.SongDuplicateLinks.IgnoreQueryFilters().ToListAsync());
+        Assert.False((await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1)).IsDuplicate);
+    }
+
+    [Fact]
     public async Task DetectDuplicates_PrefersMp3HighBitrate_OverLowBitrate()
     {
         await using var db = CreateDbContext();

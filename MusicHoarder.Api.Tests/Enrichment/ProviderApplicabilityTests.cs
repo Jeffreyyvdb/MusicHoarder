@@ -164,7 +164,7 @@ public class ProviderApplicabilityTests
 
         // Processing advances SpotifyAPI's cooldown but leaves YeTracker's due attempt untouched.
         await pipeline.Orchestrator.ProcessSongAsync(song.Id);
-        pipeline.Channel.MarkProcessed();
+        pipeline.Channel.MarkProcessed(song.Id);
 
         // Second sweep must not re-enqueue the song forever over the unadvanceable YeTracker attempt.
         await pipeline.Service.SweepRetryableSongsAsync(CancellationToken.None);

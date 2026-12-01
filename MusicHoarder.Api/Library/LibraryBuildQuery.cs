@@ -74,10 +74,7 @@ public static class LibraryBuildQuery
             // holds (an .opus target's FLAC sibling) — wins that file on quality, and its hard-delete on
             // merge or abort then leaves that row pointing at nothing. Nothing is lost by waiting: a merge
             // hands the file to the target row, an abort removes the provisional.
-            query = query.Where(s => !upgradeRequests.Any(r =>
-                r.Status == UpgradeRequestStatus.AwaitingIngest
-                && r.OwnerUserId == s.OwnerUserId
-                && r.DownloadedFilePath == s.SourcePath));
+            query = query.ExcludingUpgradeProvisionals(upgradeRequests);
         }
 
         return query;
