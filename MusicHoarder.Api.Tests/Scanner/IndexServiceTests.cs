@@ -316,6 +316,105 @@ public class IndexServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(WishlistItemOrigin.AlbumCompletion, SongAcquisitionIntent.AlbumFill)]
+    [InlineData(WishlistItemOrigin.UserRequested, SongAcquisitionIntent.Explicit)]
+    [InlineData(WishlistItemOrigin.ArtistMonitor, SongAcquisitionIntent.Explicit)]
+    public async Task Index_ADownloadIsSavedLinkedToItsWishlistItem(
+        WishlistItemOrigin origin, SongAcquisitionIntent expectedIntent)
+    {
+        // My tracks decides from the song's intent and its wishlist link. Both must be there in the save
+        // that creates the row; a row saved first and linked later is listed as yours until the link lands.
+        var path = Path.Combine(tempDir, "download.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        await using var db = NewContext();
+        db.WishlistItems.Add(DownloadedItem(path, origin));
+        await db.SaveChangesAsync();
+
+        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(expectedIntent, song.AcquisitionIntent);
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task Index_WaitsForADownloadWhoseBatchIsStillBeingSaved()
+    {
+        // Providers write the file before the batch saves which item it belongs to. Indexed in that gap,
+        // the row would have no link and the default intent, so a scan leaves it for the next one.
+        var path = Path.Combine(tempDir, "inflight.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        await using var db = NewContext();
+        var item = DownloadedItem(path, WishlistItemOrigin.AlbumCompletion);
+        item.Status = WishlistItemStatus.Downloading;
+        item.DownloadedFilePath = null;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        var early = await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(0, early.NewFiles);
+        Assert.Empty(await db.Songs.IgnoreQueryFilters().ToListAsync());
+
+        item.Status = WishlistItemStatus.Downloaded;
+        item.DownloadedFilePath = path.Replace('\\', '/');
+        await db.SaveChangesAsync();
+
+        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(SongAcquisitionIntent.AlbumFill, song.AcquisitionIntent);
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task Index_TakesAnUnclaimedDownloadWhenNoBatchIsInFlight()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(tempDir, "dropped.flac"), [1, 2, 3]);
+
+        await using var db = NewContext();
+        var result = await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.NewFiles);
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(SongAcquisitionIntent.Explicit, song.AcquisitionIntent);
+    }
+
+    [Fact]
+    public async Task Index_DoesNotHoldBackTheSourceLibraryWhileADownloadIsInFlight()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(tempDir, "owned.flac"), [1, 2, 3]);
+
+        await using var db = NewContext();
+        var item = DownloadedItem("/downloads/elsewhere.flac", WishlistItemOrigin.AlbumCompletion);
+        item.Status = WishlistItemStatus.Downloading;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, sourceDirectory: tempDir, downloadDirectory: "/downloads")
+            .IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.NewFiles);
+    }
+
+    private static WishlistItem DownloadedItem(string path, WishlistItemOrigin origin) => new()
+    {
+        OwnerUserId = WellKnownUsers.OwnerId,
+        Origin = origin,
+        Title = "Title",
+        Artist = "Artist",
+        Album = "Album",
+        DurationMs = 200_000,
+        Status = WishlistItemStatus.Downloaded,
+        DownloadedFilePath = path.Replace('\\', '/'),
+        CreatedAtUtc = DateTime.UtcNow,
+        UpdatedAtUtc = DateTime.UtcNow,
+    };
+
+    [Theory]
     [InlineData("/data/downloads/", "/data/downloads", "", "/data/downloads/videos/")]      // the default
     [InlineData("/data/downloads/", "/data/downloads", "/data/downloads/clips", "/data/downloads/clips/")]
     [InlineData("/data/downloads/", "/data/downloads", "/data/videos", null)]              // not under this root
