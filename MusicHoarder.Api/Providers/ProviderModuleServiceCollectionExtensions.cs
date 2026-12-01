@@ -20,6 +20,7 @@ public static class ProviderModuleServiceCollectionExtensions
     {
         // Lyrics provider modules + orchestrator
         services.AddSingleton<ILyricsProvider, LrcLibLyricsProvider>();
+        services.AddSingleton<ILyricsProvider, AppleMusicLyricsProvider>();
         services.AddSingleton<ILyricsProvider, GeniusLyricsProvider>();
         services.AddSingleton<ILyricsFetcher, LyricsFetcher>();
 
@@ -242,11 +243,24 @@ public static class ProviderModuleServiceCollectionExtensions
         {
             var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
             return new ProviderModuleDescriptor(
+                ProviderModuleIds.LyricsAppleMusic,
+                ProviderCategory.Lyrics,
+                "Apple Music",
+                "Synced and plain lyrics from Apple Music via the Paxsenix proxy (matched through iTunes).",
+                () => 200,
+                () => opts.CurrentValue.EnableAppleMusicLyrics,
+                supportsOrdering: true);
+        });
+
+        services.AddSingleton<IProviderDescriptor>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
+            return new ProviderModuleDescriptor(
                 ProviderModuleIds.LyricsGenius,
                 ProviderCategory.Lyrics,
                 "Genius",
                 "Plain-text lyrics fallback when synced lyrics aren't available.",
-                () => 200,
+                () => 300,
                 () => opts.CurrentValue.EnableGeniusLyrics,
                 supportsOrdering: true);
         });
@@ -259,7 +273,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 ProviderCategory.Lyrics,
                 "AI Transcription & Sync",
                 "Whisper audio transcription, timing probes and LLM line alignment.",
-                () => 300,
+                () => 400,
                 () => trans.CurrentValue.Enabled,
                 supportsOrdering: false,
                 checkReadiness: _ => Task.FromResult(
@@ -277,7 +291,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 ProviderCategory.Lyrics,
                 "AI Translation & Romanization",
                 "On-demand pronunciation guides and English translations for non-English lyrics.",
-                () => 400,
+                () => 500,
                 () => trans.CurrentValue.Enabled,
                 supportsOrdering: false,
                 checkReadiness: _ => Task.FromResult(

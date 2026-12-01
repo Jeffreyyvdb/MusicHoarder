@@ -59,6 +59,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     private readonly IEnumerable<IEnrichmentProvider> _providers;
     private readonly ILrcLibService _lrcLibService;
     private readonly IGeniusLyricsService _geniusLyricsService;
+    private readonly IAppleMusicLyricsService _appleMusicLyricsService;
     private readonly IOptions<MusicEnricherOptions> _options;
     private readonly IRuntimeSettingsService _runtimeSettings;
     private readonly PipelineMetrics _metrics;
@@ -73,6 +74,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         IEnumerable<IEnrichmentProvider> providers,
         ILrcLibService lrcLibService,
         IGeniusLyricsService geniusLyricsService,
+        IAppleMusicLyricsService appleMusicLyricsService,
         IOptions<MusicEnricherOptions> options,
         IRuntimeSettingsService runtimeSettings,
         PipelineMetrics metrics,
@@ -84,6 +86,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         _providers = providers;
         _lrcLibService = lrcLibService;
         _geniusLyricsService = geniusLyricsService;
+        _appleMusicLyricsService = appleMusicLyricsService;
         _options = options;
         _runtimeSettings = runtimeSettings;
         _metrics = metrics;
@@ -113,6 +116,14 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (song.IsManuallyApproved)
         {
             _logger.LogDebug("Skipping enrichment for manually-approved (locked) song {SongId}", songId);
+            return EnrichmentOutcome.Skipped;
+        }
+
+        // A quality upgrade's download is scanned as a provisional row that the merge sweep verifies and
+        // then hard-deletes; enriching it would only write rows for a song about to vanish.
+        if (await dbContext.UpgradeRequests.IgnoreQueryFilters().HoldProvisionalAsync(song, ct))
+        {
+            _logger.LogDebug("Skipping enrichment for quality-upgrade provisional song {SongId}", songId);
             return EnrichmentOutcome.Skipped;
         }
 
@@ -237,7 +248,12 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
 
         var matched = ApplyConsensus(song, consensus, dbContext);
-        await dbContext.SaveChangesAsync(ct);
+        if (!await dbContext.TrySaveUnlessSongsDeletedAsync([song.Id], ct))
+        {
+            // Deleted while its providers ran (an upgrade merge removing its provisional row).
+            _logger.LogDebug("Song {SongId} was deleted during enrichment; dropping its result", song.Id);
+            return EnrichmentOutcome.Skipped;
+        }
 
         if (song.EnrichmentStatus != statusBefore && TerminalOutcomeTag(song.EnrichmentStatus) is { } outcome)
             _metrics.RecordTerminal(outcome);
@@ -638,20 +654,19 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (_lyricsFetcher is not null)
             return await _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
 
-        if (_providerRegistry is not null)
-        {
-            var fetcher = new LyricsFetcher(
-                [new LrcLibLyricsProvider(_lrcLibService), new GeniusLyricsProvider(_geniusLyricsService)],
-                _providerRegistry);
-            return await fetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
-        }
+        var registry = _providerRegistry ?? new StaticProviderRegistry()
+            .Register(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, 100, true)
+            .Register(ProviderModuleIds.LyricsAppleMusic, ProviderCategory.Lyrics, 200, _options.Value.EnableAppleMusicLyrics)
+            .Register(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, 300, _options.Value.EnableGeniusLyrics);
 
-        var lrcLib = await _lrcLibService.FetchLyricsAsync(song, ct);
-        var lrcLibHasAnswer = LyricsFetcher.HasUsableAnswer(lrcLib);
-        if (lrcLibHasAnswer || !songHasNoLyrics || !_options.Value.EnableGeniusLyrics)
-            return LyricsFetchOutcome.Answered(lrcLib);
-
-        return LyricsFetchOutcome.Answered(await _geniusLyricsService.FetchLyricsAsync(song, ct) ?? lrcLib);
+        var fetcher = new LyricsFetcher(
+            [
+                new LrcLibLyricsProvider(_lrcLibService),
+                new AppleMusicLyricsProvider(_appleMusicLyricsService),
+                new GeniusLyricsProvider(_geniusLyricsService),
+            ],
+            registry);
+        return await fetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
     }
 
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>

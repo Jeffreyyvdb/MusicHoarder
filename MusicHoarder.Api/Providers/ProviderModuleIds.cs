@@ -27,6 +27,7 @@ public static class ProviderModuleIds
 
     // Lyrics
     public const string LyricsLrcLib = "lyrics:lrclib";
+    public const string LyricsAppleMusic = "lyrics:apple-music";
     public const string LyricsGenius = "lyrics:genius";
     public const string LyricsAiTranscription = "lyrics:ai-transcription";
     public const string LyricsAiTranslation = "lyrics:ai-translation";

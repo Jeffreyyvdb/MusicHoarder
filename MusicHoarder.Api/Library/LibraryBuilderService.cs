@@ -570,7 +570,7 @@ public class LibraryBuilderService(
                     logger.LogInformation(
                         "Flagging song {SongId} as duplicate of {WinnerId}: both resolve to the same destination path",
                         row.Id, pathCollisionDuplicates[row.Id]);
-                    row.MarkAsDuplicate(pathCollisionDuplicates[row.Id]);
+                    row.MarkAsDuplicate(pathCollisionDuplicates[row.Id], DuplicateFlagOwner.LibraryBuilder);
                 }
                 await db.SaveChangesAsync(ct);
             }
@@ -759,7 +759,7 @@ public class LibraryBuilderService(
                     logger.LogInformation(
                         "Flagging song {SongId} as duplicate of {WinnerId}: both resolve to the same already-built destination path",
                         row.Id, winnerId);
-                    row.MarkAsDuplicate(winnerId);
+                    row.MarkAsDuplicate(winnerId, DuplicateFlagOwner.LibraryBuilder);
                 }
                 else
                 {
@@ -892,7 +892,7 @@ public class LibraryBuilderService(
             var ids = duplicateOf.Keys.ToList();
             var rows = await db.Songs.IgnoreQueryFilters().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
             foreach (var row in rows)
-                row.MarkAsDuplicate(duplicateOf[row.Id]);
+                row.MarkAsDuplicate(duplicateOf[row.Id], DuplicateFlagOwner.LibraryBuilder);
             await db.SaveChangesAsync(ct);
         }
 
@@ -1039,6 +1039,16 @@ public class LibraryBuilderService(
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
 
+        // Rows retired as duplicates can still point at this path: the cross-batch guard retires an
+        // occupant when the better candidate takes its path, and that occupant kept its DestinationPath.
+        // Once this build lands, the file is this song's, so they give the path up in the same save
+        // that marks this row Done (never earlier: a failed build leaves their file where it was).
+        var duplicateHolders = await db.Songs
+            .IgnoreQueryFilters()
+            .Where(s => s.Id != songId && s.DeletedAtUtc == null && s.IsDuplicate
+                && s.DestinationPath == destinationPath)
+            .ToListAsync(ct);
+
         // No reconciled identity for this folder (reconciliation disabled, or an unreleased/loner
         // track): fall back to the song's own tags — exactly today's behavior.
         var identity = albumIdentity ?? AlbumIdentity.FromSong(song);
@@ -1098,6 +1108,7 @@ public class LibraryBuilderService(
                     // No tags were rewritten, so emit no LibraryWriteEvent and leave the written-tags
                     // snapshot intact — the prior write's record stays accurate.
                     song.MarkBuildDone(destinationPath);
+                    YieldToBuiltSong(duplicateHolders, songId, destinationPath);
                     await db.SaveChangesAsync(ct);
                     logger.LogInformation(
                         "Skipping copy for {Track} (SongId={SongId}): destination already exists with same size ({Bytes} bytes)",
@@ -1141,6 +1152,7 @@ public class LibraryBuilderService(
             RecordTrackWrite(db, song, identity, destinationPath, runId);
 
             song.MarkBuildDone(destinationPath);
+            YieldToBuiltSong(duplicateHolders, songId, destinationPath);
             await db.SaveChangesAsync(ct);
             logger.LogInformation("Library build complete for {Track} (SongId={SongId}): {DestinationPath}",
                 song.TrackLabel, songId, destinationPath);
@@ -1197,6 +1209,17 @@ public class LibraryBuilderService(
                     song.TrackLabel, songId, song.LibraryBuildAttempts, ex.Message);
             }
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
+        }
+    }
+
+    private void YieldToBuiltSong(List<SongMetadata> duplicateHolders, int songId, string destinationPath)
+    {
+        foreach (var holder in duplicateHolders)
+        {
+            logger.LogWarning(
+                "Destination path collision: song {HolderId} (duplicate of {DuplicateOfId}) still held {DestinationPath}, now built for song {SongId}; clearing its claim",
+                holder.Id, holder.DuplicateOfId, destinationPath, songId);
+            holder.YieldDestinationPath();
         }
     }
 

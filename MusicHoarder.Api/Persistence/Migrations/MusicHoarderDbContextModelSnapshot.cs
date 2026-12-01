@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130211823_AddInboxNameSuggestions";
+    public override string LastMigrationId => "20261201181058_AddProviderModuleSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1785,6 +1785,26 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PlaylistEntries");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.ProviderModuleSetting", b =>
+            {
+                b.Property<string>("ModuleId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<bool?>("Enabled")
+                    .HasColumnType("boolean");
+
+                b.Property<int?>("Priority")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("ModuleId");
+
+                b.ToTable("ProviderModuleSettings");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.RuntimeSettings", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2001,6 +2021,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("DiscNumber")
                     .HasColumnType("integer");
 
+                b.Property<int>("DuplicateFlaggedBy")
+                    .HasColumnType("integer");
+
                 b.Property<DateTime?>("DuplicateKeeperPinnedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -2038,6 +2061,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Fingerprint")
                     .HasColumnType("text");
+
+                b.Property<string>("FingerprintError")
+                    .HasColumnType("text");
+
+                b.Property<long?>("FingerprintFailedFileSizeBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTime?>("FingerprintFailedLastModifiedUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int?>("GeniusSongId")
                     .HasColumnType("integer");

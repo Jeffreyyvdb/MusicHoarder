@@ -19,10 +19,6 @@ public class FingerprintBackgroundService(
     IOptions<MusicEnricherOptions> options,
     ILogger<FingerprintBackgroundService> logger) : BackgroundService
 {
-    // Songs where fpcalc permanently failed in this service lifetime.
-    // Cleared on service restart so failed files get retried after a redeploy.
-    private readonly HashSet<int> _permanentlyFailed = [];
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
@@ -146,7 +142,7 @@ public class FingerprintBackgroundService(
         }
     }
 
-    private async Task<int> ProcessNextBatchAsync(Guid runId, CancellationToken ct)
+    internal async Task<int> ProcessNextBatchAsync(Guid runId, CancellationToken ct)
     {
         var opts = options.Value;
 
@@ -158,14 +154,7 @@ public class FingerprintBackgroundService(
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             // Background service: bypass the per-user query filter. Skip synthetic (demo) rows
             // because they have no real file to fingerprint.
-            var query = db.Songs
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-                .Where(s => s.Fingerprint == null || s.Fingerprint == string.Empty);
-
-            if (_permanentlyFailed.Count > 0)
-                query = query.Where(s => !_permanentlyFailed.Contains(s.Id));
+            var query = WherePending(db.Songs.IgnoreQueryFilters().AsNoTracking());
 
             // Explicitly-acquired tracks (the download staging root) jump the queue: a fresh import
             // must not fingerprint behind a whole-library backlog. Ordering by Id alone put new
@@ -227,11 +216,12 @@ public class FingerprintBackgroundService(
             {
                 song.Fingerprint = result.Fingerprint;
                 song.DurationSeconds = result.DurationSeconds;
+                song.ClearFingerprintFailure();
                 progressTracker.IncrementFingerprinted();
             }
             else
             {
-                _permanentlyFailed.Add(id);
+                song.MarkFingerprintFailed(outcome.FailureReason);
                 progressTracker.IncrementFailed();
                 logger.LogWarning("fpcalc failed for song {Id} ({Path}): {Reason}",
                     id, song.SourcePath, outcome.FailureReason);
@@ -248,6 +238,17 @@ public class FingerprintBackgroundService(
             .Where(r => r.Outcome.Result is not null)
             .Select(r => r.Id)
             .ToList();
+        // An upgrade's provisional row is fingerprinted for the merge sweep only, which then deletes it.
+        if (fingerprintedIds.Count > 0)
+        {
+            var provisionalIds = await db2.Songs
+                .IgnoreQueryFilters()
+                .Where(s => fingerprintedIds.Contains(s.Id))
+                .OnlyUpgradeProvisionals(db2.UpgradeRequests.IgnoreQueryFilters())
+                .Select(s => s.Id)
+                .ToListAsync(ct);
+            fingerprintedIds = fingerprintedIds.Except(provisionalIds).ToList();
+        }
         if (fingerprintedIds.Count > 0)
         {
             var priorityIds = enqueuePrefix is null
@@ -301,15 +302,19 @@ public class FingerprintBackgroundService(
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        var query = db.Songs
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-            .Where(s => s.Fingerprint == null || s.Fingerprint == string.Empty);
-
-        if (_permanentlyFailed.Count > 0)
-            query = query.Where(s => !_permanentlyFailed.Contains(s.Id));
-
-        return await query.CountAsync(ct);
+        return await WherePending(db.Songs.IgnoreQueryFilters().AsNoTracking()).CountAsync(ct);
     }
+
+    /// <summary>
+    /// The songs the sweep fingerprints: live, real files with no fingerprint, minus those fpcalc
+    /// already failed on while the file had its current size and mtime (persisted, so a restart does
+    /// not retry them; a changed file is retried).
+    /// </summary>
+    internal static IQueryable<SongMetadata> WherePending(IQueryable<SongMetadata> songs) =>
+        songs
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
+            .Where(s => s.Fingerprint == null || s.Fingerprint == string.Empty)
+            .Where(s => s.FingerprintError == null
+                || s.FingerprintFailedFileSizeBytes != s.FileSizeBytes
+                || s.FingerprintFailedLastModifiedUtc != s.LastModifiedUtc);
 }

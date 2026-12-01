@@ -105,7 +105,9 @@ public sealed class ArtistCreditHealer(
 
         if (healed > 0)
         {
-            await db.SaveChangesAsync(ct);
+            var vanished = await SelfHealSave.SaveSkippingVanishedSongsAsync(db, logger, ct);
+            healed -= vanished.Songs;
+            requeued -= vanished.Requeued;
             logger.LogInformation(
                 "Artist-credit self-heal: {Healed} songs backfilled with discrete artists, {Requeued} re-queued for re-tag",
                 healed, requeued);

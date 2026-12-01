@@ -2462,7 +2462,7 @@ export interface TrackLyricsResponse {
   isInstrumental?: boolean | null;
   synced?: string | null;
   plain?: string | null;
-  /** Which service the stored lyrics came from: "Lrclib" | "Genius". */
+  /** Which service the stored lyrics came from: "Lrclib" | "Genius" | "AppleMusic". */
   lyricsOrigin?: string | null;
   /** Genius's id for the lyrics' page, when `lyricsOrigin` is "Genius". */
   geniusSongId?: number | null;

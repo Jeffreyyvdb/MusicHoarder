@@ -164,7 +164,7 @@ public class ProviderApplicabilityTests
 
         // Processing advances SpotifyAPI's cooldown but leaves YeTracker's due attempt untouched.
         await pipeline.Orchestrator.ProcessSongAsync(song.Id);
-        pipeline.Channel.MarkProcessed();
+        pipeline.Channel.MarkProcessed(song.Id);
 
         // Second sweep must not re-enqueue the song forever over the unadvanceable YeTracker attempt.
         await pipeline.Service.SweepRetryableSongsAsync(CancellationToken.None);
@@ -287,7 +287,7 @@ public class ProviderApplicabilityTests
         var channel = new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker());
         var meterFactory = new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
         var orchestrator = new EnrichmentOrchestrator(
-            scopes, providers, new NoLyrics(), new NoLyrics(), options,
+            scopes, providers, new NoLyrics(), new NoLyrics(), new NoLyrics(), options,
             new FixedRuntimeSettings(options.Value), new PipelineMetrics(meterFactory),
             NullLogger<EnrichmentOrchestrator>.Instance);
         var service = new EnrichmentBackgroundService(
@@ -416,6 +416,7 @@ public class ProviderApplicabilityTests
                 providers,
                 new NoLyrics(),
                 new NoLyrics(),
+                new NoLyrics(),
                 options,
                 new FixedRuntimeSettings(options.Value),
                 Metrics,
@@ -504,7 +505,7 @@ public class ProviderApplicabilityTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
 
-    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService
+    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService, IAppleMusicLyricsService
     {
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
             => Task.FromResult<LyricsResult?>(null);

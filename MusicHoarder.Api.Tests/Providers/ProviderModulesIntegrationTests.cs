@@ -31,22 +31,42 @@ public class ProviderModulesIntegrationTests
     // ── Lyrics ─────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task LyricsFetcher_RespectsRuntimePriorityOrder_AndSkipsWhenAllDisabled()
+    public async Task LyricsFetcher_RespectsRuntimePriorityOrder_SyncedUpgrade_AndSkipsWhenAllDisabled()
     {
         var registry = new StaticProviderRegistry(
         [
             Descriptor(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, 100, true),
-            Descriptor(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, 200, true),
+            Descriptor(ProviderModuleIds.LyricsAppleMusic, ProviderCategory.Lyrics, 200, true),
+            Descriptor(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, 300, true),
         ]);
 
         var orderCalled = new List<string>();
+        var lrcLibSynced = true;
+        var appleSynced = true;
+
         var lrclib = new FakeLyricsProvider(
             ProviderModuleIds.LyricsLrcLib,
             supportsSynced: true,
             onFetch: _ =>
             {
                 orderCalled.Add("lrclib");
-                return new LyricsResult(SyncedLyrics: "[00:01.00] from lrclib", PlainLyrics: "from lrclib", IsInstrumental: false, Origin: LyricsOrigin.Lrclib);
+                return new LyricsResult(
+                    SyncedLyrics: lrcLibSynced ? "[00:01.00] from lrclib" : null,
+                    PlainLyrics: "from lrclib",
+                    IsInstrumental: false,
+                    Origin: LyricsOrigin.Lrclib);
+            });
+        var apple = new FakeLyricsProvider(
+            ProviderModuleIds.LyricsAppleMusic,
+            supportsSynced: true,
+            onFetch: _ =>
+            {
+                orderCalled.Add("apple");
+                return new LyricsResult(
+                    SyncedLyrics: appleSynced ? "[00:01.00] from apple" : null,
+                    PlainLyrics: "from apple",
+                    IsInstrumental: false,
+                    Origin: LyricsOrigin.AppleMusic);
             });
         var genius = new FakeLyricsProvider(
             ProviderModuleIds.LyricsGenius,
@@ -57,24 +77,50 @@ public class ProviderModulesIntegrationTests
                 return new LyricsResult(SyncedLyrics: null, PlainLyrics: "from genius", IsInstrumental: false, Origin: LyricsOrigin.Genius);
             });
 
-        var fetcher = new LyricsFetcher([lrclib, genius], registry);
+        var fetcher = new LyricsFetcher([lrclib, apple, genius], registry);
         var song = MakeSong("/a.mp3", "Artist", "Song");
 
-        // Default order: LRCLIB first.
+        // 1. Default order with LRCLIB synced: LRCLIB wins immediately without calling Apple or Genius.
         var defaultOutcome = await fetcher.FetchAsync(song, songHasNoLyrics: true);
         Assert.False(defaultOutcome.Skipped);
         Assert.Equal(LyricsOrigin.Lrclib, defaultOutcome.Result?.Origin);
         Assert.Equal(["lrclib"], orderCalled);
 
-        // Reorder Genius ahead of LRCLIB -> Genius answers first.
+        // 2. LRCLIB plain-only + Apple Music synced: Apple's synced lyrics beat LRCLIB's plain text.
         orderCalled.Clear();
-        await registry.ReorderCategoryAsync(ProviderCategory.Lyrics, [ProviderModuleIds.LyricsGenius, ProviderModuleIds.LyricsLrcLib]);
-        var reorderedOutcome = await fetcher.FetchAsync(song, songHasNoLyrics: true);
-        Assert.False(reorderedOutcome.Skipped);
-        Assert.Equal(LyricsOrigin.Genius, reorderedOutcome.Result?.Origin);
-        Assert.Equal(["genius"], orderCalled);
+        lrcLibSynced = false;
+        var upgradedOutcome = await fetcher.FetchAsync(song, songHasNoLyrics: true);
+        Assert.Equal(LyricsOrigin.AppleMusic, upgradedOutcome.Result?.Origin);
+        Assert.Equal(["lrclib", "apple"], orderCalled);
 
-        // Disable both -> returns Skipped without calling either provider.
+        // 3. Reorder Apple Music ahead of LRCLIB when both have synced: Apple answers first without calling LRCLIB.
+        orderCalled.Clear();
+        lrcLibSynced = true;
+        await registry.ReorderCategoryAsync(
+            ProviderCategory.Lyrics,
+            [ProviderModuleIds.LyricsAppleMusic, ProviderModuleIds.LyricsLrcLib, ProviderModuleIds.LyricsGenius]);
+        var appleFirst = await fetcher.FetchAsync(song, songHasNoLyrics: true);
+        Assert.Equal(LyricsOrigin.AppleMusic, appleFirst.Result?.Origin);
+        Assert.Equal(["apple"], orderCalled);
+
+        // 4. Toggle Apple Music off at runtime: LRCLIB runs next.
+        orderCalled.Clear();
+        await registry.SetEnabledAsync(ProviderModuleIds.LyricsAppleMusic, false);
+        var appleDisabled = await fetcher.FetchAsync(song, songHasNoLyrics: true);
+        Assert.Equal(LyricsOrigin.Lrclib, appleDisabled.Result?.Origin);
+        Assert.Equal(["lrclib"], orderCalled);
+
+        // 5. Reorder Genius ahead of LRCLIB when neither has synced: Genius plain text wins in priority order.
+        orderCalled.Clear();
+        lrcLibSynced = false;
+        await registry.ReorderCategoryAsync(
+            ProviderCategory.Lyrics,
+            [ProviderModuleIds.LyricsGenius, ProviderModuleIds.LyricsLrcLib, ProviderModuleIds.LyricsAppleMusic]);
+        var geniusFirstPlain = await fetcher.FetchAsync(song, songHasNoLyrics: true);
+        Assert.Equal(LyricsOrigin.Genius, geniusFirstPlain.Result?.Origin);
+        Assert.Equal(["genius", "lrclib"], orderCalled);
+
+        // 6. Disable all three -> returns Skipped without calling any provider.
         orderCalled.Clear();
         await registry.SetEnabledAsync(ProviderModuleIds.LyricsLrcLib, false);
         await registry.SetEnabledAsync(ProviderModuleIds.LyricsGenius, false);

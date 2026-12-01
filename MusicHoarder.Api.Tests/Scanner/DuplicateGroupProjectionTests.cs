@@ -131,7 +131,7 @@ public class DuplicateGroupProjectionTests
     {
         var keeper = Song(1, ".flac");
         var flagged = Song(2, ".mp3", bitrate: 320);
-        flagged.MarkAsDuplicate(keeper.Id);
+        flagged.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
         var songs = ById(keeper, flagged, Song(3, ".mp3", bitrate: 128));
         var links = new[]
         {

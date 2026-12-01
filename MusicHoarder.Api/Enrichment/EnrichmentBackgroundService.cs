@@ -575,7 +575,7 @@ public class EnrichmentBackgroundService(
             }
             finally
             {
-                pipelineChannel.MarkProcessed();
+                pipelineChannel.MarkProcessed(songId);
             }
         }
 

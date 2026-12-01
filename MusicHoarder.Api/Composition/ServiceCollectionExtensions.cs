@@ -398,7 +398,12 @@ public static class ServiceCollectionExtensions
         // Staged-source release: deletes a download's staged copy once its library copy is verified,
         // so downloads stop being stored twice. Own tracker (not a JobType) so the hourly sweep never
         // opens ingest runs; the purge service cancels it before deleting destination files.
-        services.AddSingleton<IAudioFileProbe, TagLibAudioFileProbe>();
+        services.AddSingleton<TagLibAudioFileProbe>();
+        services.AddSingleton<FfprobeAudioFileProbe>();
+        services.AddSingleton<IAudioFileProbe>(sp => new FallbackAudioFileProbe(
+            sp.GetRequiredService<TagLibAudioFileProbe>(),
+            sp.GetRequiredService<FfprobeAudioFileProbe>(),
+            sp.GetRequiredService<ILogger<FallbackAudioFileProbe>>()));
         services.AddSingleton<StagedSourceReleaseTracker>();
         services.AddScoped<StagedSourceReleaseService>();
         services.AddHostedService<StagedSourceReleaseBackgroundService>();
@@ -604,6 +609,25 @@ public static class ServiceCollectionExtensions
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
                 sp.GetRequiredService<ILogger<GeniusLyricsService>>(),
+                sp.GetRequiredService<TimeProvider>());
+        });
+
+        services.AddSingleton<IAppleMusicLyricsService>(sp =>
+        {
+            var httpClient = new HttpClient
+            {
+                BaseAddress = new Uri("https://lyrics.paxsenix.org/"),
+                Timeout = TimeSpan.FromSeconds(20),
+                DefaultRequestHeaders =
+                {
+                    { "User-Agent", "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)" }
+                }
+            };
+            return new AppleMusicLyricsService(
+                httpClient,
+                sp.GetRequiredService<IAppleMusicCatalogService>(),
+                sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
+                sp.GetRequiredService<ILogger<AppleMusicLyricsService>>(),
                 sp.GetRequiredService<TimeProvider>());
         });
 

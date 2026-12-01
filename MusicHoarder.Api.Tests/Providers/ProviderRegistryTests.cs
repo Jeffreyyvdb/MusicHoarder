@@ -368,6 +368,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.TracklistAppleMusic,
             ProviderModuleIds.TracklistYeTracker,
             ProviderModuleIds.LyricsLrcLib,
+            ProviderModuleIds.LyricsAppleMusic,
             ProviderModuleIds.LyricsGenius,
             ProviderModuleIds.LyricsAiTranscription,
             ProviderModuleIds.LyricsAiTranslation,
