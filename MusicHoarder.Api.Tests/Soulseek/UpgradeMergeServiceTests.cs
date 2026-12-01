@@ -257,7 +257,7 @@ public class UpgradeMergeServiceTests : IDisposable
         await using var db = CreateDbContext();
         var newFile = WriteStagingFile("better.flac");
         var target = TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128);
-        target.MarkAsDuplicate(11); // dedup raced and flagged target as duplicate of the provisional
+        target.MarkAsDuplicate(11, DuplicateFlagOwner.Detection); // dedup raced and flagged target as duplicate of the provisional
         db.Songs.AddRange(target, ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: newFile));
         await db.SaveChangesAsync();
@@ -286,7 +286,7 @@ public class UpgradeMergeServiceTests : IDisposable
         target.MarkBuildDone(Path.Combine(destinationDir, "Artist/2026 - Album/01 - Song.opus"));
         var occupant = TargetSong(12, WriteStagingFile("occupant.flac"), extension: ".flac", bitrate: 900);
         occupant.MarkBuildDone(sharedDestination);
-        occupant.MarkAsDuplicate(11);
+        occupant.MarkAsDuplicate(11, DuplicateFlagOwner.Detection);
         var newFile = WriteStagingFile("wrong.flac", bytes: 4096);
         var provisional = ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new");
         provisional.DurationSeconds = 95; // target is 200s → abort

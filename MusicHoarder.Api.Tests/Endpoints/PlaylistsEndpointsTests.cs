@@ -94,7 +94,7 @@ public class PlaylistsEndpointsTests
         await using (var raw = new MusicHoarderDbContext(options))
         {
             (await raw.Songs.SingleAsync(s => s.Id == 1)).SoftDelete();
-            (await raw.Songs.SingleAsync(s => s.Id == 3)).MarkAsDuplicate(2);
+            (await raw.Songs.SingleAsync(s => s.Id == 3)).MarkAsDuplicate(2, DuplicateFlagOwner.Detection);
             await raw.SaveChangesAsync();
         }
 

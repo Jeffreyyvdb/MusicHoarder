@@ -73,9 +73,9 @@ public class DuplicatesEndpointsTests
         await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
         var a = CreateSong(1, "/a/track.flac");
         var b = CreateSong(2, "/b/track.mp3");
-        b.MarkAsDuplicate(1);
+        b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
         var c = CreateSong(3, "/c/other.mp3");
-        c.MarkAsDuplicate(99); // flagged against a song OUTSIDE the dismissed set — must keep its flag
+        c.MarkAsDuplicate(99, DuplicateFlagOwner.Detection); // flagged against a song OUTSIDE the dismissed set — must keep its flag
         db.Songs.AddRange(a, b, c);
         db.SongDuplicateLinks.Add(new SongDuplicateLink
         {

@@ -66,7 +66,7 @@ public class ListDuplicatesEndpointTests
         var keeper = Song(1, ".flac");
         var lossy = Song(2, ".mp3", bitrate: 320);
         var unflagged = Song(3, ".mp3", bitrate: 128);
-        lossy.MarkAsDuplicate(keeper.Id);
+        lossy.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
         db.Songs.AddRange(keeper, lossy, unflagged);
         db.SongDuplicateLinks.AddRange(
             Link(1, 2, DuplicateMatchReason.ExactFingerprint, DuplicateConfidence.Confirmed),

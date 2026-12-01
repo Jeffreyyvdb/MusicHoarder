@@ -570,7 +570,7 @@ public class LibraryBuilderService(
                     logger.LogInformation(
                         "Flagging song {SongId} as duplicate of {WinnerId}: both resolve to the same destination path",
                         row.Id, pathCollisionDuplicates[row.Id]);
-                    row.MarkAsDuplicate(pathCollisionDuplicates[row.Id]);
+                    row.MarkAsDuplicate(pathCollisionDuplicates[row.Id], DuplicateFlagOwner.LibraryBuilder);
                 }
                 await db.SaveChangesAsync(ct);
             }
@@ -759,7 +759,7 @@ public class LibraryBuilderService(
                     logger.LogInformation(
                         "Flagging song {SongId} as duplicate of {WinnerId}: both resolve to the same already-built destination path",
                         row.Id, winnerId);
-                    row.MarkAsDuplicate(winnerId);
+                    row.MarkAsDuplicate(winnerId, DuplicateFlagOwner.LibraryBuilder);
                 }
                 else
                 {
@@ -892,7 +892,7 @@ public class LibraryBuilderService(
             var ids = duplicateOf.Keys.ToList();
             var rows = await db.Songs.IgnoreQueryFilters().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
             foreach (var row in rows)
-                row.MarkAsDuplicate(duplicateOf[row.Id]);
+                row.MarkAsDuplicate(duplicateOf[row.Id], DuplicateFlagOwner.LibraryBuilder);
             await db.SaveChangesAsync(ct);
         }
 
