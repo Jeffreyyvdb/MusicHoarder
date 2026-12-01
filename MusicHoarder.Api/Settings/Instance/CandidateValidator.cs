@@ -67,11 +67,28 @@ internal sealed class CandidateValidator(IConfiguration live, IServiceProvider s
     /// </summary>
     public IReadOnlyList<OptionsFailure> Check(ResolvedSettings candidate)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddConfiguration(live)
+        var builder = new ConfigurationBuilder()
+            .AddConfiguration(live);
+
+        // If the live overlay is currently suppressing Navidrome for key-loss / origin-mismatch
+        // recovery and the candidate clears that recovery state, unmask Navidrome:Enabled before
+        // validating so the real Navidrome validator checks the candidate.
+        if (!candidate.NavidromeDisabledForRecovery
+            && live is IConfigurationRoot root
+            && root.Providers.OfType<InstanceSettingsConfigurationProvider>().SingleOrDefault() is { } overlay
+            && overlay.Snapshot.NavidromeDisabledForRecovery)
+        {
+            builder.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Navidrome:Enabled"] = overlay.ReadOperatorValue("Navidrome:Enabled") ?? "true",
+            });
+        }
+
+        var configuration = builder
             .AddInMemoryCollection(candidate.Overlay)
             .Build();
 
+        using var lifetime = (IDisposable)configuration;
         var failures = new List<OptionsFailure>();
         foreach (var probe in InstanceSettingsCatalog.All.Select(d => d.Probe).Distinct())
         {

@@ -22,13 +22,13 @@ public class LyricsTranscriptionOptions
     public bool Enabled { get; set; } = true;
 
     /// <summary>OpenAI-compatible base URL (no trailing slash needed); <c>/audio/transcriptions</c> is appended.</summary>
-    public string BaseUrl { get; set; } = "https://api.groq.com/openai/v1";
+    public string BaseUrl { get; set; } = "https://api.openai.com/v1";
 
     /// <summary>API key sent as <c>Authorization: Bearer</c>. Empty disables transcription. Always from env/secret.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
     /// <summary>Transcription model id. Must support verbose_json timestamps (e.g. <c>whisper-large-v3</c>).</summary>
-    public string Model { get; set; } = "whisper-large-v3";
+    public string Model { get; set; } = "whisper-1";
 
     /// <summary>Per-call timeout. Whole-song uploads + transcription can take a while on long tracks.</summary>
     [Range(10, 600)]

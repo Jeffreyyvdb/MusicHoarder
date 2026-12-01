@@ -23,9 +23,11 @@ public class OpenAiCompatibleChatClient(
 
     public bool IsConfigured => options.CurrentValue.IsConfigured;
 
+    public bool IsConfiguredFor(QualityGradingOptions snapshot) => snapshot.IsConfigured;
+
     public async Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default)
     {
-        var opts = options.CurrentValue;
+        var opts = request.Options ?? options.CurrentValue;
         if (!opts.IsConfigured)
             throw new InvalidOperationException("Quality grading is not configured (missing BaseUrl/ApiKey).");
 

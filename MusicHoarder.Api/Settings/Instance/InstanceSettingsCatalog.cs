@@ -45,15 +45,30 @@ public static class InstanceSettingsCatalog
     private static readonly Dictionary<string, SettingDefinition> ByKey =
         All.ToDictionary(d => d.Key, StringComparer.Ordinal);
 
+    /// <summary>
+    /// Credentials paired with a configurable endpoint URL. A deployment-pinned credential locks its
+    /// origin to the deployment's value; changing the origin of a saved credential requires entering
+    /// a replacement credential (or clearing it) in the same save and is enforced at startup.
+    /// </summary>
+    public static readonly IReadOnlyList<CredentialOriginBinding> CredentialOriginBindings =
+    [
+        new(ByKey["QualityGrading:ApiKey"], ByKey["QualityGrading:BaseUrl"]),
+        new(ByKey["LyricsTranscription:ApiKey"], ByKey["LyricsTranscription:BaseUrl"]),
+        new(ByKey["Navidrome:Password"], ByKey["Navidrome:BaseUrl"]),
+    ];
+
     /// <summary>Null for a key this build does not know, such as a row a newer build left.</summary>
     public static SettingDefinition? Find(string key) => ByKey.GetValueOrDefault(key);
 
-    // The baked values above are what older compose files inject. "openai/gpt-4o-mini" (the compose
-    // default of May 2026) and .env.example's RESEND_FROM_ADDRESS=auth@example.com are left out on
-    // purpose: neither equals today's effective default, so reading them as "unset" would move
-    // someone's effective value.
+    // The baked values above are what existing compose files inject via ${VAR:-default}. Three of
+    // them (QualityGrading:Model, LyricsTranscription:BaseUrl and :Model) differ from the bare API
+    // options defaults so bare installs keep OpenAI/whisper-1/gpt-4o-mini while compose installs keep
+    // Groq/whisper-large-v3/deepseek-v4-flash as their effective default when unpinned.
+    // .env.example's RESEND_FROM_ADDRESS=auth@example.com is left out on purpose.
     private static SettingDefinition Def<TOptions>(string section, Expression<Func<TOptions, string>> property,
         SettingKind kind, SettingGroup group, string composeVariable, params string[] composeBaked)
         where TOptions : class, new()
         => SettingDefinition.Define(section, property, kind, group, composeVariable, composeBaked);
 }
+
+public sealed record CredentialOriginBinding(SettingDefinition Credential, SettingDefinition Origin);

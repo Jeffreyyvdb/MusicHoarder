@@ -106,8 +106,8 @@ public class InstanceSettingsEndpointsTests : IAsyncLifetime
         Assert.Equal("ai-grading", model.GetProperty("group").GetString());
         Assert.Equal("text", model.GetProperty("kind").GetString());
         Assert.Equal("default", model.GetProperty("source").GetString());
-        Assert.Equal("deepseek/deepseek-v4-flash", model.GetProperty("value").GetString());
-        Assert.Equal("deepseek/deepseek-v4-flash", model.GetProperty("defaultValue").GetString());
+        Assert.Equal("openai/gpt-4o-mini", model.GetProperty("value").GetString());
+        Assert.Equal("openai/gpt-4o-mini", model.GetProperty("defaultValue").GetString());
         Assert.True(model.GetProperty("hasValue").GetBoolean());
         Assert.False(model.GetProperty("hasSavedValue").GetBoolean());
         Assert.Equal(JsonValueKind.Null, model.GetProperty("pinnedBy").ValueKind);

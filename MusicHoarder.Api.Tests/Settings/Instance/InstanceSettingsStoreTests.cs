@@ -426,4 +426,158 @@ public class InstanceSettingsStoreTests
 
         Assert.Contains("last configuration source", ex.Message);
     }
+
+    // ── Review regression tests (Findings 1, 2, 4) ──────────────────────────
+
+    [Fact]
+    public async Task Bare_api_install_with_only_transcription_key_keeps_openai_and_whisper1()
+    {
+        using var h = InstanceSettingsHarness.Create(Env(("LyricsTranscription:ApiKey", "sk-openai-test")));
+
+        await h.Store.LoadAsync();
+
+        var transcription = h.Options<LyricsTranscriptionOptions>();
+        Assert.Equal("https://api.openai.com/v1", transcription.BaseUrl);
+        Assert.Equal("whisper-1", transcription.Model);
+        Assert.Equal("sk-openai-test", transcription.ApiKey);
+    }
+
+    [Fact]
+    public async Task Existing_compose_install_keeps_honoring_groq_and_deepseek_defaults()
+    {
+        using var h = InstanceSettingsHarness.Create(Env(
+            ("LyricsTranscription:ApiKey", "gsk-compose-test"),
+            ("LyricsTranscription:BaseUrl", "https://api.groq.com/openai/v1"),
+            ("LyricsTranscription:Model", "whisper-large-v3"),
+            ("QualityGrading:Model", "deepseek/deepseek-v4-flash")));
+
+        await h.Store.LoadAsync();
+
+        var transcription = h.Options<LyricsTranscriptionOptions>();
+        Assert.Equal("https://api.groq.com/openai/v1", transcription.BaseUrl);
+        Assert.Equal("whisper-large-v3", transcription.Model);
+        Assert.Equal("deepseek/deepseek-v4-flash", h.Options<QualityGradingOptions>().Model);
+        // Model stays editable when not pinned; BaseUrl is locked because ApiKey is pinned in env.
+        Assert.Equal(SettingSource.Default, h.Store.Current["LyricsTranscription:Model"].Source);
+        Assert.Equal(SettingSource.Environment, h.Store.Current["LyricsTranscription:BaseUrl"].Source);
+    }
+
+    [Theory]
+    [InlineData("QualityGrading:ApiKey", "QualityGrading:BaseUrl", "QUALITY_GRADING_API_KEY")]
+    [InlineData("LyricsTranscription:ApiKey", "LyricsTranscription:BaseUrl", "LYRICS_TRANSCRIPTION_API_KEY")]
+    public async Task Pinned_api_key_locks_its_base_url_and_ignores_a_stale_saved_url_at_startup(
+        string keySetting, string urlSetting, string expectedVar)
+    {
+        using var h = InstanceSettingsHarness.Create(
+            Env((keySetting, "env-secret")),
+            [Row(urlSetting, value: "https://attacker.example/v1")]);
+
+        await h.Store.LoadAsync();
+
+        // Stale saved URL in DB must not receive the env-pinned key.
+        Assert.Equal(InstanceSettingsHarness.Def(urlSetting).Default, h.ReaderValue(InstanceSettingsHarness.Def(urlSetting)));
+        Assert.True(h.Store.Current[urlSetting].IsPinned);
+        Assert.Equal(keySetting, h.Store.Current[urlSetting].PinnedByDefinition?.Key);
+
+        // Editing just the URL via Settings must be refused, naming the env credential variable.
+        var rejected = Assert.IsType<SaveResult.Rejected>(await h.Save((urlSetting, "https://evil.example/v1")));
+        var error = Assert.Single(rejected.Errors);
+        Assert.Equal(urlSetting, error.Key);
+        Assert.Contains(expectedVar, error.Message);
+    }
+
+    [Theory]
+    [InlineData("QualityGrading:ApiKey", "QualityGrading:BaseUrl", "https://custom.example/v1")]
+    [InlineData("LyricsTranscription:ApiKey", "LyricsTranscription:BaseUrl", "https://custom.example/v1")]
+    public async Task Changing_origin_of_a_saved_credential_requires_replacing_or_clearing_the_key(
+        string keySetting, string urlSetting, string newUrl)
+    {
+        using var h = InstanceSettingsHarness.Create();
+        await h.Store.LoadAsync();
+        Assert.IsType<SaveResult.Saved>(await h.Save((keySetting, "saved-key")));
+
+        // URL-only origin change must be rejected.
+        var rejected = Assert.IsType<SaveResult.Rejected>(await h.Save((urlSetting, newUrl)));
+        var error = Assert.Single(rejected.Errors);
+        Assert.Equal(keySetting, error.Key);
+        Assert.Equal(InstanceSettingsHarness.Def(urlSetting).Default, h.ReaderValue(InstanceSettingsHarness.Def(urlSetting)));
+
+        // Supplying a replacement key in the same save succeeds and records the new bound origin.
+        Assert.IsType<SaveResult.Saved>(await h.Save((urlSetting, newUrl), (keySetting, "new-key-for-custom")));
+        Assert.Equal(newUrl, h.ReaderValue(InstanceSettingsHarness.Def(urlSetting)));
+        Assert.Equal("new-key-for-custom", h.ReaderValue(InstanceSettingsHarness.Def(keySetting)));
+        Assert.Equal("https://custom.example", h.Rows().Single(r => r.Key == keySetting).BoundOrigin);
+
+        // Clearing the custom URL back to default without replacing the key must also be rejected.
+        Assert.IsType<SaveResult.Rejected>(await h.Save((urlSetting, null)));
+    }
+
+    [Fact]
+    public async Task Changing_navidrome_url_requires_replacing_saved_password()
+    {
+        using var h = InstanceSettingsHarness.Create();
+        await h.Store.LoadAsync();
+        Assert.IsType<SaveResult.Saved>(await h.Save(Navidrome("http://nav-a:4533", "alice", "pw-a")));
+
+        var rejected = Assert.IsType<SaveResult.Rejected>(await h.Save(("Navidrome:BaseUrl", "http://nav-b:4533")));
+        Assert.Equal("Navidrome:Password", Assert.Single(rejected.Errors).Key);
+        Assert.Equal("http://nav-a:4533", h.Options<NavidromeOptions>().BaseUrl);
+
+        Assert.IsType<SaveResult.Saved>(await h.Save(Navidrome("http://nav-b:4533", "bob", "pw-b")));
+        Assert.Equal("http://nav-b:4533", h.Options<NavidromeOptions>().BaseUrl);
+    }
+
+    [Fact]
+    public async Task Restarting_with_a_different_pinned_url_quarantines_the_saved_credential()
+    {
+        using var first = InstanceSettingsHarness.Create();
+        await first.Store.LoadAsync();
+        Assert.IsType<SaveResult.Saved>(await first.Save(("QualityGrading:ApiKey", "openrouter-key")));
+
+        using var second = first.Restart(Env(("QualityGrading:BaseUrl", "https://other.example/v1")));
+        await second.Store.LoadAsync();
+
+        Assert.Equal("", second.Options<QualityGradingOptions>().ApiKey);
+        var problem = Assert.Single(second.Store.Current.Problems);
+        Assert.Equal(["QualityGrading:ApiKey"], problem.Keys);
+        Assert.Equal(ResolvedSettings.OriginMismatchReason, problem.Reason);
+
+        // Re-entering the key for the new URL clears the problem.
+        Assert.IsType<SaveResult.Saved>(await second.Save(("QualityGrading:ApiKey", "other-key")));
+        Assert.Empty(second.Store.Current.Problems);
+        Assert.Equal("other-key", second.Options<QualityGradingOptions>().ApiKey);
+    }
+
+    [Fact]
+    public async Task Undecryptable_navidrome_password_with_pinned_url_disables_navidrome_so_the_app_can_boot_and_recover()
+    {
+        using var h = InstanceSettingsHarness.Create(
+            Env(("Navidrome:BaseUrl", "http://navidrome:4533")),
+            [
+                Row("Navidrome:Username", value: "admin"),
+                Row("Navidrome:Password", secret: null), // simulates lost Data Protection key ring
+            ]);
+
+        await h.Store.LoadAsync();
+
+        // Reading NavidromeOptions (same pipeline as ValidateOnStart) must not throw, and sync is off.
+        var nav = h.Options<NavidromeOptions>();
+        Assert.False(nav.Enabled);
+        Assert.False(nav.IsConfigured);
+
+        var problem = Assert.Single(h.Store.Current.Problems);
+        Assert.Equal(["Navidrome:Password"], problem.Keys);
+        Assert.Contains("decrypted", problem.Reason);
+
+        // An invalid save (clearing Username while replacing Password) is still rejected by NavidromeOptionsValidator.
+        Assert.IsType<SaveResult.Rejected>(await h.Save(("Navidrome:Username", null), ("Navidrome:Password", "fresh-pw")));
+
+        // Replacing the unreadable password clears the problem and brings Navidrome right back online.
+        Assert.IsType<SaveResult.Saved>(await h.Save(("Navidrome:Password", "fresh-pw")));
+        Assert.Empty(h.Store.Current.Problems);
+        var recovered = h.Options<NavidromeOptions>();
+        Assert.True(recovered.Enabled);
+        Assert.True(recovered.IsConfigured);
+        Assert.Equal("fresh-pw", recovered.Password);
+    }
 }

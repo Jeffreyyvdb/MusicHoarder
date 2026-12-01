@@ -15,5 +15,12 @@ public class InstanceSetting
     /// <summary>Reads null when the key ring that encrypted it is gone.</summary>
     public string? SecretValue { get; set; }
 
+    /// <summary>
+    /// For credentials paired with a configurable endpoint URL, the normalized origin
+    /// (<c>scheme://host[:port]</c>) the credential was saved for. Enforced on save and at startup so
+    /// a saved key is never sent to a different host.
+    /// </summary>
+    public string? BoundOrigin { get; set; }
+
     public DateTime UpdatedAtUtc { get; set; }
 }

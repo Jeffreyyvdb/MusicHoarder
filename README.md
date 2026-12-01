@@ -105,7 +105,7 @@ a mock-up. The image above follows your GitHub light or dark theme.</sub>
 - **Synced lyrics + AI transcription** — fetches time-synced (karaoke-style) or plain lyrics from
   LRCLIB, falls back to Genius's plain lyrics when LRCLIB has none (`MusicEnricher:EnableGeniusLyrics`,
   on by default), and embeds them into the built file. *Optional, experimental:* when no lyrics exist
-  anywhere, an OpenAI-compatible **Whisper** pass (default `whisper-large-v3` on Groq; repoint it at OpenAI or a
+  anywhere, an OpenAI-compatible **Whisper** pass (default `whisper-1` outside Compose, `whisper-large-v3` in Compose on Groq; repoint it at OpenAI or a
   self-hosted model) transcribes the audio into a fresh synced `.lrc` — stored **separately** from
   any curated lyrics and clearly marked, so it never overwrites the real thing. No key → the
   feature is just off.

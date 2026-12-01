@@ -73,8 +73,8 @@ public sealed record InstanceSettingsResponse(
             s.HasValue,
             s.HasSavedValue,
             s.Definition.IsSecret ? null : s.Value,
-            s.Definition.IsSecret ? null : s.Definition.Default,
-            s.IsPinned ? new PinView(s.Definition.ComposeVariable, s.Definition.ConfigVariable) : null))],
+            s.Definition.IsSecret ? null : s.DefaultValue,
+            s.PinnedByDefinition is { } pin ? new PinView(pin.ComposeVariable, pin.ConfigVariable) : null))],
         settings.Problems);
 
     private static string Group(SettingGroup group) => group switch

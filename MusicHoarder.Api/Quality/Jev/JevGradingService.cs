@@ -107,7 +107,7 @@ public sealed class JevGradingService(
         GraderSubjectKind kind, int subjectId, string expectedFingerprint, CancellationToken ct = default)
     {
         var opts = gradingOptions.CurrentValue;
-        if (!chatClient.IsConfigured || !options.CurrentValue.Enabled)
+        if (!chatClient.IsConfiguredFor(opts) || !options.CurrentValue.Enabled)
             return new TrialRunResult(TrialRunStatus.NotConfigured);
 
         using var scope = scopeFactory.CreateScope();

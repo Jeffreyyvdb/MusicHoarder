@@ -14,5 +14,28 @@ public class ResendOptions
     /// "From" address (e.g. <c>auth@yourdomain.com</c>). Must be on a domain you've verified
     /// in the Resend dashboard.
     /// </summary>
-    public string FromAddress { get; set; } = "noreply@musichoarder.local";
+    public const string PlaceholderAddress = "noreply@musichoarder.local";
+    public string FromAddress { get; set; } = PlaceholderAddress;
+
+    public static bool IsValidSender(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
+            return false;
+
+        if (!System.Net.Mail.MailAddress.TryCreate(value, out var address))
+            return false;
+
+        if (string.IsNullOrWhiteSpace(address.User) || string.IsNullOrWhiteSpace(address.Host))
+            return false;
+
+        var host = address.Host;
+        return host.Contains('.')
+            && !host.StartsWith('.')
+            && !host.EndsWith('.')
+            && !host.Contains("..", StringComparison.Ordinal)
+            && !host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(address.Address, PlaceholderAddress, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool CanSend => !string.IsNullOrWhiteSpace(ApiKey) && IsValidSender(FromAddress);
 }

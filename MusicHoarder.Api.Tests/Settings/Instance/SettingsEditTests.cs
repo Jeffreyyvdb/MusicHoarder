@@ -33,6 +33,11 @@ public class SettingsEditTests
     [InlineData("QualityGrading:BaseUrl", "/relative/path")]
     [InlineData("QualityGrading:BaseUrl", "ftp://example.test/")]
     [InlineData("Resend:FromAddress", "no-at-sign")]
+    [InlineData("Resend:FromAddress", "@")]
+    [InlineData("Resend:FromAddress", "noreply@musichoarder.local")]
+    [InlineData("Resend:FromAddress", "auth@localhost")]
+    [InlineData("Resend:FromAddress", "auth@.example.com")]
+    [InlineData("Resend:FromAddress", "auth@example..com")]
     public void A_bad_value_is_refused_and_the_error_names_the_key_not_the_value(string key, string value)
     {
         var ok = Parse(new() { [key] = value }, out var edit, out var errors);
@@ -52,9 +57,9 @@ public class SettingsEditTests
     }
 
     [Theory]
-    [InlineData("noreply@musichoarder.local")]
+    [InlineData("auth@example.com")]
     [InlineData("MusicHoarder <auth@example.test>")]
-    public void An_email_is_checked_loosely_because_resend_accepts_a_display_name(string value) =>
+    public void A_verified_domain_sender_or_display_name_is_accepted(string value) =>
         Assert.True(Parse(new() { ["Resend:FromAddress"] = value }, out _, out _));
 
     [Fact]

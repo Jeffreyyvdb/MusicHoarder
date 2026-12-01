@@ -28,16 +28,15 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
         _logger = logger;
     }
 
-    public bool IsConsoleFallback => string.IsNullOrWhiteSpace(_options.CurrentValue.ApiKey);
+    public bool IsConsoleFallback => !_options.CurrentValue.CanSend;
 
-    public async Task SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
+    public async Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
     {
         var opts = _options.CurrentValue;
-        if (user.Role == UserRole.Demo || string.IsNullOrWhiteSpace(opts.ApiKey))
+        if (user.Role == UserRole.Demo || !opts.CanSend)
         {
             _logger.LogDebug("Skipping Resend (demo user or no API key); using console fallback.");
-            await _fallback.SendAsync(user, magicLinkUrl, ct);
-            return;
+            return await _fallback.SendAsync(user, magicLinkUrl, ct);
         }
 
         var payload = new
@@ -61,17 +60,17 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
             _logger.LogError("Resend send failed {Status}: {Body}", (int)response.StatusCode, body);
             throw new InvalidOperationException($"Resend send failed: {(int)response.StatusCode}");
         }
+        return LinkDelivery.Email;
     }
 
-    public async Task SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
+    public async Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
     {
         // Only the owner can mint invites (RequireAdmin on the endpoint), so no demo
         // short-circuit is needed here — the inviter is never the demo account.
         var opts = _options.CurrentValue;
-        if (string.IsNullOrWhiteSpace(opts.ApiKey))
+        if (!opts.CanSend)
         {
-            await _fallback.SendInviteAsync(inviter, inviteeEmail, inviteUrl, ct);
-            return;
+            return await _fallback.SendInviteAsync(inviter, inviteeEmail, inviteUrl, ct);
         }
 
         var inviterName = string.IsNullOrWhiteSpace(inviter.DisplayName) ? "A MusicHoarder user" : inviter.DisplayName;
@@ -98,5 +97,6 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
             _logger.LogError("Resend invite send failed {Status}: {Body}", (int)response.StatusCode, body);
             throw new InvalidOperationException($"Resend invite send failed: {(int)response.StatusCode}");
         }
+        return LinkDelivery.Email;
     }
 }

@@ -518,6 +518,7 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Key);
             entity.Property(e => e.Key).HasMaxLength(128);
+            entity.Property(e => e.BoundOrigin).HasMaxLength(512);
             if (_secretProtector is not null)
                 entity.Property(e => e.SecretValue).HasConversion(new ProtectedStringConverter(_secretProtector));
         });

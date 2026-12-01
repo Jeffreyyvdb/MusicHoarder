@@ -16,7 +16,7 @@ public sealed class ConsoleMagicLinkSender : IMagicLinkSender
 
     public bool IsConsoleFallback => true;
 
-    public Task SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
+    public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
     {
         // Log the server-generated user id + role rather than the email: the email is
         // user-influenced (log forging, CWE-117) and PII. Id + Role still identifies the
@@ -28,10 +28,10 @@ public sealed class ConsoleMagicLinkSender : IMagicLinkSender
         _logger.LogInformation(
             "[MAGIC LINK] for user {UserId} ({Role}): {Url}",
             user.Id, user.Role, sanitizedUrl);
-        return Task.CompletedTask;
+        return Task.FromResult(LinkDelivery.Console);
     }
 
-    public Task SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
+    public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
     {
         // Same CWE-117 posture as SendAsync: log the inviter's server-generated id, not emails
         // (the invitee address is owner-typed input), and CRLF-strip the URL.
@@ -42,6 +42,6 @@ public sealed class ConsoleMagicLinkSender : IMagicLinkSender
         _logger.LogInformation(
             "[FRIEND INVITE] minted by user {UserId}: {Url}",
             inviter.Id, sanitizedUrl);
-        return Task.CompletedTask;
+        return Task.FromResult(LinkDelivery.Console);
     }
 }

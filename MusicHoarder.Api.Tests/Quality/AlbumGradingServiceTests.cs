@@ -203,6 +203,78 @@ public class AlbumGradingServiceTests
             NullLogger<AlbumGradingService>.Instance);
     }
 
+    [Fact]
+    public async Task Live_model_change_mid_album_grade_does_not_mislabel_the_persisted_grade()
+    {
+        await using var db = CreateDb();
+        var albumId = await SeedFetchedAlbumWithOwnedSongs(db);
+
+        var monitor = new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
+        {
+            BaseUrl = "https://openrouter.ai/api/v1",
+            ApiKey = "sk-test",
+            Model = "album/model-a",
+        });
+
+        string? sentModel = null;
+        var chatClient = new OpenAiCompatibleChatClient(
+            new HttpClient(new CaptureAlbumModelHandler(m => sentModel = m)),
+            monitor,
+            NullLogger<OpenAiCompatibleChatClient>.Instance);
+        var enricher = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/s",
+            DestinationDirectory = "/d",
+        });
+        var factory = new MutatingAlbumDossierFactory(
+            new AlbumGradingDossierFactory(),
+            () => monitor.CurrentValue = new QualityGradingOptions
+            {
+                BaseUrl = "https://openrouter.ai/api/v1",
+                ApiKey = "sk-test",
+                Model = "album/model-b",
+            });
+
+        var svc = new AlbumGradingService(
+            new SimpleScopeFactory(db), chatClient, factory, new StubOwnerLookup(),
+            enricher, monitor, NullLogger<AlbumGradingService>.Instance);
+
+        var result = await svc.GradeAlbumAsync(albumId);
+
+        Assert.Equal(GradeOutcome.Graded, result.Outcome);
+        Assert.Equal("album/model-a", sentModel);
+        Assert.Equal("album/model-a", result.Grade!.Model);
+    }
+
+    private sealed class MutatingAlbumDossierFactory(IAlbumGradingDossierFactory inner, Action onBuild) : IAlbumGradingDossierFactory
+    {
+        public AlbumGradingDossier Build(
+            CanonicalAlbum album, IReadOnlyList<OwnedSongForGrading> ownedSongs,
+            IReadOnlyDictionary<int, SongQualityVerdict> latestSongVerdicts, double titleThreshold)
+        {
+            var dossier = inner.Build(album, ownedSongs, latestSongVerdicts, titleThreshold);
+            onBuild();
+            return dossier;
+        }
+    }
+
+    private sealed class CaptureAlbumModelHandler(Action<string?> onModel) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            onModel(doc.RootElement.GetProperty("model").GetString());
+            const string reply = """
+            {"choices":[{"message":{"content":"{\"score\":85,\"verdict\":\"Good\",\"summary\":\"Clean\",\"issues\":[]}"},"finish_reason":"stop"}]}
+            """;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(reply, System.Text.Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
     private sealed class FakeChatClient(bool configured, string content) : IChatCompletionClient
     {
         public int CallCount { get; private set; }

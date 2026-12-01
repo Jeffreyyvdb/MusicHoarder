@@ -61,6 +61,31 @@ public class FriendsEndpointsTests
     }
 
     [Fact]
+    public async Task CreateInvite_reports_actual_delivery_when_sender_falls_back_to_console()
+    {
+        var (options, auth) = Setup();
+        await using var db = OwnerContext(options);
+        var sender = new FlippingInviteSender();
+
+        var response = Value(await FriendsEndpoints.CreateInvite(
+            new FriendsEndpoints.CreateInviteRequest("friend@example.com", SendEmail: true),
+            new DefaultHttpContext(), db, OwnerAccessor(), auth, sender, Frontend(), CancellationToken.None));
+
+        // Even though IsConsoleFallback was false before sending, the actual delivery was Console.
+        Assert.False(GetProperty<bool>(response, "EmailSent"));
+        Assert.True(GetProperty<bool>(response, "EmailInLogs"));
+    }
+
+    private sealed class FlippingInviteSender : IMagicLinkSender
+    {
+        public bool IsConsoleFallback => false;
+        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
+            => Task.FromResult(LinkDelivery.Console);
+        public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
+            => Task.FromResult(LinkDelivery.Console);
+    }
+
+    [Fact]
     public async Task ListInvites_shows_only_active_ones()
     {
         var (options, auth) = Setup();

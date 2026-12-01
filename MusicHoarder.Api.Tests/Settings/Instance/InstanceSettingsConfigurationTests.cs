@@ -85,6 +85,196 @@ public class InstanceSettingsConfigurationTests
         Assert.Contains("AddInstanceSettings", ex.Message);
     }
 
+    [Fact]
+    public async Task Lower_provider_reload_keeps_pin_detection_and_options_monitor_on_the_same_snapshot()
+    {
+        var lower = new ReloadableProvider(new Dictionary<string, string?>
+        {
+            ["MusicEnricher:SourceDirectory"] = "/s",
+            ["MusicEnricher:DestinationDirectory"] = "/d",
+            ["QualityGrading:Model"] = "model-a",
+        });
+
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        ((IConfigurationBuilder)builder.Configuration).Add(new ReloadableSource(lower));
+        builder.Configuration.AddInstanceSettings();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton<IServer, NoServer>();
+        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
+        builder.Services.AddMusicHoarderOptions();
+        builder.Services.AddInstanceSettingsServices();
+        await using var app = builder.Build();
+
+        var store = app.Services.GetRequiredService<InstanceSettingsStore>();
+        var monitor = app.Services.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>();
+        await store.LoadAsync();
+        Assert.Equal("model-a", monitor.CurrentValue.Model);
+        Assert.Equal("model-a", store.Current["QualityGrading:Model"].Value);
+        Assert.Equal("", monitor.CurrentValue.ApiKey);
+
+        // 1. Pinned value changes in the lower provider -> both monitor and Settings API see model-b.
+        lower.Set("QualityGrading:Model", "model-b");
+        Assert.Equal("model-b", monitor.CurrentValue.Model);
+        Assert.Equal("model-b", store.Current["QualityGrading:Model"].Value);
+        Assert.Equal(SettingSource.Environment, store.Current["QualityGrading:Model"].Source);
+
+        // 2. Key first supplied after startup -> no longer hidden by the overlay, and locks BaseUrl.
+        lower.Set("QualityGrading:ApiKey", "late-env-key");
+        Assert.Equal("late-env-key", monitor.CurrentValue.ApiKey);
+        Assert.Equal(SettingSource.Environment, store.Current["QualityGrading:ApiKey"].Source);
+        Assert.True(store.Current["QualityGrading:ApiKey"].HasValue);
+        Assert.True(store.Current["QualityGrading:BaseUrl"].IsPinned);
+
+        // 3. Clearing the pinned model in the lower provider restores the default in both.
+        lower.Set("QualityGrading:Model", null);
+        Assert.Equal(new QualityGradingOptions().Model, monitor.CurrentValue.Model);
+        Assert.Equal(SettingSource.Default, store.Current["QualityGrading:Model"].Source);
+    }
+
+    [Fact]
+    public async Task Real_host_with_validate_on_start_boots_when_navidrome_password_is_undecryptable_under_pinned_url()
+    {
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Auth:OwnerEmail"] = "owner@example.test",
+            ["MusicEnricher:SourceDirectory"] = "/s",
+            ["MusicEnricher:DestinationDirectory"] = "/d",
+            ["Navidrome:BaseUrl"] = "http://navidrome:4533",
+        });
+        builder.Configuration.AddInstanceSettings();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton<IServer, NoServer>();
+        var dbName = Guid.NewGuid().ToString("N");
+        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+        builder.Services.AddMusicHoarderOptions();
+        builder.Services.AddInstanceSettingsServices();
+        await using var app = builder.Build();
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            db.InstanceSettings.AddRange(
+                new InstanceSetting { Key = "Navidrome:Username", Value = "admin", UpdatedAtUtc = DateTime.UtcNow },
+                new InstanceSetting { Key = "Navidrome:Password", SecretValue = null, UpdatedAtUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        var store = app.Services.GetRequiredService<InstanceSettingsStore>();
+        await store.LoadAsync();
+
+        // Starting the host runs ValidateOnStart() for NavidromeOptions — must succeed.
+        await app.StartAsync();
+        try
+        {
+            var nav = app.Services.GetRequiredService<IOptionsMonitor<NavidromeOptions>>().CurrentValue;
+            Assert.False(nav.Enabled);
+            Assert.False(nav.IsConfigured);
+            Assert.Single(store.Current.Problems);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public void Candidate_validator_disposes_its_temporary_configuration_root_so_reloads_do_not_leak_memory()
+    {
+        var lower = new ReloadableProvider(new Dictionary<string, string?>
+        {
+            ["MusicEnricher:SourceDirectory"] = "/s",
+            ["MusicEnricher:DestinationDirectory"] = "/d",
+        });
+
+        var config = new ConfigurationManager();
+        ((IConfigurationBuilder)config).Add(new ReloadableSource(lower));
+        config.AddInstanceSettings();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddLogging();
+        services.AddMusicHoarderOptions();
+        using var sp = services.BuildServiceProvider();
+        var validator = new CandidateValidator(config, sp);
+
+        var registrationsBefore = lower.LiveChangeTokenCallbacks;
+        for (var i = 0; i < 10; i++)
+        {
+            var candidate = ResolvedSettings.Resolve(
+                new Dictionary<string, string?>(),
+                new Dictionary<string, string> { ["QualityGrading:ApiKey"] = $"rejected-secret-{i}" });
+            Assert.Empty(validator.Check(candidate));
+        }
+
+        // Disposing each temporary configuration root unregisters its reload callback immediately.
+        Assert.Equal(registrationsBefore, lower.LiveChangeTokenCallbacks);
+    }
+
+    private sealed class ReloadableSource(ReloadableProvider provider) : IConfigurationSource
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => provider;
+    }
+
+    private sealed class ReloadableProvider : IConfigurationProvider
+    {
+        private readonly Dictionary<string, string?> _data;
+        private TrackingToken _token = new();
+
+        public ReloadableProvider(Dictionary<string, string?> initial) =>
+            _data = new Dictionary<string, string?>(initial, StringComparer.OrdinalIgnoreCase);
+
+        public int LiveChangeTokenCallbacks => _token.ActiveCallbacks;
+
+        public void Set(string key, string? value)
+        {
+            if (value is null) _data.Remove(key);
+            else _data[key] = value;
+
+            var previous = Interlocked.Exchange(ref _token, new TrackingToken());
+            previous.Trigger();
+        }
+
+        public bool TryGet(string key, out string? value) => _data.TryGetValue(key, out value);
+        public void Set(string key, string? value, bool _) => Set(key, value);
+        void IConfigurationProvider.Set(string key, string? value) => _data[key] = value;
+        public Microsoft.Extensions.Primitives.IChangeToken GetReloadToken() => _token;
+        public void Load() { }
+        public IEnumerable<string> GetChildKeys(IEnumerable<string> earlierKeys, string? parentPath) => earlierKeys;
+
+        private sealed class TrackingToken : Microsoft.Extensions.Primitives.IChangeToken
+        {
+            private readonly CancellationTokenSource _cts = new();
+            private int _active;
+
+            public int ActiveCallbacks => Volatile.Read(ref _active);
+            public bool HasChanged => _cts.IsCancellationRequested;
+            public bool ActiveChangeCallbacks => true;
+
+            public IDisposable RegisterChangeCallback(Action<object?> callback, object? state)
+            {
+                Interlocked.Increment(ref _active);
+                var reg = _cts.Token.Register(callback, state);
+                return new TrackedRegistration(this, reg);
+            }
+
+            public void Trigger() => _cts.Cancel();
+
+            private sealed class TrackedRegistration(TrackingToken owner, CancellationTokenRegistration inner) : IDisposable
+            {
+                private int _disposed;
+                public void Dispose()
+                {
+                    if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                    {
+                        inner.Dispose();
+                        Interlocked.Decrement(ref owner._active);
+                    }
+                }
+            }
+        }
+    }
+
     /// <summary>WebApplication wants a server to exist; nothing here listens.</summary>
     private sealed class NoServer : IServer
     {

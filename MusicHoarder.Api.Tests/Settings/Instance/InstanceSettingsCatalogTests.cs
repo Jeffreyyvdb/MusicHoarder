@@ -45,7 +45,7 @@ public partial class InstanceSettingsCatalogTests
     }
 
     [Fact]
-    public void Effective_defaults_equal_what_compose_injected_until_this_release()
+    public void Bare_api_defaults_stay_backwards_compatible_and_compose_baked_values_match_compose()
     {
         var withBaked = InstanceSettingsCatalog.All.Where(d => d.ComposeBakedValues.Count > 0).ToList();
 
@@ -53,11 +53,13 @@ public partial class InstanceSettingsCatalogTests
             ComposeInjectedUntilThisRelease.Keys.Order(),
             withBaked.Select(d => d.Key).Order());
         foreach (var def in withBaked)
-        {
-            var injected = ComposeInjectedUntilThisRelease[def.Key];
-            Assert.Equal(injected, def.Default);
-            Assert.Equal([injected], def.ComposeBakedValues);
-        }
+            Assert.Equal([ComposeInjectedUntilThisRelease[def.Key]], def.ComposeBakedValues);
+
+        // Bare API installs (no Compose env) must keep the pre-PR defaults so an install with only
+        // LyricsTranscription__ApiKey keeps calling OpenAI with whisper-1.
+        Assert.Equal("https://api.openai.com/v1", InstanceSettingsCatalog.Find("LyricsTranscription:BaseUrl")!.Default);
+        Assert.Equal("whisper-1", InstanceSettingsCatalog.Find("LyricsTranscription:Model")!.Default);
+        Assert.Equal("openai/gpt-4o-mini", InstanceSettingsCatalog.Find("QualityGrading:Model")!.Default);
     }
 
     [Fact]

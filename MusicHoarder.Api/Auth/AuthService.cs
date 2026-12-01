@@ -115,9 +115,10 @@ public sealed class AuthService : IAuthService
             rawToken,
             forApp: string.Equals(client, "app", StringComparison.OrdinalIgnoreCase));
 
+        LinkDelivery delivery;
         try
         {
-            await _sender.SendAsync(user, callbackUrl, ct).ConfigureAwait(false);
+            delivery = await _sender.SendAsync(user, callbackUrl, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -126,7 +127,7 @@ public sealed class AuthService : IAuthService
         }
 
         // In Development, return the dev URL so devs can click without checking email.
-        var devUrl = _hostEnv.IsDevelopment() && _sender.IsConsoleFallback ? callbackUrl : null;
+        var devUrl = _hostEnv.IsDevelopment() && delivery == LinkDelivery.Console ? callbackUrl : null;
         return new RequestLinkResult(devUrl);
     }
 

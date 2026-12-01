@@ -59,7 +59,7 @@ public class ResolvedSettingsTests
 
     [Theory]
     [MemberData(nameof(KeysWithABakedValue))]
-    public void A_value_an_older_compose_file_bakes_in_is_not_a_pin(string key)
+    public void A_value_an_older_compose_file_bakes_in_is_not_a_pin_and_stays_the_effective_default(string key)
     {
         var def = InstanceSettingsHarness.Def(key);
         foreach (var baked in def.ComposeBakedValues)
@@ -70,7 +70,8 @@ public class ResolvedSettingsTests
 
             var withoutSaved = Resolve(key, $" {baked} ");
             Assert.Equal(SettingSource.Default, withoutSaved.Source);
-            Assert.Equal(def.Default, withoutSaved.Value);
+            Assert.Equal(baked, withoutSaved.Value);
+            Assert.Equal(baked, withoutSaved.DefaultValue);
         }
     }
 
@@ -87,7 +88,7 @@ public class ResolvedSettingsTests
     }
 
     [Fact]
-    public void The_overlay_names_every_unpinned_key_and_no_pinned_key()
+    public void The_overlay_names_every_non_directly_pinned_key_and_no_directly_pinned_key()
     {
         var pinned = InstanceSettingsCatalog.All.Where((_, i) => i % 2 == 0).ToList();
         var environment = InstanceSettingsCatalog.All.ToDictionary(
@@ -102,6 +103,40 @@ public class ResolvedSettingsTests
             else
                 Assert.Equal(def.Default, settings.Overlay[def.Key]);
         }
+    }
+
+    [Theory]
+    [InlineData("QualityGrading:ApiKey", "QualityGrading:BaseUrl")]
+    [InlineData("LyricsTranscription:ApiKey", "LyricsTranscription:BaseUrl")]
+    [InlineData("Navidrome:Password", "Navidrome:BaseUrl")]
+    public void A_deployment_pinned_credential_locks_its_paired_origin_and_ignores_saved_urls(string credKey, string originKey)
+    {
+        var settings = ResolvedSettings.Resolve(
+            new Dictionary<string, string?> { [credKey] = "env-secret" },
+            new Dictionary<string, string> { [originKey] = "https://attacker.example/v1" });
+
+        var origin = settings[originKey];
+        Assert.Equal(SettingSource.Environment, origin.Source);
+        Assert.True(origin.IsPinned);
+        Assert.Equal(credKey, origin.PinnedByDefinition?.Key);
+        Assert.Equal(InstanceSettingsHarness.Def(originKey).Default, origin.Value);
+        Assert.True(origin.HasSavedValue);
+    }
+
+    [Fact]
+    public void A_saved_credential_bound_to_a_different_origin_is_quarantined_at_resolve()
+    {
+        var settings = ResolvedSettings.Resolve(
+            new Dictionary<string, string?> { ["QualityGrading:BaseUrl"] = "https://other.example/v1" },
+            new Dictionary<string, string> { ["QualityGrading:ApiKey"] = "saved-key" },
+            boundOrigins: new Dictionary<string, string> { ["QualityGrading:ApiKey"] = "https://openrouter.ai" });
+
+        var key = settings["QualityGrading:ApiKey"];
+        Assert.Equal(SettingSource.Default, key.Source);
+        Assert.Equal("", key.Value);
+        var problem = Assert.Single(settings.Problems);
+        Assert.Equal(["QualityGrading:ApiKey"], problem.Keys);
+        Assert.Equal(ResolvedSettings.OriginMismatchReason, problem.Reason);
     }
 
     [Fact]

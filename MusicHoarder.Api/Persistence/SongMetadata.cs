@@ -380,6 +380,14 @@ public class SongMetadata
     public bool? LikeLastSyncedValue { get; set; }
 
     /// <summary>
+    /// Normalized Navidrome server + username (<c>baseUrl|username</c>) that
+    /// <see cref="LikeLastSyncedValue"/> and <see cref="NavidromeSongId"/> belong to. When Navidrome
+    /// switches to another server or account, any row synced to a different target is treated as
+    /// having no merge base so missing stars on the new account never remove local likes.
+    /// </summary>
+    public string? LikeLastSyncedTarget { get; set; }
+
+    /// <summary>
     /// Cached Navidrome (Subsonic) <c>media_file</c> id, resolved during sync by path/MBID/fuzzy
     /// match. An optimization for star/unstar; the reconciler re-resolves it when null.
     /// </summary>
@@ -401,7 +409,12 @@ public class SongMetadata
     }
 
     /// <summary>Records the like value the sync has reconciled with Navidrome (the merge base).</summary>
-    public void MarkLikeSynced(bool liked) => LikeLastSyncedValue = liked;
+    public void MarkLikeSynced(bool liked, string? target = null)
+    {
+        LikeLastSyncedValue = liked;
+        if (target is not null)
+            LikeLastSyncedTarget = target;
+    }
 
     // --- Provider attempts ---
 

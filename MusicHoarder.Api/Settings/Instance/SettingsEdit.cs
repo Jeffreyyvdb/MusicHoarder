@@ -39,8 +39,8 @@ public sealed class SettingsEdit
     /// <summary>
     /// Boundary parse of the wire body. An absent key is untouched; null or blank clears; anything
     /// else is trimmed and set. Rejects an unknown key, a value over <see cref="MaxValueLength"/>
-    /// characters or holding a control character, a URL that is not absolute http(s), and an email
-    /// without an <c>@</c>. Resend accepts <c>Name &lt;addr@host&gt;</c>, so the email check stays loose.
+    /// characters or holding a control character, a URL that is not absolute http(s), and an invalid
+    /// or placeholder sender address (display names like <c>Name &lt;addr@host&gt;</c> are accepted).
     /// Pin checks need the current snapshot and belong to the store.
     /// </summary>
     public static bool TryParse(
@@ -89,8 +89,8 @@ public sealed class SettingsEdit
             SettingKind.Url when !Uri.TryCreate(value, UriKind.Absolute, out var uri)
                 || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
                 => "Must be an absolute http(s) URL.",
-            SettingKind.Email when !value.Contains('@', StringComparison.Ordinal)
-                => "Must contain an @.",
+            SettingKind.Email when !Auth.ResendOptions.IsValidSender(value)
+                => "Enter a sender address on your verified Resend domain.",
             _ => null,
         };
     }
