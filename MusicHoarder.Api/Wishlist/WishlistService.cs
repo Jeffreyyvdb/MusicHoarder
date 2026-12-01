@@ -218,12 +218,20 @@ public class WishlistService(
             await RecordSourceTracksAsync(source, OrderedItemIds(remoteOrder, itemIdBySpotifyId), ct);
 
             // Spotify redraws a playlist's mosaic cover under a new URL when its tracks change, so the
-            // one stored when the source was added goes stale.
+            // one stored when the source was added goes stale. The tracks are saved by now, so a failed
+            // lookup keeps the stored cover rather than failing the sync.
             if (source.SourceType == WishlistSourceType.Playlist && !string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
             {
-                var lookup = await spotifyApi.GetPlaylistAsync(source.SpotifyPlaylistId, ct);
-                if (lookup is { Found: true, Playlist: { } described })
-                    Describe(source, described.Name, described.ImageUrl);
+                try
+                {
+                    var lookup = await spotifyApi.GetPlaylistAsync(source.SpotifyPlaylistId, ct);
+                    if (lookup is { Found: true, Playlist: { } described })
+                        Describe(source, described.Name, described.ImageUrl);
+                }
+                catch (HttpRequestException ex)
+                {
+                    logger.LogWarning(ex, "Wishlist source {SourceId}: could not refresh the playlist's name and cover", source.Id);
+                }
             }
         }
 
