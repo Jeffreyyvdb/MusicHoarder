@@ -174,11 +174,13 @@ public sealed class AudioAssetRegistry(
 
         var storedPath = ContentPath(staged.Sha256, staged.Container);
         var parked = !File.Exists(storedPath);
-        if (parked && !File.Exists(DownloadPublication.HiddenPathFor(storedPath)))
+        if (parked)
+            // Always replace atomically through Park rather than reusing an existing .part file:
+            // same hash means same bytes, and replacing guarantees a fresh mtime and avoids losing
+            // the file if an abandonment sweep or concurrent publish removes the previous .part.
             DownloadPublication.Park(staged.Path, storedPath);
         else
-            // Same name, so same bytes: already stored, or already parked by this batch or one that
-            // died before publishing. A parked file is always whole, so it is published as it is.
+            // Same name, so same bytes: already stored and published.
             DeleteStaged(staged.Path);
 
         if (existing is not null)

@@ -324,7 +324,9 @@ public class IndexService(
         List<SongMetadata> created, List<SongMetadata> revived, CancellationToken ct)
     {
         var promoted = new List<SongMetadata>();
-        var downloadRoot = options.Value.DownloadDirectory;
+        var downloadRoot = string.IsNullOrWhiteSpace(options.Value.DownloadDirectory)
+            ? null
+            : NormalizeRootPrefix(options.Value.DownloadDirectory);
         var rows = created.Concat(revived)
             .Where(s => SongOriginResolver.IsUnder(s.SourcePath, downloadRoot))
             .ToList();

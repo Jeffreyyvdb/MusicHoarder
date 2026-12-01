@@ -160,6 +160,10 @@ public class WishlistDownloadProcessor(
                     // the download intact and just falls back to whatever tags the file carries.
                     if (result.Success && result.FilePath is not null)
                     {
+                        // Refresh mtime right away so recovery's age cutoff measures when this file
+                        // arrived in staging, even if a provider kept an old upstream timestamp and
+                        // tag stamping below fails.
+                        DownloadPublication.TouchNow(result.FilePath);
                         // ResolveAlbum: an item that reached the downloader without an album (a pasted
                         // YouTube video) is filed as a single named after the track — a blank ALBUM tag
                         // is what routes a build into a shared "Unknown Album" folder.
@@ -212,100 +216,95 @@ public class WishlistDownloadProcessor(
         var parked = new List<(WishlistItem Item, string Path)>();
         // Hosted downloads link to assets: hold the claim from the first store to the save.
         using var assetClaim = hosted && results.Count > 0 ? await AudioAssetRegistry.ClaimAsync(ct) : null;
-        // A file parked for a batch that never saves would be claimed by nothing.
-        var saved = false;
-        try
+        ct.ThrowIfCancellationRequested();
+
+        foreach (var item in toDownload)
         {
-            foreach (var item in toDownload)
+            if (!results.TryGetValue(item.Id, out var entry))
             {
-                if (!results.TryGetValue(item.Id, out var entry))
-                {
-                    // Cancelled before this item ran — revert the optimistic Downloading mark to Pending
-                    // so the next run retries it (without inflating AttemptCount).
-                    item.Status = WishlistItemStatus.Pending;
-                    item.UpdatedAtUtc = finishedAt;
-                    continue;
-                }
-
-                var (result, providerName, unavailableProvider, video, staged) = entry;
-                item.DownloadProvider = providerName;
+                // Cancelled before this item ran — revert the optimistic Downloading mark to Pending
+                // so the next run retries it (without inflating AttemptCount).
+                item.Status = WishlistItemStatus.Pending;
                 item.UpdatedAtUtc = finishedAt;
-
-                string? filePath = null;
-                if (result.Success && result.FilePath is not null)
-                {
-                    var placed = hosted
-                        ? await StoreHostedAsync(db, staged, ct)
-                        : ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
-                    if (placed is not { } place)
-                    {
-                        item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
-                        progressTracker.IncrementFailed();
-                        continue;
-                    }
-                    filePath = NormalizePath(place.Path);
-                    if (place.Parked)
-                        parked.Add((item, filePath));
-                }
-
-                if (result.Success && filePath is not null)
-                {
-                    item.Status = WishlistItemStatus.Downloaded;
-                    item.AttemptCount += 1;
-                    item.NextAttemptAtUtc = null;
-                    // A retried item that fetched a different file no longer describes its earlier song.
-                    if (item.DownloadedFilePath != filePath)
-                        item.DownloadedSongId = null;
-                    item.DownloadedFilePath = filePath;
-                    item.DownloadedSourceId = Truncate(result.SourceId, 128);
-                    item.LastError = null;
-                    // Delivered by a provider behind one that was down: remember which, so the upgrade
-                    // sweep offers this song to the preferred provider once it is reachable again.
-                    if (unavailableProvider is not null)
-                        item.FallbackFromProvider = unavailableProvider;
-                    if (video is { Success: true, FilePath: not null })
-                    {
-                        item.DownloadedVideoFilePath = NormalizePath(video.FilePath);
-                        item.DownloadedVideoYouTubeId = video.YouTubeVideoId;
-                        // Offset 0 by construction only when the audio was extracted from this very video.
-                        item.DownloadedVideoIsSameSource =
-                            result.SourceId is not null && video.YouTubeVideoId == result.SourceId;
-                    }
-                    downloadedCount++;
-                    progressTracker.IncrementDownloaded();
-                }
-                else if (!result.FallsThrough)
-                {
-                    // A reachable provider tried and failed: counts as an attempt, retried with backoff.
-                    item.MarkFailed(result.Error, opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
-                    progressTracker.IncrementFailed();
-                }
-                else if (unavailableProvider is not null)
-                {
-                    // The chain ran out, but a provider was never reached — the down one might well have
-                    // had the track, so this is neither NotFound nor a real attempt. Wait and try again.
-                    item.Defer(unavailableProvider, result.Unavailable ? result.Error : "not reached", opts.WishlistDownloadRetryBaseMinutes, finishedAt);
-                    progressTracker.IncrementFailed();
-                }
-                else
-                {
-                    item.Status = WishlistItemStatus.NotFound;
-                    item.AttemptCount += 1;
-                    item.NextAttemptAtUtc = null;
-                    item.LastError = result.Error;
-                    progressTracker.IncrementNotFound();
-                }
+                continue;
             }
 
-            await db.SaveChangesAsync(ct);
-            saved = true;
+            var (result, providerName, unavailableProvider, video, staged) = entry;
+            item.DownloadProvider = providerName;
+            item.UpdatedAtUtc = finishedAt;
+
+            string? filePath = null;
+            if (result.Success && result.FilePath is not null)
+            {
+                var placed = hosted
+                    ? await StoreHostedAsync(db, staged, ct)
+                    : ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
+                if (placed is not { } place)
+                {
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                    progressTracker.IncrementFailed();
+                    continue;
+                }
+                filePath = NormalizePath(place.Path);
+                if (place.Parked)
+                    parked.Add((item, filePath));
+            }
+
+            if (result.Success && filePath is not null)
+            {
+                item.Status = WishlistItemStatus.Downloaded;
+                item.AttemptCount += 1;
+                item.NextAttemptAtUtc = null;
+                // A retried item that fetched a different file no longer describes its earlier song.
+                if (item.DownloadedFilePath != filePath)
+                    item.DownloadedSongId = null;
+                item.DownloadedFilePath = filePath;
+                item.DownloadedSourceId = Truncate(result.SourceId, 128);
+                item.LastError = null;
+                // Delivered by a provider behind one that was down: remember which, so the upgrade
+                // sweep offers this song to the preferred provider once it is reachable again.
+                if (unavailableProvider is not null)
+                    item.FallbackFromProvider = unavailableProvider;
+                if (video is { Success: true, FilePath: not null })
+                {
+                    item.DownloadedVideoFilePath = NormalizePath(video.FilePath);
+                    item.DownloadedVideoYouTubeId = video.YouTubeVideoId;
+                    // Offset 0 by construction only when the audio was extracted from this very video.
+                    item.DownloadedVideoIsSameSource =
+                        result.SourceId is not null && video.YouTubeVideoId == result.SourceId;
+                }
+                downloadedCount++;
+                progressTracker.IncrementDownloaded();
+            }
+            else if (!result.FallsThrough)
+            {
+                // A reachable provider tried and failed: counts as an attempt, retried with backoff.
+                item.MarkFailed(result.Error, opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                progressTracker.IncrementFailed();
+            }
+            else if (unavailableProvider is not null)
+            {
+                // The chain ran out, but a provider was never reached — the down one might well have
+                // had the track, so this is neither NotFound nor a real attempt. Wait and try again.
+                item.Defer(unavailableProvider, result.Unavailable ? result.Error : "not reached", opts.WishlistDownloadRetryBaseMinutes, finishedAt);
+                progressTracker.IncrementFailed();
+            }
+            else
+            {
+                item.Status = WishlistItemStatus.NotFound;
+                item.AttemptCount += 1;
+                item.NextAttemptAtUtc = null;
+                item.LastError = result.Error;
+                progressTracker.IncrementNotFound();
+            }
         }
-        finally
-        {
-            if (!saved)
-                foreach (var (_, path) in parked)
-                    DownloadPublication.Discard(path);
-        }
+
+        // Not cancellable once files have been moved out of staging, and we intentionally do not
+        // discard parked files if this save throws: a save failure can be ambiguous (committed in
+        // Postgres before the client saw the ack), and in Hosted mode a .part path is shared by
+        // hash across overlapping processes. Parked files stay hidden from scans; recovery either
+        // publishes them (if committed) or sweeps them once AbandonedAfter elapses.
+        await db.SaveChangesAsync(CancellationToken.None);
 
         // Only now may the files appear where a scan finds them. Not cancellable: once the items are
         // saved, a file still parked is published by the next RecoverParkedDownloads instead.
@@ -353,7 +352,8 @@ public class WishlistDownloadProcessor(
                 if (File.Exists(path))
                     continue;
                 logger.LogWarning(ex, "Could not publish download {Path}", Logging.LogSanitizer.ForLog(path));
-                DownloadPublication.Discard(path);
+                // Do not delete the parked file here: in Hosted mode another committed item can
+                // share it, and if the follow-up save fails, recovery still needs it.
                 item.DownloadedFilePath = null;
                 item.DownloadedSourceId = null;
                 item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
@@ -364,56 +364,122 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
-    /// Finishes what a crash between a batch's save and its publish left undone: a Downloaded item whose
-    /// file is still parked gets it published. Then removes what batches that never saved left behind,
-    /// in staging and parked in the download root; their items were reset to Pending and download
-    /// again. Only files a day old go: during a deploy the previous API may still be running a batch.
+    /// Finishes what a crash between a batch's save and its publish left undone: any parked file whose
+    /// final path is claimed by a Downloaded wishlist item gets published. Then removes what batches
+    /// that never saved (or hard kills mid-park) left behind in staging, parked files, and park temp
+    /// files; only files a day old go, since during a deploy the previous API may still be running a
+    /// batch.
     /// </summary>
-    public async Task RecoverParkedDownloadsAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+    public async Task RecoverParkedDownloadsAsync(MusicHoarderDbContext db, CancellationToken ct)
     {
-        var paths = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId
-                && w.Status == WishlistItemStatus.Downloaded
-                && w.DownloadedSongId == null
-                && w.DownloadedFilePath != null)
-            .Select(w => w.DownloadedFilePath!)
-            .ToListAsync(ct);
-        foreach (var path in paths.Distinct())
+        var opts = options.Value;
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(opts.DownloadDirectory) && Directory.Exists(opts.DownloadDirectory))
+            roots.Add(NormalizePath(opts.DownloadDirectory));
+        var contentStore = opts.ResolvedContentStoreDirectory;
+        if (!string.IsNullOrWhiteSpace(contentStore) && Directory.Exists(contentStore))
         {
-            if (File.Exists(path) || !File.Exists(DownloadPublication.HiddenPathFor(path)))
-                continue;
-            try
+            var normalizedStore = NormalizePath(contentStore);
+            if (roots.All(r => !string.Equals(r, normalizedStore, StringComparison.Ordinal)
+                && !SongOriginResolver.IsUnder(normalizedStore, r)))
+                roots.Add(normalizedStore);
+        }
+
+        var staging = string.IsNullOrWhiteSpace(opts.DownloadDirectory) ? null : StagingDirectory(opts);
+        var normalizedStaging = staging is null ? null : NormalizePath(staging);
+        if (roots.Count == 0 && (staging is null || !Directory.Exists(staging)))
+            return;
+
+        var cutoff = DateTime.UtcNow - AbandonedAfter;
+        // AttributesToSkip = 0 is required on Linux: EnumerationOptions defaults to skipping Hidden,
+        // and dot-files (.*.part, .*.part.tmp, dot-files in .staging) carry FileAttributes.Hidden on Unix.
+        var allFiles = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = 0,
+        };
+
+        var parkedFiles = new List<(string HiddenPath, string FinalPath)>();
+        foreach (var root in roots)
+        {
+            foreach (var file in Directory.EnumerateFiles(root, DownloadPublication.ParkedPattern, allFiles))
             {
-                DownloadPublication.Publish(path);
-                logger.LogInformation("Published parked download {Path}", Logging.LogSanitizer.ForLog(path));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(ex, "Could not publish parked download {Path}", Logging.LogSanitizer.ForLog(path));
+                var normalized = NormalizePath(file);
+                if (normalizedStaging is not null && SongOriginResolver.IsUnder(normalized, normalizedStaging))
+                    continue;
+                if (DownloadPublication.FinalPathFor(normalized) is { } finalPath)
+                    parkedFiles.Add((normalized, finalPath));
             }
         }
 
-        var root = options.Value.DownloadDirectory;
-        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
-            return;
-        var cutoff = DateTime.UtcNow - AbandonedAfter;
-        var staging = StagingDirectory(options.Value);
-        var abandoned = Directory.Exists(staging)
-            ? Directory.EnumerateFiles(staging, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-            : [];
-        var parkedInRoot = Directory.EnumerateFiles(root, ".*.part", new EnumerationOptions { IgnoreInaccessible = true });
-        foreach (var file in abandoned.Concat(parkedInRoot))
+        if (parkedFiles.Count > 0)
         {
-            try
+            var claimedPaths = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var chunk in parkedFiles.Select(p => p.FinalPath).Distinct(StringComparer.Ordinal).Chunk(500))
             {
-                if (File.GetLastWriteTimeUtc(file) < cutoff)
-                    File.Delete(file);
+                var found = await db.WishlistItems
+                    .IgnoreQueryFilters()
+                    .Where(w => w.Status == WishlistItemStatus.Downloaded
+                        && w.DownloadedFilePath != null
+                        && chunk.Contains(w.DownloadedFilePath))
+                    .Select(w => w.DownloadedFilePath!)
+                    .Distinct()
+                    .ToListAsync(ct);
+                claimedPaths.UnionWith(found);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+            foreach (var (hiddenPath, finalPath) in parkedFiles)
             {
-                logger.LogWarning(ex, "Could not delete abandoned download {Path}", Logging.LogSanitizer.ForLog(file));
+                if (claimedPaths.Contains(finalPath))
+                {
+                    var alreadyPublished = File.Exists(finalPath);
+                    try
+                    {
+                        DownloadPublication.Publish(finalPath);
+                        if (!alreadyPublished)
+                            logger.LogInformation("Published parked download {Path}", Logging.LogSanitizer.ForLog(finalPath));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        logger.LogWarning(ex, "Could not publish parked download {Path}", Logging.LogSanitizer.ForLog(finalPath));
+                    }
+                }
+                else
+                {
+                    TryDeleteIfAbandoned(hiddenPath, cutoff);
+                }
             }
+        }
+
+        foreach (var root in roots)
+        {
+            foreach (var file in Directory.EnumerateFiles(root, DownloadPublication.TempPattern, allFiles))
+            {
+                var normalized = NormalizePath(file);
+                if (normalizedStaging is not null && SongOriginResolver.IsUnder(normalized, normalizedStaging))
+                    continue;
+                TryDeleteIfAbandoned(normalized, cutoff);
+            }
+        }
+
+        if (staging is not null && Directory.Exists(staging))
+        {
+            foreach (var file in Directory.EnumerateFiles(staging, "*", allFiles))
+                TryDeleteIfAbandoned(file, cutoff);
+        }
+    }
+
+    private void TryDeleteIfAbandoned(string file, DateTime cutoff)
+    {
+        try
+        {
+            if (File.GetLastWriteTimeUtc(file) < cutoff)
+                File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not delete abandoned download {Path}", Logging.LogSanitizer.ForLog(file));
         }
     }
 

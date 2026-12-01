@@ -39,9 +39,9 @@ public class DownloadBackgroundService(
             // mid-fetch (we're between runs here, so a Downloading item can only be stale).
             try
             {
-                await RunInScopeAsync(async (db, processor, ownerId) =>
+                await RunInScopeAsync(async (db, processor, _) =>
                 {
-                    await processor.RecoverParkedDownloadsAsync(db, ownerId, stoppingToken);
+                    await processor.RecoverParkedDownloadsAsync(db, stoppingToken);
                     return 0;
                 }, stoppingToken);
                 await RunInScopeAsync((db, processor, ownerId) =>

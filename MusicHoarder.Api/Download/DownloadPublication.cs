@@ -8,6 +8,9 @@ namespace MusicHoarder.Api.Download;
 /// </summary>
 public static class DownloadPublication
 {
+    public const string ParkedPattern = ".*.part";
+    public const string TempPattern = ".*.part.tmp";
+
     public static string HiddenPathFor(string finalPath)
     {
         var directory = Path.GetDirectoryName(finalPath) ?? string.Empty;
@@ -15,24 +18,55 @@ public static class DownloadPublication
     }
 
     /// <summary>
+    /// Inverse of <see cref="HiddenPathFor"/>: returns the final path a parked file belongs to,
+    /// or null when <paramref name="hiddenPath"/> is not a parked name.
+    /// </summary>
+    public static string? FinalPathFor(string hiddenPath)
+    {
+        var fileName = Path.GetFileName(hiddenPath);
+        if (!fileName.StartsWith('.') || !fileName.EndsWith(".part", StringComparison.Ordinal) || fileName.Length <= 6)
+            return null;
+        var directory = Path.GetDirectoryName(hiddenPath) ?? string.Empty;
+        return Path.Combine(directory, fileName[1..^5]).Replace('\\', '/');
+    }
+
+    /// <summary>
     /// Moves <paramref name="source"/> to the hidden name for <paramref name="finalPath"/>. A move across
     /// volumes is a copy, so it goes through a temporary name of its own first: the hidden name only
-    /// ever holds a whole file.
+    /// ever holds a whole file. Stamps the modification time before renaming so recovery's age cutoff
+    /// measures when the file was parked rather than the provider's original timestamp.
     /// </summary>
     public static void Park(string source, string finalPath)
     {
         var directory = Path.GetDirectoryName(finalPath)!;
         Directory.CreateDirectory(directory);
-        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.part.tmp");
         try
         {
             File.Move(source, temporary);
+            TouchNow(temporary);
             File.Move(temporary, HiddenPathFor(finalPath), overwrite: true);
         }
         catch
         {
             TryDelete(temporary);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Best-effort refresh of <paramref name="path"/>'s last-write time to now so recovery's
+    /// abandonment sweep does not mistake a freshly downloaded or parked file with an old upstream
+    /// timestamp for an abandoned leftover.
+    /// </summary>
+    public static void TouchNow(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
