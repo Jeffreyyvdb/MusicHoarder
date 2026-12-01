@@ -396,7 +396,12 @@ public static class ServiceCollectionExtensions
         // Staged-source release: deletes a download's staged copy once its library copy is verified,
         // so downloads stop being stored twice. Own tracker (not a JobType) so the hourly sweep never
         // opens ingest runs; the purge service cancels it before deleting destination files.
-        services.AddSingleton<IAudioFileProbe, TagLibAudioFileProbe>();
+        services.AddSingleton<TagLibAudioFileProbe>();
+        services.AddSingleton<FfprobeAudioFileProbe>();
+        services.AddSingleton<IAudioFileProbe>(sp => new FallbackAudioFileProbe(
+            sp.GetRequiredService<TagLibAudioFileProbe>(),
+            sp.GetRequiredService<FfprobeAudioFileProbe>(),
+            sp.GetRequiredService<ILogger<FallbackAudioFileProbe>>()));
         services.AddSingleton<StagedSourceReleaseTracker>();
         services.AddScoped<StagedSourceReleaseService>();
         services.AddHostedService<StagedSourceReleaseBackgroundService>();

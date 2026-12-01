@@ -202,6 +202,30 @@ public class SongMetadata
     /// private-setter flags are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
     /// <c>SongColumnSet</c>, so do not read them on light-projected entities.</summary>
     public bool HasFingerprint { get; private set; }
+
+    /// <summary>
+    /// Why fpcalc last failed on this file, with the <see cref="FileSizeBytes"/> and
+    /// <see cref="LastModifiedUtc"/> it had then. The fingerprint sweep skips the row while both
+    /// stamps still match, so an unreadable file is not retried on every API start; a changed file
+    /// (a re-scan writes the new size and mtime) is retried. Cleared by a successful fingerprint.
+    /// </summary>
+    public string? FingerprintError { get; set; }
+    public long? FingerprintFailedFileSizeBytes { get; set; }
+    public DateTime? FingerprintFailedLastModifiedUtc { get; set; }
+
+    public void MarkFingerprintFailed(string? reason)
+    {
+        FingerprintError = Truncate(string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason, MaxErrorLength);
+        FingerprintFailedFileSizeBytes = FileSizeBytes;
+        FingerprintFailedLastModifiedUtc = LastModifiedUtc;
+    }
+
+    public void ClearFingerprintFailure()
+    {
+        FingerprintError = null;
+        FingerprintFailedFileSizeBytes = null;
+        FingerprintFailedLastModifiedUtc = null;
+    }
     public int? Bitrate { get; set; }
 
     /// <summary>
@@ -1179,6 +1203,22 @@ public class SongMetadata
         LibraryBuildError = null;
         LibraryBuildAttempts = 0;
         DestinationPath = destinationPath;
+        PreviousDestinationPath = null;
+    }
+
+    /// <summary>
+    /// A duplicate row gives its library file up to the row that was just built over the same path.
+    /// The file is now the other row's bytes, so this row must not keep claiming it: two rows holding
+    /// one path is what made the staged-source release re-check (and skip) the duplicate every sweep,
+    /// and what would let a later delete or rebuild of the duplicate remove the keeper's file. Back to
+    /// Pending with no path and no <see cref="PreviousDestinationPath"/> (that would make a rebuild
+    /// delete the keeper's file as "its old copy"); duplicates are never build candidates, so it rests
+    /// there until un-retired, and then builds fresh through the path guards.
+    /// </summary>
+    public void YieldDestinationPath()
+    {
+        LibraryBuildStatus = LibraryBuildStatus.Pending;
+        DestinationPath = null;
         PreviousDestinationPath = null;
     }
 

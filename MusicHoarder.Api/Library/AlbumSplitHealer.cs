@@ -250,12 +250,15 @@ public sealed class AlbumSplitHealer(
             }
         }
 
-        if (correctedIds.Count > 0)
+        var corrected = correctedIds.Count;
+        if (corrected > 0)
         {
-            await db.SaveChangesAsync(ct);
+            var vanished = await SelfHealSave.SaveSkippingVanishedSongsAsync(db, logger, ct);
+            corrected -= vanished.Songs;
+            requeued -= vanished.Requeued;
         }
 
-        return new AlbumSplitHealResult(groupsHealed, correctedIds.Count, requeued);
+        return new AlbumSplitHealResult(groupsHealed, corrected, requeued);
     }
 
     private sealed record PreparedGroup(AlbumGroupKey Key, List<SongMetadata> Members, AlbumIdentity Identity);

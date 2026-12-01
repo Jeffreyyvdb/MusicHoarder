@@ -82,7 +82,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
         if (frameCounts.TryGetValue(key, out var known))
             return known;
 
-        var psi = new ProcessStartInfo(FfprobePath())
+        var psi = new ProcessStartInfo(FfprobePath(options.Value))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -172,9 +172,9 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
     }
 
     /// <summary>ffprobe next to the configured ffmpeg, else on PATH.</summary>
-    private string FfprobePath()
+    internal static string FfprobePath(MusicEnricherOptions options)
     {
-        var ffmpeg = options.Value.FfmpegPath;
+        var ffmpeg = options.FfmpegPath;
         if (string.IsNullOrWhiteSpace(ffmpeg))
             return "ffprobe";
         var directory = Path.GetDirectoryName(ffmpeg);
