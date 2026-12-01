@@ -104,15 +104,20 @@ public class EnrichmentPipelineChannelPriorityTests
     }
 
     [Fact]
-    public async Task ASongAlreadyHandedToAWorker_CanBeQueuedAgain()
+    public async Task ASongAlreadyHandedToAWorker_IsQueuedAgainOnceTheWorkerReleasesIt()
     {
         var channel = NewChannel();
         channel.EnqueueRange([1]);
         Assert.Equal([1], await TakeAsync(channel, 1));
 
-        // e.g. a reset while the worker still holds the old row
+        // e.g. a reset while the worker still holds the old row: kept, but not handed to a second
+        // worker while the first still enriches it
         Assert.True(channel.Enqueue(1));
-        Assert.Equal(2, channel.InFlight);
+        Assert.Equal(1, channel.InFlight);
+        Assert.Equal(0, channel.Waiting);
+
+        channel.MarkProcessed(1);
+        Assert.Equal(1, channel.InFlight);
         Assert.Equal([1], await TakeAsync(channel, 1));
     }
 

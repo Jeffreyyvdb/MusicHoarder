@@ -109,6 +109,14 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return EnrichmentOutcome.Skipped;
         }
 
+        // A quality upgrade's download is scanned as a provisional row that the merge sweep verifies and
+        // then hard-deletes; enriching it would only write rows for a song about to vanish.
+        if (await dbContext.UpgradeRequests.IgnoreQueryFilters().HoldProvisionalAsync(song, ct))
+        {
+            _logger.LogDebug("Skipping enrichment for quality-upgrade provisional song {SongId}", songId);
+            return EnrichmentOutcome.Skipped;
+        }
+
         var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
         var enabledProviders = GetEnabledProviders(effective);
         var enabledEnums = BuildEnabledEnums(effective);
@@ -231,7 +239,12 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
 
         var matched = ApplyConsensus(song, consensus, dbContext);
-        await dbContext.SaveChangesAsync(ct);
+        if (!await dbContext.TrySaveUnlessSongsDeletedAsync([song.Id], ct))
+        {
+            // Deleted while its providers ran (an upgrade merge removing its provisional row).
+            _logger.LogDebug("Song {SongId} was deleted during enrichment; dropping its result", song.Id);
+            return EnrichmentOutcome.Skipped;
+        }
 
         if (song.EnrichmentStatus != statusBefore && TerminalOutcomeTag(song.EnrichmentStatus) is { } outcome)
             _metrics.RecordTerminal(outcome);
