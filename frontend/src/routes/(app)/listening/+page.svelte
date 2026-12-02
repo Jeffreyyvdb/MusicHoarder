@@ -31,6 +31,8 @@
     groupRecentByDay,
     LISTENING_RANGES,
     parseListeningRange,
+    skippedTrackLine,
+    skipsLabel,
     streamsLabel
   } from '#lib/listening.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -146,6 +148,9 @@
 
   const topTrackIds = $derived(stats?.topTracks.map((t) => t.songId) ?? []);
   const recentIds = $derived(stats?.recent.map((r) => r.songId) ?? []);
+  // Absent from a server that does not record skips yet: the section then stays away.
+  const skips = $derived(stats?.skips && stats.skips.total > 0 ? stats.skips : null);
+  const skippedIds = $derived(skips?.topTracks.map((t) => t.songId) ?? []);
 
   const tiles = $derived(
     stats
@@ -419,6 +424,55 @@
               </li>
             {/each}
           </ol>
+        </section>
+      {/if}
+
+      {#if skips}
+        <section aria-labelledby="listening-skips">
+          {@render sectionTitle('listening-skips', 'Skipped')}
+          <p class="text-subheadline text-muted-foreground -mt-2 mb-3 md:text-sm">
+            You pressed Next {skips.total.toLocaleString()}
+            {skips.total === 1 ? 'time' : 'times'} in {rangeInfo.long}. A song that plays to its end
+            is not counted.
+          </p>
+          {#if skips.topTracks.length > 0}
+            <ol class="flex flex-col">
+              {#each skips.topTracks as track, i (track.songId)}
+                <li class="flex items-center gap-2">
+                  <span
+                    class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
+                    >{i + 1}</span
+                  >
+                  <div class="min-w-0 flex-1">
+                    {@render trackRow(
+                      track.songId,
+                      track.title,
+                      skippedTrackLine(track),
+                      skipsLabel(track.skips, track.plays),
+                      () => playFrom(skippedIds, i)
+                    )}
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+          {#if skips.topArtists.length > 0}
+            <h3 class="text-footnote text-muted-foreground mt-4 mb-2 px-1 font-semibold">
+              Most skipped artists
+            </h3>
+            <ul class="flex flex-wrap gap-2">
+              {#each skips.topArtists as artist (artist.name)}
+                <li
+                  class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
+                >
+                  <span>{artist.name}</span>
+                  <span class="text-muted-foreground tabular-nums"
+                    >{skipsLabel(artist.skips, artist.plays)}</span
+                  >
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </section>
       {/if}
 

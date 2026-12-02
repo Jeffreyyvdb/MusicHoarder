@@ -1,4 +1,9 @@
-import type { ListeningDay, ListeningRange, ListeningRecentStream } from '#lib/api-client.ts';
+import type {
+  ListeningDay,
+  ListeningRange,
+  ListeningRecentStream,
+  ListeningSkippedTrack
+} from '#lib/api-client.ts';
 
 export const LISTENING_RANGES: { value: ListeningRange; label: string; long: string }[] = [
   { value: '4w', label: '4 weeks', long: 'the last 4 weeks' },
@@ -182,4 +187,26 @@ export function formatHours(minutes: number): string {
 
 export function streamsLabel(streams: number, minutes: number): string {
   return `${streams.toLocaleString()} ${streams === 1 ? 'stream' : 'streams'} · ${minutes.toLocaleString()} min`;
+}
+
+/** "5 skips · 9 plays": how often Next was pressed on something, beside how often it was started. */
+export function skipsLabel(skips: number, plays: number): string {
+  return `${skips.toLocaleString()} ${skips === 1 ? 'skip' : 'skips'} · ${plays.toLocaleString()} ${plays === 1 ? 'play' : 'plays'}`;
+}
+
+/**
+ * A skipped track's second line: its artist, and where in the song Next is usually pressed. The
+ * album stands in when no skip of it carried a position.
+ */
+export function skippedTrackLine(
+  track: Pick<ListeningSkippedTrack, 'artist' | 'album' | 'medianPositionSeconds'>
+): string {
+  const at = track.medianPositionSeconds;
+  const heard = typeof at === 'number' && Number.isFinite(at) && at >= 0;
+  // Not `formatDuration`, which shows a dash for zero: a song skipped at once is skipped at 0:00.
+  const clock = heard
+    ? `${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, '0')}`
+    : null;
+  const where = clock === null ? track.album : `usually at ${clock}`;
+  return [track.artist, where].filter(Boolean).join(' · ');
 }
