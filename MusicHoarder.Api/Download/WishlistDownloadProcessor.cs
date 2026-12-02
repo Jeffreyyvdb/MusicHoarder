@@ -459,6 +459,14 @@ public class WishlistDownloadProcessor(
                 // share it, and if the follow-up save fails, recovery still needs it.
                 item.DownloadedFilePath = null;
                 item.DownloadedSourceId = null;
+                // Another account's song row was written and linked in the save that just committed;
+                // with its file never in place it would play nothing and count as a download.
+                if (item.DownloadedSong is { } song && !LibraryOwner.Owns(item.OwnerUserId))
+                {
+                    song.SoftDelete();
+                    item.DownloadedSong = null;
+                    item.DownloadedSongId = null;
+                }
                 item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
                 unpublished++;
             }

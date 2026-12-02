@@ -375,6 +375,27 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_member_download_whose_file_never_comes_into_place_leaves_no_song_behind()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "vanished", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new LosesParkedFilesAfterStoring(Downloads)))
+            await Processor(options).ProcessRoundAsync(db, [Member], 0, default);
+
+        await using var check = database.NewContext();
+        var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal((WishlistItemStatus.Failed, null), (item.Status, item.DownloadedSongId));
+        Assert.All(await check.Songs.IgnoreQueryFilters().ToListAsync(), s => Assert.NotNull(s.DeletedAtUtc));
+    }
+
+    [PostgresFact]
     public async Task A_member_download_whose_save_committed_but_reported_failure_keeps_its_stored_file()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -823,6 +844,28 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             if (eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State is EntityState.Added or EntityState.Modified))
                 onSave();
             return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>Deletes every file under <paramref name="root"/> once the save that records a stored file has committed.</summary>
+    private sealed class LosesParkedFilesAfterStoring(string root) : SaveChangesInterceptor
+    {
+        private bool _storing;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _storing = eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (_storing)
+                foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                    File.Delete(file);
+            return base.SavedChangesAsync(eventData, result, cancellationToken);
         }
     }
 
