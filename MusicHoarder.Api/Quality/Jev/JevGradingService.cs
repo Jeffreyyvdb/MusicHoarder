@@ -107,7 +107,7 @@ public sealed class JevGradingService(
         GraderSubjectKind kind, int subjectId, string expectedFingerprint, CancellationToken ct = default)
     {
         var opts = gradingOptions.CurrentValue;
-        if (!await decisionClient.IsAvailableAsync(ct) || !await chatClient.IsAvailableAsync(ct))
+        if (!await decisionClient.IsAvailableAsync(ct) || !await chatClient.IsAvailableForAsync(opts, ct))
             return new TrialRunResult(TrialRunStatus.NotConfigured);
 
         using var scope = scopeFactory.CreateScope();

@@ -30,10 +30,7 @@ public static class ProviderModuleServiceCollectionExtensions
             var imageHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
             imageHttpClient.DefaultRequestHeaders.TryAddWithoutValidation(
                 "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
-            return new CoverImageDownloader(
-                imageHttpClient,
-                sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
-                sp.GetRequiredService<ILogger<CoverImageDownloader>>());
+            return ActivatorUtilities.CreateInstance<CoverImageDownloader>(sp, imageHttpClient);
         });
         services.AddSingleton<ICoverArtProvider, SpotifyCoverArtProvider>();
         services.AddSingleton<ICoverArtProvider, CoverArtArchiveCoverProvider>();

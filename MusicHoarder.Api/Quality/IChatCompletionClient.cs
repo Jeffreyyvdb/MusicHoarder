@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Options;
+
 namespace MusicHoarder.Api.Quality;
 
 public record ChatMessage(string Role, string Content);
@@ -6,7 +8,8 @@ public record ChatCompletionRequest(
     IReadOnlyList<ChatMessage> Messages,
     double Temperature,
     int MaxTokens,
-    bool JsonResponse = true);
+    bool JsonResponse = true,
+    QualityGradingOptions? Options = null);
 
 /// <param name="FinishReason">Why the model stopped (<c>stop</c>, <c>length</c>…), as the endpoint reported it.</param>
 /// <param name="FromReasoning">
@@ -37,6 +40,12 @@ public interface IChatCompletionClient
 
     /// <summary>True when credentials exist and the <c>ai-grading:chat</c> module is enabled at runtime.</summary>
     Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
+
+    /// <summary>
+    /// <see cref="IsAvailableAsync"/> judged against one options snapshot, so a caller that threads that
+    /// snapshot into <see cref="ChatCompletionRequest.Options"/> checks the same credentials it sends.
+    /// </summary>
+    Task<bool> IsAvailableForAsync(QualityGradingOptions options, CancellationToken ct = default) => IsAvailableAsync(ct);
 
     Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default);
 }

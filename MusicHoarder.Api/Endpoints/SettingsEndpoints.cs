@@ -18,7 +18,7 @@ public static class SettingsEndpoints
                 IRuntimeSettingsService runtimeSettings,
                 IOptions<MusicEnricherOptions> options,
                 IOptions<SpotifyOptions> spotifyOptions,
-                IOptions<QualityGradingOptions> qualityOptions,
+                IOptionsMonitor<QualityGradingOptions> qualityOptions,
                 ILyricsTranscriptionService lyricsTranscriber,
                 ILyricsTranslationService lyricsTranslator,
                 ICurrentUserAccessor currentUser,
@@ -30,7 +30,7 @@ public static class SettingsEndpoints
                 // user must not learn the owner's filesystem layout, so blank them for non-owners.
                 // Provider toggles and pipeline tuning are harmless to surface.
                 var isOwner = currentUser.User?.IsAdmin == true;
-                var q = qualityOptions.Value;
+                var q = qualityOptions.CurrentValue;
                 // "Configured" = a key + base URL exist on the server, independent of the runtime
                 // Enabled toggle — lets the UI tell "you turned it off" apart from "no key set".
                 var qualityConfigured = q.HasCredentials;

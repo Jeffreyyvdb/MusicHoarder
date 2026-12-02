@@ -52,7 +52,7 @@ public static class GradingCompletion
         for (var attempt = 1; ; attempt++)
         {
             var reply = await client.CompleteAsync(
-                new ChatCompletionRequest(messages, opts.Temperature, maxTokens), ct);
+                new ChatCompletionRequest(messages, opts.Temperature, maxTokens, Options: opts), ct);
             stats?.Add(reply);
             try
             {

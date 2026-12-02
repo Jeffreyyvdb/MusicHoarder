@@ -28,21 +28,22 @@ public interface IAcoustIdService
 
 public sealed class AcoustIdService(
     HttpClient httpClient,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<AcoustIdService> logger) : IAcoustIdService
 {
     private static readonly ReconfigurableRateLimiter RateLimiter = new();
 
     public async Task<AcoustIdMatch?> LookupAsync(string fingerprint, int durationSeconds, CancellationToken ct = default)
     {
-        var apiKey = options.Value.AcoustIdApiKey;
+        var current = options.CurrentValue;
+        var apiKey = current.AcoustIdApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             logger.LogWarning("AcoustID API key is not configured; skipping lookup");
             return null;
         }
 
-        using var lease = await RateLimiter.AcquireAsync(options.Value.AcoustIdRequestsPerSecond, ct);
+        using var lease = await RateLimiter.AcquireAsync(current.AcoustIdRequestsPerSecond, ct);
         if (!lease.IsAcquired)
         {
             logger.LogWarning("AcoustID rate limiter rejected the request");

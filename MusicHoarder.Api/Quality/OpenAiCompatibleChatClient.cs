@@ -25,9 +25,11 @@ public class OpenAiCompatibleChatClient(
 
     public bool IsConfigured => options.CurrentValue.IsConfigured;
 
-    public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
+    public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
+        IsAvailableForAsync(options.CurrentValue, ct);
+
+    public async Task<bool> IsAvailableForAsync(QualityGradingOptions opts, CancellationToken ct = default)
     {
-        var opts = options.CurrentValue;
         if (!opts.HasCredentials)
             return false;
         return providerRegistry is null
@@ -37,8 +39,8 @@ public class OpenAiCompatibleChatClient(
 
     public async Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default)
     {
-        var opts = options.CurrentValue;
-        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+        var opts = request.Options ?? options.CurrentValue;
+        if (!await IsAvailableForAsync(opts, ct).ConfigureAwait(false))
             throw new InvalidOperationException("Quality grading is disabled or not configured (missing BaseUrl/ApiKey).");
 
         var url = $"{opts.BaseUrl.TrimEnd('/')}/chat/completions";

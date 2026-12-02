@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201181058_AddProviderModuleSettings";
+    public override string LastMigrationId => "20261202155900_AddInstanceSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1475,6 +1475,30 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IngestRuns");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.InstanceSetting", b =>
+            {
+                b.Property<string>("Key")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("BoundOrigin")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("SecretValue")
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Value")
+                    .HasColumnType("text");
+
+                b.HasKey("Key");
+
+                b.ToTable("InstanceSettings");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.LibraryShareGrant", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2154,6 +2178,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LikeLastSyncedTarget")
+                    .HasColumnType("text");
 
                 b.Property<bool?>("LikeLastSyncedValue")
                     .HasColumnType("boolean");

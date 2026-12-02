@@ -49,7 +49,7 @@ public class QualityGradingService(
             return new GradeSongResult(GradeOutcome.Skipped, latest);
         }
 
-        if (!await chatClient.IsAvailableAsync(ct))
+        if (!await chatClient.IsAvailableForAsync(opts, ct))
             return new GradeSongResult(GradeOutcome.NotConfigured, latest);
 
         GradingResult parsed;

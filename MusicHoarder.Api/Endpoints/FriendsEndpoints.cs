@@ -230,15 +230,14 @@ public static class FriendsEndpoints
         // always returned — the caller is the authenticated owner, no enumeration concern.
         var inviteUrl = $"{frontendBase}/invite/{Uri.EscapeDataString(minted.RawToken)}";
 
-        var emailSent = false;
-        if (body.SendEmail == true && !sender.IsConsoleFallback)
+        LinkDelivery? delivery = null;
+        if (body.SendEmail == true)
         {
             var inviter = await db.Users.AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Id == currentUser.UserId, ct);
             try
             {
-                await sender.SendInviteAsync(inviter!, minted.Invite.Email, inviteUrl, ct);
-                emailSent = true;
+                delivery = await sender.SendInviteAsync(inviter!, minted.Invite.Email, inviteUrl, ct);
             }
             catch (Exception)
             {
@@ -253,8 +252,8 @@ public static class FriendsEndpoints
             minted.Invite.Email,
             InviteUrl = inviteUrl,
             minted.Invite.ExpiresAtUtc,
-            EmailSent = emailSent,
-            EmailInLogs = body.SendEmail == true && sender.IsConsoleFallback,
+            EmailSent = delivery == LinkDelivery.Email,
+            EmailInLogs = delivery == LinkDelivery.Console,
         });
     }
 

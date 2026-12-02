@@ -61,7 +61,7 @@ public sealed class AlbumGradingService(
             return new GradeAlbumResult(GradeOutcome.Skipped, latest);
         }
 
-        if (!await chatClient.IsAvailableAsync(ct))
+        if (!await chatClient.IsAvailableForAsync(opts, ct))
             return new GradeAlbumResult(GradeOutcome.NotConfigured, latest);
 
         GradingResult parsed;

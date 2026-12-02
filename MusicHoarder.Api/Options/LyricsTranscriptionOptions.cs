@@ -27,7 +27,7 @@ public class LyricsTranscriptionOptions
     /// <summary>API key sent as <c>Authorization: Bearer</c>. Empty disables transcription. Always from env/secret.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
-    /// <summary>Transcription model id. Must support verbose_json timestamps (e.g. <c>whisper-1</c>).</summary>
+    /// <summary>Transcription model id. Must support verbose_json timestamps (e.g. <c>whisper-large-v3</c>).</summary>
     public string Model { get; set; } = "whisper-1";
 
     /// <summary>Per-call timeout. Whole-song uploads + transcription can take a while on long tracks.</summary>

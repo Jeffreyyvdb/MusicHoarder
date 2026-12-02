@@ -68,10 +68,14 @@ public sealed class LyricsTranslationService(
         }
     }
 
-    public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
+    public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
+        IsAvailableForAsync(openRouter.CurrentValue, options.CurrentValue, ct);
+
+    // Judged against the one snapshot a translation then sends with, so the check and the
+    // request cannot see different credentials across a settings save.
+    private async Task<bool> IsAvailableForAsync(
+        QualityGradingOptions creds, LyricsTranslationOptions opts, CancellationToken ct)
     {
-        var creds = openRouter.CurrentValue;
-        var opts = options.CurrentValue;
         if (!creds.HasCredentials || string.IsNullOrWhiteSpace(opts.Model))
             return false;
         return providerRegistry is null
@@ -82,7 +86,9 @@ public sealed class LyricsTranslationService(
     public async Task<LyricsTranslationResult> TranslateAsync(
         string? syncedLyrics, string? plainLyrics, string? artist, string? title, CancellationToken ct)
     {
-        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+        var creds = openRouter.CurrentValue;
+        var opts = options.CurrentValue;
+        if (!await IsAvailableForAsync(creds, opts, ct).ConfigureAwait(false))
             throw new InvalidOperationException("Lyrics translation is disabled or not configured.");
 
         var source = !string.IsNullOrWhiteSpace(syncedLyrics)
@@ -91,7 +97,6 @@ public sealed class LyricsTranslationService(
         if (source.Count == 0)
             throw new InvalidOperationException("No lyric lines to translate.");
 
-        var opts = options.CurrentValue;
         var model = opts.Model;
 
         string? language = null;
@@ -101,7 +106,7 @@ public sealed class LyricsTranslationService(
         for (var offset = 0; offset < source.Count; offset += opts.ChunkSize)
         {
             var chunk = source.Skip(offset).Take(opts.ChunkSize).Select(l => l.Text).ToList();
-            var response = await TranslateChunkAsync(chunk, artist, title, language, ct);
+            var response = await TranslateChunkAsync(chunk, artist, title, language, creds, opts, ct);
 
             language ??= response.Language?.Trim().ToLowerInvariant();
 
@@ -139,7 +144,8 @@ public sealed class LyricsTranslationService(
     }
 
     private async Task<ChunkResponse> TranslateChunkAsync(
-        IReadOnlyList<string> lines, string? artist, string? title, string? knownLanguage, CancellationToken ct)
+        IReadOnlyList<string> lines, string? artist, string? title, string? knownLanguage,
+        QualityGradingOptions creds, LyricsTranslationOptions opts, CancellationToken ct)
     {
         const string system =
             "You help an English speaker learn to sing songs in other languages. For EACH numbered lyric " +
@@ -167,7 +173,7 @@ public sealed class LyricsTranslationService(
         for (var i = 0; i < lines.Count; i++)
             sb.Append(i).Append('\t').Append(lines[i]).Append('\n');
 
-        var content = await CompleteRawAsync(system, sb.ToString(), ct);
+        var content = await CompleteRawAsync(system, sb.ToString(), creds, opts, ct);
         var json = ExtractJson(content)
             ?? throw new InvalidOperationException("Translation LLM returned no JSON payload.");
 
@@ -189,10 +195,9 @@ public sealed class LyricsTranslationService(
     }
 
     /// <summary>POSTs a JSON chat-completion to the OpenRouter endpoint with reasoning OFF (fast path).</summary>
-    private async Task<string?> CompleteRawAsync(string system, string user, CancellationToken ct)
+    private async Task<string?> CompleteRawAsync(
+        string system, string user, QualityGradingOptions creds, LyricsTranslationOptions opts, CancellationToken ct)
     {
-        var creds = openRouter.CurrentValue;
-        var opts = options.CurrentValue;
         var url = $"{creds.BaseUrl.TrimEnd('/')}/chat/completions";
 
         var body = new ChatRequest(
