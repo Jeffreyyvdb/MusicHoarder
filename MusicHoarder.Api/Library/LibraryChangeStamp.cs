@@ -112,6 +112,7 @@ public sealed class LibraryChangeStamp(
             return Compose(
                 ProcessId,
                 callerId,
+                scope.Slices[0].ShowsHostDetails,
                 grantorIds,
                 enricherOptions.Value.DownloadDirectory,
                 syncOptions.Value.SyncedSourceDirectory,
@@ -133,6 +134,7 @@ public sealed class LibraryChangeStamp(
     internal static string Compose(
         string processId,
         Guid callerId,
+        bool showsHostDetails,
         IReadOnlyList<Guid> grantorIds,
         string? downloadDirectory,
         string? syncedSourceDirectory,
@@ -141,6 +143,7 @@ public sealed class LibraryChangeStamp(
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Append(hash, processId);
         Append(hash, callerId.ToString("N"));
+        Append(hash, showsHostDetails.ToString());
         Append(hash, grantorIds.Count.ToString());
         foreach (var grantorId in grantorIds)
             Append(hash, grantorId.ToString("N"));

@@ -124,7 +124,7 @@ public static class MusicVideoEndpoints
     /// track reports "no video". It is safe only because the song was already authorized.
     /// </para>
     /// </summary>
-    private static async Task<(SongMusicVideo? Video, bool IsSelf)> ResolveVideoAsync(
+    private static async Task<(SongMusicVideo? Video, bool ShowsHostDetails)> ResolveVideoAsync(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
@@ -132,16 +132,16 @@ public static class MusicVideoEndpoints
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(v => v.SongId == found.Value.Song.Id, ct);
-        return (video, found.Value.Slice.IsSelf);
+        return (video, found.Value.Slice.ShowsHostDetails);
     }
 
     internal static async Task<IResult> GetVideoInfo(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
-        var (video, isSelf) = await ResolveVideoAsync(id, db, scopeResolver, ct);
+        var (video, showsHostDetails) = await ResolveVideoAsync(id, db, scopeResolver, ct);
         return video is null
             ? Results.NotFound(new { message = "No music video for this song." })
-            : Results.Ok(ToDto(video, includeDiagnostics: isSelf));
+            : Results.Ok(ToDto(video, includeDiagnostics: showsHostDetails));
     }
 
     internal static async Task<IResult> StreamVideo(

@@ -18,7 +18,25 @@ namespace MusicHoarder.Api.Sharing;
 /// What the UI shows as "Shared by …". Never the grantor's email — that would leak an address to
 /// everyone they shared with.
 /// </param>
-public sealed record LibrarySlice(Guid GrantorUserId, bool IsSelf, string? GrantorDisplayName);
+public sealed record LibrarySlice(Guid GrantorUserId, bool IsSelf, string? GrantorDisplayName)
+{
+    /// <summary>
+    /// Whether responses about these rows may name host paths and carry raw pipeline error text. Only
+    /// for the caller's own rows, and never for a member (see <see cref="HostDetails"/>). False unless
+    /// the resolver says so, so a slice made anywhere else is safe by omission.
+    /// </summary>
+    public bool ShowsHostDetails { get; init; }
+}
+
+/// <summary>
+/// Who may see the host side of their own rows: the file paths on the server's disks, and error text
+/// a provider or yt-dlp wrote, which routinely embeds those paths. Admins run the host and the demo
+/// shows the whole product; a member only listens, so their rows are described without them.
+/// </summary>
+public static class HostDetails
+{
+    public static bool VisibleTo(CurrentUser? caller) => caller is not { IsMember: true };
+}
 
 /// <summary>Everything the calling account may read, split by whose library it comes from.</summary>
 public interface ILibraryScope
@@ -33,9 +51,8 @@ public interface ILibraryScope
     /// The songs one slice exposes.
     ///
     /// <para>
-    /// For the self slice this is plain <c>db.Songs</c> with the ambient tenancy filter left ON,
-    /// which is what makes the unified endpoints safe: an account that owns no songs — every
-    /// member — gets an empty set by construction, with no role check anywhere. For a granted
+    /// For the self slice this is plain <c>db.Songs</c> with the ambient tenancy filter left ON, so
+    /// it only ever holds the caller's own rows, with no role check anywhere. For a granted
     /// slice it delegates to <see cref="ISharedLibraryGrantResolver.ScopeSongs"/>, which bypasses
     /// the filter only after a grant resolved and re-scopes explicitly to that grantor's rows.
     /// </para>
@@ -105,7 +122,7 @@ public sealed class LibraryScopeResolver(
         if (_cachedScope is { } cached && ReferenceEquals(cached.Db, db) && cached.CallerId == callerId)
             return cached.Scope;
 
-        var self = new LibrarySlice(callerId, IsSelf: true, GrantorDisplayName: null);
+        var self = SelfSlice(callerId);
 
         if (callerId == Guid.Empty)
             return new LibraryScope([self], grants);
@@ -150,7 +167,7 @@ public sealed class LibraryScopeResolver(
                 s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
             .FirstOrDefaultAsync(ct);
         if (own is not null)
-            return (own, new LibrarySlice(callerId, IsSelf: true, GrantorDisplayName: null));
+            return (own, SelfSlice(callerId));
 
         var sets = await grants.ResolveAsync(db, callerId, ct);
         if (sets.Count == 0)
@@ -191,7 +208,7 @@ public sealed class LibraryScopeResolver(
         var own = await db.Songs.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (own is not null)
-            return (own, new LibrarySlice(callerId, IsSelf: true, GrantorDisplayName: null));
+            return (own, SelfSlice(callerId));
 
         var shared = await grants.ResolveSongAsync(db, callerId, songId, ct);
         if (shared is null)
@@ -203,6 +220,9 @@ public sealed class LibraryScopeResolver(
             IsSelf: false,
             GrantorDisplayName: names.GetValueOrDefault(shared.OwnerUserId)));
     }
+
+    private LibrarySlice SelfSlice(Guid callerId) =>
+        new(callerId, IsSelf: true, GrantorDisplayName: null) { ShowsHostDetails = HostDetails.VisibleTo(currentUser.User) };
 
     /// <summary>
     /// Display names for attribution. <c>Users</c> carries no query filter, so this is a plain

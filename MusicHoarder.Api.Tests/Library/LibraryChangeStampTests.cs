@@ -52,6 +52,7 @@ public class LibraryChangeStampTests
 
         Assert.NotEqual(baseline, Compose(processId: "another-process"));
         Assert.NotEqual(baseline, Compose(callerId: TestUsers.DemoId));
+        Assert.NotEqual(baseline, Compose(showsHostDetails: false));
         Assert.NotEqual(baseline, Compose(grantors: []));
         Assert.NotEqual(baseline, Compose(grantors: [GrantorA, GrantorB]));
         Assert.NotEqual(baseline, Compose(downloadDirectory: "/staging"));
@@ -83,12 +84,13 @@ public class LibraryChangeStampTests
     private static string Compose(
         string processId = "process",
         Guid? callerId = null,
+        bool showsHostDetails = true,
         Guid[]? grantors = null,
         string? downloadDirectory = "/downloads",
         string? syncedSourceDirectory = "",
         string rowVersions = "10000:42|0:0") =>
         LibraryChangeStamp.Compose(
-            processId, callerId ?? Caller, grantors ?? [GrantorA], downloadDirectory, syncedSourceDirectory, rowVersions);
+            processId, callerId ?? Caller, showsHostDetails, grantors ?? [GrantorA], downloadDirectory, syncedSourceDirectory, rowVersions);
 
     private static MusicHoarderDbContext NewContext(CurrentUser? caller) =>
         new(

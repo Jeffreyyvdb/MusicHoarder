@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -224,7 +225,7 @@ public class SongsListContractTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db);
+        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
         using var detail = JsonDocument.Parse(await Written(result));
         var root = detail.RootElement;
 
@@ -236,6 +237,63 @@ public class SongsListContractTests
         Assert.Equal(song.IndexedAtUtc, root.GetProperty("indexedAtUtc").GetDateTime());
         Assert.Equal(song.LibraryBuiltAtUtc, root.GetProperty("libraryBuiltAtUtc").GetDateTime());
         Assert.Equal("01 kind of blue", root.GetProperty("source").GetProperty("title").GetString());
+    }
+
+    // A member's own rows are described without the host behind them, as a row shared with them is:
+    // an empty source path (clients still require the key), and no destination path at all.
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task Only_a_member_reads_their_own_rows_without_host_paths(UserRole role, bool paths)
+    {
+        await using var db = NewContext();
+        var song = RealisticSong();
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(song.OwnerUserId, "caller@test.local", role, null);
+        using var body = JsonDocument.Parse(await Written(await ListSongsCaller.Invoke(db, caller: caller)));
+        var row = body.RootElement.GetProperty("songs")[0];
+
+        Assert.Equal(paths ? song.SourcePath : "", row.GetProperty("sourcePath").GetString());
+        Assert.Equal(paths, row.TryGetProperty("destinationPath", out _));
+        Assert.True(row.GetProperty("isBuilt").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task Only_a_member_reads_a_track_detail_without_host_paths_or_raw_errors(UserRole role, bool shown)
+    {
+        await using var db = NewContext();
+        var song = RealisticSong();
+        song.EnrichmentError = "could not read /srv/music/incoming/so-what.flac";
+        song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            Provider = EnrichmentProvider.AcoustID,
+            Status = ProviderAttemptStatus.Failed,
+            Error = "fpcalc: /srv/music/incoming/so-what.flac: no such file",
+            AttemptedAtUtc = DateTime.UtcNow,
+        });
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(song.OwnerUserId, "caller@test.local", role, null);
+        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(caller));
+        var json = await Written(result);
+        using var detail = JsonDocument.Parse(json);
+        var root = detail.RootElement;
+
+        Assert.Equal(shown ? song.SourcePath : "", root.GetProperty("sourcePath").GetString());
+        Assert.Equal(shown ? song.DestinationPath : null, root.GetProperty("destinationPath").GetString());
+        Assert.Equal(shown ? song.EnrichmentError : null, root.GetProperty("enrichmentError").GetString());
+        var attempt = Assert.Single(root.GetProperty("providerAttempts").EnumerateArray());
+        Assert.Equal(shown ? "fpcalc: /srv/music/incoming/so-what.flac: no such file" : null, attempt.GetProperty("error").GetString());
+        Assert.Equal(shown, json.Contains("/srv/music", StringComparison.Ordinal));
+        // What the member's own player reads stays.
+        Assert.Equal("M. Davis", root.GetProperty("composer").GetString());
     }
 
     /// <summary>The body exactly as the result writes it to the wire.</summary>

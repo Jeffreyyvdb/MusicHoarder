@@ -44,6 +44,28 @@ public class MusicVideoEndpointsTests
         FetchedAtUtc = DateTime.UtcNow,
     };
 
+    // yt-dlp's stderr embeds host paths: only the host's own side reads it, never a member.
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task GetVideoInfo_ShowsTheFetchErrorOnlyToANonMember(UserRole role, bool shown)
+    {
+        await using var db = NewContext();
+        db.Songs.Add(Song(1));
+        var failed = ReadyVideo(1);
+        failed.Status = MusicVideoStatus.Failed;
+        failed.LastError = "ERROR: unable to write /srv/music/videos/clip.mp4";
+        db.SongMusicVideos.Add(failed);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(Owner, "caller@test.local", role, null);
+        var result = await MusicVideoEndpoints.GetVideoInfo(1, db, TestLibraryScope.For(caller), default);
+
+        var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoInfoDto>>(result);
+        Assert.Equal(shown ? failed.LastError : null, ok.Value!.LastError);
+    }
+
     [Fact]
     public async Task GetVideoInfo_NoRow_Returns404()
     {

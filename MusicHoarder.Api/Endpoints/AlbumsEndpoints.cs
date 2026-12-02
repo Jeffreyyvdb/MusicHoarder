@@ -71,10 +71,12 @@ public static class AlbumsEndpoints
     ///
     /// <para>
     /// No <c>RequireAdmin</c>, matching the other album GETs: the demo account must be able to browse,
-    /// auth is mandatory via <c>RequireAuthMiddleware</c>, and a member owns no song rows so the
-    /// own-rows half is empty for them by construction. No <c>ExcludingDemoTenant()</c> either — that
-    /// guards all-tenant sweeps running with the filter off, and this is a request-path read where a
-    /// demo session should see the demo library.
+    /// auth is mandatory via <c>RequireAuthMiddleware</c>, and the own-rows half reads through the
+    /// ambient filter, so it only ever holds the caller's rows. A caller whose self slice does not
+    /// <see cref="LibrarySlice.ShowsHostDetails"/> groups those rows by name, as a grantee does, so no
+    /// card key is a folder on the server. No <c>ExcludingDemoTenant()</c> either — that guards
+    /// all-tenant sweeps running with the filter off, and this is a request-path read where a demo
+    /// session should see the demo library.
     /// </para>
     ///
     /// <para>
@@ -145,7 +147,7 @@ public static class AlbumsEndpoints
         MusicHoarderDbContext db, ILibraryScope scope, bool builtOnly, bool unreleased, CancellationToken ct)
     {
         var self = scope.Slices[0];
-        // Stamp: every Songs row of the caller.
+        // Stamp: every Songs row of the caller, and whether they may see host paths.
         var query = scope.SongsFor(db, self);
         if (builtOnly)
             query = query.Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null));
@@ -198,7 +200,7 @@ public static class AlbumsEndpoints
                     or ReleaseClassification.LikelyUnreleased;
             }
             return new AlbumTrackRow(
-                s.Id, s.FileName, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist, s.Artists,
+                s.Id, s.FileName, self.ShowsHostDetails ? s.DestinationPath : null, s.Album, s.AlbumArtist, s.Artist, s.Artists,
                 s.Title, s.TrackNumber, s.Year, s.DurationSeconds, s.FileSizeBytes,
                 s.Genre, s.Label, s.CatalogNumber, s.Upc, s.ReleaseDate, s.MusicBrainzReleaseId,
                 s.HasCoverArt, s.PlayCount, s.LikedAtUtc,
