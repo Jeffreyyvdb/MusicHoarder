@@ -354,6 +354,194 @@ public class PlaylistsEndpointsTests
         Assert.Empty(Assert.Single(Value<PlaylistsResponse>(await List(after, Member)).Playlists).SongIds);
     }
 
+    // --- Source playlists and the listing ---------------------------------------------------------
+
+    [Theory]
+    [InlineData(WishlistSourceType.LikedSongs, null, "spotifyLiked", "https://open.spotify.com/collection/tracks")]
+    [InlineData(WishlistSourceType.Playlist, "a b/c", "spotifyPlaylist", "https://open.spotify.com/playlist/a%20b%2Fc")]
+    [InlineData(WishlistSourceType.Playlist, null, "spotifyPlaylist", null)]
+    [InlineData(WishlistSourceType.SpotifyArchivePlaylist, "arch", "spotifyPlaylist", "https://open.spotify.com/playlist/arch")]
+    [InlineData(WishlistSourceType.DeezerPlaylist, "908622995", "deezer", "https://www.deezer.com/playlist/908622995")]
+    [InlineData(WishlistSourceType.DeezerPlaylist, " ", "deezer", null)]
+    [InlineData(WishlistSourceType.YouTubePlaylist, "PL1", "youtube", "https://www.youtube.com/playlist?list=PL1")]
+    public async Task A_source_playlist_describes_its_source_type_and_link(
+        WishlistSourceType type, string? remoteId, string expectedType, string? expectedUrl)
+    {
+        var options = NewOptions();
+        var lastSynced = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.WishlistSources.Add(new WishlistSource
+            {
+                OwnerUserId = TestUsers.OwnerId,
+                SourceType = type,
+                SpotifyPlaylistId = type is WishlistSourceType.Playlist or WishlistSourceType.SpotifyArchivePlaylist ? remoteId : null,
+                DeezerPlaylistId = type == WishlistSourceType.DeezerPlaylist ? remoteId : null,
+                YouTubePlaylistId = type == WishlistSourceType.YouTubePlaylist ? remoteId : null,
+                Name = "Followed",
+                ImageUrl = "https://img.example/cover.jpg",
+                AutoSync = true,
+                LastSyncedAtUtc = lastSynced,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = Context(options, Admin);
+        var listed = Assert.Single(Value<PlaylistsResponse>(await List(db, Admin)).Playlists);
+        var source = listed.Source!;
+        Assert.Equal(expectedType, source.Type);
+        Assert.Equal(expectedUrl, source.Url);
+        Assert.Equal("Followed", source.Name);
+        Assert.Equal("https://img.example/cover.jpg", source.ImageUrl);
+        Assert.True(source.AutoSync);
+        Assert.Equal(lastSynced, source.LastSyncedAtUtc);
+
+        // Reading one playlist describes its source the same way as the listing does.
+        var single = Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(listed.Id, db, Scope(Admin), default));
+        Assert.Equal(source, single.Source);
+    }
+
+    [Fact]
+    public async Task A_source_playlist_is_named_after_its_source_and_keeps_its_own_name_when_the_source_has_none()
+    {
+        var options = NewOptions();
+        int renamedId, blankId;
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var renamed = Source(WishlistSourceType.Playlist, "Before", recorded: true, spotifyPlaylistId: "r");
+            var blank = Source(WishlistSourceType.Playlist, "Original", recorded: true, spotifyPlaylistId: "b");
+            seed.WishlistSources.AddRange(renamed, blank);
+            await seed.SaveChangesAsync();
+            renamedId = renamed.Id;
+            blankId = blank.Id;
+        }
+        await using (var db = Context(options, Admin))
+            await List(db, Admin);
+
+        await using (var edit = new MusicHoarderDbContext(options))
+        {
+            (await edit.WishlistSources.SingleAsync(s => s.Id == renamedId)).Name = "After";
+            (await edit.WishlistSources.SingleAsync(s => s.Id == blankId)).Name = "  ";
+            await edit.SaveChangesAsync();
+        }
+
+        await using var verify = Context(options, Admin);
+        var lists = Value<PlaylistsResponse>(await List(verify, Admin)).Playlists;
+        var renamedList = lists.Single(p => p.Source!.Id == renamedId);
+        var blankList = lists.Single(p => p.Source!.Id == blankId);
+        Assert.Equal("After", renamedList.Name);
+        Assert.Equal("Original", blankList.Name);
+        Assert.Equal("After", Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(renamedList.Id, verify, Scope(Admin), default)).Name);
+        Assert.Equal("Original", Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(blankList.Id, verify, Scope(Admin), default)).Name);
+    }
+
+    [Fact]
+    public async Task A_source_collected_after_the_first_listing_gets_its_playlist_on_the_next()
+    {
+        var options = NewOptions();
+        var firstCreated = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var first = Source(WishlistSourceType.Playlist, "First", recorded: true, spotifyPlaylistId: "1");
+            first.CreatedAtUtc = firstCreated;
+            seed.WishlistSources.Add(first);
+            await seed.SaveChangesAsync();
+        }
+        await using (var db = Context(options, Admin))
+            Assert.Single(Value<PlaylistsResponse>(await List(db, Admin)).Playlists);
+
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.WishlistSources.Add(Source(WishlistSourceType.YouTubePlaylist, "Second", recorded: true, youTubePlaylistId: "PL2"));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var verify = Context(options, Admin);
+        var lists = Value<PlaylistsResponse>(await List(verify, Admin)).Playlists;
+        Assert.Equal(["First", "Second"], lists.Select(p => p.Name));
+        Assert.All(lists, p => Assert.False(p.ExportToLibrary));
+
+        var rows = await verify.Playlists.OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal(TestUsers.OwnerId, r.OwnerUserId));
+        // A source's playlist dates from when the source was collected.
+        Assert.Equal(firstCreated, rows[0].CreatedAtUtc);
+    }
+
+    [Fact]
+    public async Task Listing_gives_playlists_only_to_the_callers_own_sources()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var own = Source(WishlistSourceType.Playlist, "Admin's", recorded: true, spotifyPlaylistId: "a");
+            var members = Source(WishlistSourceType.Playlist, "Member's", recorded: true, spotifyPlaylistId: "m");
+            members.OwnerUserId = TestUsers.FriendId;
+            var demos = Source(WishlistSourceType.Playlist, "Demo's", recorded: true, spotifyPlaylistId: "d");
+            demos.OwnerUserId = TestUsers.DemoId;
+            seed.WishlistSources.AddRange(own, members, demos);
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var admin = Context(options, Admin))
+        {
+            var lists = Value<PlaylistsResponse>(await List(admin, Admin)).Playlists;
+            Assert.Equal(["Admin's"], lists.Select(p => p.Name));
+        }
+        await using (var all = new MusicHoarderDbContext(options))
+        {
+            var row = Assert.Single(await all.Playlists.ToListAsync());
+            Assert.Equal(TestUsers.OwnerId, row.OwnerUserId);
+        }
+
+        await using (var member = Context(options, Member))
+            Assert.Equal(["Member's"], Value<PlaylistsResponse>(await List(member, Member)).Playlists.Select(p => p.Name));
+
+        await using (var all = new MusicHoarderDbContext(options))
+        {
+            var rows = await all.Playlists.OrderBy(p => p.Id).ToListAsync();
+            Assert.Equal([TestUsers.OwnerId, TestUsers.FriendId], rows.Select(r => r.OwnerUserId));
+        }
+    }
+
+    [Fact]
+    public async Task Listing_without_a_signed_in_caller_creates_no_source_playlists()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.WishlistSources.Add(Source(WishlistSourceType.Playlist, "Road trip", recorded: true, spotifyPlaylistId: "pl"));
+            await seed.SaveChangesAsync();
+        }
+
+        // No request user: the ambient filter is off, so the handler's own guard is what stops it
+        // creating rows for sources that are nobody's to claim.
+        await using var db = new MusicHoarderDbContext(options);
+        var response = Value<PlaylistsResponse>(await PlaylistsEndpoints.ListPlaylists(
+            db, new TestCurrentUserAccessor(), TestLibraryScope.For(), Owner, default));
+
+        Assert.Empty(response.Playlists);
+        Assert.False(response.CanExport);
+        Assert.False(await db.Playlists.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Listing_orders_by_name_ignoring_case_then_by_id()
+    {
+        var options = NewOptions();
+        await using var db = Context(options, Admin);
+        var b = Value<PlaylistDto>(await Create(db, Admin, "beta"));
+        var upperA = Value<PlaylistDto>(await Create(db, Admin, "Alpha"));
+        var lowerA = Value<PlaylistDto>(await Create(db, Admin, "alpha"));
+        var c = Value<PlaylistDto>(await Create(db, Admin, "Charlie"));
+
+        var response = Value<PlaylistsResponse>(await List(db, Admin));
+
+        Assert.Equal([upperA.Id, lowerA.Id, b.Id, c.Id], response.Playlists.Select(p => p.Id));
+        Assert.True(response.CanExport);
+    }
+
     // --- helpers -----------------------------------------------------------------------------------
 
     private static CurrentUser Admin => new(TestUsers.OwnerId, "admin@test.local", UserRole.Admin, "Admin");
