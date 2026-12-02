@@ -649,6 +649,29 @@ public class IndexServiceTests : IDisposable
         Assert.Equal(indexed.Select(name => name == "orphan" ? orphan : recorded), paths.Order());
     }
 
+    [Fact]
+    public async Task Index_InHostedStorage_LeavesAContentStoreFileWhoseOnlyAssetWasPurged()
+    {
+        // A download of bytes whose asset was purged moves its file back into the store and revives the
+        // asset in the save that records whose it is. Until that save, the file is nobody's.
+        var shard = Directory.CreateDirectory(Path.Combine(tempDir, "content", "cc", "dd")).FullName;
+        var stored = Path.Combine(shard, $"{new string('c', 64)}.mp3");
+        await File.WriteAllBytesAsync(stored, [1, 2, 3]);
+        await using var db = NewContext();
+        db.AudioAssets.Add(new AudioAsset
+        {
+            Sha256 = new string('c', 64), StoragePath = stored, SizeBytes = 3, Container = "mp3", PurgedAtUtc = DateTime.UtcNow,
+        });
+        db.Songs.Add(SongAt(stored, WellKnownUsers.OwnerId, removed: true));
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, downloadDirectory: tempDir, storageMode: StorageMode.Hosted)
+            .IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal((1, 0), (result.TotalFiles, result.NewFiles));
+        Assert.NotNull((await db.Songs.IgnoreQueryFilters().SingleAsync()).DeletedAtUtc);
+    }
+
     private static SongMetadata SongAt(string path, Guid owner, bool removed = false) => new()
     {
         OwnerUserId = owner,
