@@ -45,10 +45,9 @@ public class ArtistImageServicePropertyTests
                 var known = new KnownArtistIndex();
                 await known.RefreshAsync(db, default);
                 var prefetcher = new RecordingPrefetcher();
-                var service = new ArtistImageService(
+                var service = ArtistImageServices.FromCatalogs(
                     db, null!, null!, null!, known, prefetcher,
-                    Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }),
-                    NullLogger<ArtistImageService>.Instance);
+                    Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }));
 
                 var lookup = await service.LookupAsync(spell(asked));
 

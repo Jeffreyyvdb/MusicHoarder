@@ -66,7 +66,6 @@ public sealed class ArtistImageService : IArtistImageService
         bool HigherPriorityRateLimited = false,
         bool Skipped = false);
 
-    [ActivatorUtilitiesConstructor]
     public ArtistImageService(
         MusicHoarderDbContext db,
         IEnumerable<IArtistImageProvider> providers,
@@ -82,31 +81,6 @@ public sealed class ArtistImageService : IArtistImageService
         _prefetcher = prefetcher;
         _options = options;
         _providerRegistry = providerRegistry;
-        _logger = logger;
-    }
-
-    /// <summary>Direct constructor for legacy tests that wire Spotify + Deezer clients manually without DI.</summary>
-    public ArtistImageService(
-        MusicHoarderDbContext db,
-        IDeezerCatalogService deezer,
-        ISpotifyCatalogSearchService spotifyCatalog,
-        ISpotifyAppCredentialsProvider spotifyCredentials,
-        IKnownArtistIndex knownArtists,
-        IArtistImagePrefetcher prefetcher,
-        IOptions<MusicEnricherOptions> options,
-        ILogger<ArtistImageService> logger,
-        IProviderRegistry? providerRegistry = null)
-    {
-        _db = db;
-        _providers =
-        [
-            new SpotifyArtistImageProvider(spotifyCatalog, spotifyCredentials),
-            new DeezerArtistImageProvider(deezer),
-        ];
-        _knownArtists = knownArtists;
-        _prefetcher = prefetcher;
-        _options = options;
-        _providerRegistry = providerRegistry ?? CreateDefaultRegistry(options);
         _logger = logger;
     }
 
@@ -357,9 +331,4 @@ public sealed class ArtistImageService : IArtistImageService
             return false;
         }
     }
-
-    private static StaticProviderRegistry CreateDefaultRegistry(IOptions<MusicEnricherOptions> options) =>
-        new StaticProviderRegistry()
-            .Register(ProviderModuleIds.ArtistImageSpotify, ProviderCategory.ArtistImage, 100, options.Value.EnableArtistImages)
-            .Register(ProviderModuleIds.ArtistImageDeezer, ProviderCategory.ArtistImage, 200, options.Value.EnableArtistImages);
 }
