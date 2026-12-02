@@ -105,7 +105,7 @@ agents; whether server logs make them a declared data type is an open question.
 | Email address | required | app functionality, account management | sign-in links, invites |
 | User IDs | required | app functionality, account management | the account id |
 | Other in-app messages | optional | app functionality | Chats |
-| App interactions | required | app functionality, analytics, personalisation | plays and likes (radio ranks on them), Umami page views |
+| App interactions | required | app functionality, analytics, personalisation | plays, skips and likes (radio ranks on plays and likes), Umami page views |
 | Other user-generated content | optional | app functionality | playlists |
 | Diagnostics | required | analytics | Umami performance timings |
 | Device or other IDs | required | app functionality | playback sync's per-device id (`mh:device-id`) |
