@@ -6,7 +6,9 @@ import {
   dayKeyAt,
   formatHours,
   groupRecentByDay,
-  parseListeningRange
+  parseListeningRange,
+  skippedTrackLine,
+  skipsLabel
 } from './listening';
 
 const stream = (songId: number, playedAtUtc: string): ListeningRecentStream => ({
@@ -134,5 +136,31 @@ describe('formatHours', () => {
   it('keeps a decimal under ten hours', () => {
     expect(formatHours(90)).toBe('1.5');
     expect(formatHours(60 * 25)).toBe('25');
+  });
+});
+
+describe('skipsLabel', () => {
+  it('counts skips beside plays, each in its own number', () => {
+    expect(skipsLabel(5, 9)).toBe('5 skips · 9 plays');
+    expect(skipsLabel(1, 1)).toBe('1 skip · 1 play');
+  });
+});
+
+describe('skippedTrackLine', () => {
+  it('says where in the song Next is usually pressed', () => {
+    expect(
+      skippedTrackLine({ artist: 'Artist', album: 'Album', medianPositionSeconds: 83.4 })
+    ).toBe('Artist · usually at 1:23');
+    expect(skippedTrackLine({ artist: 'Artist', medianPositionSeconds: 0 })).toBe(
+      'Artist · usually at 0:00'
+    );
+  });
+
+  it('falls back to the album when no skip carried a position', () => {
+    expect(
+      skippedTrackLine({ artist: 'Artist', album: 'Album', medianPositionSeconds: null })
+    ).toBe('Artist · Album');
+    expect(skippedTrackLine({ album: 'Album' })).toBe('Album');
+    expect(skippedTrackLine({})).toBe('');
   });
 });

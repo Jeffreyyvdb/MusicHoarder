@@ -268,7 +268,7 @@
     <PageToolbarV2
       title="Performance"
       meta={loading
-        ? undefined
+        ? null
         : `${snapshots.length.toLocaleString()} version${snapshots.length === 1 ? '' : 's'} captured`}
       grouped
     >

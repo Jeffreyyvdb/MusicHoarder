@@ -34,7 +34,9 @@
   const total = $derived(playlistsStore.playlists.length);
   const meta = $derived(
     !playlistsStore.hasLoaded
-      ? undefined
+      ? playlistsStore.error
+        ? undefined
+        : null
       : query.trim()
         ? `${matches.length} of ${total}`
         : `${total} ${total === 1 ? 'playlist' : 'playlists'}`
@@ -86,7 +88,9 @@
     title="Playlists"
     {meta}
     metaFrom="lg"
-    search={total > 0 ? searchField : undefined}
+    search={total > 0 || (!playlistsStore.hasLoaded && !playlistsStore.error)
+      ? searchField
+      : undefined}
   >
     {#snippet actions()}
       <Button

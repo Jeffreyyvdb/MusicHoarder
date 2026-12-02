@@ -165,6 +165,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<LibraryShareGrant> LibraryShareGrants { get; set; } = null!;
     public DbSet<UserSongState> UserSongStates { get; set; } = null!;
     public DbSet<ListeningEvent> ListeningEvents { get; set; } = null!;
+    public DbSet<SongSkip> SongSkips { get; set; } = null!;
     public DbSet<PlaybackSession> PlaybackSessions { get; set; } = null!;
     public DbSet<ChatConversation> ChatConversations { get; set; } = null!;
     public DbSet<ChatParticipant> ChatParticipants { get; set; } = null!;
@@ -888,12 +889,25 @@ public class MusicHoarderDbContext : DbContext
         modelBuilder.Entity<ListeningEvent>(entity =>
         {
             entity.HasKey(e => e.Id);
-            entity.Property(e => e.Title).HasMaxLength(ListeningEvent.MaxTextLength);
-            entity.Property(e => e.Artist).HasMaxLength(ListeningEvent.MaxTextLength);
-            entity.Property(e => e.AlbumArtist).HasMaxLength(ListeningEvent.MaxTextLength);
-            entity.Property(e => e.Album).HasMaxLength(ListeningEvent.MaxTextLength);
-            entity.Property(e => e.Genre).HasMaxLength(ListeningEvent.MaxTextLength);
+            entity.Property(e => e.Title).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.Artist).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.AlbumArtist).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.Album).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.Genre).HasMaxLength(SongTags.MaxTextLength);
             entity.HasIndex(e => new { e.UserId, e.PlayedAtUtc });
+            entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<SongSkip>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Title).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.Artist).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.AlbumArtist).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.Album).HasMaxLength(SongTags.MaxTextLength);
+            entity.Property(e => e.Genre).HasMaxLength(SongTags.MaxTextLength);
+            entity.HasIndex(e => new { e.UserId, e.SkippedAtUtc });
+            entity.HasIndex(e => new { e.UserId, e.ClientId }).IsUnique();
             entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
         });
 

@@ -924,6 +924,9 @@ const remote: PlayerRemote = {
   get active() {
     return showing;
   },
+  get heldByReachableDevice() {
+    return mode === 'remote';
+  },
   get song() {
     return shownSong;
   },
@@ -970,7 +973,7 @@ const hooks: PlaybackSyncHooks = {
   playIntent: onPlayIntent,
   changed: onLocalChange,
   restoreGate,
-  playHere: (step) => void playHere(step)
+  playHere
 };
 
 // ── lifecycle ────────────────────────────────────────────────────────────────

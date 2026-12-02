@@ -19,13 +19,15 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
-  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { can, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
   import { fetchCurrentUser } from '#lib/api-client.ts';
   import { installWebMcp } from '#lib/webmcp/install.ts';
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
+  import { watchNativeSkips } from '#lib/native/skips.ts';
+  import { startSkipOutbox } from '#lib/skip-outbox.ts';
   import { runLaunchAction } from '#lib/native/widget-actions.ts';
   import {
     buildShelf,
@@ -163,6 +165,23 @@
   // Friends have no pipeline — skip the SSE subscription entirely.
   $effect(() => {
     if (!isFriendSession) return pipelineOverlay.mount();
+  });
+
+  // Before the player starts: its restored queue tells the app shell's device which songs to
+  // record skips for, and only once the account is named here.
+  const skipAccount = $derived(
+    !isDemo(page.data.user) && can(page.data.user, 'TrackListening')
+      ? (page.data.user?.id ?? null)
+      : null
+  );
+  $effect(() => {
+    if (!skipAccount) return;
+    const stopOutbox = startSkipOutbox(skipAccount);
+    const stopNative = watchNativeSkips();
+    return () => {
+      stopNative();
+      stopOutbox();
+    };
   });
 
   // The player owns its audio element in JS (not the DOM), so warm it up once for

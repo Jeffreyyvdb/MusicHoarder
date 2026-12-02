@@ -155,6 +155,37 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         call.resolve();
     }
 
+    @PluginMethod
+    public void pendingSkips(PluginCall call) {
+        main.post(() -> {
+            JSObject answer = new JSObject();
+            answer.put("skips", SkipOutbox.get(getContext()).pending());
+            call.resolve(answer);
+        });
+    }
+
+    @PluginMethod
+    public void clearSkips(PluginCall call) {
+        JSArray ids = call.getArray("ids", new JSArray());
+        List<String> gone = new ArrayList<>();
+        for (int i = 0; i < ids.length(); i++) {
+            Object id = ids.opt(i);
+            if (id instanceof String) gone.add((String) id);
+        }
+        main.post(() -> {
+            SkipOutbox.get(getContext()).forget(gone);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void forgetSkips(PluginCall call) {
+        main.post(() -> {
+            SkipOutbox.get(getContext()).forgetAll();
+            call.resolve();
+        });
+    }
+
     @Override
     protected void handleOnDestroy() {
         main.post(() -> {
@@ -221,12 +252,15 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         String url = data.optString("url", "");
         if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
         String artwork = data.isNull("artwork") ? null : data.optString("artwork", null);
+        Object songId = data.opt("songId");
         return new Track(
             url,
             data.optString("title", ""),
             data.optString("artist", ""),
             data.optString("album", ""),
-            artwork == null || artwork.isEmpty() ? null : artwork
+            artwork == null || artwork.isEmpty() ? null : artwork,
+            songId instanceof Number ? ((Number) songId).longValue() : null,
+            data.isNull("accountId") ? null : data.optString("accountId", null)
         );
     }
 }

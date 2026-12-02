@@ -11,7 +11,7 @@
 interface CapacitorBridge {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
-  PluginHeaders?: { name: string }[];
+  PluginHeaders?: { name: string; methods?: { name: string }[] }[];
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
   addListener?: (plugin: string, event: string, callback: (data: unknown) => void) => unknown;
 }
@@ -68,4 +68,14 @@ export function nativePlugin(name: string): NativePlugin | null {
     call: (method, options) => nativePromise(name, method, options ?? {}),
     listen: (event, handler) => void addListener(name, event, handler)
   };
+}
+
+/**
+ * Whether this build's plugin has `method`. Capacitor leaves a call to a method the build lacks
+ * pending forever, on both systems, so a method added after a plugin first shipped is only ever
+ * called behind this.
+ */
+export function hasMethod(plugin: string, method: string): boolean {
+  const header = bridge()?.PluginHeaders?.find((entry) => entry.name === plugin);
+  return header?.methods?.some((entry) => entry.name === method) === true;
 }

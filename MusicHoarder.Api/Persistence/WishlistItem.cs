@@ -69,6 +69,18 @@ public static class WishlistItemOrigins
 
     /// <summary><see cref="ClaimOrder"/> for one origin, outside a query.</summary>
     public static int ClaimPriority(WishlistItemOrigin origin) => CompiledClaimOrder(new WishlistItem { Origin = origin });
+
+    /// <summary>
+    /// The intent of a song from the origins of every wishlist item linked to it. Explicit is absorbing:
+    /// the song is an album fill only when album completion is the only thing that asked for it.
+    /// </summary>
+    public static SongAcquisitionIntent IntentOf(IEnumerable<WishlistItemOrigin> origins)
+    {
+        var list = origins.ToList();
+        return list.Count > 0 && list.All(o => o == WishlistItemOrigin.AlbumCompletion)
+            ? SongAcquisitionIntent.AlbumFill
+            : SongAcquisitionIntent.Explicit;
+    }
 }
 
 /// <summary>

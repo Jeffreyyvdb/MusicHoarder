@@ -510,7 +510,7 @@
 {#if isLoadingStatus || !status?.connected}
   <div class="flex min-h-0 flex-1 flex-col">
     <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
-      <PageToolbarV2 title="Spotify" meta={isLoadingStatus ? undefined : 'Not connected'} />
+      <PageToolbarV2 title="Spotify" meta={isLoadingStatus ? null : 'Not connected'} />
       {#if isLoadingStatus}
         <div role="status" class="flex justify-center py-20">
           <Loader2 class="text-muted-foreground size-8 animate-spin" aria-hidden="true" />

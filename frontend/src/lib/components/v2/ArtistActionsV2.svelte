@@ -18,10 +18,12 @@
     /** The catalog side, for an admin; null hides Follow and its menu. */
     page: ArtistPageState | null;
     canPlay: boolean;
+    /** Not known yet whether there is anything to play: Play holds its place, disabled, beside Shuffle. */
+    playPending?: boolean;
     onplay: () => void;
     shuffleScope: ShuffleScope;
   };
-  const { page, canPlay, onplay, shuffleScope }: Props = $props();
+  const { page, canPlay, playPending = false, onplay, shuffleScope }: Props = $props();
 
   const follow = $derived(page?.follow ?? null);
   // Follow needs a catalog artist the page trusts; until then the button waits rather than guessing.
@@ -36,12 +38,13 @@
 <!-- Spotify's artist row: the big round Play, Shuffle beside it, then Follow and More. Play is the
      page's one prominent action; Follow is an outlined pill that says what it is doing. -->
 <div class="flex items-center gap-3 px-4 md:gap-4 md:px-0">
-  {#if canPlay}
+  {#if canPlay || playPending}
     <button
       type="button"
-      class="bg-primary text-primary-foreground focus-visible:ring-ring grid size-14 shrink-0 place-items-center rounded-full shadow-[0_6px_18px_rgb(0_0_0/0.22)] transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden active:scale-95 md:hover:scale-105"
+      class="bg-primary text-primary-foreground focus-visible:ring-ring grid size-14 shrink-0 place-items-center rounded-full shadow-[0_6px_18px_rgb(0_0_0/0.22)] transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden enabled:active:scale-95 disabled:opacity-50 md:enabled:hover:scale-105"
       aria-label="Play"
       title="Play"
+      disabled={!canPlay}
       onclick={onplay}
     >
       <Play class="size-6 translate-x-px" fill="currentColor" />

@@ -60,7 +60,8 @@ public static class ListeningStatsCalculator
                 .OrderByDescending(e => e.PlayedAtUtc)
                 .Take(RecentLimit)
                 .Select(e => new RecentStream(e.SongId, e.Title, e.Artist, e.Album, e.PlayedAtUtc))
-                .ToList());
+                .ToList(),
+            SkipStats.None);
     }
 
     private sealed record Play(ListeningEventRow Row, DateTime Local);
@@ -73,10 +74,12 @@ public static class ListeningStatsCalculator
 
     private static string DayKey(DateTime day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private static IEnumerable<string> ArtistsOf(ListeningEventRow row) =>
-        string.IsNullOrWhiteSpace(row.Artist)
+    private static IEnumerable<string> ArtistsOf(ListeningEventRow row) => ArtistsOf(row.Artist);
+
+    internal static IEnumerable<string> ArtistsOf(string? credit) =>
+        string.IsNullOrWhiteSpace(credit)
             ? []
-            : ArtistCreditNormalizer.SplitArtists(row.Artist)
+            : ArtistCreditNormalizer.SplitArtists(credit)
                 .Where(a => !string.IsNullOrWhiteSpace(a))
                 .DistinctBy(a => a, StringComparer.OrdinalIgnoreCase);
 
@@ -234,7 +237,7 @@ public static class ListeningStatsCalculator
         .ThenByDescending(g => g.Max(p => p.Row.PlayedAtUtc))
         .First().Key;
 
-    private static string MostCommon(IEnumerable<string> spellings) => spellings
+    internal static string MostCommon(IEnumerable<string> spellings) => spellings
         .GroupBy(s => s, StringComparer.Ordinal)
         .OrderByDescending(g => g.Count())
         .ThenBy(g => g.Key, StringComparer.Ordinal)

@@ -331,7 +331,10 @@
   }
 
   const gridMeta = $derived.by(() => {
-    if (loadingPlaylists || playlistsError) return undefined;
+    // A status, not nothing: the subtitle's line was held while loading, and dropping it on an
+    // error would pull the page up by a line.
+    if (playlistsError) return 'Unavailable';
+    if (loadingPlaylists) return null;
     const n = `${playlists.length} playlist${playlists.length === 1 ? '' : 's'}`;
     return debouncedSearch ? `${n} matching “${debouncedSearch}”` : `Most followed · ${n}`;
   });

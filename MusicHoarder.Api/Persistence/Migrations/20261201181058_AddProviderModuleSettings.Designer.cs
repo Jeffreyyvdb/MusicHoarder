@@ -2811,6 +2811,66 @@ partial class _20261201181058_AddProviderModuleSettings
                 b.ToTable("SongShares");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.SongSkip", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Album")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("AlbumArtist")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("Artist")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<Guid>("ClientId")
+                    .HasColumnType("uuid");
+
+                b.Property<int?>("DurationSeconds")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Genre")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<double?>("PositionSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<DateTime>("SkippedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("SongId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Source")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "ClientId")
+                    .IsUnique();
+
+                b.HasIndex("UserId", "SkippedAtUtc");
+
+                b.ToTable("SongSkips");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongVideoCandidateSet", b =>
             {
                 var id = b.Property<int>("Id")

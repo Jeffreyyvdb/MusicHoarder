@@ -195,7 +195,7 @@
       const line = progressLine(progress);
       if (line) return line;
     }
-    if (!list) return undefined;
+    if (!list) return loading ? null : undefined;
     return `${list.foundTotal.toLocaleString()} found · ${list.eligible.toLocaleString()} built songs`;
   });
 

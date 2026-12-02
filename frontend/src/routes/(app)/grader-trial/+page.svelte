@@ -165,7 +165,9 @@
       ? 'Off'
       : report
         ? `${report.comparisons.reduce((n, c) => Math.max(n, c.pairs), 0).toLocaleString()} pairs · ${report.labels.labelled} labelled`
-        : undefined
+        : loading
+          ? null
+          : undefined
   );
 </script>
 

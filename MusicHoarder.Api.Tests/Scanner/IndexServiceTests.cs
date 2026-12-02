@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Scanner;
 
@@ -316,6 +318,154 @@ public class IndexServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(WishlistItemOrigin.AlbumCompletion, SongAcquisitionIntent.AlbumFill)]
+    [InlineData(WishlistItemOrigin.UserRequested, SongAcquisitionIntent.Explicit)]
+    [InlineData(WishlistItemOrigin.ArtistMonitor, SongAcquisitionIntent.Explicit)]
+    public async Task Index_ADownloadIsSavedLinkedToItsWishlistItem(
+        WishlistItemOrigin origin, SongAcquisitionIntent expectedIntent)
+    {
+        // My tracks decides from the song's intent and its wishlist link. Both must be there in the save
+        // that creates the row; a row saved first and linked later is listed as yours until the link lands.
+        var path = Path.Combine(tempDir, "download.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        await using var db = NewContext();
+        db.WishlistItems.Add(DownloadedItem(path, origin));
+        await db.SaveChangesAsync();
+
+        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(expectedIntent, song.AcquisitionIntent);
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [PostgresFact]
+    public async Task Index_OnPostgres_SavesADownloadLinkedToItsWishlistItem()
+    {
+        var path = Path.Combine(tempDir, "fill.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = database.NewContext())
+        {
+            seed.WishlistItems.Add(DownloadedItem(path, WishlistItemOrigin.AlbumCompletion));
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+            await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        await using var reader = database.NewContext();
+        var song = await reader.Songs.IgnoreQueryFilters().SingleAsync();
+        var item = await reader.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(SongAcquisitionIntent.AlbumFill, song.AcquisitionIntent);
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task Index_LinksADeletedRowThatADownloadBringsBack()
+    {
+        // Hosted storage names a file by its hash, so a song removed earlier can come back at its old path.
+        var path = Path.Combine(tempDir, "same-bytes.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        await using var db = NewContext();
+        var removed = Seed(path.Replace('\\', '/'));
+        removed.FileSizeBytes = 999;
+        removed.DeletedAtUtc = DateTime.UtcNow;
+        db.Songs.Add(removed);
+        db.WishlistItems.Add(DownloadedItem(path, WishlistItemOrigin.AlbumCompletion));
+        await db.SaveChangesAsync();
+
+        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Null(song.DeletedAtUtc);
+        Assert.Equal(SongAcquisitionIntent.AlbumFill, song.AcquisitionIntent);
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task Index_LeavesAnItemLinkedToALiveSongWithThatSong()
+    {
+        var path = Path.Combine(tempDir, "old-bytes.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+
+        var upgradedPath = Path.Combine(tempDir, "upgraded.flac");
+        await File.WriteAllBytesAsync(upgradedPath, [1, 2, 3]);
+
+        await using var db = NewContext();
+        var upgraded = Seed(upgradedPath.Replace('\\', '/'));
+        db.Songs.Add(upgraded);
+        await db.SaveChangesAsync();
+        var item = DownloadedItem(path, WishlistItemOrigin.UserRequested);
+        item.DownloadedSongId = upgraded.Id;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(upgraded.Id, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task Index_TakesADownloadNoItemClaims()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(tempDir, "dropped.flac"), [1, 2, 3]);
+
+        await using var db = NewContext();
+        var result = await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.NewFiles);
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(SongAcquisitionIntent.Explicit, song.AcquisitionIntent);
+    }
+
+    [Fact]
+    public async Task Index_PromotesTheVideoDownloadedWithTheTrack()
+    {
+        var path = Path.Combine(tempDir, "download.flac");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        var videoPath = Path.Combine(tempDir, "clip.mp4");
+        await File.WriteAllBytesAsync(videoPath, [1, 2, 3]);
+
+        await using var db = NewContext();
+        var item = DownloadedItem(path, WishlistItemOrigin.UserRequested);
+        item.DownloadedVideoFilePath = videoPath;
+        item.DownloadedVideoYouTubeId = "vid-1";
+        item.DownloadedVideoIsSameSource = true;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        var channel = new MusicVideoChannel();
+        await CreateService(db, downloadDirectory: tempDir, videoChannel: channel).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        var video = await db.SongMusicVideos.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(song.Id, video.SongId);
+        Assert.Equal(MusicVideoSyncSource.SameSource, video.SyncSource);
+        Assert.True(channel.Reader.TryRead(out var work));
+        Assert.Equal(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align), work);
+    }
+
+    private static WishlistItem DownloadedItem(string path, WishlistItemOrigin origin) => new()
+    {
+        OwnerUserId = WellKnownUsers.OwnerId,
+        Origin = origin,
+        Title = "Title",
+        Artist = "Artist",
+        Album = "Album",
+        DurationMs = 200_000,
+        Status = WishlistItemStatus.Downloaded,
+        DownloadedFilePath = path.Replace('\\', '/'),
+        CreatedAtUtc = DateTime.UtcNow,
+        UpdatedAtUtc = DateTime.UtcNow,
+    };
+
+    [Theory]
     [InlineData("/data/downloads/", "/data/downloads", "", "/data/downloads/videos/")]      // the default
     [InlineData("/data/downloads/", "/data/downloads", "/data/downloads/clips", "/data/downloads/clips/")]
     [InlineData("/data/downloads/", "/data/downloads", "/data/videos", null)]              // not under this root
@@ -341,7 +491,7 @@ public class IndexServiceTests : IDisposable
     // applies to the configured source root, so those tests also point sourceDirectory at the temp dir.
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
-        string downloadDirectory = "") => new(
+        string downloadDirectory = "", MusicVideoChannel? videoChannel = null) => new(
         new StubFileScanner(),
         db,
         new ScanProgressTracker(),
@@ -354,6 +504,7 @@ public class IndexServiceTests : IDisposable
             DownloadDirectory = downloadDirectory,
             ScanSettleSeconds = settleSeconds,
         }),
+        videoChannel ?? new MusicVideoChannel(),
         NullLogger<IndexService>.Instance);
 
     private static MusicHoarderDbContext NewContext()
