@@ -250,6 +250,7 @@ public class WishlistDownloadProcessor(
         using var assetClaim = hosted && results.Count > 0 ? await AudioAssetRegistry.ClaimAsync(ct) : null;
         ct.ThrowIfCancellationRequested();
 
+        var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
         foreach (var item in toDownload)
         {
             if (!results.TryGetValue(item.Id, out var entry))
@@ -292,9 +293,14 @@ public class WishlistDownloadProcessor(
 
             // Anyone else's row is written in the save that records the download, before its file can
             // appear where a scan finds it.
-            var ownSong = read is not null && filePath is not null
-                ? await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None)
-                : null;
+            SongMetadata? ownSong = null;
+            if (read is not null && filePath is not null)
+            {
+                ownSong = await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
+                // Its intent is set here too, counting the other items of this batch that land on it.
+                var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
+                ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
+            }
 
             if (result.Success && filePath is not null)
             {
@@ -359,13 +365,18 @@ public class WishlistDownloadProcessor(
         var unpublished = PublishParked(parked, opts, finishedAt);
         if (unpublished > 0)
             await db.SaveChangesAsync(CancellationToken.None);
-        // Another account's rows were linked in that save, not by the linker, so the intent the linker
-        // keeps (an album fill stays out of "My music" until something asks for it) is applied here.
-        if (!forLibraryOwner)
-            await ApplyAcquisitionIntentAsync(
-                db, ownerId, batch.Where(w => w.DownloadedSong is not null).Select(w => w.DownloadedSong!.Id), CancellationToken.None);
         return (batch.Count, downloadedCount - unpublished);
     }
+
+    /// <summary>
+    /// The intent a song has once one more item links to it, by <see cref="WishlistItemOrigins.IntentOf"/>:
+    /// an album fill only while every link is one. <paramref name="current"/> is null for a song nothing
+    /// has linked to yet.
+    /// </summary>
+    private static SongAcquisitionIntent IntentWithLink(SongAcquisitionIntent? current, WishlistItemOrigin origin) =>
+        current == SongAcquisitionIntent.Explicit
+            ? SongAcquisitionIntent.Explicit
+            : WishlistItemOrigins.IntentOf([origin]);
 
     /// <summary>
     /// One round of the worker: a batch shared between those of <paramref name="owners"/> with claimable
@@ -746,7 +757,8 @@ public class WishlistDownloadProcessor(
     /// <summary>
     /// Recomputes <see cref="SongMetadata.AcquisitionIntent"/> for the given songs from every wishlist
     /// item pointing at them, by <see cref="WishlistItemOrigins.IntentOf"/>. The index sets the same
-    /// column, by the same rule, on a row it creates or revives for a claimed download.
+    /// column, by the same rule, on a row it creates or revives for a claimed download, and the download
+    /// save on another account's rows (<see cref="IntentWithLink"/>), since it links them itself.
     /// <para>
     /// <b>Explicit is absorbing.</b> A song is AlbumFill only when <em>every</em> link is an album-fill
     /// item; one <see cref="WishlistItemOrigin.UserRequested"/> link makes it Explicit and it never goes

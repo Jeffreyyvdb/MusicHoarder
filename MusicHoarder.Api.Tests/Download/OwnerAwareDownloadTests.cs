@@ -201,6 +201,54 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task Album_fills_downloaded_for_another_account_are_marked_so_in_the_save_that_records_them()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
+                YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"),
+                YouTubeItem(Member, "asked", "silence.flac", videoId: "asked"),
+                YouTubeItem(Member, "asked", "silence.flac", WishlistItemOrigin.AlbumCompletion, videoId: "asked-fill"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+            await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        await using var check = database.NewContext();
+        var songs = await check.Songs.IgnoreQueryFilters().ToDictionaryAsync(s => s.Extension, s => s.AcquisitionIntent);
+        Assert.Equal(SongAcquisitionIntent.AlbumFill, songs[".opus"]);
+        Assert.Equal(SongAcquisitionIntent.Explicit, songs[".flac"]);
+    }
+
+    [PostgresFact]
+    public async Task An_album_fill_asked_for_again_by_the_member_becomes_one_of_their_chosen_songs()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            Assert.Equal(SongAcquisitionIntent.AlbumFill, (await db.Songs.IgnoreQueryFilters().SingleAsync()).AcquisitionIntent);
+
+            db.WishlistItems.Add(YouTubeItem(Member, "fill", "silence.opus", videoId: "two"));
+            db.WishlistItems.Add(YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "three"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        await using var check = database.NewContext();
+        Assert.Equal(SongAcquisitionIntent.Explicit, (await check.Songs.IgnoreQueryFilters().SingleAsync()).AcquisitionIntent);
+    }
+
+    [PostgresFact]
     public async Task A_song_the_member_removed_comes_back_as_theirs_when_they_ask_for_it_again()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -760,6 +808,21 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         public override ValueTask<int> SavedChangesAsync(
             SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default) =>
             _storing ? throw new DbUpdateException("the commit was not acknowledged") : base.SavedChangesAsync(eventData, result, cancellationToken);
+    }
+
+    /// <summary>Fails every save after the one that records a newly stored file.</summary>
+    private sealed class FailingSavesAfterStoring : SaveChangesInterceptor
+    {
+        private bool _stored;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_stored)
+                throw new DbUpdateException("a later save failed");
+            _stored = eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 
     private sealed class NoFpcalc : IFpcalcService
