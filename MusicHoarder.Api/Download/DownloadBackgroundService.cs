@@ -25,6 +25,8 @@ public class DownloadBackgroundService(
     Settings.IRuntimeSettingsService runtimeSettings,
     ILogger<DownloadBackgroundService> logger) : BackgroundService
 {
+    private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromHours(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
@@ -32,13 +34,27 @@ public class DownloadBackgroundService(
             "Download background service started. Enabled={Enabled}, Provider={Provider}, Concurrency={Concurrency}",
             opts.EnableWishlistDownloads, opts.DownloadProvider, opts.DownloadConcurrency);
 
+        var recoveryNeeded = true;
+        var lastRecoveryUtc = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
-            // Link any already-downloaded items the scanner has since ingested, regardless of new work,
-            // and reclaim any items left Downloading by a crash/restart mid-fetch (we're between runs
-            // here, so a Downloading item can only be stale).
+            // Finish publishing downloads a crash left parked, link any already-downloaded items the
+            // scanner has since ingested, and reclaim any items left Downloading by a crash/restart
+            // mid-fetch (we're between runs here, so a Downloading item can only be stale).
+            // Recovery walks DownloadDirectory recursively, so run it at startup, after any download
+            // run completes or fails, and at most hourly while idle.
             try
             {
+                if (recoveryNeeded || DateTime.UtcNow - lastRecoveryUtc >= RecoverySweepInterval)
+                {
+                    await RunInScopeAsync(async (db, processor, _) =>
+                    {
+                        await processor.RecoverParkedDownloadsAsync(db, stoppingToken);
+                        return 0;
+                    }, stoppingToken);
+                    recoveryNeeded = false;
+                    lastRecoveryUtc = DateTime.UtcNow;
+                }
                 await RunInScopeAsync((db, processor, ownerId) =>
                     processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken), stoppingToken);
                 await RunInScopeAsync((db, processor, ownerId) =>
@@ -110,6 +126,7 @@ public class DownloadBackgroundService(
             {
                 progressTracker.StartRun(jobId, pendingCount);
                 runStarted = true;
+                recoveryNeeded = true;
                 logger.LogInformation("Starting download run {RunId} with {PendingCount} pending items", jobId, pendingCount);
 
                 while (!ct.IsCancellationRequested)

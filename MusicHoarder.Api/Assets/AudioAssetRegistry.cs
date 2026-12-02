@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -25,8 +26,9 @@ public sealed record AudioFileFacts(
 /// <list type="bullet">
 /// <item>A file that already exists is registered where it is (<see cref="LinkAsync"/>): the hosted build
 /// and the adoption job read it and never move or change it.</item>
-/// <item>A hosted download is moved from staging into the content store (<see cref="StoreDownloadAsync"/>),
-/// unless the same bytes are already stored, in which case the staged copy is dropped.</item>
+/// <item>A hosted download is parked in the content store (<see cref="StoreDownloadAsync"/>) and published
+/// once its item is saved, unless the same bytes are already stored, in which case the staged copy is
+/// dropped.</item>
 /// </list>
 /// Reading a file (<see cref="ReadAsync"/>) touches only the disk, so callers can do it in parallel and
 /// keep the database work on one context.
@@ -155,21 +157,31 @@ public sealed class AudioAssetRegistry(
     /// <summary>
     /// Takes a finished download out of staging. When an asset with the same bytes exists and its file
     /// is still there, the staged copy is deleted and the existing file's path returned. Otherwise the
-    /// file moves to <c>ab/cd/&lt;sha256&gt;.&lt;ext&gt;</c> in the content store and is registered.
-    /// Returns where the download now lives; the asset is added to the context but not saved.
+    /// file is parked beside <c>ab/cd/&lt;sha256&gt;.&lt;ext&gt;</c> in the content store
+    /// (<see cref="DownloadPublication.Park"/>) and registered at that path; <c>Parked</c> tells the
+    /// caller to publish it once the item is saved. The asset is added to the context but not saved.
     /// </summary>
-    public async Task<string> StoreDownloadAsync(MusicHoarderDbContext db, AudioFileFacts staged, CancellationToken ct)
+    public async Task<(string Path, AudioAsset Asset, bool Parked)> StoreDownloadAsync(
+        MusicHoarderDbContext db, AudioFileFacts staged, CancellationToken ct)
     {
         var existing = await FindAsync(db, staged.Sha256, ct);
         if (existing is { PurgedAtUtc: null } && await StillHoldsAsync(existing, ct))
         {
             DeleteStaged(staged.Path);
             existing.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
-            return existing.StoragePath;
+            return (existing.StoragePath, existing, false);
         }
 
         var storedPath = ContentPath(staged.Sha256, staged.Container);
-        MoveIntoStore(staged.Path, storedPath);
+        var parked = !File.Exists(storedPath);
+        if (parked)
+            // Always replace atomically through Park rather than reusing an existing .part file:
+            // same hash means same bytes, and replacing guarantees a fresh mtime and avoids losing
+            // the file if an abandonment sweep or concurrent publish removes the previous .part.
+            DownloadPublication.Park(staged.Path, storedPath);
+        else
+            // Same name, so same bytes: already stored and published.
+            DeleteStaged(staged.Path);
 
         if (existing is not null)
         {
@@ -177,11 +189,10 @@ public sealed class AudioAssetRegistry(
             existing.StoragePath = storedPath;
             existing.PurgedAtUtc = null;
             existing.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
-            return storedPath;
+            return (storedPath, existing, parked);
         }
 
-        Add(db, staged, storedPath);
-        return storedPath;
+        return (storedPath, Add(db, staged, storedPath), parked);
     }
 
     /// <summary>
@@ -270,33 +281,6 @@ public sealed class AudioAssetRegistry(
         };
         db.AudioAssets.Add(asset);
         return asset;
-    }
-
-    /// <summary>
-    /// Moves through a hidden temporary name in the target folder, so a scan never indexes a file that
-    /// is still being copied across volumes, and the final name appears in one rename.
-    /// </summary>
-    private void MoveIntoStore(string stagedPath, string storedPath)
-    {
-        var directory = System.IO.Path.GetDirectoryName(storedPath)!;
-        Directory.CreateDirectory(directory);
-        if (File.Exists(storedPath))
-        {
-            // Same name, so same bytes: an earlier store whose row was never saved.
-            DeleteStaged(stagedPath);
-            return;
-        }
-
-        var temporary = System.IO.Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
-        File.Move(stagedPath, temporary);
-        try
-        {
-            File.Move(temporary, storedPath);
-        }
-        catch (IOException) when (File.Exists(storedPath))
-        {
-            File.Delete(temporary);
-        }
     }
 
     private void DeleteStaged(string path)

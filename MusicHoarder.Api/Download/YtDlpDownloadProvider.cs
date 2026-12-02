@@ -137,6 +137,9 @@ public class YtDlpDownloadProvider(
         };
         psi.ArgumentList.Add("--no-playlist");
         psi.ArgumentList.Add("--no-progress");
+        // Never backdate the staged file to YouTube's Last-Modified header: recovery uses mtime to
+        // tell abandoned staging leftovers from an overlapping deploy's active batch.
+        psi.ArgumentList.Add("--no-mtime");
         // Print the video id so the caller knows which
         // exact video the audio came from — the companion music-video download reuses it to fetch
         // the same video, making the sync offset 0 by construction. --print alone implies

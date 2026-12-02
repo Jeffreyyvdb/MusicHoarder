@@ -384,9 +384,9 @@ public class SongMetadata
     // re-builds, and must never re-tag the destination file.
 
     /// <summary>
-    /// Whether the owner asked for this track or the app added it to complete an album. Written once,
-    /// by <c>WishlistDownloadProcessor.LinkDownloadedItemsAsync</c>, when a wishlist item is linked to
-    /// its ingested song — never by enrichment. This is the authoritative fact the "My music" view
+    /// Whether the owner asked for this track or the app added it to complete an album. Written when a
+    /// wishlist item is linked to its song: by the index in the save that creates the row, and by
+    /// <c>WishlistDownloadProcessor.LinkDownloadedItemsAsync</c> for links made later — never by enrichment. This is the authoritative fact the "My music" view
     /// filters on; <see cref="Library.SongOriginResolver"/>'s derived origin is display-only and can
     /// lose the link (soft-delete, upgrade merge, wishlist deletion), which is exactly why this is a
     /// column and not another derivation.

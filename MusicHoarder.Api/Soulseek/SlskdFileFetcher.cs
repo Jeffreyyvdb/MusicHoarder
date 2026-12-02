@@ -149,6 +149,8 @@ public class SlskdFileFetcher(
             File.Copy(sourcePath, target, overwrite: false);
             try { File.Delete(sourcePath); } catch (IOException) { /* stale staging file is harmless */ }
         }
+        // Peer files can carry years-old mtimes; stamp now so recovery's age cutoff measures arrival.
+        DownloadPublication.TouchNow(target);
         return target;
     }
 }
