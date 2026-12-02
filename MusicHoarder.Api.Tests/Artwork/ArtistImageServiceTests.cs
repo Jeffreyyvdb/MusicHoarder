@@ -433,15 +433,14 @@ public class ArtistImageServiceTests
 
         deezer ??= new StubDeezer();
         spotify ??= new StubSpotify();
-        var service = new ArtistImageService(
+        var service = ArtistImageServices.FromCatalogs(
             db,
             deezer,
             spotify,
             new StubCredentials(hasSpotifyCredentials),
             known,
             prefetcher,
-            Microsoft.Extensions.Options.Options.Create(options),
-            NullLogger<ArtistImageService>.Instance);
+            Microsoft.Extensions.Options.Options.Create(options));
         return (service, prefetcher, deezer, spotify);
     }
 

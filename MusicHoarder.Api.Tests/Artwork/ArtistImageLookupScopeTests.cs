@@ -153,7 +153,7 @@ public class ArtistImageLookupScopeTests
 
         var deezer = new CountingDeezer();
         var spotify = new CountingSpotify();
-        var service = new ArtistImageService(
+        var service = ArtistImageServices.FromCatalogs(
             db,
             deezer,
             spotify,
@@ -164,8 +164,7 @@ public class ArtistImageLookupScopeTests
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
-            }),
-            NullLogger<ArtistImageService>.Instance);
+            }));
         return (service, prefetcher, deezer, spotify);
     }
 
