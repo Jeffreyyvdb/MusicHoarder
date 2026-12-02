@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using static MusicHoarder.Api.Tests.Artists.ArtistTestKit;
 
@@ -149,6 +150,30 @@ public class ArtistReleaseQueuerTests
             Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
         Assert.Equal(1, request.Requeued);
         Assert.Equal(WishlistItemStatus.Pending, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Queue_ForAMember_AnotherArtistsReleaseOfTheSameTitleIsNotThisOnesTombstone()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Albums["a"] = Album("a", "Stay", "Artist A", "Stay");
+        deezer.Albums["b"] = Album("b", "Stay", "Artist B", "Stay");
+        var queuer = Queuer(db, deezer);
+        await queuer.QueueAsync(
+            TestUsers.FriendId, "Artist A", ["a"], ArtistReleaseKinds.Single, WishlistItemOrigin.ArtistRequest, 100, true, default);
+        var theirs = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        theirs.Status = WishlistItemStatus.NotFound;
+        await db.SaveChangesAsync();
+
+        var result = await queuer.QueueAsync(
+            TestUsers.FriendId, "Artist B", ["b"], ArtistReleaseKinds.Single, WishlistItemOrigin.ArtistRequest, 100, true, default);
+
+        Assert.Equal((1, 0, 0), (result.Queued, result.Requeued, result.AlreadyQueued));
+        var items = await db.WishlistItems.IgnoreQueryFilters().OrderBy(w => w.Artist).ToListAsync();
+        Assert.Equal(
+            [("Artist A", WishlistItemStatus.NotFound), ("Artist B", WishlistItemStatus.Pending)],
+            items.Select(i => (i.Artist, i.Status)));
     }
 
     [Fact]

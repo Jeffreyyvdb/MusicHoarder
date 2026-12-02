@@ -103,15 +103,37 @@ public sealed class ArtistReleaseQueuer(
             ? artistSongs.Select(s => TitleNormalizer.NormalizeForSearch(s.Title)).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal)
             : [];
 
+        var trackArtists = detail.Tracks
+            .Where(t => !string.IsNullOrWhiteSpace(t.Title))
+            .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        string TrackArtist(DeezerAlbumTrackItem? source) =>
+            string.IsNullOrWhiteSpace(source?.Artist) ? albumArtist : source!.Artist!;
+
         // Every item ever created for this release, any status: the per-album tombstones. Without a
-        // canonical row to hang them on, they are this account's artist items under the release's title.
+        // canonical row to hang them on, they are this account's artist items under the release's title
+        // that this release would have queued: the same title by the same track artist. Two artists'
+        // singles share a title often enough ("Stay").
         var albumTitle = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512);
         var ownItems = db.WishlistItems.IgnoreQueryFilters().Where(w => w.OwnerUserId == ownerId);
-        var existing = await (shared
-                ? ownItems.Where(w => w.CanonicalAlbumId == canonicalId)
-                : ownItems.Where(w => w.CanonicalAlbumId == null && w.Album == albumTitle
-                    && (w.Origin == WishlistItemOrigin.ArtistRequest || w.Origin == WishlistItemOrigin.ArtistMonitor)))
-            .ToListAsync(ct);
+        List<WishlistItem> existing;
+        if (shared)
+        {
+            existing = await ownItems.Where(w => w.CanonicalAlbumId == canonicalId).ToListAsync(ct);
+        }
+        else
+        {
+            var releaseTracks = trackArtists.Values
+                .Select(t => ClaimKey(TrackArtist(t), t.Title))
+                .OfType<(string, string)>()
+                .ToHashSet();
+            existing = (await ownItems
+                    .Where(w => w.CanonicalAlbumId == null && w.Album == albumTitle
+                        && (w.Origin == WishlistItemOrigin.ArtistRequest || w.Origin == WishlistItemOrigin.ArtistMonitor))
+                    .ToListAsync(ct))
+                .Where(w => ClaimKey(w.Artist, w.Title) is { } key && releaseTracks.Contains(key))
+                .ToList();
+        }
         var existingKeys = existing
             .Select(w => TitleNormalizer.NormalizeForSearch(w.Title))
             .Where(k => k.Length > 0)
@@ -133,11 +155,6 @@ public sealed class ArtistReleaseQueuer(
         // album claim album completion keeps, widened to every origin.
         var claims = await ClaimsAsync(ownerId, ct);
 
-        var trackArtists = detail.Tracks
-            .Where(t => !string.IsNullOrWhiteSpace(t.Title))
-            .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-
         var missing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();
         int alreadyOwned = 0, alreadyQueued = 0;
         foreach (var track in orderedTracks)
@@ -157,7 +174,7 @@ public sealed class ArtistReleaseQueuer(
             }
 
             var source = trackArtists.GetValueOrDefault(titleKey);
-            var trackArtist = string.IsNullOrWhiteSpace(source?.Artist) ? albumArtist : source!.Artist!;
+            var trackArtist = TrackArtist(source);
             var deezerId = source?.Id;
             if ((deezerId is not null && claims.DeezerIds.Contains(deezerId))
                 || (ClaimKey(trackArtist, track.Title) is { } claim && claims.Tracks.Contains(claim)))
