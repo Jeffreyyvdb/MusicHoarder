@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -75,6 +78,37 @@ public class LibraryBuildQueryTests
             .ToListAsync();
 
         Assert.Empty(eligible);
+    }
+
+    [Fact]
+    public async Task The_folder_build_takes_only_the_library_owners_rows_and_the_hosted_build_every_library_but_the_demo()
+    {
+        await using var db = CreateDbContext();
+        await AssertBuildOwners(db);
+    }
+
+    [PostgresFact]
+    public async Task The_folder_build_takes_only_the_library_owners_rows_on_postgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        await AssertBuildOwners(db);
+    }
+
+    private static async Task AssertBuildOwners(MusicHoarderDbContext db)
+    {
+        db.Songs.AddRange(
+            Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now),
+            Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now, owner: TestUsers.FriendId),
+            Song(3, LyricsStatus.Fetched, enrichedAtUtc: Now, owner: WellKnownUsers.DemoId));
+        await db.SaveChangesAsync();
+
+        Assert.Equal([1], await Candidates(hostedStorage: false));
+        Assert.Equal([1, 2], await Candidates(hostedStorage: true));
+
+        Task<List<int>> Candidates(bool hostedStorage) => LibraryBuildQuery
+            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, hostedStorage: hostedStorage)
+            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
     }
 
     [Fact]

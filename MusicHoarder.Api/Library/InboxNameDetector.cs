@@ -28,8 +28,8 @@ public interface IInboxNameDetector
     /// <summary>
     /// The three name detectors' reports for this owner, from one read of the library. A full
     /// detection: <see cref="InboxNameSuggestionRefresher"/> runs it and stores the result under
-    /// <see cref="StampAsync"/>, so a request does not. The split-album report covers every account's
-    /// library, so it is only run with <paramref name="splitAlbums"/> (for an admin).
+    /// <see cref="StampAsync"/>, so a request does not. The split-album report covers the library
+    /// owner's library whoever asks, so it is only run with <paramref name="splitAlbums"/> (for an admin).
     /// </summary>
     Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default);
 
@@ -80,11 +80,12 @@ public sealed class InboxNameDetector(
     public async Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default)
     {
         // The part of the three detectors' own queries they all share; each applies the rest of its
-        // filter to these rows. Every account's, because the split-album report is instance-wide.
+        // filter to these rows. The owner's own, plus the library owner's for the split-album report.
         var library = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
             .ExcludingDemoTenant()
+            .Where(s => s.OwnerUserId == ownerUserId || s.OwnerUserId == Auth.WellKnownUsers.OwnerId)
             .OrderBy(s => s.Id)
             .WithOnly(db, Columns)
             .ToListAsync(ct);
@@ -108,6 +109,7 @@ public sealed class InboxNameDetector(
             .SqlQueryRaw<string>(
                 _versionSql ??= BuildVersionSql(db),
                 new NpgsqlParameter<Guid>("owner", ownerUserId),
+                new NpgsqlParameter<Guid>("libraryOwner", Auth.WellKnownUsers.OwnerId),
                 new NpgsqlParameter<Guid>("demo", Auth.WellKnownUsers.DemoId))
             .ToListAsync(ct);
 
@@ -190,7 +192,8 @@ public sealed class InboxNameDetector(
                  FROM {Table<SongMetadata>()} s
                 WHERE s.{Column<SongMetadata>(nameof(SongMetadata.DeletedAtUtc))} IS NULL
                   AND NOT s.{Column<SongMetadata>(nameof(SongMetadata.IsSynthetic))}
-                  AND s.{Column<SongMetadata>(nameof(SongMetadata.OwnerUserId))} <> @demo),
+                  AND s.{Column<SongMetadata>(nameof(SongMetadata.OwnerUserId))} <> @demo
+                  AND s.{Column<SongMetadata>(nameof(SongMetadata.OwnerUserId))} IN (@owner, @libraryOwner)),
               (SELECT {RowVersions.FoldSql("d", Column<DedupDismissal>(nameof(DedupDismissal.Id)), RowVersions.Physical("d"))}
                  FROM {Table<DedupDismissal>()} d
                 WHERE d.{Column<DedupDismissal>(nameof(DedupDismissal.OwnerUserId))} = @owner),

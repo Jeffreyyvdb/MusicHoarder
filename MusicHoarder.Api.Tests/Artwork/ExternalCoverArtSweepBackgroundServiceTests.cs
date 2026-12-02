@@ -7,6 +7,7 @@ using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Artwork;
 
@@ -33,13 +34,14 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     }
 
     [Fact]
-    public async Task ExcludesDemoSyntheticUnreleasedDeletedAndUnbuiltRows()
+    public async Task ExcludesOtherLibrariesSyntheticUnreleasedDeletedAndUnbuiltRows()
     {
         var fs = Fs(
-            "/dest/A/Demo", "/dest/A/Synthetic", "/dest/A/Unreleased", "/dest/A/Deleted", "/dest/A/Pending");
+            "/dest/A/Demo", "/dest/A/Member", "/dest/A/Synthetic", "/dest/A/Unreleased", "/dest/A/Deleted", "/dest/A/Pending");
         await using var db = CreateDbContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/Demo/01.mp3", owner: WellKnownUsers.DemoId),
+            Song(6, "/dest/A/Member/01.mp3", owner: TestUsers.FriendId),
             Song(2, "/dest/A/Synthetic/01.mp3", isSynthetic: true),
             Song(3, "/dest/A/Unreleased/01.mp3", isUnreleased: true),
             Song(4, "/dest/A/Deleted/01.mp3", deleted: true),
