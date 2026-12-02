@@ -95,8 +95,9 @@ jobs:
       # 300 since 2026-12-02: from 2026-11-30 to 2026-12-02 main ran 138-258 s (p50 about 205 s) and
       # PRs 142-254 s (p50 193 s, p95 246 s), and PR #823 went over at 244 s and 283 s with every test
       # passing. The Test step itself grew from about 60 s to about 110 s over that week as tests were
-      # added, which moved the whole band up. 300 is about 50 s over the p95 and still fails a change
-      # that adds a minute to a typical run.
+      # added, which moved the whole band up. 300 is about 50 s over the p95. It fails a change that
+      # adds about 100 s to a typical run, or a minute to a slow one; a smaller slowdown has to be
+      # caught by watching the trend, because the runners alone vary this job by about 80 s.
       - uses: ./.github/actions/budget
         with:
           seconds: 300
