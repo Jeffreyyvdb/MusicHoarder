@@ -27,6 +27,10 @@ public sealed class NavidromeLikeReconciler(
 {
     private const int MaxSongs = 200_000;
 
+    // Turning the options switch off stops a sweep in flight, as a changed connection does. With the
+    // provider registry the runtime module is the switch, checked once at the start of each sweep.
+    private bool SwitchedOn(NavidromeOptions opts) => providerRegistry is not null || opts.Enabled;
+
     /// <summary>
     /// Whether a row's merge base was agreed with <paramref name="targetKey"/>. A row synced before
     /// targets were recorded has none, and it was synced against the one server configured then:
@@ -60,11 +64,12 @@ public sealed class NavidromeLikeReconciler(
         var connectionChanged = 0;
         using var changeSub = navOptions.OnChange((updated, _) =>
         {
-            if (!connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
+            if (!SwitchedOn(updated) || !connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
                 Interlocked.Exchange(ref connectionChanged, 1);
         });
         bool IsCurrent() =>
             Volatile.Read(ref connectionChanged) == 0
+            && SwitchedOn(navOptions.CurrentValue)
             && connection.SameEndpointAndCredentials(NavidromeConnection.From(navOptions.CurrentValue));
 
         var boundClient = client.ForConnection(connection);
@@ -203,11 +208,12 @@ public sealed class NavidromeLikeReconciler(
         var connectionChanged = 0;
         using var changeSub = navOptions.OnChange((updated, _) =>
         {
-            if (!connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
+            if (!SwitchedOn(updated) || !connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
                 Interlocked.Exchange(ref connectionChanged, 1);
         });
         bool IsCurrent() =>
             Volatile.Read(ref connectionChanged) == 0
+            && SwitchedOn(navOptions.CurrentValue)
             && connection.SameEndpointAndCredentials(NavidromeConnection.From(navOptions.CurrentValue));
 
         var boundClient = client.ForConnection(connection);

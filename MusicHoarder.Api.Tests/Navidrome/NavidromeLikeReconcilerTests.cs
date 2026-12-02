@@ -276,6 +276,52 @@ public class NavidromeLikeReconcilerTests
         Assert.Null(songs[1].LikeLastSyncedValue);
     }
 
+    [Fact]
+    public async Task Turning_Navidrome_off_mid_sweep_aborts_without_committing_or_writing()
+    {
+        await using var db = CreateDb();
+        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: null));
+        db.Songs.Add(Song(2, destRel: "B/Bl/02.flac", liked: true, mergeBase: null));
+        await db.SaveChangesAsync();
+
+        var on = new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-a:4533",
+            Username = "alice",
+            Password = "pw-a",
+        };
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(on);
+        var client = new SwitchingFakeClient
+        {
+            All = [Nav("navA-1", "A/Al/01.flac"), Nav("navA-2", "B/Bl/02.flac")],
+            Starred = { "navA-1" },
+            // Same server and account, switched off as the stars come back.
+            OnGetStarred = () => navMonitor.CurrentValue = new NavidromeOptions
+            {
+                Enabled = false,
+                BaseUrl = on.BaseUrl,
+                Username = on.Username,
+                Password = on.Password,
+            },
+        };
+
+        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
+        var reconciler = new NavidromeLikeReconciler(
+            db, client, new OwnerLookupService(),
+            navMonitor,
+            new StaticMonitor<MusicEnricherOptions>(enricher),
+            NullLogger<NavidromeLikeReconciler>.Instance);
+
+        var summary = await reconciler.ReconcileAllAsync(default);
+
+        Assert.False(summary.HasWork);
+        Assert.Empty(client.StarredTargets);
+        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
+        Assert.False(songs[0].IsLiked);
+        Assert.Null(songs[1].LikeLastSyncedValue);
+    }
+
     private sealed class SwitchingFakeClient : INavidromeClient
     {
         public List<NavidromeSong> All { get; init; } = [];
