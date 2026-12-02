@@ -59,10 +59,9 @@ public class NonAdminInstanceStateTests
             // As JSON numbers: the bare digits turn up inside a timestamp's fraction of a second.
             Assert.DoesNotContain(":7654", body);
             Assert.DoesNotContain(":5432", body);
-            if (path != "/api/quality/progress")
-                Assert.Equal(StatusCodes.Status200OK, status);
-            else
-                Assert.Equal(StatusCodes.Status403Forbidden, status);
+            var adminOnly = path == "/api/quality/progress"
+                || (who == "member" && path == "/library/directory-tree");
+            Assert.Equal(adminOnly ? StatusCodes.Status403Forbidden : StatusCodes.Status200OK, status);
         }
     }
 
@@ -152,6 +151,7 @@ public class NonAdminInstanceStateTests
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         http.Request.Method = HttpMethods.Get;
         http.Response.Body = body;
+        http.SetEndpoint(endpoint);
         // The progress stream has no end of its own: read what it sends first, then hang up.
         using var hangUp = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
         if (path == "/api/enrichment/progress") http.RequestAborted = hangUp.Token;

@@ -23,42 +23,54 @@ public static class QualityEndpoints
         app.MapGet("/api/quality/overview", GetOverview)
             .WithName("GetQualityOverview")
             .WithSummary("Library-wide AI quality rollup: verdict counts, average score, top issues, AI-flagged count, worst offenders, per-directory breakdown.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/directories", GetDirectories)
             .WithName("GetQualityDirectories")
             .WithSummary("Per-directory AI quality rollups.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/songs", GetSongs)
             .WithName("ListQualitySongs")
             .WithSummary("Graded songs classified into flagged / silent-failure / verified-clean, by verdict, or wrong-or-questionable (the Inbox's AI-flagged queue), worst first, paged.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/songs/{id:int}", GetSongGrade)
             .WithName("GetSongQualityGrade")
             .WithSummary("Latest AI quality grade for one song, plus its grade history count.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPost("/api/quality/songs/{id:int}/grade", GradeSong)
             .WithName("GradeSongQuality")
             .WithSummary("Grade one song now (forces a fresh LLM call even if unchanged).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapPost("/api/quality/grade-all", GradeAll)
             .WithName("GradeAllQuality")
             .WithSummary("Enqueue every gradeable song for AI grading (skips unchanged).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapPost("/api/quality/grade-outdated", GradeOutdated)
             .WithName("GradeOutdatedQuality")
             .WithSummary("Enqueue only songs whose latest grade is outdated (prompt version or model changed since it was graded).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapPost("/api/quality/grade-directory", GradeDirectory)
             .WithName("GradeDirectoryQuality")
             .WithSummary("Enqueue every gradeable song under a source directory for AI grading.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapGet("/api/quality/progress", GetProgress)
             .WithName("GetQualityProgress")
@@ -69,17 +81,23 @@ public static class QualityEndpoints
         app.MapGet("/api/quality/export/songs/{id:int}", ExportSong)
             .WithName("ExportSongQuality")
             .WithSummary("Download the full dossier + grade for one song (for feeding to an agent).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/export/directory", ExportDirectory)
             .WithName("ExportDirectoryQuality")
             .WithSummary("Download dossiers + grades for every song under a source directory.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/export/library", ExportLibrary)
             .WithName("ExportLibraryQuality")
             .WithSummary("Download dossiers + grades for the whole library.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         return app;
     }

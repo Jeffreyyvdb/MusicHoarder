@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
@@ -17,8 +18,10 @@ public static class DashboardEndpoints
         app.MapGet("/stats", GetStats).WithName("GetStats");
         app.MapGet("/insights", GetInsights).WithName("GetInsights");
         app.MapGet("/overview", GetOverview).WithName("GetOverview");
-        app.MapGet("/library/directory-tree", GetDirectoryTree).WithName("GetDirectoryTree");
-        app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles");
+        app.MapGet("/library/directory-tree", GetDirectoryTree).WithName("GetDirectoryTree")
+            .RequireAdmin().AllowDemoRead();
+        app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles")
+            .RequireAdmin().AllowDemoRead();
         app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference");
         return app;
     }
