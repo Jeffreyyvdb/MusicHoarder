@@ -10,7 +10,14 @@ import type { SessionUser } from '#lib/auth/session-types.ts';
  * `?tab=people|sources|account|updates` are live deep links from elsewhere in the app (the Share
  * dialog, the storage sheet, the account panel, the update banner).
  */
-export type SectionId = 'sources' | 'account' | 'providers' | 'output' | 'people' | 'updates';
+export type SectionId =
+  | 'sources'
+  | 'account'
+  | 'providers'
+  | 'output'
+  | 'instance'
+  | 'people'
+  | 'updates';
 
 export type Section = { id: SectionId; label: string };
 
@@ -22,6 +29,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'account', label: 'Account' },
   { id: 'providers', label: 'Providers' },
   { id: 'output', label: 'Library output' },
+  { id: 'instance', label: 'Keys and integrations' },
   { id: 'people', label: 'People' },
   { id: 'updates', label: 'Updates' }
 ];
@@ -33,15 +41,19 @@ const RETIRED: ReadonlyMap<string, SectionId> = new Map([['rules', 'providers']]
 
 type Audience = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined;
 
+/** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
+const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance']);
+
 /**
- * An admin sees every section. The demo sees all but People (inviting and sharing are
- * administration; its view of the rest is read-only). A member gets Settings for their own
+ * An admin sees every section. The demo sees all but People and Keys and integrations (inviting
+ * and sharing are administration, and the keys are the instance's credentials; its view of the
+ * rest is read-only). A member gets Settings for their own
  * account only — sign-out, passkeys — since every other section is instance
  * configuration.
  */
 export function visibleSections(user: Audience): Section[] {
   if (isAdmin(user)) return [...SECTIONS];
-  if (isDemo(user)) return SECTIONS.filter((s) => s.id !== 'people');
+  if (isDemo(user)) return SECTIONS.filter((s) => !ADMIN_ONLY.has(s.id));
   return SECTIONS.filter((s) => s.id === 'account');
 }
 

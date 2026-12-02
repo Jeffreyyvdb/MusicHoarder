@@ -6366,3 +6366,89 @@ export async function fetchListeningStats(
     `/api/listening/stats?range=${range}&utcOffsetMinutes=${utcOffsetMinutes}`
   );
 }
+
+// ── Instance settings (admin) ───────────────────────────────────────────────
+// Mirrors InstanceSettingsEndpoints.cs. Keys, models, URLs and integrations an admin can set in
+// the app instead of the environment. A secret's value never comes back, only whether one is set.
+
+export type InstanceSettingGroup = 'acoustid' | 'email' | 'ai-grading' | 'lyrics' | 'navidrome';
+export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret';
+/** `environment` wins and locks the field; `default` is the options class's own value. */
+export type InstanceSettingSource = 'environment' | 'saved' | 'default';
+
+export interface InstanceSettingPin {
+  /** What a compose deployment sets, e.g. `NAVIDROME_URL`. */
+  variable: string;
+  /** The same setting for any other deployment, e.g. `Navidrome__BaseUrl`. */
+  configVariable: string;
+}
+
+export interface InstanceSettingView {
+  /** The configuration path, e.g. `QualityGrading:Model`. */
+  key: string;
+  group: InstanceSettingGroup;
+  kind: InstanceSettingKind;
+  source: InstanceSettingSource;
+  hasValue: boolean;
+  /** A usable saved value exists, even while the environment hides it. */
+  hasSavedValue: boolean;
+  /** The effective value; always null for a secret. */
+  value: string | null;
+  /** Null for a secret. */
+  defaultValue: string | null;
+  /** Only when `source` is `environment`: the variable that fixes this field. */
+  pinnedBy: InstanceSettingPin | null;
+}
+
+/** Saved values the server is ignoring (quarantined at startup). Never holds a value. */
+export interface InstanceSettingsProblem {
+  keys: string[];
+  reason: string;
+}
+
+export interface InstanceSettings {
+  settings: InstanceSettingView[];
+  problems: InstanceSettingsProblem[];
+}
+
+/** `key` is null for an error about a combination of settings. */
+export interface InstanceSettingError {
+  key: string | null;
+  message: string;
+}
+
+export type InstanceSettingsSaveResult =
+  | { ok: true; settings: InstanceSettings }
+  | { ok: false; message: string; errors: InstanceSettingError[] };
+
+export async function fetchInstanceSettings(): Promise<InstanceSettings> {
+  return requestJson<InstanceSettings>('/api/settings/instance');
+}
+
+/**
+ * Applied all together or not at all. An absent key is untouched, null clears it, text sets it.
+ * A 400 is a refusal to show beside the fields, not an exception.
+ */
+export async function saveInstanceSettings(
+  values: Record<string, string | null>
+): Promise<InstanceSettingsSaveResult> {
+  const path = '/api/settings/instance';
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ values }),
+    cache: 'no-store'
+  });
+  if (response.status === 400) {
+    const body = (await response.json().catch(() => null)) as {
+      message?: string;
+      errors?: InstanceSettingError[];
+    } | null;
+    if (body && Array.isArray(body.errors)) {
+      return { ok: false, message: body.message ?? 'Not saved.', errors: body.errors };
+    }
+    throw new ApiError(body?.message ?? 'Not saved.', null, 400);
+  }
+  await throwIfFailed(path, response);
+  return { ok: true, settings: (await response.json()) as InstanceSettings };
+}

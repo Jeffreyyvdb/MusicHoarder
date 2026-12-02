@@ -265,6 +265,13 @@ for (const forcedColors of ['none', 'active'] as const) {
     check(`${path}: one <main>, no hand-made progress bars`, info.mains === 1 && info.handMadeBars === 0, JSON.stringify(info))
   }
   {
+    // The instance's keys are admin-only: the demo, which any visitor can open, is folded away from them.
+    await page.goto(base + '/settings?tab=instance', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(500)
+    const leaked = await page.getByText('Keys and integrations').count()
+    check('demo: Settings hides Keys and integrations', leaked === 0 && !page.url().includes('tab=instance'), page.url())
+  }
+  {
     type Reachable = { controls: string[]; heads: string[] }
     const reachable = (): Promise<Reachable> =>
       page.evaluate(() => {

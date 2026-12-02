@@ -8,17 +8,23 @@ const member = { role: 'Member', isAdmin: false } as const;
 const at = (path: string) => new URL(path, 'http://x');
 
 describe('visibleSections', () => {
-  it('gives an admin all six, the demo all but People, a member Account only', () => {
+  it('gives an admin all seven, the demo all but the admin-only two, a member Account only', () => {
     expect(visibleSections(admin).map((s) => s.id)).toEqual([
       'sources',
       'account',
       'providers',
       'output',
+      'instance',
       'people',
       'updates'
     ]);
-    expect(visibleSections(demo).map((s) => s.id)).not.toContain('people');
-    expect(visibleSections(demo)).toHaveLength(5);
+    expect(visibleSections(demo).map((s) => s.id)).toEqual([
+      'sources',
+      'account',
+      'providers',
+      'output',
+      'updates'
+    ]);
     expect(visibleSections(member).map((s) => s.id)).toEqual(['account']);
   });
 });
@@ -82,6 +88,13 @@ describe('resolveSettingsView', () => {
       person: null,
       redirect: '/settings?tab=sources'
     });
+    // So are the instance's keys: a demo link to them lands on the root or the first section.
+    expect(resolveSettingsView(at('/settings?tab=instance'), demo, true)).toEqual({
+      section: null,
+      person: null,
+      redirect: '/settings'
+    });
+    expect(resolveSettingsView(at('/settings?tab=instance'), admin, true).section).toBe('instance');
   });
 
   it('sends the retired Filename rules link to Providers, where its note now lives', () => {

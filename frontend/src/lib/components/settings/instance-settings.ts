@@ -1,0 +1,144 @@
+import type {
+  InstanceSettingError,
+  InstanceSettingGroup,
+  InstanceSettingView,
+  InstanceSettingsProblem
+} from '#lib/api-client.ts';
+
+/**
+ * The page's model of the instance settings: which group each lands in, what each is called, and
+ * which edits a group's Save sends. The server owns the list (InstanceSettingsCatalog.All); a key
+ * or group this build has no words for still shows, under its raw name.
+ */
+
+type GroupInfo = { id: InstanceSettingGroup; title: string; about: string };
+
+export const GROUPS: readonly GroupInfo[] = [
+  {
+    id: 'acoustid',
+    title: 'AcoustID',
+    about: 'Identifies songs by their audio fingerprint. Without a key, songs usually need review.'
+  },
+  {
+    id: 'email',
+    title: 'Email',
+    about: 'Sign-in links and invites are sent through Resend from this address.'
+  },
+  {
+    id: 'ai-grading',
+    title: 'AI grading',
+    about: 'An OpenAI-compatible endpoint that grades tags and flags songs for the Inbox.'
+  },
+  {
+    id: 'lyrics',
+    title: 'Lyrics',
+    about:
+      'Transcribes lyrics through a speech-to-text endpoint. The alignment and translation models run on the AI grading endpoint and key.'
+  },
+  {
+    id: 'navidrome',
+    title: 'Navidrome',
+    about:
+      'Mirrors likes and playlists to a Navidrome server. The URL, user and password are saved together.'
+  }
+];
+
+const LABELS: Readonly<Record<string, string>> = {
+  'MusicEnricher:AcoustIdApiKey': 'API key',
+  'Resend:ApiKey': 'Resend API key',
+  'Resend:FromAddress': 'Sender address',
+  'QualityGrading:ApiKey': 'API key',
+  'QualityGrading:BaseUrl': 'Endpoint URL',
+  'QualityGrading:Model': 'Model',
+  'LyricsTranscription:ApiKey': 'API key',
+  'LyricsTranscription:BaseUrl': 'Endpoint URL',
+  'LyricsTranscription:Model': 'Transcription model',
+  'LyricsTranscription:LlmModel': 'Alignment model',
+  'LyricsTranslation:Model': 'Translation model',
+  'Navidrome:BaseUrl': 'Server URL',
+  'Navidrome:Username': 'Username',
+  'Navidrome:Password': 'Password'
+};
+
+export const labelOf = (key: string): string => LABELS[key] ?? key;
+
+export type SettingsGroup = GroupInfo & { settings: InstanceSettingView[] };
+
+/** The groups that have settings, in page order, each in the server's order. */
+export function groupSettings(settings: readonly InstanceSettingView[]): SettingsGroup[] {
+  const known: GroupInfo[] = [...GROUPS];
+  for (const s of settings) {
+    if (!known.some((g) => g.id === s.group))
+      known.push({ id: s.group, title: s.group, about: '' });
+  }
+  return known
+    .map((g) => ({ ...g, settings: settings.filter((s) => s.group === g.id) }))
+    .filter((g) => g.settings.length > 0);
+}
+
+/**
+ * What the admin has typed into one field. For a plain field `text` is the whole value (blank
+ * goes back to the default); for a secret it is a replacement, and `clear` removes the saved one.
+ */
+export type Draft = { text: string; clear: boolean };
+
+export const isEditable = (s: InstanceSettingView): boolean => s.source !== 'environment';
+
+/** A plain field opens on its saved value; a default shows as the placeholder, not as text. */
+export function initialDraft(s: InstanceSettingView): Draft {
+  return { text: s.kind !== 'secret' && s.source === 'saved' ? (s.value ?? '') : '', clear: false };
+}
+
+export function initialDrafts(settings: readonly InstanceSettingView[]): Record<string, Draft> {
+  return Object.fromEntries(settings.map((s) => [s.key, initialDraft(s)]));
+}
+
+/** The one edit a field sends, or undefined when it is untouched. Null clears. */
+function editOf(s: InstanceSettingView, draft: Draft | undefined): string | null | undefined {
+  if (!draft || !isEditable(s)) return undefined;
+  const text = draft.text.trim();
+  if (s.kind === 'secret') {
+    if (text) return text;
+    return draft.clear && s.hasSavedValue ? null : undefined;
+  }
+  if (text === initialDraft(s).text.trim()) return undefined;
+  return text || null;
+}
+
+/** The PUT body's `values` for one group: only the fields the admin changed. */
+export function changesFor(
+  settings: readonly InstanceSettingView[],
+  drafts: Readonly<Record<string, Draft>>
+): Record<string, string | null> {
+  const values: Record<string, string | null> = {};
+  for (const s of settings) {
+    const edit = editOf(s, drafts[s.key]);
+    if (edit !== undefined) values[s.key] = edit;
+  }
+  return values;
+}
+
+/** Saved values the server ignores that touch any of these settings. */
+export function problemsFor(
+  problems: readonly InstanceSettingsProblem[],
+  settings: readonly InstanceSettingView[]
+): InstanceSettingsProblem[] {
+  return problems.filter((p) => p.keys.some((k) => settings.some((s) => s.key === k)));
+}
+
+/**
+ * A refusal split between the fields it names and the group: an error for a key outside this
+ * group (or none) is said once, under the group.
+ */
+export function splitErrors(
+  errors: readonly InstanceSettingError[],
+  settings: readonly InstanceSettingView[]
+): { byKey: Record<string, string[]>; general: string[] } {
+  const byKey: Record<string, string[]> = {};
+  const general: string[] = [];
+  for (const e of errors) {
+    if (e.key && settings.some((s) => s.key === e.key)) (byKey[e.key] ??= []).push(e.message);
+    else general.push(e.key ? `${labelOf(e.key)}: ${e.message}` : e.message);
+  }
+  return { byKey, general };
+}

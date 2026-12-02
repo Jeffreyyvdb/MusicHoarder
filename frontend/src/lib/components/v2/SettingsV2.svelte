@@ -24,6 +24,7 @@
   import ProviderModulesPanel from '#lib/components/settings/ProviderModulesPanel.svelte';
   import { countEnabledProviders } from '#lib/components/settings/provider-order.ts';
   import YouTubeCookiesCard from '#lib/components/settings/YouTubeCookiesCard.svelte';
+  import InstanceSettingsCard from '#lib/components/settings/InstanceSettingsCard.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
@@ -1048,6 +1049,12 @@
     {@render row('output', FolderOutput)}
   </GroupedList.Section>
 
+  {#if canSee('instance')}
+    <GroupedList.Section headingLevel={pane ? undefined : 2} header="Server">
+      {@render row('instance', KeyRound)}
+    </GroupedList.Section>
+  {/if}
+
   {#if canSee('people')}
     <GroupedList.Section headingLevel={pane ? undefined : 2} header="Sharing">
       {@render row('people', Users)}
@@ -2005,6 +2012,8 @@
             {@render peopleSection()}
           {:else if section === 'updates'}
             {@render updatesSection()}
+          {:else if section === 'instance'}
+            <InstanceSettingsCard />
           {:else if isLoading}
             {@render loadingSection()}
           {:else}
