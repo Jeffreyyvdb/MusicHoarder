@@ -1,0 +1,157 @@
+using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
+using static MusicHoarder.Api.Endpoints.PlaylistsEndpoints;
+
+namespace MusicHoarder.Api.Playlists;
+
+/// <summary>
+/// What a playlist reads as on the wire: the <see cref="PlaylistDto"/> every <c>/api/playlists</c>
+/// route answers with, built from the playlist row, its source and what it plays for the caller
+/// (<see cref="PlaylistTracks"/>). Also gives each collected source its playlist row, which is what
+/// makes a source-backed playlist listable at all.
+/// </summary>
+internal static class PlaylistProjection
+{
+    /// <summary>
+    /// The caller's sources and playlists, after giving each collected source its playlist row, so a
+    /// source-backed playlist has an id from the moment it can be listed. Both reads go through the
+    /// ambient filter, so a caller only ever claims their own sources. Idempotent; a concurrent listing
+    /// that got there first is fine (the unique index turns the second insert away).
+    /// </summary>
+    internal static async Task<(List<Playlist> Playlists, Dictionary<int, WishlistSource> Sources)> LoadWithSourcePlaylistsAsync(
+        MusicHoarderDbContext db, Guid userId, CancellationToken ct)
+    {
+        // Load sources and playlists once each instead of reading both tables twice (ensure + build).
+        var sources = await db.WishlistSources.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
+        var playlists = await db.Playlists.AsNoTracking().Include(p => p.Entries).ToListAsync(ct);
+
+        if (userId != Guid.Empty && sources.Count > 0)
+        {
+            var linked = playlists
+                .Where(p => p.WishlistSourceId != null)
+                .Select(p => p.WishlistSourceId!.Value)
+                .ToHashSet();
+            var missing = sources.Values.Where(s => !linked.Contains(s.Id)).ToList();
+            if (missing.Count > 0)
+            {
+                await InsertMissingSourcePlaylistsAsync(db, userId, missing, ct);
+                playlists = await db.Playlists.AsNoTracking().Include(p => p.Entries).ToListAsync(ct);
+            }
+        }
+
+        return (playlists, sources);
+    }
+
+    private static async Task InsertMissingSourcePlaylistsAsync(
+        MusicHoarderDbContext db, Guid userId, IReadOnlyList<WishlistSource> missing, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var rows = missing.Select(s => new Playlist
+        {
+            OwnerUserId = userId,
+            Name = s.Name,
+            WishlistSourceId = s.Id,
+            ExportToLibrary = false,
+            CreatedAtUtc = s.CreatedAtUtc == default ? now : s.CreatedAtUtc,
+            UpdatedAtUtc = now,
+        }).ToList();
+        db.Playlists.AddRange(rows);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Another request created them first.
+        }
+        finally
+        {
+            foreach (var row in rows)
+                db.Entry(row).State = EntityState.Detached;
+        }
+    }
+
+    internal static async Task<List<PlaylistDto>> BuildAsync(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IReadOnlyList<Playlist> playlists,
+        CancellationToken ct,
+        Dictionary<int, WishlistSource>? preloadedSources = null)
+    {
+        if (playlists.Count == 0)
+            return [];
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        Dictionary<int, WishlistSource> sources;
+        if (preloadedSources is not null)
+        {
+            sources = new Dictionary<int, WishlistSource>();
+            foreach (var p in playlists)
+            {
+                if (p.WishlistSourceId is { } sid && preloadedSources.TryGetValue(sid, out var src))
+                    sources[sid] = src;
+            }
+        }
+        else
+        {
+            sources = await LoadSourcesAsync(db, playlists, ct);
+        }
+        var resolved = await ResolveAsync(db, scope, playlists, ct, sources);
+        return playlists
+            .Select(p => ToDto(p, p.WishlistSourceId is { } sid ? sources.GetValueOrDefault(sid) : null, resolved[p.Id]))
+            .ToList();
+    }
+
+    internal static async Task<Dictionary<int, ResolvedPlaylistTracks>> ResolveAsync(
+        MusicHoarderDbContext db,
+        ILibraryScope scope,
+        IReadOnlyList<Playlist> playlists,
+        CancellationToken ct,
+        Dictionary<int, WishlistSource>? sources = null)
+    {
+        sources ??= await LoadSourcesAsync(db, playlists, ct);
+        var refs = await PlaylistTracks.LoadRefsAsync(db, playlists, sources, ct);
+        var candidates = refs.Values.SelectMany(r => r).Where(r => r.SongId != null).Select(r => r.SongId!.Value).ToList();
+        var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, candidates, ct);
+        return refs.ToDictionary(kv => kv.Key, kv => PlaylistTracks.Resolve(kv.Value, playable));
+    }
+
+    /// <summary>The playlists' sources, through the ambient filter — a playlist only ever follows its owner's own source.</summary>
+    private static async Task<Dictionary<int, WishlistSource>> LoadSourcesAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Playlist> playlists, CancellationToken ct)
+    {
+        var ids = playlists.Where(p => p.WishlistSourceId != null).Select(p => p.WishlistSourceId!.Value).ToList();
+        if (ids.Count == 0)
+            return [];
+        return await db.WishlistSources.AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
+    }
+
+    private static PlaylistDto ToDto(Playlist playlist, WishlistSource? source, ResolvedPlaylistTracks tracks) =>
+        new(
+            playlist.Id,
+            source is not null && !string.IsNullOrWhiteSpace(source.Name) ? source.Name : playlist.Name,
+            source is null ? null : ToSourceDto(source),
+            tracks.SongIds,
+            tracks.AddedSongIds,
+            tracks.MissingCount,
+            playlist.ExportToLibrary,
+            playlist.ExportedAtUtc,
+            playlist.CreatedAtUtc,
+            playlist.UpdatedAtUtc);
+
+    private static PlaylistSourceDto ToSourceDto(WishlistSource source)
+    {
+        var (type, url) = source.SourceType switch
+        {
+            WishlistSourceType.LikedSongs => ("spotifyLiked", "https://open.spotify.com/collection/tracks"),
+            WishlistSourceType.Playlist or WishlistSourceType.SpotifyArchivePlaylist => ("spotifyPlaylist", UrlOf("https://open.spotify.com/playlist/", source.SpotifyPlaylistId)),
+            WishlistSourceType.DeezerPlaylist => ("deezer", UrlOf("https://www.deezer.com/playlist/", source.DeezerPlaylistId)),
+            WishlistSourceType.YouTubePlaylist => ("youtube", UrlOf("https://www.youtube.com/playlist?list=", source.YouTubePlaylistId)),
+            _ => ("unknown", null),
+        };
+        return new PlaylistSourceDto(source.Id, type, source.Name, source.ImageUrl, url, source.AutoSync, source.LastSyncedAtUtc);
+    }
+
+    private static string? UrlOf(string prefix, string? id) =>
+        string.IsNullOrWhiteSpace(id) ? null : prefix + Uri.EscapeDataString(id);
+}
