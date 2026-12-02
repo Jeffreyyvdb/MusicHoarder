@@ -30,6 +30,7 @@ public class PlaylistProjectionTests
                 ExportToLibrary = true,
                 CreatedAtUtc = DateTime.UtcNow,
                 UpdatedAtUtc = DateTime.UtcNow,
+                Entries = { new PlaylistEntry { SongId = 7, Position = 0, AddedAtUtc = DateTime.UtcNow } },
             });
             await seed.SaveChangesAsync();
             likedId = liked.Id;
@@ -42,7 +43,8 @@ public class PlaylistProjectionTests
         Assert.Equal([likedId, roadId], sources.Keys.Order());
         Assert.Equal(3, playlists.Count);
         Assert.Equal([likedId, roadId], playlists.Where(p => p.WishlistSourceId != null).Select(p => p.WishlistSourceId!.Value).Order());
-        Assert.All(playlists, p => Assert.NotNull(p.Entries));
+        // The rows come with their entries, which the build reads.
+        Assert.Equal([7], playlists.Single(p => p.Name == "Made here").Entries.Select(e => e.SongId));
 
         var (again, _) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, TestUsers.OwnerId, default);
         Assert.Equal(playlists.Select(p => p.Id).Order(), again.Select(p => p.Id).Order());
@@ -57,13 +59,17 @@ public class PlaylistProjectionTests
         {
             seed.WishlistSources.AddRange(
                 Source(WishlistSourceType.YouTubePlaylist, "Cool music", youTubePlaylistId: "PL1"),
-                Source(WishlistSourceType.DeezerPlaylist, "Not on this playlist"));
+                Source(WishlistSourceType.DeezerPlaylist, "Another source"));
+            seed.Songs.Add(Song(7));
             await seed.SaveChangesAsync();
         }
 
         await using var db = Context(options);
         var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, TestUsers.OwnerId, default);
-        var one = playlists.Where(p => p.Name == "Cool music").ToList();
+        var coolId = playlists.Single(p => p.Name == "Cool music").Id;
+        db.PlaylistEntries.Add(new PlaylistEntry { PlaylistId = coolId, SongId = 7, Position = 0, AddedAtUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var one = await db.Playlists.AsNoTracking().Include(p => p.Entries).Where(p => p.Id == coolId).ToListAsync();
 
         var preloaded = await PlaylistProjection.BuildAsync(db, TestLibraryScope.For(TestCurrentUserAccessor.OwnerUser), one, default, sources);
         var ownRead = await PlaylistProjection.BuildAsync(db, TestLibraryScope.For(TestCurrentUserAccessor.OwnerUser), one, default);
@@ -72,6 +78,8 @@ public class PlaylistProjectionTests
         Assert.Equal(dto, Assert.Single(ownRead), new PlaylistDtoComparer());
         Assert.Equal("youtube", dto.Source!.Type);
         Assert.Equal("https://www.youtube.com/playlist?list=PL1", dto.Source.Url);
+        Assert.Equal([7], dto.SongIds);
+        Assert.Equal([7], dto.AddedSongIds);
     }
 
     [Fact]
@@ -96,6 +104,24 @@ public class PlaylistProjectionTests
         YouTubePlaylistId = youTubePlaylistId,
         Name = name,
         CreatedAtUtc = DateTime.UtcNow,
+    };
+
+    private static SongMetadata Song(int id) => new()
+    {
+        Id = id,
+        OwnerUserId = TestUsers.OwnerId,
+        SourcePath = $"/music/{id}.mp3",
+        FileName = $"{id}.mp3",
+        Extension = ".mp3",
+        FileSizeBytes = 1,
+        Artist = "Artist",
+        AlbumArtist = "Artist",
+        Album = "Album",
+        Title = $"Song {id}",
+        LibraryBuildStatus = LibraryBuildStatus.Done,
+        DestinationPath = $"/dest/{id}.mp3",
+        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
     };
 
     /// <summary>Records hold lists by reference; compare what they carry.</summary>
