@@ -628,6 +628,27 @@ public class IndexServiceTests : IDisposable
         Assert.NotNull(mine.DeletedAtUtc);
     }
 
+    [Theory]
+    [InlineData(StorageMode.Hosted, new[] { "recorded" })]
+    [InlineData(StorageMode.Folders, new[] { "orphan", "recorded" })]
+    public async Task Index_InHostedStorage_TakesAContentStoreFileOnlyOnceItsAssetIsRecorded(StorageMode mode, string[] indexed)
+    {
+        var shard = Directory.CreateDirectory(Path.Combine(tempDir, "content", "ab", "cd")).FullName;
+        var orphan = Path.Combine(shard, $"{new string('a', 64)}.mp3");
+        var recorded = Path.Combine(shard, $"{new string('b', 64)}.mp3");
+        await File.WriteAllBytesAsync(orphan, [1, 2, 3]);
+        await File.WriteAllBytesAsync(recorded, [4, 5, 6]);
+        await using var db = NewContext();
+        db.AudioAssets.Add(new AudioAsset { Sha256 = new string('b', 64), StoragePath = recorded, SizeBytes = 3, Container = "mp3" });
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, downloadDirectory: tempDir, storageMode: mode).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal((2, indexed.Length), (result.TotalFiles, result.NewFiles));
+        var paths = await db.Songs.IgnoreQueryFilters().Select(s => s.SourcePath).ToListAsync();
+        Assert.Equal(indexed.Select(name => name == "orphan" ? orphan : recorded), paths.Order());
+    }
+
     private static SongMetadata SongAt(string path, Guid owner, bool removed = false) => new()
     {
         OwnerUserId = owner,
@@ -655,7 +676,8 @@ public class IndexServiceTests : IDisposable
     // applies to the configured source root, so those tests also point sourceDirectory at the temp dir.
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
-        string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null) => new(
+        string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null,
+        StorageMode storageMode = StorageMode.Folders) => new(
         scanner ?? new StubFileScanner(),
         db,
         new ScanProgressTracker(),
@@ -667,6 +689,7 @@ public class IndexServiceTests : IDisposable
             DestinationDirectory = "/dest",
             DownloadDirectory = downloadDirectory,
             ScanSettleSeconds = settleSeconds,
+            StorageMode = storageMode,
         }),
         videoChannel ?? new MusicVideoChannel(),
         NullLogger<IndexService>.Instance);

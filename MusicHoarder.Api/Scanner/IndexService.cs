@@ -182,6 +182,30 @@ public class IndexService(
             }
         }
 
+        // In hosted storage a content-store file becomes a song only once its asset is saved, which
+        // happens in the save that records whose download it is. A file without one is a download that
+        // died between moving into the store and that save; indexing it would hand it to the library
+        // owner whoever asked for it. A later download of the same bytes records it.
+        if (ContentStorePrefix(rootPrefix, opts) is { } storePrefix)
+        {
+            var stored = newFilePaths
+                .Select(file => (File: file, StoragePath: file.Replace('\\', '/')))
+                .Where(f => f.StoragePath.StartsWith(storePrefix, StringComparison.Ordinal))
+                .ToList();
+            if (stored.Count > 0)
+            {
+                var storagePaths = stored.Select(f => f.StoragePath).ToList();
+                var recorded = (await dbContext.AudioAssets
+                        .Where(a => storagePaths.Contains(a.StoragePath))
+                        .Select(a => a.StoragePath)
+                        .ToListAsync(cancellationToken))
+                    .ToHashSet(StringComparer.Ordinal);
+                var unrecorded = stored.Where(f => !recorded.Contains(f.StoragePath)).Select(f => f.File).ToHashSet(StringComparer.Ordinal);
+                newFilePaths.ExceptWith(unrecorded);
+                filesToProcess.RemoveAll(unrecorded.Contains);
+            }
+        }
+
         var totalDiscovered = allDiscoveredPaths.Count;
         var newCount = newFilePaths.Count;
         var changedCount = filesToProcess.Count - newCount;
@@ -592,6 +616,18 @@ public class IndexService(
         return prefix.Length > rootPrefix.Length && prefix.StartsWith(rootPrefix, StringComparison.Ordinal)
             ? prefix
             : null;
+    }
+
+    /// <summary>
+    /// The content store's prefix in hosted storage when it lies within <paramref name="rootPrefix"/>,
+    /// else null.
+    /// </summary>
+    private static string? ContentStorePrefix(string rootPrefix, MusicEnricherOptions opts)
+    {
+        if (opts.StorageMode != StorageMode.Hosted || string.IsNullOrWhiteSpace(opts.ResolvedContentStoreDirectory))
+            return null;
+        var prefix = NormalizeRootPrefix(opts.ResolvedContentStoreDirectory);
+        return prefix.StartsWith(rootPrefix, StringComparison.Ordinal) ? prefix : null;
     }
 
     internal static bool DateTimeIsEqualMicroseconds(DateTime a, DateTime b)
