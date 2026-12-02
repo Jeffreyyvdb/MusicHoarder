@@ -41,7 +41,7 @@ public class WishlistDownloadProcessor(
     /// <paramref name="take"/> lowers the batch size for a round shared between accounts.
     /// <para>
     /// The library owner's files become songs through the scan. Anyone else's get their song row here,
-    /// in the save that marks the item Downloaded, and only in hosted storage: a folder-mode download is
+    /// linked in the save that marks the item Downloaded, and only in hosted storage: a folder-mode download is
     /// built into the library owner's destination tree, so nobody else's request is claimed there.
     /// </para>
     /// </summary>
@@ -228,7 +228,7 @@ public class WishlistDownloadProcessor(
                         {
                             logger.LogWarning(ex, "Could not hash hosted download {Path}", Logging.LogSanitizer.ForLog(result.FilePath));
                             // The item is retried with a fresh download; this copy would never be read.
-                            try { File.Delete(result.FilePath); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                            TryDelete(result.FilePath);
                         }
                     }
                     // Anyone else's song row is built from these tags, read while the file is still in
@@ -269,7 +269,7 @@ public class WishlistDownloadProcessor(
             {
                 if (staged is not null && !forLibraryOwner && read is null)
                 {
-                    try { File.Delete(staged.Path); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                    TryDelete(staged.Path);
                     item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
@@ -289,8 +289,11 @@ public class WishlistDownloadProcessor(
                     parked.Add((item, filePath));
             }
 
-            if (read is not null && filePath is not null)
-                await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
+            // Anyone else's row is written in the save that records the download, before its file can
+            // appear where a scan finds it.
+            var ownSong = read is not null && filePath is not null
+                ? await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None)
+                : null;
 
             if (result.Success && filePath is not null)
             {
@@ -301,6 +304,8 @@ public class WishlistDownloadProcessor(
                 if (item.DownloadedFilePath != filePath)
                     item.DownloadedSongId = null;
                 item.DownloadedFilePath = filePath;
+                if (ownSong is not null)
+                    item.DownloadedSong = ownSong;
                 item.DownloadedSourceId = Truncate(result.SourceId, 128);
                 item.LastError = null;
                 // Delivered by a provider behind one that was down: remember which, so the upgrade
@@ -353,8 +358,6 @@ public class WishlistDownloadProcessor(
         var unpublished = PublishParked(parked, opts, finishedAt);
         if (unpublished > 0)
             await db.SaveChangesAsync(CancellationToken.None);
-        if (!forLibraryOwner && downloadedCount > unpublished)
-            await LinkDownloadedItemsAsync(db, ownerId, ct);
         return (batch.Count, downloadedCount - unpublished);
     }
 
@@ -556,9 +559,14 @@ public class WishlistDownloadProcessor(
         {
             logger.LogWarning(ex, "Could not store hosted download {Path}", Logging.LogSanitizer.ForLog(staged.Path));
             // The item is retried with a fresh download; a staged copy left behind would never be read.
-            try { File.Delete(staged.Path); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            TryDelete(staged.Path);
             return null;
         }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>

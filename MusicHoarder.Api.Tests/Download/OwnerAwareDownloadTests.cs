@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -220,6 +221,82 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_member_download_that_cannot_be_read_is_dropped_in_staging_and_never_stored()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "unreadable", "silence.opus"));
+            await db.SaveChangesAsync();
+            var rows = new DownloadedSongRows(new UnreadableScanner(), new CoverArtResolver(new FileSystem(), new TagLibEmbeddedPictureReader(NullLogger<TagLibEmbeddedPictureReader>.Instance)));
+            await Processor(options, rows: rows).ProcessRoundAsync(db, [Member], 0, default);
+        }
+
+        await using (var db = database.NewContext())
+        {
+            var scan = await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            Assert.Equal(0, scan.TotalFiles);
+        }
+
+        await using var check = database.NewContext();
+        var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal((WishlistItemStatus.Failed, "The downloaded file could not be read."), (item.Status, item.LastError));
+        Assert.Empty(await check.AudioAssets.ToListAsync());
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories));
+    }
+
+    [PostgresFact]
+    public async Task A_member_download_whose_save_fails_never_reaches_a_scan()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "lost", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new OnStoringSave(() => throw new DbUpdateException("the save failed"))))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        // The stored copy stays parked under a hidden name until recovery sweeps it.
+        await using (var db = database.NewContext())
+            Assert.Equal(0, (await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false)).TotalFiles);
+        await using var check = database.NewContext();
+        Assert.Empty(await check.AudioAssets.ToListAsync());
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_member_download_cancelled_while_it_is_being_recorded_is_still_recorded_as_theirs()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "kept", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        using var cancel = new CancellationTokenSource();
+        await using (var db = database.NewContext(null, new OnStoringSave(cancel.Cancel)))
+            await Processor(options).ProcessRoundAsync(db, [Member], 0, cancel.Token);
+
+        Assert.True(cancel.IsCancellationRequested);
+        await using var check = database.NewContext();
+        var item = await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).SingleAsync();
+        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
+        Assert.Equal(Member, item.DownloadedSong!.OwnerUserId);
+        Assert.Equal(item.DownloadedFilePath, (await check.AudioAssets.SingleAsync()).StoragePath);
+        Assert.True(File.Exists(item.DownloadedFilePath));
+    }
+
+    [PostgresFact]
     public async Task One_round_takes_an_equal_share_from_each_account_in_each_accounts_own_order()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -359,7 +436,8 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 
     private static WishlistDownloadProcessor Processor(
-        IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null)
+        IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null,
+        DownloadedSongRows? rows = null)
         => new(
             [new FixtureProvider(onRequest)],
             new DownloadProgressTracker(),
@@ -367,7 +445,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             new MusicVideoChannel(),
             new FakeDownloadArtworkEmbedder(),
             Registry(options),
-            TestDownloadedSongRows.Create(),
+            rows ?? TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
 
@@ -433,6 +511,25 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             var target = Path.Combine(req.DestinationDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(req.Album)}");
             File.Copy(Path.Combine(FixtureDir, req.Album!), target);
             return Task.FromResult(DownloadResult.Ok(target));
+        }
+    }
+
+    /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
+    private sealed class UnreadableScanner : IFileScanner
+    {
+        public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default) =>
+            Task.FromResult<SongMetadata?>(null);
+    }
+
+    /// <summary>Runs <paramref name="onSave"/> as the save that records a newly stored file begins.</summary>
+    private sealed class OnStoringSave(Action onSave) : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added))
+                onSave();
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 
