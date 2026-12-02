@@ -15,10 +15,11 @@ public static class DownloadRotation
     public static IReadOnlyList<(Guid OwnerId, int Take)> Shares(
         IReadOnlyList<(Guid OwnerId, int Claimable)> owners, int batchSize, long round)
     {
-        if (owners.Count == 0)
+        var waiting = owners.Where(o => o.Claimable > 0).ToList();
+        if (waiting.Count == 0)
             return [];
-        var start = (int)(round % owners.Count);
-        var order = Enumerable.Range(0, owners.Count).Select(i => owners[(start + i) % owners.Count]).ToList();
+        var start = (int)(round % waiting.Count);
+        var order = Enumerable.Range(0, waiting.Count).Select(i => waiting[(start + i) % waiting.Count]).ToList();
         var takes = new int[order.Count];
         var left = batchSize;
         while (left > 0)
