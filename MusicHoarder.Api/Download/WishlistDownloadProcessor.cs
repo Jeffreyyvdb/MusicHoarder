@@ -22,6 +22,7 @@ public class WishlistDownloadProcessor(
     MusicVideoChannel musicVideoChannel,
     IDownloadArtworkEmbedder artworkEmbedder,
     AudioAssetRegistry assetRegistry,
+    DownloadedSongRows songRows,
     IOptions<MusicEnricherOptions> options,
     ILogger<WishlistDownloadProcessor> logger,
     IProviderRegistry? providerRegistry = null)
@@ -37,14 +38,25 @@ public class WishlistDownloadProcessor(
     /// Processes up to <see cref="MusicEnricherOptions.WishlistDownloadBatchSize"/> Pending items: skips
     /// exact already-owned tracks, downloads the rest via the resolved provider, and persists the resulting
     /// status transitions. Returns the number of items processed and how many produced a new file.
+    /// <paramref name="take"/> lowers the batch size for a round shared between accounts.
+    /// <para>
+    /// The library owner's files become songs through the scan. Anyone else's get their song row here,
+    /// in the save that marks the item Downloaded, and only in hosted storage: a folder-mode download is
+    /// built into the library owner's destination tree, so nobody else's request is claimed there.
+    /// </para>
     /// </summary>
     public async Task<(int Processed, int Downloaded)> ProcessBatchAsync(
-        MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, CancellationToken ct, int? take = null)
     {
         var opts = options.Value;
         var hosted = opts.StorageMode == StorageMode.Hosted;
+        var forLibraryOwner = LibraryOwner.Owns(ownerId);
+        if (!hosted && !forLibraryOwner)
+            return (0, 0);
         var destinationDir = StagingDirectory(opts);
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
+        if (take is { } share)
+            batchSize = Math.Clamp(share, 1, batchSize);
         var claimTime = DateTime.UtcNow;
 
         var batch = await db.WishlistItems
@@ -138,7 +150,7 @@ public class WishlistDownloadProcessor(
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
-        var results = new Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged)>();
+        var results = new Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read)>();
         var resultsLock = new object();
         if (toDownload.Count > 0)
         {
@@ -219,7 +231,12 @@ public class WishlistDownloadProcessor(
                             try { File.Delete(result.FilePath); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
                         }
                     }
-                    lock (resultsLock) results[item.Id] = (result, providerName, unavailableProvider, video, staged);
+                    // Anyone else's song row is built from these tags, read while the file is still in
+                    // staging: once stored it is only parked under a hidden name until the item is saved.
+                    SongMetadata? read = null;
+                    if (staged is not null && !forLibraryOwner)
+                        read = await songRows.ReadAsync(staged.Path, token);
+                    lock (resultsLock) results[item.Id] = (result, providerName, unavailableProvider, video, staged, read);
                 });
         }
 
@@ -243,13 +260,21 @@ public class WishlistDownloadProcessor(
                 continue;
             }
 
-            var (result, providerName, unavailableProvider, video, staged) = entry;
+            var (result, providerName, unavailableProvider, video, staged, read) = entry;
             item.DownloadProvider = providerName;
             item.UpdatedAtUtc = finishedAt;
 
             string? filePath = null;
             if (result.Success && result.FilePath is not null)
             {
+                if (staged is not null && !forLibraryOwner && read is null)
+                {
+                    try { File.Delete(staged.Path); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                    item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                    progressTracker.IncrementFailed();
+                    continue;
+                }
+
                 var placed = hosted
                     ? await StoreHostedAsync(db, staged, CancellationToken.None)
                     : ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
@@ -263,6 +288,9 @@ public class WishlistDownloadProcessor(
                 if (place.Parked)
                     parked.Add((item, filePath));
             }
+
+            if (read is not null && filePath is not null)
+                await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
 
             if (result.Success && filePath is not null)
             {
@@ -325,7 +353,28 @@ public class WishlistDownloadProcessor(
         var unpublished = PublishParked(parked, opts, finishedAt);
         if (unpublished > 0)
             await db.SaveChangesAsync(CancellationToken.None);
+        if (!forLibraryOwner && downloadedCount > unpublished)
+            await LinkDownloadedItemsAsync(db, ownerId, ct);
         return (batch.Count, downloadedCount - unpublished);
+    }
+
+    /// <summary>
+    /// One round of the worker: a batch shared between <paramref name="owners"/>
+    /// (<see cref="DownloadRotation"/>), each account's share claimed in its own order.
+    /// </summary>
+    public async Task<DownloadRoundResult> ProcessRoundAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct)
+    {
+        var batchSize = Math.Clamp(options.Value.WishlistDownloadBatchSize, 1, 500);
+        var result = new DownloadRoundResult();
+        foreach (var (ownerId, take) in DownloadRotation.Shares(owners, batchSize, round))
+        {
+            var (processed, downloaded) = await ProcessBatchAsync(db, ownerId, ct, take);
+            result = LibraryOwner.Owns(ownerId)
+                ? result with { Processed = result.Processed + processed, DownloadedForLibraryOwner = result.DownloadedForLibraryOwner + downloaded }
+                : result with { Processed = result.Processed + processed, DownloadedForOthers = result.DownloadedForOthers + downloaded };
+        }
+        return result;
     }
 
     /// <summary>

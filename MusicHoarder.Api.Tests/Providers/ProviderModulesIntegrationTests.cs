@@ -295,6 +295,7 @@ public class ProviderModulesIntegrationTests
             new MusicVideoChannel(),
             new NoopArtworkEmbedder(),
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
+            MusicHoarder.Api.Tests.Download.TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance,
             registry);

@@ -1,0 +1,451 @@
+using System.IO.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Artwork;
+using MusicHoarder.Api.Assets;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Navidrome;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Sync;
+using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
+
+namespace MusicHoarder.Api.Tests.Download;
+
+/// <summary>
+/// A request is downloaded into the library of the account that made it. Run against Postgres, where
+/// the (owner, path) index, the capability flag test and the claim order behave as they do in production.
+/// </summary>
+public sealed class OwnerAwareDownloadTests : IDisposable
+{
+    private static readonly Guid LibraryOwnerId = WellKnownUsers.OwnerId;
+    private static readonly Guid Member = TestUsers.FriendId;
+    private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"mh-owner-aware-{Guid.NewGuid():N}");
+
+    private string Source => Path.Combine(_root, "source");
+    private string Downloads => Path.Combine(_root, "downloads");
+    private string Destination => Path.Combine(_root, "dest");
+
+    public OwnerAwareDownloadTests()
+    {
+        Directory.CreateDirectory(Source);
+        Directory.CreateDirectory(Downloads);
+        Directory.CreateDirectory(Destination);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    [PostgresFact]
+    public async Task A_members_request_becomes_a_built_song_in_their_library_and_nobody_elses()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        var videos = new FakeMusicVideoDownloader();
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(Member, "first", "silence.opus"),
+                YouTubeItem(Member, "second", "silence.flac"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            var round = await RunRoundAsync(db, options, videos: videos);
+            Assert.Equal(new DownloadRoundResult(Processed: 2, DownloadedForLibraryOwner: 0, DownloadedForOthers: 2), round);
+        }
+        Assert.Empty(videos.Calls);
+
+        await using (var db = database.NewContext())
+        {
+            var scan = await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            Assert.Equal((2, 0, 0), (scan.TotalFiles, scan.NewFiles, scan.ChangedFiles));
+
+            var songs = await db.Songs.IgnoreQueryFilters().ToListAsync();
+            Assert.Equal(2, songs.Count);
+            Assert.All(songs, s => Assert.Equal(Member, s.OwnerUserId));
+            Assert.All(songs, s => Assert.Equal("Requested Artist", s.Artist));
+
+            // What enrichment leaves behind for an upload it could not match with confidence, or at all.
+            songs[0].EnrichmentStatus = EnrichmentStatus.NeedsReview;
+            songs[1].EnrichmentStatus = EnrichmentStatus.Failed;
+            await db.SaveChangesAsync();
+        }
+
+        var built = await HostedBuilder(database, options).ProcessNextBatchAsync(Guid.NewGuid());
+        Assert.Equal((2, 0), (built.Done, built.Failed));
+
+        await using var check = database.NewContext();
+        var items = await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).ToListAsync();
+        Assert.All(items, item =>
+        {
+            Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
+            Assert.NotNull(item.DownloadedSong);
+            Assert.Equal(Member, item.DownloadedSong.OwnerUserId);
+            Assert.Equal(item.DownloadedFilePath, item.DownloadedSong.SourcePath);
+            Assert.True(item.DownloadedSong.IsBuilt);
+            Assert.NotNull(item.DownloadedSong.AudioAssetId);
+            Assert.Null(item.DownloadedSong.DestinationPath);
+            Assert.True(File.Exists(item.DownloadedFilePath));
+        });
+        Assert.Equal(2, await check.AudioAssets.CountAsync());
+        Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == LibraryOwnerId));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
+
+        // The two mirrors, switched on, offered the member's built songs as a build and a like offer them.
+        var navidrome = new NavidromeLikeSyncChannel();
+        var sync = new TrackSyncChannel();
+        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new StaticOptionsMonitor<NavidromeOptions>(
+            new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
+        var syncEnqueuer = new TrackSyncEnqueuer(sync, new StaticOptionsMonitor<SyncOptions>(
+            new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
+        foreach (var item in items)
+        {
+            navidromeEnqueuer.TryEnqueue(item.DownloadedSong!.Id, item.DownloadedSong.OwnerUserId);
+            syncEnqueuer.TryEnqueue(item.DownloadedSong.Id, item.DownloadedSong.OwnerUserId);
+        }
+        Assert.False(navidrome.Reader.TryRead(out _));
+        Assert.False(sync.Reader.TryRead(out _));
+    }
+
+    [PostgresFact]
+    public async Task The_same_bytes_for_the_library_owner_and_a_member_are_two_songs_on_one_file()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "shared", "silence.opus"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+        }
+
+        await using (var db = database.NewContext())
+        {
+            Assert.Equal(Member, (await db.Songs.IgnoreQueryFilters().SingleAsync()).OwnerUserId);
+
+            db.WishlistItems.Add(YouTubeItem(LibraryOwnerId, "shared", "silence.opus"));
+            await db.SaveChangesAsync();
+            var round = await RunRoundAsync(db, options);
+            Assert.Equal(1, round.DownloadedForLibraryOwner);
+
+            var scan = await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            Assert.Equal(1, scan.NewFiles);
+        }
+
+        await using var check = database.NewContext();
+        var songs = await check.Songs.IgnoreQueryFilters().OrderBy(s => s.Id).ToListAsync();
+        Assert.Equal([Member, LibraryOwnerId], songs.Select(s => s.OwnerUserId));
+        Assert.Single(songs.Select(s => s.SourcePath).Distinct());
+        Assert.Single(await check.AudioAssets.ToListAsync());
+        Assert.Single(Directory.EnumerateFiles(Path.Combine(Downloads, "content"), "*", SearchOption.AllDirectories));
+        Assert.All(
+            await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).ToListAsync(),
+            item => Assert.Equal(item.OwnerUserId, item.DownloadedSong!.OwnerUserId));
+    }
+
+    [PostgresFact]
+    public async Task Two_of_a_members_requests_for_the_same_bytes_share_one_song()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(Member, "same", "silence.opus", videoId: "one"),
+                YouTubeItem(Member, "same", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        await using var check = database.NewContext();
+        var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.All(
+            await check.WishlistItems.IgnoreQueryFilters().ToListAsync(),
+            item => Assert.Equal(song.Id, item.DownloadedSongId));
+    }
+
+    [PostgresFact]
+    public async Task A_song_the_member_removed_comes_back_as_theirs_when_they_ask_for_it_again()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        int removedId;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            song.SoftDelete();
+            removedId = song.Id;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            // While it is removed the file is still theirs: a scan does not hand it to the library owner.
+            var scan = await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            Assert.Equal((1, 0), (scan.TotalFiles, scan.NewFiles));
+
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        await using var check = database.NewContext();
+        var revived = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal((removedId, Member), (revived.Id, revived.OwnerUserId));
+        Assert.Null(revived.DeletedAtUtc);
+        Assert.All(
+            await check.WishlistItems.IgnoreQueryFilters().ToListAsync(),
+            item => Assert.Equal(removedId, item.DownloadedSongId));
+    }
+
+    [PostgresFact]
+    public async Task One_round_takes_an_equal_share_from_each_account_in_each_accounts_own_order()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, batchSize: 4);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            foreach (var owner in new[] { LibraryOwnerId, Member })
+            {
+                // Added lowest priority first, so only the claim order can put the asked-for ones in front.
+                db.WishlistItems.AddRange(
+                    YouTubeItem(owner, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion),
+                    YouTubeItem(owner, "follow", "silence.opus", WishlistItemOrigin.ArtistMonitor),
+                    YouTubeItem(owner, "asked-1", "silence.opus"),
+                    YouTubeItem(owner, "asked-2", "silence.opus", WishlistItemOrigin.ArtistRequest),
+                    YouTubeItem(owner, "asked-3", "silence.opus"));
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var requested = new List<string>();
+        await using (var db = database.NewContext())
+        {
+            var first = await RunRoundAsync(db, options, round: 0, onRequest: req => { lock (requested) requested.Add(req.Title); });
+            Assert.Equal(new DownloadRoundResult(4, 2, 2), first);
+        }
+
+        await using (var db = database.NewContext())
+        {
+            var claimed = await db.WishlistItems.IgnoreQueryFilters()
+                .Where(w => w.Status == WishlistItemStatus.Downloaded)
+                .Select(w => new { w.OwnerUserId, w.Title })
+                .ToListAsync();
+            foreach (var owner in new[] { LibraryOwnerId, Member })
+                Assert.Equal(["asked-1", "asked-2"], claimed.Where(c => c.OwnerUserId == owner).Select(c => c.Title).Order());
+            Assert.Equal(6, await db.WishlistItems.IgnoreQueryFilters().CountAsync(w => w.Status == WishlistItemStatus.Pending));
+
+            // The next two rounds finish each account's asks, then its follow, before any album fill.
+            await RunRoundAsync(db, options, round: 1);
+            Assert.Equal(
+                ["fill", "fill"],
+                await db.WishlistItems.IgnoreQueryFilters()
+                    .Where(w => w.Status == WishlistItemStatus.Pending).Select(w => w.Title).ToListAsync());
+        }
+    }
+
+    [Fact]
+    public void Each_round_starts_one_account_further_along()
+    {
+        var owners = new[] { LibraryOwnerId, Member, TestUsers.SecondFriendId };
+
+        Assert.Equal(
+            [(LibraryOwnerId, 2), (Member, 2), (TestUsers.SecondFriendId, 2)],
+            DownloadRotation.Shares(owners, batchSize: 5, round: 0));
+        Assert.Equal(
+            [(Member, 2), (TestUsers.SecondFriendId, 2), (LibraryOwnerId, 2)],
+            DownloadRotation.Shares(owners, batchSize: 5, round: 1));
+        Assert.Equal(
+            [(LibraryOwnerId, 2), (Member, 2), (TestUsers.SecondFriendId, 2)],
+            DownloadRotation.Shares(owners, batchSize: 5, round: 3));
+        Assert.Equal([(LibraryOwnerId, 5)], DownloadRotation.Shares([LibraryOwnerId], batchSize: 5, round: 7));
+    }
+
+    [PostgresFact]
+    public async Task Folder_storage_fetches_the_library_owners_requests_and_leaves_a_members_waiting()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Folders, batchSize: 2);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(Member, "theirs", "silence.opus"),
+                YouTubeItem(LibraryOwnerId, "mine-1", "silence.opus"),
+                YouTubeItem(LibraryOwnerId, "mine-2", "silence.flac"));
+            await db.SaveChangesAsync();
+        }
+
+        string? requestedDirectory = null;
+        await using (var db = database.NewContext())
+        {
+            var round = await RunRoundAsync(db, options, onRequest: req => requestedDirectory = req.DestinationDirectory);
+            Assert.Equal(new DownloadRoundResult(2, 2, 0), round);
+            Assert.Equal(default, await RunRoundAsync(db, options, round: 1));
+        }
+        Assert.Equal(WishlistDownloadProcessor.StagingDirectory(options.Value), requestedDirectory);
+
+        await using var check = database.NewContext();
+        var theirs = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == Member);
+        Assert.Equal((WishlistItemStatus.Pending, 0), (theirs.Status, theirs.AttemptCount));
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await check.AudioAssets.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_member_who_lost_the_capability_keeps_their_requests_and_none_is_fetched()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.TrackListening));
+            db.WishlistItems.Add(YouTubeItem(Member, "parked", "silence.opus"));
+            await db.SaveChangesAsync();
+
+            Assert.Equal(default, await RunRoundAsync(db, options));
+        }
+
+        await using var check = database.NewContext();
+        Assert.Equal(WishlistItemStatus.Pending, (await check.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────
+
+    /// <summary>One round of the worker: the accounts it would read, and the batch it would share between them.</summary>
+    private async Task<DownloadRoundResult> RunRoundAsync(
+        MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, long round = 0,
+        FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null)
+    {
+        var owners = await DownloadOwners.EligibleAsync(db, options.Value.StorageMode, default);
+        return await Processor(options, videos, onRequest).ProcessRoundAsync(db, owners, round, default);
+    }
+
+    private IOptions<MusicEnricherOptions> Options(StorageMode mode, int batchSize = 20)
+        => Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = Source,
+            DestinationDirectory = Destination,
+            DownloadDirectory = Downloads,
+            DownloadProvider = "fake",
+            DownloadMusicVideos = true,
+            WishlistDownloadBatchSize = batchSize,
+            StorageMode = mode,
+        });
+
+    private static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
+        => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+
+    private static WishlistDownloadProcessor Processor(
+        IOptions<MusicEnricherOptions> options, FakeMusicVideoDownloader? videos = null, Action<DownloadRequest>? onRequest = null)
+        => new(
+            [new FixtureProvider(onRequest)],
+            new DownloadProgressTracker(),
+            videos ?? new FakeMusicVideoDownloader(),
+            new MusicVideoChannel(),
+            new FakeDownloadArtworkEmbedder(),
+            Registry(options),
+            TestDownloadedSongRows.Create(),
+            options,
+            NullLogger<WishlistDownloadProcessor>.Instance);
+
+    /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
+    private static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+        => new(
+            new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance),
+            db,
+            new ScanProgressTracker(),
+            new TestOwnerLookupService(),
+            new CoverArtResolver(new FileSystem(), new TagLibEmbeddedPictureReader(NullLogger<TagLibEmbeddedPictureReader>.Instance)),
+            options,
+            new MusicVideoChannel(),
+            NullLogger<IndexService>.Instance);
+
+    private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => database.NewContext());
+        return new HostedLibraryBuilder(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Registry(options),
+            options,
+            TestPipelineMetrics.Create(),
+            NullLogger<HostedLibraryBuilder>.Instance);
+    }
+
+    /// <summary>
+    /// A request for one YouTube video, as a playlist subscription adds it: no Spotify id, and a music
+    /// video asked for. The album names the fixture the provider writes.
+    /// </summary>
+    private static WishlistItem YouTubeItem(
+        Guid owner, string title, string fixture, WishlistItemOrigin origin = WishlistItemOrigin.UserRequested,
+        string? videoId = null)
+    {
+        videoId ??= $"{owner.ToString("N")[..8]}-{title}";
+        return new WishlistItem
+        {
+            OwnerUserId = owner,
+            Origin = origin,
+            YouTubeVideoId = videoId,
+            SourceUrl = $"https://www.youtube.com/watch?v={videoId}",
+            Title = title,
+            Artist = "Requested Artist",
+            Album = fixture,
+            DurationMs = 1_000,
+            DownloadMusicVideo = true,
+            Status = WishlistItemStatus.Pending,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        };
+    }
+
+    /// <summary>Writes the fixture a request's album names into the folder the processor asks for.</summary>
+    private sealed class FixtureProvider(Action<DownloadRequest>? onRequest) : IDownloadProvider
+    {
+        public string Name => "fake";
+
+        public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
+        {
+            onRequest?.Invoke(req);
+            Directory.CreateDirectory(req.DestinationDirectory);
+            var target = Path.Combine(req.DestinationDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(req.Album)}");
+            File.Copy(Path.Combine(FixtureDir, req.Album!), target);
+            return Task.FromResult(DownloadResult.Ok(target));
+        }
+    }
+
+    private sealed class NoFpcalc : IFpcalcService
+    {
+        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
+            Task.FromResult(FpcalcOutcome.Failure("tag-only scans never fingerprint"));
+    }
+
+    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
+    {
+        public T CurrentValue => value;
+        public T Get(string? name) => value;
+        public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+}

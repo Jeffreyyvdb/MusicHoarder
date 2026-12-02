@@ -742,9 +742,10 @@ public class WishlistDownloadProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessBatch_AnotherLibrarysItem_DownloadsTheAudioButNeverAVideo()
+    public async Task ProcessBatch_AnotherLibrarysItem_IsNeverClaimedInFolderStorage()
     {
-        // Music videos are the library owner's alone, whatever the server flag or the item asks for.
+        // A folder-mode download is built into the library owner's destination tree, so nobody else's
+        // request is fetched there, and nothing of theirs is: no audio, no video.
         await using var db = CreateDbContext();
         var item = MakePending("track-1");
         item.OwnerUserId = TestUsers.FriendId;
@@ -756,17 +757,15 @@ public class WishlistDownloadProcessorTests : IDisposable
         {
             OnDownload = _ => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", "vid-1", null),
         };
-        var processor = CreateProcessor(
-            new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
-            downloadMusicVideos: true,
-            videoDownloader: videos);
+        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
+        var processor = CreateProcessor(provider, downloadMusicVideos: true, videoDownloader: videos);
 
-        await processor.ProcessBatchAsync(db, TestUsers.FriendId, default);
+        var result = await processor.ProcessBatchAsync(db, TestUsers.FriendId, default);
 
+        Assert.Equal((0, 0), result);
+        Assert.Equal(0, provider.Calls);
         Assert.Empty(videos.Calls);
-        var reloaded = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.Downloaded, reloaded.Status);
-        Assert.Null(reloaded.DownloadedVideoFilePath);
+        Assert.Equal(WishlistItemStatus.Pending, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
     }
 
     [Fact]
@@ -929,6 +928,7 @@ public class WishlistDownloadProcessorTests : IDisposable
             videoChannel ?? new MusicVideoChannel(),
             artworkEmbedder ?? new FakeDownloadArtworkEmbedder(),
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
+            TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
     }

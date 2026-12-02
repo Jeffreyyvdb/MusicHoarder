@@ -16,6 +16,11 @@ namespace MusicHoarder.Api.Download;
 /// cache) are skipped, not downloaded. Runs trigger-first then auto-sweeps, mirroring
 /// <see cref="Scanner.FingerprintBackgroundService"/>. The batch logic lives in
 /// <see cref="WishlistDownloadProcessor"/> (testable in isolation).
+/// <para>
+/// Every pass runs for each account whose requests may be fetched (<see cref="DownloadOwners"/>), read
+/// again each time, and a batch is shared between them (<see cref="DownloadRotation"/>). With hosted
+/// storage off that is the library owner alone.
+/// </para>
 /// </summary>
 public class DownloadBackgroundService(
     IServiceScopeFactory scopeFactory,
@@ -28,6 +33,8 @@ public class DownloadBackgroundService(
     IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromHours(1);
+
+    private long _round;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -50,17 +57,17 @@ public class DownloadBackgroundService(
             {
                 if (recoveryNeeded || DateTime.UtcNow - lastRecoveryUtc >= RecoverySweepInterval)
                 {
-                    await RunInScopeAsync(async (db, processor, _) =>
+                    await RunInScopeAsync(async (db, processor) =>
                     {
                         await processor.RecoverParkedDownloadsAsync(db, stoppingToken);
                         return 0;
-                    }, stoppingToken);
+                    });
                     recoveryNeeded = false;
                     lastRecoveryUtc = DateTime.UtcNow;
                 }
-                await RunInScopeAsync((db, processor, ownerId) =>
+                await ForEachOwnerAsync((db, processor, ownerId) =>
                     processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken), stoppingToken);
-                await RunInScopeAsync((db, processor, ownerId) =>
+                await ForEachOwnerAsync((db, processor, ownerId) =>
                     processor.ResetStaleDownloadingAsync(db, ownerId, stoppingToken), stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -128,7 +135,8 @@ public class DownloadBackgroundService(
             }
 
             var runStarted = false;
-            var producedFiles = false;
+            var producedForLibraryOwner = false;
+            var producedForOthers = false;
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, jobToken);
             var ct = linkedCts.Token;
 
@@ -141,10 +149,11 @@ public class DownloadBackgroundService(
 
                 while (!ct.IsCancellationRequested)
                 {
-                    var (processed, downloaded) = await RunInScopeAsync((db, processor, ownerId) =>
-                        processor.ProcessBatchAsync(db, ownerId, ct), ct);
-                    if (downloaded > 0) producedFiles = true;
-                    if (processed == 0) break;
+                    var round = await RunInScopeAsync(async (db, processor) =>
+                        await processor.ProcessRoundAsync(db, await EligibleOwnersAsync(db, ct), _round++, ct));
+                    if (round.DownloadedForLibraryOwner > 0) producedForLibraryOwner = true;
+                    if (round.DownloadedForOthers > 0) producedForOthers = true;
+                    if (round.Processed == 0) break;
                 }
 
                 progressTracker.CompleteRun(jobId);
@@ -160,8 +169,16 @@ public class DownloadBackgroundService(
                 // and hands the rows straight to fingerprinting, which cascades per-row into
                 // enrichment. This is an explicit acquisition, so it must not stall in manual
                 // (AutoStartPipeline off) mode — the fingerprint trigger below is an explicit job.
-                if (!wasCancelled && producedFiles)
+                //
+                // Anyone else's files already have their rows (the processor wrote them), so they only
+                // need fingerprinting, and only when that step is not paused: TryStartJob clears a
+                // pause, and another account's download must never resume the library owner's step.
+                if (!wasCancelled && producedForLibraryOwner)
                     await FastIngestDownloadsAsync(opts.DownloadDirectory, jobId, stoppingToken);
+                else if (!wasCancelled && producedForOthers
+                    && !jobManager.IsStepPaused(JobType.Fingerprint)
+                    && jobManager.TryStartJob(JobType.Fingerprint, out var fpJobId, out _))
+                    logger.LogInformation("Auto-triggered fingerprint {FpJobId} after download run {RunId}", fpJobId, jobId);
 
                 logger.LogInformation("Download run {RunId} {Outcome}", jobId, wasCancelled ? "cancelled" : "complete");
             }
@@ -199,8 +216,8 @@ public class DownloadBackgroundService(
                     downloadRunId, result.NewFiles, result.ChangedFiles, result.Duration.TotalSeconds);
             }
 
-            await RunInScopeAsync((db, processor, ownerId) =>
-                processor.LinkDownloadedItemsAsync(db, ownerId, ct), ct);
+            await RunInScopeAsync((db, processor) =>
+                processor.LinkDownloadedItemsAsync(db, ownerLookup.OwnerUserId, ct));
 
             if (jobManager.TryStartJob(JobType.Fingerprint, out var fpJobId, out _))
                 logger.LogInformation("Auto-triggered fingerprint {FpJobId} after download run {RunId}", fpJobId, downloadRunId);
@@ -220,27 +237,38 @@ public class DownloadBackgroundService(
         }
     }
 
-    private async Task<T> RunInScopeAsync<T>(
-        Func<MusicHoarderDbContext, WishlistDownloadProcessor, Guid, Task<T>> work, CancellationToken ct)
+    private async Task<T> RunInScopeAsync<T>(Func<MusicHoarderDbContext, WishlistDownloadProcessor, Task<T>> work)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
         var processor = scope.ServiceProvider.GetRequiredService<WishlistDownloadProcessor>();
-        return await work(db, processor, ownerLookup.OwnerUserId);
+        return await work(db, processor);
     }
 
-    private async Task<int> CountPendingAsync(CancellationToken ct)
-    {
-        var ownerId = ownerLookup.OwnerUserId;
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        return await db.WishlistItems
+    private Task<int> ForEachOwnerAsync(
+        Func<MusicHoarderDbContext, WishlistDownloadProcessor, Guid, Task<int>> work, CancellationToken ct) =>
+        RunInScopeAsync(async (db, processor) =>
+        {
+            var total = 0;
+            foreach (var ownerId in await EligibleOwnersAsync(db, ct))
+                total += await work(db, processor, ownerId);
+            return total;
+        });
+
+    private Task<IReadOnlyList<Guid>> EligibleOwnersAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+        DownloadOwners.EligibleAsync(db, options.Value.StorageMode, ct);
+
+    /// <summary>
+    /// What a run would claim: the same accounts and the same rows as the batch, so the idle loop
+    /// neither spins on work no batch takes nor sleeps through work one would.
+    /// </summary>
+    private Task<int> CountPendingAsync(CancellationToken ct) =>
+        ForEachOwnerAsync((db, _, ownerId) => db.WishlistItems
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == ownerId)
             .ExcludingDemoTenant()
             .Where(WishlistDownloadProcessor.IsClaimableAt(DateTime.UtcNow))
-            .CountAsync(ct);
-    }
+            .CountAsync(ct), ct);
 
     /// <summary>Returns true if a download directory is configured and exists (creating it if needed).</summary>
     private bool EnsureDownloadDirectory(string? directory)
