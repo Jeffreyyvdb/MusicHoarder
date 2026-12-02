@@ -37,11 +37,11 @@ final class SkipOutbox {
         }
     }
 
-    String add(long songId, double positionSeconds, String source) {
-        return add(UUID.randomUUID().toString(), songId, System.currentTimeMillis(), positionSeconds, source);
+    String add(long songId, String accountId, double positionSeconds, String source) {
+        return add(UUID.randomUUID().toString(), songId, accountId, System.currentTimeMillis(), positionSeconds, source);
     }
 
-    String add(String id, long songId, long skippedAtMs, double positionSeconds, String source) {
+    String add(String id, long songId, String accountId, long skippedAtMs, double positionSeconds, String source) {
         JSONArray stored = pending();
         JSONArray kept = new JSONArray();
         for (int i = Math.max(0, stored.length() - (CAPACITY - 1)); i < stored.length(); i++) kept.put(stored.opt(i));
@@ -49,6 +49,7 @@ final class SkipOutbox {
             JSONObject entry = new JSONObject();
             entry.put("id", id);
             entry.put("songId", songId);
+            entry.put("accountId", accountId);
             entry.put("skippedAtMs", skippedAtMs);
             boolean heard = !Double.isNaN(positionSeconds) && !Double.isInfinite(positionSeconds) && positionSeconds >= 0;
             entry.put("positionSeconds", heard ? (Object) positionSeconds : JSONObject.NULL);

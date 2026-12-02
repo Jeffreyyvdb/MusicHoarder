@@ -8,13 +8,15 @@ vi.mock('#lib/skip-outbox.ts', () => ({
   adoptSkips: async (entries: SkipEntry[]) => {
     if (accepts) taken.push(...entries);
     return accepts;
-  }
+  },
+  skipAccount: () => 'me'
 }));
 
 const AT_MS = Date.UTC(2026, 11, 1, 10, 0, 0);
 const onDevice = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
   songId: 12,
+  accountId: 'me',
   skippedAtMs: AT_MS,
   positionSeconds: 31.5,
   source: 'system',
@@ -130,6 +132,32 @@ describe('collecting the device’s skips', () => {
 
     expect(taken.map((skip) => skip.id)).toEqual(['good']);
     expect(device.of('clearSkips')[0].options).toEqual({ ids: ['bad', 'good'] });
+  });
+
+  it('leaves another account’s skips on the device, for when that account is back', async () => {
+    const device = shellWith(
+      ['pendingSkips', 'clearSkips'],
+      [onDevice('theirs', { accountId: 'someone-else' }), onDevice('mine')]
+    );
+    const { drainNativeSkips } = await import('./skips.ts');
+
+    await drainNativeSkips();
+
+    expect(taken.map((skip) => skip.id)).toEqual(['mine']);
+    expect(device.of('clearSkips')[0].options).toEqual({ ids: ['mine'] });
+  });
+
+  it('drops an entry that names no account, so it cannot be sent as anyone', async () => {
+    const device = shellWith(
+      ['pendingSkips', 'clearSkips'],
+      [onDevice('nobody', { accountId: undefined })]
+    );
+    const { drainNativeSkips } = await import('./skips.ts');
+
+    await drainNativeSkips();
+
+    expect(taken).toEqual([]);
+    expect(device.of('clearSkips')[0].options).toEqual({ ids: ['nobody'] });
   });
 
   it('never calls a build from before the outbox: the call would not answer', async () => {

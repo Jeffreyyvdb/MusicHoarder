@@ -446,9 +446,10 @@ final class AudioEngine implements Player.Listener {
                 break;
             case "next":
                 if (player.hasNextMediaItem()) {
-                    Long songId = Track.songIdOf(player.getCurrentMediaItem());
-                    if (songId != null) {
-                        skips.add(songId, player.getCurrentPosition() / 1000.0, fromWidget ? "widget" : "system");
+                    Track.SkipOwner owner = Track.skipOwnerOf(player.getCurrentMediaItem());
+                    if (owner != null) {
+                        skips.add(owner.songId, owner.accountId, player.getCurrentPosition() / 1000.0,
+                            fromWidget ? "widget" : "system");
                     }
                     advanceRequested = true;
                     player.seekToNextMediaItem();

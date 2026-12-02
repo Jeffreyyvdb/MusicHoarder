@@ -259,7 +259,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
             data.optString("artist", ""),
             data.optString("album", ""),
             artwork == null || artwork.isEmpty() ? null : artwork,
-            songId instanceof Number ? ((Number) songId).longValue() : null
+            songId instanceof Number ? ((Number) songId).longValue() : null,
+            data.isNull("accountId") ? null : data.optString("accountId", null)
         );
     }
 }

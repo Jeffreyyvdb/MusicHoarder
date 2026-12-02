@@ -172,10 +172,9 @@ describe('a skip the server did not take', () => {
 
     doc.visibilityState = 'hidden';
     for (const listener of doc.listeners) listener();
-    await outbox.flushSkips();
 
+    await vi.waitFor(() => expect(waiting()).toEqual([]));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(waiting()).toEqual([]);
   });
 
   it('is sent when its account is next here', async () => {

@@ -25,6 +25,7 @@ vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 const skips = { tracked: false, recorded: [] as SkipPress[] };
 vi.mock('#lib/skip-outbox.ts', () => ({
   tracksSkips: () => skips.tracked,
+  skipAccount: () => 'me',
   recordSkip: (press: SkipPress) => skips.recorded.push(press)
 }));
 

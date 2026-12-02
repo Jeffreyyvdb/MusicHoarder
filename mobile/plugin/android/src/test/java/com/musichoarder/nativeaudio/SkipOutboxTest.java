@@ -46,14 +46,15 @@ public class SkipOutboxTest {
 
     @Test
     public void a_skip_is_stored_with_the_contracts_fields_and_survives_a_restart() throws Exception {
-        outbox.add("an-id", 12, 1_763_337_600_000L, 31.5, "widget");
+        outbox.add("an-id", 12, "account-a", 1_763_337_600_000L, 31.5, "widget");
 
         JSONArray stored = new SkipOutbox(file).pending();
         assertEquals(1, stored.length());
         JSONObject entry = stored.getJSONObject(0);
-        assertEquals(5, entry.length());
+        assertEquals(6, entry.length());
         assertEquals("an-id", entry.getString("id"));
         assertEquals(12, entry.getLong("songId"));
+        assertEquals("account-a", entry.getString("accountId"));
         assertEquals(1_763_337_600_000L, entry.getLong("skippedAtMs"));
         assertEquals(31.5, entry.getDouble("positionSeconds"), 0);
         assertEquals("widget", entry.getString("source"));
@@ -62,8 +63,8 @@ public class SkipOutboxTest {
     @Test
     public void a_skip_made_now_gets_its_own_uuid_and_the_time() throws Exception {
         long before = System.currentTimeMillis();
-        String first = outbox.add(1, 2, "system");
-        String second = outbox.add(1, 2, "system");
+        String first = outbox.add(1, "account-a", 2, "system");
+        String second = outbox.add(1, "account-a", 2, "system");
 
         assertNotEquals(first, second);
         assertEquals(first, UUID.fromString(first).toString());
@@ -73,9 +74,9 @@ public class SkipOutboxTest {
 
     @Test
     public void a_position_nobody_heard_is_stored_as_null() throws Exception {
-        outbox.add("nan", 1, 1, Double.NaN, "system");
-        outbox.add("negative", 1, 1, -1, "system");
-        outbox.add("infinite", 1, 1, Double.POSITIVE_INFINITY, "system");
+        outbox.add("nan", 1, "account-a", 1, Double.NaN, "system");
+        outbox.add("negative", 1, "account-a", 1, -1, "system");
+        outbox.add("infinite", 1, "account-a", 1, Double.POSITIVE_INFINITY, "system");
 
         JSONArray stored = outbox.pending();
         assertEquals(3, stored.length());
@@ -84,7 +85,7 @@ public class SkipOutboxTest {
 
     @Test
     public void only_the_newest_five_hundred_are_kept() {
-        for (int i = 0; i <= SkipOutbox.CAPACITY; i++) outbox.add("skip-" + i, i, 1, 1, "system");
+        for (int i = 0; i <= SkipOutbox.CAPACITY; i++) outbox.add("skip-" + i, i, "account-a", 1, 1, "system");
 
         List<String> stored = ids(outbox.pending());
         assertEquals(SkipOutbox.CAPACITY, stored.size());
@@ -94,9 +95,9 @@ public class SkipOutboxTest {
 
     @Test
     public void clearing_by_id_forgets_those_and_only_those() {
-        outbox.add("a", 1, 1, 1, "system");
-        outbox.add("b", 2, 1, 1, "system");
-        outbox.add("c", 3, 1, 1, "system");
+        outbox.add("a", 1, "account-a", 1, 1, "system");
+        outbox.add("b", 2, "account-a", 1, 1, "system");
+        outbox.add("c", 3, "account-a", 1, 1, "system");
 
         outbox.forget(Arrays.asList("a", "c", "never-stored"));
         assertEquals(Collections.singletonList("b"), ids(outbox.pending()));
@@ -107,7 +108,7 @@ public class SkipOutboxTest {
 
     @Test
     public void forgetting_all_leaves_nothing() {
-        outbox.add("a", 1, 1, 1, "system");
+        outbox.add("a", 1, "account-a", 1, 1, "system");
 
         outbox.forgetAll();
 
@@ -116,7 +117,7 @@ public class SkipOutboxTest {
 
     @Test
     public void a_write_leaves_no_temp_file_behind() {
-        outbox.add("a", 1, 1, 1, "system");
+        outbox.add("a", 1, "account-a", 1, 1, "system");
 
         assertEquals(Collections.singletonList("skips.json"), Arrays.asList(file.getParentFile().list()));
     }
@@ -129,7 +130,7 @@ public class SkipOutboxTest {
         }
         assertEquals(0, outbox.pending().length());
 
-        outbox.add("a", 1, 1, 1, "system");
+        outbox.add("a", 1, "account-a", 1, 1, "system");
         assertEquals(Collections.singletonList("a"), ids(outbox.pending()));
     }
 }

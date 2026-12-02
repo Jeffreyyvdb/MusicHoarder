@@ -147,6 +147,11 @@ export async function adoptSkips(entries: readonly SkipEntry[]): Promise<boolean
   return send(fresh.slice(-SKIP_BATCH));
 }
 
+/** The account skips are recorded for, or null when none is. */
+export function skipAccount(): string | null {
+  return account;
+}
+
 export function tracksSkips(song: { id: number; streamUrl: string }): boolean {
   // A share link's track streams from its token's URL, and is in nobody's listening history.
   return account !== null && song.streamUrl === getSongStreamUrl(song.id);

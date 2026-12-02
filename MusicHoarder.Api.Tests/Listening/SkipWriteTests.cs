@@ -62,6 +62,16 @@ public class SkipWriteTests
     }
 
     [Fact]
+    public async Task A_null_entry_in_the_batch_is_ignored()
+    {
+        var options = await SeedAsync();
+
+        var recorded = await Send(options, Admin, null!, Report(1));
+
+        Assert.Equal(1, recorded);
+    }
+
+    [Fact]
     public async Task Unknown_ungranted_and_deleted_songs_are_dropped_with_the_same_answer()
     {
         var options = await SeedAsync();

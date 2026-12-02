@@ -8,7 +8,7 @@
  * the steps repeats an id, which the server counts once.
  */
 
-import { adoptSkips, type SkipEntry } from '#lib/skip-outbox.ts';
+import { adoptSkips, skipAccount, type SkipEntry } from '#lib/skip-outbox.ts';
 import { hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
 
 const PLUGIN = 'NativeAudio';
@@ -17,10 +17,15 @@ function pluginWith(...methods: string[]): NativePlugin | null {
   return methods.every((method) => hasMethod(PLUGIN, method)) ? nativePlugin(PLUGIN) : null;
 }
 
-export function parseNativeSkip(raw: unknown): SkipEntry | null {
+/** The boundary: an entry as the device stored it, with the account it was recorded for. */
+export function parseNativeSkip(raw: unknown): { accountId: string; entry: SkipEntry } | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { id, songId, skippedAtMs, positionSeconds, source } = raw as Record<string, unknown>;
+  const { id, songId, accountId, skippedAtMs, positionSeconds, source } = raw as Record<
+    string,
+    unknown
+  >;
   if (typeof id !== 'string' || id === '') return null;
+  if (typeof accountId !== 'string' || accountId === '') return null;
   if (typeof songId !== 'number' || !Number.isInteger(songId)) return null;
   if (typeof skippedAtMs !== 'number') return null;
   const at = new Date(skippedAtMs);
@@ -28,11 +33,14 @@ export function parseNativeSkip(raw: unknown): SkipEntry | null {
   const heard =
     typeof positionSeconds === 'number' && Number.isFinite(positionSeconds) && positionSeconds >= 0;
   return {
-    id,
-    songId,
-    skippedAtUtc: at.toISOString(),
-    positionSeconds: heard ? positionSeconds : null,
-    source: source === 'widget' ? 'widget' : 'system'
+    accountId,
+    entry: {
+      id,
+      songId,
+      skippedAtUtc: at.toISOString(),
+      positionSeconds: heard ? positionSeconds : null,
+      source: source === 'widget' ? 'widget' : 'system'
+    }
   };
 }
 
@@ -45,11 +53,18 @@ export async function drainNativeSkips(): Promise<void> {
   try {
     const answer = (await plugin.call('pendingSkips')) as { skips?: unknown } | null;
     const stored: unknown[] = Array.isArray(answer?.skips) ? answer.skips : [];
-    const entries = stored.map(parseNativeSkip).filter((entry) => entry !== null);
-    if (entries.length > 0 && !(await adoptSkips(entries))) return;
-    const ids = stored
-      .map((raw) => (raw as { id?: unknown } | null)?.id)
-      .filter((id) => typeof id === 'string');
+    const account = skipAccount();
+    const mine: SkipEntry[] = [];
+    const ids: string[] = [];
+    for (const raw of stored) {
+      const parsed = parseNativeSkip(raw);
+      const id = (raw as { id?: unknown } | null)?.id;
+      // Another account's skips stay on the device until that account is back here.
+      if (parsed !== null && parsed.accountId !== account) continue;
+      if (parsed !== null) mine.push(parsed.entry);
+      if (typeof id === 'string') ids.push(id);
+    }
+    if (mine.length > 0 && !(await adoptSkips(mine))) return;
     if (ids.length > 0) await plugin.call('clearSkips', { ids });
   } catch {
     // Still on the device: the next wake-up asks again.

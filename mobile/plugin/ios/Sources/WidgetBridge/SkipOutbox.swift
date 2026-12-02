@@ -24,13 +24,14 @@ public struct SkipOutbox {
     }
 
     @discardableResult
-    public func append(songId: Int, position: Double?, source: String, at date: Date = Date(),
+    public func append(songId: Int, accountId: String, position: Double?, source: String, at date: Date = Date(),
                        id: String = UUID().uuidString.lowercased()) -> String {
         var heard: Any = NSNull()
         if let position, position.isFinite, position >= 0 { heard = position }
         let entry: [String: Any] = [
             "id": id,
             "songId": songId,
+            "accountId": accountId,
             "skippedAtMs": Int64((date.timeIntervalSince1970 * 1000).rounded()),
             "positionSeconds": heard,
             "source": source

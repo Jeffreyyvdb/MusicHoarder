@@ -973,7 +973,7 @@ const hooks: PlaybackSyncHooks = {
   playIntent: onPlayIntent,
   changed: onLocalChange,
   restoreGate,
-  playHere: (step) => void playHere(step)
+  playHere
 };
 
 // ── lifecycle ────────────────────────────────────────────────────────────────

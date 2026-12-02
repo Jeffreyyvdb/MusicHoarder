@@ -13,6 +13,8 @@ struct Track {
     let artworkUrl: URL?
     /// The library song, when the page wants a Next on it recorded as a skip.
     let songId: Int?
+    /// The account the skip belongs to, so another account signing in never sends it.
+    let accountId: String?
 }
 
 /// What the engine tells the web player. Every call arrives on the main thread.
@@ -700,9 +702,13 @@ final class AudioEngine: NSObject {
         case "toggle":
             if wantsPlay { pause(seq: seq) } else { play(seq: seq) }
         case "next":
-            guard !upcoming.isEmpty, player.currentItem != nil else { return }
-            if let songId = current?.track.songId {
-                skips?.append(songId: songId, position: player.currentTime().seconds,
+            guard !upcoming.isEmpty, let playing = player.currentItem else { return }
+            // `current` follows the player only once its KVO lands, so a second Next in the same
+            // run of the main queue would still name the song before.
+            let leaving = ([current].compactMap { $0 } + upcoming).first { $0.item === playing }?.track
+            if let songId = leaving?.songId, let accountId = leaving?.accountId {
+                skips?.append(songId: songId, accountId: accountId,
+                              position: player.currentTime().seconds,
                               source: fromWidget ? "widget" : "system")
             }
             player.advanceToNextItem()

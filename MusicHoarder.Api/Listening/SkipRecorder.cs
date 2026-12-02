@@ -30,7 +30,7 @@ public static class SkipRecorder
         DateTime nowUtc, CancellationToken ct)
     {
         var reported = reports
-            .Where(r => r.Id != Guid.Empty)
+            .Where(r => r is not null && r.Id != Guid.Empty)
             .DistinctBy(r => r.Id)
             .Select(r => (Report: r, At: Normalize(r.SkippedAtUtc, nowUtc)))
             .Where(x => x.At >= nowUtc - MaxAge)

@@ -47,7 +47,13 @@ import {
   type QueueEdit,
   type QueuedBlock
 } from '#lib/player-queue.ts';
-import { recordSkip, tracksSkips, type SkipPress, type SkipSource } from '#lib/skip-outbox.ts';
+import {
+  recordSkip,
+  skipAccount,
+  tracksSkips,
+  type SkipPress,
+  type SkipSource
+} from '#lib/skip-outbox.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';
 import {
@@ -215,7 +221,7 @@ export interface PlaybackSyncHooks {
   /** After a reload: resolves true when the restored queue may start playing on its own. */
   restoreGate(): Promise<boolean>;
   /** A media key while the session is shown from elsewhere: pick it up here (one on, one back). */
-  playHere(step: 'none' | 'next' | 'previous'): void;
+  playHere(step: 'none' | 'next' | 'previous'): Promise<PlayOutcome>;
 }
 
 let sync = $state.raw<PlaybackSyncHooks | null>(null);
@@ -446,7 +452,7 @@ function nativeTrack(song: PlayerSong): NativeTrack {
     // Our own cover endpoint is sized to the 512px WebP bucket; external URLs (Spotify CDN) pass
     // through unchanged.
     artwork: coverThumbUrl(song.coverUrl, 512) ?? null,
-    ...(tracksSkips(song) ? { songId: song.id } : {})
+    ...(tracksSkips(song) ? { songId: song.id, accountId: skipAccount() ?? undefined } : {})
   };
 }
 
@@ -513,11 +519,11 @@ function remoteCommand(command: RemoteCommand, time?: number | null, origin?: 'w
 
 function mediaKey(step: 'none' | 'next' | 'previous', source: SkipSource = 'system') {
   if (sync && remoteView()) {
-    if (step === 'next') {
-      const skip = skipToRecord(source);
-      if (skip) recordSkip(skip);
-    }
-    sync.playHere(step);
+    const skip = step === 'next' ? skipToRecord(source) : null;
+    void sync.playHere(step).then((outcome) => {
+      // Picking the session up here at its last song stays on that song: nothing was skipped.
+      if (skip && outcome !== 'failed' && currentSong?.id !== skip.songId) recordSkip(skip);
+    });
     return;
   }
   if (step === 'next') playNext(source);
@@ -1279,7 +1285,11 @@ function nextTrack(skip: SkipPress | null = null) {
   }
   // At the tail. This is the path a one-track album takes: nothing follows it in the queue, so the
   // station is what keeps the music going instead of the bar going silent.
+  const from = queueIndex;
+  const leaving = queue[from]?.id;
   void topUpRadio().then((appended) => {
+    // A second Next, or the song ending, while the station was asked has already moved on.
+    if (queueIndex !== from || queue[from]?.id !== leaving) return;
     if (appended) {
       if (skip) recordSkip(skip);
       advance();

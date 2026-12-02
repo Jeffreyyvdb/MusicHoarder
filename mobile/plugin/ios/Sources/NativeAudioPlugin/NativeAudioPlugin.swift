@@ -227,7 +227,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
             artist: value("artist") as? String ?? "",
             album: value("album") as? String ?? "",
             artworkUrl: artwork,
-            songId: value("songId") as? Int
+            songId: value("songId") as? Int,
+            accountId: value("accountId") as? String
         )
     }
 }

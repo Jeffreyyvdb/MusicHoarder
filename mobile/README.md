@@ -201,13 +201,15 @@ A Next that somebody presses is recorded as a skip (the song, the time, the seco
 for the Listening page. The page records the ones it carries out. One the device carries out itself
 would reach the page as a song that ended, so the engine writes it down first: one entry in
 `skips.json` (`SkipOutbox`; Application Support on iOS, the app's files folder on Android, at most
-500 entries), for a track the page sent a `songId` with. The page reads the file at start and each
-time it is shown again (`pendingSkips`), puts the entries in its own outbox under the same ids, and
-names the ones to forget (`clearSkips`). The server keeps one row per id, so a crash between those
-steps counts nothing twice, and a force close loses nothing. Sign-out and an account switch empty
-the file (`forgetSkips`), and so does Change server. A widget's Next says so (`source: "widget"` on
-the `remote` event and in the entry). A build from before this has neither method, and the page
-asks `Capacitor.PluginHeaders` before calling them: a call to a method a build lacks never answers.
+500 entries), for a track the page sent a `songId` and an `accountId` with. The page takes only the
+entries of the account signed in; another account's wait on the device for that account. The page
+reads the file at start and each time it is shown again (`pendingSkips`), puts the entries in its
+own outbox under the same ids, and names the ones to forget (`clearSkips`). The server keeps one
+row per id, so a crash between those steps counts nothing twice, and a force close loses nothing.
+Sign-out and an account switch empty the file (`forgetSkips`), and so does Change server. A
+widget's Next says so (`source: "widget"` on the `remote` event and in the entry). A build from
+before this has neither method, and the page asks `Capacitor.PluginHeaders` before calling them: a
+call to a method a build lacks never answers.
 
 ## Home Screen widgets
 

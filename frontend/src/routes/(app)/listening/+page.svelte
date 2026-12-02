@@ -92,7 +92,10 @@
 
   const songs = $derived(songsStore.songsById);
   const isEmpty = $derived(
-    stats !== null && stats.totals.streams === 0 && stats.recent.length === 0
+    stats !== null &&
+      stats.totals.streams === 0 &&
+      stats.recent.length === 0 &&
+      !(stats.skips?.total ?? 0)
   );
   const meta = $derived(
     stats && !isEmpty

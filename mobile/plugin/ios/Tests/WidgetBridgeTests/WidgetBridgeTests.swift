@@ -249,12 +249,13 @@ final class WidgetBridgeTests: XCTestCase {
 
     func test_skips_writeTheContractsKeys_andSurviveARestart() throws {
         let outbox = temporaryOutbox()
-        let id = outbox.append(songId: 12, position: 31.5, source: "widget", at: asOf)
+        let id = outbox.append(songId: 12, accountId: "account-a", position: 31.5, source: "widget", at: asOf)
 
         let entries = SkipOutbox(file: outbox.file).pending()
         XCTAssertEqual(entries.count, 1)
         let entry = try XCTUnwrap(entries.first)
-        XCTAssertEqual(Set(entry.keys), ["id", "songId", "skippedAtMs", "positionSeconds", "source"])
+        XCTAssertEqual(Set(entry.keys), ["id", "songId", "accountId", "skippedAtMs", "positionSeconds", "source"])
+        XCTAssertEqual(entry["accountId"] as? String, "account-a")
         XCTAssertEqual(entry["id"] as? String, id)
         XCTAssertNotNil(UUID(uuidString: id))
         XCTAssertEqual(entry["songId"] as? Int, 12)
@@ -265,9 +266,9 @@ final class WidgetBridgeTests: XCTestCase {
 
     func test_skips_aPositionNobodyHeardIsNull() {
         let outbox = temporaryOutbox()
-        outbox.append(songId: 1, position: nil, source: "system")
-        outbox.append(songId: 2, position: .nan, source: "system")
-        outbox.append(songId: 3, position: -1, source: "system")
+        outbox.append(songId: 1, accountId: "account-a", position: nil, source: "system")
+        outbox.append(songId: 2, accountId: "account-a", position: .nan, source: "system")
+        outbox.append(songId: 3, accountId: "account-a", position: -1, source: "system")
 
         let entries = outbox.pending()
         XCTAssertEqual(entries.count, 3)
@@ -279,7 +280,7 @@ final class WidgetBridgeTests: XCTestCase {
     func test_skips_keepTheNewestFiveHundred() {
         let outbox = temporaryOutbox()
         for song in 0...SkipOutbox.capacity {
-            outbox.append(songId: song, position: 1, source: "system")
+            outbox.append(songId: song, accountId: "account-a", position: 1, source: "system")
         }
 
         let songs = outbox.pending().compactMap { $0["songId"] as? Int }
@@ -290,9 +291,9 @@ final class WidgetBridgeTests: XCTestCase {
 
     func test_skips_forgetTheNamedOnes_orAll() {
         let outbox = temporaryOutbox()
-        let first = outbox.append(songId: 1, position: 1, source: "system")
-        let second = outbox.append(songId: 2, position: 1, source: "system")
-        let third = outbox.append(songId: 3, position: 1, source: "system")
+        let first = outbox.append(songId: 1, accountId: "account-a", position: 1, source: "system")
+        let second = outbox.append(songId: 2, accountId: "account-a", position: 1, source: "system")
+        let third = outbox.append(songId: 3, accountId: "account-a", position: 1, source: "system")
 
         outbox.forget(ids: [first, third, "never-stored"])
         XCTAssertEqual(outbox.pending().compactMap { $0["id"] as? String }, [second])
@@ -311,7 +312,7 @@ final class WidgetBridgeTests: XCTestCase {
         try Data("not json".utf8).write(to: outbox.file)
         XCTAssertTrue(outbox.pending().isEmpty)
 
-        outbox.append(songId: 4, position: 2, source: "system")
+        outbox.append(songId: 4, accountId: "account-a", position: 2, source: "system")
         XCTAssertEqual(outbox.pending().count, 1)
     }
 }

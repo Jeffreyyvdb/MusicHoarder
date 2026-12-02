@@ -54,6 +54,8 @@ export interface NativeTrack {
   artwork: string | null;
   /** The library song, when a Next on it is recorded as a skip (see `#lib/native/skips`). */
   songId?: number;
+  /** The account a skip of it belongs to; the device keeps it with the skip. */
+  accountId?: string;
 }
 
 /** A press on the lock screen, Control Center, a headset or a car display. */
@@ -458,7 +460,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       artist: this.meta?.artist ?? '',
       album: this.meta?.album ?? '',
       artwork: this.meta?.artwork ? absolute(this.meta.artwork) : null,
-      ...(this.meta?.songId === undefined ? {} : { songId: this.meta.songId })
+      ...(this.meta?.songId === undefined ? {} : { songId: this.meta.songId }),
+      ...(this.meta?.accountId === undefined ? {} : { accountId: this.meta.accountId })
     };
   }
 
