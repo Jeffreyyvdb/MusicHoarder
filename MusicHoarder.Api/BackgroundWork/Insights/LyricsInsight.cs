@@ -28,6 +28,8 @@ public sealed class LyricsInsight(
     private sealed record Data(
         DateTime Now,
         LyricsTimingOptions Options,
+        bool TranscriberConfigured,
+        bool TranscriberAvailable,
         bool AutoSyncOn,
         Dictionary<string, int> Outcomes,
         int SyncedSongs,
@@ -118,9 +120,11 @@ public sealed class LyricsInsight(
             .Concat(shifted.Select(t => (t, Finished.Shifted)))
             .ToList();
 
-        var autoSyncOn = transcriber.IsConfigured && (await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled;
+        var transcriberConfigured = transcriber.IsConfigured;
+        var transcriberAvailable = await transcriber.IsAvailableAsync(ct);
+        var autoSyncOn = transcriberAvailable && (await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled;
         return new Data(
-            now, opts, autoSyncOn, outcomes, synced, queue, queueSeconds,
+            now, opts, transcriberConfigured, transcriberAvailable, autoSyncOn, outcomes, synced, queue, queueSeconds,
             EtaEstimator.RatePerDay(aiSecondsThisWeek, oldestSpend, now, RateWindowDays), finished);
     }
 
@@ -162,9 +166,11 @@ public sealed class LyricsInsight(
             return "Nothing to do right now.";
         if (d.AutoSyncOn)
             return "Resting between passes.";
-        return transcriber.IsConfigured
-            ? "Only LRCLIB look-ups run: AI sync is switched off."
-            : "Only LRCLIB look-ups run: no transcription provider is configured.";
+        if (!d.TranscriberConfigured)
+            return "Only lyrics look-ups run: no transcription provider is configured.";
+        if (!d.TranscriberAvailable)
+            return "Only lyrics look-ups run: AI transcription is switched off.";
+        return "Only lyrics look-ups run: AI sync is switched off.";
     }
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)

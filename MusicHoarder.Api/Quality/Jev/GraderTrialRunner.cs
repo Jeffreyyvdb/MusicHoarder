@@ -323,7 +323,7 @@ public sealed class JevShadowGradingBackgroundService(
             sweep: async token =>
             {
                 var opts = options.CurrentValue;
-                if (!decisionClient.IsConfigured) return false;
+                if (!await decisionClient.IsAvailableAsync(token).ConfigureAwait(false)) return false;
                 if (!(await runtimeSettings.GetAsync(token).ConfigureAwait(false)).QualityGradingEnabled) return false;
 
                 var result = await runner.RunAsync(GraderSubjectKind.Song, opts.BatchSize, GraderRunSource.Shadow, token);

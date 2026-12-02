@@ -4,6 +4,7 @@ using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Artists;
 
@@ -66,7 +67,8 @@ public sealed class ArtistDiscographyService(
     MusicHoarderDbContext db,
     IDeezerCatalogService deezer,
     ArtistCatalogResolver resolver,
-    IOptions<MusicEnricherOptions> options)
+    IOptions<MusicEnricherOptions> options,
+    IProviderRegistry? providerRegistry = null)
 {
     public async Task<ArtistDiscographyResponse> BuildAsync(string artistName, CancellationToken ct)
     {
@@ -78,6 +80,18 @@ public sealed class ArtistDiscographyService(
             .Where(f => f.ArtistKey == artistKey)
             .OrderBy(f => f.Id)
             .FirstOrDefaultAsync(ct);
+
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct))
+        {
+            var disabledFollow = follow is null ? null : await ToDtoAsync(follow, ct);
+            var disabledCatalog = follow is not null
+                ? new ArtistCatalogDto("followed", follow.DeezerArtistId, follow.Name, follow.PictureUrl, 0)
+                : new ArtistCatalogDto("not-found", null, null, null, 0);
+            return new ArtistDiscographyResponse(
+                artistName, disabledCatalog, [], disabledFollow, [],
+                ReleasesUnavailable: true, DownloadsEnabled: options.Value.EnableWishlistDownloads);
+        }
 
         ArtistCatalogDto catalog;
         IReadOnlyList<ArtistCandidateDto> candidates = [];

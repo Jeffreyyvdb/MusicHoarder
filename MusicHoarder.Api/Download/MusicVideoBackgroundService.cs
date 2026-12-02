@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Download;
 
@@ -19,7 +20,8 @@ public class MusicVideoBackgroundService(
     IMusicVideoFileAnalyzer fileAnalyzer,
     IHttpClientFactory httpClientFactory,
     ILogger<MusicVideoBackgroundService> logger,
-    BackgroundWorkStatus? status = null) : BackgroundService
+    BackgroundWorkStatus? status = null,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -213,6 +215,16 @@ public class MusicVideoBackgroundService(
                 channel.BeginFetch(work.SongId);
                 try
                 {
+                    if (providerRegistry is not null
+                        && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+                    {
+                        if (video is not null)
+                        {
+                            SettleInterruptedFetch(video, "YouTube music video provider is disabled in Settings.");
+                            await db.SaveChangesAsync(ct);
+                        }
+                        break;
+                    }
                     await FetchAsync(db, alignment, song, video, work.ExplicitUrl, ct);
                 }
                 finally

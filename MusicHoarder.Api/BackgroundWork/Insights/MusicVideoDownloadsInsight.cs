@@ -4,6 +4,7 @@ using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Storage;
 
@@ -17,7 +18,8 @@ public sealed class MusicVideoDownloadsInsight(
     IFreeDiskSpace disk,
     StorageUsageSnapshotStore storage,
     BackgroundWorkStatus status,
-    TimeProvider time) : IBackgroundJobInsight
+    TimeProvider time,
+    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const long Gib = 1024L * 1024 * 1024;
@@ -27,6 +29,7 @@ public sealed class MusicVideoDownloadsInsight(
     private sealed record Data(
         DateTime Now,
         MusicEnricherOptions Options,
+        bool ProviderEnabled,
         bool Automatic,
         long? FreeBytes,
         long FloorBytes,
@@ -56,11 +59,13 @@ public sealed class MusicVideoDownloadsInsight(
             .Select(v => new { v.FetchedAtUtc, v.Pick })
             .ToListAsync(ct)).Select(v => (v.FetchedAtUtc, v.Pick)).ToList();
 
+        var providerEnabled = providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
         var automatic = (await runtimeSettings.GetAsync(ct)).AutoDownloadMusicVideos;
         var free = disk.AvailableBytes(MusicVideoDownloader.ResolveVideoDirectory(opts));
         long? clips = storage.Get().Snapshot?.Categories.FirstOrDefault(c => c.Key == CategoryKeys.Videos)?.Bytes;
 
-        return new Data(now, opts, automatic, free, opts.MusicVideoAutoDownloadMinFreeGb * Gib, clips, rows, ready);
+        return new Data(now, opts, providerEnabled, automatic, free, opts.MusicVideoAutoDownloadMinFreeGb * Gib, clips, rows, ready);
     }
 
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
@@ -70,7 +75,9 @@ public sealed class MusicVideoDownloadsInsight(
     {
         var runtime = status.Get(Id);
         string? off = null;
-        if (!d.Automatic)
+        if (!d.ProviderEnabled)
+            off = "Off: YouTube music video provider is switched off in Settings.";
+        else if (!d.Automatic)
             off = "Automatic downloads are off, so a video is only fetched when someone picks one.";
         else if (d.BelowFloor && runtime?.State is not (BackgroundJobState.Working or BackgroundJobState.Failing))
         {

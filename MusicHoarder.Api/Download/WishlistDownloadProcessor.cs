@@ -5,6 +5,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Download;
@@ -22,7 +23,8 @@ public class WishlistDownloadProcessor(
     IDownloadArtworkEmbedder artworkEmbedder,
     AudioAssetRegistry assetRegistry,
     IOptions<MusicEnricherOptions> options,
-    ILogger<WishlistDownloadProcessor> logger)
+    ILogger<WishlistDownloadProcessor> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     /// <summary>
     /// Where providers write. The scanner skips folders whose name starts with a dot, so a download is
@@ -74,7 +76,7 @@ public class WishlistDownloadProcessor(
             .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId))
             .ToDictionaryAsync(m => m.SpotifyTrackId, ct);
 
-        var providers = ResolveProviders();
+        var providers = await ResolveProvidersAsync(ct);
         var inLibrary = (int)ComparisonMatchStatus.InLibrary;
         var now = DateTime.UtcNow;
 
@@ -107,6 +109,17 @@ public class WishlistDownloadProcessor(
             await db.SaveChangesAsync(ct);
             await ApplyAcquisitionIntentAsync(db, ownerId, owned.Select(o => o.SongId).OfType<int>(), ct);
         }
+
+        // When every download provider has been turned off at runtime, leave pending items untouched
+        // (never mark them Downloading or NotFound, and never silently fall back to yt-dlp).
+        if (toDownload.Count > 0 && providers.Count == 0)
+        {
+            logger.LogDebug("Skipping {Count} wishlist item(s): all download providers are disabled", toDownload.Count);
+            return (owned.Count, 0);
+        }
+
+        var musicVideoEnabled = providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
 
         // Surface in-flight work: persist Downloading before the (slow) fetch so the UI's Downloading
         // tab/badge reflects what's actually running, instead of items jumping straight to a terminal
@@ -184,7 +197,7 @@ public class WishlistDownloadProcessor(
                     // item — the audio is the product. The item's own import-dialog choice overrides
                     // the server default in both directions.
                     MusicVideoDownloadResult? video = null;
-                    if ((item.DownloadMusicVideo ?? opts.DownloadMusicVideos) && result.Success)
+                    if (musicVideoEnabled && (item.DownloadMusicVideo ?? opts.DownloadMusicVideos) && result.Success)
                         video = await musicVideoDownloader.DownloadAsync(
                             new MusicVideoFetchRequest(
                                 result.SourceId ?? item.SourceUrl, PinIsExplicit: false,
@@ -722,11 +735,22 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
-    /// Resolves the ordered provider chain from <see cref="MusicEnricherOptions.DownloadProviders"/>
-    /// (falling back to the legacy single <see cref="MusicEnricherOptions.DownloadProvider"/>).
-    /// Unknown names are skipped with a warning; an empty result falls back to the first registered
-    /// provider so the worker never runs with nothing.
+    /// Resolves the ordered, enabled download provider chain. When <see cref="IProviderRegistry"/> is
+    /// present, runtime toggles and admin-reordered fallback priority are authoritative (and an empty
+    /// chain stays empty so disabling all providers pauses downloads rather than falling back to yt-dlp).
     /// </summary>
+    public async Task<IReadOnlyList<IDownloadProvider>> ResolveProvidersAsync(CancellationToken ct = default)
+    {
+        if (providerRegistry is not null)
+        {
+            return await providerRegistry
+                .GetEnabledAsync(ProviderCategory.Download, downloadProviders, p => ProviderModuleIds.ForDownloadProvider(p.Name), ct)
+                .ConfigureAwait(false);
+        }
+
+        return ResolveProviders();
+    }
+
     public IReadOnlyList<IDownloadProvider> ResolveProviders()
     {
         var resolved = DownloadProviderChain.Resolve(

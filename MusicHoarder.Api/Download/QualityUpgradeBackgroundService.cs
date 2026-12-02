@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Soulseek;
 
 namespace MusicHoarder.Api.Download;
@@ -18,7 +19,8 @@ public class QualityUpgradeBackgroundService(
     IServiceScopeFactory scopeFactory,
     QualityUpgradeChannel channel,
     IOptionsMonitor<MusicEnricherOptions> options,
-    ILogger<QualityUpgradeBackgroundService> logger) : BackgroundService
+    ILogger<QualityUpgradeBackgroundService> logger,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     private static readonly TimeSpan MergeSweepInterval = TimeSpan.FromSeconds(15);
 
@@ -81,9 +83,20 @@ public class QualityUpgradeBackgroundService(
         {
             try
             {
-                using var scope = scopeFactory.CreateScope();
-                var service = scope.ServiceProvider.GetRequiredService<QualityUpgradeService>();
-                await service.ProcessRequestAsync(requestId, ct);
+                while (!ct.IsCancellationRequested)
+                {
+                    var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.QualityUpgrade);
+                    using (var scope = scopeFactory.CreateScope())
+                    {
+                        var service = scope.ServiceProvider.GetRequiredService<QualityUpgradeService>();
+                        if (await service.ProcessRequestAsync(requestId, ct))
+                            break;
+                    }
+
+                    if (providerRegistry is null || !await providerRegistry.WaitForChangeOrDelayAsync(
+                        ProviderCategory.QualityUpgrade, MergeSweepInterval, ct, observedChange))
+                        break;
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

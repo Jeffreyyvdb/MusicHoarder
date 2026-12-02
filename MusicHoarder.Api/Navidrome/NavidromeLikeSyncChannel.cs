@@ -51,7 +51,7 @@ public sealed class NavidromeLikeEnqueuer(
 {
     public void TryEnqueue(int songId, Guid ownerUserId)
     {
-        if (!options.CurrentValue.IsConfigured) return;
+        if (!options.CurrentValue.HasConnection) return;
         if (ownerUserId == WellKnownUsers.DemoId) return;
         channel.Enqueue(songId);
     }

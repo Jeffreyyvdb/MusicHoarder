@@ -25,6 +25,15 @@ class FeaturesStore {
       this.#loaded = false; // allow a later retry
     }
   }
+
+  /** Updates cached flags live after the admin toggles a backing provider module in Settings. */
+  syncFromProviderModule(moduleId: string, enabled: boolean, ready: boolean): void {
+    if (moduleId === 'lyrics:ai-transcription') {
+      this.lyricsTranscription = enabled && ready;
+    } else if (moduleId === 'lyrics:ai-translation') {
+      this.lyricsTranslation = enabled && ready;
+    }
+  }
 }
 
 export const featuresStore = new FeaturesStore();

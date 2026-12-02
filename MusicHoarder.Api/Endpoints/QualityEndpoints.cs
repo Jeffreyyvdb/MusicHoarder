@@ -414,7 +414,7 @@ public static class QualityEndpoints
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
+        if (!options.CurrentValue.HasCredentials)
             return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
             return GradingDisabledProblem();
@@ -455,7 +455,7 @@ public static class QualityEndpoints
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
+        if (!options.CurrentValue.HasCredentials)
             return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
             return GradingDisabledProblem();
@@ -474,7 +474,7 @@ public static class QualityEndpoints
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
+        if (!options.CurrentValue.HasCredentials)
             return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
             return GradingDisabledProblem();
@@ -502,7 +502,7 @@ public static class QualityEndpoints
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
+        if (!options.CurrentValue.HasCredentials)
             return NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
             return GradingDisabledProblem();
@@ -525,7 +525,7 @@ public static class QualityEndpoints
         QualityGradingProgressTracker tracker, IOptionsMonitor<QualityGradingOptions> options,
         IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        var configured = options.CurrentValue.IsConfigured;
+        var configured = options.CurrentValue.HasCredentials;
         var enabled = (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
         var err = tracker.GetLastError();
         // Suppress the error surface entirely while grading is disabled, so turning it off in

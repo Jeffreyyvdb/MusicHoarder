@@ -154,6 +154,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
+    public DbSet<ProviderModuleSetting> ProviderModuleSettings { get; set; } = null!;
     public DbSet<YouTubeCookieJar> YouTubeCookieJars { get; set; } = null!;
     public DbSet<IngestRun> IngestRuns { get; set; } = null!;
     public DbSet<LibraryWriteEvent> LibraryWriteEvents { get; set; } = null!;
@@ -714,6 +715,12 @@ public class MusicHoarderDbContext : DbContext
         modelBuilder.Entity<RuntimeSettings>(entity =>
         {
             entity.HasKey(e => e.Id);
+        });
+
+        modelBuilder.Entity<ProviderModuleSetting>(entity =>
+        {
+            entity.HasKey(e => e.ModuleId);
+            entity.Property(e => e.ModuleId).HasMaxLength(128);
         });
 
         modelBuilder.Entity<IngestRun>(entity =>

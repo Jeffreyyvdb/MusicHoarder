@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Artists;
 
@@ -14,7 +15,8 @@ public sealed class ArtistMonitorBackgroundService(
     IServiceScopeFactory scopes,
     IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<ArtistMonitorBackgroundService> logger,
-    BackgroundWorkStatus? status = null) : BackgroundService
+    BackgroundWorkStatus? status = null,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
     internal const string Source = "artist-monitor";
 
@@ -31,8 +33,20 @@ public sealed class ArtistMonitorBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.ArtistDiscography);
             var minutes = Math.Clamp(options.CurrentValue.ArtistMonitorSweepIntervalMinutes, 1, 1440);
-            var next = DateTime.UtcNow.AddMinutes(minutes);
+            var interval = TimeSpan.FromMinutes(minutes);
+
+            if (providerRegistry is not null
+                && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, stoppingToken))
+            {
+                status?.Idle(BackgroundJobIds.AlbumFillAndFollows, DateTime.UtcNow + interval, false, Source);
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange))
+                    return;
+                continue;
+            }
+
+            var next = DateTime.UtcNow + interval;
             status?.Working(BackgroundJobIds.AlbumFillAndFollows, Source);
             try
             {
@@ -51,7 +65,10 @@ public sealed class ArtistMonitorBackgroundService(
                 status?.Failing(BackgroundJobIds.AlbumFillAndFollows, ex, next, Source);
             }
 
-            if (!await DelayAsync(TimeSpan.FromMinutes(minutes), stoppingToken)) return;
+            var waited = providerRegistry is not null
+                ? await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange)
+                : await DelayAsync(interval, stoppingToken);
+            if (!waited) return;
         }
     }
 

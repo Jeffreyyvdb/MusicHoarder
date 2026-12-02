@@ -86,10 +86,11 @@ internal static class EnrichmentQueries
     /// candidates in the first place, so it is unambiguous here.)
     /// </summary>
     public static IQueryable<SongMetadata> WhereReadyForLyricsRecheck(
-        this IQueryable<SongMetadata> query, DateTime now)
+        this IQueryable<SongMetadata> query, DateTime now, DateTime? sourcesChangedAt = null)
     {
         return query
-            .Where(s => s.LyricsNextRecheckAfterUtc == null || s.LyricsNextRecheckAfterUtc <= now)
+            .Where(s => s.LyricsNextRecheckAfterUtc == null || s.LyricsNextRecheckAfterUtc <= now
+                || (sourcesChangedAt != null && s.LyricsLastAttemptedAtUtc < sourcesChangedAt))
             .Where(s => s.DeletedAtUtc == null)
             .Where(s => !s.IsSynthetic)
             .ExcludingDemoTenant()

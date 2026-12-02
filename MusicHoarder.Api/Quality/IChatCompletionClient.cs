@@ -35,5 +35,8 @@ public interface IChatCompletionClient
     /// <summary>True when a base URL + API key + model are configured. Callers no-op when false.</summary>
     bool IsConfigured { get; }
 
+    /// <summary>True when credentials exist and the <c>ai-grading:chat</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
+
     Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default);
 }

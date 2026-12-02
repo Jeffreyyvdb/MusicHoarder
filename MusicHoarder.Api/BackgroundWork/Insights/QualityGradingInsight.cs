@@ -104,7 +104,7 @@ public sealed class QualityGradingInsight(
             recent.Count(g => g.GradedAtUtc > now.AddDays(-RateWindowDays)), oldest, now, RateWindowDays);
 
         var enabled = (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
-        var offReason = !opts.IsConfigured
+        var offReason = !opts.HasCredentials
             ? "Off: no grading model is configured."
             : !enabled
                 ? "Off: quality grading is switched off in Settings."

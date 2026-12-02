@@ -195,7 +195,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunProbePassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.EnableProbeSweep || !probe.IsAvailable)
+        if (!opts.EnableProbeSweep || !await probe.IsAvailableAsync(ct).ConfigureAwait(false))
             return false;
 
         if (DateTime.UtcNow < _probeDeferredUntilUtc)
@@ -277,7 +277,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunResyncPassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.EnableAutoResync || !opts.EnableProbeSweep || !opts.EnableAiProbe || !transcriber.IsConfigured)
+        if (!opts.EnableAutoResync || !opts.EnableProbeSweep || !opts.EnableAiProbe || !await transcriber.IsAvailableAsync(ct).ConfigureAwait(false))
             return false;
 
         if (DateTime.UtcNow < _resyncDeferredUntilUtc)
@@ -322,6 +322,10 @@ public sealed partial class LyricsTimingCheckService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (TranscriptionUnavailableException)
+            {
+                break;
             }
             catch (TranscriptionRateLimitedException ex)
             {
@@ -380,7 +384,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunAutoSyncPassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!transcriber.IsConfigured || !(await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled)
+        if (!await transcriber.IsAvailableAsync(ct).ConfigureAwait(false) || !(await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled)
             return false;
 
         if (DateTime.UtcNow < _autoSyncDeferredUntilUtc)
@@ -425,6 +429,10 @@ public sealed partial class LyricsTimingCheckService(
                 if (await AutoSyncSongAsync(id, path, ct))
                     synced++;
             }
+            catch (TranscriptionUnavailableException)
+            {
+                break;
+            }
             catch (TranscriptionRateLimitedException ex)
             {
                 _autoSyncDeferredUntilUtc = DeferUntil(ex);
@@ -463,7 +471,7 @@ public sealed partial class LyricsTimingCheckService(
                 retry => transcriber.TranscribeAsync(song, path, ct, retry),
                 ct);
         }
-        catch (Exception ex) when (ex is not TranscriptionRateLimitedException
+        catch (Exception ex) when (ex is not (TranscriptionRateLimitedException or TranscriptionUnavailableException)
             && !(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "Lyrics AI sync failed for SongId={SongId}.", id);

@@ -4,6 +4,7 @@ using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.BackgroundWork.Insights;
 
@@ -11,7 +12,8 @@ public sealed class CoverArtInsight(
     MusicHoarderDbContext db,
     IOptions<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
-    TimeProvider time) : IBackgroundJobInsight
+    TimeProvider time,
+    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
 
@@ -29,7 +31,12 @@ public sealed class CoverArtInsight(
     }
 
     private sealed record Library(
-        DateTime Now, Dictionary<string, bool> HasCoverByFolder, List<DateTime> RecentWrites, DateTime? LastWriteAtUtc)
+        DateTime Now,
+        bool CoversEnabled,
+        bool SpotifyUpgradesEnabled,
+        Dictionary<string, bool> HasCoverByFolder,
+        List<DateTime> RecentWrites,
+        DateTime? LastWriteAtUtc)
     {
         public int Total => HasCoverByFolder.Count;
         public int Covered => HasCoverByFolder.Count(f => f.Value);
@@ -56,7 +63,16 @@ public sealed class CoverArtInsight(
         var since = TimeBuckets.Starts(now, hourly: false, TimeBuckets.TrendDays)[0];
         var recent = await CoverWrites().Where(e => e.WrittenAtUtc >= since).Select(e => e.WrittenAtUtc).ToListAsync(ct);
         var last = await CoverWrites().MaxAsync(e => (DateTime?)e.WrittenAtUtc, ct);
-        return new Library(now, hasCover, recent, last);
+        var coversEnabled = providerRegistry is not null
+            ? await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, ct)
+            : options.Value.EnableExternalCoverArtFetch;
+        var spotifyUpgrades = providerRegistry is not null
+            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
+                && (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverArtArchive, ct)
+                    || await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverSpotify, ct)
+                        < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct))
+            : options.Value.EnableSpotifyCovers;
+        return new Library(now, coversEnabled, spotifyUpgrades, hasCover, recent, last);
     }
 
     private static Sweep Classify(
@@ -108,7 +124,7 @@ public sealed class CoverArtInsight(
     private BackgroundJobSummaryDto Summarize(Library l)
         => BackgroundJobSummaries.Build(
             BackgroundJobDefinitions.CoverArt,
-            options.Value.EnableExternalCoverArtFetch ? null : "Off: external cover art fetching is switched off.",
+            l.CoversEnabled ? null : "Off: all album cover providers are switched off.",
             status.Get(Id),
             l.LastWriteAtUtc,
             new BackgroundHeadlineDto(
@@ -124,7 +140,7 @@ public sealed class CoverArtInsight(
         var writes = await CoverWrites()
             .Select(e => new CoverWriteRecord(e.Id, e.AlbumFolder!, e.WrittenAtUtc, e.NewValue))
             .ToListAsync(ct);
-        var caaFolders = options.Value.EnableSpotifyCovers ? CoverArtSweepRules.CoverArtArchiveFolders(writes) : [];
+        var caaFolders = l.SpotifyUpgradesEnabled ? CoverArtSweepRules.CoverArtArchiveFolders(writes) : [];
         var d = Classify(l, attempts, caaFolders);
         var opts = options.Value;
         var f = d.Folders;

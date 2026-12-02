@@ -6,6 +6,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Sync;
 
@@ -53,7 +54,8 @@ public sealed class MusicVideoCandidatePrefetch(
     IOptions<SyncOptions> syncOptions,
     MusicVideoOutcomeMemo memo,
     TimeProvider time,
-    ILogger<MusicVideoCandidatePrefetch> logger)
+    ILogger<MusicVideoCandidatePrefetch> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     /// <summary>Consecutive failed searches that end a pass: yt-dlp is missing, or YouTube is refusing.</summary>
     private const int MaxConsecutiveFailures = 3;
@@ -64,6 +66,10 @@ public sealed class MusicVideoCandidatePrefetch(
     /// <returns>How many songs got a list this pass.</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+            return 0;
+
         var autoDownload = (await settings.GetAsync(ct)).AutoDownloadMusicVideos;
         if (!await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload, ct))
             return 0;

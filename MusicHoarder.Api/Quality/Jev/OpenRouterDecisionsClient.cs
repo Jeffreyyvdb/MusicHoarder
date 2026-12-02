@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Quality.Jev;
 
@@ -13,9 +14,30 @@ public sealed class OpenRouterDecisionsClient(
     HttpClient httpClient,
     IOptionsMonitor<JevGradingOptions> options,
     IOptionsMonitor<QualityGradingOptions> gradingOptions,
-    ILogger<OpenRouterDecisionsClient> logger) : IDecisionClient
+    ILogger<OpenRouterDecisionsClient> logger,
+    IProviderRegistry? providerRegistry = null) : IDecisionClient
 {
     public bool IsConfigured => IsTrialConfigured(options.CurrentValue, gradingOptions.CurrentValue);
+
+    public static bool HasTrialCredentials(JevGradingOptions jev, QualityGradingOptions grading) =>
+        grading.HasCredentials
+        && OpenAiCompatibleChatClient.IsOpenRouter(grading.BaseUrl)
+        && OpenAiCompatibleChatClient.IsOpenRouter(jev.BaseUrl)
+        && jev.ModelList.Count > 0;
+
+    public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
+    {
+        var jev = options.CurrentValue;
+        var grading = gradingOptions.CurrentValue;
+        if (!HasTrialCredentials(jev, grading))
+            return false;
+
+        if (providerRegistry is null)
+            return jev.Enabled && grading.Enabled;
+
+        return await providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingJev, ct).ConfigureAwait(false)
+            && await providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingChat, ct).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// The trial runs only while quality grading itself is configured, because it shares its key —
@@ -33,8 +55,8 @@ public sealed class OpenRouterDecisionsClient(
     {
         var opts = options.CurrentValue;
         var grading = gradingOptions.CurrentValue;
-        if (!IsTrialConfigured(opts, grading))
-            throw new InvalidOperationException("The grader trial is not configured (JevGrading disabled, or no QualityGrading API key).");
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The grader trial is disabled or not configured (JevGrading disabled, or no QualityGrading API key).");
 
         var url = $"{opts.BaseUrl.TrimEnd('/')}/decisions";
         var (body, attempts) = await RetryingJsonPost.SendAsync(

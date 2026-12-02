@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -20,6 +21,9 @@ public record LyricsTranslationResult(
 public interface ILyricsTranslationService
 {
     bool IsConfigured { get; }
+
+    /// <summary>True when credentials + model are present AND the <c>lyrics:ai-translation</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
 
     /// <summary>
     /// Generates a per-line pronunciation guide (romanization) and English translation of the given
@@ -43,7 +47,8 @@ public sealed class LyricsTranslationService(
     HttpClient httpClient,
     IOptionsMonitor<QualityGradingOptions> openRouter,
     IOptionsMonitor<LyricsTranslationOptions> options,
-    ILogger<LyricsTranslationService> logger) : ILyricsTranslationService
+    ILogger<LyricsTranslationService> logger,
+    IProviderRegistry? providerRegistry = null) : ILyricsTranslationService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -58,17 +63,27 @@ public sealed class LyricsTranslationService(
             var creds = openRouter.CurrentValue;
             var opts = options.CurrentValue;
             return opts.Enabled
-                && !string.IsNullOrWhiteSpace(creds.BaseUrl)
-                && !string.IsNullOrWhiteSpace(creds.ApiKey)
+                && creds.HasCredentials
                 && !string.IsNullOrWhiteSpace(opts.Model);
         }
+    }
+
+    public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
+    {
+        var creds = openRouter.CurrentValue;
+        var opts = options.CurrentValue;
+        if (!creds.HasCredentials || string.IsNullOrWhiteSpace(opts.Model))
+            return false;
+        return providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.LyricsAiTranslation, ct).ConfigureAwait(false);
     }
 
     public async Task<LyricsTranslationResult> TranslateAsync(
         string? syncedLyrics, string? plainLyrics, string? artist, string? title, CancellationToken ct)
     {
-        if (!IsConfigured)
-            throw new InvalidOperationException("Lyrics translation is not configured.");
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Lyrics translation is disabled or not configured.");
 
         var source = !string.IsNullOrWhiteSpace(syncedLyrics)
             ? TranslatedLyricsAssembler.Parse(syncedLyrics)
