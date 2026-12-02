@@ -672,6 +672,32 @@ public class IndexServiceTests : IDisposable
         Assert.NotNull((await db.Songs.IgnoreQueryFilters().SingleAsync()).DeletedAtUtc);
     }
 
+    [Fact]
+    public async Task Index_DoesNotBringBackTheLibraryOwnersRemovedSong_WhenItsDownloadWasUnlinkedFromIt()
+    {
+        // The linker clears a download's link once its song is removed. That download was ingested
+        // already; it is not one waiting for the scan, so another account's file stays theirs.
+        var path = Path.Combine(tempDir, "unlinked.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        await using var db = NewContext();
+        db.Songs.AddRange(SongAt(path, TestUsers.FriendId), SongAt(path, WellKnownUsers.OwnerId, removed: true));
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            Title = "Shared",
+            Artist = "Artist",
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedFilePath = path,
+        });
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(0, result.NewFiles);
+        var mine = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == WellKnownUsers.OwnerId);
+        Assert.NotNull(mine.DeletedAtUtc);
+    }
+
     private static SongMetadata SongAt(string path, Guid owner, bool removed = false) => new()
     {
         OwnerUserId = owner,
