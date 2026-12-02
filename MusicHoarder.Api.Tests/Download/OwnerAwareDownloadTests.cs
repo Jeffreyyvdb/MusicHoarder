@@ -346,18 +346,61 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     [Fact]
     public void Each_round_starts_one_account_further_along()
     {
-        var owners = new[] { LibraryOwnerId, Member, TestUsers.SecondFriendId };
+        var owners = new[] { (LibraryOwnerId, 9), (Member, 9), (TestUsers.SecondFriendId, 9) };
 
         Assert.Equal(
-            [(LibraryOwnerId, 2), (Member, 2), (TestUsers.SecondFriendId, 2)],
+            [(LibraryOwnerId, 2), (Member, 2), (TestUsers.SecondFriendId, 1)],
             DownloadRotation.Shares(owners, batchSize: 5, round: 0));
         Assert.Equal(
-            [(Member, 2), (TestUsers.SecondFriendId, 2), (LibraryOwnerId, 2)],
+            [(Member, 2), (TestUsers.SecondFriendId, 2), (LibraryOwnerId, 1)],
             DownloadRotation.Shares(owners, batchSize: 5, round: 1));
         Assert.Equal(
-            [(LibraryOwnerId, 2), (Member, 2), (TestUsers.SecondFriendId, 2)],
+            [(LibraryOwnerId, 2), (Member, 2), (TestUsers.SecondFriendId, 1)],
             DownloadRotation.Shares(owners, batchSize: 5, round: 3));
-        Assert.Equal([(LibraryOwnerId, 5)], DownloadRotation.Shares([LibraryOwnerId], batchSize: 5, round: 7));
+    }
+
+    [Fact]
+    public void Accounts_with_nothing_to_claim_leave_the_batch_to_those_that_have()
+    {
+        var idle = Enumerable.Range(0, 19).Select(_ => (Guid.NewGuid(), 0));
+
+        Assert.Equal([(Member, 20)], DownloadRotation.Shares([.. idle, (Member, 50)], batchSize: 20, round: 4));
+        Assert.Equal(
+            [(LibraryOwnerId, 1), (Member, 9)],
+            DownloadRotation.Shares([(LibraryOwnerId, 1), (Member, 50)], batchSize: 10, round: 0));
+        Assert.Empty(DownloadRotation.Shares([(LibraryOwnerId, 0), (Member, 0)], batchSize: 10, round: 0));
+    }
+
+    [Fact]
+    public void More_accounts_than_the_batch_holds_take_one_each_and_the_left_out_ones_rotate()
+    {
+        var owners = Enumerable.Range(0, 21).Select(_ => (Guid.NewGuid(), 5)).ToList();
+
+        var first = DownloadRotation.Shares(owners, batchSize: 20, round: 0);
+        var second = DownloadRotation.Shares(owners, batchSize: 20, round: 1);
+
+        Assert.Equal(20, first.Sum(s => s.Take));
+        Assert.All(first, s => Assert.Equal(1, s.Take));
+        Assert.DoesNotContain(first, s => s.OwnerId == owners[20].Item1);
+        Assert.Contains(second, s => s.OwnerId == owners[20].Item1);
+        Assert.DoesNotContain(second, s => s.OwnerId == owners[0].Item1);
+    }
+
+    [PostgresFact]
+    public async Task A_round_gives_the_whole_batch_to_the_one_account_with_requests_waiting()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, batchSize: 4);
+        await using (var db = database.NewContext())
+        {
+            db.Users.AddRange(
+                DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic),
+                DownloadOwnersTests.Account(TestUsers.SecondFriendId, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(Enumerable.Range(1, 5).Select(i => YouTubeItem(Member, $"asked-{i}", "silence.opus")));
+            await db.SaveChangesAsync();
+
+            Assert.Equal(new DownloadRoundResult(4, 0, 4), await RunRoundAsync(db, options));
+        }
     }
 
     [PostgresFact]

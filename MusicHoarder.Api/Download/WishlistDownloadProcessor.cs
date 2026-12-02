@@ -363,15 +363,19 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
-    /// One round of the worker: a batch shared between <paramref name="owners"/>
-    /// (<see cref="DownloadRotation"/>), each account's share claimed in its own order.
+    /// One round of the worker: a batch shared between those of <paramref name="owners"/> with claimable
+    /// requests (<see cref="DownloadRotation"/>), each account's share claimed in its own order. A single
+    /// account takes the whole batch, as before there were others.
     /// </summary>
     public async Task<DownloadRoundResult> ProcessRoundAsync(
         MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct)
     {
         var batchSize = Math.Clamp(options.Value.WishlistDownloadBatchSize, 1, 500);
+        IReadOnlyList<(Guid OwnerId, int Take)> shares = owners.Count == 1
+            ? [(owners[0], batchSize)]
+            : DownloadRotation.Shares(await ClaimableCountsAsync(db, owners, ct), batchSize, round);
         var result = new DownloadRoundResult();
-        foreach (var (ownerId, take) in DownloadRotation.Shares(owners, batchSize, round))
+        foreach (var (ownerId, take) in shares)
         {
             var (processed, downloaded) = await ProcessBatchAsync(db, ownerId, ct, take);
             result = LibraryOwner.Owns(ownerId)
@@ -379,6 +383,22 @@ public class WishlistDownloadProcessor(
                 : result with { Processed = result.Processed + processed, DownloadedForOthers = result.DownloadedForOthers + downloaded };
         }
         return result;
+    }
+
+    /// <summary>How many requests a claim would take for each of <paramref name="owners"/> now.</summary>
+    private static async Task<IReadOnlyList<(Guid OwnerId, int Claimable)>> ClaimableCountsAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, CancellationToken ct)
+    {
+        var ids = owners.ToList();
+        var counts = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => ids.Contains(w.OwnerUserId))
+            .ExcludingDemoTenant()
+            .Where(IsClaimableAt(DateTime.UtcNow))
+            .GroupBy(w => w.OwnerUserId)
+            .Select(g => new { OwnerId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.OwnerId, g => g.Count, ct);
+        return [.. owners.Select(id => (id, counts.GetValueOrDefault(id)))];
     }
 
     /// <summary>
