@@ -41,8 +41,9 @@ public class WishlistDownloadProcessor(
     /// <paramref name="take"/> lowers the batch size for a round shared between accounts.
     /// <para>
     /// The library owner's files become songs through the scan. Anyone else's get their song row here,
-    /// linked in the save that marks the item Downloaded, and only in hosted storage: a folder-mode download is
-    /// built into the library owner's destination tree, so nobody else's request is claimed there.
+    /// linked in the save that marks the item Downloaded, and only while <see cref="DownloadOwners"/> still
+    /// names them: a folder-mode download is built into the library owner's destination tree, so nobody
+    /// else's request is claimed there.
     /// </para>
     /// </summary>
     public async Task<(int Processed, int Downloaded)> ProcessBatchAsync(
@@ -51,7 +52,7 @@ public class WishlistDownloadProcessor(
         var opts = options.Value;
         var hosted = opts.StorageMode == StorageMode.Hosted;
         var forLibraryOwner = LibraryOwner.Owns(ownerId);
-        if (!hosted && !forLibraryOwner)
+        if (!forLibraryOwner && !await DownloadOwners.IsEligibleAsync(db, opts.StorageMode, ownerId, ct))
             return (0, 0);
         var destinationDir = StagingDirectory(opts);
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);

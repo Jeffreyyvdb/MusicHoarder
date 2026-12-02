@@ -409,6 +409,43 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal(WishlistItemStatus.Pending, (await check.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
     }
 
+    [PostgresFact]
+    public async Task A_revoke_saved_after_a_round_read_its_accounts_stops_that_accounts_claim()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(LibraryOwnerId, "mine", "silence.opus"),
+                YouTubeItem(Member, "theirs", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        var requested = new List<string>();
+        await using (var db = database.NewContext())
+        {
+            var owners = await DownloadOwners.EligibleAsync(db, StorageMode.Hosted, default);
+            Assert.Equal([LibraryOwnerId, Member], owners);
+
+            await using (var admin = database.NewContext())
+            {
+                (await admin.Users.SingleAsync(u => u.Id == Member)).Capabilities = Capability.TrackListening;
+                await admin.SaveChangesAsync();
+            }
+
+            var round = await Processor(options, onRequest: req => { lock (requested) requested.Add(req.Title); })
+                .ProcessRoundAsync(db, owners, 0, default);
+            Assert.Equal(new DownloadRoundResult(1, 1, 0), round);
+        }
+
+        Assert.Equal(["mine"], requested);
+        await using var check = database.NewContext();
+        var theirs = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == Member);
+        Assert.Equal((WishlistItemStatus.Pending, 0), (theirs.Status, theirs.AttemptCount));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     /// <summary>One round of the worker: the accounts it would read, and the batch it would share between them.</summary>
