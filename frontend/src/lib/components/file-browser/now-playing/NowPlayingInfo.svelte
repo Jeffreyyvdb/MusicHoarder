@@ -180,12 +180,16 @@
       })
       .catch(() => {
         // Best-effort: Details simply goes without the section.
+        if (!cancelled) provenance = { songId: id, group: null };
       });
     return () => {
       cancelled = true;
     };
   });
   const provenanceGroup = $derived(provenance?.songId === song.id ? provenance.group : null);
+  // Every song of your own has a reason, so its section is held open while the answer loads:
+  // drawn on arrival, it pushed Release, Identifiers and File down under the pointer.
+  const provenancePending = $derived(!songsStore.grantorOf(song) && provenance?.songId !== song.id);
   const provenanceTrack = $derived(provenanceGroup?.tracks[0] ?? null);
 
   // ── Soulseek quality upgrade ────────────────────────────────────────────────
@@ -540,6 +544,20 @@
     value: string | null | undefined,
     extra: Partial<Row> = {}
   ): Row[] => (value && value.trim() ? [{ label, value: value.trim(), ...extra }] : []);
+  // The detail request that fills composer, copyright, catalog number and barcode is still out:
+  // its rows hold their place ("…") rather than appear when it lands and push the sections below
+  // down. Only a field the answer leaves empty then goes.
+  const detailPending = $derived(
+    !songsStore.grantorOf(song) && loadedSongId !== song.id && failedFor?.id !== song.id
+  );
+  const fromDetail = (
+    label: string,
+    value: string | null | undefined,
+    extra: Partial<Row> = {}
+  ): Row[] => {
+    const row = present(label, value, extra);
+    return row.length === 0 && detailPending ? [{ label, value: '…' }] : row;
+  };
 
   const songRows = $derived<Row[]>([
     { label: 'Title', value: trackTitle },
@@ -549,13 +567,13 @@
     { label: 'Year', value: album.year != null ? String(album.year) : '—' },
     ...present('Release date', song.releaseDate ? formatReleaseDate(song.releaseDate) : null),
     { label: 'Genre', value: song.genre ?? album.genre ?? '—' },
-    ...present('Composer', songDetail?.composer)
+    ...fromDetail('Composer', songDetail?.composer)
   ]);
   const releaseRows = $derived<Row[]>([
     ...present('Label', song.label ?? album.label),
-    ...present('Catalog number', songDetail?.catalogNumber ?? album.catalogNumber),
-    ...present('Barcode', songDetail?.upc ?? album.upc, { copy: true }),
-    ...present('Copyright', songDetail?.copyright)
+    ...fromDetail('Catalog number', songDetail?.catalogNumber ?? album.catalogNumber),
+    ...fromDetail('Barcode', songDetail?.upc ?? album.upc, { copy: true }),
+    ...fromDetail('Copyright', songDetail?.copyright)
   ]);
   // Identifiers are what people copy into MusicBrainz/AcoustID: mono, and a tap copies them.
   const identifierRows = $derived<Row[]>([
@@ -648,6 +666,13 @@
 <!-- The section control sits above the scroller rather than sticking inside it: there is no page
      colour behind it to scroll rows under, only the cover wash. The mask fades rows out at the
      edges, like the lyrics. -->
+{#snippet provenanceFooterPlaceholder()}
+  <span
+    aria-hidden="true"
+    class="bg-muted inline-block h-[0.75em] w-3/5 animate-pulse rounded-full align-middle"
+  ></span>
+{/snippet}
+
 {#if isOwner}
   <div class="mx-auto w-full max-w-2xl shrink-0 px-4 pt-1 pb-3 md:px-4 lg:px-0">
     <SegmentedControl items={sectionItems} bind:value={chosenSection} label="Song information" />
@@ -677,6 +702,10 @@
               sublabel={seedSublabel(seed, fill?.album)}
             />
           {/each}
+        </GroupedList.Section>
+      {:else if provenancePending}
+        <GroupedList.Section header="How it got here" footer={provenanceFooterPlaceholder}>
+          <GroupedList.Row label="Loading…" />
         </GroupedList.Section>
       {/if}
       {#if releaseRows.length}

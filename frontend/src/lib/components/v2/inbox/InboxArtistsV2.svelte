@@ -136,7 +136,9 @@
       ? `${report.clusters.length} spelling cluster${report.clusters.length === 1 ? '' : 's'} · ${
           report.combinedCredits.length
         } combined credit${report.combinedCredits.length === 1 ? '' : 's'}`
-      : undefined
+      : loading
+        ? null
+        : undefined
   );
 </script>
 

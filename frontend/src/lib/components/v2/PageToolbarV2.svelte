@@ -57,8 +57,12 @@
     icon?: Component;
     /** The page name. Short — this is a label, not a sentence. */
     title: string;
-    /** Muted one-liner: counts, totals, status. Never prose. The subtitle on a phone. */
-    meta?: string;
+    /**
+     * Muted one-liner: counts, totals, status. Never prose. The subtitle on a phone. `null` means
+     * the page has one that is still loading: the phone keeps its line, so the page under the
+     * title does not drop when it arrives. Leave it `undefined` only on a page that never has one.
+     */
+    meta?: string | null;
     /**
      * Width the meta appears at on the desktop bar. Use 'lg' whenever the bar also carries a
      * search field, or the meta starves it on a laptop. A long meta never squeezes the title (it
@@ -315,6 +319,14 @@
   });
 </script>
 
+<!-- The subtitle's line, kept while its text loads: same type style, so the same line height. -->
+{#snippet metaPlaceholder(textClass: string)}
+  <p aria-hidden="true" class={cn('max-w-full', textClass)}>
+    <span class="bg-muted inline-block h-[0.75em] w-full animate-pulse rounded-full align-middle"
+    ></span>
+  </p>
+{/snippet}
+
 {#snippet moreMenu(triggerClass: string)}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
@@ -411,6 +423,8 @@
             >
               {meta}
             </p>
+          {:else if meta === null}
+            {@render metaPlaceholder('text-caption-1 w-24')}
           {/if}
         </div>
       {/if}
@@ -445,6 +459,8 @@
       <h1 bind:this={titleEl} class="text-large-title line-clamp-2 break-words">{title}</h1>
       {#if meta}
         <p class="text-subheadline text-muted-foreground tabular-nums">{meta}</p>
+      {:else if meta === null}
+        {@render metaPlaceholder('text-subheadline w-40')}
       {/if}
     </div>
   {:else}

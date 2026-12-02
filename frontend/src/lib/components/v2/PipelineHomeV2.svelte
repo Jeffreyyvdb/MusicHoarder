@@ -613,14 +613,25 @@
 )}
   <div class="min-w-0 flex-1 px-4 py-4 xl:px-5">
     {#if opts?.loading}
-      <Skeleton class="h-7 w-14" />
+      {@render kpiValuePlaceholder()}
     {:else}
       <div class={cn('text-xl leading-tight font-semibold tabular-nums', opts?.tone)}>{value}</div>
     {/if}
     <div class="text-muted-foreground mt-1 text-[12.5px] leading-snug">{label}</div>
     {#if sub}
       <div class="text-muted-foreground text-[12.5px] leading-snug tabular-nums">{sub}</div>
+    {:else if opts?.loading}
+      <!-- The strip is as tall as its tallest tile, and Source files gains a size line once it
+           loads: every loading tile holds that line, so the strip does not grow under the page. -->
+      <div aria-hidden="true" class="text-[12.5px] leading-snug">&nbsp;</div>
     {/if}
+  </div>
+{/snippet}
+
+<!-- The figure's own line box (text-xl, leading-tight), so the number replaces it in place. -->
+{#snippet kpiValuePlaceholder()}
+  <div aria-hidden="true" class="text-xl leading-tight">
+    <Skeleton class="inline-block h-[0.9em] w-14 align-middle" />
   </div>
 {/snippet}
 
@@ -835,7 +846,7 @@
             class="group hover:bg-accent focus-visible:ring-ring min-w-0 flex-1 px-4 py-4 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset xl:px-5"
           >
             {#if awaitingYou == null && !loaded}
-              <Skeleton class="h-7 w-12" />
+              {@render kpiValuePlaceholder()}
             {:else if awaitingYou == null}
               <div class="text-muted-foreground text-xl leading-tight font-semibold">—</div>
             {:else}

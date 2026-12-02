@@ -230,7 +230,9 @@
   const headerMeta = $derived(
     lib
       ? `${lib.graded.toLocaleString()} of ${overview?.gradeableTotal.toLocaleString()} graded · ${coveragePct}% coverage${avgScore != null ? ` · avg ${avgScore}` : ''}`
-      : 'An AI grader checks each enrichment so you can benchmark the algorithm'
+      : isLoading
+        ? null
+        : 'An AI grader checks each enrichment so you can benchmark the algorithm'
   );
 
   const tabCounts = $derived<Record<QualityCategory, number>>({
