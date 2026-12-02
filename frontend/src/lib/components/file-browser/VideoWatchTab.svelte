@@ -648,7 +648,12 @@
 
   function onPictureClick(event: MouseEvent) {
     blurAfterPointerClick(event);
-    if (swallowClick && event.detail > 0) {
+    if (event.detail === 0) {
+      cancelPendingClick();
+      togglePlayback(); // the keyboard (Enter on the focused picture)
+      return;
+    }
+    if (swallowClick) {
       swallowClick = false;
       return;
     }
@@ -658,14 +663,10 @@
     }
     if (event.detail > 1) return; // a double-click's second click: ondblclick has it
     cancelPendingClick();
-    if (event.detail === 1 && lastPointerType === 'mouse') {
-      clickTimer = setTimeout(() => {
-        clickTimer = null;
-        togglePlayback();
-      }, DOUBLE_CLICK_MS);
-    } else {
-      togglePlayback(); // the keyboard (Enter on the focused picture)
-    }
+    clickTimer = setTimeout(() => {
+      clickTimer = null;
+      togglePlayback();
+    }, DOUBLE_CLICK_MS);
   }
 
   function onTap(event: MouseEvent) {
