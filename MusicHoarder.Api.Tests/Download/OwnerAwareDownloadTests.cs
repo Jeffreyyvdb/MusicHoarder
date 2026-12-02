@@ -221,6 +221,42 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_removed_song_asked_for_again_is_fingerprinted_and_built_again()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            song.EnrichmentStatus = EnrichmentStatus.Failed;
+            song.MarkFingerprintFailed("fpcalc failed");
+            song.LibraryBuildStatus = LibraryBuildStatus.Failed;
+            song.LibraryBuildAttempts = options.Value.MaxLibraryBuildAttempts;
+            song.SoftDelete();
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        await using var check = database.NewContext();
+        var revived = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Null(revived.DeletedAtUtc);
+        Assert.Null(revived.FingerprintError);
+        Assert.Contains(
+            revived.Id,
+            await LibraryBuildQuery.BuildCandidates(
+                    check.Songs.IgnoreQueryFilters(), lyricsWaitCutoff: null, options.Value.MaxLibraryBuildAttempts,
+                    hostedStorage: true)
+                .Select(s => s.Id)
+                .ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task A_member_download_that_cannot_be_read_is_dropped_in_staging_and_never_stored()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

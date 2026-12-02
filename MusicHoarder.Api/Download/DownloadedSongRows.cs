@@ -42,6 +42,11 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
             existing.FileSizeBytes = read.FileSizeBytes;
             existing.LastModifiedUtc = read.LastModifiedUtc;
             existing.IndexedAtUtc = read.IndexedAtUtc;
+            // Asked for again, it is fingerprinted and built again, as the scan does for a file it finds
+            // back at a removed song's path; a build quarantined after failing would otherwise never run.
+            existing.ClearFingerprintFailure();
+            if (existing.LibraryBuildStatus == LibraryBuildStatus.Failed)
+                existing.ResetLibraryBuild();
             return existing;
         }
 
