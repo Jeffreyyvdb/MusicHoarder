@@ -739,6 +739,20 @@
   function syncSettingsForModule(mod: ProviderModuleDto) {
     featuresStore.syncFromProviderModule(mod.id, mod.enabled, mod.ready);
     if (!settings) return;
+    const enrichmentKeys = {
+      'enrichment:acoustid': 'acoustId',
+      'enrichment:musicbrainz': 'musicBrainzWeb',
+      'enrichment:spotify': 'spotifyApi',
+      'enrichment:tracker': 'tracker',
+      'enrichment:deezer': 'deezer',
+      'enrichment:apple-music': 'appleMusic'
+    } as const;
+    for (const [id, key] of Object.entries(enrichmentKeys)) {
+      if (mod.id === id) {
+        settings = { ...settings, providers: { ...settings.providers, [key]: mod.enabled } };
+        return;
+      }
+    }
     if (mod.id === 'lyrics:ai-transcription') {
       settings = {
         ...settings,

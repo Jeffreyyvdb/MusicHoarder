@@ -1,10 +1,19 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
@@ -16,6 +25,64 @@ namespace MusicHoarder.Api.Tests.Providers;
 
 public class ProviderRegistryTests
 {
+    [Fact]
+    public async Task ProviderRoutesRequireAdminAndBindEncodedModuleIds()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MusicEnricher:SourceDirectory"] = "/source",
+            ["MusicEnricher:DestinationDirectory"] = "/dest",
+            ["Auth:OwnerEmail"] = TestCurrentUserAccessor.OwnerUser.Email,
+        });
+        builder.Services.AddMusicHoarderServices();
+        builder.Services.RemoveAll<IHostedService>();
+        var dbName = "provider-routes-" + Guid.NewGuid();
+        builder.Services.AddDbContext<MusicHoarderDbContext>(options => options.UseInMemoryDatabase(dbName));
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<ICurrentUserAccessor>(services => new TestCurrentUserAccessor(
+            services.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request.Headers["X-Test-Role"].ToString() switch
+            {
+                "admin" => TestCurrentUserAccessor.OwnerUser,
+                "demo" => TestCurrentUserAccessor.DemoUser,
+                "member" => TestCurrentUserAccessor.FriendUser,
+                _ => null,
+            }));
+
+        await using var app = builder.Build();
+        app.MapSettingsEndpoints();
+        await app.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        const string catalogPath = "/api/settings/providers";
+        const string modulePath = catalogPath + "/lyrics%3Alrclib";
+
+        foreach (var (role, expected) in new[]
+        {
+            ("anonymous", HttpStatusCode.Unauthorized),
+            ("demo", HttpStatusCode.Forbidden),
+            ("member", HttpStatusCode.Forbidden),
+            ("admin", HttpStatusCode.OK),
+        })
+        {
+            using var get = new HttpRequestMessage(HttpMethod.Get, catalogPath);
+            get.Headers.Add("X-Test-Role", role);
+            using var catalog = await http.SendAsync(get);
+            Assert.Equal(expected, catalog.StatusCode);
+
+            using var put = new HttpRequestMessage(HttpMethod.Put, modulePath)
+            {
+                Content = JsonContent.Create(new { enabled = false }),
+            };
+            put.Headers.Add("X-Test-Role", role);
+            using var updated = await http.SendAsync(put);
+            Assert.Equal(expected, updated.StatusCode);
+        }
+
+        Assert.False(await app.Services.GetRequiredService<IProviderRegistry>()
+            .IsEnabledAsync(ProviderModuleIds.LyricsLrcLib));
+    }
+
     [Fact]
     public async Task GetAllAsync_ReturnsDescriptorsSortedByCategoryAndDefaultPriority()
     {
