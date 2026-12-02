@@ -182,6 +182,25 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task An_album_fill_downloaded_for_another_account_stays_out_of_their_chosen_songs()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Admin, Capability.None));
+            db.WishlistItems.Add(YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        await using var check = database.NewContext();
+        var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(Member, song.OwnerUserId);
+        Assert.Equal(SongAcquisitionIntent.AlbumFill, song.AcquisitionIntent);
+    }
+
+    [PostgresFact]
     public async Task A_song_the_member_removed_comes_back_as_theirs_when_they_ask_for_it_again()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -405,6 +424,20 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             [(LibraryOwnerId, 1), (Member, 9)],
             DownloadRotation.Shares([(LibraryOwnerId, 1), (Member, 50)], batchSize: 10, round: 0));
         Assert.Empty(DownloadRotation.Shares([(LibraryOwnerId, 0), (Member, 0)], batchSize: 10, round: 0));
+    }
+
+    [Fact]
+    public void Idle_accounts_between_busy_ones_do_not_decide_who_gets_the_odd_item()
+    {
+        var idle = Enumerable.Range(0, 18).Select(_ => (Guid.NewGuid(), 0));
+        (Guid, int)[] owners = [(LibraryOwnerId, 50), .. idle, (Member, 50)];
+
+        var firsts = Enumerable.Range(0, 20)
+            .Select(round => DownloadRotation.Shares(owners, batchSize: 1, round).Single().OwnerId)
+            .ToList();
+
+        Assert.Equal(10, firsts.Count(o => o == LibraryOwnerId));
+        Assert.Equal(10, firsts.Count(o => o == Member));
     }
 
     [Fact]

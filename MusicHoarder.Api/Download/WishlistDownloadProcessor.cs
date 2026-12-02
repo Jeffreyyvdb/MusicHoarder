@@ -359,6 +359,11 @@ public class WishlistDownloadProcessor(
         var unpublished = PublishParked(parked, opts, finishedAt);
         if (unpublished > 0)
             await db.SaveChangesAsync(CancellationToken.None);
+        // Another account's rows were linked in that save, not by the linker, so the intent the linker
+        // keeps (an album fill stays out of "My music" until something asks for it) is applied here.
+        if (!forLibraryOwner)
+            await ApplyAcquisitionIntentAsync(
+                db, ownerId, batch.Where(w => w.DownloadedSong is not null).Select(w => w.DownloadedSong!.Id), CancellationToken.None);
         return (batch.Count, downloadedCount - unpublished);
     }
 
