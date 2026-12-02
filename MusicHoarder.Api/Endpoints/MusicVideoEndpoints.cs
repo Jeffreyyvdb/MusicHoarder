@@ -442,7 +442,7 @@ public static class MusicVideoEndpoints
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        var song = await db.Songs.AsNoTracking()
+        var song = await db.Songs.AsNoTracking().OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });

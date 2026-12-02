@@ -70,6 +70,39 @@ public class MusicVideoCandidatePrefetchPostgresTests
     }
 
     [PostgresFact]
+    public async Task A_library_owner_who_is_no_longer_an_admin_gets_no_video_search()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        db.Songs.Add(Song(1, Now));
+        await db.SaveChangesAsync();
+        await db.Users.IgnoreQueryFilters().Where(u => u.Id == WellKnownUsers.OwnerId)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Role, UserRole.Member));
+
+        Assert.Empty(await MusicVideoPrefetchScope.Eligible(db).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Another_accounts_video_does_not_start_the_library_owners_search()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var owners = Song(1, Now);
+        var members = Song(2, Now);
+        members.OwnerUserId = TestUsers.FriendId;
+        db.Songs.AddRange(owners, members);
+        await db.SaveChangesAsync();
+        db.SongMusicVideos.Add(new SongMusicVideo { SongId = members.Id, Status = MusicVideoStatus.Ready, FilePath = "/v/2.mp4" });
+        await db.SaveChangesAsync();
+
+        Assert.False(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, CancellationToken.None));
+
+        db.SongMusicVideos.Add(new SongMusicVideo { SongId = owners.Id, Status = MusicVideoStatus.Ready, FilePath = "/v/1.mp4" });
+        await db.SaveChangesAsync();
+        Assert.True(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, CancellationToken.None));
+    }
+
+    [PostgresFact]
     public async Task A_pass_over_the_library_prioritizes_my_tracks_stores_the_schedule_and_queues_the_pick()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

@@ -186,6 +186,23 @@ public class MusicVideoEndpointsTests
     }
 
     [Fact]
+    public async Task FetchVideo_AnotherAccountsSong_Returns404AndQueuesNothing()
+    {
+        await using var db = NewContext();
+        var song = Song(1);
+        song.OwnerUserId = TestUsers.FriendId;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var channel = new MusicVideoChannel();
+        var result = await MusicVideoEndpoints.FetchVideo(1, null, db, channel, default);
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.False(await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync());
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    [Fact]
     public async Task FetchVideo_InvalidUrl_Returns400()
     {
         await using var db = NewContext();
