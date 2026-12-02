@@ -4,6 +4,7 @@ using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.BackgroundWork.Insights;
@@ -14,7 +15,8 @@ public sealed class MusicVideosInsight(
     IRuntimeSettingsService runtimeSettings,
     IOptionsMonitor<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
-    TimeProvider time) : IBackgroundJobInsight
+    TimeProvider time,
+    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const int ForwardDays = 30;
@@ -63,6 +65,10 @@ public sealed class MusicVideosInsight(
 
     private async Task<string?> OffReasonAsync(MusicEnricherOptions opts, CancellationToken ct)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+            return "Off: YouTube music video provider is switched off in Settings.";
+
         if (opts.MusicVideoCandidatePrefetchIntervalMinutes <= 0)
             return "Switched off in the configuration (MusicVideoCandidatePrefetchIntervalMinutes is 0).";
 

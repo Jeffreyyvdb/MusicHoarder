@@ -51,7 +51,7 @@ public sealed class StreamingFlacSidecarClient(
     public async Task<bool> IsHealthyAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!opts.HasEndpoint)
             return false;
 
         try
@@ -97,7 +97,7 @@ public sealed class StreamingFlacSidecarClient(
         string spotifyUrl, string? isrc, string outputDir, string filenameStem, CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!opts.HasEndpoint)
             return AcquireResult.NotFound("streaming-flac sidecar not configured");
 
         var timeout = Math.Clamp(opts.TimeoutSeconds, 10, 600);

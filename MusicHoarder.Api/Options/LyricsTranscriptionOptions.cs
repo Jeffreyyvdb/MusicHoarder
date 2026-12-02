@@ -87,6 +87,9 @@ public class LyricsTranscriptionOptions
     /// </summary>
     public string LlmModel { get; set; } = "google/gemini-2.5-flash-lite";
 
+    /// <summary>True when API key and base URL are present, ignoring <see cref="Enabled"/>.</summary>
+    public bool HasCredentials => !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(BaseUrl);
+
     /// <summary>True when a key is present and the feature is enabled.</summary>
-    public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(BaseUrl);
+    public bool IsConfigured => Enabled && HasCredentials;
 }

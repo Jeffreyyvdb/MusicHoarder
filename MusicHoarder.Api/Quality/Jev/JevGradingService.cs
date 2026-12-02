@@ -53,7 +53,7 @@ public sealed class JevGradingService(
     public async Task<TrialRunResult> GradeSongAsync(
         int songId, string model, string? expectedFingerprint, GraderRunSource source, CancellationToken ct = default)
     {
-        if (!decisionClient.IsConfigured)
+        if (!await decisionClient.IsAvailableAsync(ct))
             return new TrialRunResult(TrialRunStatus.NotConfigured);
 
         using var scope = scopeFactory.CreateScope();
@@ -81,7 +81,7 @@ public sealed class JevGradingService(
     public async Task<TrialRunResult> GradeAlbumAsync(
         int canonicalAlbumId, string model, string? expectedFingerprint, GraderRunSource source, CancellationToken ct = default)
     {
-        if (!decisionClient.IsConfigured)
+        if (!await decisionClient.IsAvailableAsync(ct))
             return new TrialRunResult(TrialRunStatus.NotConfigured);
 
         var dossier = await albumGrading.BuildDossierAsync(canonicalAlbumId, ct);
@@ -107,7 +107,7 @@ public sealed class JevGradingService(
         GraderSubjectKind kind, int subjectId, string expectedFingerprint, CancellationToken ct = default)
     {
         var opts = gradingOptions.CurrentValue;
-        if (!chatClient.IsConfiguredFor(opts) || !options.CurrentValue.Enabled)
+        if (!await decisionClient.IsAvailableAsync(ct) || !await chatClient.IsAvailableForAsync(opts, ct))
             return new TrialRunResult(TrialRunStatus.NotConfigured);
 
         using var scope = scopeFactory.CreateScope();

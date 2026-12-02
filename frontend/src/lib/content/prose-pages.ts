@@ -236,7 +236,7 @@ export const privacyPage: ProsePage = {
           items: [
             'Fingerprints and track durations go to AcoustID, and release lookups go to MusicBrainz, to identify songs.',
             'Spotify, Deezer, Apple Music and the Cover Art Archive are queried for metadata, artwork and album details. Connecting your own Spotify account through OAuth is optional and only used to import your liked songs and playlists.',
-            'LRCLIB is queried for synced lyrics, and Genius for plain lyrics when LRCLIB has none.',
+            'LRCLIB is queried for synced lyrics. Apple Music lyrics come through the third-party Paxsenix proxy, which receives only the Apple Music song ID (looked up through iTunes search by title and artist). Genius is asked for plain lyrics when neither has any.',
             'If you enable AI match grading or AI lyrics transcription, the corresponding request is sent to whichever OpenAI-compatible endpoint you configured, using your own key.'
           ]
         },
@@ -336,7 +336,7 @@ export const deleteAccountPage: ProsePage = {
             'Your name, email address and account ID.',
             'Your sessions, sign-in links and passkeys, so every device you were signed in on is signed out.',
             'The chat messages you sent, and your place in each conversation.',
-            'Your likes, play counts, play history and other listening state.',
+            'Your likes, play counts, play history, the songs you skipped and other listening state.',
             'The playlists you created, and your playback-sync state (the queue and position shared between your devices).',
             'Notification subscriptions for your devices.',
             'Share links you created, with their visit counts.',

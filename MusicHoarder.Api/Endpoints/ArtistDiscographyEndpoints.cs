@@ -10,6 +10,7 @@ using MusicHoarder.Api.Listening;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -127,8 +128,17 @@ public static class ArtistDiscographyEndpoints
         });
     }
 
-    internal static async Task<IResult> Search(string? q, IDeezerCatalogService deezer, CancellationToken ct)
+    internal static async Task<IResult> Search(
+        string? q, IDeezerCatalogService deezer, CancellationToken ct, IProviderRegistry? providerRegistry = null)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "Deezer artist discography provider is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (string.IsNullOrWhiteSpace(q))
             return Results.Ok(new { artists = Array.Empty<ArtistCandidateDto>() });
         var found = await deezer.SearchArtistCandidatesAsync(q.Trim(), ct);
@@ -154,7 +164,8 @@ public static class ArtistDiscographyEndpoints
         DateTime DecidedAtUtc);
 
     internal static async Task<IResult> ListFollowing(
-        MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, CancellationToken ct)
+        MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
         var follows = await db.FollowedArtists.AsNoTracking().OrderBy(f => f.Name).ToListAsync(ct);
         var news = FollowedReleaseDecisions.News;
@@ -174,13 +185,17 @@ public static class ArtistDiscographyEndpoints
             })
             .ToListAsync(ct);
 
+        var monitorEnabled = providerRegistry is not null
+            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
+            : options.Value.EnableArtistMonitor;
+
         return Results.Ok(new
         {
             follows = follows.Select(f => ArtistDiscographyService.ToDto(f, counts.GetValueOrDefault(f.Id))).ToList(),
             recent = recent.Select(r => new FollowedReleaseDto(
                 r.Id, r.FollowedArtistId, r.Artist, r.Title, ArtistDiscography.WireKind(r.Kind), r.ReleaseDate,
                 r.CoverUrl, DecisionName(r.Decision), r.TracksQueued, r.DecidedAtUtc)).ToList(),
-            monitorEnabled = options.Value.EnableArtistMonitor,
+            monitorEnabled,
             downloadsEnabled = options.Value.EnableWishlistDownloads,
         });
     }
@@ -325,9 +340,13 @@ public static class ArtistDiscographyEndpoints
     }
 
     internal static async Task<IResult> CheckOne(
-        int id, MusicHoarderDbContext db, ArtistMonitorSweep monitor, IOptions<MusicEnricherOptions> options, CancellationToken ct)
+        int id, MusicHoarderDbContext db, ArtistMonitorSweep monitor, IOptions<MusicEnricherOptions> options, CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
-        if (!options.Value.EnableArtistMonitor)
+        var enabled = providerRegistry is not null
+            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
+            : options.Value.EnableArtistMonitor;
+        if (!enabled)
             return Results.Ok(ArtistMonitorResult.Idle(ArtistMonitorResult.IdleDisabled));
         // The ambient filter makes this the caller's own follow, or nothing.
         if (!await db.FollowedArtists.AnyAsync(f => f.Id == id, ct)) return Results.NotFound();

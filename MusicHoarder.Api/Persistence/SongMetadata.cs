@@ -202,6 +202,30 @@ public class SongMetadata
     /// private-setter flags are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
     /// <c>SongColumnSet</c>, so do not read them on light-projected entities.</summary>
     public bool HasFingerprint { get; private set; }
+
+    /// <summary>
+    /// Why fpcalc last failed on this file, with the <see cref="FileSizeBytes"/> and
+    /// <see cref="LastModifiedUtc"/> it had then. The fingerprint sweep skips the row while both
+    /// stamps still match, so an unreadable file is not retried on every API start; a changed file
+    /// (a re-scan writes the new size and mtime) is retried. Cleared by a successful fingerprint.
+    /// </summary>
+    public string? FingerprintError { get; set; }
+    public long? FingerprintFailedFileSizeBytes { get; set; }
+    public DateTime? FingerprintFailedLastModifiedUtc { get; set; }
+
+    public void MarkFingerprintFailed(string? reason)
+    {
+        FingerprintError = Truncate(string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason, MaxErrorLength);
+        FingerprintFailedFileSizeBytes = FileSizeBytes;
+        FingerprintFailedLastModifiedUtc = LastModifiedUtc;
+    }
+
+    public void ClearFingerprintFailure()
+    {
+        FingerprintError = null;
+        FingerprintFailedFileSizeBytes = null;
+        FingerprintFailedLastModifiedUtc = null;
+    }
     public int? Bitrate { get; set; }
 
     /// <summary>
@@ -225,6 +249,14 @@ public class SongMetadata
 
     public bool IsDuplicate { get; set; }
     public int? DuplicateOfId { get; set; }
+
+    /// <summary>
+    /// Which component set <see cref="IsDuplicate"/>. Duplicate detection clears only the flags it
+    /// set itself: clearing the library builder's path and track-position collision flags made the
+    /// two oscillate, and left the rows reading as not-duplicates between a detection run and the
+    /// next build. Meaningless while <see cref="IsDuplicate"/> is false.
+    /// </summary>
+    public DuplicateFlagOwner DuplicateFlaggedBy { get; set; }
     public SongMetadata? DuplicateOf { get; set; }
 
     /// <summary>
@@ -352,9 +384,9 @@ public class SongMetadata
     // re-builds, and must never re-tag the destination file.
 
     /// <summary>
-    /// Whether the owner asked for this track or the app added it to complete an album. Written once,
-    /// by <c>WishlistDownloadProcessor.LinkDownloadedItemsAsync</c>, when a wishlist item is linked to
-    /// its ingested song — never by enrichment. This is the authoritative fact the "My music" view
+    /// Whether the owner asked for this track or the app added it to complete an album. Written when a
+    /// wishlist item is linked to its song: by the index in the save that creates the row, and by
+    /// <c>WishlistDownloadProcessor.LinkDownloadedItemsAsync</c> for links made later — never by enrichment. This is the authoritative fact the "My music" view
     /// filters on; <see cref="Library.SongOriginResolver"/>'s derived origin is display-only and can
     /// lose the link (soft-delete, upgrade merge, wishlist deletion), which is exactly why this is a
     /// column and not another derivation.
@@ -1146,16 +1178,18 @@ public class SongMetadata
 
     // --- Duplicate detection lifecycle ---
 
-    public void MarkAsDuplicate(int duplicateOfId)
+    public void MarkAsDuplicate(int duplicateOfId, DuplicateFlagOwner flaggedBy)
     {
         IsDuplicate = true;
         DuplicateOfId = duplicateOfId;
+        DuplicateFlaggedBy = flaggedBy;
     }
 
     public void ClearDuplicate()
     {
         IsDuplicate = false;
         DuplicateOfId = null;
+        DuplicateFlaggedBy = DuplicateFlagOwner.Detection;
     }
 
     // --- Library build lifecycle ---
@@ -1182,6 +1216,22 @@ public class SongMetadata
         LibraryBuildError = null;
         LibraryBuildAttempts = 0;
         DestinationPath = destinationPath;
+        PreviousDestinationPath = null;
+    }
+
+    /// <summary>
+    /// A duplicate row gives its library file up to the row that was just built over the same path.
+    /// The file is now the other row's bytes, so this row must not keep claiming it: two rows holding
+    /// one path is what made the staged-source release re-check (and skip) the duplicate every sweep,
+    /// and what would let a later delete or rebuild of the duplicate remove the keeper's file. Back to
+    /// Pending with no path and no <see cref="PreviousDestinationPath"/> (that would make a rebuild
+    /// delete the keeper's file as "its old copy"); duplicates are never build candidates, so it rests
+    /// there until un-retired, and then builds fresh through the path guards.
+    /// </summary>
+    public void YieldDestinationPath()
+    {
+        LibraryBuildStatus = LibraryBuildStatus.Pending;
+        DestinationPath = null;
         PreviousDestinationPath = null;
     }
 
@@ -1310,8 +1360,7 @@ public class SongMetadata
         // so it must survive the reset for the builder to re-copy from it.
         if (!IsSourceReleased)
             PreviousDestinationPath = null;
-        IsDuplicate = false;
-        DuplicateOfId = null;
+        ClearDuplicate();
         DuplicateKeeperPinnedAtUtc = null;
         IsUnreleased = false;
         // A re-fingerprint invalidates everything we knew about prior writes; drop the snapshot so the
@@ -1337,7 +1386,7 @@ public class SongMetadata
         LyricsOrigin = origin;
         GeniusSongId = origin == LyricsOrigin.Genius ? geniusSongId : null;
         if (lrclibId is not null) LrclibId = lrclibId.Value.ToString();
-        if (lrclibDuration is > 0) LrclibDurationSeconds = lrclibDuration;
+        LrclibDurationSeconds = lrclibDuration is > 0 ? lrclibDuration : null;
         // New text means any earlier timing verdict (and any offset we applied to the old text) is void.
         ResetLyricsSyncCheck();
         if (instrumental)
@@ -1455,7 +1504,7 @@ public class SongMetadata
     /// results shift over time, so a later query returning nothing (or a bare instrumental flag) for a
     /// song we already have plain lyrics for is treated as noise and ignored rather than clearing them.
     /// Anything that would leave the song unchanged returns false so the caller skips the re-tag.
-    /// LRCLIB's plain text replaces Genius's.
+    /// Plain text follows a strict one-way upgrade order: Genius → Apple Music → LRCLIB.
     /// </summary>
     public bool TryApplyLyricsUpgrade(
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
@@ -1478,7 +1527,10 @@ public class SongMetadata
         }
 
         var gainedSynced = !string.IsNullOrWhiteSpace(syncedLyrics);
-        var gainedPlain = (!hasPlain || (LyricsOrigin == LyricsOrigin.Genius && origin == LyricsOrigin.Lrclib))
+        // Plain text upgrades one-way along the source order: Genius → Apple Music → LRCLIB.
+        var gainedPlain = (!hasPlain
+                || (LyricsOrigin == LyricsOrigin.Genius && origin is LyricsOrigin.Lrclib or LyricsOrigin.AppleMusic)
+                || (LyricsOrigin == LyricsOrigin.AppleMusic && origin == LyricsOrigin.Lrclib))
             && !string.IsNullOrWhiteSpace(plainLyrics);
         // The same LRCLIB entry with different words is a correction someone made there. A different entry is
         // not: search results shift over time, and taking each new one would swap the words back and forth.
@@ -1715,6 +1767,7 @@ public enum LyricsOrigin
 {
     Lrclib = 0,
     Genius = 1,
+    AppleMusic = 2,
 }
 
 public enum PreferredLyricsSource

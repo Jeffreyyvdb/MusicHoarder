@@ -108,7 +108,7 @@
   const skippedCount = $derived(tracks.length - remainingCount);
   const queueMeta = $derived(
     loading
-      ? undefined
+      ? null
       : `${remainingCount.toLocaleString()} awaiting review` +
           (skippedCount > 0 ? ` · ${skippedCount} skipped` : '')
   );

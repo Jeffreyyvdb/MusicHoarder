@@ -38,8 +38,14 @@ public interface IChatCompletionClient
     /// <summary>True when a base URL + API key + model are configured. Callers no-op when false.</summary>
     bool IsConfigured { get; }
 
-    /// <summary>True when the given options snapshot is configured for this client.</summary>
-    bool IsConfiguredFor(QualityGradingOptions options) => IsConfigured;
+    /// <summary>True when credentials exist and the <c>ai-grading:chat</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
+
+    /// <summary>
+    /// <see cref="IsAvailableAsync"/> judged against one options snapshot, so a caller that threads that
+    /// snapshot into <see cref="ChatCompletionRequest.Options"/> checks the same credentials it sends.
+    /// </summary>
+    Task<bool> IsAvailableForAsync(QualityGradingOptions options, CancellationToken ct = default) => IsAvailableAsync(ct);
 
     Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default);
 }

@@ -98,7 +98,7 @@
       ? null
       : `${totalEvents.toLocaleString()} event${totalEvents === 1 ? '' : 's'}`;
     if (!compact) return events ?? undefined;
-    return [events, historyFilterSummary(filterState)].filter(Boolean).join(' · ');
+    return [events, historyFilterSummary(filterState)].filter(Boolean).join(' · ') || null;
   });
 
   /** Rows grouped under a "Today / Yesterday / Tue 12 Aug" header, in the viewer's own timezone. */

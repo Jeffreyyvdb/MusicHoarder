@@ -80,7 +80,7 @@ public static class DuplicatesEndpoints
         keeper.ClearDuplicate();
 
         foreach (var loserId in request.LoserIds.Distinct())
-            songs[loserId].MarkAsDuplicate(keeper.Id);
+            songs[loserId].MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
 
         await db.SaveChangesAsync(ct);
 

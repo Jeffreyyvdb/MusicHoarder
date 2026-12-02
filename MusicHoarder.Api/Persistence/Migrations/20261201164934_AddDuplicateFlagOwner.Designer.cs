@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261201064751_AddInstanceSettings")]
-partial class _20261201064751_AddInstanceSettings
+[Migration("20261201164934_AddDuplicateFlagOwner")]
+partial class _20261201164934_AddDuplicateFlagOwner
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1473,30 +1473,6 @@ partial class _20261201064751_AddInstanceSettings
                 b.ToTable("IngestRuns");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.InstanceSetting", b =>
-            {
-                b.Property<string>("Key")
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)");
-
-                b.Property<string>("BoundOrigin")
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<string>("SecretValue")
-                    .HasColumnType("text");
-
-                b.Property<DateTime>("UpdatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("Value")
-                    .HasColumnType("text");
-
-                b.HasKey("Key");
-
-                b.ToTable("InstanceSettings");
-            });
-
         modelBuilder.Entity("MusicHoarder.Api.Persistence.LibraryShareGrant", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2023,6 +1999,9 @@ partial class _20261201064751_AddInstanceSettings
                 b.Property<int?>("DiscNumber")
                     .HasColumnType("integer");
 
+                b.Property<int>("DuplicateFlaggedBy")
+                    .HasColumnType("integer");
+
                 b.Property<DateTime?>("DuplicateKeeperPinnedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -2060,6 +2039,15 @@ partial class _20261201064751_AddInstanceSettings
 
                 b.Property<string>("Fingerprint")
                     .HasColumnType("text");
+
+                b.Property<string>("FingerprintError")
+                    .HasColumnType("text");
+
+                b.Property<long?>("FingerprintFailedFileSizeBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTime?>("FingerprintFailedLastModifiedUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int?>("GeniusSongId")
                     .HasColumnType("integer");
@@ -2144,9 +2132,6 @@ partial class _20261201064751_AddInstanceSettings
 
                 b.Property<DateTime?>("LibraryBuiltAtUtc")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("LikeLastSyncedTarget")
-                    .HasColumnType("text");
 
                 b.Property<bool?>("LikeLastSyncedValue")
                     .HasColumnType("boolean");

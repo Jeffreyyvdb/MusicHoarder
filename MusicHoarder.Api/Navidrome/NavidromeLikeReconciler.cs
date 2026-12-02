@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Navidrome;
 
@@ -21,9 +22,19 @@ public sealed class NavidromeLikeReconciler(
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<NavidromeOptions> navOptions,
     IOptionsMonitor<MusicEnricherOptions> enricherOptions,
-    ILogger<NavidromeLikeReconciler> logger)
+    ILogger<NavidromeLikeReconciler> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     private const int MaxSongs = 200_000;
+
+    /// <summary>
+    /// Whether a row's merge base was agreed with <paramref name="targetKey"/>. A row synced before
+    /// targets were recorded has none, and it was synced against the one server configured then:
+    /// reading it as a switch would reverse every like or unlike made since the last sweep on the
+    /// first sweep after the upgrade.
+    /// </summary>
+    internal static bool SyncedAgainst(string? recordedTarget, string targetKey) =>
+        recordedTarget is null || string.Equals(recordedTarget, targetKey, StringComparison.Ordinal);
 
     private sealed record MhLikeRow(
         int Id, string? SourcePath, string? DestinationPath, string? MusicBrainzId,
@@ -37,7 +48,11 @@ public sealed class NavidromeLikeReconciler(
     public async Task<ReconcileSummary> ReconcileAllAsync(CancellationToken ct)
     {
         var opts = navOptions.CurrentValue;
-        var connection = NavidromeConnection.From(opts);
+        var connection = opts.HasConnection && (providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct))
+            ? NavidromeConnection.From(opts)
+            : null;
         if (connection is null)
             return ReconcileSummary.Empty;
 
@@ -78,7 +93,7 @@ public sealed class NavidromeLikeReconciler(
             var matches = starredIndex.Find(key);
             var navStarred = matches.Count > 0;
             var mh = row.IsLiked;
-            var sameTarget = string.Equals(row.LikeLastSyncedTarget, targetKey, StringComparison.Ordinal);
+            var sameTarget = SyncedAgainst(row.LikeLastSyncedTarget, targetKey);
             var mergeBase = sameTarget ? row.LikeLastSyncedValue : null;
 
             if (mh == navStarred)
@@ -176,7 +191,11 @@ public sealed class NavidromeLikeReconciler(
     public async Task PushSongAsync(int songId, CancellationToken ct)
     {
         var opts = navOptions.CurrentValue;
-        var connection = NavidromeConnection.From(opts);
+        var connection = opts.HasConnection && (providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct))
+            ? NavidromeConnection.From(opts)
+            : null;
         if (connection is null)
             return;
 
@@ -278,7 +297,7 @@ public sealed class NavidromeLikeReconciler(
 
         foreach (var song in songs)
         {
-            var switchedTarget = !string.Equals(song.LikeLastSyncedTarget, targetKey, StringComparison.Ordinal);
+            var switchedTarget = !SyncedAgainst(song.LikeLastSyncedTarget, targetKey);
             if (pullMap.TryGetValue(song.Id, out var liked))
                 song.SetLiked(liked);
             if (newBase.TryGetValue(song.Id, out var b))

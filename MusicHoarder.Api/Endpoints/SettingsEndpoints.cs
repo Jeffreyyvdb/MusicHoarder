@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -17,8 +19,8 @@ public static class SettingsEndpoints
                 IOptions<MusicEnricherOptions> options,
                 IOptions<SpotifyOptions> spotifyOptions,
                 IOptionsMonitor<QualityGradingOptions> qualityOptions,
-                IOptionsMonitor<LyricsTranscriptionOptions> lyricsTranscriptionOptions,
-                IOptionsMonitor<LyricsTranslationOptions> lyricsTranslationOptions,
+                ILyricsTranscriptionService lyricsTranscriber,
+                ILyricsTranslationService lyricsTranslator,
                 ICurrentUserAccessor currentUser,
                 CancellationToken ct) =>
             {
@@ -31,7 +33,9 @@ public static class SettingsEndpoints
                 var q = qualityOptions.CurrentValue;
                 // "Configured" = a key + base URL exist on the server, independent of the runtime
                 // Enabled toggle — lets the UI tell "you turned it off" apart from "no key set".
-                var qualityConfigured = !string.IsNullOrWhiteSpace(q.ApiKey) && !string.IsNullOrWhiteSpace(q.BaseUrl);
+                var qualityConfigured = q.HasCredentials;
+                var transcriptionAvailable = await lyricsTranscriber.IsAvailableAsync(ct);
+                var translationAvailable = await lyricsTranslator.IsAvailableAsync(ct);
                 return Results.Ok(new SettingsResponse(
                     Paths: isOwner
                         ? new PathsView(
@@ -53,19 +57,17 @@ public static class SettingsEndpoints
                         Enabled: effective.QualityGradingEnabled,
                         Configured: qualityConfigured),
                     // Experimental AI lyrics transcription: only "enabled" when a transcription provider
-                    // (key + base URL) is configured on the server, so the UI can hide it entirely otherwise.
+                    // (key + base URL) is configured on the server AND the runtime module is enabled.
                     // AutoSyncChosen false means nobody has decided about background AI sync yet, which is
                     // when the web app asks the admin.
                     LyricsTranscription: new LyricsTranscriptionView(
-                        Enabled: lyricsTranscriptionOptions.CurrentValue.IsConfigured,
+                        Enabled: transcriptionAvailable,
                         AutoSync: effective.LyricsAutoSyncEnabled,
                         AutoSyncChosen: effective.LyricsAutoSyncChosen),
-                    // Lyrics pronunciation + translation rides on the QualityGrading OpenRouter creds,
-                    // so it's "enabled" only when those are configured (and the feature isn't switched off).
+                    // Lyrics pronunciation + translation rides on the QualityGrading OpenRouter creds
+                    // and the runtime lyrics:ai-translation module switch.
                     LyricsTranslation: new LyricsTranslationView(
-                        Enabled: lyricsTranslationOptions.CurrentValue.Enabled
-                            && qualityConfigured
-                            && !string.IsNullOrWhiteSpace(lyricsTranslationOptions.CurrentValue.Model)),
+                        Enabled: translationAvailable),
                     // Wishlist downloads: Enabled is the deploy-time feature switch (yt-dlp + a writable
                     // download dir); AutoDownload and AlbumCompletion are runtime toggles the owner flips
                     // from the UI. The UI shows both only when the feature is enabled — album completion
@@ -135,8 +137,113 @@ public static class SettingsEndpoints
             .WithSummary("Updates the persisted runtime settings overlay (provider toggles + quality grading). Takes effect on the next enrichment cycle.")
             .RequireAdmin();
 
+        var providersGroup = group.MapGroup("/providers").RequireAdmin();
+
+        providersGroup.MapGet("", GetProviders)
+            .WithName("GetProviderModules")
+            .WithSummary("Lists every runtime-toggleable provider module grouped by capability, with fallback order and readiness.");
+
+        providersGroup.MapPut("/{id}", UpdateProvider)
+            .WithName("UpdateProviderModule")
+            .WithSummary("Enables, disables, or resets (enabled: null) a single provider module at runtime.");
+
+        providersGroup.MapPut("/categories/{category}/order", ReorderCategory)
+            .WithName("ReorderProviderCategory")
+            .WithSummary("Sets the runtime fallback priority order for a capability category.");
+
+        providersGroup.MapPost("/categories/{category}/reset", ResetCategory)
+            .WithName("ResetProviderCategory")
+            .WithSummary("Resets all enabled and priority overrides in a category back to configured defaults.");
+
         return app;
     }
+
+    internal static async Task<IResult> GetProviders(IProviderRegistry registry, CancellationToken ct)
+    {
+        var all = await registry.GetAllAsync(ct);
+        var byCategory = all.GroupBy(s => s.Category).ToDictionary(g => g.Key, g => g.ToList());
+        var categories = ProviderCategories.All
+            .Where(c => byCategory.ContainsKey(c.Category))
+            .Select(c => ToCategoryDto(c, byCategory[c.Category]))
+            .ToList();
+        return Results.Ok(new ProviderCatalogResponse(categories));
+    }
+
+    internal static async Task<IResult> UpdateProvider(
+        string id,
+        UpdateProviderModuleRequest request,
+        IProviderRegistry registry,
+        CancellationToken ct)
+    {
+        if (request is null)
+            return Results.BadRequest(new { message = "Request body required." });
+
+        var updated = await registry.SetEnabledAsync(id, request.Enabled, ct);
+        return updated is null
+            ? Results.NotFound(new { message = $"Unknown provider module '{id}'." })
+            : Results.Ok(ToModuleDto(updated));
+    }
+
+    internal static async Task<IResult> ReorderCategory(
+        string category,
+        ReorderProviderCategoryRequest request,
+        IProviderRegistry registry,
+        CancellationToken ct)
+    {
+        if (!ProviderCategories.TryParse(category, out var parsed))
+            return Results.NotFound(new { message = $"Unknown provider category '{category}'." });
+
+        if (request?.Order is not { Count: > 0 })
+            return Results.BadRequest(new { message = "order must contain at least one provider id." });
+
+        try
+        {
+            var states = await registry.ReorderCategoryAsync(parsed, request.Order, ct);
+            return Results.Ok(ToCategoryDto(ProviderCategories.Get(parsed), states));
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { message = ex.Message });
+        }
+    }
+
+    internal static async Task<IResult> ResetCategory(
+        string category,
+        IProviderRegistry registry,
+        CancellationToken ct)
+    {
+        if (!ProviderCategories.TryParse(category, out var parsed))
+            return Results.NotFound(new { message = $"Unknown provider category '{category}'." });
+
+        var states = await registry.ResetCategoryAsync(parsed, ct);
+        return Results.Ok(ToCategoryDto(ProviderCategories.Get(parsed), states));
+    }
+
+    private static ProviderCategoryDto ToCategoryDto(
+        ProviderCategoryInfo info, IReadOnlyList<ProviderModuleState> states) =>
+        new(
+            Id: info.Id,
+            Label: info.Label,
+            Description: info.Description,
+            SupportsOrdering: info.SupportsOrdering,
+            Providers: states.Select(ToModuleDto).ToList());
+
+    private static ProviderModuleDto ToModuleDto(ProviderModuleState state) =>
+        new(
+            Id: state.Id,
+            Category: ProviderCategories.Get(state.Category).Id,
+            DisplayName: state.DisplayName,
+            Description: state.Description,
+            Enabled: state.Enabled,
+            DefaultEnabled: state.DefaultEnabled,
+            EnabledOverridden: state.EnabledOverridden,
+            Priority: state.Priority,
+            DefaultPriority: state.DefaultPriority,
+            PriorityOverridden: state.PriorityOverridden,
+            SupportsOrdering: state.SupportsOrdering,
+            Ready: state.Readiness.IsReady,
+            ReadinessReason: state.Readiness.Reason,
+            UpdatedAtUtc: state.UpdatedAtUtc);
 
     private static readonly string[] SpotifyScopes =
     [
@@ -176,3 +283,32 @@ public sealed record QualityGradingUpdate(bool? Enabled);
 public sealed record DownloadsUpdate(
     bool? AutoDownload, bool? AlbumCompletion, bool? ReleaseStagedSources = null, bool? AutoDownloadMusicVideos = null);
 public sealed record ProvidersUpdate(bool? AcoustId, bool? MusicBrainzWeb, bool? SpotifyApi, bool? Tracker, bool? Deezer, bool? AppleMusic);
+
+public sealed record ProviderCatalogResponse(IReadOnlyList<ProviderCategoryDto> Categories);
+
+public sealed record ProviderCategoryDto(
+    string Id,
+    string Label,
+    string Description,
+    bool SupportsOrdering,
+    IReadOnlyList<ProviderModuleDto> Providers);
+
+public sealed record ProviderModuleDto(
+    string Id,
+    string Category,
+    string DisplayName,
+    string Description,
+    bool Enabled,
+    bool DefaultEnabled,
+    bool EnabledOverridden,
+    int Priority,
+    int DefaultPriority,
+    bool PriorityOverridden,
+    bool SupportsOrdering,
+    bool Ready,
+    string? ReadinessReason,
+    DateTime? UpdatedAtUtc);
+
+public sealed record UpdateProviderModuleRequest(bool? Enabled);
+
+public sealed record ReorderProviderCategoryRequest(IReadOnlyList<string> Order);

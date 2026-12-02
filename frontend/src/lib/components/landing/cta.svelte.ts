@@ -9,6 +9,8 @@ export interface PrimaryCtaOptions {
   signedOutLabel: string;
   /** Optional shorter label for narrow viewports (nav bar). Defaults to `signedOutLabel`. */
   shortSignedOutLabel?: string;
+  /** Optional shorter label for signed-in visitors on narrow viewports. Defaults to the full one. */
+  shortSignedInLabel?: string;
 }
 
 /**
@@ -36,7 +38,9 @@ export function createPrimaryCta(options: PrimaryCtaOptions) {
   );
   const label = $derived(role ? signedInLabel : options.signedOutLabel);
   const shortLabel = $derived(
-    role ? signedInLabel : (options.shortSignedOutLabel ?? options.signedOutLabel)
+    role
+      ? (options.shortSignedInLabel ?? signedInLabel)
+      : (options.shortSignedOutLabel ?? options.signedOutLabel)
   );
 
   async function activate() {

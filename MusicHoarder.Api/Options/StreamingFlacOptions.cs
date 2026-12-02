@@ -49,6 +49,9 @@ public class StreamingFlacOptions
     /// </summary>
     public bool PreferExplicit { get; set; } = true;
 
+    /// <summary>True when a sidecar URL is present, ignoring <see cref="Enabled"/>.</summary>
+    public bool HasEndpoint => !string.IsNullOrWhiteSpace(SidecarUrl);
+
     /// <summary>True when a sidecar URL is present and the feature is enabled.</summary>
-    public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(SidecarUrl);
+    public bool IsConfigured => Enabled && HasEndpoint;
 }

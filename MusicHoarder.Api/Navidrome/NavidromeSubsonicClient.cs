@@ -16,8 +16,10 @@ public sealed record NavidromeConnection(
     string Password,
     int RequestTimeoutSeconds)
 {
+    // The endpoint and account only: whether sync is switched on (the options flag or the runtime
+    // module) is the caller's check, so toggling it never reads as a different server.
     public static NavidromeConnection? From(NavidromeOptions opts) =>
-        opts.IsConfigured
+        opts.HasConnection
             ? new NavidromeConnection(
                 opts.BaseUrl.Trim(),
                 opts.Username.Trim(),

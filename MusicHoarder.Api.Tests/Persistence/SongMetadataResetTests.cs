@@ -280,7 +280,7 @@ public class SongMetadataResetTests
 
         song.MarkBuildDone("/dest/Artist/Album/01 - Track.mp3");
 
-        song.MarkAsDuplicate(duplicateOfId: 9999);
+        song.MarkAsDuplicate(duplicateOfId: 9999, DuplicateFlagOwner.Detection);
         song.IsUnreleased = true;
 
         return song;

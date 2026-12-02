@@ -4,6 +4,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Download;
 
@@ -22,7 +23,8 @@ public class AutomaticUpgradeSweep(
     QualityUpgradeChannel channel,
     IOwnerLookupService ownerLookup,
     IOptions<MusicEnricherOptions> options,
-    ILogger<AutomaticUpgradeSweep> logger)
+    ILogger<AutomaticUpgradeSweep> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     /// <summary>Queues eligible songs and returns how many were queued this pass (0 = disabled, no
     /// provider, or nothing eligible).</summary>
@@ -35,13 +37,16 @@ public class AutomaticUpgradeSweep(
         // Is any configured provider able to upgrade a lossy file? Probe with a lossy floor — the only
         // scope we target — so an all-lossy library on an instance with no slskd/spotiflac is a no-op.
         var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0), null);
-        var activeProviders = DownloadProviderChain
-            .Resolve(
+        var orderedUpgraders = providerRegistry is not null
+            ? await providerRegistry.GetEnabledAsync(
+                ProviderCategory.QualityUpgrade, upgradeProviders, p => ProviderModuleIds.ForUpgradeProvider(p.Name), ct)
+            : DownloadProviderChain.Resolve(
                 DownloadProviderChain.Names(opts),
                 upgradeProviders,
                 p => p.Name,
                 logger,
-                ignoreNames: downloadProviders.Select(p => p.Name))
+                ignoreNames: downloadProviders.Select(p => p.Name));
+        var activeProviders = orderedUpgraders
             .Where(p => p.CanUpgrade(lossyProbe))
             .ToList();
         if (activeProviders.Count == 0)

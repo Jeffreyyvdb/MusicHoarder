@@ -14,6 +14,38 @@ public class AlbumSplitHealerTests
     private static readonly DateTime EnrichedAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task HealAsync_SongDeletedBeforeTheSave_HealsTheRest()
+    {
+        // A dedup action or upgrade merge deleted one corrected song between the heal's load and its
+        // save; in Postgres its audit rows then fail FK_SongMetadataChanges_Songs_SongId and took the
+        // whole pass.
+        var (db, deleter) = SongDeletedBeforeSave.NewContext();
+        await using var _ = db;
+        db.Songs.AddRange(
+            Song("/a1.flac", title: "Track 1", trackNumber: 1, year: 2007, releaseId: "rel-a"),
+            Song("/a2.flac", title: "Track 2", trackNumber: 2, year: 2007, releaseId: "rel-a"),
+            Song("/a3.flac", title: "Track 3", trackNumber: 3, year: 2007, releaseId: "rel-a"),
+            Song("/a4.flac", title: "Track 4", trackNumber: 4, year: 2008, releaseId: "rel-b"),
+            Song("/a5.flac", title: "Track 5", trackNumber: 5, year: 2008, releaseId: "rel-b"));
+        await db.SaveChangesAsync();
+        var ids = await db.Songs.OrderBy(s => s.Id).Select(s => s.Id).ToListAsync();
+        db.ChangeTracker.Clear();
+        deleter.Arm(ids[3]);
+
+        var result = await Healer(db).HealAsync();
+
+        Assert.Equal(1, result.SongsCorrected);
+        Assert.Equal(1, result.SongsRequeued);
+        db.ChangeTracker.Clear();
+        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
+        Assert.Equal(4, songs.Count);
+        Assert.All(songs, s => Assert.Equal("rel-a", s.MusicBrainzReleaseId));
+        var changes = await db.SongMetadataChanges.ToListAsync();
+        Assert.NotEmpty(changes);
+        Assert.All(changes, c => Assert.Equal(ids[4], c.SongId));
+    }
+
+    [Fact]
     public async Task HealAsync_YearAndReleaseSplit_ConvergesMinorityOntoElectedIdentity()
     {
         await using var db = NewContext();
@@ -129,7 +161,7 @@ public class AlbumSplitHealerTests
         var deleted = Song("/e1.flac", title: "One", trackNumber: 1, year: 2008);
         deleted.SoftDelete();
         var duplicate = Song("/e2.flac", title: "Two", trackNumber: 2, year: 2008);
-        duplicate.MarkAsDuplicate(1);
+        duplicate.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
         var unreleased = Song("/e3.flac", title: "Three", trackNumber: 3, year: 2008);
         unreleased.IsUnreleased = true;
         var synthetic = Song("/e4.flac", title: "Four", trackNumber: 4, year: 2008);

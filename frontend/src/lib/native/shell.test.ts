@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canChangeServer, changeServer } from './shell.ts';
+import { canChangeServer, changeServer, hasMethod } from './shell.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -36,5 +36,31 @@ describe('changing the server the app loads', () => {
     expect(canChangeServer()).toBe(true);
     await changeServer();
     expect(nativePromise).toHaveBeenCalledWith('ShellServer', 'clearServer', {});
+  });
+});
+
+describe('asking whether a build has a plugin method', () => {
+  function shellWithHeaders(headers: unknown[]) {
+    vi.stubGlobal('window', {
+      Capacitor: { isNativePlatform: () => true, PluginHeaders: headers }
+    });
+  }
+
+  it('is yes only for a method the build lists under that plugin', () => {
+    shellWithHeaders([
+      { name: 'NativeAudio', methods: [{ name: 'loadTrack' }, { name: 'pendingSkips' }] },
+      { name: 'Widgets', methods: [{ name: 'clear' }] }
+    ]);
+    expect(hasMethod('NativeAudio', 'pendingSkips')).toBe(true);
+    expect(hasMethod('NativeAudio', 'clearSkips')).toBe(false);
+    expect(hasMethod('Widgets', 'pendingSkips')).toBe(false);
+    expect(hasMethod('ShellServer', 'clearServer')).toBe(false);
+  });
+
+  it('is no for a plugin that lists no methods, and in a browser', () => {
+    shellWithHeaders([{ name: 'NativeAudio' }]);
+    expect(hasMethod('NativeAudio', 'loadTrack')).toBe(false);
+    vi.stubGlobal('window', {});
+    expect(hasMethod('NativeAudio', 'loadTrack')).toBe(false);
   });
 });

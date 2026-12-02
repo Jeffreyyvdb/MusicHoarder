@@ -163,4 +163,34 @@ public class ResolvedSettingsTests
         Assert.DoesNotContain("hunter2-sentinel", setting.ToString());
         Assert.DoesNotContain("hunter2-sentinel", InstanceSettingsHarness.Def("Navidrome:Password").ToString());
     }
+
+    [Fact]
+    public void An_unreadable_saved_password_keeps_Navidrome_on_when_the_environment_supplies_the_whole_connection()
+    {
+        var unreadable = new SettingsProblem(["Navidrome:Password"], ResolvedSettings.UndecryptableReason);
+        var settings = ResolvedSettings.Resolve(
+            new Dictionary<string, string?>
+            {
+                ["Navidrome:BaseUrl"] = "http://navidrome:4533",
+                ["Navidrome:Username"] = "owner",
+                ["Navidrome:Password"] = "from-the-environment",
+            },
+            new Dictionary<string, string>(),
+            ignored: [unreadable]);
+
+        Assert.False(settings.NavidromeDisabledForRecovery);
+        Assert.Contains(settings.Problems, p => p.Reason == ResolvedSettings.UndecryptableReason);
+    }
+
+    [Fact]
+    public void An_unreadable_saved_password_turns_Navidrome_off_when_only_the_url_is_pinned()
+    {
+        var unreadable = new SettingsProblem(["Navidrome:Password"], ResolvedSettings.UndecryptableReason);
+        var settings = ResolvedSettings.Resolve(
+            new Dictionary<string, string?> { ["Navidrome:BaseUrl"] = "http://navidrome:4533" },
+            new Dictionary<string, string> { ["Navidrome:Username"] = "owner" },
+            ignored: [unreadable]);
+
+        Assert.True(settings.NavidromeDisabledForRecovery);
+    }
 }

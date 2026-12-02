@@ -4,6 +4,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Artists;
 
@@ -46,12 +47,15 @@ public sealed class ArtistMonitorSweep(
     ArtistReleaseQueuer queuer,
     IArtistReleaseNotifier notifier,
     IOptions<MusicEnricherOptions> options,
-    ILogger<ArtistMonitorSweep> logger)
+    ILogger<ArtistMonitorSweep> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     public async Task<ArtistMonitorResult> SweepAsync(CancellationToken ct)
     {
         var opts = options.Value;
-        if (!opts.EnableArtistMonitor)
+        var enabled = opts.EnableArtistMonitor && (providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct));
+        if (!enabled)
             return ArtistMonitorResult.Idle(ArtistMonitorResult.IdleDisabled);
 
         var now = DateTime.UtcNow;

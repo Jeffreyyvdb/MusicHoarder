@@ -237,6 +237,15 @@ public sealed class ResolvedSettings
             (p.Reason == UndecryptableReason || p.Reason == OriginMismatchReason)
             && p.Keys.Any(k => InstanceSettingsCatalog.Find(k)?.Group == SettingGroup.Navidrome));
 
-        return new ResolvedSettings(settings, problems, disableNavidromeForRecovery: hasPinnedNavidrome && hasNavidromeRecoveryProblem);
+        // An environment that supplies the whole connection needs no recovery: the problem stays
+        // reported for the saved row, and sync keeps running on the operator's values.
+        var navidromeComplete = settings
+            .Where(s => s.Definition.Group == SettingGroup.Navidrome)
+            .All(s => s.HasValue);
+
+        return new ResolvedSettings(
+            settings,
+            problems,
+            disableNavidromeForRecovery: hasPinnedNavidrome && hasNavidromeRecoveryProblem && !navidromeComplete);
     }
 }

@@ -96,7 +96,7 @@ public sealed class HostedStorageTests : IDisposable
             Assert.Equal(1, downloaded);
         }
 
-        Assert.Equal(WishlistDownloadProcessor.HostedStagingDirectory(options.Value), requestedDirectory);
+        Assert.Equal(WishlistDownloadProcessor.StagingDirectory(options.Value), requestedDirectory);
         Assert.Empty(Directory.EnumerateFiles(requestedDirectory!));
 
         string stored;
@@ -159,7 +159,7 @@ public sealed class HostedStorageTests : IDisposable
         Assert.Equal(3, items.Count);
         Assert.All(items, i => Assert.Equal(asset.StoragePath, i.DownloadedFilePath));
         Assert.Single(Directory.EnumerateFiles(Path.Combine(Downloads, "content"), "*", SearchOption.AllDirectories));
-        Assert.Empty(Directory.EnumerateFiles(WishlistDownloadProcessor.HostedStagingDirectory(options.Value)));
+        Assert.Empty(Directory.EnumerateFiles(WishlistDownloadProcessor.StagingDirectory(options.Value)));
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public sealed class HostedStorageTests : IDisposable
     }
 
     [Fact]
-    public async Task Folder_mode_downloads_into_the_download_folder_and_registers_nothing()
+    public async Task Folder_mode_puts_downloads_in_the_download_folder_and_registers_nothing()
     {
         var options = Options(StorageMode.Folders);
         string? requestedDirectory = null;
@@ -262,10 +262,10 @@ public sealed class HostedStorageTests : IDisposable
             await Processor(provider, options).ProcessBatchAsync(db, Owner, default);
         }
 
-        Assert.Equal(Downloads, requestedDirectory);
+        Assert.Equal(WishlistDownloadProcessor.StagingDirectory(options.Value), requestedDirectory);
         await using var check = NewContext();
         var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(Normalize(provider.Written.Single()), item.DownloadedFilePath);
+        Assert.Equal(Normalize(Path.Combine(Downloads, Path.GetFileName(provider.Written.Single()))), item.DownloadedFilePath);
         Assert.True(File.Exists(item.DownloadedFilePath));
         Assert.Empty(await check.AudioAssets.ToListAsync());
         Assert.False(Directory.Exists(Path.Combine(Downloads, "content")));
@@ -676,6 +676,7 @@ public sealed class HostedStorageTests : IDisposable
         public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
         {
             onRequest?.Invoke(req);
+            Directory.CreateDirectory(req.DestinationDirectory);
             var target = Path.Combine(req.DestinationDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(fixture)}");
             File.Copy(Path.Combine(FixtureDir, fixture), target);
             lock (Written) Written.Add(target);

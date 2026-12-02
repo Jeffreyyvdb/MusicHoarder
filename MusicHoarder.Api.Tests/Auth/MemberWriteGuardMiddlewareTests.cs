@@ -223,6 +223,7 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/songs/1/like")]
     [InlineData("DELETE", "/songs/1/like")]
     [InlineData("POST", "/songs/1/played")]
+    [InlineData("POST", "/api/listening/skips")]
     public async Task Listening_writes_are_allowed_with_the_capability(string method, string path)
     {
         var (_, nextCalled) = await InvokeAsync(Listener, method, path);
@@ -233,6 +234,7 @@ public class MemberWriteGuardMiddlewareTests
     [Theory]
     [InlineData("POST", "/songs/1/like")]
     [InlineData("POST", "/songs/1/played")]
+    [InlineData("POST", "/api/listening/skips")]
     public async Task Listening_writes_are_denied_without_the_capability(string method, string path)
     {
         // The admin can switch a member's like and play tracking off; the guard is where that
@@ -242,6 +244,18 @@ public class MemberWriteGuardMiddlewareTests
         Assert.False(nextCalled());
         Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
         Assert.Equal("capability_required", await ReadErrorAsync(ctx));
+    }
+
+    [Theory]
+    [InlineData("DELETE", "/api/listening/skips")]
+    [InlineData("POST", "/api/listening/skips/1")]
+    [InlineData("POST", "/api/listening/skipsx")]
+    public async Task Only_the_exact_skips_report_is_allowed_for_a_member(string method, string path)
+    {
+        var (ctx, nextCalled) = await InvokeAsync(Listener, method, path);
+
+        Assert.False(nextCalled());
+        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
     }
 
     [Fact]

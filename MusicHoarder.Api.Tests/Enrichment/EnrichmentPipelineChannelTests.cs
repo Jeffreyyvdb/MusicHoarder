@@ -116,4 +116,49 @@ public class EnrichmentPipelineChannelTests
         Assert.Equal("Idle", jobs.GetStepSnapshot(JobType.Build).Status);
         Assert.False(jobs.BuildTriggers.TryRead(out _));
     }
+
+    [Fact]
+    public async Task A_song_a_worker_holds_is_queued_again_only_once_the_worker_releases_it()
+    {
+        // Two workers enriching one song both insert its provider attempts; the second insert broke
+        // the unique (SongId, Provider) index in production.
+        var (channel, jobs, _) = New();
+        channel.Enqueue(7);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var reader = channel.ReadAllPrioritizedAsync(cts.Token).GetAsyncEnumerator();
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Equal(7, reader.Current);
+
+        Assert.True(channel.Enqueue(7));          // queued while held: parked, not readable
+        Assert.False(channel.Enqueue(7));         // and parked once
+        Assert.Equal(0, channel.Waiting);
+        Assert.False(channel.Reader.TryRead(out _));
+
+        channel.MarkProcessed(7);
+
+        Assert.Equal("Running", EnrichStatus(jobs)); // the cycle went on: the repeat is in flight
+        Assert.Equal(1, channel.InFlight);
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Equal(7, reader.Current);
+
+        channel.MarkProcessed(7);
+        Assert.Equal("Completed", EnrichStatus(jobs));
+        Assert.Equal(0, channel.Waiting);
+    }
+
+    [Fact]
+    public async Task A_released_song_that_was_not_queued_again_is_simply_done()
+    {
+        var (channel, jobs, _) = New();
+        channel.Enqueue(7);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var reader = channel.ReadAllPrioritizedAsync(cts.Token).GetAsyncEnumerator();
+        Assert.True(await reader.MoveNextAsync());
+
+        channel.MarkProcessed(7);
+
+        Assert.Equal("Completed", EnrichStatus(jobs));
+        Assert.True(channel.Enqueue(7)); // no longer held: queued straight away
+        Assert.Equal(1, channel.Waiting);
+    }
 }

@@ -58,7 +58,7 @@ public class AlbumGradingBackgroundService(
             {
                 var opts = options.CurrentValue;
                 var enabled = (await runtimeSettings.GetAsync(token).ConfigureAwait(false)).QualityGradingEnabled;
-                return enabled && opts.IsConfigured && opts.AutoGradeAlbums
+                return enabled && opts.HasCredentials && opts.AutoGradeAlbums
                     && await EnqueueUngradedAsync(opts, token) > 0;
             },
             onSweepFailed: ex => logger.LogWarning(ex, "Album auto-grade sweep failed"),

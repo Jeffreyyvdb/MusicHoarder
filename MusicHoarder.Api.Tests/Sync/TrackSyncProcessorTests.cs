@@ -32,7 +32,7 @@ public class TrackSyncProcessorTests : IDisposable
         notBuilt.ResetLibraryBuild();
         db.Songs.Add(notBuilt);
         var dup = BuiltSong(3);
-        dup.MarkAsDuplicate(1);
+        dup.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
         db.Songs.Add(dup);
         var deleted = BuiltSong(4);
         deleted.SoftDelete();

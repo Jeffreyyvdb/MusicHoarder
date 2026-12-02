@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -41,6 +42,7 @@ public class IndexService(
     IOwnerLookupService ownerLookup,
     ICoverArtResolver coverArtResolver,
     IOptions<MusicEnricherOptions> options,
+    MusicVideoChannel musicVideoChannel,
     ILogger<IndexService> logger) : IIndexService
 {
     // Internal so other indexing-adjacent paths (e.g. the demo media seeder) share the same set.
@@ -311,6 +313,82 @@ public class IndexService(
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Links rows this batch creates or revives to the downloaded wishlist items that claim their files,
+    /// in the caller's save: the row is saved with its origin and intent, so no reader sees a track
+    /// fetched for a collection without them. A download reaches a scanned folder only after its item is
+    /// saved (<see cref="DownloadPublication"/>), so the claim is always there to find. Returns the
+    /// songs whose downloaded video was promoted, to be aligned once saved.
+    /// </summary>
+    private async Task<List<SongMetadata>> LinkClaimedDownloadsAsync(
+        List<SongMetadata> created, List<SongMetadata> revived, CancellationToken ct)
+    {
+        var promoted = new List<SongMetadata>();
+        var downloadRoot = string.IsNullOrWhiteSpace(options.Value.DownloadDirectory)
+            ? null
+            : NormalizeRootPrefix(options.Value.DownloadDirectory);
+        var rows = created.Concat(revived)
+            .Where(s => SongOriginResolver.IsUnder(s.SourcePath, downloadRoot))
+            .ToList();
+        if (rows.Count == 0) return promoted;
+
+        var ownerId = ownerLookup.OwnerUserId;
+        var paths = rows.Select(s => s.SourcePath).ToList();
+        var claims = await dbContext.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => w.OwnerUserId == ownerId
+                && w.Status == WishlistItemStatus.Downloaded
+                && paths.Contains(w.DownloadedFilePath!)
+                // An item linked to a live song keeps it; a revived row is still deleted here.
+                && (w.DownloadedSongId == null || w.DownloadedSong!.DeletedAtUtc != null))
+            .ToListAsync(ct);
+        if (claims.Count == 0) return promoted;
+
+        // A revived row may keep links from before it was deleted; they count toward its intent.
+        var revivedIds = revived.Select(s => s.Id).ToList();
+        var earlierLinks = revivedIds.Count == 0
+            ? []
+            : await dbContext.WishlistItems
+                .IgnoreQueryFilters()
+                .Where(w => w.OwnerUserId == ownerId
+                    && w.DownloadedSongId != null
+                    && revivedIds.Contains(w.DownloadedSongId.Value))
+                .ToListAsync(ct);
+        var hasVideo = revivedIds.Count == 0
+            ? []
+            : (await dbContext.SongMusicVideos
+                .IgnoreQueryFilters()
+                .Where(v => revivedIds.Contains(v.SongId))
+                .Select(v => v.SongId)
+                .ToListAsync(ct)).ToHashSet();
+
+        var now = DateTime.UtcNow;
+        var songByPath = rows.ToDictionary(s => s.SourcePath, StringComparer.Ordinal);
+        foreach (var claim in claims.GroupBy(w => w.DownloadedFilePath!))
+        {
+            var song = songByPath[claim.Key];
+            var isRevived = revived.Contains(song);
+            var links = claim.Concat(earlierLinks.Where(w => isRevived && w.DownloadedSongId == song.Id)).Distinct();
+            song.AcquisitionIntent = WishlistItemOrigins.IntentOf(links.Select(w => w.Origin));
+            foreach (var item in claim)
+            {
+                item.DownloadedSong = song;
+                item.UpdatedAtUtc = now;
+            }
+
+            if (isRevived && hasVideo.Contains(song.Id)) continue;
+            var withVideo = claim.FirstOrDefault(w =>
+                w.DownloadedVideoFilePath is { } video && File.Exists(video));
+            if (withVideo is null) continue;
+            var row = WishlistDownloadProcessor.DownloadedVideoRow(withVideo, now);
+            row.Song = song;
+            dbContext.SongMusicVideos.Add(row);
+            promoted.Add(song);
+        }
+
+        return promoted;
+    }
+
     private async Task<int> MarkDeletedAsync(
         IEnumerable<string> existingPaths,
         HashSet<string> discoveredPaths,
@@ -375,10 +453,14 @@ public class IndexService(
             .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && paths.Contains(s.SourcePath))
             .ToDictionaryAsync(s => s.SourcePath, ct);
 
+        var created = new List<SongMetadata>();
+        var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
         {
             if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
             {
+                if (existing.DeletedAtUtc is not null)
+                    revived.Add(existing);
                 existing.FileSizeBytes = metadata.FileSizeBytes;
                 existing.LastModifiedUtc = metadata.LastModifiedUtc;
                 existing.Artist = metadata.Artist;
@@ -409,14 +491,21 @@ public class IndexService(
                 // and enrichment re-run for this track.
                 existing.ResetEnrichment(restoreOriginal: false);
                 existing.ResetLibraryBuild();
+                existing.ClearFingerprintFailure();
             }
             else
             {
                 dbContext.Songs.Add(metadata);
+                created.Add(metadata);
             }
         }
 
+        var promotedVideos = await LinkClaimedDownloadsAsync(created, revived, ct);
         await dbContext.SaveChangesAsync(ct);
+
+        // Every promoted video visits the worker, as when the download linker promotes one.
+        foreach (var song in promotedVideos)
+            musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
 
     /// <summary>

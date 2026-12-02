@@ -196,9 +196,12 @@ public class InstanceSettingsConfigurationTests
         services.AddLogging();
         services.AddMusicHoarderOptions();
         using var sp = services.BuildServiceProvider();
-        var validator = new CandidateValidator(config, sp);
+        // Count callbacks on the token of the configuration the validator chains from, which is
+        // the one each temporary root subscribes to.
+        var live = new CountingRoot(config);
+        var validator = new CandidateValidator(live, sp);
 
-        var registrationsBefore = lower.LiveChangeTokenCallbacks;
+        var registrationsBefore = live.LiveCallbacks;
         for (var i = 0; i < 10; i++)
         {
             var candidate = ResolvedSettings.Resolve(
@@ -208,7 +211,45 @@ public class InstanceSettingsConfigurationTests
         }
 
         // Disposing each temporary configuration root unregisters its reload callback immediately.
-        Assert.Equal(registrationsBefore, lower.LiveChangeTokenCallbacks);
+        Assert.Equal(registrationsBefore, live.LiveCallbacks);
+    }
+
+    private sealed class CountingRoot(IConfigurationRoot inner) : IConfigurationRoot
+    {
+        private int _live;
+        public int LiveCallbacks => Volatile.Read(ref _live);
+        public string? this[string key] { get => inner[key]; set => inner[key] = value; }
+        public IEnumerable<IConfigurationProvider> Providers => inner.Providers;
+        public IEnumerable<IConfigurationSection> GetChildren() => inner.GetChildren();
+        public IConfigurationSection GetSection(string key) => inner.GetSection(key);
+        public void Reload() => inner.Reload();
+        public Microsoft.Extensions.Primitives.IChangeToken GetReloadToken() =>
+            new CountingToken(inner.GetReloadToken(), this);
+
+        private sealed class CountingToken(Microsoft.Extensions.Primitives.IChangeToken token, CountingRoot owner)
+            : Microsoft.Extensions.Primitives.IChangeToken
+        {
+            public bool HasChanged => token.HasChanged;
+            public bool ActiveChangeCallbacks => token.ActiveChangeCallbacks;
+
+            public IDisposable RegisterChangeCallback(Action<object?> callback, object? state)
+            {
+                Interlocked.Increment(ref owner._live);
+                var registration = token.RegisterChangeCallback(callback, state);
+                var released = 0;
+                return new Release(() =>
+                {
+                    if (Interlocked.Exchange(ref released, 1) == 1) return;
+                    Interlocked.Decrement(ref owner._live);
+                    registration.Dispose();
+                });
+            }
+        }
+
+        private sealed class Release(Action release) : IDisposable
+        {
+            public void Dispose() => release();
+        }
     }
 
     private sealed class ReloadableSource(ReloadableProvider provider) : IConfigurationSource

@@ -28,6 +28,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Playback;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Quality;
@@ -244,6 +245,7 @@ public static class ServiceCollectionExtensions
             metrics.SetQueueDepthProvider(() => channel.InFlight);
             return metrics;
         });
+        services.AddProviderModules();
         services.AddSingleton<IRuntimeSettingsService, RuntimeSettingsService>();
         services.AddSingleton<IEnrichmentOrchestrator, EnrichmentOrchestrator>();
         services.AddSingleton<IDestinationPathResolver, DestinationPathResolver>();
@@ -402,7 +404,12 @@ public static class ServiceCollectionExtensions
         // Staged-source release: deletes a download's staged copy once its library copy is verified,
         // so downloads stop being stored twice. Own tracker (not a JobType) so the hourly sweep never
         // opens ingest runs; the purge service cancels it before deleting destination files.
-        services.AddSingleton<IAudioFileProbe, TagLibAudioFileProbe>();
+        services.AddSingleton<TagLibAudioFileProbe>();
+        services.AddSingleton<FfprobeAudioFileProbe>();
+        services.AddSingleton<IAudioFileProbe>(sp => new FallbackAudioFileProbe(
+            sp.GetRequiredService<TagLibAudioFileProbe>(),
+            sp.GetRequiredService<FfprobeAudioFileProbe>(),
+            sp.GetRequiredService<ILogger<FallbackAudioFileProbe>>()));
         services.AddSingleton<StagedSourceReleaseTracker>();
         services.AddScoped<StagedSourceReleaseService>();
         services.AddHostedService<StagedSourceReleaseBackgroundService>();
@@ -488,7 +495,8 @@ public static class ServiceCollectionExtensions
             return new OpenAiCompatibleChatClient(
                 httpClient,
                 sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
-                sp.GetRequiredService<ILogger<OpenAiCompatibleChatClient>>());
+                sp.GetRequiredService<ILogger<OpenAiCompatibleChatClient>>(),
+                sp.GetRequiredService<IProviderRegistry>());
         });
         services.AddSingleton<IQualityGradingService, QualityGradingService>();
         services.AddHostedService<QualityGradingBackgroundService>();
@@ -501,7 +509,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IEditionReferenceClient>(sp => new EditionReferenceClient(
             EditionReferenceClient.CreateHttpClient(),
             sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
-            sp.GetRequiredService<ILogger<EditionReferenceClient>>()));
+            sp.GetRequiredService<ILogger<EditionReferenceClient>>(),
+            deezerInterval: null,
+            sp.GetRequiredService<IProviderRegistry>()));
         services.AddSingleton<IMonoDecoder, FfmpegMonoDecoder>();
         services.AddSingleton<CleanEditChecker>();
         services.AddSingleton<CleanEditSweep>();
@@ -519,7 +529,8 @@ public static class ServiceCollectionExtensions
             new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
             sp.GetRequiredService<IOptionsMonitor<JevGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
-            sp.GetRequiredService<ILogger<OpenRouterDecisionsClient>>()));
+            sp.GetRequiredService<ILogger<OpenRouterDecisionsClient>>(),
+            sp.GetRequiredService<IProviderRegistry>()));
         services.AddSingleton<IJevGradingService, JevGradingService>();
         services.AddSingleton<IGraderTrialRecorder, GraderTrialRecorder>();
         services.AddSingleton<GraderTrialRunner>();
@@ -607,6 +618,25 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<TimeProvider>());
         });
 
+        services.AddSingleton<IAppleMusicLyricsService>(sp =>
+        {
+            var httpClient = new HttpClient
+            {
+                BaseAddress = new Uri("https://lyrics.paxsenix.org/"),
+                Timeout = TimeSpan.FromSeconds(20),
+                DefaultRequestHeaders =
+                {
+                    { "User-Agent", "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)" }
+                }
+            };
+            return new AppleMusicLyricsService(
+                httpClient,
+                sp.GetRequiredService<IAppleMusicCatalogService>(),
+                sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
+                sp.GetRequiredService<ILogger<AppleMusicLyricsService>>(),
+                sp.GetRequiredService<TimeProvider>());
+        });
+
         // Experimental AI lyrics transcription (OpenAI-compatible /audio/transcriptions). Infinite
         // HttpClient timeout — the service bounds each call itself via LyricsTranscriptionOptions.TimeoutSeconds.
         // The aligner calls OpenRouter (same creds as QualityGrading) with its own fast LlmModel + reasoning off.
@@ -628,7 +658,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<LyricsTranscriptionRateLimiter>(),
                 sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
-                sp.GetRequiredService<ILogger<LyricsTranscriptionService>>());
+                sp.GetRequiredService<ILogger<LyricsTranscriptionService>>(),
+                sp.GetRequiredService<IProviderRegistry>());
         });
 
         // The transcription audio meter. A singleton on purpose: it is one allowance for every caller (the
@@ -642,7 +673,8 @@ public static class ServiceCollectionExtensions
             new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<LyricsTranslationOptions>>(),
-            sp.GetRequiredService<ILogger<LyricsTranslationService>>()));
+            sp.GetRequiredService<ILogger<LyricsTranslationService>>(),
+            sp.GetRequiredService<IProviderRegistry>()));
 
         services.AddSingleton<ISpotifyAppCredentialsProvider, SpotifyAppCredentialsProvider>();
 
@@ -700,22 +732,11 @@ public static class ServiceCollectionExtensions
             return new CoverArtArchiveClient(httpClient, options, logger);
         });
 
-        services.AddSingleton<IExternalCoverArtFetcher>(sp =>
-        {
-            // Plain image-CDN downloads (Spotify/Deezer/iTunes cover URLs) — no per-provider base address.
-            var imageHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-            imageHttpClient.DefaultRequestHeaders.TryAddWithoutValidation(
-                "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
-            return new ExternalCoverArtFetcher(
-                sp.GetRequiredService<ICoverArtArchiveClient>(),
-                sp.GetRequiredService<ISpotifyCatalogSearchService>(),
-                sp.GetRequiredService<ISpotifyAppCredentialsProvider>(),
-                sp.GetRequiredService<IDeezerCatalogService>(),
-                sp.GetRequiredService<IAppleMusicCatalogService>(),
-                imageHttpClient,
-                sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
-                sp.GetRequiredService<ILogger<ExternalCoverArtFetcher>>());
-        });
+        services.AddSingleton<IExternalCoverArtFetcher>(sp => new ExternalCoverArtFetcher(
+            sp.GetServices<ICoverArtProvider>(),
+            sp.GetRequiredService<ISpotifyAppCredentialsProvider>(),
+            sp.GetRequiredService<IProviderRegistry>(),
+            sp.GetRequiredService<ILogger<ExternalCoverArtFetcher>>()));
 
         services.AddSingleton<ISpotifyOAuthService>(sp =>
         {

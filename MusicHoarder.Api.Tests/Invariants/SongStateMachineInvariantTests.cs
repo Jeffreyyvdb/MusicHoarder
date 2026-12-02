@@ -73,7 +73,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         ("HealAlbumIdentity", s => s.HealAlbumIdentity(HealIdentity, DateTime.UtcNow)),
         ("MarkSourceReleased", s => s.MarkSourceReleased()),
         ("LinkAsset", s => s.AudioAssetId = 7),
-        ("MarkAsDuplicate", s => s.MarkAsDuplicate(99)),
+        ("MarkAsDuplicate", s => s.MarkAsDuplicate(99, DuplicateFlagOwner.Detection)),
         ("ClearDuplicate", s => s.ClearDuplicate()),
         ("AddProviderAttempt", s =>
         {

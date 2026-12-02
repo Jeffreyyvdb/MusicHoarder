@@ -78,6 +78,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "POST /api/auth/webauthn/register/begin", "POST /api/auth/webauthn/register/complete",
             "POST /api/invite/accept",
+            "POST /api/listening/skips",
             "POST /api/chat/conversations", "POST /api/chat/conversations/{id:guid}/messages",
             "POST /api/chat/conversations/{id:guid}/read", "POST /api/chat/send",
             "POST /api/playback/command", "POST /api/playback/state",

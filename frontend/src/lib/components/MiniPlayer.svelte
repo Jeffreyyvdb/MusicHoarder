@@ -599,54 +599,111 @@
 
         <!-- RIGHT: actions -->
         <div class="flex shrink-0 items-center gap-1">
-          <!-- Where the music is when it is not here, or — quietly, as a glyph — the way to send
+          <!-- One slot for where the music plays: the device line while it plays elsewhere, else
+               the Devices glyph and this device's volume. It keeps one width with a mouse (the
+               glyph and the volume together), so Play moving the music here, or the library
+               arriving, never slides Favourite and Lyrics sideways under the pointer. -->
+          <div class="flex min-w-0 items-center justify-end gap-1 pointer-fine:w-[138px]">
+            <!-- Where the music is when it is not here, or — quietly, as a glyph — the way to send
                it somewhere else when another device is open. -->
-          {#if deviceLine}
-            <DevicePicker side="top" align="end">
-              {#snippet trigger(props)}
-                <button
-                  {...props}
-                  type="button"
-                  aria-label={`${deviceLine}. Choose a device`}
-                  class={cn(
-                    'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
-                    deviceTone
-                  )}
-                >
-                  <DeviceIcon class="size-4 shrink-0" />
-                  <span class="truncate">{deviceLine}</span>
-                </button>
-              {/snippet}
-            </DevicePicker>
-          {:else if playbackSync.hasOtherDevices}
-            <DevicePicker side="top" align="end">
-              {#snippet trigger(props)}
-                <button
-                  {...props}
-                  type="button"
-                  aria-label="Devices"
-                  title="Devices"
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
-                >
-                  <MonitorSpeaker class="size-4" />
-                </button>
-              {/snippet}
-            </DevicePicker>
-          {/if}
-          {#if librarySong}
-            <Button
-              variant="ghost"
-              size="icon"
-              class="{isLiked
-                ? 'text-primary hover:text-primary'
-                : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 active:scale-90"
-              onclick={toggleLike}
-              aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-              aria-pressed={isLiked}
+            {#if deviceLine}
+              <DevicePicker side="top" align="end">
+                {#snippet trigger(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    aria-label={`${deviceLine}. Choose a device`}
+                    class={cn(
+                      'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
+                      deviceTone
+                    )}
+                  >
+                    <DeviceIcon class="size-4 shrink-0" />
+                    <span class="truncate">{deviceLine}</span>
+                  </button>
+                {/snippet}
+              </DevicePicker>
+            {:else if playbackSync.hasOtherDevices}
+              <DevicePicker side="top" align="end">
+                {#snippet trigger(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    aria-label="Devices"
+                    title="Devices"
+                    class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
+                  >
+                    <MonitorSpeaker class="size-4" />
+                  </button>
+                {/snippet}
+              </DevicePicker>
+            {/if}
+            <!-- Mouse/trackpad only: a plain in-app slider is not the platform's volume control on
+               touch, where the hardware buttons already do that job (Apple discourages an
+               in-app volume slider on mobile). Gated on pointer precision, not viewport width, so
+               a touch-first iPad in this width range hides it too. -->
+            <!-- This device's volume, which is not what anyone hears while another device plays. -->
+            <div
+              class={cn(
+                'hidden items-center gap-1.5',
+                !playbackSync.showsSession && 'pointer-fine:flex'
+              )}
             >
-              <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
-            </Button>
-          {/if}
+              <Button
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground hover:text-foreground size-8 shrink-0"
+                onclick={() => playerStore.toggleMute()}
+                aria-label={playerStore.volume === 0 ? 'Unmute' : 'Mute'}
+              >
+                {#if playerStore.volume === 0}
+                  <VolumeX class="size-4" />
+                {:else}
+                  <Volume2 class="size-4" />
+                {/if}
+              </Button>
+              <div
+                bind:this={volumeEl}
+                role="slider"
+                tabindex="0"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(playerStore.volume * 100)}
+                aria-valuetext={`Volume ${Math.round(playerStore.volume * 100)}%`}
+                aria-label="Volume"
+                class="group relative flex h-3 w-16 shrink-0 cursor-pointer touch-none items-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"
+                onpointerdown={onVolumePointerDown}
+                onpointermove={onVolumePointerMove}
+                onkeydown={onVolumeKeyDown}
+              >
+                <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
+                  <div
+                    class="bg-foreground/55 group-hover:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                    style="transform: scaleX({playerStore.volume})"
+                  ></div>
+                </div>
+                <div
+                  class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100"
+                  style="left: {playerStore.volume * 100}%"
+                ></div>
+              </div>
+            </div>
+          </div>
+          <!-- Disabled, not missing, until the song's library row arrives (a session picked up
+               before the library loaded): its arrival must not move the buttons beside it. -->
+          <Button
+            variant="ghost"
+            size="icon"
+            class="{isLiked
+              ? 'text-primary hover:text-primary'
+              : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
+            disabled={!librarySong}
+            onclick={toggleLike}
+            aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
+            aria-pressed={isLiked}
+          >
+            <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -657,57 +714,6 @@
           >
             <Quote class="size-4" />
           </Button>
-
-          <!-- Mouse/trackpad only: a plain in-app slider is not the platform's volume control on
-               touch, where the hardware buttons already do that job (Apple discourages an
-               in-app volume slider on mobile). Gated on pointer precision, not viewport width, so
-               a touch-first iPad in this width range hides it too. -->
-          <!-- This device's volume, which is not what anyone hears while another device plays. -->
-          <div
-            class={cn(
-              'hidden items-center gap-1.5',
-              !playbackSync.showsSession && 'pointer-fine:flex'
-            )}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              class="text-muted-foreground hover:text-foreground size-8 shrink-0"
-              onclick={() => playerStore.toggleMute()}
-              aria-label={playerStore.volume === 0 ? 'Unmute' : 'Mute'}
-            >
-              {#if playerStore.volume === 0}
-                <VolumeX class="size-4" />
-              {:else}
-                <Volume2 class="size-4" />
-              {/if}
-            </Button>
-            <div
-              bind:this={volumeEl}
-              role="slider"
-              tabindex="0"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(playerStore.volume * 100)}
-              aria-valuetext={`Volume ${Math.round(playerStore.volume * 100)}%`}
-              aria-label="Volume"
-              class="group relative flex h-3 w-16 shrink-0 cursor-pointer touch-none items-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"
-              onpointerdown={onVolumePointerDown}
-              onpointermove={onVolumePointerMove}
-              onkeydown={onVolumeKeyDown}
-            >
-              <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
-                <div
-                  class="bg-foreground/55 group-hover:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
-                  style="transform: scaleX({playerStore.volume})"
-                ></div>
-              </div>
-              <div
-                class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100"
-                style="left: {playerStore.volume * 100}%"
-              ></div>
-            </div>
-          </div>
 
           <Button
             variant="ghost"

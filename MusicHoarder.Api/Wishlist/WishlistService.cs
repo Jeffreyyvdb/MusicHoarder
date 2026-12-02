@@ -5,6 +5,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Wishlist;
@@ -53,7 +54,8 @@ public class WishlistService(
     ISpotifyIsrcResolver isrcResolver,
     IYouTubePlaylistReader youTubePlaylists,
     IYouTubeMetadataResolver youTubeVideos,
-    ILogger<WishlistService> logger) : IWishlistService
+    ILogger<WishlistService> logger,
+    IProviderRegistry? providerRegistry = null) : IWishlistService
 {
     private const int Page = 50;
 
@@ -216,6 +218,23 @@ public class WishlistService(
                 .Select(w => new { w.Id, w.SpotifyTrackId })
                 .ToDictionaryAsync(w => w.SpotifyTrackId!, w => w.Id, StringComparer.Ordinal, ct);
             await RecordSourceTracksAsync(source, OrderedItemIds(remoteOrder, itemIdBySpotifyId), ct);
+
+            // Spotify redraws a playlist's mosaic cover under a new URL when its tracks change, so the
+            // one stored when the source was added goes stale. The tracks are saved by now, so a failed
+            // lookup keeps the stored cover rather than failing the sync.
+            if (source.SourceType == WishlistSourceType.Playlist && !string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
+            {
+                try
+                {
+                    var lookup = await spotifyApi.GetPlaylistAsync(source.SpotifyPlaylistId, ct);
+                    if (lookup is { Found: true, Playlist: { } described })
+                        Describe(source, described.Name, described.ImageUrl);
+                }
+                catch (HttpRequestException ex)
+                {
+                    logger.LogWarning(ex, "Wishlist source {SourceId}: could not refresh the playlist's name and cover", source.Id);
+                }
+            }
         }
 
         source.LastSyncedAtUtc = DateTime.UtcNow;
@@ -237,6 +256,13 @@ public class WishlistService(
     {
         if (string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
             return new WishlistSyncResult(source.Id, 0, 0);
+
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+        {
+            logger.LogDebug("Skipping archived Spotify playlist sync for source {SourceId}: archive provider disabled", source.Id);
+            return new WishlistSyncResult(source.Id, 0, 0);
+        }
 
         var archived = await spotifyArchive.GetTracksAsync(source.SpotifyPlaylistId, ct);
         if (archived is null)
@@ -317,6 +343,8 @@ public class WishlistService(
             return new WishlistSyncResult(source.Id, 0, 0);
 
         var playlist = await deezer.GetPlaylistAsync(source.DeezerPlaylistId, ct);
+        if (playlist is not null)
+            Describe(source, playlist.Title, playlist.CoverUrl);
 
         // Skip-if-unchanged: Deezer's tracklist checksum is stable while the playlist's tracks are, so a
         // matching stored checksum means there's nothing new to page — unless the tracklist was never
@@ -517,10 +545,8 @@ public class WishlistService(
 
         await RecordYouTubeSourceTracksAsync(ownerId, source, playlist.Entries.Select(e => e.VideoId).ToList(), ct);
 
-        // The listing names the playlist, so a rename on YouTube (or a source created while YouTube
-        // could not be read, and named after its id) catches up here.
-        source.Name = playlist.Title;
-        source.ImageUrl = playlist.ThumbnailUrl ?? source.ImageUrl;
+        // A source created while YouTube could not be read, and named after its id, catches up here.
+        Describe(source, playlist.Title, playlist.ThumbnailUrl);
         source.LastSyncedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
@@ -664,6 +690,17 @@ public class WishlistService(
     {
         var cleaned = MusicVideoDownloader.StripNoiseSegments(title);
         return cleaned.Length > 0 ? cleaned : title.Trim();
+    }
+
+    /// <summary>
+    /// Takes the name and cover a sync just read, so a rename or a new cover on the remote playlist
+    /// reaches its playlist here. A cover the remote did not give keeps the stored one.
+    /// </summary>
+    private static void Describe(WishlistSource source, string? name, string? imageUrl)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            source.Name = name;
+        source.ImageUrl = imageUrl ?? source.ImageUrl;
     }
 
     /// <summary>The one thumbnail every YouTube video has (480×360); the probe usually finds a larger one.</summary>

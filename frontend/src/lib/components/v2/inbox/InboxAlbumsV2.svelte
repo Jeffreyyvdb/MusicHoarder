@@ -126,7 +126,7 @@
 
   const meta = $derived(
     loading
-      ? undefined
+      ? null
       : `${splits.length} split album${splits.length === 1 ? '' : 's'} · ${pairs.length} near-duplicate pair${pairs.length === 1 ? '' : 's'}`
   );
 </script>

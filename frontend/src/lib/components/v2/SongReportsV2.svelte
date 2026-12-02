@@ -46,7 +46,11 @@
 
   const providers = $derived(reportsByProvider(rows));
   const headerMeta = $derived(
-    loaded && !error ? `${rows.length} ${rows.length === 1 ? 'report' : 'reports'}` : undefined
+    loaded && !error
+      ? `${rows.length} ${rows.length === 1 ? 'report' : 'reports'}`
+      : loaded
+        ? undefined
+        : null
   );
 
   function metaLine(r: SongReport): string {

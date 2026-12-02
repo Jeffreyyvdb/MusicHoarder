@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201064751_AddInstanceSettings";
+    public override string LastMigrationId => "20261202155900_AddInstanceSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1809,6 +1809,26 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PlaylistEntries");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.ProviderModuleSetting", b =>
+            {
+                b.Property<string>("ModuleId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<bool?>("Enabled")
+                    .HasColumnType("boolean");
+
+                b.Property<int?>("Priority")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("ModuleId");
+
+                b.ToTable("ProviderModuleSettings");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.RuntimeSettings", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2025,6 +2045,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("DiscNumber")
                     .HasColumnType("integer");
 
+                b.Property<int>("DuplicateFlaggedBy")
+                    .HasColumnType("integer");
+
                 b.Property<DateTime?>("DuplicateKeeperPinnedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -2062,6 +2085,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Fingerprint")
                     .HasColumnType("text");
+
+                b.Property<string>("FingerprintError")
+                    .HasColumnType("text");
+
+                b.Property<long?>("FingerprintFailedFileSizeBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTime?>("FingerprintFailedLastModifiedUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int?>("GeniusSongId")
                     .HasColumnType("integer");
@@ -2806,6 +2838,66 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "RevokedAtUtc");
 
                 b.ToTable("SongShares");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.SongSkip", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Album")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("AlbumArtist")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("Artist")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<Guid>("ClientId")
+                    .HasColumnType("uuid");
+
+                b.Property<int?>("DurationSeconds")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Genre")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<double?>("PositionSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<DateTime>("SkippedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("SongId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Source")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "ClientId")
+                    .IsUnique();
+
+                b.HasIndex("UserId", "SkippedAtUtc");
+
+                b.ToTable("SongSkips");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongVideoCandidateSet", b =>

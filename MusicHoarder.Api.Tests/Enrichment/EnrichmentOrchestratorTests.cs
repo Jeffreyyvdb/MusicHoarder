@@ -40,6 +40,66 @@ public class EnrichmentOrchestratorTests
     }
 
     [Fact]
+    public async Task ProcessSong_QualityUpgradeProvisionalRow_IsSkippedWithoutRunningProviders()
+    {
+        // The row a quality upgrade's download is scanned as is hard-deleted by the merge sweep; work
+        // started on it wrote rows whose saves failed on the foreign key once it was gone.
+        await using var db = CreateDb();
+        var target = AddPendingSong(db);
+        var provisional = AddPendingSong(db);
+        await db.SaveChangesAsync();
+        db.UpgradeRequests.Add(new UpgradeRequest
+        {
+            SongId = target.Id,
+            OwnerUserId = target.OwnerUserId,
+            Status = UpgradeRequestStatus.AwaitingIngest,
+            DownloadedFilePath = provisional.SourcePath,
+        });
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true,
+            enrich: _ => { calls++; return Task.FromResult<ProviderOutcome>(new ProviderNoMatch()); });
+        var orchestrator = CreateOrchestratorWithProviders(db, [provider]);
+
+        var outcome = await orchestrator.ProcessSongAsync(provisional.Id);
+
+        Assert.Equal(EnrichmentOutcome.Skipped, outcome);
+        Assert.Equal(0, calls);
+        Assert.Empty(await db.SongProviderAttempts.IgnoreQueryFilters().ToListAsync());
+
+        // The target itself is enriched as usual.
+        await orchestrator.ProcessSongAsync(target.Id);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task ProcessSong_SongDeletedWhileProvidersRan_IsSkippedNotThrown()
+    {
+        var name = Guid.NewGuid().ToString("N");
+        await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(name).Options);
+        var song = AddPendingSong(db);
+        await db.SaveChangesAsync();
+        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true,
+            enrich: async _ =>
+            {
+                // The upgrade merge hard-deletes the row mid-enrichment.
+                await using var other = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                    .UseInMemoryDatabase(name).Options);
+                other.Songs.Remove(await other.Songs.IgnoreQueryFilters().SingleAsync());
+                await other.SaveChangesAsync();
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Artist", "Artist", "Title", null, null,
+                    "mb-1", null, null, "acoust-1", null, "AcoustID", 0.95, [], EnrichmentStatus.Matched));
+            });
+        var orchestrator = CreateOrchestratorWithProviders(db, [provider]);
+
+        var outcome = await orchestrator.ProcessSongAsync(song.Id);
+
+        Assert.Equal(EnrichmentOutcome.Skipped, outcome);
+    }
+
+    [Fact]
     public async Task ProcessSong_AcoustIdSolo_AmbiguousFingerprint_StaysNeedsReview()
     {
         // multiple_candidates means the fingerprint resolved to several recordings — never stand alone.
@@ -2159,6 +2219,200 @@ public class EnrichmentOrchestratorTests
         });
     }
 
+    private static StubLrcLibService LrcLibAnswering(LyricsResult? answer) =>
+        new(_ => Task.FromResult(answer));
+
+    private static StubAppleService AppleAnswering(LyricsResult? answer) =>
+        new(_ => Task.FromResult(answer));
+
+    private static async Task<(SongMetadata Song, StubAppleService Apple, StubGeniusService Genius)> FetchWith(
+        LyricsResult? lrcLib, LyricsResult? apple, LyricsResult? genius = null, bool appleEnabled = true)
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        await db.SaveChangesAsync();
+
+        var opts = CreateOptions();
+        opts.Value.EnableAppleMusicLyrics = appleEnabled;
+        var appleStub = AppleAnswering(apple);
+        var geniusStub = new StubGeniusService(_ => Task.FromResult(genius));
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], opts, LrcLibAnswering(lrcLib), geniusStub, appleStub);
+
+        await orchestrator.FetchLyricsForSongAsync(song.Id);
+
+        return (await db.Songs.SingleAsync(), appleStub, geniusStub);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_LrclibSynced_WinsWithoutAskingApple()
+    {
+        var (song, apple, genius) = await FetchWith(
+            new LyricsResult("[00:01.00]Hello", "Hello", false, LrclibId: 7), AppleLyrics(synced: true));
+
+        Assert.Equal(0, apple.CallCount);
+        Assert.Equal(0, genius.CallCount);
+        Assert.Equal(LyricsOrigin.Lrclib, song.LyricsOrigin);
+        Assert.Equal("[00:01.00]Hello", song.SyncedLyrics);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_LrclibInstrumental_WinsWithoutAskingApple()
+    {
+        var (song, apple, _) = await FetchWith(new LyricsResult(null, null, true, LrclibId: 7), AppleLyrics(synced: true));
+
+        Assert.Equal(0, apple.CallCount);
+        Assert.Equal(LyricsStatus.Instrumental, song.LyricsStatus);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_LrclibPlainAndAppleSynced_TakesApple()
+    {
+        var (song, apple, genius) = await FetchWith(
+            new LyricsResult(null, "Hello", false, LrclibId: 7), AppleLyrics(synced: true));
+
+        Assert.Equal(1, apple.CallCount);
+        Assert.Equal(0, genius.CallCount);
+        Assert.Equal(LyricsOrigin.AppleMusic, song.LyricsOrigin);
+        Assert.Equal("[00:01.00]Apple words", song.SyncedLyrics);
+        Assert.Equal("Apple words", song.PlainLyrics);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_LrclibPlainAndApplePlain_KeepsLrclib()
+    {
+        var (song, _, genius) = await FetchWith(
+            new LyricsResult(null, "Hello", false, LrclibId: 7), AppleLyrics(synced: false));
+
+        Assert.Equal(0, genius.CallCount);
+        Assert.Equal(LyricsOrigin.Lrclib, song.LyricsOrigin);
+        Assert.Equal("Hello", song.PlainLyrics);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_NothingFromLrclibAndApplePlain_TakesAppleWithoutAskingGenius()
+    {
+        var (song, _, genius) = await FetchWith(null, AppleLyrics(synced: false), GeniusLyrics());
+
+        Assert.Equal(0, genius.CallCount);
+        Assert.Equal(LyricsOrigin.AppleMusic, song.LyricsOrigin);
+        Assert.Equal("Apple words", song.PlainLyrics);
+        Assert.Null(song.SyncedLyrics);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_AppleDisabled_BehavesAsBefore()
+    {
+        var (song, apple, genius) = await FetchWith(null, AppleLyrics(synced: true), GeniusLyrics(), appleEnabled: false);
+
+        Assert.Equal(0, apple.CallCount);
+        Assert.Equal(1, genius.CallCount);
+        Assert.Equal(LyricsOrigin.Genius, song.LyricsOrigin);
+    }
+
+    [Fact]
+    public async Task FetchLyrics_AppleHasNothing_FallsThroughToGenius()
+    {
+        var (song, apple, genius) = await FetchWith(null, null, GeniusLyrics());
+
+        Assert.Equal(1, apple.CallCount);
+        Assert.Equal(1, genius.CallCount);
+        Assert.Equal(LyricsOrigin.Genius, song.LyricsOrigin);
+    }
+
+    [Fact]
+    public async Task RecheckLyrics_LrclibPlainSong_IsUpgradedToAppleSynced()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.ApplyLyricsResult(null, "Hello", false, lrclibId: 7);
+        await db.SaveChangesAsync();
+
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], lrcLibService: LrcLibAnswering(new LyricsResult(null, "Hello", false, LrclibId: 7)),
+            appleService: AppleAnswering(AppleLyrics(synced: true)));
+
+        Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.Equal(LyricsOrigin.AppleMusic, updated.LyricsOrigin);
+        Assert.Equal("[00:01.00]Apple words", updated.SyncedLyrics);
+    }
+
+    [Fact]
+    public async Task RecheckLyrics_GeniusPlainSong_IsReplacedByApplePlain()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.ApplyLyricsResult(null, "Scheisse", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
+        await db.SaveChangesAsync();
+
+        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(GeniusLyrics()));
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], lrcLibService: LrcLibAnswering(null), geniusService: genius,
+            appleService: AppleAnswering(AppleLyrics(synced: false)));
+
+        Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.Equal(LyricsOrigin.AppleMusic, updated.LyricsOrigin);
+        Assert.Equal("Apple words", updated.PlainLyrics);
+        Assert.Null(updated.GeniusSongId);
+        Assert.Equal(0, genius.CallCount);
+    }
+
+    [Fact]
+    public async Task RecheckLyrics_PlainSong_AsksAppleWhenLrclibReturnsInstrumental()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.ApplyLyricsResult(null, "Held plain words", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
+        await db.SaveChangesAsync();
+
+        var apple = AppleAnswering(AppleLyrics(synced: true));
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], lrcLibService: LrcLibAnswering(new LyricsResult(null, null, IsInstrumental: true, LrclibId: 9)),
+            appleService: apple);
+
+        Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.Equal(1, apple.CallCount);
+        Assert.Equal(LyricsOrigin.AppleMusic, updated.LyricsOrigin);
+        Assert.Equal("[00:01.00]Apple words", updated.SyncedLyrics);
+    }
+
+    [Fact]
+    public async Task RecheckLyrics_LrclibPlainWithMismatchedDuration_UpgradesToAppleSyncedWithoutStaleSuspectVerdict()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.DurationSeconds = 200;
+        song.ApplyLyricsResult(null, "Hello", false, lrclibId: 7, lrclibDuration: 260.0);
+        await db.SaveChangesAsync();
+
+        var appleResult = new LyricsResult(
+            "[00:10.00]Line one\n[01:00.00]Line two\n[02:40.00]Line three",
+            "Line one\nLine two\nLine three",
+            false,
+            DurationSeconds: null,
+            Origin: LyricsOrigin.AppleMusic);
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, [], lrcLibService: LrcLibAnswering(null), appleService: AppleAnswering(appleResult));
+
+        Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.Equal(LyricsOrigin.AppleMusic, updated.LyricsOrigin);
+        Assert.Null(updated.LrclibDurationSeconds);
+        Assert.NotEqual(LyricsSyncStatus.Suspect, updated.LyricsSyncStatus);
+    }
+
     private static EnrichmentOrchestrator CreateOrchestrator(
         MusicHoarderDbContext db,
         IAcoustIdService acoustIdService,
@@ -2179,6 +2433,7 @@ public class EnrichmentOrchestratorTests
             providerList,
             lrcLibService ?? new NoOpLrcLibService(),
             new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)),
+            new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
             opts,
             new TestRuntimeSettingsService(opts.Value),
             TestPipelineMetrics.Create(),
@@ -2190,7 +2445,8 @@ public class EnrichmentOrchestratorTests
         IEnrichmentProvider[] providerList,
         IOptions<MusicEnricherOptions>? opts = null,
         ILrcLibService? lrcLibService = null,
-        IGeniusLyricsService? geniusService = null)
+        IGeniusLyricsService? geniusService = null,
+        IAppleMusicLyricsService? appleService = null)
     {
         opts ??= CreateOptions();
         var scopeFactory = new OrchestratorScopeFactory(db);
@@ -2200,6 +2456,7 @@ public class EnrichmentOrchestratorTests
             providerList,
             lrcLibService ?? new NoOpLrcLibService(),
             geniusService ?? new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)),
+            appleService ?? new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
             opts,
             new TestRuntimeSettingsService(opts.Value),
             TestPipelineMetrics.Create(),
@@ -2230,6 +2487,21 @@ public class EnrichmentOrchestratorTests
             return handler(song);
         }
     }
+
+    private sealed class StubAppleService(
+        Func<SongMetadata, Task<LyricsResult?>> handler) : IAppleMusicLyricsService
+    {
+        public int CallCount { get; private set; }
+
+        public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
+        {
+            CallCount++;
+            return handler(song);
+        }
+    }
+
+    private static LyricsResult AppleLyrics(bool synced) =>
+        new(synced ? "[00:01.00]Apple words" : null, "Apple words", false, Origin: LyricsOrigin.AppleMusic);
 
     private static LyricsResult GeniusLyrics() =>
         new(null, "Scheisse\nEyo, Gubes", false, Origin: LyricsOrigin.Genius, GeniusSongId: 4242);

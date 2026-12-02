@@ -76,7 +76,8 @@
   const activeOpens = $derived(active.reduce((sum, r) => sum + r.views, 0));
 
   const headerMeta = $derived.by(() => {
-    if (!loaded || forbidden || error) return undefined;
+    if (forbidden || error) return undefined;
+    if (!loaded) return null;
     if (view === 'revoked') return countLabel(revoked.length, 'revoked link', 'revoked links');
     return `${countLabel(active.length, 'active link', 'active links')} · ${countLabel(activeOpens, 'open', 'opens')}`;
   });

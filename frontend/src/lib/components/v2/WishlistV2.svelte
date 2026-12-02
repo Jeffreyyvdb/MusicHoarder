@@ -188,12 +188,19 @@
   let albumCompletionBusy = $state(false);
   let completionRunning = $state(false);
 
+  // md+ stacks Downloads and Sources above the items, each from its own request. Until both have
+  // answered the page shows one spinner, so a section landing late never pushes the list down.
+  let sourcesSettled = $state(false);
+  let settingsSettled = $state(false);
+
   async function loadSources() {
     try {
       const result = await fetchWishlistSources();
       sources = result.sources;
     } catch {
       // Non-fatal — the item list is the primary view.
+    } finally {
+      sourcesSettled = true;
     }
   }
 
@@ -205,6 +212,8 @@
       albumCompletion = settings.downloads.albumCompletion ?? false;
     } catch {
       // Non-fatal — the download buttons still work; we just can't show the auto-download state.
+    } finally {
+      settingsSettled = true;
     }
   }
 
@@ -578,6 +587,7 @@
   const downloadingNow = $derived(progress?.download?.status === 'Running');
   // Show the toggle/hint only when the feature is available on this deployment.
   const showAutoDownloadControl = $derived(downloadsEnabled === true && autoDownload !== null);
+  const sectionsPending = $derived(!compact && !(sourcesSettled && settingsSettled));
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
 
@@ -605,7 +615,8 @@
   );
   const meta = $derived.by(() => {
     // Nothing until the list has loaded: "0 queued" over a spinner is not a status.
-    if (loading || error) return undefined;
+    if (error) return undefined;
+    if (loading) return null;
     const n = visibleTotal.toLocaleString();
     const parts = [
       statusFilter === 'All' ? `${n} queued` : `${n} ${STATUS_LABEL[statusFilter].toLowerCase()}`
@@ -739,7 +750,7 @@
       </div>
     {/if}
 
-    {#if !compact}
+    {#if !compact && !sectionsPending}
       <!-- Downloads: the two deployment switches as list rows (a switch belongs in a row), each
            saying what it does — a hover title never reaches a phone. -->
       {#if showAutoDownloadControl}
@@ -783,6 +794,9 @@
           onclick={() => loadItems()}>Retry</Button
         >
       </div>
+    {:else if sectionsPending}
+      <!-- Nothing yet: a spinner here would be pushed down when the sections above it land. -->
+      <span role="status" class="sr-only">Loading the wishlist…</span>
     {:else if loading}
       <div role="status" class="flex items-center justify-center py-12">
         <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />

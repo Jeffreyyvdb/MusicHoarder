@@ -1,4 +1,5 @@
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -67,6 +68,7 @@ public interface IEnrichmentProvider
         nameof(SongMetadata.Isrc));
 
     string Name { get; }
+    string ModuleId => ProviderModuleIds.ForEnrichmentProvider(Name);
     int Priority { get; }
     bool CanHandle(SongMetadata song);
     Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default);

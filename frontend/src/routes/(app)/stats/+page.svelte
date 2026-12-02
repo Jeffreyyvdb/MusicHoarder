@@ -54,7 +54,9 @@
   const headerMeta = $derived(
     data
       ? `${data.source.inLibrary.toLocaleString()} of ${data.source.indexed.toLocaleString()} source files in the library · ${pctLabel(data.source.inLibraryPct)}`
-      : undefined
+      : loading
+        ? null
+        : undefined
   );
 
   // Hoisted out of the template because {@const} can't live inside a plain <div>.

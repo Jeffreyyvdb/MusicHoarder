@@ -3,6 +3,7 @@ import {
   formatBytesShort,
   formatCompactCount,
   formatDate,
+  formatElapsed,
   formatDateTime,
   formatFileSize,
   formatRelativeTime,
@@ -95,5 +96,14 @@ describe('formatCompactCount', () => {
     expect(formatCompactCount(33_574_029, 'en')).toBe('33.6M');
     expect(formatCompactCount(94_618, 'en')).toBe('94.6K');
     expect(formatCompactCount(950, 'en')).toBe('950');
+  });
+});
+
+describe('formatElapsed', () => {
+  it('reads 0:00 at the start, where formatDuration reads a dash', () => {
+    expect(formatElapsed(0)).toBe('0:00');
+    expect(formatElapsed(Number.NaN)).toBe('0:00');
+    expect(formatElapsed(95.6)).toBe('1:35');
+    expect(formatElapsed(3725)).toBe('1:02:05');
   });
 });

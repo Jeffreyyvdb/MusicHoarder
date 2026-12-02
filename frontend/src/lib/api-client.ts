@@ -2462,7 +2462,7 @@ export interface TrackLyricsResponse {
   isInstrumental?: boolean | null;
   synced?: string | null;
   plain?: string | null;
-  /** Which service the stored lyrics came from: "Lrclib" | "Genius". */
+  /** Which service the stored lyrics came from: "Lrclib" | "Genius" | "AppleMusic". */
   lyricsOrigin?: string | null;
   /** Genius's id for the lyrics' page, when `lyricsOrigin` is "Genius". */
   geniusSongId?: number | null;
@@ -5011,6 +5011,71 @@ export async function updateSettings(update: SettingsUpdateRequest): Promise<voi
   });
 }
 
+export interface ProviderModuleDto {
+  id: string;
+  category: string;
+  displayName: string;
+  description: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  enabledOverridden: boolean;
+  priority: number;
+  defaultPriority: number;
+  priorityOverridden: boolean;
+  supportsOrdering: boolean;
+  ready: boolean;
+  readinessReason: string | null;
+  updatedAtUtc: string | null;
+}
+
+export interface ProviderCategoryDto {
+  id: string;
+  label: string;
+  description: string;
+  supportsOrdering: boolean;
+  providers: ProviderModuleDto[];
+}
+
+export interface ProviderCatalogResponse {
+  categories: ProviderCategoryDto[];
+}
+
+export async function fetchProviderModules(): Promise<ProviderCatalogResponse> {
+  return requestJson<ProviderCatalogResponse>('/api/settings/providers');
+}
+
+export async function updateProviderModule(
+  id: string,
+  enabled: boolean | null
+): Promise<ProviderModuleDto> {
+  return requestJson<ProviderModuleDto>(`/api/settings/providers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled })
+  });
+}
+
+export async function reorderProviderCategory(
+  category: string,
+  order: string[]
+): Promise<ProviderCategoryDto> {
+  return requestJson<ProviderCategoryDto>(
+    `/api/settings/providers/categories/${encodeURIComponent(category)}/order`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ order })
+    }
+  );
+}
+
+export async function resetProviderCategory(category: string): Promise<ProviderCategoryDto> {
+  return requestJson<ProviderCategoryDto>(
+    `/api/settings/providers/categories/${encodeURIComponent(category)}/reset`,
+    {
+      method: 'POST'
+    }
+  );
+}
+
 export type YouTubeSignInState = 'signedIn' | 'signedOut' | 'unknown';
 
 export interface YouTubeCookieCheck {
@@ -6229,6 +6294,31 @@ export interface ListeningRecentStream {
   playedAtUtc: string;
 }
 
+export interface ListeningSkippedTrack {
+  songId: number;
+  title: string;
+  artist?: string;
+  album?: string;
+  skips: number;
+  /** Plays of the song in the same range: a skipped song still counted as a play. */
+  plays: number;
+  /** Where in the song Next was usually pressed; absent when no skip carried a position. */
+  medianPositionSeconds?: number | null;
+}
+
+export interface ListeningSkippedArtist {
+  name: string;
+  skips: number;
+  plays: number;
+}
+
+/** Next presses in the range: only the ones a person made, never a song ending. */
+export interface ListeningSkips {
+  total: number;
+  topTracks: ListeningSkippedTrack[];
+  topArtists: ListeningSkippedArtist[];
+}
+
 export interface ListeningStats {
   range: ListeningRange;
   fromUtc?: string;
@@ -6245,6 +6335,26 @@ export interface ListeningStats {
   days: ListeningDay[];
   facts: ListeningFacts;
   recent: ListeningRecentStream[];
+  skips?: ListeningSkips;
+}
+
+export type ListeningSkipSource = 'app' | 'system' | 'widget' | 'assistant';
+
+/** One Next a person pressed. `id` is made on the device, so sending one twice counts it once. */
+export interface ListeningSkip {
+  id: string;
+  songId: number;
+  skippedAtUtc: string;
+  positionSeconds: number | null;
+  source: ListeningSkipSource;
+}
+
+export async function postListeningSkips(skips: readonly ListeningSkip[]): Promise<void> {
+  await requestJson<{ recorded: number }>('/api/listening/skips', {
+    method: 'POST',
+    body: JSON.stringify({ skips }),
+    keepalive: true
+  });
 }
 
 /** The caller's own listening stats; the offset puts the clock and the day buckets in local time. */

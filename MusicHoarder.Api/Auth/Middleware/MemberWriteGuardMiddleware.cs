@@ -86,6 +86,7 @@ public sealed partial class MemberWriteGuardMiddleware
         Song("POST", "like", Capability.TrackListening),
         Song("DELETE", "like", Capability.TrackListening),
         Song("POST", "played", Capability.TrackListening),
+        new("POST", new Regex(@"^/api/listening/skips/?$", RegexOptions.IgnoreCase), Capability.TrackListening),
 
         // The caller's own playlists. Playlist rows are filtered to their owner, so an id that is not
         // the caller's is a 404, and every song added is checked against what the caller may read —

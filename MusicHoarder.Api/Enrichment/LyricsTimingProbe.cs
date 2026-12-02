@@ -49,6 +49,10 @@ public sealed class LyricsTimingProbe(
     /// <summary>True when the probe is switched on and transcription is configured.</summary>
     public bool IsAvailable => options.CurrentValue.EnableAiProbe && transcriber.IsConfigured;
 
+    /// <summary>True when the probe is switched on and transcription is configured + runtime-enabled.</summary>
+    public async Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
+        options.CurrentValue.EnableAiProbe && await transcriber.IsAvailableAsync(ct).ConfigureAwait(false);
+
     /// <summary>
     /// Probes one song and returns the verdict. Does NOT write to <paramref name="song"/> — the caller decides
     /// whether to persist, because the sweep and the on-demand endpoint report differently. Returns null when
@@ -60,7 +64,7 @@ public sealed class LyricsTimingProbe(
         SongMetadata song, string audioFilePath, TranscriptionPurpose purpose, CancellationToken ct = default)
     {
         var opts = options.CurrentValue;
-        if (!IsAvailable)
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
             return null;
 
         var lrcLines = LyricsTimingValidator.ParseLrc(song.SyncedLyrics);
@@ -85,6 +89,10 @@ public sealed class LyricsTimingProbe(
                 window,
                 retry => transcriber.TranscribeClipAsync(audioFilePath, start, window, BuildPrompt(song), ct, retry),
                 ct);
+        }
+        catch (TranscriptionUnavailableException)
+        {
+            return null;
         }
         catch (Exception ex) when (ex is OperationCanceledException or TranscriptionRateLimitedException)
         {

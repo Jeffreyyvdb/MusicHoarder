@@ -72,7 +72,7 @@ const player: PlayerPort = {
   startQueue: (songs, index) => playerStore.startQueue(songs, index),
   pause: () => playerStore.pause(),
   resume: () => playerStore.resume(),
-  next: () => playerStore.playNext(),
+  next: () => playerStore.playNext('assistant'),
   previous: () => playerStore.playPrevious(),
   seek: (seconds) => playerStore.seek(seconds)
 };

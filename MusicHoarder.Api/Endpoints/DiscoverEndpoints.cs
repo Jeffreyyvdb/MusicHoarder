@@ -9,6 +9,7 @@ using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -36,8 +37,14 @@ public static class DiscoverEndpoints
                 ISpotifyPlaylistArchive archive,
                 IOptions<MusicEnricherOptions> options,
                 MusicHoarderDbContext db,
+                IProviderRegistry providerRegistry,
                 CancellationToken ct) =>
             {
+                if (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+                    return Results.Json(
+                        new { error = "provider_disabled", message = "Spotify Playlist Archive is switched off in Settings." },
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
                 var take = Math.Clamp(limit ?? options.Value.DiscoverPlaylistLimit, 1, 100);
 
                 var playlists = await archive.BrowseAsync(search, take, ct);
@@ -59,8 +66,14 @@ public static class DiscoverEndpoints
                 IMemoryCache cache,
                 ICurrentUserAccessor currentUser,
                 MusicHoarderDbContext db,
+                IProviderRegistry providerRegistry,
                 CancellationToken ct) =>
             {
+                if (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+                    return Results.Json(
+                        new { error = "provider_disabled", message = "Spotify Playlist Archive is switched off in Settings." },
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
                 var archived = await archive.GetTracksAsync(id, ct);
                 if (archived is null)
                     return Results.NotFound(new
@@ -117,6 +130,7 @@ public static class DiscoverEndpoints
                 ILoggerFactory loggerFactory,
                 IYouTubePlaylistReader youTubePlaylists,
                 MusicHoarderDbContext db,
+                IProviderRegistry providerRegistry,
                 CancellationToken ct) =>
             {
                 if (!PlaylistUrlParser.TryParse(body.Url, out var provider, out var playlistId))
@@ -148,7 +162,7 @@ public static class DiscoverEndpoints
 
                 if (provider == PlaylistUrlParser.Spotify)
                     return await ResolveSpotifyAsync(
-                        playlistId, spotifyApi, archive, db, loggerFactory.CreateLogger("Discover"), ct);
+                        playlistId, spotifyApi, archive, db, loggerFactory.CreateLogger("Discover"), ct, providerRegistry);
 
                 var deezerPlaylist = await deezer.GetPlaylistAsync(playlistId, ct);
                 if (deezerPlaylist is null)
@@ -241,7 +255,8 @@ public static class DiscoverEndpoints
         ISpotifyPlaylistArchive archive,
         MusicHoarderDbContext db,
         ILogger logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
         var live = await TryLookupSpotifyPlaylistAsync(spotifyApi, playlistId, logger, ct);
         if (live is { Found: true, Playlist: { } p })
@@ -250,6 +265,16 @@ public static class DiscoverEndpoints
                 .AnyAsync(s => s.SourceType == WishlistSourceType.Playlist && s.SpotifyPlaylistId == playlistId, ct);
             return Results.Ok(new ResolvePlaylistResponse(
                 PlaylistUrlParser.Spotify, p.SpotifyId, p.Name, p.ImageUrl, p.TrackCount, subscribed));
+        }
+
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+        {
+            return Results.NotFound(new
+            {
+                error = "not_found",
+                message = "Could not resolve that Spotify playlist via the live API, and the Spotify Playlist Archive is switched off in Settings.",
+            });
         }
 
         var archived = await archive.GetTracksAsync(playlistId, ct);

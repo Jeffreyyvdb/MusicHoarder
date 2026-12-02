@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Quality.Jev;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -49,16 +50,20 @@ public static class QualityTrialEndpoints
         return app;
     }
 
-    private static IResult GetStatus(
+    private static async Task<IResult> GetStatus(
         IDecisionClient client,
         IOptionsMonitor<JevGradingOptions> options,
-        IOptionsMonitor<QualityGradingOptions> grading)
+        IOptionsMonitor<QualityGradingOptions> grading,
+        IProviderRegistry providerRegistry,
+        CancellationToken ct)
     {
         var o = options.CurrentValue;
+        var enabled = await providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingJev, ct);
+        var configured = await client.IsAvailableAsync(ct);
         return Results.Ok(new
         {
-            enabled = o.Enabled,
-            configured = client.IsConfigured,
+            enabled,
+            configured,
             models = o.ModelList,
             primaryModel = o.PrimaryModel,
             incumbentModel = grading.CurrentValue.Model,
@@ -85,7 +90,7 @@ public static class QualityTrialEndpoints
         string? kind, int? limit, GraderTrialRunner runner, IDecisionClient client, CancellationToken ct)
     {
         if (ParseKind(kind) is not { } k) return BadKind();
-        if (!client.IsConfigured) return NotConfigured();
+        if (!await client.IsAvailableAsync(ct)) return NotConfigured();
         var result = await runner.RunAsync(k, Math.Clamp(limit ?? 50, 1, MaxRunLimit), GraderRunSource.Manual, ct);
         return Results.Ok(result);
     }
@@ -94,7 +99,7 @@ public static class QualityTrialEndpoints
         string? kind, int? limit, bool? includeIncumbent, GraderTrialRunner runner, IDecisionClient client, CancellationToken ct)
     {
         if (ParseKind(kind) is not { } k) return BadKind();
-        if (!client.IsConfigured) return NotConfigured();
+        if (!await client.IsAvailableAsync(ct)) return NotConfigured();
         var result = await runner.RunStabilityAsync(k, Math.Clamp(limit ?? 100, 1, MaxRunLimit), includeIncumbent == true, ct);
         return Results.Ok(result);
     }

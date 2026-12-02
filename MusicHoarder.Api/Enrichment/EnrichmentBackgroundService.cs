@@ -4,6 +4,7 @@ using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -454,6 +455,8 @@ public class EnrichmentBackgroundService(
         }
     }
 
+    private sealed record DueLyricsRecheck(int Id, bool BypassCooldown);
+
     /// <summary>
     /// Re-queries LRCLIB for songs whose lyrics resolved to something a later query could improve —
     /// <see cref="LyricsStatus.NotFound"/>, <see cref="LyricsStatus.Failed"/>, or unsynced-only. LRCLIB
@@ -470,34 +473,46 @@ public class EnrichmentBackgroundService(
 
         try
         {
-            List<int> ids;
+            List<DueLyricsRecheck> candidates;
             using (var scope = scopeFactory.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-                ids = await db.Songs
-                    .IgnoreQueryFilters()
-                    .AsNoTracking()
-                    .WhereReadyForLyricsRecheck(DateTime.UtcNow)
+                var query = db.Songs.IgnoreQueryFilters().AsNoTracking();
+                DateTime? sourcesChangedAt = null;
+                var registry = scope.ServiceProvider.GetService<IProviderRegistry>();
+                if (registry is not null)
+                {
+                    var providers = await registry.GetEnabledAsync(
+                        ProviderCategory.Lyrics, scope.ServiceProvider.GetServices<ILyricsProvider>(), p => p.ModuleId, ct);
+                    if (providers.Count == 0)
+                        return;
+                    sourcesChangedAt = await registry.GetLatestChangeAsync(providers.Select(p => p.ModuleId), ct);
+                    if (!providers.Any(p => p.SupportsSyncedLyrics))
+                        query = query.Where(s => s.PlainLyrics == null || s.PlainLyrics == "");
+                }
+
+                var now = DateTime.UtcNow;
+                candidates = await query.WhereReadyForLyricsRecheck(now, sourcesChangedAt)
                     // Never-checked songs (null schedule) first, then the longest-overdue, so nothing
                     // starves behind a growing backlog.
                     .OrderBy(s => s.LyricsNextRecheckAfterUtc)
                     .ThenBy(s => s.Id)
                     .Take(opts.LyricsRecheckBatchSize)
-                    .Select(s => s.Id)
+                    .Select(s => new DueLyricsRecheck(s.Id, s.LyricsNextRecheckAfterUtc > now))
                     .ToListAsync(ct);
             }
 
-            if (ids.Count == 0)
+            if (candidates.Count == 0)
                 return;
 
             var upgraded = 0;
             using var gate = new SemaphoreSlim(opts.LyricsBackfillConcurrency);
-            await Task.WhenAll(ids.Select(async id =>
+            await Task.WhenAll(candidates.Select(async candidate =>
             {
                 await gate.WaitAsync(ct);
                 try
                 {
-                    if (await orchestrator.RecheckLyricsForSongAsync(id, force: false, ct))
+                    if (await orchestrator.RecheckLyricsForSongAsync(candidate.Id, candidate.BypassCooldown, ct))
                         Interlocked.Increment(ref upgraded);
                 }
                 finally
@@ -508,7 +523,7 @@ public class EnrichmentBackgroundService(
 
             logger.LogInformation(
                 "Lyrics re-check sweep upgraded {Upgraded}/{Total} songs against LRCLIB",
-                upgraded, ids.Count);
+                upgraded, candidates.Count);
 
             if (upgraded > 0)
                 jobManager.TryStartJob(JobType.Build, out _, out _);
@@ -575,7 +590,7 @@ public class EnrichmentBackgroundService(
             }
             finally
             {
-                pipelineChannel.MarkProcessed();
+                pipelineChannel.MarkProcessed(songId);
             }
         }
 

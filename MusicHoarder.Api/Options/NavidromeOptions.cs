@@ -44,9 +44,11 @@ public class NavidromeOptions
     [Range(0, 30)]
     public int FuzzyDurationToleranceSeconds { get; set; } = 8;
 
-    public bool IsConfigured =>
-        Enabled
-        && !string.IsNullOrWhiteSpace(BaseUrl)
+    /// <summary>True when Navidrome connection credentials are present, ignoring <see cref="Enabled"/>.</summary>
+    public bool HasConnection =>
+        !string.IsNullOrWhiteSpace(BaseUrl)
         && !string.IsNullOrWhiteSpace(Username)
         && !string.IsNullOrWhiteSpace(Password);
+
+    public bool IsConfigured => Enabled && HasConnection;
 }

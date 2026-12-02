@@ -46,6 +46,25 @@ public class NavidromeLikeReconcilerTests
         Assert.False((await db.Songs.SingleAsync()).LikeLastSyncedValue);
     }
 
+    [Fact]
+    public async Task A_base_recorded_before_targets_existed_still_counts_on_the_first_sweep_after_the_upgrade()
+    {
+        await using var db = CreateDb();
+        // Synced liked before the upgrade (no target column then), unliked in MH since.
+        var song = Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: true);
+        song.LikeLastSyncedTarget = null;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")], Starred = { "nav1" } };
+        await Reconciler(db, client).ReconcileAllAsync(default);
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.False(updated.IsLiked); // the unlike is pushed, not reversed by a pull
+        Assert.DoesNotContain("nav1", client.Starred);
+        Assert.Equal(DefaultTarget, updated.LikeLastSyncedTarget);
+    }
+
     // ── Pull (Navidrome → MH) ────────────────────────────────────────────────
 
     [Fact]

@@ -255,7 +255,9 @@
          metaFrom lg: at md the meta starved the greeting down to "Good ev…". -->
     <PageToolbarV2
       title={greeting}
-      meta="{trackListSongs.length.toLocaleString()} tracks · {allAlbums.length.toLocaleString()} albums · {artistGroups.length.toLocaleString()} artists"
+      meta={songsStore.loaded || songsStore.error
+        ? `${trackListSongs.length.toLocaleString()} tracks · ${allAlbums.length.toLocaleString()} albums · ${artistGroups.length.toLocaleString()} artists`
+        : null}
       metaFrom="lg"
     />
 

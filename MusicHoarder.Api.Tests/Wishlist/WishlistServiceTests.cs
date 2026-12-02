@@ -375,6 +375,111 @@ public class WishlistServiceTests
     }
 
     [Fact]
+    public async Task SyncSource_SpotifyPlaylist_RefreshesNameAndCover()
+    {
+        await using var db = CreateDbContext();
+        var source = new WishlistSource
+        {
+            OwnerUserId = Owner,
+            SourceType = WishlistSourceType.Playlist,
+            SpotifyPlaylistId = "sp1",
+            Name = "Old name",
+            ImageUrl = "https://mosaic.scdn.co/old",
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+
+        var api = new FakeSpotifyApi
+        {
+            PlaylistTracks = [Track("a", "Song A")],
+            Playlists = [new SpotifyPlaylistItem("sp1", "New name", null, "https://mosaic.scdn.co/new", 1, "me")],
+        };
+        await CreateService(db, api).SyncSourceAsync(Owner, source, default);
+
+        var stored = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("New name", stored.Name);
+        Assert.Equal("https://mosaic.scdn.co/new", stored.ImageUrl);
+    }
+
+    [Fact]
+    public async Task SyncSource_SpotifyPlaylist_KeepsNameAndCoverWhenSpotifyCannotDescribeIt()
+    {
+        await using var db = CreateDbContext();
+        var source = new WishlistSource
+        {
+            OwnerUserId = Owner,
+            SourceType = WishlistSourceType.Playlist,
+            SpotifyPlaylistId = "sp1",
+            Name = "Kept name",
+            ImageUrl = "https://mosaic.scdn.co/kept",
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+
+        var api = new FakeSpotifyApi { PlaylistTracks = [Track("a", "Song A")] };
+        await CreateService(db, api).SyncSourceAsync(Owner, source, default);
+
+        var stored = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("Kept name", stored.Name);
+        Assert.Equal("https://mosaic.scdn.co/kept", stored.ImageUrl);
+    }
+
+    [Fact]
+    public async Task SyncSource_SpotifyPlaylist_AFailedCoverLookupStillCompletesTheSync()
+    {
+        await using var db = CreateDbContext();
+        var source = new WishlistSource
+        {
+            OwnerUserId = Owner,
+            SourceType = WishlistSourceType.Playlist,
+            SpotifyPlaylistId = "sp1",
+            Name = "Kept name",
+            ImageUrl = "https://mosaic.scdn.co/kept",
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+
+        var api = new FakeSpotifyApi { PlaylistTracks = [Track("a", "Song A")], PlaylistLookupFails = true };
+        var result = await CreateService(db, api).SyncSourceAsync(Owner, source, default);
+
+        Assert.Equal(1, result.Added);
+        var stored = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
+        Assert.NotNull(stored.LastSyncedAtUtc);
+        Assert.Equal("https://mosaic.scdn.co/kept", stored.ImageUrl);
+    }
+
+    [Fact]
+    public async Task SyncSource_DeezerPlaylist_UnchangedChecksum_StillRefreshesNameAndCover()
+    {
+        await using var db = CreateDbContext();
+        var source = new WishlistSource
+        {
+            OwnerUserId = Owner,
+            SourceType = WishlistSourceType.DeezerPlaylist,
+            DeezerPlaylistId = "pl1",
+            Name = "Old name",
+            ImageUrl = "old-cover",
+            RemoteChecksum = "chk-1",
+            TracksRecordedAtUtc = DateTime.UtcNow,
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "New name", null, "new-cover", 1, null, "chk-1");
+
+        await CreateService(db, new FakeSpotifyApi(), deezer).SyncSourceAsync(Owner, source, default);
+
+        var stored = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("New name", stored.Name);
+        Assert.Equal("new-cover", stored.ImageUrl);
+    }
+
+    [Fact]
     public async Task CreateOrUpdateSource_DeezerPlaylist_ResolvesNameAndCoverFromDeezer()
     {
         await using var db = CreateDbContext();
@@ -937,6 +1042,7 @@ public class WishlistServiceTests
         public List<SpotifyTrackItem> LikedSongs { get; set; } = [];
         public List<SpotifyTrackItem> PlaylistTracks { get; set; } = [];
         public List<SpotifyPlaylistItem> Playlists { get; set; } = [];
+        public bool PlaylistLookupFails { get; set; }
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
@@ -955,6 +1061,8 @@ public class WishlistServiceTests
 
         public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default)
         {
+            if (PlaylistLookupFails)
+                throw new HttpRequestException("Spotify answered 500", null, System.Net.HttpStatusCode.InternalServerError);
             var match = Playlists.FirstOrDefault(p => p.SpotifyId == playlistId);
             return Task.FromResult(match is null
                 ? new SpotifyPlaylistLookupResult(false, null, true, "not found")

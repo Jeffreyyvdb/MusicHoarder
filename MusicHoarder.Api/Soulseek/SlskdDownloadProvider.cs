@@ -3,6 +3,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Soulseek;
 
@@ -27,14 +28,18 @@ namespace MusicHoarder.Api.Soulseek;
 public class SlskdDownloadProvider(
     SlskdFileFetcher fetcher,
     IOptionsMonitor<SlskdOptions> options,
-    ILogger<SlskdDownloadProvider> logger) : IDownloadProvider, IUpgradeProvider
+    ILogger<SlskdDownloadProvider> logger,
+    IProviderRegistry? providerRegistry = null) : IDownloadProvider, IUpgradeProvider
 {
     public string Name => "slskd";
+
+    private bool HasRuntimeConnection(SlskdOptions opts) =>
+        providerRegistry is not null ? opts.HasConnection : opts.IsConfigured;
 
     public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!HasRuntimeConnection(opts))
             return DownloadResult.Missing("slskd not configured");
 
         try
@@ -93,13 +98,13 @@ public class SlskdDownloadProvider(
 
     /// <summary>Soulseek can beat any target when configured — peers may hold a higher-tier or
     /// higher-bitrate copy; the actual "is it better" filtering happens per-candidate below.</summary>
-    public bool CanUpgrade(UpgradeFloor floor) => options.CurrentValue.IsConfigured;
+    public bool CanUpgrade(UpgradeFloor floor) => HasRuntimeConnection(options.CurrentValue);
 
     public async Task<DownloadResult> DownloadBetterAsync(
         DownloadRequest req, UpgradeFloor floor, CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!HasRuntimeConnection(opts))
             return DownloadResult.Missing("slskd not configured");
 
         try

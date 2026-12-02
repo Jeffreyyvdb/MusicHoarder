@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
   const version = $derived(page.data.appVersion as string | null | undefined);
 
@@ -38,6 +39,8 @@
           {link.label}
         </a>
       {/each}
+      <!-- The nav bar has no room for the theme menu on a phone, so it lives here below md. -->
+      <ThemeToggle class="size-11 md:hidden" />
     </nav>
   </div>
 </footer>

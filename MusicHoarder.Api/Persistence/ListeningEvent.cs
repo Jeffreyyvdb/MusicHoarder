@@ -14,8 +14,6 @@ namespace MusicHoarder.Api.Persistence;
 /// </summary>
 public class ListeningEvent
 {
-    public const int MaxTextLength = 512;
-
     public long Id { get; set; }
 
     /// <summary>The listener, not the song's owner.</summary>
@@ -32,19 +30,20 @@ public class ListeningEvent
     public string? Genre { get; set; }
     public int? DurationSeconds { get; set; }
 
-    public static ListeningEvent From(Guid userId, SongMetadata song, DateTime playedAtUtc) => new()
+    public static ListeningEvent From(Guid userId, SongMetadata song, DateTime playedAtUtc)
     {
-        UserId = userId,
-        SongId = song.Id,
-        PlayedAtUtc = playedAtUtc,
-        Title = Clip(song.Title) ?? Clip(song.FileName) ?? string.Empty,
-        Artist = Clip(song.Artist),
-        AlbumArtist = Clip(song.AlbumArtist),
-        Album = Clip(song.Album),
-        Genre = Clip(song.Genre),
-        DurationSeconds = song.DurationSeconds,
-    };
-
-    private static string? Clip(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Length <= MaxTextLength ? value : value[..MaxTextLength];
+        var tags = SongTags.Of(song);
+        return new()
+        {
+            UserId = userId,
+            SongId = song.Id,
+            PlayedAtUtc = playedAtUtc,
+            Title = tags.Title,
+            Artist = tags.Artist,
+            AlbumArtist = tags.AlbumArtist,
+            Album = tags.Album,
+            Genre = tags.Genre,
+            DurationSeconds = tags.DurationSeconds,
+        };
+    }
 }

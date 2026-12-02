@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -324,13 +325,17 @@ public static class WishlistEndpoints
             .WithSummary("Run one album-completion pass now and report what it queued, skipped, or why it did nothing.")
             .RequireAdmin();
 
-        group.MapPost("/download", (JobManager jobManager, IOptions<MusicEnricherOptions> options) =>
+        group.MapPost("/download", async (JobManager jobManager, IOptions<MusicEnricherOptions> options,
+                IProviderRegistry registry, CancellationToken ct) =>
             {
                 var opts = options.Value;
                 if (!opts.EnableWishlistDownloads)
                     return Results.Conflict(new { message = "Wishlist downloads are disabled (MusicEnricher:EnableWishlistDownloads)." });
                 if (string.IsNullOrWhiteSpace(opts.DownloadDirectory))
                     return Results.Conflict(new { message = "No download directory is configured (MusicEnricher:DownloadDirectory)." });
+
+                if (!await registry.HasAnyEnabledAsync(ProviderCategory.Download, ct))
+                    return Results.Conflict(new { message = "All wishlist download providers are disabled." });
 
                 if (!jobManager.TryStartJob(JobType.Download, out var jobId, out _))
                     return Results.Conflict(new { message = "A download job is already running." });

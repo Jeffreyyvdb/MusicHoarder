@@ -93,6 +93,7 @@ public class EnrichmentOrchestratorPropertyTests
             providers,
             new NoLyrics(),
             new NoLyrics(),
+            new NoLyrics(),
             options,
             new FixedSettings(new EffectiveSettings(
                 o.EnableAcoustIdProvider, o.EnableMusicBrainzWebProvider, o.EnableSpotifyApiProvider,
@@ -103,7 +104,7 @@ public class EnrichmentOrchestratorPropertyTests
             NullLogger<EnrichmentOrchestrator>.Instance);
     }
 
-    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService
+    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService, IAppleMusicLyricsService
     {
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default) =>
             Task.FromResult<LyricsResult?>(null);

@@ -25,6 +25,7 @@
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import AlbumPage from '#lib/components/file-browser/AlbumPage.svelte';
@@ -36,6 +37,7 @@
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
+  import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
@@ -131,6 +133,8 @@
   const songCount = $derived(songsStore.songs.length);
   const isLoading = $derived(songsStore.isLoading);
   const loadError = $derived(songsStore.error);
+  /** The library has not arrived yet: controls that need it hold their place, disabled. */
+  const libraryPending = $derived(!songsStore.loaded && !loadError);
 
   // Friend sessions reuse this page over the grant-scoped dataset; pipeline vocabulary
   // (enrichment %, provider badges, origin/status chips) is owner-only and hidden for them.
@@ -308,6 +312,8 @@
   const albumFilterLoading = $derived(
     albumFilterKey !== '' && albumFilterResult.key !== albumFilterKey
   );
+  /** An artist page's songs come from the library and the artist's albums: both have to be in. */
+  const artistPending = $derived(libraryPending || albumFilterLoading);
   const scopedAlbums = $derived(
     !isAlbumFilterActive
       ? allAlbums
@@ -387,6 +393,9 @@
   // aside while a search is typed: then the grid is the answer.
   const showArtistShelves = $derived(isAdmin(page.data.user) && query.trim() === '');
   let artistShelvesInView = $state(false);
+  // The grid (even its skeleton) waits until the shelves above it have answered, so they never
+  // land on top of a grid already on screen and push it down.
+  const shelvesPending = $derived(showArtistShelves && !artistShelves.settled);
   const filteredArtists = $derived.by(() => filterBySearch(artistSearchIndex, searchTerms(query)));
 
   // Artist portraits: one bulk request per label set (cached rows come back at once and point
@@ -776,6 +785,8 @@
   // "N of M" whenever anything narrows the list, since the search field and the filter tokens
   // scroll away. The desktop bar has room for the old summary (size, sort, % enriched).
   const toolbarMeta = $derived.by(() => {
+    // "0 tracks" before the library has arrived is not a count: keep the line, not a wrong number.
+    if (libraryPending) return null;
     if (isListTab) {
       const { sorted, songs, stats, sortKey, sortDir } = listView;
       const head = countSummary(sorted.length, songs.length, 'track');
@@ -796,16 +807,16 @@
   });
 
   const artistMeta = $derived.by(() => {
-    // Held open (not dropped) while this artist's albums load, so the title doesn't jump when the
-    // counts land.
-    if (albumFilterLoading) return '\u00a0';
+    // Held open (not dropped) while this artist's songs and albums load, so the title doesn't jump
+    // or flash "0 tracks" when the library arrives after the album filter.
+    if (artistPending) return '\u00a0';
     const albums = `${artistAlbums.length} album${artistAlbums.length === 1 ? '' : 's'}`;
     // "tracks", as the nav, the Artists list and every other count say.
     const tracks = `${artistSongs.length} track${artistSongs.length === 1 ? '' : 's'}`;
     return `${albums} · ${tracks}${unreleasedActive ? ' · Unreleased only' : ''}`;
   });
   /** Loaded, and none of this artist's songs are here: a followed artist's page is catalog only. */
-  const ownsNothing = $derived(artistSongs.length === 0 && !albumFilterLoading && !isLoading);
+  const ownsNothing = $derived(artistSongs.length === 0 && !artistPending);
   /** The hero's line: what you have of them (or that you have nothing yet), and the follow. */
   const heroMeta = $derived.by(() => {
     const following = showCatalog && artistPage.data?.follow ? 'Following' : null;
@@ -1011,25 +1022,25 @@
   {/if}
 {/snippet}
 
-{#snippet playPills(onplay: () => void, className = '')}
+{#snippet playPills(onplay: () => void, className = '', disabled = false)}
   {#if compact}
     <!-- Two equal capsules, tint glyph and label: Apple Music's Play / Shuffle. -->
     <div class={cn('flex shrink-0 gap-3 px-4', className)}>
-      <Button variant="gray" size="pill" class="text-primary flex-1" onclick={onplay}>
+      <Button variant="gray" size="pill" class="text-primary flex-1" {disabled} onclick={onplay}>
         <Play fill="currentColor" /> Play
       </Button>
       <ShuffleToggle scope={shuffleScopes.library} appearance="pill" class="flex-1" />
     </div>
   {:else}
-    {@render desktopPlayButtons(onplay)}
+    {@render desktopPlayButtons(onplay, disabled)}
   {/if}
 {/snippet}
 
-{#snippet desktopPlayButtons(onplay: () => void)}
+{#snippet desktopPlayButtons(onplay: () => void, disabled = false)}
   <!-- md+: one treatment on Tracks, an album and an artist — Play is the prominent button (the
        view's one primary action), the Shuffle toggle beside it. -->
   <div class="flex shrink-0 gap-2">
-    <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={onplay}>
+    <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" {disabled} onclick={onplay}>
       <Play class="size-4" fill="currentColor" /> Play
     </Button>
     <ShuffleToggle scope={shuffleScopes.library} appearance="sm" />
@@ -1047,10 +1058,11 @@
     filterRow={compact ? undefined : chipRow}
   >
     {#snippet actions()}
-      {#if !compact && listView.sorted.length > 0}
+      {#if !compact && (listView.sorted.length > 0 || libraryPending)}
         <!-- Desktop: Play/Shuffle stay in the bar, labelled. On a phone they are the list's
-             first row instead. They act on the filtered list, so they follow the filters. -->
-        {@render desktopPlayButtons(playList)}
+             first row instead. They act on the filtered list, so they follow the filters. While
+             the library loads they hold their place, disabled, so the bar does not reflow. -->
+        {@render desktopPlayButtons(playList, libraryPending)}
       {/if}
       {@render tracksMenu()}
     {/snippet}
@@ -1083,8 +1095,8 @@
       </button>
     </div>
   {/if}
-  {#if compact && listView.sorted.length > 0}
-    {@render playPills(playList, 'pb-1')}
+  {#if compact && (listView.sorted.length > 0 || libraryPending)}
+    {@render playPills(playList, 'pb-1', libraryPending)}
   {/if}
 {/snippet}
 
@@ -1329,12 +1341,32 @@
         <ArtistActionsV2
           page={showCatalog ? artistPage : null}
           canPlay={artistSongs.length > 0}
+          playPending={artistPending}
           onplay={() => playAll(artistSongs)}
           shuffleScope={shuffleScopes.library}
         />
       </div>
 
-      {#if popularAll.length > 0 || likedArtistSongs.length > 0 || latestRelease}
+      {#if artistPending}
+        <!-- Until the artist's songs are in, the page is the hero and a Popular list of the size it
+             will have. Everything under Popular waits for it too: Popular, You liked and Latest
+             release come from the library, so a section drawn earlier would be pushed down. -->
+        <section aria-busy="true" aria-label="Loading popular songs">
+          <h2 class="text-title-2 mb-1 px-4 md:px-0 md:text-lg">Popular</h2>
+          <ul aria-hidden="true">
+            {#each { length: 5 } as _, i (i)}
+              <li class="flex min-h-16 items-center gap-3 pr-1 pl-4 md:min-h-14 md:pl-2">
+                <span class="w-4 shrink-0"></span>
+                <Skeleton class="size-12 shrink-0 rounded-[6px] md:size-10" />
+                <span class="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <Skeleton class="h-3.5 w-2/5 rounded-full" />
+                  <Skeleton class="h-3 w-3/5 rounded-full" />
+                </span>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {:else if popularAll.length > 0 || likedArtistSongs.length > 0 || latestRelease}
         <div class="grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
           {#if popularAll.length > 0}
             <section aria-labelledby="artist-popular-heading">
@@ -1433,12 +1465,12 @@
         </div>
       {/if}
 
-      {#if showCatalog}
+      {#if showCatalog && !artistPending}
         <ArtistDiscographyV2 state={artistPage} hrefFor={releaseHref} {compact} />
       {/if}
 
       <!-- An artist you follow but own nothing of has only the catalog to show; no empty grid. -->
-      {#if !(showCatalog && ownsNothing)}
+      {#if !artistPending && !(showCatalog && ownsNothing)}
         <section aria-labelledby="artist-albums-heading">
           <h2 id="artist-albums-heading" class="text-title-2 mb-2 px-4 md:px-0 md:text-lg">
             {showCatalog ? 'In your library' : 'Albums'}
@@ -1511,16 +1543,20 @@
       {#if showArtistShelves}
         <ArtistShelvesV2 bind:inView={artistShelvesInView} />
       {/if}
-      <div class="pb-4 md:px-7 md:py-5">
-        <LibraryArtistsGridV2
-          groups={filteredArtists}
-          hrefFor={artistHref}
-          {isLoading}
-          portraits={artistPortraits}
-          indexSuppressed={showArtistShelves && artistShelvesInView}
-          empty={artistsEmpty}
-        />
-      </div>
+      {#if !shelvesPending}
+        <div class="pb-4 md:px-7 md:py-5">
+          <LibraryArtistsGridV2
+            groups={filteredArtists}
+            hrefFor={artistHref}
+            {isLoading}
+            portraits={artistPortraits}
+            indexSuppressed={showArtistShelves && artistShelvesInView}
+            empty={artistsEmpty}
+          />
+        </div>
+      {:else}
+        <span role="status" class="sr-only">Loading artists…</span>
+      {/if}
     {/if}
   </ScrollArea>
 {/if}
