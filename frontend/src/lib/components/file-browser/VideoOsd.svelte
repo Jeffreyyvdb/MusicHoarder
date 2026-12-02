@@ -42,7 +42,7 @@
 {#if holding}
   <div
     transition:fade={{ duration: 120 }}
-    class="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center"
+    class="pointer-events-none absolute inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex justify-center"
   >
     <span
       class="text-subheadline flex items-center gap-1 rounded-full bg-black/70 px-3 py-1 font-semibold text-white"

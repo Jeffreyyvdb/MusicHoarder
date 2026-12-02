@@ -34,10 +34,15 @@ describe('video resume positions', () => {
     expect(readResume('song:1', 240, 6000, storage)).toBeNull();
   });
 
-  it('forgets an old position', () => {
+  it('forgets an old position and prunes expired entries on write', () => {
     const storage = memoryStorage();
     saveResume('song:1', 83, 240, 0, storage);
-    expect(readResume('song:1', 240, RESUME_MAX_AGE_MS + 1, storage)).toBeNull();
+    const afterExpiry = RESUME_MAX_AGE_MS + 1;
+    expect(readResume('song:1', 240, afterExpiry, storage)).toBeNull();
+    saveResume('song:2', 42, 240, afterExpiry, storage);
+    expect(JSON.parse(storage.getItem(RESUME_STORAGE_KEY) ?? '{}')).toEqual({
+      'song:2': { t: 42, at: afterExpiry }
+    });
   });
 
   it('keeps only the newest entries', () => {

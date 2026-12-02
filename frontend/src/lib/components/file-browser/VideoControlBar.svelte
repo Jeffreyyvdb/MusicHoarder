@@ -36,7 +36,8 @@
     pip,
     onToggleFullscreen,
     onTogglePlayback,
-    onScrub
+    onScrub,
+    onFocusChange
   }: {
     expanded: boolean;
     visible: boolean;
@@ -52,6 +53,7 @@
     onToggleFullscreen: (() => void) | null;
     onTogglePlayback: () => void;
     onScrub: (at: { time: number; ratio: number } | null) => void;
+    onFocusChange?: (focused: boolean) => void;
   } = $props();
 
   let scrub = $state<{ time: number; ratio: number } | null>(null);
@@ -78,6 +80,10 @@
       : 'px-3 pt-8 pb-1',
     visible ? 'opacity-100' : 'pointer-events-none opacity-0'
   )}
+  onfocusin={() => onFocusChange?.(true)}
+  onfocusout={(e) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusChange?.(false);
+  }}
 >
   <div class={cn('relative mx-auto w-full', expanded && 'max-w-4xl')}>
     {#if scrub && isCurrent}

@@ -23,7 +23,7 @@
   import { getSongVideoStreamUrl } from '#lib/api-client.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
-  import { cn } from '#lib/utils.ts';
+  import { blurAfterPointerClick, cn } from '#lib/utils.ts';
   import { untrack } from 'svelte';
   import { glide } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import { createVideoFollower } from '#lib/video-follow.ts';
@@ -117,6 +117,7 @@
   const CONTROLS_IDLE_MS = 3000;
 
   let frameEl = $state<HTMLElement | null>(null);
+  let pictureEl = $state<HTMLButtonElement | null>(null);
   let videoEl = $state<HTMLVideoElement | null>(null);
   let videoFailed = $state(false);
   let clipOver = $state(false);
@@ -326,11 +327,13 @@
     if (idleTimer) clearTimeout(idleTimer);
   });
 
+  let barFocused = $state(false);
+
   function scheduleHide() {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      // Not while scrubbing: the bar would vanish under the pointer.
-      if (scrub === null) controlsVisible = false;
+      // Not while scrubbing or a keyboard user is in the bar: it would vanish under them.
+      if (scrub === null && !barFocused) controlsVisible = false;
       else scheduleHide();
     }, CONTROLS_IDLE_MS);
   }
@@ -341,10 +344,16 @@
   }
 
   function hideControls() {
-    if (!isPlaying) return;
+    if (!isPlaying || barFocused) return;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
     controlsVisible = false;
+  }
+
+  function onBarFocusChange(focused: boolean) {
+    barFocused = focused;
+    if (focused) wakeControls();
+    else if (isPlaying) scheduleHide();
   }
 
   // ── Loading ────────────────────────────────────────────────────────────────────────────────
@@ -370,7 +379,8 @@
   // and has only just started (a song already under way is not moved), and saved every 5s of play
   // after that check, so the check reads the position before a fresh start overwrites it. Only on
   // this device's own player: a Connect session playing elsewhere is that device's business.
-  const resumeKey = $derived(streamUrl ?? `song:${songId}`);
+  // Share videos key by song id under a share namespace rather than the token-bearing stream URL.
+  const resumeKey = $derived(streamUrl ? `share:${songId}` : `song:${songId}`);
   const RESUME_IF_BEFORE_S = 3;
   const RESUME_SAVE_EVERY_S = 5;
   const RESUME_CHIP_MS = 6000;
@@ -385,6 +395,7 @@
     untrack(() => {
       resumeChecked = key;
       lastSavedBucket = -1;
+      resumedAt = null;
       if (playerStore.currentTime > RESUME_IF_BEFORE_S) return;
       const at = readResume(key, effectiveDuration);
       if (at === null) return;
@@ -394,8 +405,15 @@
   });
 
   $effect(() => {
+    void resumeKey;
+    if (!isCurrentSong || !playerStore.speedAdjustable) {
+      resumedAt = null;
+    }
+  });
+
+  $effect(() => {
     const time = playerStore.currentTime;
-    if (!isCurrentSong || resumeChecked !== resumeKey) return;
+    if (!isCurrentSong || !playerStore.speedAdjustable || resumeChecked !== resumeKey) return;
     const bucket = Math.floor(time / RESUME_SAVE_EVERY_S);
     if (bucket === lastSavedBucket) return;
     lastSavedBucket = bucket;
@@ -405,7 +423,7 @@
   $effect(
     () => () =>
       untrack(() => {
-        if (isCurrentSong && resumeChecked === resumeKey) {
+        if (isCurrentSong && playerStore.speedAdjustable && resumeChecked === resumeKey) {
           saveResume(resumeKey, playerStore.currentTime, effectiveDuration);
         }
       })
@@ -419,7 +437,7 @@
 
   function startOver() {
     resumedAt = null;
-    playerStore.seek(0);
+    if (isCurrentSong && playerStore.speedAdjustable) playerStore.seek(0);
   }
 
   // ── Skips and volume, with what they show on the picture ──────────────────────────────────
@@ -468,13 +486,14 @@
   let rateBeforeHold = 1;
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
 
-  function armHold() {
+  function armHold(onActivate?: () => void) {
     cancelHoldTimer();
     holdTimer = setTimeout(() => {
       holdTimer = null;
       if (!isPlaying || !playerStore.speedAdjustable || holding) return;
       rateBeforeHold = playerStore.playbackRate;
       holding = true;
+      onActivate?.();
       playerStore.setPlaybackRate(HOLD_RATE);
     }, HOLD_MS);
   }
@@ -494,7 +513,7 @@
   }
 
   $effect(() => {
-    if (holding && !isPlaying) releaseHold();
+    if (holding && (!isPlaying || !playerStore.speedAdjustable)) releaseHold();
   });
   $effect(() => () => untrack(releaseHold));
 
@@ -504,8 +523,19 @@
   $effect(() => {
     const el = videoEl;
     if (!el) return;
-    pipSupported = pictureInPictureSupported(el);
-    return watchPictureInPicture(el, (active) => (pipActive = active));
+    void streamUrl;
+    void songId;
+    void generation;
+    const refresh = () => {
+      pipSupported = pictureInPictureSupported(el);
+    };
+    refresh();
+    el.addEventListener('loadedmetadata', refresh);
+    const stopWatch = watchPictureInPicture(el, (active) => (pipActive = active));
+    return () => {
+      el.removeEventListener('loadedmetadata', refresh);
+      stopWatch();
+    };
   });
 
   function togglePip() {
@@ -520,6 +550,8 @@
   }
   function onVideoPause() {
     if (!pipActive || !isCurrentSong || !playerStore.isPlaying || clipOver) return;
+    // The clip ended on its own: the song keeps playing, so do not pause it.
+    if (videoEl?.ended) return;
     if (playerStore.currentTime + offsetMs / 1000 < 0) return;
     playerStore.pause();
   }
@@ -597,7 +629,7 @@
     swallowClick = false;
     if (e.button !== 0) return;
     pointerStart = { x: e.clientX, y: e.clientY };
-    armHold();
+    armHold(() => (swallowClick = true));
   }
 
   function onPicturePointerMove(e: PointerEvent) {
@@ -615,7 +647,8 @@
   }
 
   function onPictureClick(event: MouseEvent) {
-    if (swallowClick) {
+    blurAfterPointerClick(event);
+    if (swallowClick && event.detail > 0) {
       swallowClick = false;
       return;
     }
@@ -643,10 +676,16 @@
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const zone = tapZone(event.clientX - rect.left, rect.width);
     const now = performance.now();
-    const action = classifyTap({ zone, now, lastTap, burstOpen: tapBurst.isOpen(now) });
+    const action = classifyTap({
+      zone,
+      now,
+      lastTap,
+      burstDirection: tapBurst.activeDirection(now)
+    });
     lastTap = { at: now, zone };
     switch (action.kind) {
       case 'toggle-controls':
+        tapBurst.reset();
         if (controlsVisible && isPlaying) hideControls();
         else wakeControls();
         break;
@@ -654,6 +693,7 @@
         skip(tapBurst, action.direction);
         break;
       case 'fullscreen':
+        tapBurst.reset();
         lastTap = null;
         toggleFullscreen();
         break;
@@ -672,20 +712,21 @@
   // fullscreen, I is picture-in-picture, Esc leaves fullscreen. A key aimed at something that uses
   // it (a field, a slider, a menu, a dialog over the player) is left alone.
   let spaceDown = false;
+  let spaceHeld = false;
 
   function keyIsOurs(e: KeyboardEvent): boolean {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return false;
     const frame = frameEl;
     if (!frame || frame.getClientRects().length === 0) return false;
-    const target = e.target as HTMLElement | null;
+    const target = e.target instanceof Element ? e.target : null;
     if (!target || target === document.body) return true;
     if (
       target.tagName === 'INPUT' ||
       target.tagName === 'TEXTAREA' ||
       target.tagName === 'SELECT' ||
-      target.isContentEditable ||
+      (target instanceof HTMLElement && target.isContentEditable) ||
       target.closest(
-        '[role="slider"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [data-video-lyrics-scroll]'
+        '[role="slider"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="listbox"], [role="option"], [role="textbox"], [role="combobox"], [role="spinbutton"], [data-video-lyrics-scroll]'
       )
     )
       return false;
@@ -702,7 +743,8 @@
       return;
     }
     if (!keyIsOurs(e)) return;
-    const onButton = (e.target as HTMLElement | null)?.closest('button, a') != null;
+    const target = e.target instanceof Element ? e.target : null;
+    const onButton = target !== pictureEl && target?.closest('button, a') != null;
 
     switch (e.key) {
       case ' ':
@@ -710,7 +752,8 @@
         e.preventDefault();
         if (e.repeat || spaceDown) return;
         spaceDown = true;
-        armHold();
+        spaceHeld = false;
+        armHold(() => (spaceHeld = true));
         return;
       case 'k':
       case 'K':
@@ -731,12 +774,14 @@
         return;
       case 'm':
       case 'M':
+        if (!playerStore.speedAdjustable) return;
         e.preventDefault();
         playerStore.toggleMute();
         showVolume();
         return;
       case 'ArrowUp':
       case 'ArrowDown':
+        if (!playerStore.speedAdjustable) return;
         e.preventDefault();
         nudgeVolume(e.key === 'ArrowUp' ? 0.05 : -0.05);
         return;
@@ -758,9 +803,11 @@
 
   function onWindowKeyUp(e: KeyboardEvent) {
     if (e.key !== ' ' || !spaceDown) return;
+    const wasHeld = releaseHold() || spaceHeld;
     spaceDown = false;
+    spaceHeld = false;
     e.preventDefault();
-    if (releaseHold()) return;
+    if (wasHeld) return;
     wakeControls();
     togglePlayback();
   }
@@ -768,6 +815,7 @@
   // A hold must not outlive the window losing focus (its key-up would go elsewhere).
   function onWindowBlur() {
     spaceDown = false;
+    spaceHeld = false;
     pointerStart = null;
     releaseHold();
   }
@@ -838,7 +886,7 @@
     style:width={expanded ? undefined : `${fit.width}px`}
     style:height={expanded ? undefined : `${fit.height}px`}
     onpointerleave={(e) => {
-      if (e.pointerType === 'mouse' && scrub === null) hideControls();
+      if (e.pointerType === 'mouse' && scrub === null && !barFocused) hideControls();
     }}
     role="presentation"
   >
@@ -870,6 +918,7 @@
 
     <!-- The picture's own layer under the chrome: click, tap, double-tap and hold land here. -->
     <button
+      bind:this={pictureEl}
       type="button"
       class={cn(
         'absolute inset-0 z-0 touch-manipulation select-none [-webkit-touch-callout:none] focus-visible:outline-hidden',
@@ -981,6 +1030,7 @@
       onToggleFullscreen={!housing || expanded ? toggleFullscreen : null}
       onTogglePlayback={togglePlayback}
       {onScrub}
+      onFocusChange={onBarFocusChange}
     />
   </div>
 {/snippet}

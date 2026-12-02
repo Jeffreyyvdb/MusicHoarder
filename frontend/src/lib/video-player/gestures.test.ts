@@ -56,32 +56,54 @@ describe('tapZone', () => {
 
 describe('classifyTap', () => {
   it('shows or hides the controls on a single tap, never pauses', () => {
-    expect(classifyTap({ zone: 'center', now: 0, lastTap: null, burstOpen: false })).toEqual({
+    expect(classifyTap({ zone: 'center', now: 0, lastTap: null, burstDirection: null })).toEqual({
       kind: 'toggle-controls'
     });
-    expect(classifyTap({ zone: 'left', now: 0, lastTap: null, burstOpen: false })).toEqual({
+    expect(classifyTap({ zone: 'left', now: 0, lastTap: null, burstDirection: null })).toEqual({
       kind: 'toggle-controls'
     });
   });
 
   it('skips on a double tap on a side', () => {
     const lastTap = { at: 0, zone: 'right' as const };
-    expect(classifyTap({ zone: 'right', now: DOUBLE_TAP_MS, lastTap, burstOpen: false })).toEqual({
+    expect(
+      classifyTap({ zone: 'right', now: DOUBLE_TAP_MS, lastTap, burstDirection: null })
+    ).toEqual({
       kind: 'skip',
       direction: 1
     });
   });
 
-  it('keeps skipping on single taps while a side burst is open', () => {
-    expect(classifyTap({ zone: 'left', now: 5000, lastTap: null, burstOpen: true })).toEqual({
+  it('keeps skipping on single taps while a side burst is open on the same side', () => {
+    expect(classifyTap({ zone: 'left', now: 5000, lastTap: null, burstDirection: -1 })).toEqual({
       kind: 'skip',
       direction: -1
     });
   });
 
+  it('does not continue a burst on the opposite side with a single tap', () => {
+    expect(
+      classifyTap({
+        zone: 'left',
+        now: 450,
+        lastTap: { at: 100, zone: 'right' },
+        burstDirection: 1
+      })
+    ).toEqual({ kind: 'toggle-controls' });
+    // A double tap on the opposite side still skips in that direction.
+    expect(
+      classifyTap({
+        zone: 'left',
+        now: 600,
+        lastTap: { at: 450, zone: 'left' },
+        burstDirection: 1
+      })
+    ).toEqual({ kind: 'skip', direction: -1 });
+  });
+
   it('goes fullscreen on a double tap in the middle', () => {
     const lastTap = { at: 0, zone: 'center' as const };
-    expect(classifyTap({ zone: 'center', now: 100, lastTap, burstOpen: true })).toEqual({
+    expect(classifyTap({ zone: 'center', now: 100, lastTap, burstDirection: 1 })).toEqual({
       kind: 'fullscreen'
     });
   });
@@ -92,11 +114,16 @@ describe('classifyTap', () => {
         zone: 'right',
         now: DOUBLE_TAP_MS + 1,
         lastTap: { at: 0, zone: 'right' },
-        burstOpen: false
+        burstDirection: null
       })
     ).toEqual({ kind: 'toggle-controls' });
     expect(
-      classifyTap({ zone: 'right', now: 100, lastTap: { at: 0, zone: 'left' }, burstOpen: false })
+      classifyTap({
+        zone: 'right',
+        now: 100,
+        lastTap: { at: 0, zone: 'left' },
+        burstDirection: null
+      })
     ).toEqual({ kind: 'toggle-controls' });
   });
 });

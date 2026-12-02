@@ -31,8 +31,18 @@
     if (!el || pending === null || el.seeking || el.readyState < 1) return;
     const target = Math.min(pending, Number.isFinite(el.duration) ? el.duration : pending);
     pending = null;
-    if (Math.abs(el.currentTime - target) > 0.2) el.currentTime = target;
+    if (Math.abs(el.currentTime - target) > 0.2) {
+      el.currentTime = target;
+    } else if (!hasFrame) {
+      if (el.readyState >= 2) hasFrame = true;
+      else el.currentTime = target;
+    }
   }
+
+  $effect(() => {
+    void src;
+    hasFrame = false;
+  });
 
   $effect(() => {
     pending = Math.max(0, time + offsetS);
@@ -55,6 +65,10 @@
       class="size-full object-contain transition-opacity duration-100"
       class:opacity-0={!hasFrame}
       onloadedmetadata={pump}
+      onloadeddata={() => {
+        if (videoEl && !videoEl.seeking && pending === null) hasFrame = true;
+        pump();
+      }}
       onseeked={() => {
         hasFrame = true;
         pump();

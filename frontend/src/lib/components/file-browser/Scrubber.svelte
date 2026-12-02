@@ -68,9 +68,10 @@
   }
 
   function onPointerUp(e: PointerEvent) {
+    if (dragging) (e.currentTarget as HTMLElement).blur();
     dragging = false;
     // A mouse is still over the bar after a drag, so its hover preview stays.
-    if (e.pointerType !== 'mouse') onscrub?.(null);
+    if (e.pointerType !== 'mouse' || e.type === 'pointercancel') onscrub?.(null);
   }
 
   function onKeyDown(e: KeyboardEvent) {

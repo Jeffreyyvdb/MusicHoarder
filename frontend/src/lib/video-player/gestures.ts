@@ -32,8 +32,8 @@ export interface SkipBurst {
    * and the burst's running total (`total`, signed), which is what the on-screen hint shows.
    */
   press(direction: SkipDirection, now: number): { by: number; total: number };
-  /** Whether a press at `now` would join the open burst. */
-  isOpen(now: number): boolean;
+  /** The open burst's direction at `now`, or null when no burst is open. */
+  activeDirection(now: number): SkipDirection | null;
   reset(): void;
 }
 
@@ -68,7 +68,9 @@ export function createSkipBurst({
       total += by;
       return { by: by * dir, total: total * dir };
     },
-    isOpen,
+    activeDirection(now) {
+      return isOpen(now) ? (direction as SkipDirection) : null;
+    },
     reset() {
       direction = 0;
       total = 0;
@@ -103,15 +105,15 @@ export function classifyTap({
   zone,
   now,
   lastTap,
-  burstOpen
+  burstDirection
 }: {
   zone: TapZone;
   now: number;
   lastTap: { at: number; zone: TapZone } | null;
-  burstOpen: boolean;
+  burstDirection: SkipDirection | null;
 }): TapAction {
   const side: SkipDirection | 0 = zone === 'left' ? -1 : zone === 'right' ? 1 : 0;
-  if (side !== 0 && burstOpen) return { kind: 'skip', direction: side };
+  if (side !== 0 && side === burstDirection) return { kind: 'skip', direction: side };
   const double = lastTap !== null && now - lastTap.at <= DOUBLE_TAP_MS && lastTap.zone === zone;
   if (!double) return { kind: 'toggle-controls' };
   return side === 0 ? { kind: 'fullscreen' } : { kind: 'skip', direction: side };

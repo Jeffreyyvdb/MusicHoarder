@@ -49,9 +49,10 @@ function read(storage: Storage | null): ResumeMap {
   }
 }
 
-function write(storage: Storage | null, map: ResumeMap) {
+function write(storage: Storage | null, map: ResumeMap, now: number) {
   if (!storage) return;
   const newest = Object.entries(map)
+    .filter(([, entry]) => now - entry.at <= RESUME_MAX_AGE_MS)
     .toSorted((a, b) => b[1].at - a[1].at)
     .slice(0, RESUME_MAX_ENTRIES);
   try {
@@ -93,5 +94,5 @@ export function saveResume(
   if (resumable(position, duration)) map[key] = { t: Math.floor(position), at: now };
   else if (key in map) delete map[key];
   else return;
-  write(storage, map);
+  write(storage, map, now);
 }
