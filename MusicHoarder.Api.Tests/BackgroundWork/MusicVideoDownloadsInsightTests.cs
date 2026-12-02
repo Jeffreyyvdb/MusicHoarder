@@ -238,7 +238,7 @@ public class MusicVideoDownloadsInsightTests
     }
 
     [Fact]
-    public async Task Both_music_video_sheets_count_the_live_videos_of_every_admin_and_no_demo_ones()
+    public async Task Both_music_video_sheets_count_the_live_videos_of_the_library_owner_only()
     {
         using var h = new BackgroundWorkHarness(caller: TestCurrentUserAccessor.OwnerUser);
         h.Settings.AutoDownloadVideos = true;
@@ -255,8 +255,11 @@ public class MusicVideoDownloadsInsightTests
                 Video(Add(db, 1), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-1)),
                 Video(Add(db, 2, s => s.DeletedAtUtc = h.Now.AddDays(-1)), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-1)),
                 Video(Add(db, 3, s => s.OwnerUserId = WellKnownUsers.DemoId), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-1)),
-                Video(Add(db, 4, s => s.OwnerUserId = secondAdmin), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddHours(-1)),
-                Video(Add(db, 5, s => s.OwnerUserId = secondAdmin), MusicVideoStatus.Failed, MusicVideoPick.Automatic));
+                Video(Add(db, 4), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddHours(-1)),
+                Video(Add(db, 5), MusicVideoStatus.Failed, MusicVideoPick.Automatic),
+                // Music videos are the library owner's alone; a promoted admin has a library of their own.
+                Video(Add(db, 6, s => s.OwnerUserId = secondAdmin), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddHours(-1)),
+                Video(Add(db, 7, s => s.OwnerUserId = TestUsers.FriendId), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-1)));
         });
 
         var search = (await h.DescribeAsync(BackgroundJobIds.MusicVideos)).Panel<BreakdownPanelDto>("What the last search found");

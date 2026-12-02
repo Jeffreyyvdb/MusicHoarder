@@ -195,9 +195,10 @@ public class WishlistDownloadProcessor(
                     // audio-only source upload gets swapped for a real music video by search. Network/
                     // disk only, so it stays in the DB-free section. A video failure never fails the
                     // item — the audio is the product. The item's own import-dialog choice overrides
-                    // the server default in both directions.
+                    // the server default in both directions. Music videos are the library owner's alone.
                     MusicVideoDownloadResult? video = null;
-                    if (musicVideoEnabled && (item.DownloadMusicVideo ?? opts.DownloadMusicVideos) && result.Success)
+                    if (musicVideoEnabled && LibraryOwner.Owns(item.OwnerUserId)
+                        && (item.DownloadMusicVideo ?? opts.DownloadMusicVideos) && result.Success)
                         video = await musicVideoDownloader.DownloadAsync(
                             new MusicVideoFetchRequest(
                                 result.SourceId ?? item.SourceUrl, PinIsExplicit: false,

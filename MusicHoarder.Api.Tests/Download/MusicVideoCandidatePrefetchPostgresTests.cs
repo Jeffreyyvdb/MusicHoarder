@@ -6,6 +6,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sync;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Download;
@@ -47,6 +48,26 @@ public class MusicVideoCandidatePrefetchPostgresTests
         DurationSeconds = 200,
         ReleaseDate = n == 1 ? "2008" : null,
     };
+
+    // Music videos are the library owner's alone: not the demo's, not a member's, and not those of an
+    // account promoted to admin, which has a library of its own.
+    [PostgresFact]
+    public async Task Only_the_library_owners_songs_are_searched_for_videos()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var promotedAdmin = Guid.NewGuid();
+        db.Users.Add(new User { Id = promotedAdmin, Email = "b@example.com", EmailNormalized = "B@EXAMPLE.COM", Role = UserRole.Admin });
+        var owners = Song(1, Now);
+        var others = new[] { Song(2, Now), Song(3, Now), Song(4, Now) };
+        others[0].OwnerUserId = promotedAdmin;
+        others[1].OwnerUserId = TestUsers.FriendId;
+        others[2].OwnerUserId = WellKnownUsers.DemoId;
+        db.Songs.AddRange([owners, .. others]);
+        await db.SaveChangesAsync();
+
+        Assert.Equal([owners.Id], await MusicVideoPrefetchScope.Eligible(db).Select(s => s.Id).ToListAsync());
+    }
 
     [PostgresFact]
     public async Task A_pass_over_the_library_prioritizes_my_tracks_stores_the_schedule_and_queues_the_pick()

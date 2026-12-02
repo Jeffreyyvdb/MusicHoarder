@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 
@@ -27,7 +26,7 @@ public sealed record PrefetchSet(
 /// Which songs <see cref="MusicVideoCandidatePrefetch"/> searches for, in the order it takes them, and when one
 /// is due. The prefetch and the Background work page both read it from here, so the page cannot count a song
 /// the pass would not pick. The queries start from the context and lift its query filters themselves: a
-/// background scope has no caller, and the admin restriction below is the scope wanted.
+/// background scope has no caller, and the library-owner restriction below is the scope wanted.
 /// </summary>
 public static class MusicVideoPrefetchScope
 {
@@ -41,22 +40,17 @@ public static class MusicVideoPrefetchScope
     public const int PriorityUnbuilt = 2;
 
     /// <summary>
-    /// Live, non-duplicate songs of an admin that enrichment has finished with and that have a title:
-    /// the search is by artist and title, and enrichment is what corrects them.
+    /// Live, non-duplicate songs of the library owner that enrichment has finished with and that have a
+    /// title: the search is by artist and title, and enrichment is what corrects them.
     /// </summary>
     public static IQueryable<SongMetadata> Eligible(MusicHoarderDbContext db)
-    {
-        var adminIds = db.Users.IgnoreQueryFilters()
-            .Where(u => u.Role == UserRole.Admin)
-            .Select(u => u.Id);
-        return db.Songs.IgnoreQueryFilters().AsNoTracking()
+        => db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null
                 && !s.IsDuplicate
                 && !s.IsSynthetic
-                && adminIds.Contains(s.OwnerUserId)
                 && s.EnrichmentStatus != EnrichmentStatus.Pending
                 && s.Title != null && s.Title != "");
-    }
 
     /// <summary>
     /// The video rows of eligible songs: every video count the Background work page shows. Duplicates
