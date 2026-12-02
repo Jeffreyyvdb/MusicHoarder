@@ -535,8 +535,9 @@ public class IndexService(
     /// Rows of other accounts whose file the scan must not turn into a library owner's song: the file
     /// was downloaded for that account, and a scan stamps every new row with the library owner. A
     /// soft-deleted row still holds its file, or a song its owner removed would come back as the library
-    /// owner's. The file is the library owner's too when they have a live row there, or when a download
-    /// or quality upgrade of their own names it (the same bytes, fetched again for them).
+    /// owner's. The file is the library owner's too when they have a live row there, or while a download
+    /// or quality upgrade of their own waits for the scan to ingest it (the same bytes, fetched again for
+    /// them). Once that download is linked, or that upgrade has ended, it no longer claims the file.
     /// </summary>
     private IQueryable<SongMetadata> HeldForOthers(Guid ownerId) =>
         dbContext.Songs
@@ -546,9 +547,11 @@ public class IndexService(
             .Where(s => !dbContext.Songs.Any(o =>
                 o.OwnerUserId == ownerId && o.DeletedAtUtc == null && o.SourcePath == s.SourcePath))
             .Where(s => !dbContext.WishlistItems.Any(w =>
-                w.OwnerUserId == ownerId && w.DownloadedFilePath == s.SourcePath))
+                w.OwnerUserId == ownerId && w.DownloadedFilePath == s.SourcePath
+                && w.Status == WishlistItemStatus.Downloaded && w.DownloadedSongId == null))
             .Where(s => !dbContext.UpgradeRequests.Any(u =>
-                u.OwnerUserId == ownerId && u.DownloadedFilePath == s.SourcePath));
+                u.OwnerUserId == ownerId && u.DownloadedFilePath == s.SourcePath
+                && u.Status == UpgradeRequestStatus.AwaitingIngest));
 
     /// <summary>
     /// Normalizes a scan root to a forward-slash prefix ending in a separator, so a prefix match on

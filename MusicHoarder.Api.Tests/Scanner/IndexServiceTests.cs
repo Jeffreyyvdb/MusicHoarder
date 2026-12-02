@@ -573,6 +573,46 @@ public class IndexServiceTests : IDisposable
         Assert.Equal(2, await db.Songs.IgnoreQueryFilters().CountAsync());
     }
 
+    [Theory]
+    [InlineData("linked download")]
+    [InlineData("completed upgrade")]
+    [InlineData("failed upgrade")]
+    public async Task Index_LeavesAnotherAccountsFile_OnceTheLibraryOwnersOwnFetchOfItIsNoLongerWaiting(string reason)
+    {
+        var path = Path.Combine(tempDir, "shared.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        await using var db = NewContext();
+        db.Songs.Add(SongAt(path, TestUsers.FriendId));
+        if (reason == "linked download")
+        {
+            db.WishlistItems.Add(new WishlistItem
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                Title = "Shared",
+                Artist = "Artist",
+                Status = WishlistItemStatus.Downloaded,
+                DownloadedFilePath = path,
+                DownloadedSongId = 999,
+            });
+        }
+        else
+        {
+            db.UpgradeRequests.Add(new UpgradeRequest
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                SongId = 999,
+                Status = reason == "completed upgrade" ? UpgradeRequestStatus.Completed : UpgradeRequestStatus.Failed,
+                DownloadedFilePath = path,
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(0, result.NewFiles);
+        Assert.Equal(TestUsers.FriendId, (await db.Songs.IgnoreQueryFilters().SingleAsync()).OwnerUserId);
+    }
+
     [Fact]
     public async Task Index_DoesNotBringBackTheLibraryOwnersRemovedSong_ForAFileAnotherAccountHolds()
     {
