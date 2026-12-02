@@ -94,12 +94,17 @@ export function initialDrafts(settings: readonly InstanceSettingView[]): Record<
 }
 
 /** The one edit a field sends, or undefined when it is untouched. Null clears. */
-function editOf(s: InstanceSettingView, draft: Draft | undefined): string | null | undefined {
+function editOf(
+  s: InstanceSettingView,
+  draft: Draft | undefined,
+  problem: boolean
+): string | null | undefined {
   if (!draft || !isEditable(s)) return undefined;
   const text = draft.text.trim();
+  if (draft.clear && (s.hasSavedValue || problem)) return null;
   if (s.kind === 'secret') {
     if (text) return text;
-    return draft.clear && s.hasSavedValue ? null : undefined;
+    return undefined;
   }
   if (text === initialDraft(s).text.trim()) return undefined;
   return text || null;
@@ -108,11 +113,12 @@ function editOf(s: InstanceSettingView, draft: Draft | undefined): string | null
 /** The PUT body's `values` for one group: only the fields the admin changed. */
 export function changesFor(
   settings: readonly InstanceSettingView[],
-  drafts: Readonly<Record<string, Draft>>
+  drafts: Readonly<Record<string, Draft>>,
+  problemKeys: ReadonlySet<string> = new Set()
 ): Record<string, string | null> {
   const values: Record<string, string | null> = {};
   for (const s of settings) {
-    const edit = editOf(s, drafts[s.key]);
+    const edit = editOf(s, drafts[s.key], problemKeys.has(s.key));
     if (edit !== undefined) values[s.key] = edit;
   }
   return values;

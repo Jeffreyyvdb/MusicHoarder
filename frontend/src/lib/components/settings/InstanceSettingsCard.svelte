@@ -44,18 +44,21 @@
 
   const groups = $derived(data ? groupSettings(data.settings) : []);
 
+  const problemKeys = $derived(new Set(data?.problems.flatMap((p) => p.keys)));
+
   /** After a save only that group's fields start over: another group's unsaved edits stay. */
   function take(next: InstanceSettings, saved?: SettingsGroup) {
-    data = next;
     const fresh = initialDrafts(next.settings);
-    drafts = saved
-      ? Object.fromEntries(
-          Object.entries(fresh).map(([key, d]) => [
-            key,
-            saved.settings.some((s) => s.key === key) ? d : (drafts[key] ?? d)
-          ])
-        )
-      : fresh;
+    for (const previous of data?.settings ?? []) {
+      if (
+        saved &&
+        previous.group !== saved.id &&
+        previous.key in changesFor([previous], drafts, problemKeys)
+      )
+        fresh[previous.key] = drafts[previous.key];
+    }
+    data = next;
+    drafts = fresh;
   }
 
   onMount(() => {
@@ -69,7 +72,7 @@
   }
 
   async function save(group: SettingsGroup) {
-    const values = changesFor(group.settings, drafts);
+    const values = changesFor(group.settings, drafts, problemKeys);
     if (saving || Object.keys(values).length === 0) return;
     saving = group.id;
     try {
@@ -127,6 +130,25 @@
   {@const id = fieldId(s.key)}
   {@const draft = drafts[s.key]}
   {@const errors = outcomes[group.id]?.byKey[s.key] ?? []}
+  {#snippet remove()}
+    <Button
+      type="button"
+      disabled={saving === group.id}
+      variant="gray"
+      class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+      aria-pressed={draft.clear}
+      aria-label={draft.clear
+        ? `Keep the saved ${labelOf(s.key)}`
+        : `Remove the saved ${labelOf(s.key)}`}
+      onclick={() => {
+        draft.clear = !draft.clear;
+        draft.text = '';
+        edited(group);
+      }}
+    >
+      {draft.clear ? 'Undo' : 'Remove'}
+    </Button>
+  {/snippet}
   {#if draft}
     {#if s.kind === 'secret'}
       <FieldRow
@@ -141,6 +163,7 @@
         <div class="flex items-center gap-2">
           <Input
             {id}
+            disabled={saving === group.id || draft.clear}
             type="password"
             autocomplete="off"
             autocapitalize="off"
@@ -153,23 +176,8 @@
             aria-invalid={errors.length > 0 || undefined}
             class="min-w-0 flex-1 font-mono"
           />
-          {#if s.hasSavedValue}
-            <Button
-              type="button"
-              variant="gray"
-              class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
-              aria-pressed={draft.clear}
-              aria-label={draft.clear
-                ? `Keep the saved ${labelOf(s.key)}`
-                : `Remove the saved ${labelOf(s.key)}`}
-              onclick={() => {
-                draft.clear = !draft.clear;
-                draft.text = '';
-                edited(group);
-              }}
-            >
-              {draft.clear ? 'Undo' : 'Remove'}
-            </Button>
+          {#if s.hasSavedValue || problemKeys.has(s.key)}
+            {@render remove()}
           {/if}
         </div>
         {#each errors as message (message)}
@@ -186,6 +194,7 @@
       >
         <Input
           {id}
+          disabled={saving === group.id || draft.clear}
           type="text"
           inputmode={inputMode(s)}
           autocomplete="off"
@@ -199,6 +208,9 @@
           aria-invalid={errors.length > 0 || undefined}
           class="font-mono"
         />
+        {#if problemKeys.has(s.key)}
+          {@render remove()}
+        {/if}
         {#each errors as message (message)}
           <StatusLine tone="error">{message}</StatusLine>
         {/each}
@@ -217,7 +229,7 @@
   {#each groups as group (group.id)}
     {@const problems = problemsFor(data.problems, group.settings)}
     {@const outcome = outcomes[group.id]}
-    {@const changed = Object.keys(changesFor(group.settings, drafts)).length > 0}
+    {@const changed = Object.keys(changesFor(group.settings, drafts, problemKeys)).length > 0}
     {@const anyEditable = group.settings.some(isEditable)}
     {#snippet footer()}
       <div class="flex flex-col gap-2">

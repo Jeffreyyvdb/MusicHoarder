@@ -94,6 +94,7 @@ describe('changesFor', () => {
     const drafts = initialDrafts([unset]);
     drafts[unset.key].clear = true;
     expect(changesFor([unset], drafts)).toEqual({});
+    expect(changesFor([unset], drafts, new Set([unset.key]))).toEqual({ [unset.key]: null });
   });
 
   it('never sends a field the environment sets', () => {
