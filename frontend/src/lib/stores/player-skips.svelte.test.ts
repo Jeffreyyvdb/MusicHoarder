@@ -128,8 +128,12 @@ function fakeSync(overrides: Partial<PlayerRemote> = {}, outcome: PlayOutcome = 
 
 const pressMediaKey = () => (handlers.get('nexttrack') as () => void)();
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
+  // A test that makes the radio refuse must not leave it refusing: a one-song queue would then have
+  // no Next, and the media session would hold no handler for the key.
+  const api = await import('#lib/api-client.ts');
+  vi.mocked(api.fetchRadio).mockReset().mockResolvedValue([]);
   recorded = [];
   FakeAudio.instances = [];
   doc = { hidden: false };
@@ -356,6 +360,10 @@ describe('while the session plays on another device', () => {
   });
 
   it('records nothing when picking the session up stays on the same song', async () => {
+    // A one-song queue has a Next only while its station may still add a song, so the station's
+    // answer stays pending: an empty one would end it and take the media key's handler away.
+    const api = await import('#lib/api-client.ts');
+    vi.mocked(api.fetchRadio).mockReturnValue(new Promise(() => {}));
     const { playerStore, setPlaybackSync } = await loadPlayer();
     await playerStore.startQueue([song(9)], 0);
     setPlaybackSync(fakeSync());
