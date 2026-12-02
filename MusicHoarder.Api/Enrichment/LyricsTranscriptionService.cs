@@ -35,6 +35,8 @@ public record TranscriptionResult(
 /// "inconclusive" here would burn a song's probe attempts on our own throttling.
 /// </summary>
 /// <param name="retryAfter">How long until asking again could succeed, when anyone knows.</param>
+public sealed class TranscriptionUnavailableException(string message) : InvalidOperationException(message);
+
 public sealed class TranscriptionRateLimitedException(string message, TimeSpan? retryAfter = null) : Exception(message)
 {
     public TimeSpan? RetryAfter { get; } = retryAfter;
@@ -119,7 +121,7 @@ public sealed class LyricsTranscriptionService(
     {
         var opts = options.CurrentValue;
         if (!await IsAvailableAsync(ct).ConfigureAwait(false))
-            throw new InvalidOperationException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
+            throw new TranscriptionUnavailableException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
@@ -213,7 +215,7 @@ public sealed class LyricsTranscriptionService(
     {
         var opts = options.CurrentValue;
         if (!await IsAvailableAsync(ct).ConfigureAwait(false))
-            throw new InvalidOperationException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
+            throw new TranscriptionUnavailableException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);

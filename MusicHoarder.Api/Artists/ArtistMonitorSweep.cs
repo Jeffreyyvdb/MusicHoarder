@@ -53,9 +53,8 @@ public sealed class ArtistMonitorSweep(
     public async Task<ArtistMonitorResult> SweepAsync(CancellationToken ct)
     {
         var opts = options.Value;
-        var enabled = providerRegistry is not null
-            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct)
-            : opts.EnableArtistMonitor;
+        var enabled = opts.EnableArtistMonitor && (providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct));
         if (!enabled)
             return ArtistMonitorResult.Idle(ArtistMonitorResult.IdleDisabled);
 

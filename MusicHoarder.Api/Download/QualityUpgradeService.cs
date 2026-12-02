@@ -32,7 +32,7 @@ public class QualityUpgradeService(
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
-    public async Task ProcessRequestAsync(int requestId, CancellationToken ct)
+    public async Task<bool> ProcessRequestAsync(int requestId, CancellationToken ct)
     {
         // IgnoreQueryFilters: this runs in a background scope where the DbContext's tenant filter
         // resolves to Guid.Empty (no HTTP user), which would otherwise hide the owner's rows. Owner
@@ -42,7 +42,7 @@ public class QualityUpgradeService(
             .Include(r => r.Song)
             .FirstOrDefaultAsync(r => r.Id == requestId && r.OwnerUserId == ownerLookup.OwnerUserId, ct);
         if (request is null || request.Status != UpgradeRequestStatus.Queued)
-            return;
+            return true;
 
         var song = request.Song;
         if (song is null || song.IsDeleted || song.IsSynthetic
@@ -50,7 +50,7 @@ public class QualityUpgradeService(
         {
             request.MarkTerminal(UpgradeRequestStatus.Failed, "song is not upgradeable (deleted, synthetic, or missing identity)");
             await db.SaveChangesAsync(ct);
-            return;
+            return true;
         }
 
         var stagingDir = enricherOptions.Value.DownloadDirectory;
@@ -58,7 +58,7 @@ public class QualityUpgradeService(
         {
             request.MarkTerminal(UpgradeRequestStatus.Failed, "MusicEnricher:DownloadDirectory is not configured");
             await db.SaveChangesAsync(ct);
-            return;
+            return true;
         }
 
         // The bar a candidate must clear: the target's current tier + score, plus its duration so a
@@ -80,6 +80,9 @@ public class QualityUpgradeService(
                 p => p.Name,
                 logger,
                 ignoreNames: downloadProviders.Select(p => p.Name));
+        if (providerRegistry is not null && orderedUpgraders.Count == 0)
+            return false;
+
         var capableProviders = orderedUpgraders
             .Where(p => p.CanUpgrade(floor))
             .ToList();
@@ -93,7 +96,7 @@ public class QualityUpgradeService(
                 : "no upgrade-capable provider can beat the current quality";
             request.MarkTerminal(UpgradeRequestStatus.NotFound, reason);
             await db.SaveChangesAsync(ct);
-            return;
+            return true;
         }
 
         try
@@ -131,7 +134,7 @@ public class QualityUpgradeService(
                     logger.LogInformation(
                         "Upgrade {RequestId} downloaded a better copy of song {SongId} '{Artist} - {Title}' via {Provider}",
                         requestId, song.Id, LogSanitizer.ForLog(song.Artist), LogSanitizer.ForLog(song.Title), provider.Name);
-                    return;
+                    return true;
                 }
 
                 lastError = result.Error;
@@ -149,7 +152,7 @@ public class QualityUpgradeService(
                 {
                     request.MarkTerminal(UpgradeRequestStatus.Failed, result.Error ?? $"{provider.Name} error");
                     await db.SaveChangesAsync(ct);
-                    return;
+                    return true;
                 }
             }
 
@@ -169,5 +172,7 @@ public class QualityUpgradeService(
             request.MarkTerminal(UpgradeRequestStatus.Failed, ex.Message);
             await db.SaveChangesAsync(CancellationToken.None);
         }
+
+        return true;
     }
 }

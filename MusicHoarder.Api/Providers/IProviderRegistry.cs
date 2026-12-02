@@ -54,10 +54,17 @@ public interface IProviderRegistry
     /// <summary>Fires whenever any module's enabled flag or priority changes.</summary>
     event Action<ProviderCategory>? Changed;
 
+    /// <summary>Latest persisted change to an enabled module in the supplied search chain.</summary>
+    Task<DateTime?> GetLatestChangeAsync(IEnumerable<string> moduleIds, CancellationToken ct = default) =>
+        Task.FromResult<DateTime?>(null);
+
+    /// <summary>Captures the next change before checking readiness or doing work.</summary>
+    Task? ObserveChanges(ProviderCategory category) => null;
+
     /// <summary>
     /// Sleeps for up to <paramref name="delay"/>, waking early if any provider in
     /// <paramref name="category"/> is toggled or reordered. Returns <c>false</c> only when
     /// <paramref name="ct"/> is cancelled.
     /// </summary>
-    Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default);
+    Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null);
 }

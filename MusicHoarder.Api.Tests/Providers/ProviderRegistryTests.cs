@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
@@ -279,6 +280,28 @@ public class ProviderRegistryTests
     }
 
     [Fact]
+    public async Task ObservedChangeSurvivesToggleBeforeWaitAndResetPreservesSearchTimestamp()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var descriptors = new[]
+        {
+            Descriptor(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, "LRCLIB", 100, true),
+        };
+        var registry = CreateRegistry(dbName, descriptors);
+        await registry.SetEnabledAsync(ProviderModuleIds.LyricsLrcLib, false);
+        var observedChange = registry.ObserveChanges(ProviderCategory.Lyrics);
+        await registry.ResetCategoryAsync(ProviderCategory.Lyrics);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        Assert.True(await registry.WaitForChangeOrDelayAsync(
+            ProviderCategory.Lyrics, TimeSpan.FromMinutes(10), cts.Token, observedChange));
+
+        var freshRegistry = CreateRegistry(dbName, descriptors);
+        Assert.True(await freshRegistry.IsEnabledAsync(ProviderModuleIds.LyricsLrcLib));
+        Assert.NotNull(await freshRegistry.GetLatestChangeAsync([ProviderModuleIds.LyricsLrcLib]));
+    }
+
+    [Fact]
     public async Task WaitForChangeOrDelayAsync_WakesImmediatelyWhenCategoryChanges()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -342,6 +365,7 @@ public class ProviderRegistryTests
         await using var sp = services.BuildServiceProvider();
         var registry = sp.GetRequiredService<IProviderRegistry>();
         var states = await registry.GetAllAsync();
+        Assert.IsType<ExternalCoverArtFetcher>(sp.GetRequiredService<IExternalCoverArtFetcher>());
 
         // Every defined ProviderCategory has at least one registered module.
         foreach (var category in Enum.GetValues<ProviderCategory>())

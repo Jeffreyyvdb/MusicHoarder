@@ -44,6 +44,7 @@ public sealed class CanonicalAlbumFetchService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.AlbumTracklist);
             int fetched;
             try
             {
@@ -51,7 +52,7 @@ public sealed class CanonicalAlbumFetchService(
                     && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumTracklist, stoppingToken))
                 {
                     if (!await providerRegistry.WaitForChangeOrDelayAsync(
-                            ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(maxIdle), stoppingToken))
+                            ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(maxIdle), stoppingToken, observedChange))
                         break;
                     currentIdle = baseIdle;
                     continue;
@@ -78,7 +79,7 @@ public sealed class CanonicalAlbumFetchService(
 
             var waited = providerRegistry is not null
                 ? await providerRegistry.WaitForChangeOrDelayAsync(
-                    ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken)
+                    ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken, observedChange)
                 : await DelayIdleAsync(currentIdle, stoppingToken);
             if (!waited)
                 break;
@@ -132,18 +133,20 @@ public sealed class CanonicalAlbumFetchService(
 
         await RetireMismatchedAsync(db, groups, existingByKey, now, ct);
 
-        var toFetch = groups
-            .Where(g => NeedsFetch(existingByKey.GetValueOrDefault(g.Key), now))
-            .Take(opts.CanonicalAlbumFetchBatchSize)
-            .ToList();
-
-        if (toFetch.Count == 0)
-            return 0;
-
         var enabledProviders = providerRegistry is not null
             ? await providerRegistry.GetEnabledAsync(ProviderCategory.AlbumTracklist, _providers, p => p.ModuleId, ct)
             : _providers.Where(p => p.IsEnabled(opts)).ToList();
         if (enabledProviders.Count == 0)
+            return 0;
+
+        var sourcesChangedAt = providerRegistry is null ? null
+            : await providerRegistry.GetLatestChangeAsync(enabledProviders.Select(p => p.ModuleId), ct);
+        var toFetch = groups
+            .Where(g => NeedsFetch(existingByKey.GetValueOrDefault(g.Key), now, sourcesChangedAt))
+            .Take(opts.CanonicalAlbumFetchBatchSize)
+            .ToList();
+
+        if (toFetch.Count == 0)
             return 0;
 
         logger.LogInformation("Canonical-album sweep: {Count} album(s) to reconcile", toFetch.Count);
@@ -166,7 +169,7 @@ public sealed class CanonicalAlbumFetchService(
             if (reconciled is null)
             {
                 UpsertFailure(db, ref row, group.Key, CanonicalAlbumStatus.NotFound,
-                    opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null);
+                    opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null, now);
             }
             else
             {
@@ -237,7 +240,7 @@ public sealed class CanonicalAlbumFetchService(
                 "Retiring the canonical album for {Artist} - {Album}: it was {DisplayArtist} - {DisplayTitle}, a different album",
                 query.AlbumArtist, query.Album, row.DisplayArtist, row.DisplayTitle);
             UpsertFailure(db, ref row, group.Key, CanonicalAlbumStatus.NotFound,
-                opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null);
+                opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null, now);
             retired++;
         }
 
@@ -342,7 +345,7 @@ public sealed class CanonicalAlbumFetchService(
 
     private static void UpsertFailure(
         MusicHoarderDbContext db, ref CanonicalAlbum? existing, (string ArtistKey, string AlbumKey) key,
-        CanonicalAlbumStatus status, DateTime? nextRetry)
+        CanonicalAlbumStatus status, DateTime? nextRetry, DateTime checkedAt)
     {
         var row = existing;
         if (row is null)
@@ -353,18 +356,18 @@ public sealed class CanonicalAlbumFetchService(
         }
 
         row.Status = status;
-        row.FetchedAtUtc = DateTime.UtcNow;
+        row.FetchedAtUtc = checkedAt;
         row.NextRetryAfterUtc = nextRetry;
     }
 
-    private static bool NeedsFetch(CanonicalAlbum? row, DateTime now)
+    private static bool NeedsFetch(CanonicalAlbum? row, DateTime now, DateTime? sourcesChangedAt)
     {
         if (row is null) return true;
         return row.Status switch
         {
             CanonicalAlbumStatus.Fetched => false,
             CanonicalAlbumStatus.Pending => true,
-            _ => row.NextRetryAfterUtc is null || row.NextRetryAfterUtc <= now,
+            _ => row.NextRetryAfterUtc is null || row.NextRetryAfterUtc <= now || row.FetchedAtUtc < sourcesChangedAt,
         };
     }
 

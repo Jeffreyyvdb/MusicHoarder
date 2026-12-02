@@ -170,7 +170,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 "Canonical release tracklists by MBID or album search.",
                 () => 100,
                 () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableMusicBrainzWebProvider,
-                supportsOrdering: true);
+                supportsOrdering: false);
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -184,7 +184,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 "Official Spotify album tracklists.",
                 () => 200,
                 () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableSpotifyApiProvider,
-                supportsOrdering: true,
+                supportsOrdering: false,
                 checkReadiness: ct => CheckSpotifyCredsAsync(creds, ct));
         });
 
@@ -198,7 +198,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 "Deezer album tracklists.",
                 () => 300,
                 () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableDeezerProvider,
-                supportsOrdering: true);
+                supportsOrdering: false);
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -211,7 +211,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 "iTunes / Apple Music album tracklists.",
                 () => 400,
                 () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableAppleMusicProvider,
-                supportsOrdering: true);
+                supportsOrdering: false);
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -224,7 +224,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 "Community tracker album tracklists for unreleased Kanye West eras.",
                 () => 500,
                 () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableYeTrackerProvider,
-                supportsOrdering: true);
+                supportsOrdering: false);
         });
     }
 
@@ -512,18 +512,14 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.ArtistDiscographyDeezer,
-                ProviderCategory.ArtistDiscography,
-                "Deezer",
-                "Artist discographies on artist pages and new-release monitoring for followed artists.",
-                () => 100,
-                () => opts.CurrentValue.EnableArtistMonitor,
-                supportsOrdering: false);
-        });
+        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+            ProviderModuleIds.ArtistDiscographyDeezer,
+            ProviderCategory.ArtistDiscography,
+            "Deezer",
+            "Artist discographies on artist pages and new-release monitoring for followed artists.",
+            () => 100,
+            () => true,
+            supportsOrdering: false));
 
         services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.CleanEditITunes,
@@ -532,7 +528,7 @@ public static class ProviderModuleServiceCollectionExtensions
             "Explicit and clean edition 30-second previews from the iTunes Search API.",
             () => 100,
             () => true,
-            supportsOrdering: true));
+            supportsOrdering: false));
 
         services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.CleanEditDeezer,
@@ -541,7 +537,7 @@ public static class ProviderModuleServiceCollectionExtensions
             "Explicit and clean edition 30-second previews from Deezer.",
             () => 200,
             () => true,
-            supportsOrdering: true));
+            supportsOrdering: false));
     }
 
     private static void AddGradingAndIntegrationDescriptors(IServiceCollection services)

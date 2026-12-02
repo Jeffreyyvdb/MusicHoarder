@@ -1963,36 +1963,46 @@
        scrolls away and the bar collapses. Keyed on the section and person: stacked (a phone, a
        narrow window) each is a new page and must open at its top, not at the previous page's
        scroll offset. -->
-  {#key `${section}|${person ?? ''}`}
-    <ScrollArea class="min-h-0 min-w-0 flex-1" viewportClass="overscroll-contain">
+  <!-- Keep provider saves and their optimistic state alive while other sections are open. -->
+  <div class="min-h-0 min-w-0 flex-1" class:hidden={section !== 'providers'}>
+    <ScrollArea class="h-full" viewportClass="overscroll-contain">
       <PageToolbarV2 title={barTitle} back={barBack} {largeTitle} grouped />
+      <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
+        {@render settingsFailedSection()}
+        {@render providersSection()}
+      </div>
+    </ScrollArea>
+  </div>
+  {#if section !== 'providers'}
+    {#key `${section}|${person ?? ''}`}
+      <ScrollArea class="min-h-0 min-w-0 flex-1" viewportClass="overscroll-contain">
+        <PageToolbarV2 title={barTitle} back={barBack} {largeTitle} grouped />
 
-      <!-- At md+ the column starts on the nav bar's 28px gutter, so the cards line up under the
+        <!-- At md+ the column starts on the nav bar's 28px gutter, so the cards line up under the
            title (or the Back button) as inset-grouped cells do under an iOS large title. It is
            not centred: in a wide window a centred column drifted hundreds of pixels away from a
            title pinned to the left. -->
-      <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
-        {#if section === null}
-          {@render sectionList(false)}
-        {:else if section === 'account'}
-          {@render accountSection()}
-        {:else if section === 'people'}
-          {@render peopleSection()}
-        {:else if section === 'updates'}
-          {@render updatesSection()}
-        {:else if isLoading}
-          {@render loadingSection()}
-        {:else}
-          {@render settingsFailedSection()}
-          {#if section === 'sources'}
-            {@render sourcesSection()}
-          {:else if section === 'providers'}
-            {@render providersSection()}
-          {:else if section === 'output'}
-            {@render outputSection()}
+        <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
+          {#if section === null}
+            {@render sectionList(false)}
+          {:else if section === 'account'}
+            {@render accountSection()}
+          {:else if section === 'people'}
+            {@render peopleSection()}
+          {:else if section === 'updates'}
+            {@render updatesSection()}
+          {:else if isLoading}
+            {@render loadingSection()}
+          {:else}
+            {@render settingsFailedSection()}
+            {#if section === 'sources'}
+              {@render sourcesSection()}
+            {:else if section === 'output'}
+              {@render outputSection()}
+            {/if}
           {/if}
-        {/if}
-      </div>
-    </ScrollArea>
-  {/key}
+        </div>
+      </ScrollArea>
+    {/key}
+  {/if}
 </div>

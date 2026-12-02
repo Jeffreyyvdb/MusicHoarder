@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Navidrome;
 
@@ -21,7 +22,8 @@ public sealed class NavidromeLikeReconciler(
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<NavidromeOptions> navOptions,
     IOptionsMonitor<MusicEnricherOptions> enricherOptions,
-    ILogger<NavidromeLikeReconciler> logger)
+    ILogger<NavidromeLikeReconciler> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     private const int MaxSongs = 200_000;
 
@@ -36,7 +38,9 @@ public sealed class NavidromeLikeReconciler(
     public async Task<ReconcileSummary> ReconcileAllAsync(CancellationToken ct)
     {
         var opts = navOptions.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!opts.HasConnection || !(providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct)))
             return ReconcileSummary.Empty;
 
         var (sourceDir, destDir) = Dirs();
@@ -131,7 +135,9 @@ public sealed class NavidromeLikeReconciler(
     public async Task PushSongAsync(int songId, CancellationToken ct)
     {
         var opts = navOptions.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!opts.HasConnection || !(providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct)))
             return;
 
         var ownerId = ownerLookup.OwnerUserId;

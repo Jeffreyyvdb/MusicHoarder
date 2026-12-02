@@ -43,7 +43,7 @@ public static class ProviderCategories
             "albumTracklist",
             "Album tracklists",
             "Fetches full canonical tracklists so album pages show missing tracks and guide album completion.",
-            SupportsOrdering: true),
+            SupportsOrdering: false),
         new(
             ProviderCategory.Lyrics,
             "lyrics",
@@ -97,7 +97,7 @@ public static class ProviderCategories
             "cleanEditReference",
             "Clean-edit references",
             "Reference previews used to detect censored or muted-word versions of library tracks.",
-            SupportsOrdering: true),
+            SupportsOrdering: false),
         new(
             ProviderCategory.AiGrading,
             "aiGrading",

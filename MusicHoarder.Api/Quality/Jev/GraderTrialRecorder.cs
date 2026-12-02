@@ -18,13 +18,16 @@ public interface IGraderTrialRecorder
 public sealed class GraderTrialRecorder(
     IServiceScopeFactory scopeFactory,
     IOptionsMonitor<JevGradingOptions> options,
-    ILogger<GraderTrialRecorder> logger) : IGraderTrialRecorder
+    ILogger<GraderTrialRecorder> logger,
+    IDecisionClient? decisionClient = null) : IGraderTrialRecorder
 {
     public async Task RecordAsync(GraderComparisonRun run, CancellationToken ct)
     {
-        if (!options.CurrentValue.Enabled) return;
         try
         {
+            if (!(decisionClient is null ? options.CurrentValue.Enabled : await decisionClient.IsAvailableAsync(ct)))
+                return;
+
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             db.GraderComparisonRuns.Add(run);

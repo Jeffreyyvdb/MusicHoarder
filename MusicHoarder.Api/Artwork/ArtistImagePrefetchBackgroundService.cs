@@ -49,13 +49,14 @@ public sealed class ArtistImagePrefetchBackgroundService(
         var lastSweep = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.ArtistImage);
             try
             {
                 if (providerRegistry is not null
                     && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.ArtistImage, stoppingToken))
                 {
                     if (!await providerRegistry.WaitForChangeOrDelayAsync(
-                            ProviderCategory.ArtistImage, SweepInterval, stoppingToken))
+                            ProviderCategory.ArtistImage, SweepInterval, stoppingToken, observedChange))
                         return;
                     lastSweep = DateTime.MinValue;
                     continue;

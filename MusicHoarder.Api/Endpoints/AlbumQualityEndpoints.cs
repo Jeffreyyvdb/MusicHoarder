@@ -232,10 +232,12 @@ public static class AlbumQualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
-    private static IResult GetProgress(
-        AlbumGradingProgressTracker tracker, IOptionsMonitor<QualityGradingOptions> options)
+    private static async Task<IResult> GetProgress(
+        AlbumGradingProgressTracker tracker, IOptionsMonitor<QualityGradingOptions> options,
+        IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        var configured = options.CurrentValue.IsConfigured;
+        var configured = options.CurrentValue.HasCredentials
+            && (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
         var err = tracker.GetLastError();
         object? lastError = err is not null ? new { code = err.Code, message = err.Message, atUtc = err.AtUtc } : null;
 

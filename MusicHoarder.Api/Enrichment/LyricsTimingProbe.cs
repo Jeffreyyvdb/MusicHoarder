@@ -90,6 +90,10 @@ public sealed class LyricsTimingProbe(
                 retry => transcriber.TranscribeClipAsync(audioFilePath, start, window, BuildPrompt(song), ct, retry),
                 ct);
         }
+        catch (TranscriptionUnavailableException)
+        {
+            return null;
+        }
         catch (Exception ex) when (ex is OperationCanceledException or TranscriptionRateLimitedException)
         {
             throw;

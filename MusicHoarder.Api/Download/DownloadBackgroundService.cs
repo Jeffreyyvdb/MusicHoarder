@@ -40,6 +40,7 @@ public class DownloadBackgroundService(
         var lastRecoveryUtc = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.Download);
             // Finish publishing downloads a crash left parked, link any already-downloaded items the
             // scanner has since ingested, and reclaim any items left Downloading by a crash/restart
             // mid-fetch (we're between runs here, so a Downloading item can only be stale).
@@ -112,7 +113,7 @@ public class DownloadBackgroundService(
                     var triggerTask = jobManager.DownloadTriggers.WaitToReadAsync(stoppingToken).AsTask();
                     var delayTask = providerRegistry is not null
                         ? providerRegistry.WaitForChangeOrDelayAsync(
-                            ProviderCategory.Download, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken)
+                            ProviderCategory.Download, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken, observedChange)
                         : Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
                     await Task.WhenAny(triggerTask, delayTask);
                     continue;

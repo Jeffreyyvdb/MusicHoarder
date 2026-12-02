@@ -176,7 +176,7 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         return GetCategoryAsync(category, ct);
     }
 
-    public async Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default)
+    public async Task<bool> WaitForChangeOrDelayAsync(ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null)
     {
         var signal = _signals.GetOrAdd(category, _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
         try

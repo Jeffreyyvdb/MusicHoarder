@@ -680,6 +680,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return false;
         }
 
+        var attemptedAt = DateTime.UtcNow;
         LyricsFetchOutcome? outcome = null;
         Exception? failure = null;
         try
@@ -739,7 +740,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
                 _logger.LogInformation("Lyrics: fetched ({Kind}) for {Track} (SongId={SongId})", kind, song.TrackLabel, song.Id);
             }
 
-            RecordLyricsAttempt(song);
+            RecordLyricsAttempt(song, attemptedAt);
 
             // Re-tagged in this same save, before the rebuild interceptor sees the lyrics change, so the
             // destination path the re-tag keeps is the real one.
@@ -767,6 +768,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (!force && song.LyricsNextRecheckAfterUtc > DateTime.UtcNow)
             return false;
 
+        var attemptedAt = DateTime.UtcNow;
         LyricsFetchOutcome? outcome = null;
         try
         {
@@ -815,7 +817,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
                     song.TrackLabel, song.Id, kind, song.LyricsFetchAttempts + 1);
             }
 
-            RecordLyricsAttempt(song);
+            RecordLyricsAttempt(song, attemptedAt);
 
             if (improved && wasBuilt)
                 song.RequeueForRetag();
@@ -824,11 +826,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         return improved;
     }
 
-    private void RecordLyricsAttempt(SongMetadata song)
+    private void RecordLyricsAttempt(SongMetadata song, DateTime attemptedAt)
     {
         var opts = _options.Value;
         song.RecordLyricsAttempt(
-            DateTime.UtcNow,
+            attemptedAt,
             opts.LyricsRecheckCooldownDays,
             opts.LyricsRecheckMaxCooldownDays);
     }

@@ -127,11 +127,11 @@
   }
 
   async function toggleModule(categoryId: string, moduleId: string, nextValue: boolean) {
-    if (!categories) return;
+    if (!categories || resettingCategory[categoryId]) return;
     categoryErrors = { ...categoryErrors, [categoryId]: null };
     savingModules = { ...savingModules, [moduleId]: (savingModules[moduleId] ?? 0) + 1 };
 
-    let confirmedModule: ProviderModuleDto | null = null;
+    const confirmation: { value?: ProviderModuleDto } = {};
     const err = await commitToggle(moduleId, {
       read: () => findModule(moduleId)?.enabled ?? false,
       write: (v) => {
@@ -141,13 +141,24 @@
       next: nextValue,
       save: async () => {
         const updated = await inOrder(() => updateProviderModule(moduleId, nextValue));
-        confirmedModule = updated;
+        confirmation.value = updated;
         return updated.enabled;
       }
     });
 
+    const confirmedModule = confirmation.value;
     if (confirmedModule && categories) {
-      onCategoriesChange(replaceModuleInCatalog(categories, confirmedModule));
+      const current = findModule(moduleId);
+      if (current) {
+        onCategoriesChange(
+          replaceModuleInCatalog(categories, {
+            ...current,
+            enabledOverridden: confirmedModule.enabledOverridden,
+            readinessReason: confirmedModule.readinessReason,
+            ready: confirmedModule.ready
+          })
+        );
+      }
       onModuleUpdated?.(confirmedModule);
     }
     if (err) {
@@ -169,7 +180,7 @@
     opts: { animate?: boolean; focusTarget?: HTMLElement | null } = {}
   ) {
     const cat = findCategory(categoryId);
-    if (!cat || !categories) return;
+    if (!cat || !categories || resettingCategory[categoryId]) return;
     const { orderable } = splitCategoryProviders(cat);
     const currentOrder = orderable.map((p) => p.id);
     const nextOrder = reorderList(currentOrder, fromIndex, toIndex);
@@ -183,10 +194,20 @@
       if (!categories) return;
       const latest = findCategory(categoryId);
       if (!latest) return;
-      onCategoriesChange(replaceCategoryInCatalog(categories, applyOrderToCategory(latest, ids)));
+      const restoreFocus = opts.focusTarget && document.activeElement === opts.focusTarget;
+      flushSync(() =>
+        onCategoriesChange(replaceCategoryInCatalog(categories, applyOrderToCategory(latest, ids)))
+      );
+      if (
+        restoreFocus &&
+        opts.focusTarget?.isConnected &&
+        document.activeElement === document.body
+      ) {
+        opts.focusTarget.focus({ preventScroll: true });
+      }
     };
 
-    let confirmedCategory: ProviderCategoryDto | null = null;
+    const confirmation: { value?: ProviderCategoryDto } = {};
     const err = await commitOrder(categoryId, {
       read: () => {
         const latest = findCategory(categoryId);
@@ -202,19 +223,30 @@
       next: nextOrder,
       save: async () => {
         const updated = await inOrder(() => reorderProviderCategory(categoryId, nextOrder));
-        confirmedCategory = updated;
+        confirmation.value = updated;
         return splitCategoryProviders(updated).orderable.map((p) => p.id);
       }
     });
 
-    // Keep focus on the control that triggered the reorder even if the browser moved the row node.
-    if (opts.focusTarget && document.contains(opts.focusTarget)) {
-      opts.focusTarget.focus({ preventScroll: true });
-    }
-
     if (!err) {
+      const confirmedCategory = confirmation.value;
       if (confirmedCategory && categories) {
-        onCategoriesChange(replaceCategoryInCatalog(categories, confirmedCategory));
+        const current = findCategory(categoryId);
+        if (current) {
+          const confirmed = new Map(
+            confirmedCategory.providers.map((provider) => [provider.id, provider])
+          );
+          onCategoriesChange(
+            replaceCategoryInCatalog(categories, {
+              ...current,
+              providers: current.providers.map((provider) => ({
+                ...provider,
+                priorityOverridden:
+                  confirmed.get(provider.id)?.priorityOverridden ?? provider.priorityOverridden
+              }))
+            })
+          );
+        }
       }
       onAnnounce?.(
         `${movedProvider.displayName} moved to priority ${toIndex + 1} of ${orderable.length} in ${cat.label}.`
@@ -234,7 +266,14 @@
 
   async function handleResetCategory(categoryId: string) {
     const cat = findCategory(categoryId);
-    if (!cat || !categories || resettingCategory[categoryId]) return;
+    if (
+      !cat ||
+      !categories ||
+      resettingCategory[categoryId] ||
+      savingOrder[categoryId] ||
+      cat.providers.some((provider) => savingModules[provider.id])
+    )
+      return;
     categoryErrors = { ...categoryErrors, [categoryId]: null };
     resettingCategory = { ...resettingCategory, [categoryId]: true };
     try {
@@ -268,6 +307,7 @@
     currentY: number;
     rowHeight: number;
     midpoints: number[];
+    moduleIds: string[];
   };
   let drag = $state<DragState | null>(null);
 
@@ -277,6 +317,7 @@
     moduleId: string,
     index: number
   ): void {
+    if (resettingCategory[categoryId]) return;
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     const list = listRefs.get(categoryId);
     if (!list) return;
@@ -298,7 +339,8 @@
       startY: event.clientY,
       currentY: event.clientY,
       rowHeight,
-      midpoints
+      midpoints,
+      moduleIds: rows.map((row) => row.dataset.providerId ?? '')
     };
   }
 
@@ -330,9 +372,18 @@
     if (handle.hasPointerCapture(event.pointerId)) {
       handle.releasePointerCapture(event.pointerId);
     }
-    const { categoryId, fromIndex, targetIndex } = drag;
+    const { categoryId, fromIndex, targetIndex, moduleIds } = drag;
     drag = null;
-    if (commit && targetIndex !== fromIndex) {
+    const category = findCategory(categoryId);
+    if (
+      commit &&
+      category &&
+      targetIndex !== fromIndex &&
+      sameOrder(
+        moduleIds,
+        splitCategoryProviders(category).orderable.map((provider) => provider.id)
+      )
+    ) {
       void moveModule(categoryId, fromIndex, targetIndex, { animate: false });
     }
   }
@@ -428,14 +479,16 @@
           <p class="min-w-0 flex-1">
             {category.description}
             {#if reorderable}
-              Fallback order runs from top to bottom.
+              Priority runs from top to bottom.
             {/if}
           </p>
           {#if hasOverrides}
             <button
               type="button"
               class="text-primary focus-visible:outline-ring disabled:text-muted-foreground-dim inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-              disabled={resetting}
+              disabled={resetting ||
+                orderBusy ||
+                category.providers.some((provider) => savingModules[provider.id])}
               aria-label={`Reset ${category.label} to defaults`}
               onclick={() => void handleResetCategory(category.id)}
             >

@@ -36,6 +36,7 @@ public sealed class NavidromeLikeSyncBackgroundService(
     {
         while (!ct.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.Integrations);
             try
             {
                 if (await IsActiveAsync(ct))
@@ -57,7 +58,7 @@ public sealed class NavidromeLikeSyncBackgroundService(
             var delay = TimeSpan.FromSeconds(options.CurrentValue.ReconcileIntervalSeconds);
             if (providerRegistry is not null)
             {
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.Integrations, delay, ct))
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.Integrations, delay, ct, observedChange))
                     return;
             }
             else

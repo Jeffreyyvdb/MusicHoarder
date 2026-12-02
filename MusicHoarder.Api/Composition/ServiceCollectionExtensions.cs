@@ -726,7 +726,11 @@ public static class ServiceCollectionExtensions
             return new CoverArtArchiveClient(httpClient, options, logger);
         });
 
-        services.AddSingleton<IExternalCoverArtFetcher, ExternalCoverArtFetcher>();
+        services.AddSingleton<IExternalCoverArtFetcher>(sp => new ExternalCoverArtFetcher(
+            sp.GetServices<ICoverArtProvider>(),
+            sp.GetRequiredService<ISpotifyAppCredentialsProvider>(),
+            sp.GetRequiredService<IProviderRegistry>(),
+            sp.GetRequiredService<ILogger<ExternalCoverArtFetcher>>()));
 
         services.AddSingleton<ISpotifyOAuthService>(sp =>
         {

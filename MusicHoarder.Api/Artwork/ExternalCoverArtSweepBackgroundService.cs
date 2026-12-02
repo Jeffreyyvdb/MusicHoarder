@@ -61,19 +61,20 @@ public sealed class ExternalCoverArtSweepBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.AlbumCover);
             var interval = TimeSpan.FromMinutes(options.Value.ExternalCoverArtSweepIntervalMinutes);
-            if (providerRegistry is not null
-                && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, stoppingToken))
-            {
-                status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + interval);
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken))
-                    break;
-                continue;
-            }
-
-            status?.Working(BackgroundJobIds.CoverArt);
             try
             {
+                if (providerRegistry is not null
+                    && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, stoppingToken))
+                {
+                    status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + interval);
+                    if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken, observedChange))
+                        break;
+                    continue;
+                }
+
+                status?.Working(BackgroundJobIds.CoverArt);
                 var written = await RunSweepAsync(stoppingToken);
                 if (written > 0)
                 {
@@ -93,7 +94,7 @@ public sealed class ExternalCoverArtSweepBackgroundService(
 
             if (providerRegistry is not null)
             {
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken))
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken, observedChange))
                     break;
             }
             else

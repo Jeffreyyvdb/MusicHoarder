@@ -731,7 +731,7 @@ public static class SongsEndpoints
 
         var probed = false;
         var deferred = false;
-        if (free.Status != LyricsSyncStatus.Ok && probe.IsAvailable)
+        if (free.Status != LyricsSyncStatus.Ok && await probe.IsAvailableAsync(ct))
         {
             var filePath = ResolveAudioFilePath(song);
             if (filePath is not null)
@@ -859,6 +859,10 @@ public static class SongsEndpoints
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (TranscriptionUnavailableException ex)
+        {
+            return Results.Json(new { message = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (TranscriptionRateLimitedException ex)
         {

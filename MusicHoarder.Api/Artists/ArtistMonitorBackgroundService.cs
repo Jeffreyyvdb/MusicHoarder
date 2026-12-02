@@ -22,7 +22,7 @@ public sealed class ArtistMonitorBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (providerRegistry is null && !options.CurrentValue.EnableArtistMonitor)
+        if (!options.CurrentValue.EnableArtistMonitor)
         {
             logger.LogInformation("Artist monitor disabled (EnableArtistMonitor=false)");
             return;
@@ -33,6 +33,7 @@ public sealed class ArtistMonitorBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.ArtistDiscography);
             var minutes = Math.Clamp(options.CurrentValue.ArtistMonitorSweepIntervalMinutes, 1, 1440);
             var interval = TimeSpan.FromMinutes(minutes);
 
@@ -40,7 +41,7 @@ public sealed class ArtistMonitorBackgroundService(
                 && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, stoppingToken))
             {
                 status?.Idle(BackgroundJobIds.AlbumFillAndFollows, DateTime.UtcNow + interval, false, Source);
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken))
+                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange))
                     return;
                 continue;
             }
@@ -65,7 +66,7 @@ public sealed class ArtistMonitorBackgroundService(
             }
 
             var waited = providerRegistry is not null
-                ? await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken)
+                ? await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange)
                 : await DelayAsync(interval, stoppingToken);
             if (!waited) return;
         }

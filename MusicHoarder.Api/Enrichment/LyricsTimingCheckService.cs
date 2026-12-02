@@ -323,6 +323,10 @@ public sealed partial class LyricsTimingCheckService(
             {
                 throw;
             }
+            catch (TranscriptionUnavailableException)
+            {
+                break;
+            }
             catch (TranscriptionRateLimitedException ex)
             {
                 // We never got an answer, so nothing about the song is recorded and it stays due.
@@ -425,6 +429,10 @@ public sealed partial class LyricsTimingCheckService(
                 if (await AutoSyncSongAsync(id, path, ct))
                     synced++;
             }
+            catch (TranscriptionUnavailableException)
+            {
+                break;
+            }
             catch (TranscriptionRateLimitedException ex)
             {
                 _autoSyncDeferredUntilUtc = DeferUntil(ex);
@@ -463,7 +471,7 @@ public sealed partial class LyricsTimingCheckService(
                 retry => transcriber.TranscribeAsync(song, path, ct, retry),
                 ct);
         }
-        catch (Exception ex) when (ex is not TranscriptionRateLimitedException
+        catch (Exception ex) when (ex is not (TranscriptionRateLimitedException or TranscriptionUnavailableException)
             && !(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "Lyrics AI sync failed for SongId={SongId}.", id);

@@ -157,7 +157,6 @@ public sealed class ProviderRegistry : IProviderRegistry
         if (!_byId.TryGetValue(moduleId, out var descriptor))
             return null;
 
-        IReadOnlyDictionary<string, StoredOverride> snapshot;
         await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -185,14 +184,14 @@ public sealed class ProviderRegistry : IProviderRegistry
             {
                 existing.Enabled = enabled;
                 existing.UpdatedAtUtc = now;
-                if (existing.Enabled is null && existing.Priority is null)
+                if (existing.Enabled is null && existing.Priority is null && !RetainsSearchHistory(descriptor.Category))
                     db.ProviderModuleSettings.Remove(existing);
             }
 
             await MirrorLegacyRuntimeSettingAsync(db, descriptor.Id, enabled, now, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-            snapshot = await ReloadFromDbLockedAsync(db, ct).ConfigureAwait(false);
+            _overrides = null;
         }
         finally
         {
@@ -200,7 +199,7 @@ public sealed class ProviderRegistry : IProviderRegistry
         }
 
         NotifyCategory(descriptor.Category);
-        return await BuildStateAsync(descriptor, snapshot, ct).ConfigureAwait(false);
+        return await BuildStateAsync(descriptor, await LoadOverridesAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<ProviderModuleState>> ReorderCategoryAsync(
@@ -231,7 +230,6 @@ public sealed class ProviderRegistry : IProviderRegistry
                 requested.Add(descriptor);
         }
 
-        IReadOnlyDictionary<string, StoredOverride> snapshot;
         await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -275,7 +273,7 @@ public sealed class ProviderRegistry : IProviderRegistry
             }
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            snapshot = await ReloadFromDbLockedAsync(db, ct).ConfigureAwait(false);
+            _overrides = null;
         }
         finally
         {
@@ -304,15 +302,26 @@ public sealed class ProviderRegistry : IProviderRegistry
                 .Where(s => ids.Contains(s.ModuleId))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
-            if (rows.Count > 0)
-                db.ProviderModuleSettings.RemoveRange(rows);
-
             var now = DateTime.UtcNow;
+            if (RetainsSearchHistory(category))
+            {
+                foreach (var row in rows.Where(row => row.Enabled is not null || row.Priority is not null))
+                {
+                    row.Enabled = null;
+                    row.Priority = null;
+                    row.UpdatedAtUtc = now;
+                }
+            }
+            else
+            {
+                db.ProviderModuleSettings.RemoveRange(rows);
+            }
+
             foreach (var id in ids)
                 await MirrorLegacyRuntimeSettingAsync(db, id, null, now, ct).ConfigureAwait(false);
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await ReloadFromDbLockedAsync(db, ct).ConfigureAwait(false);
+            _overrides = null;
         }
         finally
         {
@@ -323,16 +332,71 @@ public sealed class ProviderRegistry : IProviderRegistry
         return await GetCategoryAsync(category, ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> WaitForChangeOrDelayAsync(
-        ProviderCategory category, TimeSpan delay, CancellationToken ct = default)
+    internal async Task SaveLegacySettingsAsync(
+        MusicHoarderDbContext db,
+        Func<Task> stageSettings,
+        IReadOnlyList<string> moduleIds,
+        CancellationToken ct)
     {
-        var signal = _signals.GetOrAdd(category, _ => CreateSignal());
+        await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var delayTask = Task.Delay(delay, ct);
-            var completed = await Task.WhenAny(signal.Task, delayTask).ConfigureAwait(false);
-            if (completed == delayTask)
-                await delayTask.ConfigureAwait(false); // surface cancellation if ct fired
+            await stageSettings().ConfigureAwait(false);
+            if (moduleIds.Count > 0)
+            {
+                var rows = await db.ProviderModuleSettings
+                    .Where(row => moduleIds.Contains(row.ModuleId))
+                    .ToListAsync(ct).ConfigureAwait(false);
+                // The legacy row provides the new value. Keep any independent priority override.
+                foreach (var row in rows)
+                {
+                    if (row.Priority is null)
+                        db.ProviderModuleSettings.Remove(row);
+                    else
+                    {
+                        row.Enabled = null;
+                        row.UpdatedAtUtc = DateTime.UtcNow;
+                    }
+                }
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            if (moduleIds.Count > 0)
+                _overrides = null;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        foreach (var category in moduleIds.Where(_byId.ContainsKey).Select(id => _byId[id].Category).Distinct())
+            NotifyCategory(category);
+    }
+
+    public async Task<DateTime?> GetLatestChangeAsync(IEnumerable<string> moduleIds, CancellationToken ct = default)
+    {
+        var overrides = await LoadOverridesAsync(ct).ConfigureAwait(false);
+        return moduleIds.Max(id => overrides.GetValueOrDefault(id)?.UpdatedAtUtc);
+    }
+
+    // Keep a timestamp when resetting search sources so older misses also get reconsidered after a restart.
+    private static bool RetainsSearchHistory(ProviderCategory category) =>
+        category is ProviderCategory.Lyrics or ProviderCategory.AlbumTracklist;
+
+    public Task ObserveChanges(ProviderCategory category) =>
+        _signals.GetOrAdd(category, _ => CreateSignal()).Task;
+
+    public async Task<bool> WaitForChangeOrDelayAsync(
+        ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null)
+    {
+        var signal = observedChange ?? ObserveChanges(category);
+        try
+        {
+            await signal.WaitAsync(delay, ct).ConfigureAwait(false);
+            return !ct.IsCancellationRequested;
+        }
+        catch (TimeoutException)
+        {
             return !ct.IsCancellationRequested;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -425,7 +489,8 @@ public sealed class ProviderRegistry : IProviderRegistry
         if (!IsLegacyBridgedModule(moduleId))
             return;
 
-        var legacy = await db.RuntimeSettings.OrderBy(r => r.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var legacy = db.RuntimeSettings.Local.FirstOrDefault()
+            ?? await db.RuntimeSettings.OrderBy(r => r.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (legacy is null)
         {
             if (enabled is null)
