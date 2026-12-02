@@ -25,11 +25,10 @@ public enum Capability
     /// May request downloads and manage wishlist entries.
     ///
     /// <para>
-    /// DEFINED BUT NOT WIRED. The download pipeline is single-tenant — every background service
-    /// stamps <c>IOwnerLookupService.OwnerUserId</c> — so granting this flag currently changes
-    /// nothing beyond what the admin UI shows. Wiring it means making the pipeline genuinely
-    /// multi-tenant, which is a separate project. Do not gate <c>/api/wishlist</c> on it until
-    /// then, or a member will get a surface that silently writes into the admin's library.
+    /// The pipeline honours it: in hosted storage a holder's wishlist is fetched into their own library
+    /// (<see cref="Persistence.DownloadOwners"/>). No request endpoint is open to members yet, so
+    /// granting it changes nothing a member can reach. Do not gate <c>/api/wishlist</c> on it until
+    /// those routes are redacted and guarded for a member.
     /// </para>
     /// </summary>
     DownloadMusic = 1 << 0,
