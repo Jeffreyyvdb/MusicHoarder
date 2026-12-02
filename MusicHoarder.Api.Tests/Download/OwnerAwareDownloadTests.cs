@@ -426,6 +426,39 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task The_library_owners_download_of_bytes_whose_asset_was_purged_is_scanned_into_their_library()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.WishlistItems.Add(YouTubeItem(LibraryOwnerId, "back", "silence.opus", videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            await PurgeTheStoredFileAsync(db);
+            db.WishlistItems.Add(YouTubeItem(LibraryOwnerId, "back", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            Assert.Equal(1, (await RunRoundAsync(db, options)).DownloadedForLibraryOwner);
+            Assert.Equal(1, (await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false)).NewFiles);
+            await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
+        }
+
+        await using var check = database.NewContext();
+        var asset = await check.AudioAssets.SingleAsync();
+        Assert.Null(asset.PurgedAtUtc);
+        var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal((LibraryOwnerId, asset.StoragePath, null), (song.OwnerUserId, song.SourcePath, song.DeletedAtUtc));
+        Assert.All(
+            await check.WishlistItems.IgnoreQueryFilters().ToListAsync(),
+            item => Assert.Equal(song.Id, item.DownloadedSongId));
+    }
+
+    [PostgresFact]
     public async Task A_member_download_cancelled_while_it_is_being_recorded_is_still_recorded_as_theirs()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
