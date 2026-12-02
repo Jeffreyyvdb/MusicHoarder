@@ -808,6 +808,7 @@
         lyricsAvailability={lyrics}
         onToggleLyrics={pressLyrics}
         lyricsOverlay={videoLyrics}
+        syncedLyrics={viewerDoc.synced}
         onPlayRequest={handlePlayToggle}
       />
     </div>

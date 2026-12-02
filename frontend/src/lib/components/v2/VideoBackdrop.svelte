@@ -120,6 +120,15 @@
     }
   });
 
+  // At the audio's rate (a set speed, a held 2×), or the clip falls behind and the follower keeps
+  // dragging it back. A new source resets `playbackRate` to the default.
+  $effect(() => {
+    const el = videoEl;
+    if (!el) return;
+    el.defaultPlaybackRate = playerStore.playbackRate;
+    el.playbackRate = playerStore.playbackRate;
+  });
+
   $effect(() => {
     const el = videoEl;
     if (!el || !showVideo) return;
