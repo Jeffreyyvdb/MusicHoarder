@@ -91,6 +91,16 @@ public class IndexService(
             .Select(s => new { s.SourcePath, s.LastModifiedUtc, s.FileSizeBytes })
             .ToDictionaryAsync(s => s.SourcePath, cancellationToken);
 
+        // Files that are another account's song and not the library owner's. Left out of the work here
+        // so a scan does not read and report them as new every time; the decision that counts is made
+        // again in FlushBatchAsync, where a row saved since is visible.
+        var heldForOthers = (await HeldForOthers(ownerId)
+                .Where(s => s.SourcePath.StartsWith(rootPrefix))
+                .Select(s => s.SourcePath)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
         // ── Phase 2: Discover files and classify ─────────────────────────────
         var allDiscoveredPaths = new HashSet<string>(StringComparer.Ordinal);
         var newFilePaths = new HashSet<string>(StringComparer.Ordinal);
@@ -160,6 +170,8 @@ public class IndexService(
 
             if (!existingSongs.TryGetValue(file, out var existing))
             {
+                if (heldForOthers.Contains(file))
+                    continue;
                 filesToProcess.Add(file);
                 newFilePaths.Add(file);
             }
@@ -453,10 +465,21 @@ public class IndexService(
             .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && paths.Contains(s.SourcePath))
             .ToDictionaryAsync(s => s.SourcePath, ct);
 
+        // Decided here, under the claim: a download for another account stores its file and saves that
+        // account's row under the same claim, so a file found between the two is seen as theirs now.
+        var heldForOthers = await HeldForOthers(ownerId)
+            .Where(s => paths.Contains(s.SourcePath))
+            .Select(s => s.SourcePath)
+            .Distinct()
+            .ToListAsync(ct);
+
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
         {
+            if (heldForOthers.Contains(metadata.SourcePath))
+                continue;
+
             if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
             {
                 if (existing.DeletedAtUtc is not null)
@@ -507,6 +530,25 @@ public class IndexService(
         foreach (var song in promotedVideos)
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
+
+    /// <summary>
+    /// Rows of other accounts whose file the scan must not turn into a library owner's song: the file
+    /// was downloaded for that account, and a scan stamps every new row with the library owner. A
+    /// soft-deleted row still holds its file, or a song its owner removed would come back as the library
+    /// owner's. The file is the library owner's too when they have a live row there, or when a download
+    /// or quality upgrade of their own names it (the same bytes, fetched again for them).
+    /// </summary>
+    private IQueryable<SongMetadata> HeldForOthers(Guid ownerId) =>
+        dbContext.Songs
+            .IgnoreQueryFilters()
+            .ExcludingDemoTenant()
+            .Where(s => s.OwnerUserId != ownerId)
+            .Where(s => !dbContext.Songs.Any(o =>
+                o.OwnerUserId == ownerId && o.DeletedAtUtc == null && o.SourcePath == s.SourcePath))
+            .Where(s => !dbContext.WishlistItems.Any(w =>
+                w.OwnerUserId == ownerId && w.DownloadedFilePath == s.SourcePath))
+            .Where(s => !dbContext.UpgradeRequests.Any(u =>
+                u.OwnerUserId == ownerId && u.DownloadedFilePath == s.SourcePath));
 
     /// <summary>
     /// Normalizes a scan root to a forward-slash prefix ending in a separator, so a prefix match on

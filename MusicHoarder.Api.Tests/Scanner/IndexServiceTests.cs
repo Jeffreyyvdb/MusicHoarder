@@ -7,6 +7,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Scanner;
@@ -486,13 +487,136 @@ public class IndexServiceTests : IDisposable
         Assert.Equal(expected, IndexService.NestedVideoDirectoryPrefix(rootPrefix, opts));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Index_LeavesAFileThatIsAnotherAccountsSong_EvenOneTheyRemoved(bool removed)
+    {
+        var path = Path.Combine(tempDir, "theirs.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        await using var db = NewContext();
+        db.Songs.Add(SongAt(path, TestUsers.FriendId, removed));
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        // Still discovered, so nothing at that path is taken for deleted; not new, so no fingerprint run starts.
+        Assert.Equal((1, 0, 0), (result.TotalFiles, result.NewFiles, result.DeletedFiles));
+        var row = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal((TestUsers.FriendId, removed), (row.OwnerUserId, row.DeletedAtUtc is not null));
+    }
+
+    [Fact]
+    public async Task Index_DecidesWhoseFileItIsWhenItWrites_NotWhenItFoundTheFile()
+    {
+        // The download worker stores a file and saves its owner's row under one claim. A scan that found
+        // the file in between has to see that row when it comes to write.
+        var path = Path.Combine(tempDir, "racing.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        await using var db = new MusicHoarderDbContext(options);
+        var scanner = new SavingScanner(async () =>
+        {
+            await using var worker = new MusicHoarderDbContext(options);
+            worker.Songs.Add(SongAt(path, TestUsers.FriendId));
+            await worker.SaveChangesAsync();
+        });
+
+        await CreateService(db, scanner: scanner).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(TestUsers.FriendId, (await db.Songs.IgnoreQueryFilters().SingleAsync()).OwnerUserId);
+    }
+
+    [Theory]
+    [InlineData("wishlist")]
+    [InlineData("upgrade")]
+    [InlineData("demo")]
+    public async Task Index_StillAddsTheLibraryOwnersSong_WhenTheFileIsTheirsToo(string reason)
+    {
+        var path = Path.Combine(tempDir, "shared.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        await using var db = NewContext();
+        switch (reason)
+        {
+            case "wishlist":
+                db.Songs.Add(SongAt(path, TestUsers.FriendId));
+                db.WishlistItems.Add(new WishlistItem
+                {
+                    OwnerUserId = WellKnownUsers.OwnerId,
+                    Title = "Shared",
+                    Artist = "Artist",
+                    Status = WishlistItemStatus.Downloaded,
+                    DownloadedFilePath = path,
+                });
+                break;
+            case "upgrade":
+                db.Songs.Add(SongAt(path, TestUsers.FriendId));
+                db.UpgradeRequests.Add(new UpgradeRequest
+                {
+                    OwnerUserId = WellKnownUsers.OwnerId,
+                    SongId = 999,
+                    Status = UpgradeRequestStatus.AwaitingIngest,
+                    DownloadedFilePath = path,
+                });
+                break;
+            default:
+                db.Songs.Add(SongAt(path, WellKnownUsers.DemoId));
+                break;
+        }
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.NewFiles);
+        Assert.Single(await db.Songs.IgnoreQueryFilters().Where(s => s.OwnerUserId == WellKnownUsers.OwnerId).ToListAsync());
+        Assert.Equal(2, await db.Songs.IgnoreQueryFilters().CountAsync());
+    }
+
+    [Fact]
+    public async Task Index_DoesNotBringBackTheLibraryOwnersRemovedSong_ForAFileAnotherAccountHolds()
+    {
+        var path = Path.Combine(tempDir, "kept-for-them.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        await using var db = NewContext();
+        db.Songs.AddRange(SongAt(path, TestUsers.FriendId), SongAt(path, WellKnownUsers.OwnerId, removed: true));
+        await db.SaveChangesAsync();
+
+        await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var mine = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == WellKnownUsers.OwnerId);
+        Assert.NotNull(mine.DeletedAtUtc);
+    }
+
+    private static SongMetadata SongAt(string path, Guid owner, bool removed = false) => new()
+    {
+        OwnerUserId = owner,
+        SourcePath = path,
+        FileName = Path.GetFileName(path),
+        Extension = Path.GetExtension(path),
+        FileSizeBytes = 3,
+        LastModifiedUtc = File.GetLastWriteTimeUtc(path),
+        IndexedAtUtc = DateTime.UtcNow,
+        DeletedAtUtc = removed ? DateTime.UtcNow : null,
+    };
+
+    /// <summary>Runs <paramref name="whileScanning"/> after the file was found and before its row is written.</summary>
+    private sealed class SavingScanner(Func<Task> whileScanning) : IFileScanner
+    {
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default)
+        {
+            await whileScanning();
+            return await new StubFileScanner().ScanFileAsync(filePath, tagsOnly, ct);
+        }
+    }
+
     // settleSeconds defaults to 0 (guard off) because these tests write a file and index it in the
     // same breath; the settle window is exercised explicitly by the tests that pass a value. It only
     // applies to the configured source root, so those tests also point sourceDirectory at the temp dir.
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
-        string downloadDirectory = "", MusicVideoChannel? videoChannel = null) => new(
-        new StubFileScanner(),
+        string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null) => new(
+        scanner ?? new StubFileScanner(),
         db,
         new ScanProgressTracker(),
         new StubOwnerLookup(),
