@@ -10,7 +10,7 @@ public enum GradeOutcome
     Skipped,
     /// <summary>No API key/base URL configured — grading is off.</summary>
     NotConfigured,
-    /// <summary>The song id doesn't exist (or isn't gradeable).</summary>
+    /// <summary>The song id doesn't exist, or isn't the library owner's, whose grading this is.</summary>
     NotFound,
     /// <summary>The grading call or parse failed.</summary>
     Failed,

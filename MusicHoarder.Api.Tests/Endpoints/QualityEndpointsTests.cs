@@ -5,6 +5,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
+using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -294,5 +295,75 @@ public class QualityEndpointsTests
         Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
         var worst = Read<List<object>>(result, "worstOffenders");
         Assert.Equal(2, worst.Count);
+    }
+    // Grading is the library owner's to pay for: a manual enqueue counts and queues only their songs,
+    // so the count it reports is what the worker will grade.
+    [Fact]
+    public async Task Manual_enqueues_count_and_queue_only_the_library_owners_songs()
+    {
+        using var db = NewContext();
+        var owners = AddSong(db, 1, EnrichmentStatus.Matched);
+        var others = AddSong(db, 2, EnrichmentStatus.Matched);
+        others.OwnerUserId = Guid.NewGuid();
+        db.SaveChanges();
+        AddGrade(db, owners.Id, SongQualityVerdict.Good, 80, "Matched", model: "old/model");
+        AddGrade(db, others.Id, SongQualityVerdict.Good, 80, "Matched", model: "old/model");
+        var opts = ConfiguredOpts();
+        var settings = new GradingOnSettings();
+
+        foreach (var enqueue in new Func<QualityGradingChannel, Task<IResult>>[]
+                 {
+                     channel => QualityEndpoints.GradeAll(db, channel, opts, settings, CancellationToken.None),
+                     channel => QualityEndpoints.GradeOutdated(db, channel, opts, settings, CancellationToken.None),
+                     channel => QualityEndpoints.GradeDirectory(
+                         new QualityEndpoints.GradeDirectoryRequest("/root/music"), db, channel, opts, settings, CancellationToken.None),
+                 })
+        {
+            var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
+
+            var result = await enqueue(channel);
+
+            Assert.Equal(1, Read<int>(result, "enqueued"));
+            Assert.True(channel.Reader.TryRead(out var item));
+            Assert.Equal(owners.Id, item.SongId);
+            Assert.False(channel.Reader.TryRead(out _));
+        }
+    }
+
+    [Fact]
+    public async Task Grading_one_song_of_another_account_is_not_found()
+    {
+        using var db = NewContext();
+        var song = AddSong(db, 1, EnrichmentStatus.Matched);
+        song.OwnerUserId = Guid.NewGuid();
+        db.SaveChanges();
+
+        var result = await QualityEndpoints.GradeSong(
+            song.Id, db, new NeverGrades(), ConfiguredOpts(), new GradingOnSettings(), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+    }
+
+    private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
+        new TestOptionsMonitor(new QualityGradingOptions
+        {
+            Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
+        });
+
+    private sealed class GradingOnSettings : IRuntimeSettingsService
+    {
+        private static readonly EffectiveSettings Settings = new(
+            true, true, true, true, true, true,
+            QualityGradingEnabled: true, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
+            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
+
+        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
+        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
+    }
+
+    private sealed class NeverGrades : IQualityGradingService
+    {
+        public Task<GradeSongResult> GradeSongAsync(int songId, bool force = false, CancellationToken ct = default) =>
+            throw new InvalidOperationException("graded a song that is not the library owner's");
     }
 }

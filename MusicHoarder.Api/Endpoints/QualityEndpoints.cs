@@ -427,7 +427,7 @@ public static class QualityEndpoints
         });
     }
 
-    private static async Task<IResult> GradeSong(
+    internal static async Task<IResult> GradeSong(
         int id, MusicHoarderDbContext db, IQualityGradingService grader,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
@@ -437,8 +437,9 @@ public static class QualityEndpoints
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
             return GradingDisabledProblem();
 
-        // Ownership check via the filtered context — a cross-tenant id 404s here before grading.
-        var exists = await db.Songs.AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        // Ownership check via the filtered context — a cross-tenant id 404s here before grading, and
+        // so does a song outside the library owner's, which the grader never grades.
+        var exists = await db.Songs.OnlyLibraryOwner().AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (!exists)
             return Results.NotFound(new { message = $"Song {id} not found." });
 
@@ -468,7 +469,7 @@ public static class QualityEndpoints
         });
     }
 
-    private static async Task<IResult> GradeAll(
+    internal static async Task<IResult> GradeAll(
         MusicHoarderDbContext db, QualityGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
@@ -479,6 +480,7 @@ public static class QualityEndpoints
             return GradingDisabledProblem();
 
         var ids = await db.Songs
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate && GradeableStatuses.Contains(s.EnrichmentStatus))
             .Select(s => s.Id)
             .ToListAsync(ct);
@@ -487,7 +489,7 @@ public static class QualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
-    private static async Task<IResult> GradeOutdated(
+    internal static async Task<IResult> GradeOutdated(
         MusicHoarderDbContext db, QualityGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
@@ -504,7 +506,7 @@ public static class QualityEndpoints
         var ids = await db.SongQualityGrades.LatestPerSong()
             .WhereOutdated(currentModel)
             .Join(
-                db.Songs.Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
+                db.Songs.OnlyLibraryOwner().Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
                     && GradeableStatuses.Contains(s.EnrichmentStatus)),
                 g => g.SongId, s => s.Id, (g, s) => s.Id)
             .ToListAsync(ct);
@@ -513,9 +515,9 @@ public static class QualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
-    private record GradeDirectoryRequest(string Path);
+    internal record GradeDirectoryRequest(string Path);
 
-    private static async Task<IResult> GradeDirectory(
+    internal static async Task<IResult> GradeDirectory(
         GradeDirectoryRequest request, MusicHoarderDbContext db, QualityGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
@@ -529,6 +531,7 @@ public static class QualityEndpoints
             return Results.BadRequest(new { message = "path is required." });
 
         var ids = await db.Songs
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
                 && GradeableStatuses.Contains(s.EnrichmentStatus)
                 && s.SourcePath.StartsWith(request.Path))
