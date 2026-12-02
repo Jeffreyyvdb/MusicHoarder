@@ -702,7 +702,7 @@ final class AudioEngine: NSObject {
         case "toggle":
             if wantsPlay { pause(seq: seq) } else { play(seq: seq) }
         case "next":
-            guard !upcoming.isEmpty, let playing = player.currentItem else { return }
+            guard !upcoming.isEmpty, player.items().count > 1, let playing = player.currentItem else { return }
             // `current` follows the player only once its KVO lands, so a second Next in the same
             // run of the main queue would still name the song before.
             let leaving = ([current].compactMap { $0 } + upcoming).first { $0.item === playing }?.track

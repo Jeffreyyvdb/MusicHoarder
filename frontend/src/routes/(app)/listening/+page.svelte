@@ -316,7 +316,9 @@
 
       {#if stats.totals.streams === 0}
         <p class="text-subheadline text-muted-foreground px-1">
-          No streams in {rangeInfo.long}. Your latest ones are at the bottom.
+          No streams in {rangeInfo.long}.{stats.recent.length > 0
+            ? ' Your latest ones are at the bottom.'
+            : ''}
         </p>
       {/if}
 
