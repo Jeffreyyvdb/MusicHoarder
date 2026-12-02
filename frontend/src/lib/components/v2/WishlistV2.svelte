@@ -106,6 +106,8 @@
     SlidersHorizontal,
     X
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     albumCompletionSummary,
     fetchWishlist,
@@ -163,6 +165,10 @@
   let total = $state(0);
   // Album completion's queue, kept apart from the list you curated. Collapsed by default: it's
   // machinery you occasionally want to inspect, not something to scroll past every visit.
+  // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
+  // whole instance, so they are the admin's; a member requests and retries their own items.
+  const admin = $derived(isAdmin(page.data.user));
+
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
@@ -311,7 +317,9 @@
       // outnumber real wishlist rows by orders of magnitude and would consume every page.
       const [mine, fill] = await Promise.all([
         fetchWishlist(status, 0, 200, 'user'),
-        fetchWishlist(status, 0, 200, 'albumfill')
+        admin
+          ? fetchWishlist(status, 0, 200, 'albumfill')
+          : Promise.resolve({ items: [] as WishlistItem[], total: 0 })
       ]);
       items = mine.items;
       total = mine.total;
@@ -577,7 +585,9 @@
 
   const downloadingNow = $derived(progress?.download?.status === 'Running');
   // Show the toggle/hint only when the feature is available on this deployment.
-  const showAutoDownloadControl = $derived(downloadsEnabled === true && autoDownload !== null);
+  const showAutoDownloadControl = $derived(
+    admin && downloadsEnabled === true && autoDownload !== null
+  );
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
 
@@ -635,15 +645,17 @@
 
 {#snippet downloadAction()}
   {#if compact}
-    <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
-    <Button
-      size="icon"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-      aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
-    </Button>
+    {#if admin}
+      <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
+      <Button
+        size="icon"
+        onclick={onTriggerDownload}
+        disabled={triggering || downloadingNow}
+        aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
+      >
+        {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
+      </Button>
+    {/if}
   {:else}
     <Button
       variant="outline"
@@ -658,19 +670,21 @@
         />{/if}
       <span class="text-nav-sm">Retry failed</span>
     </Button>
-    <Button
-      size="sm"
-      class="h-8 gap-1.5 px-2.5"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
-          class="size-4"
-        />{/if}
-      <span class="text-nav-sm"
-        >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+    {#if admin}
+      <Button
+        size="sm"
+        class="h-8 gap-1.5 px-2.5"
+        onclick={onTriggerDownload}
+        disabled={triggering || downloadingNow}
       >
-    </Button>
+        {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
+            class="size-4"
+          />{/if}
+        <span class="text-nav-sm"
+          >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+        >
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 

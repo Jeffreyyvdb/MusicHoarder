@@ -44,6 +44,9 @@ const resolved = new Set<string>();
 export const WARM_AFTER_SECONDS = 2;
 let warmed: string | null = null;
 
+/** The whole-song audition runs yt-dlp on the server, so only an admin's previews may start it. */
+let fullAllowed = true;
+
 /** Bumped by every load and stop, so a late play() rejection from an earlier one changes nothing. */
 let generation = 0;
 
@@ -97,6 +100,7 @@ function ensureAudio(): HTMLAudioElement {
     if (
       track &&
       source === 'clip' &&
+      fullAllowed &&
       warmed !== track.deezerId &&
       el.currentTime >= WARM_AFTER_SECONDS
     ) {
@@ -147,7 +151,7 @@ function warmFull(forTrack: PreviewTrack): void {
 }
 
 /** Start a track's clip, or pause/resume it when it is already the current one. */
-function toggle(next: PreviewTrack): void {
+function toggle(next: PreviewTrack, allowFull = true): void {
   if (!previewAvailable()) return;
   if (track?.deezerId === next.deezerId) {
     togglePause();
@@ -156,6 +160,7 @@ function toggle(next: PreviewTrack): void {
   const el = ensureAudio();
   if (localPlayback.playing() || localPlayback.loading()) localPlayback.pause();
   track = next;
+  fullAllowed = allowFull;
   source = 'clip';
   warmed = null;
   full = resolved.has(next.deezerId) ? { status: 'ready' } : { status: 'waiting' };

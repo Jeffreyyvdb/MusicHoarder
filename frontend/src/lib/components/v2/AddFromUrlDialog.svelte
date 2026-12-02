@@ -13,6 +13,8 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     ApiError,
     importTrack,
@@ -40,6 +42,8 @@
   const blurb =
     'Paste a Spotify track or YouTube video to download it — or a playlist link to keep it in sync.';
 
+  const admin = $derived(isAdmin(page.data.user));
+
   let url = $state('');
   let resolving = $state(false);
   let resolved = $state<ImportResolveResult | null>(null);
@@ -54,6 +58,8 @@
   // A pasted playlist link resolves to a playlist to subscribe to rather than a track to add.
   let playlist = $state<DiscoverResolveResult | null>(null);
   let subscribing = $state(false);
+  // A Spotify playlist is read through the library owner's Spotify account, so only an admin may subscribe to one.
+  const spotifyBlocked = $derived(!admin && playlist?.provider === 'spotify');
 
   // Clear transient state whenever the sheet closes so it reopens fresh. Depends only on `open`.
   $effect(() => {
@@ -157,7 +163,7 @@
         spotifyTrackId: r.spotifyTrackId,
         isrc: r.isrc,
         sourceUrl: r.sourceUrl,
-        downloadMusicVideo: downloadVideo
+        downloadMusicVideo: admin ? downloadVideo : false
       });
       done = res.jobStarted
         ? 'Downloading now — it’ll appear in your library once processed.'
@@ -233,7 +239,7 @@
       <BottomSheet.Action
         prominent
         onclick={onSubscribe}
-        disabled={subscribing || playlist.subscribed}
+        disabled={subscribing || playlist.subscribed || spotifyBlocked}
       >
         {#if subscribing}
           <Loader2 class="size-4 animate-spin" /> Subscribing…
@@ -291,9 +297,11 @@
       {@const p = playlist}
       <GroupedList.Section
         header="Playlist"
-        footer={p.provider === 'youtube'
-          ? 'Every video on it — and each one you add to it later — goes on your wishlist, to download with its music video.'
-          : 'Every track on it — and each one added to it later — goes on your wishlist, to download.'}
+        footer={spotifyBlocked
+          ? 'Only the library owner can subscribe to a Spotify playlist. A Spotify track link still works.'
+          : p.provider === 'youtube'
+            ? 'Every video on it — and each one you add to it later — goes on your wishlist, to download with its music video.'
+            : 'Every track on it — and each one added to it later — goes on your wishlist, to download.'}
       >
         <GroupedList.Row>
           {#snippet leading()}
@@ -403,21 +411,23 @@
         </GroupedList.Row>
       </GroupedList.Section>
 
-      <GroupedList.Section>
-        <GroupedList.Row
-          label="Also download the music video"
-          sublabel="Plays muted behind the full-screen player, synced to the song."
-        >
-          {#snippet trailing()}
-            <Switch
-              checked={downloadVideo}
-              onCheckedChange={(v: boolean) => (downloadVideo = v)}
-              disabled={submitting}
-              aria-label="Also download the music video"
-            />
-          {/snippet}
-        </GroupedList.Row>
-      </GroupedList.Section>
+      {#if admin}
+        <GroupedList.Section>
+          <GroupedList.Row
+            label="Also download the music video"
+            sublabel="Plays muted behind the full-screen player, synced to the song."
+          >
+            {#snippet trailing()}
+              <Switch
+                checked={downloadVideo}
+                onCheckedChange={(v: boolean) => (downloadVideo = v)}
+                disabled={submitting}
+                aria-label="Also download the music video"
+              />
+            {/snippet}
+          </GroupedList.Row>
+        </GroupedList.Section>
+      {/if}
     {/if}
   </div>
 </BottomSheet.Root>

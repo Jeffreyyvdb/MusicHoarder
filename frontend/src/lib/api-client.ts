@@ -474,8 +474,13 @@ async function throwIfFailed(path: string, response: Response): Promise<void> {
       }
       // Anything else reads as raw JSON in error banners — fall back to the code itself as
       // readable text.
+      // A problem-details body (a refused request: 409 for no hosted storage, 429 over quota) has
+      // no `error` code, and its `detail` is the sentence to show.
+      const problemDetail =
+        typeof body.error !== 'string' && typeof body.detail === 'string' ? body.detail : null;
       detail =
         (body.message as string) ??
+        problemDetail ??
         (typeof body.error === 'string' ? body.error.replaceAll('_', ' ') : JSON.stringify(body));
     } catch (err) {
       if (err instanceof ApiError) throw err;

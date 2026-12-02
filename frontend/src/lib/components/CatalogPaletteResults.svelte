@@ -5,6 +5,8 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { searchCatalogTracks, type CatalogTrack } from '#lib/api-client.ts';
   import { messageOf } from '#lib/artist-discography.ts';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { buildOwnedIndex, isInLibrary } from '#lib/catalog-match.ts';
   import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
@@ -75,7 +77,10 @@
 
   function choose(track: CatalogTrack) {
     if (canPreview && track.hasPreview) {
-      catalogPreview.toggle({ deezerId: track.deezerId, title: track.title, artist: track.artist });
+      catalogPreview.toggle(
+        { deezerId: track.deezerId, title: track.title, artist: track.artist },
+        isAdmin(page.data.user)
+      );
     } else {
       void catalogAdds.add(track);
     }

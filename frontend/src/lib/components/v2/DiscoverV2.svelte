@@ -44,6 +44,7 @@
   import { toast } from 'svelte-sonner';
   import DiscoverPlaylistCard from '#lib/components/discover/DiscoverPlaylistCard.svelte';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import PlaylistGridSkeleton from '#lib/components/spotify/PlaylistGridSkeleton.svelte';
   import TrackListSkeleton from '#lib/components/spotify/TrackListSkeleton.svelte';
 
@@ -91,6 +92,10 @@
   let linkUrl = $state('');
   let resolving = $state(false);
   let resolveResult = $state<DiscoverResolveResult | null>(null);
+  // A live Spotify playlist is read through the library owner's Spotify account, so only an admin may subscribe to one.
+  const spotifyBlocked = $derived(
+    !isAdmin(page.data.user) && resolveResult?.provider === 'spotify'
+  );
   let resolveError = $state<{ kind: 'editorial' | 'generic'; message: string } | null>(null);
   let subscribingLink = $state(false);
 
@@ -660,7 +665,11 @@
   {/snippet}
   {#snippet trailing()}
     {#if resolveResult && !resolveResult.subscribed}
-      <BottomSheet.Action prominent disabled={subscribingLink} onclick={onSubscribeLink}>
+      <BottomSheet.Action
+        prominent
+        disabled={subscribingLink || spotifyBlocked}
+        onclick={onSubscribeLink}
+      >
         {#if subscribingLink}<Loader2 class="size-4 animate-spin" />{/if}
         Subscribe
       </BottomSheet.Action>
@@ -714,11 +723,13 @@
     {@const r = resolveResult}
     <GroupedList.Section
       class="mt-6"
-      footer={downloadsEnabled
-        ? r.provider === 'youtube'
-          ? 'New videos added to it download automatically — the song and its music video.'
-          : 'New tracks added to it download automatically.'
-        : undefined}
+      footer={spotifyBlocked
+        ? 'Only the library owner can subscribe to a Spotify playlist. Find it under Discover instead if it is in the archive.'
+        : downloadsEnabled
+          ? r.provider === 'youtube'
+            ? 'New videos added to it download automatically — the song and its music video.'
+            : 'New tracks added to it download automatically.'
+          : undefined}
     >
       <div class="flex items-center gap-3 px-4 py-3">
         <div class="bg-muted size-14 shrink-0 overflow-hidden rounded-sm">

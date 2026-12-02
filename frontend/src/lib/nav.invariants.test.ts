@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { APP_HOME } from '#lib/app-home.ts';
 import type { Capability, SessionRole } from '#lib/auth/session-types.ts';
-import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import {
   NAV_GROUPS,
   DEMO_HIDDEN_ITEMS,
@@ -62,7 +62,7 @@ const AUDIENCES: NavAudience[] = [
 
 /**
  * nav.ts reads an audience only through navGroupsFor and allowedPathPrefixesFor (nav.ts:461-469,
- * 510-513), i.e. through isAdmin and isDemo; tabsFor, rootTabOf, tabFor, backFor and the guard
+ * 510-513), i.e. through isAdmin, isDemo and canRequestMusic; tabsFor, rootTabOf, tabFor, backFor and the guard
  * read it through those two alone. So audiences with equal (navGroupsFor, tabsFor,
  * allowedPathPrefixesFor, hiddenPathPrefixesFor) behave identically everywhere, and the
  * per-URL checks run once per class. The first test proves the partition over all 257.
@@ -76,8 +76,10 @@ function fingerprint(user: NavAudience): string {
   ]);
 }
 
+const classOf = (user: NavAudience) => `${isAdmin(user)}|${isDemo(user)}|${canRequestMusic(user)}`;
+
 const CLASSES: NavAudience[] = [
-  ...new Map(AUDIENCES.map((user) => [`${isAdmin(user)}|${isDemo(user)}`, user])).values()
+  ...new Map(AUDIENCES.map((user) => [classOf(user), user])).values()
 ];
 
 const ROUTES_DIR = fileURLToPath(new URL('../routes/(app)', import.meta.url));
@@ -158,13 +160,11 @@ describe('the route guard and the nav it is derived from', () => {
     expect(AUDIENCES.length).toBe(257);
   });
 
-  it('partitions all 257 audiences into the isAdmin × isDemo classes the heavy checks enumerate', () => {
-    const byClass = new Map(CLASSES.map((c) => [`${isAdmin(c)}|${isDemo(c)}`, fingerprint(c)]));
-    const strays = AUDIENCES.filter(
-      (user) => fingerprint(user) !== byClass.get(`${isAdmin(user)}|${isDemo(user)}`)
-    );
+  it('partitions all 257 audiences into the isAdmin × isDemo × canRequestMusic classes the heavy checks enumerate', () => {
+    const byClass = new Map(CLASSES.map((c) => [classOf(c), fingerprint(c)]));
+    const strays = AUDIENCES.filter((user) => fingerprint(user) !== byClass.get(classOf(user)));
     expect(strays.map(show), 'audiences that behave unlike their class representative').toEqual([]);
-    expect(CLASSES.length).toBe(4);
+    expect(CLASSES.length).toBe(5);
   });
 
   it('never refuses APP_HOME, the page every refusal redirects to (no redirect loop)', () => {
@@ -230,7 +230,7 @@ describe('the route guard and the nav it is derived from', () => {
 
   it('files every allowed page under a tab the audience has, whatever tab is active', () => {
     const failures: string[] = [];
-    const ids = [null, 'listen', 'inbox', 'overview', 'albums', 'chats', 'manage', 'nope'];
+    const ids = [null, 'listen', 'inbox', 'add', 'overview', 'albums', 'chats', 'manage', 'nope'];
     for (const user of CLASSES) {
       const tabs = tabsFor(user);
       for (const url of URLS) {

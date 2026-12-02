@@ -36,6 +36,13 @@ export function can(
   return (user.capabilities ?? []).includes(capability);
 }
 
+/** True when the person may request music: an admin, or a non-demo account holding DownloadMusic. */
+export function canRequestMusic(
+  user: Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined
+): boolean {
+  return !isDemo(user) && can(user, 'DownloadMusic');
+}
+
 /** What to CALL an account in the UI: the wire role, or 'Anonymous' for none. */
 export function roleLabel(role: string | null | undefined): string {
   switch (role) {
