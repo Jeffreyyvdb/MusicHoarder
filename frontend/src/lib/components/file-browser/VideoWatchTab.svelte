@@ -19,32 +19,45 @@
 </script>
 
 <script lang="ts">
-  import {
-    FastForward,
-    Maximize,
-    Minimize,
-    Pause,
-    Play,
-    Rewind,
-    MessageSquareQuote
-  } from '@lucide/svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
-  import Scrubber from './Scrubber.svelte';
+  import { Pause, Play } from '@lucide/svelte';
   import { getSongVideoStreamUrl } from '#lib/api-client.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
-  import { formatDuration } from '#lib/formatters.ts';
-  import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
+  import { cn } from '#lib/utils.ts';
   import { untrack } from 'svelte';
   import { glide } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import { createVideoFollower } from '#lib/video-follow.ts';
   import { releaseMedia } from '#lib/actions/release-media.ts';
+  import {
+    ARROW_BURST_CAP_S,
+    ARROW_SKIP_S,
+    HOLD_MS,
+    HOLD_RATE,
+    TAP_SKIP_S,
+    classifyTap,
+    createSkipBurst,
+    tapZone,
+    type SkipDirection,
+    type TapZone
+  } from '#lib/video-player/gestures.ts';
+  import {
+    pictureInPictureSupported,
+    togglePictureInPicture,
+    watchPictureInPicture
+  } from '#lib/video-player/picture-in-picture.ts';
+  import { readResume, saveResume } from '#lib/video-player/resume.ts';
+  import VideoOsd, { type SkipHint, type VolumeHint } from './VideoOsd.svelte';
+  import VideoControlBar from './VideoControlBar.svelte';
 
   // Watch mode for the music video: the clip fitted into all of Now Playing's middle (a phone) or
   // right column (lg) — as large as its shape allows, like Android's `fitClip` — and expandable to
-  // fullscreen. Inline, the frame carries only tap-to-play and a fullscreen button — Now Playing's
-  // own transport sits right under it; the fullscreen view brings its own chrome, since the app
-  // is hidden there. Same slave-sync model as the backdrop — the store's audio
+  // fullscreen. It handles like YouTube's player, on purpose, because that is the one people know:
+  // a bar over the picture (scrubber with a frame preview, time, lyrics, picture-in-picture,
+  // fullscreen) that hides while the video plays; a click plays or pauses, a double-click goes
+  // fullscreen; holding the picture or Space plays at 2×; on a touch screen a tap shows the controls
+  // and a double tap on a side skips 10s; the keys are YouTube's (see `onWindowKeyDown`); a video
+  // picks up where it was left. Fullscreen adds a title card and Previous/Next, since the app is
+  // hidden there. Same slave-sync model as the backdrop — the store's audio
   // element is the master clock and the (muted) video follows it through the per-song offset,
   // by the rule in #lib/video-follow. That is also what makes the scrubber
   // work: it seeks the *audio*, and the next sync pass drags the video to the new position.
@@ -64,6 +77,7 @@
     lyricsAvailability = 'ready',
     onToggleLyrics,
     lyricsOverlay,
+    syncedLyrics,
     onPlayRequest
   }: {
     songId: number;
@@ -93,6 +107,8 @@
     lyricsAvailability?: MediaAvailability;
     onToggleLyrics?: () => void;
     lyricsOverlay?: Snippet;
+    /** The song's synced lyrics (LRC): the scrub preview names the line sung at its time. */
+    syncedLyrics?: string;
     onPlayRequest: () => void;
   } = $props();
 
@@ -164,6 +180,8 @@
   );
   let nativeFullscreen = $state(false);
   let controlsVisible = $state(true);
+  let pipSupported = $state(false);
+  let pipActive = $state(false);
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   $effect(() => {
@@ -269,6 +287,16 @@
     }
   });
 
+  // The clip plays at the audio's rate, or it falls behind at 2× (or a set speed) and the follower
+  // drags it back with a seek every few ticks. A new source resets `playbackRate` to the default.
+  $effect(() => {
+    const el = videoEl;
+    if (!el) return;
+    const rate = playerStore.playbackRate;
+    el.defaultPlaybackRate = rate;
+    el.playbackRate = rate;
+  });
+
   // Lock body scroll while the overlay covers the app; restore on collapse/unmount. (On iOS,
   // overscroll-behavior does not stop a drag on a non-scrolling overlay from moving the page.)
   $effect(() => {
@@ -280,8 +308,8 @@
     };
   });
 
-  // Auto-hide the chrome while the video plays so it never sits on the picture; any
-  // pointer move over the frame brings it back (and on touch, the first tap does).
+  // Auto-hide the chrome while the video plays so it never sits on the picture; a mouse moving
+  // over the frame brings it back, and on touch a tap does.
   $effect(() => {
     if (!isPlaying) {
       controlsVisible = true;
@@ -300,7 +328,11 @@
 
   function scheduleHide() {
     if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => (controlsVisible = false), CONTROLS_IDLE_MS);
+    idleTimer = setTimeout(() => {
+      // Not while scrubbing: the bar would vanish under the pointer.
+      if (scrub === null) controlsVisible = false;
+      else scheduleHide();
+    }, CONTROLS_IDLE_MS);
   }
 
   function wakeControls() {
@@ -308,6 +340,191 @@
     if (isPlaying) scheduleHide();
   }
 
+  function hideControls() {
+    if (!isPlaying) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = null;
+    controlsVisible = false;
+  }
+
+  // ── Loading ────────────────────────────────────────────────────────────────────────────────
+  // A spinner, but only once loading has taken 300ms: the follower's routine re-seeks land well
+  // inside that, and a spinner flashing on each would be noise.
+  const SPINNER_DELAY_MS = 300;
+  let buffering = $state(true);
+  let spinnerShown = $state(false);
+  const wantsSpinner = $derived(
+    isCurrentSong && !videoFailed && !clipOver && !pipActive && buffering
+  );
+  $effect(() => {
+    if (!wantsSpinner) {
+      spinnerShown = false;
+      return;
+    }
+    const timer = setTimeout(() => (spinnerShown = true), SPINNER_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
+  // ── Resume ─────────────────────────────────────────────────────────────────────────────────
+  // Where this video was left, per browser. Checked once per video when its song is the one playing
+  // and has only just started (a song already under way is not moved), and saved every 5s of play
+  // after that check, so the check reads the position before a fresh start overwrites it. Only on
+  // this device's own player: a Connect session playing elsewhere is that device's business.
+  const resumeKey = $derived(streamUrl ?? `song:${songId}`);
+  const RESUME_IF_BEFORE_S = 3;
+  const RESUME_SAVE_EVERY_S = 5;
+  const RESUME_CHIP_MS = 6000;
+  let resumeChecked: string | null = null;
+  let lastSavedBucket = -1;
+  let resumedAt = $state<number | null>(null);
+
+  $effect(() => {
+    const key = resumeKey;
+    if (!isCurrentSong || !playerStore.speedAdjustable || effectiveDuration <= 0) return;
+    if (resumeChecked === key) return;
+    untrack(() => {
+      resumeChecked = key;
+      lastSavedBucket = -1;
+      if (playerStore.currentTime > RESUME_IF_BEFORE_S) return;
+      const at = readResume(key, effectiveDuration);
+      if (at === null) return;
+      playerStore.seek(at);
+      resumedAt = at;
+    });
+  });
+
+  $effect(() => {
+    const time = playerStore.currentTime;
+    if (!isCurrentSong || resumeChecked !== resumeKey) return;
+    const bucket = Math.floor(time / RESUME_SAVE_EVERY_S);
+    if (bucket === lastSavedBucket) return;
+    lastSavedBucket = bucket;
+    saveResume(resumeKey, time, effectiveDuration);
+  });
+
+  $effect(
+    () => () =>
+      untrack(() => {
+        if (isCurrentSong && resumeChecked === resumeKey) {
+          saveResume(resumeKey, playerStore.currentTime, effectiveDuration);
+        }
+      })
+  );
+
+  $effect(() => {
+    if (resumedAt === null) return;
+    const timer = setTimeout(() => (resumedAt = null), RESUME_CHIP_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function startOver() {
+    resumedAt = null;
+    playerStore.seek(0);
+  }
+
+  // ── Skips and volume, with what they show on the picture ──────────────────────────────────
+  const arrowBurst = createSkipBurst({ step: ARROW_SKIP_S, cap: ARROW_BURST_CAP_S });
+  const tapBurst = createSkipBurst({ step: TAP_SKIP_S });
+  const HINT_MS = 700;
+  let hintKey = 0;
+  let skipHint = $state<SkipHint | null>(null);
+  let volumeHint = $state<VolumeHint | null>(null);
+  let skipHintTimer: ReturnType<typeof setTimeout> | null = null;
+  let volumeHintTimer: ReturnType<typeof setTimeout> | null = null;
+  $effect(() => () => {
+    if (skipHintTimer) clearTimeout(skipHintTimer);
+    if (volumeHintTimer) clearTimeout(volumeHintTimer);
+  });
+
+  const canSeek = $derived(isCurrentSong && effectiveDuration > 0);
+
+  function skip(burst: typeof arrowBurst, direction: SkipDirection) {
+    if (!canSeek) return;
+    const { by, total } = burst.press(direction, performance.now());
+    if (by !== 0) {
+      playerStore.seek(Math.max(0, Math.min(effectiveDuration, playerStore.currentTime + by)));
+    }
+    skipHint = { total, key: ++hintKey };
+    if (skipHintTimer) clearTimeout(skipHintTimer);
+    skipHintTimer = setTimeout(() => (skipHint = null), HINT_MS);
+  }
+
+  function showVolume() {
+    volumeHint = { level: playerStore.volume, key: ++hintKey };
+    if (volumeHintTimer) clearTimeout(volumeHintTimer);
+    volumeHintTimer = setTimeout(() => (volumeHint = null), HINT_MS);
+  }
+
+  function nudgeVolume(by: number) {
+    // Snapped to 5% steps, so a level set by dragging the slider lands back on the grid.
+    playerStore.setVolume(Math.round((playerStore.volume + by) * 20) / 20);
+    showVolume();
+  }
+
+  // ── Hold for 2× ────────────────────────────────────────────────────────────────────────────
+  // Holding the picture (mouse or finger) or Space plays at 2× until it is let go, then goes back
+  // to whatever speed was set. Only on this device's own player, while it plays.
+  let holding = $state(false);
+  let rateBeforeHold = 1;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function armHold() {
+    cancelHoldTimer();
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      if (!isPlaying || !playerStore.speedAdjustable || holding) return;
+      rateBeforeHold = playerStore.playbackRate;
+      holding = true;
+      playerStore.setPlaybackRate(HOLD_RATE);
+    }, HOLD_MS);
+  }
+
+  function cancelHoldTimer() {
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+
+  /** Let go. Returns whether a hold was on, so the release is not also a click or a toggle. */
+  function releaseHold(): boolean {
+    cancelHoldTimer();
+    if (!holding) return false;
+    holding = false;
+    playerStore.setPlaybackRate(rateBeforeHold);
+    return true;
+  }
+
+  $effect(() => {
+    if (holding && !isPlaying) releaseHold();
+  });
+  $effect(() => () => untrack(releaseHold));
+
+  // ── Picture-in-picture ─────────────────────────────────────────────────────────────────────
+  // The picture floats in the browser's own window while the audio keeps the clock. That window's
+  // play and pause act on the (muted) video element, so they are passed on to the player.
+  $effect(() => {
+    const el = videoEl;
+    if (!el) return;
+    pipSupported = pictureInPictureSupported(el);
+    return watchPictureInPicture(el, (active) => (pipActive = active));
+  });
+
+  function togglePip() {
+    if (videoEl && pipSupported) return togglePictureInPicture(videoEl, pipActive);
+    return Promise.resolve();
+  }
+
+  // The sync effects only play the element while the song plays and pause it while it does not,
+  // so a play or pause that disagrees with the player came from the floating window's own button.
+  function onVideoPlay() {
+    if (pipActive && isCurrentSong && !playerStore.isPlaying) void playerStore.resume();
+  }
+  function onVideoPause() {
+    if (!pipActive || !isCurrentSong || !playerStore.isPlaying || clipOver) return;
+    if (playerStore.currentTime + offsetMs / 1000 < 0) return;
+    playerStore.pause();
+  }
+
+  // ── Fullscreen ─────────────────────────────────────────────────────────────────────────────
   async function enterFullscreen() {
     expanded = true;
     controlsVisible = true;
@@ -356,11 +573,18 @@
     else onPlayRequest();
   }
 
-  // A mouse double-click on the picture means fullscreen (in or out); its first click must not
-  // also pause the song and its second resume it. So with a mouse the single-click toggle waits
-  // out the double-click window and a dblclick cancels it. Touch and the keyboard act at once.
+  // ── Pointer on the picture ─────────────────────────────────────────────────────────────────
+  // A mouse click plays or pauses and a double-click goes fullscreen, so its first click must not
+  // also pause the song and its second resume it: the single-click toggle waits out the
+  // double-click window and a dblclick cancels it. A touch tap is `classifyTap`'s: it shows the
+  // controls rather than pausing, and double taps skip or go fullscreen.
   const DOUBLE_CLICK_MS = 250;
+  /** A finger that moves this far is dragging (Now Playing's pull-down), not holding. */
+  const HOLD_SLOP_PX = 10;
   let lastPointerType = '';
+  let pointerStart: { x: number; y: number } | null = null;
+  let swallowClick = false;
+  let lastTap: { at: number; zone: TapZone } | null = null;
   let clickTimer: ReturnType<typeof setTimeout> | null = null;
   function cancelPendingClick() {
     if (clickTimer) clearTimeout(clickTimer);
@@ -368,19 +592,38 @@
   }
   $effect(() => cancelPendingClick);
 
-  function onFrameClick(event: MouseEvent) {
-    if (event.detail > 1) return; // a double-click's second click: ondblclick has it
-    let toggle = true;
-    if (expanded) {
-      const wasHidden = !controlsVisible;
-      wakeControls();
-      // A tap that only brought the chrome back should not also toggle playback — on a
-      // touch screen that is the whole gesture, with no hover to reveal the controls first.
-      toggle = !wasHidden;
+  function onPicturePointerDown(e: PointerEvent) {
+    lastPointerType = e.pointerType;
+    swallowClick = false;
+    if (e.button !== 0) return;
+    pointerStart = { x: e.clientX, y: e.clientY };
+    armHold();
+  }
+
+  function onPicturePointerMove(e: PointerEvent) {
+    if (e.pointerType === 'mouse') wakeControls();
+    if (!pointerStart || holding) return;
+    if (Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > HOLD_SLOP_PX) {
+      cancelHoldTimer();
+      pointerStart = null;
     }
-    // Inline there is no chrome to wake (Now Playing's transport is right below), so a tap always
-    // plays or pauses.
-    if (!toggle) return;
+  }
+
+  function onPicturePointerEnd() {
+    pointerStart = null;
+    if (releaseHold()) swallowClick = true;
+  }
+
+  function onPictureClick(event: MouseEvent) {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    if (lastPointerType === 'touch' || lastPointerType === 'pen') {
+      onTap(event);
+      return;
+    }
+    if (event.detail > 1) return; // a double-click's second click: ondblclick has it
     cancelPendingClick();
     if (event.detail === 1 && lastPointerType === 'mouse') {
       clickTimer = setTimeout(() => {
@@ -388,47 +631,124 @@
         togglePlayback();
       }, DOUBLE_CLICK_MS);
     } else {
-      togglePlayback();
+      togglePlayback(); // the keyboard (Enter on the focused picture)
     }
   }
 
-  function onFrameDblClick() {
+  function onTap(event: MouseEvent) {
+    if (!isCurrentSong) {
+      onPlayRequest();
+      return;
+    }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const zone = tapZone(event.clientX - rect.left, rect.width);
+    const now = performance.now();
+    const action = classifyTap({ zone, now, lastTap, burstOpen: tapBurst.isOpen(now) });
+    lastTap = { at: now, zone };
+    switch (action.kind) {
+      case 'toggle-controls':
+        if (controlsVisible && isPlaying) hideControls();
+        else wakeControls();
+        break;
+      case 'skip':
+        skip(tapBurst, action.direction);
+        break;
+      case 'fullscreen':
+        lastTap = null;
+        toggleFullscreen();
+        break;
+    }
+  }
+
+  function onPictureDblClick() {
+    if (lastPointerType !== 'mouse') return; // touch double taps are `onTap`'s
     cancelPendingClick();
     toggleFullscreen();
   }
 
+  // ── Keyboard ───────────────────────────────────────────────────────────────────────────────
+  // YouTube's keys, while the picture is on screen: Space or K play and pause (Space held plays at
+  // 2×), ←/→ skip 5s (quick presses add up to 15s), ↑/↓ change the volume, M mutes, F is
+  // fullscreen, I is picture-in-picture, Esc leaves fullscreen. A key aimed at something that uses
+  // it (a field, a slider, a menu, a dialog over the player) is left alone.
+  let spaceDown = false;
+
+  function keyIsOurs(e: KeyboardEvent): boolean {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const frame = frameEl;
+    if (!frame || frame.getClientRects().length === 0) return false;
+    const target = e.target as HTMLElement | null;
+    if (!target || target === document.body) return true;
+    if (
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable ||
+      target.closest(
+        '[role="slider"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [data-video-lyrics-scroll]'
+      )
+    )
+      return false;
+    const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
+    return !dialog || dialog.contains(frame);
+  }
+
   function onWindowKeyDown(e: KeyboardEvent) {
-    if (!expanded) return;
-    if (e.key === 'Escape') {
+    if (expanded && e.key === 'Escape') {
       // Capture phase + stopPropagation: the track panel lives inside a bits-ui Dialog
       // that also closes on Escape, and collapsing the video must not close the panel.
       e.stopPropagation();
       void collapse();
       return;
     }
-    const target = e.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable ||
-        target.closest('[data-video-lyrics-scroll]'))
-    )
-      return;
+    if (!keyIsOurs(e)) return;
+    const onButton = (e.target as HTMLElement | null)?.closest('button, a') != null;
 
-    if (e.key === ' ' && target?.closest('button')) return;
-    if (e.key === ' ' || e.key === 'k') {
-      e.preventDefault();
-      wakeControls();
-      togglePlayback();
-      return;
+    switch (e.key) {
+      case ' ':
+        if (onButton) return;
+        e.preventDefault();
+        if (e.repeat || spaceDown) return;
+        spaceDown = true;
+        armHold();
+        return;
+      case 'k':
+      case 'K':
+        e.preventDefault();
+        wakeControls();
+        togglePlayback();
+        return;
+      case 'f':
+      case 'F':
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      case 'i':
+      case 'I':
+        if (!pipSupported) return;
+        e.preventDefault();
+        void togglePip();
+        return;
+      case 'm':
+      case 'M':
+        e.preventDefault();
+        playerStore.toggleMute();
+        showVolume();
+        return;
+      case 'ArrowUp':
+      case 'ArrowDown':
+        e.preventDefault();
+        nudgeVolume(e.key === 'ArrowUp' ? 0.05 : -0.05);
+        return;
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        if (!canSeek) return;
+        e.preventDefault();
+        wakeControls();
+        skip(arrowBurst, e.key === 'ArrowLeft' ? -1 : 1);
+        return;
     }
-    if (e.key === 'f') {
-      e.preventDefault();
-      toggleFullscreen();
-      return;
-    }
-    if (!isCurrentSong || effectiveDuration <= 0) return;
+    if (!canSeek) return;
     const next = seekTargetForKey(e.key, playerStore.currentTime, effectiveDuration);
     if (next === null) return;
     e.preventDefault();
@@ -436,16 +756,36 @@
     playerStore.seek(next);
   }
 
-  function formatTime(seconds: number): string {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
+  function onWindowKeyUp(e: KeyboardEvent) {
+    if (e.key !== ' ' || !spaceDown) return;
+    spaceDown = false;
+    e.preventDefault();
+    if (releaseHold()) return;
+    wakeControls();
+    togglePlayback();
+  }
+
+  // A hold must not outlive the window losing focus (its key-up would go elsewhere).
+  function onWindowBlur() {
+    spaceDown = false;
+    pointerStart = null;
+    releaseHold();
+  }
+
+  // ── Scrubbing ──────────────────────────────────────────────────────────────────────────────
+  let scrub = $state<{ time: number; ratio: number } | null>(null);
+  function onScrub(at: { time: number; ratio: number } | null) {
+    scrub = at;
+    if (at) wakeControls();
   }
 </script>
 
 <svelte:document onfullscreenchange={onFullscreenChange} />
-<svelte:window onkeydowncapture={onWindowKeyDown} />
+<svelte:window
+  onkeydowncapture={onWindowKeyDown}
+  onkeyupcapture={onWindowKeyUp}
+  onblur={onWindowBlur}
+/>
 
 <!-- The stage: whatever room the parent gives it. The frame and its caption are one centred group,
      so the caption sits right under the picture rather than at the foot of the stage. -->
@@ -497,7 +837,9 @@
     )}
     style:width={expanded ? undefined : `${fit.width}px`}
     style:height={expanded ? undefined : `${fit.height}px`}
-    onpointermove={wakeControls}
+    onpointerleave={(e) => {
+      if (e.pointerType === 'mouse' && scrub === null) hideControls();
+    }}
     role="presentation"
   >
     <!-- Muted on purpose: the player's audio element carries the sound, in sync. -->
@@ -510,36 +852,60 @@
       class="size-full object-contain"
       onloadedmetadata={readRatio}
       onresize={readRatio}
-      onloadeddata={() => (videoLoadRetries = 0)}
+      onloadstart={() => (buffering = true)}
+      onloadeddata={() => {
+        videoLoadRetries = 0;
+        buffering = false;
+      }}
+      onwaiting={() => (buffering = true)}
+      onseeking={() => (buffering = true)}
+      onseeked={() => (buffering = false)}
+      onplaying={() => (buffering = false)}
+      oncanplay={() => (buffering = false)}
+      onplay={onVideoPlay}
+      onpause={onVideoPause}
       onerror={onVideoError}
       use:releaseMedia
     ></video>
 
-    <!-- Click layer under the chrome: tap the picture to play/pause, double-tap for fullscreen. -->
+    <!-- The picture's own layer under the chrome: click, tap, double-tap and hold land here. -->
     <button
       type="button"
       class={cn(
-        'absolute inset-0 z-0 focus-visible:outline-hidden',
+        'absolute inset-0 z-0 touch-manipulation select-none [-webkit-touch-callout:none] focus-visible:outline-hidden',
         controlsVisible ? 'cursor-pointer' : 'cursor-none'
       )}
-      onpointerdown={(e) => (lastPointerType = e.pointerType)}
-      onclick={onFrameClick}
-      ondblclick={onFrameDblClick}
+      onpointerdown={onPicturePointerDown}
+      onpointermove={onPicturePointerMove}
+      onpointerup={onPicturePointerEnd}
+      onpointercancel={onPicturePointerEnd}
+      onpointerleave={onPicturePointerEnd}
+      oncontextmenu={(e) => {
+        if (lastPointerType !== 'mouse' || holding) e.preventDefault();
+      }}
+      onclick={onPictureClick}
+      ondblclick={onPictureDblClick}
       aria-label={isCurrentSong ? 'Toggle playback' : 'Play this song'}
     ></button>
 
     {#if lyricsVisible && lyricsOverlay}
       <div
         class={cn(
-          'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pt-5 pb-3 text-white sm:px-6 sm:pt-10 sm:pb-6',
-          expanded && controlsVisible && 'bottom-28'
+          'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pt-5 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-10 sm:pb-6',
+          controlsVisible && (expanded ? 'bottom-28' : 'bottom-14')
         )}
       >
         {@render lyricsOverlay()}
       </div>
     {/if}
 
-    {#if !isPlaying}
+    {#if pipActive}
+      <span
+        class="text-subheadline pointer-events-none absolute inset-0 z-0 flex items-center justify-center bg-black text-white"
+      >
+        Playing in picture-in-picture
+      </span>
+    {:else if !isPlaying}
       <span
         class="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center gap-2 bg-black/40"
       >
@@ -552,58 +918,40 @@
           >
         {/if}
       </span>
+    {:else if controlsVisible && !holding}
+      <!-- On a touch screen the tap that shows the controls cannot also pause, so the middle gets
+           the pause button, as on YouTube's phone player. A mouse clicks the picture instead. -->
+      <button
+        type="button"
+        class="absolute top-1/2 left-1/2 z-10 hidden size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white pointer-coarse:flex"
+        onclick={() => togglePlayback()}
+        aria-label="Pause"
+      >
+        <Pause class="size-7" fill="currentColor" />
+      </button>
     {/if}
 
     {#if clipOver && isCurrentSong}
       <span
         class={cn(
           'text-caption-1 text-foreground absolute right-3 z-10 rounded-full bg-black/70 px-2.5 py-1',
-          expanded ? 'bottom-24' : 'bottom-3'
+          controlsVisible ? (expanded ? 'bottom-28' : 'bottom-16') : 'bottom-3'
         )}
       >
         Clip ended — song continues
       </span>
     {/if}
 
-    {#if onToggleLyrics && (!housing || expanded)}
-      <button
-        type="button"
-        class={cn(
-          'absolute z-20 flex size-11 items-center justify-center rounded-full bg-black/55 text-white focus-visible:outline-2 focus-visible:outline-white disabled:text-white/60 aria-pressed:bg-white aria-pressed:text-black',
-          expanded ? 'top-[max(0.25rem,env(safe-area-inset-top))] right-1' : 'top-1 right-12'
-        )}
-        aria-label={lyricsKey === 'none' ? 'Lyrics — none available here' : 'Lyrics'}
-        aria-pressed={lyricsVisible}
-        disabled={lyricsKey === 'none'}
-        onclick={() => onToggleLyrics()}
-        title={lyricsKey === 'none' ? 'Lyrics — none available here' : 'Lyrics'}
-      >
-        <MessageSquareQuote class="size-5" />
-      </button>
-    {/if}
+    <VideoOsd
+      volume={volumeHint}
+      skip={skipHint}
+      {holding}
+      loading={spinnerShown}
+      resumedAt={controlsVisible ? resumedAt : null}
+      onStartOver={startOver}
+    />
 
-    {#if !expanded}
-      <!-- Inline: just the way into fullscreen (44pt), over the picture's top corner. A housing
-             has its own key for it. -->
-      {#if !housing}
-        <button
-          type="button"
-          class="focus-visible:ring-ring absolute top-1 right-1 z-10 flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
-          onclick={(e) => {
-            blurAfterPointerClick(e);
-            toggleFullscreen();
-          }}
-          aria-label="Watch fullscreen"
-          title="Watch fullscreen (F)"
-        >
-          <span
-            class="text-foreground flex size-8 items-center justify-center rounded-full bg-black/55"
-          >
-            <Maximize class="size-4" />
-          </span>
-        </button>
-      {/if}
-    {:else}
+    {#if expanded}
       <!-- Fullscreen title card, so the frame still says what is playing once the app is hidden. -->
       <div
         class={cn(
@@ -614,86 +962,25 @@
         <h2 class="text-headline text-foreground truncate">{title}</h2>
         <p class="text-subheadline text-muted-foreground truncate">{artist}</p>
       </div>
-
-      <!-- Transport chrome: the shared Scrubber seeks the audio master, so scrubbing here
-             moves the video with it through the sync effect above. -->
-      <div
-        class={cn(
-          'absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-4 pt-10 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-200 sm:px-8',
-          controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
-        )}
-      >
-        <div class="mx-auto w-full max-w-4xl">
-          <Scrubber isActive={isCurrentSong} {fallbackDuration} />
-          <div class="mt-1 flex items-center gap-3">
-            <span class="text-caption-1 text-muted-foreground w-10 shrink-0 tabular-nums">
-              {isCurrentSong ? formatTime(playerStore.currentTime) : '0:00'}
-            </span>
-            <div class="mx-auto flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                class={cn(transportGlyphClass, 'size-11 disabled:opacity-30')}
-                onclick={(e) => {
-                  blurAfterPointerClick(e);
-                  playerStore.playPrevious();
-                }}
-                disabled={!isCurrentSong || !playerStore.hasPrevious}
-                aria-label="Previous track"
-              >
-                <Rewind class="size-6" fill="currentColor" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                class={cn(transportGlyphClass, 'size-14')}
-                onclick={(e) => {
-                  blurAfterPointerClick(e);
-                  togglePlayback();
-                }}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-              >
-                {#if isPlaying}
-                  <Pause class="size-8" fill="currentColor" />
-                {:else}
-                  <Play class="size-8 translate-x-px" fill="currentColor" />
-                {/if}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                class={cn(transportGlyphClass, 'size-11 disabled:opacity-30')}
-                onclick={(e) => {
-                  blurAfterPointerClick(e);
-                  playerStore.playNext();
-                }}
-                disabled={!isCurrentSong || !playerStore.hasNext}
-                aria-label="Next track"
-              >
-                <FastForward class="size-6" fill="currentColor" />
-              </Button>
-            </div>
-            <span
-              class="text-caption-1 text-muted-foreground w-10 shrink-0 text-right tabular-nums"
-            >
-              {formatDuration(effectiveDuration)}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              class={cn(transportGlyphClass, 'size-11 shrink-0')}
-              onclick={(e) => {
-                blurAfterPointerClick(e);
-                toggleFullscreen();
-              }}
-              aria-label="Exit fullscreen"
-              title="Exit fullscreen (Esc)"
-            >
-              <Minimize class="size-5" />
-            </Button>
-          </div>
-        </div>
-      </div>
     {/if}
+
+    <VideoControlBar
+      {expanded}
+      visible={controlsVisible}
+      isCurrent={isCurrentSong}
+      playing={isPlaying}
+      {fallbackDuration}
+      duration={effectiveDuration}
+      previewSrc={streamUrl ?? getSongVideoStreamUrl(songId)}
+      offsetS={offsetMs / 1000}
+      {syncedLyrics}
+      lyrics={onToggleLyrics && (!housing || expanded)
+        ? { visible: lyricsVisible, availability: lyricsKey, toggle: onToggleLyrics }
+        : null}
+      pip={pipSupported ? { active: pipActive, toggle: togglePip } : null}
+      onToggleFullscreen={!housing || expanded ? toggleFullscreen : null}
+      onTogglePlayback={togglePlayback}
+      {onScrub}
+    />
   </div>
 {/snippet}

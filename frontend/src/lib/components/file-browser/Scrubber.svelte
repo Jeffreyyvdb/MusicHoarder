@@ -1,7 +1,7 @@
 <script lang="ts">
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
-  import { formatDuration } from '#lib/formatters.ts';
+  import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { cn } from '#lib/utils.ts';
 
   type Props = {
@@ -9,9 +9,15 @@
     isActive: boolean;
     /** Optional fixed duration (seconds) override when no audio is loaded. */
     fallbackDuration?: number;
+    /**
+     * Where a scrub is pointing: the time under a hovering mouse, or under a dragging finger or
+     * mouse, as the share of the bar it sits at; null when it leaves. The video player hangs its
+     * frame preview on it.
+     */
+    onscrub?: (at: { time: number; ratio: number } | null) => void;
   };
 
-  const { isActive, fallbackDuration = 0 }: Props = $props();
+  const { isActive, fallbackDuration = 0, onscrub }: Props = $props();
 
   const effectiveDuration = $derived(
     isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
@@ -28,11 +34,17 @@
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
   let dragging = $state(false);
 
-  function seekToClientX(target: HTMLElement, clientX: number) {
+  function ratioAt(target: HTMLElement, clientX: number): number | null {
     const rect = target.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    if (rect.width <= 0) return null;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  }
+
+  function seekToClientX(target: HTMLElement, clientX: number) {
+    const ratio = ratioAt(target, clientX);
+    if (ratio === null) return;
     playerStore.seek(ratio * effectiveDuration);
+    onscrub?.({ time: ratio * effectiveDuration, ratio });
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -46,12 +58,19 @@
   function onPointerMove(e: PointerEvent) {
     if (!canSeek) return;
     const target = e.currentTarget as HTMLElement;
-    if (!target.hasPointerCapture(e.pointerId)) return;
+    if (!target.hasPointerCapture(e.pointerId)) {
+      if (e.pointerType !== 'mouse' || !onscrub) return;
+      const ratio = ratioAt(target, e.clientX);
+      if (ratio !== null) onscrub({ time: ratio * effectiveDuration, ratio });
+      return;
+    }
     seekToClientX(target, e.clientX);
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: PointerEvent) {
     dragging = false;
+    // A mouse is still over the bar after a drag, so its hover preview stays.
+    if (e.pointerType !== 'mouse') onscrub?.(null);
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -60,16 +79,6 @@
     if (next === null) return;
     e.preventDefault();
     playerStore.seek(next);
-  }
-
-  // formatDuration reads "—" at 0 seconds (right for a not-yet-loaded total), which would
-  // announce as "em dash" for the elapsed side at the very start of a track — so the elapsed
-  // half of aria-valuetext gets its own zero-is-zero formatter.
-  function formatElapsed(seconds: number): string {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
   }
 </script>
 
@@ -101,6 +110,9 @@
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
   onlostpointercapture={onPointerUp}
+  onpointerleave={(e) => {
+    if (!dragging && e.pointerType === 'mouse') onscrub?.(null);
+  }}
   onkeydown={onKeyDown}
 >
   <div

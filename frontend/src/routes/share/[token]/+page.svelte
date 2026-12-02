@@ -824,6 +824,7 @@
           lyricsAvailability={lyricsState}
           onToggleLyrics={pressLyrics}
           lyricsOverlay={videoLyrics}
+          syncedLyrics={lyricsDoc.synced}
           onPlayRequest={handlePlayToggle}
         />
       </div>
