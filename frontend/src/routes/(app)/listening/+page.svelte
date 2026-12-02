@@ -100,7 +100,9 @@
   const meta = $derived(
     stats && !isEmpty
       ? `${stats.totals.streams.toLocaleString()} streams · ${rangeInfo.long}`
-      : undefined
+      : !stats && !error
+        ? null
+        : undefined
   );
 
   const todayKey = $derived(dayKeyAt(new Date().toISOString(), offsetMinutes));

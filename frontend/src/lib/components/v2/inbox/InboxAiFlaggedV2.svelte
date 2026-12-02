@@ -229,7 +229,7 @@
     selection.onRowClick(event, id);
   }
 
-  const meta = $derived(loading ? undefined : `${offenders.length} flagged by AI`);
+  const meta = $derived(loading ? null : `${offenders.length} flagged by AI`);
 </script>
 
 <!-- One line of text after the dot, so the separators are evenly spaced (a second flex item

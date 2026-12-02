@@ -307,11 +307,13 @@
   // is where the narrowing stays visible).
   const narrowed = $derived(query.trim() !== '' || filter !== 'all');
   const headerMeta = $derived(
-    isLoading || !tree
-      ? undefined
-      : narrowed
-        ? `${visibleChildren.length.toLocaleString()} of ${children.length.toLocaleString()} folders · ${matchedPct}% enriched`
-        : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
+    isLoading
+      ? null
+      : !tree
+        ? undefined
+        : narrowed
+          ? `${visibleChildren.length.toLocaleString()} of ${children.length.toLocaleString()} folders · ${matchedPct}% enriched`
+          : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
   );
 </script>
 
@@ -324,7 +326,11 @@
     class="flex shrink-0 flex-wrap items-center gap-2 md:shrink"
   >
     {#each FILTERS as p (p.id)}
-      <FilterChip pressed={filter === p.id} onclick={() => (filter = p.id)} count={p.n}>
+      <FilterChip
+        pressed={filter === p.id}
+        onclick={() => (filter = p.id)}
+        count={isLoading ? null : p.n}
+      >
         {p.label}
       </FilterChip>
     {/each}
@@ -342,7 +348,7 @@
       title="By folder"
       meta={headerMeta}
       metaFrom="lg"
-      filters={!compact && !isLoading && tree ? filterChips : undefined}
+      filters={!compact && (isLoading || tree) ? filterChips : undefined}
     >
       {#snippet actions()}
         {#if liveActive}
@@ -383,7 +389,9 @@
       {/snippet}
     </PageToolbarV2>
 
-    {#if !isLoading && tree}
+    <!-- Drawn while the tree loads too (an empty bar, a placeholder legend line, the chips), so the
+         list does not drop by this block's height when the counts land. -->
+    {#if isLoading || tree}
       <!-- Slim segmented status bar; the headline number lives in the subtitle. -->
       <div class="px-4 pt-2 pb-3 md:px-7 md:pt-4">
         <div
@@ -400,43 +408,58 @@
 
         <!-- The legend: every colour with its word and count. The two attention states set the
              filter below (the old "N files need your review" nudges). -->
-        <ul class="text-footnote md:text-nav-xs mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          {#each heroSegs as s (s.key)}
-            {#if s.n > 0}
-              <li>
-                {#if s.filter}
-                  {@const target = s.filter}
-                  <!-- Named by its visible words ("Needs review 10"), so Voice Control's "tap
+        {#if isLoading}
+          <!-- The legend's lines: two on a phone, where its four counts wrap, one on md+. -->
+          <div aria-hidden="true" class="text-footnote md:text-nav-xs mt-2.5 flex flex-col gap-y-2">
+            {#each [0, 1] as line (line)}
+              <p class={cn(line === 1 && 'md:hidden')}>
+                <span
+                  class="bg-muted inline-block h-[0.75em] w-64 max-w-full animate-pulse rounded-full align-middle"
+                ></span>
+              </p>
+            {/each}
+          </div>
+        {:else}
+          <ul
+            class="text-footnote md:text-nav-xs mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2"
+          >
+            {#each heroSegs as s (s.key)}
+              {#if s.n > 0}
+                <li>
+                  {#if s.filter}
+                    {@const target = s.filter}
+                    <!-- Named by its visible words ("Needs review 10"), so Voice Control's "tap
                        Needs review" finds it; the sr-only tail says what the tap does. The
                        pseudo-element takes the 18px line to a 44pt target. -->
-                  <button
-                    type="button"
-                    onclick={() => (filter = target)}
-                    class="text-foreground focus-visible:ring-ring/50 relative inline-flex items-center gap-1.5 rounded-sm font-medium hover:underline focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
-                  >
-                    <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
-                    ></span>
-                    {s.label}
-                    <span class="tabular-nums">{s.n.toLocaleString()}</span>
-                    <span class="sr-only">
-                      {s.key === 'review'
-                        ? ' — show folders with reviews'
-                        : ' — show folders with failures'}
+                    <button
+                      type="button"
+                      onclick={() => (filter = target)}
+                      class="text-foreground focus-visible:ring-ring/50 relative inline-flex items-center gap-1.5 rounded-sm font-medium hover:underline focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
+                    >
+                      <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
+                      ></span>
+                      {s.label}
+                      <span class="tabular-nums">{s.n.toLocaleString()}</span>
+                      <span class="sr-only">
+                        {s.key === 'review'
+                          ? ' — show folders with reviews'
+                          : ' — show folders with failures'}
+                      </span>
+                      <ChevronRight class="text-muted-foreground size-3.5" aria-hidden="true" />
+                    </button>
+                  {:else}
+                    <span class="text-muted-foreground inline-flex items-center gap-1.5">
+                      <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
+                      ></span>
+                      {s.label}
+                      <span class="text-foreground tabular-nums">{s.n.toLocaleString()}</span>
                     </span>
-                    <ChevronRight class="text-muted-foreground size-3.5" aria-hidden="true" />
-                  </button>
-                {:else}
-                  <span class="text-muted-foreground inline-flex items-center gap-1.5">
-                    <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
-                    ></span>
-                    {s.label}
-                    <span class="text-foreground tabular-nums">{s.n.toLocaleString()}</span>
-                  </span>
-                {/if}
-              </li>
-            {/if}
-          {/each}
-        </ul>
+                  {/if}
+                </li>
+              {/if}
+            {/each}
+          </ul>
+        {/if}
       </div>
 
       {#if compact}
@@ -465,7 +488,7 @@
             {@render filterChips()}
           </div>
         </div>
-      {:else if children.length > 0}
+      {:else if isLoading || children.length > 0}
         <!-- Desktop: the chips ride in the bar's band; the column header pins under the bar like
              a list view's, with the hairline that separates it from the rows. -->
         <div

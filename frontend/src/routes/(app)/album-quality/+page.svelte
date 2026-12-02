@@ -131,7 +131,9 @@
     progressText ??
       (overview && lib
         ? `${lib.graded.toLocaleString()} graded · ${Math.round(overview.coverage * 100)}% coverage${lib.averageScore != null ? ` · avg ${lib.averageScore}` : ''}`
-        : undefined)
+        : loading
+          ? null
+          : undefined)
   );
 
   const rollup = $derived(

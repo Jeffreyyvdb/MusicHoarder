@@ -343,7 +343,11 @@
 <ScrollArea class="min-h-0 flex-1">
   <PageToolbarV2
     title="Timeline"
-    meta={song ? `${song.artist ?? ''} — ${song.title ?? song.fileName}` : undefined}
+    meta={song
+      ? `${song.artist ?? ''} — ${song.title ?? song.fileName}`
+      : loaded
+        ? undefined
+        : null}
     back={desktopBack}
     grouped
   >

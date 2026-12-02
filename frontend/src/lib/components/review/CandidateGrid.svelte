@@ -52,7 +52,8 @@
 {#if layout === 'rows'}
   <!-- A single-choice list: the pick is the trailing checkmark, the score sits beside it. -->
   {#if loading && candidates.length === 0}
-    <div class="text-body text-muted-foreground flex min-h-11 items-center gap-2 px-4 py-2">
+    <!-- The empty answer's box, so "no matches" lands without moving the fields below. -->
+    <div class="text-subheadline text-muted-foreground flex items-center gap-2 px-4 py-3">
       <Spinner class="size-4" /> Loading candidates…
     </div>
   {:else if candidates.length === 0}
@@ -104,7 +105,10 @@
     </div>
   {/if}
 {:else if loading && candidates.length === 0}
-  <div class="text-muted-foreground flex items-center gap-2 py-2 text-sm">
+  <!-- The empty answer's box, so "no matches" lands without moving the field diff below. -->
+  <div
+    class="text-muted-foreground bg-muted flex items-center gap-2 rounded-md px-3.5 py-4 text-[12.5px]"
+  >
     <Spinner class="size-4" /> Loading candidates…
   </div>
 {:else if candidates.length === 0}

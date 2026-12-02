@@ -151,7 +151,11 @@
   }
 
   const meta = $derived(
-    data ? `${data.follows.length} artist${data.follows.length === 1 ? '' : 's'}` : undefined
+    data
+      ? `${data.follows.length} artist${data.follows.length === 1 ? '' : 's'}`
+      : loading
+        ? null
+        : undefined
   );
 </script>
 

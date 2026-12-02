@@ -13,6 +13,9 @@ import {
  */
 export type SuggestionFollowResult = 'followed' | 'needs-choice' | 'not-found';
 
+/** How long the Artists grid waits for the shelves before showing without them. */
+const SETTLE_WAIT_MS = 1500;
+
 /**
  * The two shelves above the Artists grid (admin only): the artists you follow, and the ones your
  * listening suggests. One module instance, so coming back to the page shows the last answer at once
@@ -24,17 +27,30 @@ class ArtistShelves {
   /** Suggestions with a follow in flight, by artist name. Replaced, never mutated. */
   pending = $state.raw<ReadonlySet<string>>(new Set());
 
+  /**
+   * The first answer is in, or took too long to wait for. Until then the Artists grid holds its
+   * loading state: shelves that appear above a grid already on screen push it down by their height.
+   */
+  settled = $state(false);
+
   #token = 0;
 
   async load(): Promise<void> {
     const token = ++this.#token;
+    const giveUp = this.settled
+      ? null
+      : setTimeout(() => {
+          if (token === this.#token) this.settled = true;
+        }, SETTLE_WAIT_MS);
     const [follows, suggestions] = await Promise.allSettled([
       fetchFollowing(),
       fetchArtistSuggestions()
     ]);
+    if (giveUp !== null) clearTimeout(giveUp);
     if (token !== this.#token) return;
     if (follows.status === 'fulfilled') this.follows = follows.value.follows;
     if (suggestions.status === 'fulfilled') this.suggestions = suggestions.value;
+    this.settled = true;
   }
 
   /**

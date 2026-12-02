@@ -421,7 +421,7 @@
         <PageToolbarV2
           title="Duplicate tracks"
           meta={loading
-            ? undefined
+            ? null
             : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`}
           more={refreshItem}
         />
@@ -438,9 +438,7 @@
   <div class="flex min-h-0 flex-1 flex-col">
     <PageToolbarV2
       title="Duplicate tracks"
-      meta={loading
-        ? undefined
-        : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`}
+      meta={loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`}
       actions={refreshAction}
     />
     {#if !loading && (error || groups.length === 0)}
