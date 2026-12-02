@@ -93,6 +93,9 @@ export function initialDrafts(settings: readonly InstanceSettingView[]): Record<
   return Object.fromEntries(settings.map((s) => [s.key, initialDraft(s)]));
 }
 
+export const canRemove = (s: InstanceSettingView, problem: boolean): boolean =>
+  problem || (s.kind === 'secret' && s.hasSavedValue);
+
 /** The one edit a field sends, or undefined when it is untouched. Null clears. */
 function editOf(
   s: InstanceSettingView,
@@ -101,7 +104,7 @@ function editOf(
 ): string | null | undefined {
   if (!draft || !isEditable(s)) return undefined;
   const text = draft.text.trim();
-  if (draft.clear && (s.hasSavedValue || problem)) return null;
+  if (draft.clear) return canRemove(s, problem) ? null : undefined;
   if (s.kind === 'secret') {
     if (text) return text;
     return undefined;

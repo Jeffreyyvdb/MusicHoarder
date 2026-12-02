@@ -13,6 +13,7 @@
     type InstanceSettings
   } from '#lib/api-client.ts';
   import {
+    canRemove,
     changesFor,
     groupSettings,
     initialDrafts,
@@ -49,10 +50,16 @@
   /** After a save only that group's fields start over: another group's unsaved edits stay. */
   function take(next: InstanceSettings, saved?: SettingsGroup) {
     const fresh = initialDrafts(next.settings);
+    const stillChanged = changesFor(
+      next.settings,
+      drafts,
+      new Set(next.problems.flatMap((p) => p.keys))
+    );
     for (const previous of data?.settings ?? []) {
       if (
         saved &&
         previous.group !== saved.id &&
+        previous.key in stillChanged &&
         previous.key in changesFor([previous], drafts, problemKeys)
       )
         fresh[previous.key] = drafts[previous.key];
@@ -156,9 +163,11 @@
         for={id}
         hint={draft.clear
           ? 'Removed when you save.'
-          : s.hasValue
-            ? 'Set. Enter a new value to replace it.'
-            : 'Not set.'}
+          : problemKeys.has(s.key)
+            ? 'Saved value ignored. Replace or remove it.'
+            : s.hasValue
+              ? 'Set. Enter a new value to replace it.'
+              : 'Not set.'}
       >
         <div class="flex items-center gap-2">
           <Input
@@ -176,7 +185,7 @@
             aria-invalid={errors.length > 0 || undefined}
             class="min-w-0 flex-1 font-mono"
           />
-          {#if s.hasSavedValue || problemKeys.has(s.key)}
+          {#if canRemove(s, problemKeys.has(s.key))}
             {@render remove()}
           {/if}
         </div>
@@ -188,29 +197,33 @@
       <FieldRow
         label={labelOf(s.key)}
         for={id}
-        hint={s.source === 'saved' && s.defaultValue
-          ? 'Saved here. Empty it to go back to the default.'
-          : undefined}
+        hint={draft.clear
+          ? 'Removed when you save.'
+          : s.source === 'saved' && s.defaultValue
+            ? 'Saved here. Empty it to go back to the default.'
+            : undefined}
       >
-        <Input
-          {id}
-          disabled={saving === group.id || draft.clear}
-          type="text"
-          inputmode={inputMode(s)}
-          autocomplete="off"
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck={false}
-          enterkeyhint="done"
-          placeholder={s.defaultValue || 'Not set'}
-          bind:value={drafts[s.key].text}
-          oninput={() => edited(group)}
-          aria-invalid={errors.length > 0 || undefined}
-          class="font-mono"
-        />
-        {#if problemKeys.has(s.key)}
-          {@render remove()}
-        {/if}
+        <div class="flex items-center gap-2">
+          <Input
+            {id}
+            disabled={saving === group.id || draft.clear}
+            type="text"
+            inputmode={inputMode(s)}
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
+            enterkeyhint="done"
+            placeholder={s.defaultValue || 'Not set'}
+            bind:value={drafts[s.key].text}
+            oninput={() => edited(group)}
+            aria-invalid={errors.length > 0 || undefined}
+            class="min-w-0 flex-1 font-mono"
+          />
+          {#if canRemove(s, problemKeys.has(s.key))}
+            {@render remove()}
+          {/if}
+        </div>
         {#each errors as message (message)}
           <StatusLine tone="error">{message}</StatusLine>
         {/each}

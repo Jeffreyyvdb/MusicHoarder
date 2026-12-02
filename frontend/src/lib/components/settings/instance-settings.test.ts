@@ -97,6 +97,12 @@ describe('changesFor', () => {
     expect(changesFor([unset], drafts, new Set([unset.key]))).toEqual({ [unset.key]: null });
   });
 
+  it('drops a pending removal when another admin repairs a quarantined plain field', () => {
+    const drafts = edit({ [model.key]: { text: '', clear: true } });
+    expect(changesFor([model], drafts, new Set([model.key]))).toEqual({ [model.key]: null });
+    expect(changesFor([model], drafts)).toEqual({});
+  });
+
   it('never sends a field the environment sets', () => {
     expect(changesFor([pinned], edit({ [pinned.key]: { text: 'http://elsewhere' } }))).toEqual({});
   });
