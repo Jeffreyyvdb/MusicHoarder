@@ -97,14 +97,14 @@ public sealed class CanonicalAlbumFetchService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        // Matched songs that name an album+artist (background service bypasses the per-user filter).
-        // Demo rows are excluded so the read-only demo library never spawns canonical-album fetches
-        // (which would also feed AlbumGradingBackgroundService).
+        // The library owner's matched songs that name an album+artist (background service bypasses the
+        // per-user filter). Only theirs: a fetched album feeds AlbumGradingBackgroundService, which grades
+        // on their key, and album completion, which fills their library.
         // Materialize before grouping — the EF in-memory provider can't translate GroupBy here.
         var songs = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .ExcludingDemoTenant()
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
                 && s.EnrichmentStatus == EnrichmentStatus.Matched
                 && s.Album != null && s.Album != "")

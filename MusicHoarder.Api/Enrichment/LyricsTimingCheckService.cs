@@ -626,13 +626,14 @@ public static class LyricsTimingQueries
             .Where(s => s.SyncedLyrics != null && s.SyncedLyrics != string.Empty);
 
     /// <summary>
-    /// Songs whose timing the background probe may spend budget on: eligible, and still showing their LRCLIB
-    /// lyrics. A song whose player already shows an AI-synced version would be paying to judge lyrics nobody
-    /// sees.
+    /// Songs whose timing the background probe may spend budget on: eligible, the library owner's, and still
+    /// showing their LRCLIB lyrics. A song whose player already shows an AI-synced version would be paying to
+    /// judge lyrics nobody sees.
     /// </summary>
     public static IQueryable<SongMetadata> WhereEligibleForLyricsTimingProbe(this IQueryable<SongMetadata> query)
         => query
             .WhereEligibleForLyricsTimingCheck()
+            .OnlyLibraryOwner()
             .Where(s => s.PreferredLyricsSource == PreferredLyricsSource.Lrclib);
 
     /// <summary>Songs the free pass has not judged yet.</summary>
@@ -686,9 +687,9 @@ public static class LyricsTimingQueries
             .Where(s => s.PlainLyrics != null && s.PlainLyrics != string.Empty);
 
     /// <summary>
-    /// Songs the AI sync pass should transcribe: live, not a duplicate, no LRC, a known length (the audio
-    /// meter cannot count a song of unknown length honestly), and lyrics already looked up (or impossible to
-    /// look up, having no title or artist). Each is transcribed once, and again whenever its official words
+    /// Songs the AI sync pass should transcribe: the library owner's, live, not a duplicate, no LRC, a known
+    /// length (the audio meter cannot count a song of unknown length honestly), and lyrics already looked up
+    /// (or impossible to look up, having no title or artist). Each is transcribed once, and again whenever its official words
     /// are not the ones its last transcription was made for, which a lyrics re-check brings: that is what
     /// turns an AI guess into the official words re-timed. A failed transcription waits for the same. A song
     /// the AI heard no singing in stays out until official words arrive.
@@ -697,7 +698,7 @@ public static class LyricsTimingQueries
         => query
             .Where(s => s.DeletedAtUtc == null)
             .Where(s => !s.IsSynthetic)
-            .ExcludingDemoTenant()
+            .OnlyLibraryOwner()
             .Where(s => !s.IsDuplicate)
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched || s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
             .Where(s => s.SyncedLyrics == null || s.SyncedLyrics == string.Empty)

@@ -111,13 +111,17 @@ public class CanonicalAlbumFetchServiceTests
         Assert.False(called);
     }
 
-    [Fact]
-    public async Task Sweep_ExcludesDemoTenant()
+    // The read-only demo library must never spawn fetches, and nor may any library but the library
+    // owner's: a fetched album is graded on their key and filled into their library.
+    [Theory]
+    [InlineData("d0e1f2a3-b4c5-4d6e-9f80-112233445566")] // the demo account
+    [InlineData("f1e2d3c4-b5a6-4798-8a9b-0c1d2e3f4a5b")] // a member
+    public async Task Sweep_FetchesOnlyForTheLibraryOwnersSongs(string owner)
     {
         await using var db = NewContext();
-        var demoSong = MatchedSong("/demo/a.mp3", "Daft Punk", "Discovery");
-        demoSong.OwnerUserId = WellKnownUsers.DemoId; // read-only demo library must never spawn fetches
-        db.Songs.Add(demoSong);
+        var song = MatchedSong("/other/a.mp3", "Daft Punk", "Discovery");
+        song.OwnerUserId = Guid.Parse(owner);
+        db.Songs.Add(song);
         await db.SaveChangesAsync();
 
         var called = false;

@@ -182,8 +182,8 @@ public sealed class GraderTrialRunner(
 
         var runs = db.GraderComparisonRuns.IgnoreQueryFilters();
         var rows = await db.SongQualityGrades.IgnoreQueryFilters().LatestPerSong()
-            .Where(g => g.OwnerUserId != WellKnownUsers.DemoId
-                && g.InputFingerprint != null
+            .OnlyLibraryOwner()
+            .Where(g => g.InputFingerprint != null
                 && g.PromptVersion == QualityGradingPrompt.Version
                 && g.SongId % 100 < percent
                 && !runs.Any(r => r.SubjectKind == GraderSubjectKind.Song && r.SubjectId == g.SongId
