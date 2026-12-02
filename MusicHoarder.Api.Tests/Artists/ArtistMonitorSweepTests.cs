@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artists;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using static MusicHoarder.Api.Tests.Artists.ArtistTestKit;
 
@@ -222,11 +224,12 @@ public class ArtistMonitorSweepTests
     }
 
     private static async Task<FollowedArtist> FollowAsync(
-        MusicHoarderDbContext db, DateTime followedAt, bool autoDownload = true, string deezerId = ArtistId)
+        MusicHoarderDbContext db, DateTime followedAt, bool autoDownload = true, string deezerId = ArtistId,
+        Guid? owner = null)
     {
         var follow = new FollowedArtist
         {
-            OwnerUserId = Owner,
+            OwnerUserId = owner ?? Owner,
             DeezerArtistId = deezerId,
             Name = "Daft Punk",
             ArtistKey = "daft punk",
@@ -236,6 +239,91 @@ public class ArtistMonitorSweepTests
         db.FollowedArtists.Add(follow);
         await db.SaveChangesAsync();
         return follow;
+    }
+
+    [Fact]
+    public async Task AMembersNewRelease_IsQueuedForThem_AndLeavesTheSharedCanonicalAlbumsAlone()
+    {
+        await using var db = NewContext();
+        var deezer = Catalog(Release("d", "Discovery", date: "2001-03-12"));
+        var follow = await FollowAsync(db, followedAt: Now.AddDays(-30), owner: TestUsers.FriendId);
+        var (sweep, _) = Sweep(db, deezer);
+        await sweep.CheckAsync(follow.Id, Now.AddDays(-30), default);
+
+        deezer.ArtistReleases[ArtistId]!.Add(Release("n", "New Album", date: "2026-11-13"));
+        deezer.Albums["n"] = Album("n", "New Album", "Daft Punk", "Intro", "Outro");
+        var result = await sweep.CheckAsync(follow.Id, Now, default);
+
+        Assert.Equal((1, 2), (result.NewReleases, result.TracksQueued));
+        var items = await db.WishlistItems.IgnoreQueryFilters().OrderBy(i => i.Id).ToListAsync();
+        Assert.Equal(["Intro", "Outro"], items.Select(i => i.Title));
+        Assert.All(items, i =>
+        {
+            Assert.Equal(TestUsers.FriendId, i.OwnerUserId);
+            Assert.Equal(("Daft Punk", "New Album", WishlistItemOrigin.ArtistMonitor), (i.Artist, i.Album, i.Origin));
+            Assert.Null(i.CanonicalAlbumId);
+        });
+        Assert.Empty(await db.CanonicalAlbums.ToListAsync());
+        Assert.Empty(await db.CanonicalAlbumTracks.ToListAsync());
+
+        // Asking for the same release by hand finds those items and adds none.
+        var again = await Queuer(db, deezer).QueueAsync(
+            TestUsers.FriendId, "Daft Punk", ["n"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest,
+            trackBudget: 50, requeueFailed: true, default);
+        Assert.Equal((0, 2), (again.Queued, again.AlreadyQueued));
+        Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
+        Assert.Empty(await db.CanonicalAlbums.ToListAsync());
+    }
+
+    [Fact]
+    public async Task AMembersRelease_NeverRewritesACanonicalAlbumTheLibraryOwnerHas()
+    {
+        await using var db = NewContext();
+        var deezer = Catalog();
+        deezer.Albums["std"] = Album("std", "New Album", "Daft Punk", "Intro", "Outro");
+        deezer.Albums["dlx"] = Album("dlx", "New Album", "Daft Punk", "Intro", "Outro", "Bonus");
+        var queuer = Queuer(db, deezer);
+        await queuer.QueueAsync(
+            Owner, "Daft Punk", ["std"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 50, true, default);
+
+        var theirs = await queuer.QueueAsync(
+            TestUsers.FriendId, "Daft Punk", ["dlx"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 50, true, default);
+
+        Assert.Equal(3, theirs.Queued);
+        Assert.Null(theirs.CanonicalAlbumId);
+        var canonical = await db.CanonicalAlbums.Include(a => a.Tracks).SingleAsync();
+        Assert.Equal(["Intro", "Outro"], canonical.Tracks.OrderBy(t => t.TrackNumber).Select(t => t.Title));
+        Assert.Equal(
+            2,
+            await db.WishlistItems.IgnoreQueryFilters().CountAsync(w => w.OwnerUserId == Owner && w.CanonicalAlbumId == canonical.Id));
+    }
+
+    [Theory]
+    [InlineData(StorageMode.Hosted, Capability.DownloadMusic, false, true)]
+    [InlineData(StorageMode.Hosted, Capability.TrackListening, false, false)]
+    [InlineData(StorageMode.Hosted, Capability.DownloadMusic, true, false)]
+    [InlineData(StorageMode.Folders, Capability.DownloadMusic, false, false)]
+    public async Task ASweep_ChecksOnlyTheFollowsOfAccountsWhoseRequestsAreFetched(
+        StorageMode storage, Capability capabilities, bool disabled, bool memberChecked)
+    {
+        await using var db = NewContext();
+        db.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(TestUsers.FriendId, UserRole.Member, capabilities, disabled));
+        var deezer = Catalog(Release("d", "Discovery", date: "2001-03-12"));
+        deezer.ArtistReleases["other"] = [Release("x", "Cross", date: "2007-06-11")];
+        var mine = await FollowAsync(db, followedAt: Now);
+        var theirs = await FollowAsync(db, followedAt: Now, deezerId: "other", owner: TestUsers.FriendId);
+        var (sweep, _) = Sweep(db, deezer, o =>
+        {
+            o.EnableArtistMonitor = true;
+            o.StorageMode = storage;
+        });
+
+        var result = await sweep.SweepAsync(default);
+
+        Assert.Equal(memberChecked ? 2 : 1, result.ArtistsChecked);
+        var follows = await db.FollowedArtists.IgnoreQueryFilters().ToDictionaryAsync(f => f.Id);
+        Assert.NotNull(follows[mine.Id].LastCheckedAtUtc);
+        Assert.Equal(memberChecked, follows[theirs.Id].LastCheckedAtUtc is not null);
     }
 
     private static (ArtistMonitorSweep Sweep, RecordingNotifier Notifier) Sweep(

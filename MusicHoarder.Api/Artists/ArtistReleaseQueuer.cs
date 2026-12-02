@@ -40,6 +40,12 @@ public sealed record ReleaseQueueResult(
 /// trusted catalog artist, so no search is involved and <see cref="CanonicalAlbumMatch"/>'s proof is not
 /// needed here: there is no "something else" a search could have answered with.
 /// </para>
+/// <para>
+/// That row is the library owner's alone. Canonical albums are instance-wide, and album completion and
+/// the album grader act on a fetched one for the library owner, so a release queued for any other
+/// account never creates or rewrites one: its tracklist is held only for the call
+/// (<see cref="Unshared"/>) and ends up on that account's wishlist items, which carry no canonical id.
+/// </para>
 /// </summary>
 public sealed class ArtistReleaseQueuer(
     MusicHoarderDbContext db,
@@ -76,7 +82,11 @@ public sealed class ArtistReleaseQueuer(
         var opts = options.Value;
         var now = DateTime.UtcNow;
         var albumArtist = string.IsNullOrWhiteSpace(detail.Artist) ? artistName : detail.Artist!;
-        var canonical = await UpsertCanonicalAsync(detail, albumArtist, now, ct);
+        var shared = LibraryOwner.Owns(ownerId);
+        var canonical = shared
+            ? await UpsertCanonicalAsync(detail, albumArtist, now, ct)
+            : Unshared(detail, albumArtist);
+        int? canonicalId = shared ? canonical.Id : null;
 
         var orderedTracks = canonical.Tracks.OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ToList();
 
@@ -93,10 +103,14 @@ public sealed class ArtistReleaseQueuer(
             ? artistSongs.Select(s => TitleNormalizer.NormalizeForSearch(s.Title)).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal)
             : [];
 
-        // Every item ever created for this release, any status: the per-album tombstones.
-        var existing = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId && w.CanonicalAlbumId == canonical.Id)
+        // Every item ever created for this release, any status: the per-album tombstones. Without a
+        // canonical row to hang them on, they are this account's artist items under the release's title.
+        var albumTitle = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512);
+        var ownItems = db.WishlistItems.IgnoreQueryFilters().Where(w => w.OwnerUserId == ownerId);
+        var existing = await (shared
+                ? ownItems.Where(w => w.CanonicalAlbumId == canonicalId)
+                : ownItems.Where(w => w.CanonicalAlbumId == null && w.Album == albumTitle
+                    && (w.Origin == WishlistItemOrigin.ArtistRequest || w.Origin == WishlistItemOrigin.ArtistMonitor)))
             .ToListAsync(ct);
         var existingKeys = existing
             .Select(w => TitleNormalizer.NormalizeForSearch(w.Title))
@@ -177,10 +191,10 @@ public sealed class ArtistReleaseQueuer(
                     OwnerUserId = ownerId,
                     WishlistSourceId = null,
                     Origin = origin,
-                    CanonicalAlbumId = canonical.Id,
+                    CanonicalAlbumId = canonicalId,
                     Title = Truncate(track.Title!, 512),
                     Artist = Truncate(trackArtist, 512),
-                    Album = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512),
+                    Album = albumTitle,
                     DurationMs = track.DurationMs ?? 0,
                     AlbumArt = canonical.CoverArtUrl is null ? null : Truncate(canonical.CoverArtUrl, 1024),
                     SpotifyTrackId = spotifyIds.GetValueOrDefault(track.Id),
@@ -199,7 +213,36 @@ public sealed class ArtistReleaseQueuer(
             albumArtist, canonical.DisplayTitle, missing.Count, requeued, alreadyOwned, alreadyQueued, capped);
 
         return new ReleaseQueueResult(
-            canonical.DisplayTitle, canonical.Id, missing.Count, requeued, alreadyOwned, alreadyQueued, capped);
+            canonical.DisplayTitle, canonicalId, missing.Count, requeued, alreadyOwned, alreadyQueued, capped);
+    }
+
+    /// <summary>
+    /// The release in the canonical album's shape, for the matching below, and never saved. Its tracks
+    /// are numbered so the matcher and the identity resolver can name them.
+    /// </summary>
+    private static CanonicalAlbum Unshared(DeezerAlbumDetail detail, string albumArtist)
+    {
+        var album = new CanonicalAlbum
+        {
+            ArtistKey = TitleNormalizer.NormalizeForSearch(albumArtist),
+            AlbumKey = TitleNormalizer.NormalizeForSearch(detail.Title),
+            DisplayTitle = detail.Title,
+            DisplayArtist = albumArtist,
+            Year = detail.Year,
+            CoverArtUrl = detail.CoverUrl,
+        };
+        foreach (var (track, index) in detail.Tracks.Select((t, i) => (t, i)))
+        {
+            album.Tracks.Add(new CanonicalAlbumTrack
+            {
+                Id = index + 1,
+                DiscNumber = track.DiscNumber,
+                TrackNumber = track.TrackNumber,
+                Title = track.Title,
+                DurationMs = track.DurationMs > 0 ? track.DurationMs : null,
+            });
+        }
+        return album;
     }
 
     private async Task<DeezerAlbumDetail?> ReadBiggestEditionAsync(IReadOnlyList<string> editionIds, CancellationToken ct)
