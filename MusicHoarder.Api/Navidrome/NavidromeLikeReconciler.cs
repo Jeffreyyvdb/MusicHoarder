@@ -103,7 +103,9 @@ public sealed class NavidromeLikeReconciler(
 
             if (mh == navStarred)
             {
-                if (!sameTarget || mergeBase != mh) baseOnly.Add((row.Id, mh)); // agree on value, record base + target
+                // Agree on value: record base + target, including a pre-target row's first target,
+                // so a later switch of account reads as a switch.
+                if (row.LikeLastSyncedTarget != targetKey || mergeBase != mh) baseOnly.Add((row.Id, mh));
                 continue;
             }
 

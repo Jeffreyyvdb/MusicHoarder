@@ -65,6 +65,23 @@ public class NavidromeLikeReconcilerTests
         Assert.Equal(DefaultTarget, updated.LikeLastSyncedTarget);
     }
 
+    [Fact]
+    public async Task A_pre_target_row_that_already_agrees_has_its_target_recorded()
+    {
+        await using var db = CreateDb();
+        var song = Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: true);
+        song.LikeLastSyncedTarget = null;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")], Starred = { "nav1" } };
+        await Reconciler(db, client).ReconcileAllAsync(default);
+
+        var updated = await db.Songs.SingleAsync();
+        Assert.True(updated.IsLiked);
+        Assert.Equal(DefaultTarget, updated.LikeLastSyncedTarget);
+    }
+
     // ── Pull (Navidrome → MH) ────────────────────────────────────────────────
 
     [Fact]
