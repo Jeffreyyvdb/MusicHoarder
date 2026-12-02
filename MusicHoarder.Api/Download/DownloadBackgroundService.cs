@@ -171,13 +171,12 @@ public class DownloadBackgroundService(
                 // (AutoStartPipeline off) mode — the fingerprint trigger below is an explicit job.
                 //
                 // Anyone else's files already have their rows (the processor wrote them), so they only
-                // need fingerprinting, and only when that step is not paused: TryStartJob clears a
-                // pause, and another account's download must never resume the library owner's step.
+                // need fingerprinting, and only when that step is not paused: another account's
+                // download must never resume the library owner's step.
                 if (!wasCancelled && producedForLibraryOwner)
                     await FastIngestDownloadsAsync(opts.DownloadDirectory, jobId, stoppingToken);
                 else if (!wasCancelled && producedForOthers
-                    && !jobManager.IsStepPaused(JobType.Fingerprint)
-                    && jobManager.TryStartJob(JobType.Fingerprint, out var fpJobId, out _))
+                    && jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
                     logger.LogInformation("Auto-triggered fingerprint {FpJobId} after download run {RunId}", fpJobId, jobId);
 
                 logger.LogInformation("Download run {RunId} {Outcome}", jobId, wasCancelled ? "cancelled" : "complete");
