@@ -52,6 +52,10 @@ export interface NativeTrack {
   artist: string;
   album: string;
   artwork: string | null;
+  /** The library song, when a Next on it is recorded as a skip (see `#lib/native/skips`). */
+  songId?: number;
+  /** The account a skip of it belongs to; the device keeps it with the skip. */
+  accountId?: string;
 }
 
 /** A press on the lock screen, Control Center, a headset or a car display. */
@@ -96,7 +100,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   preservesPitch = true;
   defaultPlaybackRate = 1;
   /** A command from the lock screen, to be carried out the way the store's own controls are. */
-  onRemote: ((command: RemoteCommand, time?: number) => void) | null = null;
+  onRemote: ((command: RemoteCommand, time?: number, origin?: 'widget') => void) | null = null;
 
   private url = '';
   /** Random, so a reloaded page never mistakes the last page's news for its own. */
@@ -165,7 +169,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.onError(data as { loadId: number; index: number; kind: string })
     );
     plugin.listen('remote', (data) =>
-      this.onRemoteEvent(data as { id: number; command: RemoteCommand; time?: number })
+      this.onRemoteEvent(
+        data as { id: number; command: RemoteCommand; time?: number; source?: string }
+      )
     );
     // A reload destroys a page's audio element, but the device's player outlives the page. The
     // store's reload snapshot loads its song in the same turn this is made in: that load takes
@@ -453,7 +459,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       title: this.meta?.title ?? '',
       artist: this.meta?.artist ?? '',
       album: this.meta?.album ?? '',
-      artwork: this.meta?.artwork ? absolute(this.meta.artwork) : null
+      artwork: this.meta?.artwork ? absolute(this.meta.artwork) : null,
+      ...(this.meta?.songId === undefined ? {} : { songId: this.meta.songId }),
+      ...(this.meta?.accountId === undefined ? {} : { accountId: this.meta.accountId })
     };
   }
 
@@ -526,10 +534,16 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.fail(data.kind);
   }
 
-  private onRemoteEvent(data: { id: number; command: RemoteCommand; time?: number }): void {
+  private onRemoteEvent(data: {
+    id: number;
+    command: RemoteCommand;
+    time?: number;
+    source?: string;
+  }): void {
     // Answered first: unanswered, the device carries the command out itself. Its answer says
     // whether it already has (this page was too slow), and then it must not happen twice.
-    const carryOut = () => this.onRemote?.(data.command, data.time);
+    const origin = data.source === 'widget' ? 'widget' : undefined;
+    const carryOut = () => this.onRemote?.(data.command, data.time, origin);
     void this.plugin.call('ackRemote', { id: data.id }).then((answer) => {
       if ((answer as { expired?: boolean } | null)?.expired !== true) carryOut();
     }, carryOut);

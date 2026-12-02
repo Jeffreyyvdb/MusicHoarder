@@ -1,4 +1,10 @@
-import type { ListeningDay, ListeningRange, ListeningRecentStream } from '#lib/api-client.ts';
+import { formatDuration } from '#lib/formatters.ts';
+import type {
+  ListeningDay,
+  ListeningRange,
+  ListeningRecentStream,
+  ListeningSkippedTrack
+} from '#lib/api-client.ts';
 
 export const LISTENING_RANGES: { value: ListeningRange; label: string; long: string }[] = [
   { value: '4w', label: '4 weeks', long: 'the last 4 weeks' },
@@ -182,4 +188,18 @@ export function formatHours(minutes: number): string {
 
 export function streamsLabel(streams: number, minutes: number): string {
   return `${streams.toLocaleString()} ${streams === 1 ? 'stream' : 'streams'} · ${minutes.toLocaleString()} min`;
+}
+
+export function skipsLabel(skips: number, plays: number): string {
+  return `${skips.toLocaleString()} ${skips === 1 ? 'skip' : 'skips'} · ${plays.toLocaleString()} ${plays === 1 ? 'play' : 'plays'}`;
+}
+
+export function skippedTrackLine(
+  track: Pick<ListeningSkippedTrack, 'artist' | 'album' | 'medianPositionSeconds'>
+): string {
+  const at = track.medianPositionSeconds;
+  const heard = typeof at === 'number' && Number.isFinite(at) && at >= 0;
+  const clock = heard ? (at < 1 ? '0:00' : formatDuration(at)) : null;
+  const where = clock === null ? track.album : `usually at ${clock}`;
+  return [track.artist, where].filter(Boolean).join(' · ');
 }

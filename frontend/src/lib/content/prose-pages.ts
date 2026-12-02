@@ -336,7 +336,7 @@ export const deleteAccountPage: ProsePage = {
             'Your name, email address and account ID.',
             'Your sessions, sign-in links and passkeys, so every device you were signed in on is signed out.',
             'The chat messages you sent, and your place in each conversation.',
-            'Your likes, play counts, play history and other listening state.',
+            'Your likes, play counts, play history, the songs you skipped and other listening state.',
             'The playlists you created, and your playback-sync state (the queue and position shared between your devices).',
             'Notification subscriptions for your devices.',
             'Share links you created, with their visit counts.',

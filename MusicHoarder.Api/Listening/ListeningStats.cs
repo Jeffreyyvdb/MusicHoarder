@@ -24,7 +24,21 @@ public sealed record ListeningStats(
     int[] Weekdays,
     IReadOnlyList<ListeningDay> Days,
     ListeningFacts Facts,
-    IReadOnlyList<RecentStream> Recent);
+    IReadOnlyList<RecentStream> Recent,
+    SkipStats Skips);
+
+public sealed record SkipRow(
+    int SongId, DateTime SkippedAtUtc, double? PositionSeconds, string Title, string? Artist, string? Album);
+
+public sealed record SkipStats(int Total, IReadOnlyList<SkipTrack> TopTracks, IReadOnlyList<SkipArtist> TopArtists)
+{
+    public static readonly SkipStats None = new(0, [], []);
+}
+
+public sealed record SkipTrack(
+    int SongId, string Title, string? Artist, string? Album, int Skips, int Plays, double? MedianPositionSeconds);
+
+public sealed record SkipArtist(string Name, int Skips, int Plays);
 
 public sealed record ListeningTotals(
     int Streams, int Minutes, int DistinctTracks, int DistinctArtists, int DistinctAlbums);

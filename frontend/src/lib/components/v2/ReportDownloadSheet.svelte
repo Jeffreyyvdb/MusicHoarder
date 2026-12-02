@@ -74,7 +74,7 @@
         });
         // Its files are gone: playing on would only fail.
         if (playerStore.currentSong?.id === songId) {
-          if (playerStore.hasNext) playerStore.playNext();
+          if (playerStore.hasNext) playerStore.moveOnFromRemovedSong();
           else playerStore.stop();
         }
         void songsStore.loadSongs({ silent: true });

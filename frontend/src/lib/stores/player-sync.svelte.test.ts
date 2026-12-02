@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlaybackSnapshotStore } from '#lib/player-snapshot.ts';
-import type { PlaybackSyncHooks, PlayerRemote, PlayerSong } from './player.svelte';
+import type { PlaybackSyncHooks, PlayerRemote, PlayerSong, PlayOutcome } from './player.svelte';
 
 /**
  * The player's side of the account's playback session: what it tells the session (a play intent,
@@ -154,6 +154,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 function fakeSync(overrides: Partial<PlayerRemote> = {}) {
   const remote = {
     active: false,
+    heldByReachableDevice: true,
     song: song(9) as PlayerSong | null,
     isPlaying: true,
     currentTime: 42,
@@ -171,7 +172,7 @@ function fakeSync(overrides: Partial<PlayerRemote> = {}) {
     playIntent: vi.fn(),
     changed: vi.fn(),
     restoreGate: vi.fn(async () => true),
-    playHere: vi.fn()
+    playHere: vi.fn(() => Promise.resolve<PlayOutcome>('played'))
   } satisfies PlaybackSyncHooks;
   return hooks;
 }

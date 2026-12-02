@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Listening;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -16,6 +18,7 @@ public static class ListeningEndpoints
     public static IEndpointRouteBuilder MapListeningEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/listening/stats", GetStats).WithName("GetListeningStats");
+        app.MapPost("/api/listening/skips", ReportSkips).WithName("ReportListeningSkips");
         return app;
     }
 
@@ -46,7 +49,28 @@ public static class ListeningEndpoints
         var first = await db.ListeningEvents.AsNoTracking()
             .MinAsync(e => (DateTime?)e.PlayedAtUtc, ct);
 
-        return Results.Ok(ListeningStatsCalculator.Compute(events, recent, parsed, now, offset, first));
+        var skipQuery = db.SongSkips.AsNoTracking();
+        if (from is { } since)
+            skipQuery = skipQuery.Where(s => s.SkippedAtUtc >= since);
+        var skips = await skipQuery
+            .Select(s => new SkipRow(s.SongId, s.SkippedAtUtc, s.PositionSeconds, s.Title, s.Artist, s.Album))
+            .ToListAsync(ct);
+
+        var stats = ListeningStatsCalculator.Compute(events, recent, parsed, now, offset, first);
+        return Results.Ok(stats with { Skips = SkipStatsCalculator.Compute(skips, events) });
+    }
+
+    internal static async Task<IResult> ReportSkips(
+        SkipBatch batch, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
+        ICurrentUserAccessor currentUser, CancellationToken ct)
+    {
+        var reports = batch.Skips ?? [];
+        if (reports.Count > SkipRecorder.MaxBatch)
+            return Results.BadRequest(new { error = $"at most {SkipRecorder.MaxBatch} skips per request" });
+
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var recorded = await SkipRecorder.RecordAsync(db, scope, currentUser.UserId, reports, DateTime.UtcNow, ct);
+        return Results.Ok(new SkipsRecorded(recorded));
     }
 
     private static IQueryable<ListeningEventRow> Project(IQueryable<ListeningEvent> source) =>
