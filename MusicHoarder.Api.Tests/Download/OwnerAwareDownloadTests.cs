@@ -327,6 +327,57 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_member_download_whose_save_committed_but_reported_failure_keeps_its_stored_file()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "committed", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+        // The file stays parked until the worker's recovery pass finds the item that claims it.
+        await using (var db = database.NewContext())
+            await Processor(options).RecoverParkedDownloadsAsync(db, default);
+
+        await using var check = database.NewContext();
+        var item = await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).SingleAsync();
+        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
+        Assert.Equal(Member, item.DownloadedSong!.OwnerUserId);
+        Assert.Equal(item.DownloadedFilePath, (await check.AudioAssets.SingleAsync()).StoragePath);
+        Assert.True(File.Exists(item.DownloadedFilePath));
+    }
+
+    [PostgresFact]
+    public async Task A_download_of_bytes_whose_asset_was_purged_and_whose_save_fails_never_publishes_its_file()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        string stored;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "lost", "silence.opus", videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            stored = await PurgeTheStoredFileAsync(db);
+            db.WishlistItems.Add(YouTubeItem(Member, "lost", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new OnStoringSave(() => throw new DbUpdateException("the save failed"))))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        Assert.False(File.Exists(stored));
+        await using var check = database.NewContext();
+        Assert.NotNull((await check.AudioAssets.SingleAsync()).PurgedAtUtc);
+    }
+
+    [PostgresFact]
     public async Task A_member_download_cancelled_while_it_is_being_recorded_is_still_recorded_as_theirs()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -581,6 +632,18 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             StorageMode = mode,
         });
 
+    /// <summary>Removes the one stored file and its songs, as removing the last song that plays it does.</summary>
+    private static async Task<string> PurgeTheStoredFileAsync(MusicHoarderDbContext db)
+    {
+        var asset = await db.AudioAssets.SingleAsync();
+        asset.PurgedAtUtc = DateTime.UtcNow;
+        foreach (var song in await db.Songs.IgnoreQueryFilters().Where(s => s.SourcePath == asset.StoragePath).ToListAsync())
+            song.SoftDelete();
+        await db.SaveChangesAsync();
+        File.Delete(asset.StoragePath);
+        return asset.StoragePath;
+    }
+
     private static AudioAssetRegistry Registry(IOptions<MusicEnricherOptions> options)
         => new(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
 
@@ -676,10 +739,27 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added))
+            if (eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State is EntityState.Added or EntityState.Modified))
                 onSave();
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
+    }
+
+    /// <summary>Fails the save that records a newly stored file after it has committed.</summary>
+    private sealed class LostCommitAcknowledgement : SaveChangesInterceptor
+    {
+        private bool _storing;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _storing = eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default) =>
+            _storing ? throw new DbUpdateException("the commit was not acknowledged") : base.SavedChangesAsync(eventData, result, cancellationToken);
     }
 
     private sealed class NoFpcalc : IFpcalcService
