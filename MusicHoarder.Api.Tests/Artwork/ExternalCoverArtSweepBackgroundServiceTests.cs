@@ -234,11 +234,11 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     }
 
     [Fact]
-    public async Task HealDoesNotFlagDemoSyntheticUnreleasedDeletedOrUnbuiltRows()
+    public async Task HealDoesNotFlagOtherLibrariesSyntheticUnreleasedDeletedOrUnbuiltRows()
     {
         var fs = Fs(
-            "/dest/A/Demo", "/dest/A/Synthetic", "/dest/A/Unreleased", "/dest/A/Deleted", "/dest/A/Pending");
-        foreach (var dir in new[] { "Demo", "Synthetic", "Unreleased", "Deleted", "Pending" })
+            "/dest/A/Demo", "/dest/A/Member", "/dest/A/Synthetic", "/dest/A/Unreleased", "/dest/A/Deleted", "/dest/A/Pending");
+        foreach (var dir in new[] { "Demo", "Member", "Synthetic", "Unreleased", "Deleted", "Pending" })
         {
             fs.AddFile($"/dest/A/{dir}/cover.jpg", new MockFileData("art"));
         }
@@ -246,6 +246,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         await using var db = CreateDbContext();
         db.Songs.AddRange(
             Song(1, "/dest/A/Demo/01.mp3", owner: WellKnownUsers.DemoId),
+            Song(6, "/dest/A/Member/01.mp3", owner: TestUsers.FriendId),
             Song(2, "/dest/A/Synthetic/01.mp3", isSynthetic: true),
             Song(3, "/dest/A/Unreleased/01.mp3", isUnreleased: true),
             Song(4, "/dest/A/Deleted/01.mp3", deleted: true),

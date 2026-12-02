@@ -40,6 +40,26 @@ public class DestinationCoverFlaggerPropertyTests
             });
     }
 
+    [Fact]
+    public async Task Another_accounts_track_in_the_folder_is_left_alone()
+    {
+        await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options);
+        var owners = Song(1, new Track(0, HasCoverArt: false));
+        var others = Song(2, new Track(0, HasCoverArt: false));
+        others.OwnerUserId = Guid.NewGuid();
+        db.Songs.AddRange(owners, others);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await DestinationCoverFlagger.FlagFolderAsync(db, Folder, '/', CancellationToken.None));
+
+        var after = await db.Songs.AsNoTracking().ToDictionaryAsync(s => s.Id);
+        Assert.True(after[1].HasCoverArt);
+        Assert.False(after[2].HasCoverArt);
+        Assert.Null(after[2].CoverUpdatedAtUtc);
+    }
+
     private static SongMetadata Song(int id, Track track) => new()
     {
         Id = id,
