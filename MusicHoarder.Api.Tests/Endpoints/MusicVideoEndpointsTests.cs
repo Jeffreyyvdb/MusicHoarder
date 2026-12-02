@@ -307,6 +307,25 @@ public class MusicVideoEndpointsTests
     }
 
     [Fact]
+    public async Task SetVideoOffset_ResetToAuto_AnotherAccountsSong_Returns409AndKeepsTheOffset()
+    {
+        await using var db = NewContext();
+        var song = Song(1);
+        song.OwnerUserId = TestUsers.FriendId;
+        db.Songs.Add(song);
+        db.SongMusicVideos.Add(ReadyVideo(1, offsetMs: 1800));
+        await db.SaveChangesAsync();
+
+        var channel = new MusicVideoChannel();
+        var result = await MusicVideoEndpoints.SetVideoOffset(
+            1, new MusicVideoEndpoints.SetOffsetRequest(null, true), db, channel, default);
+
+        Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal(1800, (await db.SongMusicVideos.SingleAsync()).SyncOffsetMs);
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    [Fact]
     public async Task SetVideoOffset_NoBodyValues_Returns400()
     {
         await using var db = NewContext();

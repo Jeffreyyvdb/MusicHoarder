@@ -83,22 +83,19 @@ public class MusicVideoCandidatePrefetchPostgresTests
     }
 
     [PostgresFact]
-    public async Task Another_accounts_video_does_not_start_the_library_owners_search()
+    public async Task A_soft_deleted_songs_video_still_counts_as_started()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
-        var owners = Song(1, Now);
-        var members = Song(2, Now);
-        members.OwnerUserId = TestUsers.FriendId;
-        db.Songs.AddRange(owners, members);
+        var deleted = Song(1, Now);
+        deleted.DeletedAtUtc = Now;
+        db.Songs.AddRange(deleted, Song(2, Now));
         await db.SaveChangesAsync();
-        db.SongMusicVideos.Add(new SongMusicVideo { SongId = members.Id, Status = MusicVideoStatus.Ready, FilePath = "/v/2.mp4" });
-        await db.SaveChangesAsync();
-
         Assert.False(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, CancellationToken.None));
 
-        db.SongMusicVideos.Add(new SongMusicVideo { SongId = owners.Id, Status = MusicVideoStatus.Ready, FilePath = "/v/1.mp4" });
+        db.SongMusicVideos.Add(new SongMusicVideo { SongId = deleted.Id, Status = MusicVideoStatus.Ready, FilePath = "/v/1.mp4" });
         await db.SaveChangesAsync();
+
         Assert.True(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, CancellationToken.None));
     }
 

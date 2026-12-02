@@ -471,6 +471,9 @@ public static class MusicVideoEndpoints
 
         if (request.ResetToAuto == true)
         {
+            // The worker aligns only the library owner's videos; reset another's and nothing would re-align it.
+            if (!await db.Songs.OnlyLibraryOwner().AnyAsync(s => s.Id == id, ct))
+                return Results.Conflict(new { message = "Automatic alignment is only available for the library owner's songs." });
             video.SyncOffsetMs = 0;
             video.SyncSource = MusicVideoSyncSource.Unaligned;
             video.SyncConfidence = null;

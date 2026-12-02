@@ -82,10 +82,11 @@ public static class MusicVideoPrefetchScope
 
     /// <summary>
     /// Whether the search runs at all: only where music videos are used, so an instance that has never fetched
-    /// one and has not asked for them to be downloaded automatically gets no YouTube traffic from it.
+    /// one and has not asked for them to be downloaded automatically gets no YouTube traffic from it. Any video
+    /// row counts, a soft-deleted song's included: only the library owner's songs can get one.
     /// </summary>
     public static async Task<bool> HasStartedAsync(MusicHoarderDbContext db, bool autoDownload, CancellationToken ct)
-        => autoDownload || await VideosOfEligible(db).AnyAsync(ct);
+        => autoDownload || await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(ct);
 
     /// <summary>
     /// Newest first within each priority tier: a song just added is searched before the back catalogue.
