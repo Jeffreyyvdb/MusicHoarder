@@ -1,16 +1,3 @@
-/**
- * The skips this device has seen and the server has not confirmed yet.
- *
- * A skip is a Next somebody pressed (see `skipToRecord` in `player.svelte.ts` for what counts). It
- * is written here first and sent after, because the press is often the last thing that happens
- * before the tab closes or the phone is locked: what could not be sent waits in `localStorage`, per
- * account, and goes out the next time that account is here. Every entry carries an id made on the
- * device, and the server keeps one row per id, so sending an entry twice is harmless.
- *
- * Nothing is recorded until `startSkipOutbox` has named the account, which the anonymous share
- * page and the demo account never do.
- */
-
 import {
   ApiError,
   getSongStreamUrl,
@@ -23,7 +10,6 @@ import {
 export type SkipSource = ListeningSkipSource;
 export type SkipEntry = ListeningSkip;
 
-/** A skip before it has an id and a time: what the player knows at the press. */
 export interface SkipPress {
   songId: number;
   positionSeconds: number | null;
@@ -32,7 +18,6 @@ export interface SkipPress {
 
 export const SKIP_OUTBOX_MAX = 500;
 export const SKIP_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
-/** The server's limit on one request. */
 export const SKIP_BATCH = 200;
 
 const SOURCES: readonly SkipSource[] = ['app', 'system', 'widget', 'assistant'];
@@ -57,7 +42,6 @@ function isEntry(value: unknown): value is SkipEntry {
   );
 }
 
-/** The stored entries, or null when this browser gives the page no storage. */
 function read(userId: string): SkipEntry[] | null {
   let raw: string | null;
   try {
@@ -70,7 +54,7 @@ function read(userId: string): SkipEntry[] | null {
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter(isEntry) : [];
   } catch {
-    return []; // unreadable, so the next write replaces it
+    return [];
   }
 }
 
@@ -84,7 +68,6 @@ function write(userId: string, entries: readonly SkipEntry[]): boolean {
   }
 }
 
-/** What is still worth sending: the server drops anything older, and the newest are kept. */
 function prune(entries: readonly SkipEntry[], now: number): SkipEntry[] {
   return entries
     .filter((entry) => now - Date.parse(entry.skippedAtUtc) <= SKIP_MAX_AGE_MS)
@@ -107,17 +90,13 @@ function uuid(): string {
   ].join('-');
 }
 
-/**
- * `sent` and `refused` both mean the entries are done with: a refusal (this account may not record
- * skips, or the server will not take this batch) cannot be retried into a success.
- */
-async function send(batch: readonly SkipEntry[]): Promise<'sent' | 'refused' | 'retry'> {
+/** False when the batch is worth sending again; a refusal (no permission, a bad batch) is not. */
+async function send(batch: readonly SkipEntry[]): Promise<boolean> {
   try {
     await postListeningSkips(batch);
-    return 'sent';
+    return true;
   } catch (err) {
-    const refused = isPermissionError(err) || (err instanceof ApiError && err.status === 400);
-    return refused ? 'refused' : 'retry';
+    return isPermissionError(err) || (err instanceof ApiError && err.status === 400);
   }
 }
 
@@ -129,15 +108,13 @@ async function drain(userId: string): Promise<void> {
     if (live.length !== stored.length) write(userId, live);
     const batch = live.slice(0, SKIP_BATCH);
     if (batch.length === 0) return;
-    if ((await send(batch)) === 'retry') return;
-    // Read again: a skip pressed while the request was out is in there now.
+    if (!(await send(batch))) return;
     const done = new Set(batch.map((entry) => entry.id));
     const rest = (read(userId) ?? []).filter((entry) => !done.has(entry.id));
     if (!write(userId, rest)) return;
   }
 }
 
-/** Send what is waiting. Resolves when this account's outbox has been tried once through. */
 export function flushSkips(): Promise<void> {
   const userId = account;
   if (userId === null) return Promise.resolve();
@@ -155,12 +132,8 @@ export function flushSkips(): Promise<void> {
   return flushing;
 }
 
-/**
- * Take entries into the outbox and send them. Resolves true once they are this module's to
- * deliver (stored, or sent when there is no storage), which is when whoever held them before, the
- * app shell's own outbox, may let go of them.
- */
-export async function appendSkips(entries: readonly SkipEntry[]): Promise<boolean> {
+/** Resolves true once the outbox owns the entries, so whoever held them before may let go. */
+export async function adoptSkips(entries: readonly SkipEntry[]): Promise<boolean> {
   const userId = account;
   if (userId === null) return false;
   const stored = read(userId);
@@ -171,10 +144,9 @@ export async function appendSkips(entries: readonly SkipEntry[]): Promise<boolea
     void flushSkips();
     return true;
   }
-  return (await send(fresh.slice(-SKIP_BATCH))) !== 'retry';
+  return send(fresh.slice(-SKIP_BATCH));
 }
 
-/** Whether a Next on `song` is recorded: an account is signed in and the song is in its library. */
 export function tracksSkips(song: { id: number; streamUrl: string }): boolean {
   // A share link's track streams from its token's URL, and is in nobody's listening history.
   return account !== null && song.streamUrl === getSongStreamUrl(song.id);
@@ -184,7 +156,7 @@ export function recordSkip(press: SkipPress): void {
   if (account === null) return;
   const position = press.positionSeconds;
   const heard = position !== null && Number.isFinite(position) && position >= 0;
-  void appendSkips([
+  void adoptSkips([
     {
       id: uuid(),
       songId: press.songId,
@@ -195,11 +167,6 @@ export function recordSkip(press: SkipPress): void {
   ]);
 }
 
-/**
- * Record skips for this account from here on, and send what an earlier visit left behind. The
- * outbox is tried again whenever the page is hidden: the last chance before it may be gone.
- * Returns a stop function.
- */
 export function startSkipOutbox(userId: string): () => void {
   account = userId;
   void flushSkips();

@@ -6270,7 +6270,6 @@ export interface ListeningStats {
   days: ListeningDay[];
   facts: ListeningFacts;
   recent: ListeningRecentStream[];
-  /** Absent from a server that does not record skips yet. */
   skips?: ListeningSkips;
 }
 
@@ -6285,10 +6284,6 @@ export interface ListeningSkip {
   source: ListeningSkipSource;
 }
 
-/**
- * Record skips (at most 200 a call). `keepalive`, because a Next is often the last thing pressed
- * before the tab closes or the app leaves the screen.
- */
 export async function postListeningSkips(skips: readonly ListeningSkip[]): Promise<void> {
   await requestJson<{ recorded: number }>('/api/listening/skips', {
     method: 'POST',

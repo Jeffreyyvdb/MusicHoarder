@@ -167,10 +167,8 @@
     if (!isFriendSession) return pipelineOverlay.mount();
   });
 
-  // Skips (a Next somebody pressed) are recorded for the signed-in account, and what the app shell's
-  // player wrote down while this page slept is collected. Declared before the player starts, whose
-  // restored queue tells the device which songs to record for. Never for the demo account: the
-  // server refuses its writes, and strangers share it.
+  // Before the player starts: its restored queue tells the app shell's device which songs to
+  // record skips for, and only once the account is named here.
   const skipAccount = $derived(isDemo(page.data.user) ? null : (page.data.user?.id ?? null));
   $effect(() => {
     if (!skipAccount) return;

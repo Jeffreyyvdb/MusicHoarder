@@ -27,7 +27,6 @@ public sealed record ListeningStats(
     IReadOnlyList<RecentStream> Recent,
     SkipStats Skips);
 
-/// <summary>The columns of a <c>SongSkip</c> the stats read.</summary>
 public sealed record SkipRow(
     int SongId, DateTime SkippedAtUtc, double? PositionSeconds, string Title, string? Artist, string? Album);
 

@@ -701,8 +701,6 @@ final class AudioEngine: NSObject {
             if wantsPlay { pause(seq: seq) } else { play(seq: seq) }
         case "next":
             guard !upcoming.isEmpty, player.currentItem != nil else { return }
-            // The page will see only a song that ended, so the skip is written down here, before
-            // the player lets go of the song and its position.
             if let songId = current?.track.songId {
                 skips?.append(songId: songId, position: player.currentTime().seconds,
                               source: fromWidget ? "widget" : "system")

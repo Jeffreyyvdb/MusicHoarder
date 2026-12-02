@@ -2,13 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { SkipPress } from '#lib/skip-outbox.ts';
 import type { PlaybackSyncHooks, PlayerRemote, PlayerSong } from './player.svelte';
 
-/**
- * Which presses the player store records as a skip. A skip is a Next somebody pressed, on the
- * device where it was pressed, and only when it moves to another song; everything else that makes
- * the queue move (a song ending, a stream that fails, another device's command) is not one. The
- * outbox the presses go to is replaced here by a list.
- */
-
 let recorded: SkipPress[] = [];
 
 vi.mock('$app/env', () => ({ browser: true }));
@@ -64,7 +57,6 @@ class FakeAudio extends EventTarget {
     this.dispatchEvent(new Event('timeupdate'));
   }
 
-  /** The song reaching its end with `loop` set: the element seeks itself back to the start. */
   loopToStart() {
     this.currentTime = 0;
     this.dispatchEvent(new Event('seeking'));
@@ -101,7 +93,6 @@ async function loadPlayer() {
   return { ...mod, audio: FakeAudio.instances.at(-1)! };
 }
 
-/** A queue playing its first song, twelve and a half seconds in. */
 async function playing(queue = QUEUE) {
   const loaded = await loadPlayer();
   await loaded.playerStore.playSong(queue[0], queue);
@@ -112,7 +103,7 @@ async function playing(queue = QUEUE) {
 function fakeSync(overrides: Partial<PlayerRemote> = {}) {
   const remote = {
     active: true,
-    live: true,
+    heldByReachableDevice: true,
     song: song(9) as PlayerSong | null,
     isPlaying: true,
     currentTime: 42,
@@ -198,7 +189,6 @@ describe('a Next somebody pressed', () => {
     vi.mocked(api.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
     (songsStore.songsById as Map<number, unknown>).set(7, { id: 7 });
     const fetchRadio = vi.mocked(api.fetchRadio);
-    // The station cannot be reached, so it is not exhausted either: Next stays on offer.
     fetchRadio.mockRejectedValue(new TypeError('Load failed'));
     const { playerStore, audio } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1)]);
@@ -223,7 +213,7 @@ describe('what is not a skip', () => {
   it('moving on from a song that was just removed', async () => {
     const { playerStore } = await playing();
 
-    playerStore.playNext(null);
+    playerStore.moveOnFromRemovedSong();
     await settle();
 
     expect(playerStore.currentSong?.id).toBe(2);
@@ -301,7 +291,6 @@ describe('what is not a skip', () => {
 
   it('a press with nothing to move on to', async () => {
     const api = await import('#lib/api-client.ts');
-    // A refusal ends the station, so nothing follows the queue's last song.
     vi.mocked(api.fetchRadio).mockRejectedValue(Object.assign(new Error('No'), { status: 403 }));
     const { playerStore } = await playing([song(1)]);
     await settle();
@@ -340,7 +329,7 @@ describe('while the session plays on another device', () => {
 
   it('records nothing for a session that is only remembered: nobody was listening', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
-    const sync = fakeSync({ live: false, isPlaying: false });
+    const sync = fakeSync({ heldByReachableDevice: false, isPlaying: false });
     setPlaybackSync(sync);
 
     playerStore.playNext();

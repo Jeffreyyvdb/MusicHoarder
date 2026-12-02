@@ -6,21 +6,17 @@
  * skip to a file of its own. The page collects those here whenever it runs: read them, put them in
  * the web outbox under the same ids, then tell the device which ones to forget. A crash between
  * the steps repeats an id, which the server counts once.
- *
- * Everything is a no-op in a browser and in a shell build from before the outbox.
  */
 
-import { appendSkips, type SkipEntry } from '#lib/skip-outbox.ts';
+import { adoptSkips, type SkipEntry } from '#lib/skip-outbox.ts';
 import { hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
 
 const PLUGIN = 'NativeAudio';
 
-/** The plugin, when this build has every one of `methods`; a missing one would never answer. */
 function pluginWith(...methods: string[]): NativePlugin | null {
   return methods.every((method) => hasMethod(PLUGIN, method)) ? nativePlugin(PLUGIN) : null;
 }
 
-/** The boundary: an entry as the device stored it, or null when it is not one. */
 export function parseNativeSkip(raw: unknown): SkipEntry | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const { id, songId, skippedAtMs, positionSeconds, source } = raw as Record<string, unknown>;
@@ -42,7 +38,6 @@ export function parseNativeSkip(raw: unknown): SkipEntry | null {
 
 let draining = false;
 
-/** Move the device's skips into the web outbox. */
 export async function drainNativeSkips(): Promise<void> {
   const plugin = pluginWith('pendingSkips', 'clearSkips');
   if (!plugin || draining) return;
@@ -51,12 +46,10 @@ export async function drainNativeSkips(): Promise<void> {
     const answer = (await plugin.call('pendingSkips')) as { skips?: unknown } | null;
     const stored: unknown[] = Array.isArray(answer?.skips) ? answer.skips : [];
     const entries = stored.map(parseNativeSkip).filter((entry) => entry !== null);
-    if (entries.length > 0 && !(await appendSkips(entries))) return;
-    // An entry that could not be read goes too, or it would be asked for on every wake-up.
+    if (entries.length > 0 && !(await adoptSkips(entries))) return;
     const ids = stored
       .map((raw) => (raw as { id?: unknown } | null)?.id)
       .filter((id) => typeof id === 'string');
-    // Never an empty list: without ids the device forgets everything.
     if (ids.length > 0) await plugin.call('clearSkips', { ids });
   } catch {
     // Still on the device: the next wake-up asks again.
@@ -65,10 +58,6 @@ export async function drainNativeSkips(): Promise<void> {
   }
 }
 
-/**
- * Collect the device's skips now and each time the page is shown again, which is when it has
- * slept through some. Returns a stop function.
- */
 export function watchNativeSkips(): () => void {
   if (!pluginWith('pendingSkips', 'clearSkips')) return () => {};
   const onVisibility = () => {
@@ -79,10 +68,9 @@ export function watchNativeSkips(): () => void {
   return () => document.removeEventListener('visibilitychange', onVisibility);
 }
 
-/** The account left (sign-out, account switch): its unsent skips must not reach the next one. */
 export async function clearNativeSkips(): Promise<void> {
   try {
-    await pluginWith('clearSkips')?.call('clearSkips');
+    await pluginWith('forgetSkips')?.call('forgetSkips');
   } catch {
     // The app is going away anyway.
   }

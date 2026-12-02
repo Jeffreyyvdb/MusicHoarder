@@ -61,7 +61,6 @@ public sealed class SkipPostgresTests
         Assert.Equal([raced.Id, other.Id], stored.Select(s => s.ClientId));
     }
 
-    /// <summary>Saves a rival copy of the batch just before the first save, as a concurrent retry would.</summary>
     private sealed class CopySavedFirst(Func<Task> rival) : SaveChangesInterceptor
     {
         private bool _done;

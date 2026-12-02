@@ -76,7 +76,6 @@ public static class ListeningStatsCalculator
 
     private static IEnumerable<string> ArtistsOf(ListeningEventRow row) => ArtistsOf(row.Artist);
 
-    /// <summary>The artists a credit names, each once: how a play and a skip are both attributed.</summary>
     internal static IEnumerable<string> ArtistsOf(string? credit) =>
         string.IsNullOrWhiteSpace(credit)
             ? []

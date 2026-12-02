@@ -53,10 +53,8 @@ public static class SkipRecorder
                 Position(x.Report.PositionSeconds, song.DurationSeconds), ParseSource(x.Report.Source));
         }
 
-        // A concurrent copy of this batch may store the same ids between the read and the save. The
-        // unique (UserId, ClientId) index refuses the second writer, which then reads again and
-        // stores what is left. Rows are rebuilt each attempt: a failed save leaves its entities
-        // carrying generated keys.
+        // A concurrent copy of this batch can store the same ids between the read and the save. The
+        // unique (UserId, ClientId) index refuses this save; the second pass stores what is left.
         for (var attempt = 0; ; attempt++)
         {
             var ids = pending.Select(x => x.Report.Id).ToList();
@@ -108,10 +106,6 @@ public static class SkipRecorder
         _ => SkipSource.App,
     };
 
-    /// <summary>
-    /// The songs the caller may read: their own live rows, then each grantor's slice, one query per
-    /// slice. Nothing maps a duplicate to its keeper, because a skip is about the song that was heard.
-    /// </summary>
     private static async Task<Dictionary<int, SongRow>> ResolveSongsAsync(
         MusicHoarderDbContext db, ILibraryScope scope, List<int> ids, CancellationToken ct)
     {

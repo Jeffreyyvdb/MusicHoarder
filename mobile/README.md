@@ -197,18 +197,17 @@ Lock screen, notification and headset commands go to the page first, since it kn
 for the account's session ("Connect"). If the page does not answer within half a second, the
 device carries the command out itself.
 
-A Next that somebody presses is recorded as a skip (the song, the time, the second it had
-reached), for the Listening page. The page records the ones it carries out. One the device carries
-out itself would reach the page as a song that ended, so the engine writes it down first: one
-entry in `skips.json` (`SkipOutbox`; Application Support on iOS, the app's files folder on
-Android, at most 500 entries), for a track the page sent a `songId` with. The page reads the file
-at start and each time it is shown again (`pendingSkips`), puts the entries in its own outbox
-under the same ids, and names the ones to forget (`clearSkips`). The server keeps one row per id,
-so a crash between those steps counts nothing twice, and a force close loses nothing. Sign-out, an
-account switch and Change server empty the file. A widget's Next says so (`source: "widget"` on
+A Next that somebody presses is recorded as a skip (the song, the time, the second it had reached),
+for the Listening page. The page records the ones it carries out. One the device carries out itself
+would reach the page as a song that ended, so the engine writes it down first: one entry in
+`skips.json` (`SkipOutbox`; Application Support on iOS, the app's files folder on Android, at most
+500 entries), for a track the page sent a `songId` with. The page reads the file at start and each
+time it is shown again (`pendingSkips`), puts the entries in its own outbox under the same ids, and
+names the ones to forget (`clearSkips`). The server keeps one row per id, so a crash between those
+steps counts nothing twice, and a force close loses nothing. Sign-out and an account switch empty
+the file (`forgetSkips`), and so does Change server. A widget's Next says so (`source: "widget"` on
 the `remote` event and in the entry). A build from before this has neither method, and the page
-asks `Capacitor.PluginHeaders` before calling them: a call to a method a build lacks never
-answers.
+asks `Capacitor.PluginHeaders` before calling them: a call to a method a build lacks never answers.
 
 ## Home Screen widgets
 

@@ -26,7 +26,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showRoutePicker", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pendingSkips", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearSkips", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearSkips", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forgetSkips", returnType: CAPPluginReturnPromise)
     ]
 
     private var engine: AudioEngine?
@@ -49,8 +50,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         NotificationCenter.default.addObserver(
             forName: ShellServerPlugin.changedNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            // Skips recorded on the server being left mean nothing to the next one.
-            SkipOutbox.forThisApp()?.clear()
+            SkipOutbox.forThisApp()?.forgetAll()
             guard let self, let engine = self.engine else { return }
             engine.shutdown()
             self.engine = nil
@@ -181,18 +181,23 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         }
     }
 
-    /// The skips the engine recorded while the page slept (see `SkipOutbox`). Needs no engine.
     @objc func pendingSkips(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             call.resolve(["skips": SkipOutbox.forThisApp()?.pending() ?? []])
         }
     }
 
-    /// Forget the skips with these `ids`, or all of them when the page names none.
     @objc func clearSkips(_ call: CAPPluginCall) {
-        let ids = call.getArray("ids")?.compactMap { $0 as? String }
+        let ids = call.getArray("ids")?.compactMap { $0 as? String } ?? []
         DispatchQueue.main.async {
-            SkipOutbox.forThisApp()?.clear(ids: ids)
+            SkipOutbox.forThisApp()?.forget(ids: ids)
+            call.resolve()
+        }
+    }
+
+    @objc func forgetSkips(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            SkipOutbox.forThisApp()?.forgetAll()
             call.resolve()
         }
     }

@@ -9,8 +9,7 @@ namespace MusicHoarder.Api.Endpoints;
 /// <summary>
 /// The caller's listening stats. Every read goes through the per-user query filter on
 /// <see cref="ListeningEvent"/>, so admin, demo and members each see only their own plays and the
-/// route needs no capability: it is a GET that returns nothing of anyone else's. Reporting skips
-/// writes only the caller's own rows, and is gated like a play by <c>MemberWriteGuardMiddleware</c>.
+/// route needs no capability: it is a GET that returns nothing of anyone else's.
 /// </summary>
 public static class ListeningEndpoints
 {
@@ -61,10 +60,6 @@ public static class ListeningEndpoints
         return Results.Ok(stats with { Skips = SkipStatsCalculator.Compute(skips, events) });
     }
 
-    /// <summary>
-    /// Records manual skips the client saw. The same 200 whether or not a song resolved, so song ids
-    /// cannot be enumerated through it.
-    /// </summary>
     internal static async Task<IResult> ReportSkips(
         SkipBatch batch, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, CancellationToken ct)

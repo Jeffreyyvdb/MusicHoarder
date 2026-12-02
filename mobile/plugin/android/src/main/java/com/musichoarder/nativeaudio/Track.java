@@ -29,7 +29,6 @@ final class Track {
         this.songId = songId;
     }
 
-    /** The song id a media item was built with, or null. */
     @Nullable
     static Long songIdOf(@Nullable MediaItem item) {
         Object tag = item == null || item.localConfiguration == null ? null : item.localConfiguration.tag;

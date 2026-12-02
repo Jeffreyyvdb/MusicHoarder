@@ -155,7 +155,6 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         call.resolve();
     }
 
-    /** The skips the engine recorded while the page slept (see SkipOutbox). Needs no service. */
     @PluginMethod
     public void pendingSkips(PluginCall call) {
         main.post(() -> {
@@ -165,21 +164,24 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         });
     }
 
-    /** Forget the skips with these `ids`, or all of them when the page names none. */
     @PluginMethod
     public void clearSkips(PluginCall call) {
-        JSArray ids = call.getArray("ids", null);
-        List<String> named = null;
-        if (ids != null) {
-            named = new ArrayList<>();
-            for (int i = 0; i < ids.length(); i++) {
-                Object id = ids.opt(i);
-                if (id instanceof String) named.add((String) id);
-            }
+        JSArray ids = call.getArray("ids", new JSArray());
+        List<String> gone = new ArrayList<>();
+        for (int i = 0; i < ids.length(); i++) {
+            Object id = ids.opt(i);
+            if (id instanceof String) gone.add((String) id);
         }
-        final List<String> gone = named;
         main.post(() -> {
-            SkipOutbox.get(getContext()).clear(gone);
+            SkipOutbox.get(getContext()).forget(gone);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void forgetSkips(PluginCall call) {
+        main.post(() -> {
+            SkipOutbox.get(getContext()).forgetAll();
             call.resolve();
         });
     }

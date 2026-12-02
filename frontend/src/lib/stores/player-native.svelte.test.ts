@@ -22,7 +22,6 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 }));
 vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
 
-/** The skip outbox: whether an account's skips are recorded, and the presses it was handed. */
 const skips = { tracked: false, recorded: [] as SkipPress[] };
 vi.mock('#lib/skip-outbox.ts', () => ({
   tracksSkips: () => skips.tracked,
@@ -37,7 +36,6 @@ interface Call {
 /** The Swift plugin, as far as the page can tell. */
 const device = {
   calls: [] as Call[],
-  /** What the plugin answers a method with, where a test cares. */
   answers: new Map<string, unknown>(),
   listeners: new Map<string, (data: unknown) => void>(),
   of(method: string): Call[] {
@@ -347,7 +345,6 @@ describe('skips', () => {
 
     device.emit('remote', { id: 1, command: 'next' });
     await settle();
-    // The device moved on, and the page follows it as it follows a song's end.
     device.state({ trail: [url(1), url(2)], position: 0 });
     await settle();
 

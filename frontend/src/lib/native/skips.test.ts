@@ -1,17 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkipEntry } from '#lib/skip-outbox.ts';
 
-/**
- * The page collecting the skips the app shell's player wrote down while the page slept. The
- * device is the bridge Capacitor injects, with the methods a given build has; the web outbox is a
- * list.
- */
-
 let taken: SkipEntry[];
 let accepts: boolean;
 
 vi.mock('#lib/skip-outbox.ts', () => ({
-  appendSkips: async (entries: SkipEntry[]) => {
+  adoptSkips: async (entries: SkipEntry[]) => {
     if (accepts) taken.push(...entries);
     return accepts;
   }
@@ -27,7 +21,6 @@ const onDevice = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra
 });
 
-/** The shell, with a `NativeAudio` plugin that has `methods` and holds `pending`. */
 function shellWith(methods: string[], pending: unknown[] = []) {
   const calls: { method: string; options: unknown }[] = [];
   const visibility: (() => void)[] = [];
@@ -187,12 +180,21 @@ describe('watching for them', () => {
 });
 
 describe('an account leaving', () => {
-  it('has the device forget every skip, by naming none', async () => {
+  it('has the device forget every skip', async () => {
+    const device = shellWith(['pendingSkips', 'clearSkips', 'forgetSkips'], [onDevice('a')]);
+    const { clearNativeSkips } = await import('./skips.ts');
+
+    await clearNativeSkips();
+
+    expect(device.calls).toEqual([{ method: 'forgetSkips', options: {} }]);
+  });
+
+  it('calls nothing on a build without forgetSkips', async () => {
     const device = shellWith(['pendingSkips', 'clearSkips'], [onDevice('a')]);
     const { clearNativeSkips } = await import('./skips.ts');
 
     await clearNativeSkips();
 
-    expect(device.calls).toEqual([{ method: 'clearSkips', options: {} }]);
+    expect(device.calls).toEqual([]);
   });
 });

@@ -1,18 +1,6 @@
 import Foundation
 
-/// The skips the audio engine recorded by itself and the page has not collected yet.
-///
-/// A Next on the lock screen goes to the page first. When the page is asleep the engine carries
-/// it out, and the page will never know it happened: to the page the song simply ended. So the
-/// engine writes the skip down here, and the page reads the file the next time it runs
-/// (`frontend/src/lib/native/skips.ts`), sends the entries on and names the ones to forget.
-///
-/// One small JSON array, replaced whole on every change, so a force close leaves the old file or
-/// the new one. It lives in the app's own Application Support and not in the App Group: the
-/// widgets have no use for it. Used from the main thread only. It sits in this target because
-/// this is the one without Capacitor, where it can be tested.
 public struct SkipOutbox {
-    /// The newest entries kept; older ones are dropped when another is added.
     public static let capacity = 500
 
     public let file: URL
@@ -21,7 +9,6 @@ public struct SkipOutbox {
         self.file = file
     }
 
-    /// The running app's outbox, or nil when the system gives the app no Application Support.
     public static func forThisApp() -> SkipOutbox? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             .map { SkipOutbox(file: $0.appendingPathComponent("skips.json")) }
@@ -36,8 +23,6 @@ public struct SkipOutbox {
         return entries
     }
 
-    /// Write one skip down. `position` is left out of the entry when it is not a real second of
-    /// the song. Returns the entry's id.
     @discardableResult
     public func append(songId: Int, position: Double?, source: String, at date: Date = Date(),
                        id: String = UUID().uuidString.lowercased()) -> String {
@@ -54,12 +39,7 @@ public struct SkipOutbox {
         return id
     }
 
-    /// Forget the entries with these ids, or every entry when `ids` is nil.
-    public func clear(ids: [String]? = nil) {
-        guard let ids else {
-            try? FileManager.default.removeItem(at: file)
-            return
-        }
+    public func forget(ids: [String]) {
         let gone = Set(ids)
         let stored = pending()
         let kept = stored.filter { entry in
@@ -67,6 +47,10 @@ public struct SkipOutbox {
             return !gone.contains(id)
         }
         if kept.count != stored.count { replace(with: kept) }
+    }
+
+    public func forgetAll() {
+        try? FileManager.default.removeItem(at: file)
     }
 
     private func replace(with entries: [[String: Any]]) {

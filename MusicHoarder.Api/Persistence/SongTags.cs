@@ -1,9 +1,5 @@
 namespace MusicHoarder.Api.Persistence;
 
-/// <summary>
-/// The tags an append-only listening row (<see cref="ListeningEvent"/>, <see cref="SongSkip"/>)
-/// copies from its song at write time, clipped to <see cref="MaxTextLength"/>.
-/// </summary>
 public sealed record SongTags(
     string Title, string? Artist, string? AlbumArtist, string? Album, string? Genre, int? DurationSeconds)
 {

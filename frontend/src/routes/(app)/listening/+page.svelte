@@ -148,7 +148,6 @@
 
   const topTrackIds = $derived(stats?.topTracks.map((t) => t.songId) ?? []);
   const recentIds = $derived(stats?.recent.map((r) => r.songId) ?? []);
-  // Absent from a server that does not record skips yet: the section then stays away.
   const skips = $derived(stats?.skips && stats.skips.total > 0 ? stats.skips : null);
   const skippedIds = $derived(skips?.topTracks.map((t) => t.songId) ?? []);
 

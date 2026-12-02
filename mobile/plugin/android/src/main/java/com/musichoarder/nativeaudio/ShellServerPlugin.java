@@ -105,8 +105,7 @@ public class ShellServerPlugin extends Plugin {
             // The widgets showed the old server's music and albums; their links would open
             // nothing on the new one.
             WidgetPublisher.get(activity).clear();
-            // Skips recorded on the server being left mean nothing to the next one.
-            SkipOutbox.get(activity).clear(null);
+            SkipOutbox.get(activity).forgetAll();
             activity.recreate();
         }, 100);
     }

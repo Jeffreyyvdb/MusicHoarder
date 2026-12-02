@@ -891,8 +891,6 @@ public class MusicHoarderDbContext : DbContext
             entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
         });
 
-        // Append-only manual skips, private to the listener and shaped like ListeningEvent. The
-        // unique (UserId, ClientId) index is what makes a client's retry a no-op.
         modelBuilder.Entity<SongSkip>(entity =>
         {
             entity.HasKey(e => e.Id);

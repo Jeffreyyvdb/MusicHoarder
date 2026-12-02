@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { SkipEntry } from './skip-outbox.ts';
 
-/**
- * The skip outbox against a fake `localStorage` and a fake server: a skip is stored before it is
- * sent, leaves only when the server has it (or refuses the account), and waits per account.
- */
-
 const USER = 'user-a';
 const KEY = `mh:skips:${USER}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -212,7 +207,7 @@ describe('what the outbox holds', () => {
   it('is at most 500 skips, the newest', async () => {
     const outbox = await load();
 
-    await outbox.appendSkips(Array.from({ length: 501 }, (_, i) => entry(`skip-${i}`)));
+    await outbox.adoptSkips(Array.from({ length: 501 }, (_, i) => entry(`skip-${i}`)));
 
     const ids = waiting().map((skip) => skip.id);
     expect(ids).toHaveLength(500);
@@ -243,8 +238,8 @@ describe('what the outbox holds', () => {
   it('takes an entry it already holds once', async () => {
     const outbox = await load();
 
-    expect(await outbox.appendSkips([entry('same')])).toBe(true);
-    expect(await outbox.appendSkips([entry('same')])).toBe(true);
+    expect(await outbox.adoptSkips([entry('same')])).toBe(true);
+    expect(await outbox.adoptSkips([entry('same')])).toBe(true);
 
     expect(waiting().map((skip) => skip.id)).toEqual(['same']);
   });
@@ -255,8 +250,8 @@ describe('what the outbox holds', () => {
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     fetchMock.mockResolvedValue(ok());
 
-    await outbox.appendSkips([entry('first')]);
-    await outbox.appendSkips([entry('second')]);
+    await outbox.adoptSkips([entry('first')]);
+    await outbox.adoptSkips([entry('second')]);
     answer(ok());
     await outbox.flushSkips();
     await outbox.flushSkips();
@@ -270,7 +265,7 @@ describe('what the outbox holds', () => {
     fetchMock.mockResolvedValue(ok());
 
     const outbox = await load();
-    await outbox.appendSkips([entry('fresh')]);
+    await outbox.adoptSkips([entry('fresh')]);
     await outbox.flushSkips();
 
     expect(fetchMock.mock.calls.flatMap((_, call) => sentIn(call)).map((s) => s.id)).toEqual([
@@ -284,10 +279,10 @@ describe('without storage', () => {
     const outbox = await load();
     storageBroken = true;
 
-    expect(await outbox.appendSkips([entry('direct')])).toBe(true);
+    expect(await outbox.adoptSkips([entry('direct')])).toBe(true);
     expect(sentIn(0).map((skip) => skip.id)).toEqual(['direct']);
 
     fetchMock.mockRejectedValueOnce(new TypeError('Load failed'));
-    expect(await outbox.appendSkips([entry('lost')])).toBe(false);
+    expect(await outbox.adoptSkips([entry('lost')])).toBe(false);
   });
 });

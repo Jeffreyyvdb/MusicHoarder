@@ -98,18 +98,18 @@ public class SkipOutboxTest {
         outbox.add("b", 2, 1, 1, "system");
         outbox.add("c", 3, 1, 1, "system");
 
-        outbox.clear(Arrays.asList("a", "c", "never-stored"));
+        outbox.forget(Arrays.asList("a", "c", "never-stored"));
         assertEquals(Collections.singletonList("b"), ids(outbox.pending()));
 
-        outbox.clear(Collections.emptyList());
+        outbox.forget(Collections.emptyList());
         assertEquals(Collections.singletonList("b"), ids(outbox.pending()));
     }
 
     @Test
-    public void clearing_without_ids_forgets_everything() {
+    public void forgetting_all_leaves_nothing() {
         outbox.add("a", 1, 1, 1, "system");
 
-        outbox.clear(null);
+        outbox.forgetAll();
 
         assertEquals(0, outbox.pending().length());
     }

@@ -131,7 +131,6 @@ jobs:
 
       - run: bun run sync
 
-      # The plugin's plain-Java halves (the widget documents, the skip outbox) need no device.
       - name: Test the plugin
         working-directory: mobile/android
         run: ./gradlew :musichoarder-native-audio:testDebugUnitTest

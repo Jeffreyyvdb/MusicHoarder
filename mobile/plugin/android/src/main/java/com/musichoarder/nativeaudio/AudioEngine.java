@@ -446,7 +446,6 @@ final class AudioEngine implements Player.Listener {
                 break;
             case "next":
                 if (player.hasNextMediaItem()) {
-                    // The page will see only a song that ended, so the skip is written down here.
                     Long songId = Track.songIdOf(player.getCurrentMediaItem());
                     if (songId != null) {
                         skips.add(songId, player.getCurrentPosition() / 1000.0, fromWidget ? "widget" : "system");

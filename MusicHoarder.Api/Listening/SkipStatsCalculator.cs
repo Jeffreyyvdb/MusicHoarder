@@ -1,10 +1,5 @@
 namespace MusicHoarder.Api.Listening;
 
-/// <summary>
-/// The skips block of the listening stats, as a pure function over the range's skips and plays.
-/// Artists are attributed the way <see cref="ListeningStatsCalculator"/> attributes plays, so a
-/// skip rate (skips over plays) compares like with like.
-/// </summary>
 public static class SkipStatsCalculator
 {
     public const int TopTracksLimit = 10;

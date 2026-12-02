@@ -236,8 +236,6 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertEqual(store.readNowPlaying(), track(.needsApp))
     }
 
-    // MARK: - The skip outbox
-
     private func temporaryOutbox() -> SkipOutbox {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("skip-outbox-\(UUID().uuidString)", isDirectory: true)
@@ -296,13 +294,13 @@ final class WidgetBridgeTests: XCTestCase {
         let second = outbox.append(songId: 2, position: 1, source: "system")
         let third = outbox.append(songId: 3, position: 1, source: "system")
 
-        outbox.clear(ids: [first, third, "never-stored"])
+        outbox.forget(ids: [first, third, "never-stored"])
         XCTAssertEqual(outbox.pending().compactMap { $0["id"] as? String }, [second])
 
-        outbox.clear(ids: [])
+        outbox.forget(ids: [])
         XCTAssertEqual(outbox.pending().count, 1)
 
-        outbox.clear()
+        outbox.forgetAll()
         XCTAssertTrue(outbox.pending().isEmpty)
     }
 
