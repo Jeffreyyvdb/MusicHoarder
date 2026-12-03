@@ -335,6 +335,7 @@ public sealed class DownloadPublicationTests : IDisposable
             new MusicVideoChannel(),
             new FakeDownloadArtworkEmbedder(),
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
+            TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
     }

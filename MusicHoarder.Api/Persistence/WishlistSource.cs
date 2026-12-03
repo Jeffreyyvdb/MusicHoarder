@@ -71,6 +71,14 @@ public class WishlistSource
     /// <summary>When true the sync service keeps adding newly liked / newly added tracks to the wishlist.</summary>
     public bool AutoSync { get; set; }
 
+    /// <summary>
+    /// Set while the owner's request quota has left some of the source's tracks off the wishlist, and
+    /// cleared by a sync that read the whole remote list and left none out. The periodic sync takes such
+    /// a source whether or not it is <see cref="AutoSync"/>, so a one-time import is finished as the
+    /// owner's requests download.
+    /// </summary>
+    public bool CutShortByQuota { get; set; }
+
     public DateTime? LastSyncedAtUtc { get; set; }
 
     /// <summary>

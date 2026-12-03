@@ -61,8 +61,14 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>(ArtistSearchResults);
 
-    public Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default) =>
-        Task.FromResult(ArtistSearchResults.FirstOrDefault(a => a.Id == artistId));
+    /// <summary>Awaited before each artist read, so a test can hold two requests at that point.</summary>
+    public Func<Task>? BeforeArtistRead { get; set; }
+
+    public async Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default)
+    {
+        if (BeforeArtistRead is not null) await BeforeArtistRead();
+        return ArtistSearchResults.FirstOrDefault(a => a.Id == artistId);
+    }
 
     public Task<IReadOnlyList<DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
@@ -71,8 +77,14 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);
 
-    public Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default) =>
-        Task.FromResult(Albums.GetValueOrDefault(albumId));
+    /// <summary>Awaited before each album read, so a test can hold two requests at that point.</summary>
+    public Func<Task>? BeforeAlbumRead { get; set; }
+
+    public async Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default)
+    {
+        if (BeforeAlbumRead is not null) await BeforeAlbumRead();
+        return Albums.GetValueOrDefault(albumId);
+    }
 
     public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) =>
         Task.FromResult(Playlists.GetValueOrDefault(id));

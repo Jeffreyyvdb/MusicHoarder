@@ -29,7 +29,10 @@ public static class LibraryBuildQuery
     /// <param name="hostedStorage">
     /// In hosted storage a Done row with an asset is built though it has no destination copy, so only a
     /// Done row with neither is picked up again. Otherwise the build copies into the destination tree,
-    /// which belongs to the library owner, so it takes only their rows.
+    /// which belongs to the library owner, so it takes only their rows. In hosted storage another
+    /// account's row is built as soon as its enrichment has ended, whatever the outcome: nothing is
+    /// tagged or copied, its file already carries what was asked for, and that account has no review
+    /// queue to release it from.
     /// </param>
     public static IQueryable<SongMetadata> BuildCandidates(
         IQueryable<SongMetadata> songs, DateTime? lyricsWaitCutoff, int maxBuildAttempts,
@@ -46,7 +49,9 @@ public static class LibraryBuildQuery
             // uncertain NeedsReview tracks build too (flagged GROUPING="Needs Review" by the tag writer)
             // so they still appear in the library; approving one later re-tags it and clears the flag.
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched
-                || (buildNeedsReview && s.EnrichmentStatus == EnrichmentStatus.NeedsReview))
+                || (buildNeedsReview && s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
+                || (hostedStorage && s.OwnerUserId != WellKnownUsers.OwnerId
+                    && s.EnrichmentStatus != EnrichmentStatus.Pending))
             .Where(s => s.LibraryBuildStatus != LibraryBuildStatus.Done
                 || (s.DestinationPath == null && (!hostedStorage || s.AudioAssetId == null))
                 || s.PreviousDestinationPath != null)

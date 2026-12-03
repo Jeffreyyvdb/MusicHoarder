@@ -2508,6 +2508,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("SongId", "CreatedAtUtc");
 
+                b.HasIndex("Source", "CreatedAtUtc")
+                    .HasFilter("\"AppliedAtUtc\" IS NOT NULL");
+
                 b.HasIndex("Source", "FieldName", "SongId");
 
                 b.ToTable("SongMetadataChanges");
@@ -3496,6 +3499,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("CutShortByQuota")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("DeezerPlaylistId")
                     .HasMaxLength(64)

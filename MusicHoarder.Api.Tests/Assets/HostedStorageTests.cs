@@ -576,6 +576,7 @@ public sealed class HostedStorageTests : IDisposable
             new MusicVideoChannel(),
             new FakeDownloadArtworkEmbedder(),
             Registry(options),
+            TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
 

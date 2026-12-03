@@ -135,6 +135,24 @@ public class JobManager
     }
 
     /// <summary>
+    /// <see cref="TryStartJob"/> for a trigger that is not the user's own action: starts the step only
+    /// when it is neither running nor paused, and leaves a pause in place. Decided under one lock, so a
+    /// pause made while it runs either stops it or comes after it, never is cleared by it.
+    /// </summary>
+    public bool TryStartJobUnlessPaused(JobType jobType, out Guid jobId)
+    {
+        lock (_lock)
+        {
+            if (_steps[jobType].IsPaused)
+            {
+                jobId = Guid.Empty;
+                return false;
+            }
+            return TryStartJob(jobType, out jobId, out _);
+        }
+    }
+
+    /// <summary>
     /// Called by background services when they auto-detect work.
     /// Returns false if the step is already running or is paused.
     /// </summary>

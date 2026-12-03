@@ -160,6 +160,60 @@ public class WishlistSyncBackgroundServiceTests
         Assert.Equal("Running", jobManager.GetStepSnapshot(JobType.Download).Status);
     }
 
+    [Theory]
+    [InlineData(StorageMode.Hosted, 1)]
+    [InlineData(StorageMode.Folders, 0)]
+    public async Task SyncOnce_SyncsAMembersPublicSources_ButNeverThroughTheLibraryOwnersSpotify(
+        StorageMode storageMode, int expectedForMember)
+    {
+        var member = TestUsers.FriendId;
+        var jobManager = new JobManager();
+        jobManager.PauseStep(JobType.Download);
+        var youTube = new MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader();
+        youTube.Playlists["PLtheirs"] = MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader.Playlist("PLtheirs", "Theirs",
+            new MusicHoarder.Api.Import.YouTubePlaylistEntry("bbbbbbbbbbb", "Artist - Song", 200_000));
+
+        // The library owner's Spotify is connected and has likes; a member's Liked Songs or Spotify
+        // playlist source would read that account.
+        var (svc, db) = BuildService(jobManager, enableDownloads: true, autoDownload: true,
+            liked: [], youTube: youTube, storageMode: storageMode,
+            seedExtra: ctx =>
+            {
+                ctx.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(
+                    member, UserRole.Member, Capability.DownloadMusic));
+                ctx.WishlistSources.AddRange(
+                    Source(WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLtheirs"),
+                    Source(WishlistSourceType.LikedSongs, _ => { }),
+                    Source(WishlistSourceType.Playlist, s => s.SpotifyPlaylistId = "sp1"));
+            });
+
+        var added = await svc.SyncOnceAsync(full: true, CancellationToken.None);
+
+        Assert.Equal(expectedForMember, added);
+        var items = await db.WishlistItems.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(expectedForMember, items.Count);
+        Assert.All(items, i => Assert.Equal((member, "bbbbbbbbbbb"), (i.OwnerUserId, i.YouTubeVideoId)));
+        var spotifySources = await db.WishlistSources.IgnoreQueryFilters()
+            .Where(s => s.OwnerUserId == member && s.SourceType != WishlistSourceType.YouTubePlaylist).ToListAsync();
+        Assert.All(spotifySources, s => Assert.Null(s.LastSyncedAtUtc));
+        // Another account's new items never start the Download job: that would clear the pause.
+        Assert.True(jobManager.IsStepPaused(JobType.Download));
+
+        WishlistSource Source(WishlistSourceType type, Action<WishlistSource> configure)
+        {
+            var source = new WishlistSource
+            {
+                OwnerUserId = member,
+                SourceType = type,
+                Name = type.ToString(),
+                AutoSync = true,
+                CreatedAtUtc = DateTime.UtcNow,
+            };
+            configure(source);
+            return source;
+        }
+    }
+
     [Fact]
     public async Task SyncOnce_FastPoll_LeavesYouTubePlaylistsToTheFullSweep()
     {
@@ -187,13 +241,76 @@ public class WishlistSyncBackgroundServiceTests
         Assert.Empty(youTube.Reads);
     }
 
+    [Fact]
+    public async Task SyncOnce_FinishesAMembersOneTimeImportThatTheirQuotaCutShort_ThenLeavesItAlone()
+    {
+        var member = TestUsers.FriendId;
+        var youTube = new MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader();
+        youTube.Playlists["PLonce"] = MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader.Playlist("PLonce", "Once",
+            new MusicHoarder.Api.Import.YouTubePlaylistEntry("aaaaaaaaaaa", "Artist - A", 200_000),
+            new MusicHoarder.Api.Import.YouTubePlaylistEntry("bbbbbbbbbbb", "Artist - B", 200_000),
+            new MusicHoarder.Api.Import.YouTubePlaylistEntry("ccccccccccc", "Artist - C", 200_000));
+        var options = new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dst",
+            StorageMode = StorageMode.Hosted,
+            MemberMaxOutstandingRequests = 2,
+        };
+        var (svc, db) = BuildService(new JobManager(), enableDownloads: false, autoDownload: false,
+            liked: [], youTube: youTube, enricherOptions: options,
+            seedExtra: ctx =>
+            {
+                ctx.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(
+                    member, UserRole.Member, Capability.DownloadMusic));
+                ctx.WishlistSources.Add(new WishlistSource
+                {
+                    OwnerUserId = member,
+                    SourceType = WishlistSourceType.YouTubePlaylist,
+                    YouTubePlaylistId = "PLonce",
+                    Name = "Once",
+                    AutoSync = false,
+                    CreatedAtUtc = DateTime.UtcNow,
+                });
+            });
+        var snapshot = new WishlistService(db, new FakeSpotifyApi(), new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService(),
+            new MusicHoarder.Api.Tests.Discover.FakeSpotifyPlaylistArchive(), new MusicHoarder.Api.Tests.Deezer.FakeSpotifyIsrcResolver(),
+            youTube, new MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver(),
+            Microsoft.Extensions.Options.Options.Create(options), NullLogger<WishlistService>.Instance);
+        var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == member);
+        Assert.Equal(1, (await snapshot.SyncSourceAsync(member, source, default)).LeftOut);
+
+        await DownloadAllAsync(db);
+        Assert.Equal(1, await svc.SyncOnceAsync(full: true, CancellationToken.None));
+        Assert.Equal(3, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
+
+        var reads = youTube.Reads.Count;
+        Assert.Equal(0, await svc.SyncOnceAsync(full: true, CancellationToken.None));
+        Assert.Equal(reads, youTube.Reads.Count);
+    }
+
+    private static async Task DownloadAllAsync(MusicHoarderDbContext db)
+    {
+        await db.WishlistItems.IgnoreQueryFilters().ForEachAsync(w => w.Status = WishlistItemStatus.Downloaded);
+        await db.SaveChangesAsync();
+    }
+
     private static (WishlistSyncBackgroundService Svc, MusicHoarderDbContext Db) BuildService(
         JobManager jobManager, bool enableDownloads, bool autoDownload, List<SpotifyTrackItem> liked,
         ICurrentUserAccessor? scopeUser = null, bool spotifyConnected = true,
         MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService? deezer = null,
         Action<MusicHoarderDbContext>? seedExtra = null,
-        MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader? youTube = null)
+        MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader? youTube = null,
+        StorageMode storageMode = StorageMode.Folders,
+        MusicEnricherOptions? enricherOptions = null)
     {
+        enricherOptions ??= new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dst",
+            EnableWishlistDownloads = enableDownloads,
+            StorageMode = storageMode,
+        };
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
@@ -234,6 +351,7 @@ public class WishlistSyncBackgroundServiceTests
         services.AddSingleton<MusicHoarder.Api.Import.IYouTubePlaylistReader>(
             youTube ?? new MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader());
         services.AddSingleton<MusicHoarder.Api.Import.IYouTubeMetadataResolver, MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver>();
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(enricherOptions));
         services.AddScoped<IWishlistService, WishlistService>();
         var provider = services.BuildServiceProvider();
 
@@ -242,12 +360,7 @@ public class WishlistSyncBackgroundServiceTests
             new TestOwnerLookupService(),
             jobManager,
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/src",
-                DestinationDirectory = "/dst",
-                EnableWishlistDownloads = enableDownloads,
-            }),
+            Microsoft.Extensions.Options.Options.Create(enricherOptions),
             new StubRuntimeSettings(autoDownload),
             NullLogger<WishlistSyncBackgroundService>.Instance);
 

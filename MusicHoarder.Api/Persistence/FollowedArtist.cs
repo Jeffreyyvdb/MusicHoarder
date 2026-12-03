@@ -89,6 +89,12 @@ public enum FollowedReleaseDecision
 
     /// <summary>New, but its tracklist could not be read; retried on the next check.</summary>
     Failed = 5,
+
+    /// <summary>
+    /// New, and queued in part because the owner's request quota ran out. Checked again until the rest
+    /// is queued, and not news until then.
+    /// </summary>
+    QueuedInPart = 6,
 }
 
 public static class FollowedReleaseDecisions
@@ -135,6 +141,7 @@ public class FollowedArtistRelease
 
     public FollowedReleaseDecision Decision { get; set; }
 
+    /// <summary>Every track queued for the release, over all the checks that queued it.</summary>
     public int TracksQueued { get; set; }
 
     /// <summary>The canonical album the queued tracks hang off, when any were queued.</summary>

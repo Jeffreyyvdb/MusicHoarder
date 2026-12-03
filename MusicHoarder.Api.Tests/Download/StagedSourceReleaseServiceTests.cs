@@ -43,6 +43,27 @@ public class StagedSourceReleaseServiceTests
     }
 
     [Fact]
+    public async Task Release_KeepsAFileAnotherLibrarysSongPlaysFrom()
+    {
+        var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
+        await using var db = NewDb();
+        var theirs = Built(destination: "/dest/unused.flac");
+        theirs.OwnerUserId = Tests.Auth.TestUsers.FriendId;
+        theirs.ResetLibraryBuild();
+        db.Songs.AddRange(Built(), theirs);
+        await db.SaveChangesAsync();
+        var (service, _) = Create(db, fs);
+
+        var result = await service.ReleaseAsync(WellKnownUsers.OwnerId);
+
+        Assert.Equal((0, 1), (result.Released, result.Raced));
+        Assert.True(fs.File.Exists(SourcePath));
+        Assert.All(
+            await db.Songs.IgnoreQueryFilters().AsNoTracking().ToListAsync(),
+            row => Assert.Null(row.SourceReleasedAtUtc));
+    }
+
+    [Fact]
     public async Task Release_PrunesEmptyStagingSubfolders_ButNeverTheStagingRoot()
     {
         const string nested = "/downloads/Artist/Album/track.flac";

@@ -370,6 +370,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
                 sp.GetRequiredService<ILogger<DownloadArtworkEmbedder>>());
         });
+        services.AddScoped<DownloadedSongRows>();
         services.AddScoped<WishlistDownloadProcessor>();
         services.AddHostedService<DownloadBackgroundService>();
         // Music videos ("clips"): companion YouTube fetch + audio↔video sync alignment worker.

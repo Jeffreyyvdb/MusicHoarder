@@ -91,6 +91,16 @@ public class IndexService(
             .Select(s => new { s.SourcePath, s.LastModifiedUtc, s.FileSizeBytes })
             .ToDictionaryAsync(s => s.SourcePath, cancellationToken);
 
+        // Files that are another account's song (or committed download awaiting its song row) and not the
+        // library owner's. Left out of the work here so a scan does not read and report them as new every
+        // time; the decision that counts is made again in FlushBatchAsync, where a row saved since is visible.
+        var heldForOthers = (await HeldPathsForOthers(ownerId)
+                .Where(p => p.StartsWith(rootPrefix))
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .Select(p => p.Replace('\\', '/'))
+            .ToHashSet(StringComparer.Ordinal);
+
         // ── Phase 2: Discover files and classify ─────────────────────────────
         var allDiscoveredPaths = new HashSet<string>(StringComparer.Ordinal);
         var newFilePaths = new HashSet<string>(StringComparer.Ordinal);
@@ -160,6 +170,8 @@ public class IndexService(
 
             if (!existingSongs.TryGetValue(file, out var existing))
             {
+                if (heldForOthers.Contains(file.Replace('\\', '/')))
+                    continue;
                 filesToProcess.Add(file);
                 newFilePaths.Add(file);
             }
@@ -167,6 +179,31 @@ public class IndexService(
                      || existing.FileSizeBytes != fileInfo.Length)
             {
                 filesToProcess.Add(file);
+            }
+        }
+
+        // In hosted storage a content-store file becomes a song only once its asset is saved, which
+        // happens in the save that records whose download it is. A file without one is a download that
+        // died between moving into the store and that save; indexing it would hand it to the library
+        // owner whoever asked for it. A later download of the same bytes records it. A purged asset does
+        // not count: a download of its bytes revives it in that same save.
+        if (ContentStorePrefix(rootPrefix, opts) is { } storePrefix)
+        {
+            var stored = newFilePaths
+                .Select(file => (File: file, StoragePath: file.Replace('\\', '/')))
+                .Where(f => f.StoragePath.StartsWith(storePrefix, StringComparison.Ordinal))
+                .ToList();
+            if (stored.Count > 0)
+            {
+                var storagePaths = stored.Select(f => f.StoragePath).ToList();
+                var recorded = (await dbContext.AudioAssets
+                        .Where(a => storagePaths.Contains(a.StoragePath) && a.PurgedAtUtc == null)
+                        .Select(a => a.StoragePath)
+                        .ToListAsync(cancellationToken))
+                    .ToHashSet(StringComparer.Ordinal);
+                var unrecorded = stored.Where(f => !recorded.Contains(f.StoragePath)).Select(f => f.File).ToHashSet(StringComparer.Ordinal);
+                newFilePaths.ExceptWith(unrecorded);
+                filesToProcess.RemoveAll(unrecorded.Contains);
             }
         }
 
@@ -453,10 +490,26 @@ public class IndexService(
             .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && paths.Contains(s.SourcePath))
             .ToDictionaryAsync(s => s.SourcePath, ct);
 
+        // Decided here, under the claim: a download for another account stores its file, commits its
+        // claim, and writes that account's row under the same claim, so a file found at any point is
+        // seen as theirs. Query both native and forward-slash forms so Windows scans match stored paths.
+        var lookupPaths = new HashSet<string>(
+            batch.SelectMany(m => new[] { m.SourcePath, m.SourcePath.Replace('\\', '/') }),
+            StringComparer.Ordinal);
+        var heldForOthers = (await HeldPathsForOthers(ownerId)
+                .Where(p => lookupPaths.Contains(p))
+                .Distinct()
+                .ToListAsync(ct))
+            .Select(p => p.Replace('\\', '/'))
+            .ToHashSet(StringComparer.Ordinal);
+
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
         {
+            if (heldForOthers.Contains(metadata.SourcePath.Replace('\\', '/')))
+                continue;
+
             if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
             {
                 if (existing.DeletedAtUtc is not null)
@@ -509,6 +562,42 @@ public class IndexService(
     }
 
     /// <summary>
+    /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a
+    /// song row of another account (including soft-deleted rows, so a removed song never comes back as
+    /// the library owner's) or a committed non-owner download whose song row has not been written yet.
+    /// The file is the library owner's too when they have a live row there, or while a download or
+    /// quality upgrade of their own waits for the scan to ingest it (the same bytes, fetched again for
+    /// them). Once that download is linked, or that upgrade has ended, it no longer claims the file.
+    /// </summary>
+    private IQueryable<string> HeldPathsForOthers(Guid ownerId)
+    {
+        var songPaths = dbContext.Songs
+            .IgnoreQueryFilters()
+            .ExcludingDemoTenant()
+            .Where(s => s.OwnerUserId != ownerId)
+            .Select(s => s.SourcePath);
+
+        var pendingDownloadPaths = dbContext.WishlistItems
+            .IgnoreQueryFilters()
+            .ExcludingDemoTenant()
+            .Where(w => w.OwnerUserId != ownerId
+                && w.Status == WishlistItemStatus.Downloading
+                && w.DownloadedFilePath != null)
+            .Select(w => w.DownloadedFilePath!);
+
+        return songPaths
+            .Concat(pendingDownloadPaths)
+            .Where(path => !dbContext.Songs.IgnoreQueryFilters().Any(o =>
+                o.OwnerUserId == ownerId && o.DeletedAtUtc == null && o.SourcePath == path))
+            .Where(path => !dbContext.WishlistItems.IgnoreQueryFilters().Any(w =>
+                w.OwnerUserId == ownerId && w.DownloadedFilePath == path
+                && w.Status == WishlistItemStatus.Downloaded && w.DownloadedSongId == null))
+            .Where(path => !dbContext.UpgradeRequests.IgnoreQueryFilters().Any(u =>
+                u.OwnerUserId == ownerId && u.DownloadedFilePath == path
+                && u.Status == UpgradeRequestStatus.AwaitingIngest));
+    }
+
+    /// <summary>
     /// Normalizes a scan root to a forward-slash prefix ending in a separator, so a prefix match on
     /// <see cref="SongMetadata.SourcePath"/> selects only files beneath it (and not a sibling root that
     /// merely shares a name prefix, e.g. <c>/music</c> vs <c>/music-downloads</c>).
@@ -547,6 +636,18 @@ public class IndexService(
         return prefix.Length > rootPrefix.Length && prefix.StartsWith(rootPrefix, StringComparison.Ordinal)
             ? prefix
             : null;
+    }
+
+    /// <summary>
+    /// The content store's prefix in hosted storage when it lies within <paramref name="rootPrefix"/>,
+    /// else null.
+    /// </summary>
+    private static string? ContentStorePrefix(string rootPrefix, MusicEnricherOptions opts)
+    {
+        if (opts.StorageMode != StorageMode.Hosted || string.IsNullOrWhiteSpace(opts.ResolvedContentStoreDirectory))
+            return null;
+        var prefix = NormalizeRootPrefix(opts.ResolvedContentStoreDirectory);
+        return prefix.StartsWith(rootPrefix, StringComparison.Ordinal) ? prefix : null;
     }
 
     internal static bool DateTimeIsEqualMicroseconds(DateTime a, DateTime b)

@@ -12,6 +12,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -205,6 +206,8 @@ public static class ImportEndpoints
         // synced YouTube playlist already put on the wishlist.
         // The Deezer id is unique per owner, so the row holding it wins: requeueing another match
         // and giving it this id would collide with that row. An ISRC is only a fallback key.
+        var holder = QuotaHolder.Of(currentUser);
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var candidates = await db.WishlistItems.Where(w =>
             (sourceUrl != null && w.SourceUrl == sourceUrl) ||
             (youTubeVideoId != null && w.YouTubeVideoId == youTubeVideoId) ||
@@ -233,6 +236,15 @@ public static class ImportEndpoints
             existing.DeezerTrackId ??= deezerTrackId;
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
+        }
+
+        if (existing is null || MemberQuotas.RequeueAdds(existing))
+        {
+            var room = admission.Room;
+            if (room.IsFull && existing is not null)
+                room = await MemberQuotas.RequestsAsync(db, opts, holder, ct, excludingItemId: existing.Id);
+            if (room.IsFull)
+                return MemberQuotas.RequestRefusal(room);
         }
 
         WishlistItem item;
