@@ -202,10 +202,13 @@ public sealed class DeezerCatalogService(
             var page = (json is null ? null : DeezerCatalogJson.ParseAlbumTracksPage(json))
                 ?? throw new HttpRequestException($"Deezer returned an unreadable tracklist page for album {albumId}.");
             all.AddRange(page.Tracks);
-            if (!page.HasNext || page.Tracks.Count == 0) break;
+            if (!page.HasNext) return all;
+            // A page that promises more but holds nothing would end the list early, unnoticed.
+            if (page.Tracks.Count == 0)
+                throw new HttpRequestException($"Deezer returned an empty tracklist page with more to come for album {albumId}.");
         }
 
-        return all;
+        throw new HttpRequestException($"Album {albumId} lists more tracks than MusicHoarder reads.");
     }
 
     public async Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default)

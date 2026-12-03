@@ -146,6 +146,15 @@ public class DeezerAlbumLookupTests
     }
 
     [Fact]
+    public async Task GetAlbumAsync_Throws_WhenAPagePromisesMoreButHoldsNothing()
+    {
+        const string tracks = """{ "data": [], "next": "https://api.deezer.com/album/9/tracks?index=100" }""";
+        var handler = new RoutingHandler(url => url.AbsolutePath.EndsWith("/tracks") ? tracks : BigAlbum);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => CreateService(handler).GetAlbumAsync("9"));
+    }
+
+    [Fact]
     public async Task GetAlbumAsync_ReadsDiscAndPosition_EvenWhenTheWholeAlbumIsEmbedded()
     {
         const string album = """
