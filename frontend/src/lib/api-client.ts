@@ -4298,6 +4298,75 @@ export interface CatalogTrack {
   hasPreview: boolean;
   /** The wishlist item's status when the track is already queued, else null. */
   wishlistStatus: string | null;
+  albumId?: string | null;
+  artistId?: string | null;
+  /** Set only on an album's tracklist. */
+  disc?: number | null;
+  position?: number | null;
+}
+
+export interface CatalogArtistHit {
+  deezerId: string;
+  name: string;
+  pictureUrl: string | null;
+  fans: number;
+  albumCount: number;
+}
+
+export interface CatalogAlbumHit {
+  deezerId: string;
+  title: string;
+  artist: string;
+  artistId: string | null;
+  coverUrl: string | null;
+  kind: ArtistReleaseKind;
+  trackCount: number;
+  explicit: boolean;
+}
+
+export interface CatalogSearchResult {
+  artists: CatalogArtistHit[];
+  albums: CatalogAlbumHit[];
+  tracks: CatalogTrack[];
+}
+
+export interface CatalogAlbum {
+  deezerId: string;
+  title: string;
+  artist: string;
+  artistId: string | null;
+  /** `YYYY-MM-DD`. */
+  releaseDate: string | null;
+  coverUrl: string | null;
+  kind: ArtistReleaseKind;
+  explicit: boolean;
+  /** In disc and position order. */
+  tracks: CatalogTrack[];
+}
+
+export interface CatalogRelease {
+  /** The edition the server's folding elects: the one to open and to fetch. */
+  deezerId: string;
+  kind: ArtistReleaseKind;
+  title: string;
+  releaseDate: string | null;
+  coverUrl: string | null;
+  explicit: boolean;
+  upcoming: boolean;
+}
+
+/** A catalog artist's own page; {@link CatalogArtist} is a candidate for a library artist. */
+export interface CatalogArtistProfile {
+  deezerId: string;
+  name: string;
+  pictureUrl: string | null;
+  fans: number;
+  albumCount: number;
+  topTracks: CatalogTrack[];
+  /** Newest first, folded like the library artist page's discography. */
+  releases: CatalogRelease[];
+  /** The catalog could not list the releases just now: not an artist with none. */
+  releasesUnavailable: boolean;
 }
 
 export interface CatalogFullSong {
@@ -4306,16 +4375,31 @@ export interface CatalogFullSong {
   durationMs: number | null;
 }
 
-/** At most 25 tracks. Pass a signal to drop a search a newer keystroke replaced. */
-export async function searchCatalogTracks(
-  q: string,
+/**
+ * At most 4 artists, 8 albums and 25 tracks. Pass a signal to drop a search a newer one replaced.
+ */
+export async function searchCatalog(q: string, signal?: AbortSignal): Promise<CatalogSearchResult> {
+  return requestJson<CatalogSearchResult>(`/api/catalog/search?q=${encodeURIComponent(q)}`, {
+    signal
+  });
+}
+
+export async function fetchCatalogAlbum(
+  deezerId: string,
   signal?: AbortSignal
-): Promise<CatalogTrack[]> {
-  const result = await requestJson<{ tracks: CatalogTrack[] }>(
-    `/api/catalog/search?q=${encodeURIComponent(q)}`,
-    { signal }
-  );
-  return result.tracks;
+): Promise<CatalogAlbum> {
+  return requestJson<CatalogAlbum>(`/api/catalog/albums/${encodeURIComponent(deezerId)}`, {
+    signal
+  });
+}
+
+export async function fetchCatalogArtist(
+  deezerId: string,
+  signal?: AbortSignal
+): Promise<CatalogArtistProfile> {
+  return requestJson<CatalogArtistProfile>(`/api/catalog/artists/${encodeURIComponent(deezerId)}`, {
+    signal
+  });
 }
 
 /** An `<audio>` source: the 30-second clip. */
