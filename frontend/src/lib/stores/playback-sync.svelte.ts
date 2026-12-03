@@ -362,6 +362,7 @@ function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'
   // A reconnect's snapshot (the server ends every stream after a few minutes) mostly repeats the
   // session already shown; only a change clears a scrub waiting on a remembered session.
   if (next?.version !== session?.version) rememberedSeekMs = null;
+  const startedElsewhere = startsPlayingElsewhere(session, next);
   lastVersion = next?.version ?? null;
   session = next;
   const at = monotonic();
@@ -370,6 +371,30 @@ function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'
   expireClaim();
   settleCommands();
   checkSuperseded();
+  if (next && startedElsewhere) yieldCatalogPlayback(next);
+}
+
+/**
+ * Another device has just started the session. A transition, not a state: starting a catalog track
+ * here pauses a device that was already playing (see `pauseSessionElsewhere`), and until that
+ * command lands its session still reads as playing.
+ */
+function startsPlayingElsewhere(
+  before: PlaybackSession | null,
+  next: PlaybackSession | null
+): boolean {
+  if (!next?.isPlaying || !next.live || !next.activeDeviceId || next.activeDeviceId === deviceId) {
+    return false;
+  }
+  return !(before?.isPlaying && before.live && before.activeDeviceId === next.activeDeviceId);
+}
+
+/** Catalog tracks are in nobody's session, so nothing else would make this device step aside. */
+function yieldCatalogPlayback(s: PlaybackSession): void {
+  const song = localPlayback.song;
+  if (!song || !isCatalogSong(song) || !localPlayback.playing()) return;
+  localPlayback.pause();
+  announceElsewhere(s);
 }
 
 function onOverview(overview: PlaybackOverview): void {

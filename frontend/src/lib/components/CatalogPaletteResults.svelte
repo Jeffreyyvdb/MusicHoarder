@@ -141,7 +141,6 @@
         <img
           src={artist.pictureUrl}
           alt=""
-          loading="lazy"
           class="absolute inset-0 size-full object-cover"
           onerror={(event) => event.currentTarget.setAttribute('hidden', '')}
         />

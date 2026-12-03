@@ -487,6 +487,42 @@ describe('a track streamed from the catalog', () => {
     expect(reports()).toHaveLength(0);
   });
 
+  it('steps aside when another device starts the session afterwards', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: false }),
+      devices: [phoneDevice]
+    });
+    await playerStore.startQueue([catalog('101')], 0);
+    await flush(100);
+    expect(audio!.paused).toBe(false);
+
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: true }),
+      devices: [phoneDevice]
+    });
+
+    expect(audio!.paused).toBe(true);
+  });
+
+  it('keeps playing while the device it paused still reads as playing', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: true }),
+      devices: [phoneDevice]
+    });
+    api.sendPlaybackCommand.mockResolvedValue('cmd-1');
+    await playerStore.startQueue([catalog('101')], 0);
+    await flush(100);
+
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: true, positionMs: 31_000 }),
+      devices: [phoneDevice]
+    });
+
+    expect(audio!.paused).toBe(false);
+  });
+
   it('reached by a queue this device holds the session with, reports the session stopped, never the track', async () => {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [] });
