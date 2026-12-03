@@ -7,6 +7,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Download;
 
@@ -448,16 +449,20 @@ public class WishlistDownloadProcessor(
 
     /// <summary>
     /// One round of the worker: a batch shared between those of <paramref name="owners"/> with claimable
-    /// requests (<see cref="DownloadRotation"/>), each account's share claimed in its own order. A single
-    /// account takes the whole batch, as before there were others.
+    /// requests and downloads left today (<see cref="DownloadRotation"/>,
+    /// <see cref="MemberQuotas.DownloadsTodayAsync"/>), each account's share claimed in its own order and
+    /// no bigger than what it has left. A single account takes the whole batch, as before there were others.
     /// </summary>
     public async Task<DownloadRoundResult> ProcessRoundAsync(
         MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct)
     {
         var batchSize = Math.Clamp(options.Value.WishlistDownloadBatchSize, 1, 500);
+        var left = await DownloadsLeftTodayAsync(db, owners, ct);
         IReadOnlyList<(Guid OwnerId, int Take)> shares = owners.Count == 1
-            ? [(owners[0], batchSize)]
-            : DownloadRotation.Shares(await ClaimableCountsAsync(db, owners, ct), batchSize, round);
+            ? left[owners[0]] > 0 ? [(owners[0], Math.Min(batchSize, left[owners[0]]))] : []
+            : DownloadRotation.Shares(
+                [.. (await ClaimableCountsAsync(db, owners, ct)).Select(c => (c.OwnerId, Math.Min(c.Claimable, left[c.OwnerId])))],
+                batchSize, round);
         var result = new DownloadRoundResult();
         foreach (var (ownerId, take) in shares)
         {
@@ -483,6 +488,37 @@ public class WishlistDownloadProcessor(
             .Select(g => new { OwnerId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.OwnerId, g => g.Count, ct);
         return [.. owners.Select(id => (id, counts.GetValueOrDefault(id)))];
+    }
+
+    /// <summary>
+    /// How many items a round would claim for <paramref name="ownerId"/> at most: its claimable rows,
+    /// no more than it may still download today. The worker's idle loop counts work with it, so it
+    /// neither starts a run no round would take nor sleeps through one a round would.
+    /// </summary>
+    public async Task<int> ClaimableCountAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+    {
+        var left = (await DownloadsLeftTodayAsync(db, [ownerId], ct))[ownerId];
+        if (left == 0) return 0;
+        var claimable = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => w.OwnerUserId == ownerId)
+            .ExcludingDemoTenant()
+            .Where(IsClaimableAt(DateTime.UtcNow))
+            .CountAsync(ct);
+        return Math.Min(claimable, left);
+    }
+
+    private async Task<Dictionary<Guid, int>> DownloadsLeftTodayAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var left = new Dictionary<Guid, int>(owners.Count);
+        foreach (var ownerId in owners)
+        {
+            var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
+            left[ownerId] = (await MemberQuotas.DownloadsTodayAsync(db, options.Value, holder, now, ct)).Remaining;
+        }
+        return left;
     }
 
     /// <summary>
@@ -777,6 +813,16 @@ public class WishlistDownloadProcessor(
     public static System.Linq.Expressions.Expression<Func<WishlistItem, bool>> IsClaimableAt(DateTime now) =>
         w => w.Status == WishlistItemStatus.Pending
             || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc != null && w.NextAttemptAtUtc <= now);
+
+    /// <summary>
+    /// The rows still on their way to a file: what <see cref="IsClaimableAt"/> takes now or later, plus
+    /// the ones being fetched. A member's outstanding requests are counted with it
+    /// (<see cref="MemberQuotas"/>).
+    /// </summary>
+    public static readonly System.Linq.Expressions.Expression<Func<WishlistItem, bool>> IsOutstanding =
+        w => w.Status == WishlistItemStatus.Pending
+            || w.Status == WishlistItemStatus.Downloading
+            || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc != null);
 
     /// <summary>
     /// Links Downloaded items to the library song the scanner created for their file (matching

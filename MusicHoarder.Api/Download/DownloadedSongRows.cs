@@ -23,7 +23,9 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
     /// Returns <paramref name="ownerId"/>'s live row at <paramref name="path"/>, from what
     /// <see cref="ReadAsync"/> read before the file was stored there: the row they have, their
     /// soft-deleted one brought back, or a new one added to the context. Two requests can end at one
-    /// stored file, and a library holds one row per path. Does not save; call it under
+    /// stored file, and a library holds one row per path. An existing row takes the download's
+    /// <see cref="SongMetadata.IndexedAtUtc"/>, which is what the daily download quota counts
+    /// (<see cref="Wishlist.MemberQuotas.DownloadsTodayAsync"/>). Does not save; call it under
     /// <see cref="Assets.AudioAssetRegistry.ClaimAsync"/> and save before letting go.
     /// </summary>
     public async Task<SongMetadata> EnsureAsync(
@@ -33,15 +35,15 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
             ?? await db.Songs
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId && s.SourcePath == path, ct);
-        if (existing is { DeletedAtUtc: null })
-            return existing;
-
         if (existing is not null)
         {
-            existing.DeletedAtUtc = null;
             existing.FileSizeBytes = read.FileSizeBytes;
             existing.LastModifiedUtc = read.LastModifiedUtc;
             existing.IndexedAtUtc = read.IndexedAtUtc;
+            if (existing.DeletedAtUtc is null)
+                return existing;
+
+            existing.DeletedAtUtc = null;
             // Asked for again, it is fingerprinted and built again, as the scan does for a file it finds
             // back at a removed song's path; a build quarantined after failing would otherwise never run.
             existing.ClearFingerprintFailure();

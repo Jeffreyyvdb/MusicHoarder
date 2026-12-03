@@ -816,6 +816,127 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal((WishlistItemStatus.Pending, 0), (theirs.Status, theirs.AttemptCount));
     }
 
+    [PostgresFact]
+    public async Task A_member_past_their_daily_downloads_waits_while_the_library_owner_is_fetched()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, batchSize: 6, configure: o => o.MemberMaxDownloadsPerDay = 2);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            var removedThisMorning = MemberSong("earlier", DateTime.UtcNow.AddHours(-2));
+            removedThisMorning.SoftDelete();
+            db.Songs.AddRange(removedThisMorning, MemberSong("yesterday", DateTime.UtcNow.AddHours(-30)));
+            foreach (var owner in new[] { LibraryOwnerId, Member })
+                db.WishlistItems.AddRange(
+                    YouTubeItem(owner, "one", "silence.opus"),
+                    YouTubeItem(owner, "two", "silence.opus"),
+                    YouTubeItem(owner, "three", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            var processor = Processor(options);
+            Assert.Equal((3, 1), (
+                await processor.ClaimableCountAsync(db, LibraryOwnerId, default),
+                await processor.ClaimableCountAsync(db, Member, default)));
+
+            Assert.Equal(new DownloadRoundResult(4, 3, 1), await RunRoundAsync(db, options));
+            Assert.Equal(0, await processor.ClaimableCountAsync(db, Member, default));
+            Assert.Equal(default, await RunRoundAsync(db, options, round: 1));
+        }
+
+        await using var check = database.NewContext();
+        var members = await check.WishlistItems.IgnoreQueryFilters().Where(w => w.OwnerUserId == Member).ToListAsync();
+        Assert.Equal((2, 1), (
+            members.Count(w => w.Status == WishlistItemStatus.Pending),
+            members.Count(w => w.Status == WishlistItemStatus.Downloaded)));
+    }
+
+    [PostgresFact]
+    public async Task A_member_who_removes_a_downloaded_request_gets_no_download_back_for_the_day()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, configure: o => o.MemberMaxDownloadsPerDay = 1);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "one", "silence.opus"));
+            await db.SaveChangesAsync();
+            Assert.Equal(new DownloadRoundResult(1, 0, 1), await RunRoundAsync(db, options));
+        }
+
+        await using (var db = database.NewContext())
+        {
+            db.WishlistItems.Remove(await db.WishlistItems.IgnoreQueryFilters().SingleAsync());
+            db.WishlistItems.Add(YouTubeItem(Member, "two", "silence.flac"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            Assert.Equal(0, await Processor(options).ClaimableCountAsync(db, Member, default));
+            Assert.Equal(default, await RunRoundAsync(db, options));
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_removed_song_downloaded_again_counts_as_one_of_the_days_downloads()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, configure: o => o.MemberMaxDownloadsPerDay = 1);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            song.SoftDelete();
+            song.IndexedAtUtc = DateTime.UtcNow.AddDays(-2);
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            Assert.Equal(new DownloadRoundResult(1, 0, 1), await RunRoundAsync(db, options));
+            Assert.Null((await db.Songs.IgnoreQueryFilters().SingleAsync()).DeletedAtUtc);
+            db.WishlistItems.Add(YouTubeItem(Member, "later", "silence.flac"));
+            await db.SaveChangesAsync();
+            Assert.Equal(0, await Processor(options).ClaimableCountAsync(db, Member, default));
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_song_downloaded_again_onto_a_row_from_an_earlier_day_counts_as_one_of_the_days_downloads()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, configure: o => o.MemberMaxDownloadsPerDay = 1);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "one"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+
+            (await db.Songs.IgnoreQueryFilters().SingleAsync()).IndexedAtUtc = DateTime.UtcNow.AddDays(-2);
+            db.WishlistItems.Add(YouTubeItem(Member, "again", "silence.opus", videoId: "two"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+        {
+            Assert.Equal(new DownloadRoundResult(1, 0, 1), await RunRoundAsync(db, options));
+            Assert.Equal(1, await db.Songs.IgnoreQueryFilters().CountAsync());
+            db.WishlistItems.Add(YouTubeItem(Member, "later", "silence.flac"));
+            await db.SaveChangesAsync();
+            Assert.Equal(0, await Processor(options).ClaimableCountAsync(db, Member, default));
+        }
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     /// <summary>One round of the worker: the accounts it would read, and the batch it would share between them.</summary>
@@ -827,8 +948,10 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         return await Processor(options, videos, onRequest).ProcessRoundAsync(db, owners, round, default);
     }
 
-    private IOptions<MusicEnricherOptions> Options(StorageMode mode, int batchSize = 20)
-        => Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private IOptions<MusicEnricherOptions> Options(
+        StorageMode mode, int batchSize = 20, Action<MusicEnricherOptions>? configure = null)
+    {
+        var options = new MusicEnricherOptions
         {
             SourceDirectory = Source,
             DestinationDirectory = Destination,
@@ -837,7 +960,10 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             DownloadMusicVideos = true,
             WishlistDownloadBatchSize = batchSize,
             StorageMode = mode,
-        });
+        };
+        configure?.Invoke(options);
+        return Microsoft.Extensions.Options.Options.Create(options);
+    }
 
     /// <summary>Removes the one stored file and its songs, as removing the last song that plays it does.</summary>
     private static async Task<string> PurgeTheStoredFileAsync(MusicHoarderDbContext db)
@@ -891,6 +1017,19 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             TestPipelineMetrics.Create(),
             NullLogger<HostedLibraryBuilder>.Instance);
     }
+
+    /// <summary>One of the member's songs, first indexed at <paramref name="indexedAt"/>.</summary>
+    private static SongMetadata MemberSong(string title, DateTime indexedAt) => new()
+    {
+        OwnerUserId = Member,
+        SourcePath = $"/elsewhere/{title}.opus",
+        FileName = $"{title}.opus",
+        Extension = ".opus",
+        FileSizeBytes = 1,
+        LastModifiedUtc = indexedAt,
+        IndexedAtUtc = indexedAt,
+        Title = title,
+    };
 
     /// <summary>
     /// A request for one YouTube video, as a playlist subscription adds it: no Spotify id, and a music

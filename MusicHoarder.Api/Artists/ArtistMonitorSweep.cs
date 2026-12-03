@@ -133,7 +133,7 @@ public sealed class ArtistMonitorSweep(
         foreach (var release in ArtistDiscography.Group(listing).Reverse())
         {
             decided.TryGetValue(release.Key, out var row);
-            if (row is not null && row.Decision != FollowedReleaseDecision.Failed) continue;
+            if (row is not null && row.Decision is not (FollowedReleaseDecision.Failed or FollowedReleaseDecision.QueuedInPart)) continue;
 
             // Not out yet: undecided, even on the first check. An album already announced when the
             // artist was followed is news the day it comes out, not part of the back catalog.
@@ -168,24 +168,34 @@ public sealed class ArtistMonitorSweep(
                 continue;
             }
 
+            // Saved with the items it queues, so a crash or a partial queue never forgets what was queued.
+            row = Record(follow, release, FollowedReleaseDecision.QueuedInPart, row?.TracksQueued ?? 0, null, now, row);
             var result = await queuer.QueueAsync(
                 follow.OwnerUserId, follow.Name, release.EditionIds, release.Kind,
                 WishlistItemOrigin.ArtistMonitor,
                 trackBudget: Math.Clamp(opts.ArtistMonitorMaxTracksPerRelease, 1, 500),
-                requeueFailed: false, ct);
+                requeueFailed: false, ct, row);
 
             if (result.Error is not null)
             {
-                Record(follow, release, FollowedReleaseDecision.Failed, 0, null, now, row);
+                Record(follow, release, FollowedReleaseDecision.Failed, row.TracksQueued, null, now, row);
                 continue;
             }
 
-            var decision = result.Queued > 0 ? FollowedReleaseDecision.Queued : FollowedReleaseDecision.AlreadyOwned;
-            Record(follow, release, decision, result.Queued, result.CanonicalAlbumId, now, row);
-            if (result.Queued > 0)
-                notices.Add(new NewReleaseNotice(follow.OwnerUserId, follow.Name, release.Title, release.Kind, result.Queued, true));
-            newReleases++;
             queuedTracks += result.Queued;
+            if (result.HitRequestQuota)
+            {
+                // The owner's request quota ran out partway: the next check queues the rest once
+                // requests have downloaded.
+                atCeiling = true;
+                continue;
+            }
+
+            var decision = row.TracksQueued > 0 ? FollowedReleaseDecision.Queued : FollowedReleaseDecision.AlreadyOwned;
+            Record(follow, release, decision, row.TracksQueued, result.CanonicalAlbumId, now, row);
+            if (row.TracksQueued > 0)
+                notices.Add(new NewReleaseNotice(follow.OwnerUserId, follow.Name, release.Title, release.Kind, row.TracksQueued, true));
+            newReleases++;
         }
 
         follow.LastCheckedAtUtc = now;
@@ -224,7 +234,7 @@ public sealed class ArtistMonitorSweep(
         return pending >= max;
     }
 
-    private void Record(
+    private static FollowedArtistRelease Record(
         FollowedArtist follow, DiscographyRelease release, FollowedReleaseDecision decision,
         int tracksQueued, int? canonicalAlbumId, DateTime now, FollowedArtistRelease? existing = null)
     {
@@ -244,6 +254,7 @@ public sealed class ArtistMonitorSweep(
         row.TracksQueued = tracksQueued;
         row.CanonicalAlbumId = canonicalAlbumId;
         row.DecidedAtUtc = now;
+        return row;
     }
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
