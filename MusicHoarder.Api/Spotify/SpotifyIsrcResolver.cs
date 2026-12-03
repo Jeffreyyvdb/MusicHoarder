@@ -15,6 +15,12 @@ namespace MusicHoarder.Api.Spotify;
 public interface ISpotifyIsrcResolver
 {
     Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default);
+
+    /// <summary>
+    /// The same lookup for a caller that remembers a miss: it says whether Spotify answered at all, so a
+    /// lookup that failed is not remembered as "no such track". Never throws either.
+    /// </summary>
+    Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default);
 }
 
 public sealed class SpotifyIsrcResolver(
@@ -24,10 +30,13 @@ public sealed class SpotifyIsrcResolver(
     IOptions<SpotifyOptions> options,
     ILogger<SpotifyIsrcResolver> logger) : ISpotifyIsrcResolver
 {
-    public async Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default)
+    public async Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
+        (await LookupTrackIdByIsrcAsync(isrc, ct)).TrackId;
+
+    public async Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(isrc))
-            return null;
+            return SpotifyIsrcLookup.NotFound;
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -42,16 +51,16 @@ public sealed class SpotifyIsrcResolver(
 
         var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, options.Value);
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
-            return null;
+            return SpotifyIsrcLookup.Unanswered;
 
         try
         {
-            return await catalog.SearchTrackIdByIsrcAsync(clientId, clientSecret, isrc, ct);
+            return await catalog.LookupTrackIdByIsrcAsync(clientId, clientSecret, isrc, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogDebug("Spotify ISRC resolution failed for {Isrc}: {Message}", isrc, ex.Message);
-            return null;
+            return SpotifyIsrcLookup.Unanswered;
         }
     }
 }

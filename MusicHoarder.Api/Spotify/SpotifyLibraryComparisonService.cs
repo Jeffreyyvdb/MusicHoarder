@@ -253,12 +253,20 @@ public partial class SpotifyLibraryComparisonService(
     {
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
         // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see LoadTrackIndexAsync).
+        // A song unliked here stays in Liked Songs until the like mirror has sent the unlike. Liking it
+        // again from that list would undo the unlike before it ever reached Spotify.
+        var unlikeNotSent = db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId && (m.LastSyncedLiked == true || m.PendingLiked == false))
+            .Select(m => m.SongId);
+
         var toLike = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.OwnerUserId == ownerId
                 && s.DeletedAtUtc == null
                 && s.LikedAtUtc == null
-                && songIds.Contains(s.Id))
+                && songIds.Contains(s.Id)
+                && !unlikeNotSent.Contains(s.Id))
             .ToListAsync(ct);
 
         if (toLike.Count == 0)

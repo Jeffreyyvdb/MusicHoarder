@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261203170350_AddSpotifyLikeMirror")]
-partial class _20261203170350_AddSpotifyLikeMirror
+[Migration("20261203174719_AddSpotifyLikeMirror")]
+partial class _20261203174719_AddSpotifyLikeMirror
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2952,6 +2952,9 @@ partial class _20261203170350_AddSpotifyLikeMirror
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<bool?>("PendingLiked")
+                    .HasColumnType("boolean");
 
                 b.Property<DateTime?>("ResolveAttemptedAtUtc")
                     .HasColumnType("timestamp with time zone");

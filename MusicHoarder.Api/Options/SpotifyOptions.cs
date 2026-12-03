@@ -99,7 +99,8 @@ public class SpotifyOptions
     /// and enqueues it to a Sync push target, exactly as a manual like would. Additive only: it never
     /// removes a like (unliking on Spotify does <em>not</em> unlike here), an already-liked song is left
     /// untouched (no re-sync), and fuzzy "possible" matches are deliberately excluded so an uncertain
-    /// match can't like the wrong track. Has no effect when
+    /// match can't like the wrong track. A song unliked here is not liked again while the like mirror
+    /// has yet to remove it from Liked Songs. Has no effect when
     /// <see cref="LibraryMatchSyncIntervalMinutes"/> is 0 (the sweep never runs).
     /// <para>
     /// Defaults to <c>false</c>: on a large library this hearted thousands of tracks, and the local

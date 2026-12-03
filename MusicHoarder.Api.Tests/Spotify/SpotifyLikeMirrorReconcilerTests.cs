@@ -55,7 +55,7 @@ public class SpotifyLikeMirrorReconcilerTests
 
         await h.SweepAsync();
 
-        Assert.Empty(h.Spotify.Calls.Where(c => c.Op != "me"));
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op != "me");
         Assert.True((await h.MirrorAsync(1)).LastSyncedLiked);
     }
 
@@ -135,7 +135,7 @@ public class SpotifyLikeMirrorReconcilerTests
 
         await h.SweepAsync();
 
-        Assert.Empty(h.Spotify.Calls.Where(c => c.Op != "me"));
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op != "me");
         Assert.Empty(h.Spotify.Saved);
     }
 
@@ -150,24 +150,25 @@ public class SpotifyLikeMirrorReconcilerTests
 
         await h.SweepAsync();
 
-        Assert.Empty(h.Spotify.Calls.Where(c => c.Op != "me"));
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op != "me");
         Assert.Contains(TrackId(1), h.Spotify.Saved);
     }
 
     // ── Which track ──────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task The_match_cache_wins_over_the_enrichment_id_and_prefers_a_track_already_liked_on_spotify()
+    public async Task The_songs_own_spotify_id_is_the_track_whatever_the_liked_songs_match_cache_says()
     {
         var h = new Harness();
-        h.AddSong(1, liked: true, spotifyId: TrackId(9));
-        h.AddMatch(TrackId(1), songId: 1, addedToLiked: false, confidence: 1.0);
-        h.AddMatch(TrackId(2), songId: 1, addedToLiked: true, confidence: 0.9);
+        h.AddSong(1, liked: true, spotifyId: TrackId(9), isrc: "USRC17607839");
+        h.AddMatch(TrackId(2), songId: 1, addedToLiked: true, confidence: 0.95);
+        h.Isrc.Map["USRC17607839"] = TrackId(7);
 
         await h.SweepAsync();
 
-        Assert.Equal(TrackId(2), (await h.MirrorAsync(1)).SpotifyTrackId);
-        Assert.Contains(TrackId(2), h.Spotify.Saved);
+        Assert.Equal([TrackId(9)], h.Spotify.Saved.ToList());
+        Assert.Equal(TrackId(9), (await h.MirrorAsync(1)).SpotifyTrackId);
+        Assert.Equal(0, h.Isrc.Calls);
     }
 
     [Fact]
@@ -205,6 +206,20 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task A_catalog_that_does_not_answer_is_not_asked_about_the_rest_of_the_sweep()
+    {
+        var h = new Harness();
+        for (var i = 1; i <= 3; i++)
+            h.AddSong(i, liked: true, isrc: $"USRC1760783{i}");
+        h.Isrc.Answers = false;
+
+        await h.SweepAsync();
+
+        Assert.Equal(1, h.Isrc.Calls);
+        Assert.Null(await h.FindMirrorAsync(1));
+    }
+
+    [Fact]
     public async Task An_id_the_catalog_could_not_have_issued_is_ignored()
     {
         var h = new Harness();
@@ -225,7 +240,9 @@ public class SpotifyLikeMirrorReconcilerTests
         h.Spotify.SaveFailure = new HttpRequestException("boom", null, HttpStatusCode.BadRequest);
 
         await h.SweepAsync();
-        Assert.Null((await h.MirrorAsync(1)).LastSyncedLiked);
+        var rejected = await h.MirrorAsync(1);
+        Assert.Null(rejected.LastSyncedLiked);
+        Assert.Null(rejected.PendingLiked);
         Assert.Empty(h.Spotify.Saved);
 
         h.Spotify.SaveFailure = null;
@@ -255,11 +272,37 @@ public class SpotifyLikeMirrorReconcilerTests
     {
         var h = new Harness();
         h.AddSong(1, liked: true, spotifyId: TrackId(1));
-        h.Spotify.SaveFailure = new SpotifyRateLimitException("slow down");
+        h.Spotify.SaveFailure = new SpotifyRateLimitException("slow down", TimeSpan.FromHours(2));
+
+        var result = await h.SweepAsync();
+
+        Assert.Equal(new SpotifyLikeMirrorSweepResult(RateLimited: true, TimeSpan.FromHours(2)), result);
+        Assert.Null((await h.MirrorAsync(1)).LastSyncedLiked);
+    }
+
+    [Fact]
+    public async Task A_sweep_spotify_did_not_rate_limit_asks_for_no_pause()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+
+        Assert.False((await h.SweepAsync()).RateLimited);
+    }
+
+    [Fact]
+    public async Task A_write_left_pending_for_another_account_is_not_settled_against_this_one()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: false, spotifyId: TrackId(1));
+        h.AddMirror(1, baseLiked: true, trackId: TrackId(1), account: "old", pendingLiked: false);
+        h.Spotify.Saved.Add(TrackId(1));
 
         await h.SweepAsync();
 
-        Assert.Null((await h.MirrorAsync(1)).LastSyncedLiked);
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op != "me");
+        var row = await h.MirrorAsync(1);
+        Assert.Equal("old", row.SpotifyAccountId);
+        Assert.False(row.PendingLiked);
     }
 
     [Fact]
@@ -372,7 +415,8 @@ public class SpotifyLikeMirrorReconcilerTests
             db.SaveChanges();
         }
 
-        public void AddMirror(int songId, bool baseLiked, string? trackId, string account = Account, Guid? owner = null)
+        public void AddMirror(
+            int songId, bool baseLiked, string? trackId, string account = Account, Guid? owner = null, bool? pendingLiked = null)
         {
             using var db = Db();
             db.SpotifyLikeMirrors.Add(new SpotifyLikeMirror
@@ -382,6 +426,7 @@ public class SpotifyLikeMirrorReconcilerTests
                 SpotifyAccountId = account,
                 SpotifyTrackId = trackId,
                 LastSyncedLiked = baseLiked,
+                PendingLiked = pendingLiked,
                 UpdatedAtUtc = DateTime.UtcNow,
             });
             db.SaveChanges();
@@ -403,19 +448,22 @@ public class SpotifyLikeMirrorReconcilerTests
             db.SaveChanges();
         }
 
-        public async Task SweepAsync()
+        public async Task<SpotifyLikeMirrorSweepResult> SweepAsync()
         {
             await using var db = Db();
             var reconciler = new SpotifyLikeMirrorReconciler(
                 db, Spotify, Isrc, new TestOwnerLookupService(), NullLogger<SpotifyLikeMirrorReconciler>.Instance,
                 new FakeRegistry(() => ModuleEnabled));
-            await reconciler.ReconcileAsync(default);
+            return await reconciler.ReconcileAsync(default);
         }
 
-        public async Task<SpotifyLikeMirror> MirrorAsync(int songId)
+        public async Task<SpotifyLikeMirror> MirrorAsync(int songId) =>
+            await FindMirrorAsync(songId) ?? throw new InvalidOperationException($"Song {songId} has no mirror row.");
+
+        public async Task<SpotifyLikeMirror?> FindMirrorAsync(int songId)
         {
             await using var db = Db();
-            return await db.SpotifyLikeMirrors.IgnoreQueryFilters().AsNoTracking().SingleAsync(m => m.SongId == songId);
+            return await db.SpotifyLikeMirrors.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(m => m.SongId == songId);
         }
 
         public async Task BackdateAttemptAsync(int songId, TimeSpan age)
@@ -427,26 +475,28 @@ public class SpotifyLikeMirrorReconcilerTests
         }
     }
 
-    private sealed class FakeSpotify : ISpotifyApiService
+    private sealed class FakeSpotify : ISpotifyApiService, ISpotifyLibraryWriter
     {
         public HashSet<string> Saved { get; } = [];
         public List<(string Op, IReadOnlyList<string> Ids)> Calls { get; } = [];
         public Exception? SaveFailure { get; set; }
         public string? Poison { get; set; }
 
-        public Task<string> GetCurrentUserIdAsync(CancellationToken ct = default)
+        public string AccountId => Account;
+
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default)
         {
             Calls.Add(("me", []));
-            return Task.FromResult(Account);
+            return Task.FromResult<ISpotifyLibraryWriter>(this);
         }
 
-        public Task<IReadOnlyList<bool>> AreTracksSavedAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
+        public Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
         {
             Calls.Add(("contains", trackIds));
             return Task.FromResult<IReadOnlyList<bool>>(trackIds.Select(Saved.Contains).ToList());
         }
 
-        public Task SaveTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
+        public Task SaveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
         {
             Calls.Add(("save", trackIds));
             if (SaveFailure is not null)
@@ -457,7 +507,7 @@ public class SpotifyLikeMirrorReconcilerTests
             return Task.CompletedTask;
         }
 
-        public Task RemoveSavedTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
+        public Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
         {
             Calls.Add(("remove", trackIds));
             Saved.ExceptWith(trackIds);
@@ -473,13 +523,20 @@ public class SpotifyLikeMirrorReconcilerTests
     private sealed class FakeIsrc : ISpotifyIsrcResolver
     {
         public Dictionary<string, string> Map { get; } = [];
+        public bool Answers { get; set; } = true;
         public int Calls { get; private set; }
 
-        public Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default)
+        public Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default)
         {
             Calls++;
-            return Task.FromResult(isrc is not null && Map.TryGetValue(isrc, out var id) ? id : null);
+            if (!Answers)
+                return Task.FromResult(SpotifyIsrcLookup.Unanswered);
+            return Task.FromResult(isrc is not null && Map.TryGetValue(isrc, out var id)
+                ? SpotifyIsrcLookup.Found(id)
+                : SpotifyIsrcLookup.NotFound);
         }
+
+        public Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FakeRegistry(Func<bool> enabled) : IProviderRegistry

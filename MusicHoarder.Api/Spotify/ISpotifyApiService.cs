@@ -14,21 +14,12 @@ public interface ISpotifyApiService
     /// </summary>
     Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default);
 
-    /// <summary>The connected account's Spotify user id (<c>GET /me</c>).</summary>
-    Task<string> GetCurrentUserIdAsync(CancellationToken ct = default);
-
     /// <summary>
-    /// Whether each track is in the account's Liked Songs, in order. The Library endpoints replaced
-    /// <c>/me/tracks</c> in February 2026, and the old ones answer a bare 403 to a development-mode app.
-    /// At most <see cref="SpotifyApiService.MaxLibraryUris"/> tracks per call.
+    /// The connected account's Liked Songs, bound to the access token held right now. The account id and
+    /// every later call use that one token, so a sweep that began with one account cannot finish on another
+    /// when Spotify is reconnected meanwhile. Bind once per sweep.
     /// </summary>
-    Task<IReadOnlyList<bool>> AreTracksSavedAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
-
-    /// <summary>Saves tracks to Liked Songs (needs <c>user-library-modify</c>). At most <see cref="SpotifyApiService.MaxLibraryUris"/> per call.</summary>
-    Task SaveTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
-
-    /// <summary>Removes tracks from Liked Songs (needs <c>user-library-modify</c>). At most <see cref="SpotifyApiService.MaxLibraryUris"/> per call.</summary>
-    Task RemoveSavedTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+    Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -83,3 +74,26 @@ public record SpotifyPlaylistTracksResponse(
     int Offset,
     int Limit,
     IReadOnlyList<SpotifyTrackItem> Items);
+
+/// <summary>
+/// One Spotify account's Liked Songs, reached with the token that named the account. It never refreshes
+/// or reloads that token: a 401 throws <see cref="SpotifyNotConnectedException"/>, and a rate limit that
+/// is not waited out in place throws <see cref="SpotifyRateLimitException"/> with Spotify's Retry-After.
+/// Each call takes at most <see cref="SpotifyApiService.MaxLibraryUris"/> tracks. These are the Library
+/// endpoints that replaced <c>/me/tracks</c> in February 2026; the old ones answer a bare 403 to a
+/// development-mode app.
+/// </summary>
+public interface ISpotifyLibraryWriter
+{
+    /// <summary>The Spotify user id (<c>GET /me</c>) the token belongs to.</summary>
+    string AccountId { get; }
+
+    /// <summary>Whether each track is in Liked Songs, in order.</summary>
+    Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+
+    /// <summary>Saves tracks to Liked Songs (needs <c>user-library-modify</c>).</summary>
+    Task SaveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+
+    /// <summary>Removes tracks from Liked Songs (needs <c>user-library-modify</c>).</summary>
+    Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+}

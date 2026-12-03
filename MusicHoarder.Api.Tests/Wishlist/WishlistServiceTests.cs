@@ -1039,10 +1039,7 @@ public class WishlistServiceTests
 
     private sealed class FakeSpotifyApi : ISpotifyApiService
     {
-        public Task<string> GetCurrentUserIdAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<bool>> AreTracksSavedAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task SaveTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task RemoveSavedTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
         public List<SpotifyTrackItem> LikedSongs { get; set; } = [];
         public List<SpotifyTrackItem> PlaylistTracks { get; set; } = [];
