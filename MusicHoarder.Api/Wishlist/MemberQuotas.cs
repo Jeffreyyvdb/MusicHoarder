@@ -133,13 +133,14 @@ public static class MemberQuotas
     }
 
     public static async Task<QuotaRoom> RequestsAsync(
-        MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct)
+        MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct,
+        int? excludingItemId = null)
     {
         if (holder.Exempt || options.MemberMaxOutstandingRequests <= 0)
             return QuotaRoom.Unlimited;
         var used = await db.WishlistItems
             .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == holder.OwnerId)
+            .Where(w => w.OwnerUserId == holder.OwnerId && (excludingItemId == null || w.Id != excludingItemId))
             .Where(WishlistDownloadProcessor.IsOutstanding)
             .CountAsync(ct);
         return new QuotaRoom(options.MemberMaxOutstandingRequests, used);

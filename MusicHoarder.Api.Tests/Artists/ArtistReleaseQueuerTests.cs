@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Artists;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
@@ -9,6 +12,32 @@ namespace MusicHoarder.Api.Tests.Artists;
 
 public class ArtistReleaseQueuerTests
 {
+    [Fact]
+    public async Task Queue_PersistsTheResolvedSpotifyId()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Albums["d"] = Album("d", "Discovery", "Daft Punk", "Aerodynamic");
+        var queuer = new ArtistReleaseQueuer(db, deezer, new SpotifyIdentity(),
+            Microsoft.Extensions.Options.Options.Create(EnricherOptions()), NullLogger<ArtistReleaseQueuer>.Instance);
+
+        await queuer.QueueAsync(
+            Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("spotify-track", item.SpotifyTrackId);
+    }
+
+    private sealed class SpotifyIdentity : IAlbumCompletionIdentityResolver
+    {
+        public Task<IReadOnlyDictionary<int, string>> ResolveSpotifyTrackIdsAsync(
+            CanonicalAlbum album, IReadOnlyList<CanonicalAlbumTrack> tracks, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>
+            {
+                [Assert.Single(tracks).Id] = "spotify-track",
+            });
+    }
+
     [Fact]
     public async Task Queue_QueuesTheTracksTheOwnerIsMissing()
     {

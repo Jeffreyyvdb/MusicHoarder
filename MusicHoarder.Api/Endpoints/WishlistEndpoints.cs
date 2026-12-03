@@ -340,7 +340,8 @@ public static class WishlistEndpoints
         if (item is null)
             return Results.NotFound(new { message = $"Wishlist item {id} not found." });
 
-        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+        var holder = QuotaHolder.Of(currentUser);
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct);
         // The worker may have finished the download since the read, or another request may have deleted it.
         if (admission.Room.Limit is not null)
         {
@@ -349,7 +350,11 @@ public static class WishlistEndpoints
                 return Results.NotFound(new { message = $"Wishlist item {id} not found." });
         }
         if (MemberQuotas.RequeueAdds(item) && admission.Room.IsFull)
-            return MemberQuotas.RequestRefusal(admission.Room);
+        {
+            var room = await MemberQuotas.RequestsAsync(db, options.Value, holder, ct, excludingItemId: item.Id);
+            if (room.IsFull)
+                return MemberQuotas.RequestRefusal(room);
+        }
 
         item.Requeue(DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
