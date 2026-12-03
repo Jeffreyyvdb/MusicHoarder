@@ -57,18 +57,45 @@ public class DownloadBackgroundService(
             {
                 if (recoveryNeeded || DateTime.UtcNow - lastRecoveryUtc >= RecoverySweepInterval)
                 {
-                    await RunInScopeAsync(async (db, processor) =>
-                    {
-                        await processor.RecoverParkedDownloadsAsync(db, stoppingToken);
-                        return 0;
-                    });
+                    var recoveredMemberRows = await RunInScopeAsync((db, processor) =>
+                        processor.RecoverParkedDownloadsAsync(db, stoppingToken));
+                    if (recoveredMemberRows > 0
+                        && jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
+                        logger.LogInformation("Auto-triggered fingerprint {FpJobId} after recovering {Count} downloaded song(s)", fpJobId, recoveredMemberRows);
                     recoveryNeeded = false;
                     lastRecoveryUtc = DateTime.UtcNow;
                 }
-                await ForEachOwnerAsync((db, processor, ownerId) =>
-                    processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken), stoppingToken);
-                await ForEachOwnerAsync((db, processor, ownerId) =>
-                    processor.ResetStaleDownloadingAsync(db, ownerId, stoppingToken), stoppingToken);
+                // Reclaim stale Downloading rows and heal dangling/unlinked Downloaded rows for every
+                // non-demo account, including accounts that were revoked, disabled, or parked by a switch
+                // to Folders mode while a download was in flight. Resetting to Pending cannot claim work
+                // for ineligible accounts because CountPendingAsync and ProcessRoundAsync remain gated.
+                await RunInScopeAsync(async (db, processor) =>
+                {
+                    var linkOwners = await db.WishlistItems
+                        .IgnoreQueryFilters()
+                        .ExcludingDemoTenant()
+                        .Where(w => w.Status == WishlistItemStatus.Downloaded
+                            && w.DownloadedFilePath != null
+                            && (w.DownloadedSongId == null
+                                || (w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc != null)))
+                        .Select(w => w.OwnerUserId)
+                        .Distinct()
+                        .ToListAsync(stoppingToken);
+                    foreach (var ownerId in linkOwners)
+                        await processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken);
+
+                    var staleOwners = await db.WishlistItems
+                        .IgnoreQueryFilters()
+                        .ExcludingDemoTenant()
+                        .Where(w => w.Status == WishlistItemStatus.Downloading)
+                        .Select(w => w.OwnerUserId)
+                        .Distinct()
+                        .ToListAsync(stoppingToken);
+                    foreach (var ownerId in staleOwners)
+                        await processor.ResetStaleDownloadingAsync(db, ownerId, stoppingToken);
+
+                    return 0;
+                });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -244,16 +271,6 @@ public class DownloadBackgroundService(
         return await work(db, processor);
     }
 
-    private Task<int> ForEachOwnerAsync(
-        Func<MusicHoarderDbContext, WishlistDownloadProcessor, Guid, Task<int>> work, CancellationToken ct) =>
-        RunInScopeAsync(async (db, processor) =>
-        {
-            var total = 0;
-            foreach (var ownerId in await EligibleOwnersAsync(db, ct))
-                total += await work(db, processor, ownerId);
-            return total;
-        });
-
     private Task<IReadOnlyList<Guid>> EligibleOwnersAsync(MusicHoarderDbContext db, CancellationToken ct) =>
         DownloadOwners.EligibleAsync(db, options.Value.StorageMode, ct);
 
@@ -262,12 +279,17 @@ public class DownloadBackgroundService(
     /// neither spins on work no batch takes nor sleeps through work one would.
     /// </summary>
     private Task<int> CountPendingAsync(CancellationToken ct) =>
-        ForEachOwnerAsync((db, _, ownerId) => db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId)
-            .ExcludingDemoTenant()
-            .Where(WishlistDownloadProcessor.IsClaimableAt(DateTime.UtcNow))
-            .CountAsync(ct), ct);
+        RunInScopeAsync(async (db, _) =>
+        {
+            var owners = await EligibleOwnersAsync(db, ct);
+            if (owners.Count == 0) return 0;
+            return await db.WishlistItems
+                .IgnoreQueryFilters()
+                .Where(w => owners.Contains(w.OwnerUserId))
+                .ExcludingDemoTenant()
+                .Where(WishlistDownloadProcessor.IsClaimableAt(DateTime.UtcNow))
+                .CountAsync(ct);
+        });
 
     /// <summary>Returns true if a download directory is configured and exists (creating it if needed).</summary>
     private bool EnsureDownloadDirectory(string? directory)

@@ -118,6 +118,19 @@ public class EnrichmentPipelineChannelTests
     }
 
     [Fact]
+    public void Completing_a_cycle_respects_an_explicit_pause_on_build()
+    {
+        var (channel, jobs, _) = New();
+        jobs.PauseStep(JobType.Build);
+        channel.EnqueueRange([1], label: "Member download");
+
+        channel.MarkProcessed();
+
+        Assert.True(jobs.IsStepPaused(JobType.Build));
+        Assert.False(jobs.BuildTriggers.TryRead(out _));
+    }
+
+    [Fact]
     public async Task A_song_a_worker_holds_is_queued_again_only_once_the_worker_releases_it()
     {
         // Two workers enriching one song both insert its provider attempts; the second insert broke

@@ -91,14 +91,14 @@ public class IndexService(
             .Select(s => new { s.SourcePath, s.LastModifiedUtc, s.FileSizeBytes })
             .ToDictionaryAsync(s => s.SourcePath, cancellationToken);
 
-        // Files that are another account's song and not the library owner's. Left out of the work here
-        // so a scan does not read and report them as new every time; the decision that counts is made
-        // again in FlushBatchAsync, where a row saved since is visible.
-        var heldForOthers = (await HeldForOthers(ownerId)
-                .Where(s => s.SourcePath.StartsWith(rootPrefix))
-                .Select(s => s.SourcePath)
+        // Files that are another account's song (or committed download awaiting its song row) and not the
+        // library owner's. Left out of the work here so a scan does not read and report them as new every
+        // time; the decision that counts is made again in FlushBatchAsync, where a row saved since is visible.
+        var heldForOthers = (await HeldPathsForOthers(ownerId)
+                .Where(p => p.StartsWith(rootPrefix))
                 .Distinct()
                 .ToListAsync(cancellationToken))
+            .Select(p => p.Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 
         // ── Phase 2: Discover files and classify ─────────────────────────────
@@ -170,7 +170,7 @@ public class IndexService(
 
             if (!existingSongs.TryGetValue(file, out var existing))
             {
-                if (heldForOthers.Contains(file))
+                if (heldForOthers.Contains(file.Replace('\\', '/')))
                     continue;
                 filesToProcess.Add(file);
                 newFilePaths.Add(file);
@@ -490,19 +490,24 @@ public class IndexService(
             .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && paths.Contains(s.SourcePath))
             .ToDictionaryAsync(s => s.SourcePath, ct);
 
-        // Decided here, under the claim: a download for another account stores its file and saves that
-        // account's row under the same claim, so a file found between the two is seen as theirs now.
-        var heldForOthers = await HeldForOthers(ownerId)
-            .Where(s => paths.Contains(s.SourcePath))
-            .Select(s => s.SourcePath)
-            .Distinct()
-            .ToListAsync(ct);
+        // Decided here, under the claim: a download for another account stores its file, commits its
+        // claim, and writes that account's row under the same claim, so a file found at any point is
+        // seen as theirs. Query both native and forward-slash forms so Windows scans match stored paths.
+        var lookupPaths = new HashSet<string>(
+            batch.SelectMany(m => new[] { m.SourcePath, m.SourcePath.Replace('\\', '/') }),
+            StringComparer.Ordinal);
+        var heldForOthers = (await HeldPathsForOthers(ownerId)
+                .Where(p => lookupPaths.Contains(p))
+                .Distinct()
+                .ToListAsync(ct))
+            .Select(p => p.Replace('\\', '/'))
+            .ToHashSet(StringComparer.Ordinal);
 
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
         {
-            if (heldForOthers.Contains(metadata.SourcePath))
+            if (heldForOthers.Contains(metadata.SourcePath.Replace('\\', '/')))
                 continue;
 
             if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
@@ -557,26 +562,40 @@ public class IndexService(
     }
 
     /// <summary>
-    /// Rows of other accounts whose file the scan must not turn into a library owner's song: the file
-    /// was downloaded for that account, and a scan stamps every new row with the library owner. A
-    /// soft-deleted row still holds its file, or a song its owner removed would come back as the library
-    /// owner's. The file is the library owner's too when they have a live row there, or while a download
-    /// or quality upgrade of their own waits for the scan to ingest it (the same bytes, fetched again for
+    /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a
+    /// song row of another account (including soft-deleted rows, so a removed song never comes back as
+    /// the library owner's) or a committed non-owner download whose song row has not been written yet.
+    /// The file is the library owner's too when they have a live row there, or while a download or
+    /// quality upgrade of their own waits for the scan to ingest it (the same bytes, fetched again for
     /// them). Once that download is linked, or that upgrade has ended, it no longer claims the file.
     /// </summary>
-    private IQueryable<SongMetadata> HeldForOthers(Guid ownerId) =>
-        dbContext.Songs
+    private IQueryable<string> HeldPathsForOthers(Guid ownerId)
+    {
+        var songPaths = dbContext.Songs
             .IgnoreQueryFilters()
             .ExcludingDemoTenant()
             .Where(s => s.OwnerUserId != ownerId)
-            .Where(s => !dbContext.Songs.Any(o =>
-                o.OwnerUserId == ownerId && o.DeletedAtUtc == null && o.SourcePath == s.SourcePath))
-            .Where(s => !dbContext.WishlistItems.Any(w =>
-                w.OwnerUserId == ownerId && w.DownloadedFilePath == s.SourcePath
+            .Select(s => s.SourcePath);
+
+        var pendingDownloadPaths = dbContext.WishlistItems
+            .IgnoreQueryFilters()
+            .ExcludingDemoTenant()
+            .Where(w => w.OwnerUserId != ownerId
+                && w.Status == WishlistItemStatus.Downloading
+                && w.DownloadedFilePath != null)
+            .Select(w => w.DownloadedFilePath!);
+
+        return songPaths
+            .Concat(pendingDownloadPaths)
+            .Where(path => !dbContext.Songs.IgnoreQueryFilters().Any(o =>
+                o.OwnerUserId == ownerId && o.DeletedAtUtc == null && o.SourcePath == path))
+            .Where(path => !dbContext.WishlistItems.IgnoreQueryFilters().Any(w =>
+                w.OwnerUserId == ownerId && w.DownloadedFilePath == path
                 && w.Status == WishlistItemStatus.Downloaded && w.DownloadedSongId == null))
-            .Where(s => !dbContext.UpgradeRequests.Any(u =>
-                u.OwnerUserId == ownerId && u.DownloadedFilePath == s.SourcePath
+            .Where(path => !dbContext.UpgradeRequests.IgnoreQueryFilters().Any(u =>
+                u.OwnerUserId == ownerId && u.DownloadedFilePath == path
                 && u.Status == UpgradeRequestStatus.AwaitingIngest));
+    }
 
     /// <summary>
     /// Normalizes a scan root to a forward-slash prefix ending in a separator, so a prefix match on

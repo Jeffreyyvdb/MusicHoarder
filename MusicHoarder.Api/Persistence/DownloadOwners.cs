@@ -49,7 +49,7 @@ public static class DownloadOwners
         return await db.Users.Where(u => u.Id == ownerId).AnyAsync(MayDownloadBesideLibraryOwner, ct);
     }
 
-    private static readonly Expression<Func<User, bool>> MayDownloadBesideLibraryOwner = u =>
+    internal static readonly Expression<Func<User, bool>> MayDownloadBesideLibraryOwner = u =>
         u.Id != WellKnownUsers.OwnerId && u.Id != WellKnownUsers.DemoId
         && !u.IsDisabled && u.Role != UserRole.Demo
         && (u.Role == UserRole.Admin || (u.Capabilities & Capability.DownloadMusic) != 0);

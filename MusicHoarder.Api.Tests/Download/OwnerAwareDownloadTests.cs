@@ -216,7 +216,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+        await using (var db = database.NewContext(null, new FailingSavesAfterSongCreation()))
             await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
         await using var check = database.NewContext();
@@ -392,7 +392,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await using var check = database.NewContext();
         var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal((WishlistItemStatus.Failed, null), (item.Status, item.DownloadedSongId));
-        Assert.All(await check.Songs.IgnoreQueryFilters().ToListAsync(), s => Assert.NotNull(s.DeletedAtUtc));
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
     }
 
     [PostgresFact]
@@ -409,9 +409,20 @@ public sealed class OwnerAwareDownloadTests : IDisposable
 
         await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
-        // The file stays parked until the worker's recovery pass finds the item that claims it.
+        // Before recovery publishes the parked file, no member song row exists yet (so downstream
+        // workers cannot fail on a missing path), while the committed Downloading claim holds the file.
+        await using (var mid = database.NewContext())
+        {
+            Assert.Empty(await mid.Songs.IgnoreQueryFilters().ToListAsync());
+            var midItem = await mid.WishlistItems.IgnoreQueryFilters().SingleAsync();
+            Assert.Equal(WishlistItemStatus.Downloading, midItem.Status);
+            Assert.NotNull(midItem.DownloadedFilePath);
+            Assert.False(File.Exists(midItem.DownloadedFilePath));
+        }
+
+        // The file stays parked until the worker's recovery pass publishes it and writes the member's row.
         await using (var db = database.NewContext())
-            await Processor(options).RecoverParkedDownloadsAsync(db, default);
+            Assert.Equal(1, await Processor(options).RecoverParkedDownloadsAsync(db, default));
 
         await using var check = database.NewContext();
         var item = await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).SingleAsync();
@@ -419,6 +430,100 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal(Member, item.DownloadedSong!.OwnerUserId);
         Assert.Equal(item.DownloadedFilePath, (await check.AudioAssets.SingleAsync()).StoragePath);
         Assert.True(File.Exists(item.DownloadedFilePath));
+    }
+
+    [PostgresFact]
+    public async Task Recovery_fails_a_committed_member_download_whose_parked_file_vanished()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "vanished-after-ack", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        // Simulate the parked .part file disappearing before recovery runs.
+        foreach (var file in Directory.EnumerateFiles(Downloads, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+            File.Delete(file);
+
+        await using (var db = database.NewContext())
+            Assert.Equal(0, await Processor(options).RecoverParkedDownloadsAsync(db, default));
+
+        await using var check = database.NewContext();
+        var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal((WishlistItemStatus.Failed, null, null), (item.Status, item.DownloadedFilePath, item.DownloadedSongId));
+        Assert.NotNull(item.NextAttemptAtUtc);
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task The_library_owners_same_file_retry_revives_their_song_while_a_member_holds_the_bytes()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(LibraryOwnerId, "shared", "silence.opus", videoId: "owner-1"),
+                YouTubeItem(Member, "shared", "silence.opus", videoId: "member-1"));
+            await db.SaveChangesAsync();
+
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
+
+            var ownerSong = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+            ownerSong.SoftDelete();
+            var ownerItem = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == LibraryOwnerId);
+            // Manual retry keeps DownloadedSongId pointing at the removed song until the retry succeeds.
+            ownerItem.Requeue(DateTime.UtcNow);
+            await db.SaveChangesAsync();
+
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
+        }
+
+        await using var check = database.NewContext();
+        var revived = await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+        Assert.Null(revived.DeletedAtUtc);
+        var linked = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == LibraryOwnerId);
+        Assert.Equal(revived.Id, linked.DownloadedSongId);
+    }
+
+    [PostgresFact]
+    public async Task A_scan_skips_a_members_published_file_before_their_song_row_is_written()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "published-mid-crash", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+
+        // Crash right after PublishParked before Save #2 writes the member's SongMetadata row.
+        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        // The file is published on disk, no member song row exists yet, and a scan must not hand it to the owner.
+        await using (var db = database.NewContext())
+        {
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            Assert.Empty(await db.Songs.IgnoreQueryFilters().ToListAsync());
+            Assert.Equal(1, await Processor(options).RecoverParkedDownloadsAsync(db, default));
+        }
+
+        await using var check = database.NewContext();
+        var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(Member, song.OwnerUserId);
     }
 
     [PostgresFact]
@@ -897,6 +1002,21 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             if (_stored)
                 throw new DbUpdateException("a later save failed");
             _stored = eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>Fails every save after the one that writes a new song row.</summary>
+    private sealed class FailingSavesAfterSongCreation : SaveChangesInterceptor
+    {
+        private bool _created;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_created)
+                throw new DbUpdateException("a later save failed");
+            _created = eventData.Context!.ChangeTracker.Entries<SongMetadata>().Any(e => e.State == EntityState.Added);
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
