@@ -105,6 +105,8 @@ public sealed class ArtistReleaseQueuer(
 
         // What the owner has: the album's own tracks (under its album key), and for a single or an EP
         // anything of the artist's by that title — a single is usually a cut of an album already owned.
+        if (!shared)
+            _songs = null;
         var artistSongs = await ArtistSongsAsync(ownerId, artistName, ct);
         var albumKey = canonical.AlbumKey;
         var albumSongs = artistSongs
