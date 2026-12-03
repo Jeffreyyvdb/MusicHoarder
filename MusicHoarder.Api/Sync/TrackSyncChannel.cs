@@ -1,7 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Sync;
 
@@ -48,7 +48,7 @@ public class TrackSyncChannel
 /// <summary>
 /// Thin gate the library builder calls after a track's build commits. A no-op unless this instance
 /// is configured to push, so <c>LibraryBuilderService</c> needs no sync knowledge beyond one call —
-/// and demo-tenant builds never reach the channel.
+/// and only the library owner's tracks reach the channel, since sync mirrors their library.
 /// </summary>
 public interface ITrackSyncEnqueuer
 {
@@ -63,7 +63,7 @@ public sealed class TrackSyncEnqueuer(
     {
         if (!options.CurrentValue.IsPushConfigured)
             return;
-        if (ownerUserId == WellKnownUsers.DemoId)
+        if (!LibraryOwner.Owns(ownerUserId))
             return;
         channel.Enqueue(songId);
     }

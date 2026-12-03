@@ -8,6 +8,7 @@ using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Library;
@@ -279,6 +280,32 @@ public class InboxNameSuggestionRefresherTests
                 .DismissAsync(Owner, ["Lauryn Hill", "Ms. Lauryn Hill"]);
         Assert.True(await refresher.RefreshAsync(Owner));
         Assert.Equal(0, (await refresher.CountAsync(Owner)).Artists);
+    }
+
+    // Another library's songs are in none of the library owner's reports, so writing them is no
+    // reason to detect again.
+    [PostgresFact]
+    public async Task Another_librarys_writes_do_not_move_the_library_owners_stamp()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        using var services = Services(() => database.NewContext());
+        await Seed(services);
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+        Assert.True(await refresher.RefreshAsync(Owner));
+
+        await AddSong(InboxNameDetectorTests.Song("/m/1.mp3", "One", album: "Discovery", artist: "Daft Punk", owner: TestUsers.FriendId));
+        Assert.False(await refresher.RefreshAsync(Owner));
+
+        await AddSong(InboxNameDetectorTests.Song("/o/1.mp3", "One", album: "Discovery", artist: "Daft Punk"));
+        Assert.True(await refresher.RefreshAsync(Owner));
+
+        async Task AddSong(SongMetadata song)
+        {
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            db.Songs.Add(song);
+            await db.SaveChangesAsync();
+        }
     }
 
     // A decision removes rows by what the page sent. When it changed nothing the stamp covers

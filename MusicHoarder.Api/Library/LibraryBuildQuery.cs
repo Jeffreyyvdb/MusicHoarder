@@ -28,7 +28,8 @@ public static class LibraryBuildQuery
     /// </summary>
     /// <param name="hostedStorage">
     /// In hosted storage a Done row with an asset is built though it has no destination copy, so only a
-    /// Done row with neither is picked up again.
+    /// Done row with neither is picked up again. Otherwise the build copies into the destination tree,
+    /// which belongs to the library owner, so it takes only their rows.
     /// </param>
     public static IQueryable<SongMetadata> BuildCandidates(
         IQueryable<SongMetadata> songs, DateTime? lyricsWaitCutoff, int maxBuildAttempts,
@@ -54,6 +55,9 @@ public static class LibraryBuildQuery
             // and any reset/requeue zero it, so a manual re-build always gets another run.
             .Where(s => s.LibraryBuildStatus != LibraryBuildStatus.Failed
                 || s.LibraryBuildAttempts < maxBuildAttempts);
+
+        if (!hostedStorage)
+            query = query.OnlyLibraryOwner();
 
         if (lyricsWaitCutoff is { } cutoff)
         {

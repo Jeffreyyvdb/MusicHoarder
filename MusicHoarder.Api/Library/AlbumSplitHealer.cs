@@ -24,8 +24,8 @@ public sealed record AlbumSplitHealResult(int GroupsHealed, int SongsCorrected, 
 public interface IAlbumSplitHealer
 {
     /// <summary>
-    /// Dry-run split detection: every logical album (see <see cref="AlbumGroupKey"/>) whose members
-    /// disagree on identity fields, with the identity a heal would elect. Read-only.
+    /// Dry-run split detection: every logical album (see <see cref="AlbumGroupKey"/>) of the library
+    /// owner whose members disagree on identity fields, with the identity a heal would elect. Read-only.
     /// </summary>
     Task<IReadOnlyList<AlbumSplitGroup>> DetectAsync(CancellationToken ct = default);
 
@@ -33,14 +33,14 @@ public interface IAlbumSplitHealer
     /// <see cref="DetectAsync(CancellationToken)"/> over songs the caller has already read for several
     /// detectors at once (see <see cref="InboxNameDetector"/>): <paramref name="library"/> is every
     /// song that is not deleted, synthetic or the demo account's, carrying at least
-    /// <see cref="AlbumSplitHealer.SharedReadColumns"/>. Like the dry run, it reports every account's
-    /// albums, and its foreign-album-artist restore step can still mutate rows it is given: call it
-    /// last, on rows nothing else will read.
+    /// <see cref="AlbumSplitHealer.SharedReadColumns"/>. Like the dry run, it reports only the library
+    /// owner's albums, and its foreign-album-artist restore step can still mutate rows it is given: call
+    /// it last, on rows nothing else will read.
     /// </summary>
     Task<IReadOnlyList<AlbumSplitGroup>> DetectInLibraryAsync(IReadOnlyList<SongMetadata> library, CancellationToken ct = default);
 
     /// <summary>
-    /// The split-album safeguard: groups all buildable songs by logical album, elects one
+    /// The split-album safeguard: groups the library owner's buildable songs by logical album, elects one
     /// deterministic <see cref="AlbumIdentity"/> per group via <see cref="IAlbumIdentityReconciler"/>,
     /// persists it to every member that disagrees (<see cref="SongMetadata.ApplyIdentityCorrection"/>)
     /// and re-queues already-built members for an in-place re-tag/relocate. Closes the gaps the
@@ -115,6 +115,7 @@ public sealed class AlbumSplitHealer(
     {
         // The part of QueryEligible the shared read has not applied.
         var songs = library
+            .Where(s => LibraryOwner.Owns(s.OwnerUserId))
             .Where(s => !s.IsDuplicate && !s.IsUnreleased && s.EnrichmentStatus == EnrichmentStatus.Matched)
             .ToList();
         return DetectAsync(songs, ct);
@@ -404,17 +405,17 @@ public sealed class AlbumSplitHealer(
     }
 
     // Mirrors the builder's reconciliation predicate (LibraryBuilderService.BuildLogicalAlbumIdentityMapAsync):
-    // every buildable, non-unreleased song, across users (background work bypasses the per-user filter
-    // — AlbumGroupKey carries OwnerUserId so groups never cross users).
+    // every buildable, non-unreleased song of the library owner. The heal keeps a media server's
+    // grouping of their albums whole, and its dry run is their Inbox's Album names queue.
     //
-    // Demo rows are excluded: the read-only demo library is seeded terminal (Done) with
+    // That also keeps the demo out: the read-only demo library is seeded terminal (Done) with
     // DestinationPath == SourcePath (it streams straight from the read-only mount). Re-queuing one for
     // a re-tag would set PreviousDestinationPath to that source path and the builder would try to delete
     // it — which fails on the read-only mount, and would destroy the source if it were ever writable.
     private IQueryable<SongMetadata> QueryEligible() => db.Songs
         .IgnoreQueryFilters()
         .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-        .ExcludingDemoTenant()
+        .OnlyLibraryOwner()
         .Where(s => !s.IsDuplicate && !s.IsUnreleased)
         .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched);
 

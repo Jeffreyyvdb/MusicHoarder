@@ -26,7 +26,7 @@ public class QualityGradingService(
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
         var loaded = await LoadDossierAsync(db, dossierFactory, songId, ct);
-        if (loaded is null)
+        if (loaded is null || !LibraryOwner.Owns(loaded.Value.Song.OwnerUserId))
             return new GradeSongResult(GradeOutcome.NotFound, null);
         var (song, dossier) = loaded.Value;
 
@@ -115,6 +115,7 @@ public class QualityGradingService(
     {
         var song = await db.Songs
             .IgnoreQueryFilters()
+            .OnlyLibraryOwner()
             .Include(s => s.ProviderAttempts)
             .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (song is null)

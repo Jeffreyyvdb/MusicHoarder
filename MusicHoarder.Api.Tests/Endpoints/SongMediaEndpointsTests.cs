@@ -194,6 +194,27 @@ public class SongMediaEndpointsTests : IDisposable
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task StreamSong_MissingFile_NamesTheHostPathsOnlyToANonMember(UserRole role, bool named)
+    {
+        await using var db = NewContext();
+        var song = NewSong("/nonexistent/source.mp3", "song.mp3");
+        song.DestinationPath = "/nonexistent/dest.mp3";
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(song.OwnerUserId, "caller@test.local", role, null);
+        var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(caller), new FakePcmDecoder(), CancellationToken.None);
+
+        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
+        var body = System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value);
+        Assert.Equal(named, body.Contains("/nonexistent/source.mp3", StringComparison.Ordinal));
+        Assert.Equal(named, body.Contains("/nonexistent/dest.mp3", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task StreamSong_UnknownExtension_UsesOctetStream()
     {

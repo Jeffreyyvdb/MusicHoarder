@@ -193,6 +193,23 @@ public class QualityGradingServiceTests
         Assert.Equal(0, client.CallCount);
     }
 
+    [Fact]
+    public async Task GradeSong_AnotherAccountsSong_IsSkippedWithoutACall()
+    {
+        var db = CreateDb();
+        var song = AddSong(db);
+        song.OwnerUserId = Guid.NewGuid();
+        await db.SaveChangesAsync();
+        var client = new FakeChatClient(configured: true, content: """{"score": 80, "verdict": "good"}""");
+        var service = CreateService(db, client);
+
+        var result = await service.GradeSongAsync(song.Id, force: true);
+
+        Assert.Equal(GradeOutcome.NotFound, result.Outcome);
+        Assert.Equal(0, client.CallCount);
+        Assert.False(await db.SongQualityGrades.IgnoreQueryFilters().AnyAsync());
+    }
+
     // --- helpers ---
 
     private const string AnalysisOnlyReply =

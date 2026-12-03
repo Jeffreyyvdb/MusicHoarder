@@ -92,6 +92,22 @@ public class ListAlbumsTests
     }
 
     [Fact]
+    public async Task A_members_own_albums_group_by_name_so_no_card_key_is_a_folder_on_the_server()
+    {
+        var options = NewOptions();
+        var own = Built(1, "Daft Punk", "Discovery", "/srv/content/ab/cd/0123.flac");
+        own.OwnerUserId = TestUsers.FriendId;
+        await Seed(options, own);
+
+        var album = Assert.Single(await List(options, Member(TestUsers.FriendId)));
+        Assert.Equal(["daft punk::discovery"], album.FolderKeys);
+
+        // The same row read by an admin who owns it keeps its folder key.
+        var admins = Assert.Single(await List(options, Admin(TestUsers.FriendId)));
+        Assert.Equal(["/srv/content/ab/cd"], admins.FolderKeys);
+    }
+
+    [Fact]
     public async Task A_grantors_spotify_save_history_never_dates_a_grantees_album()
     {
         // "Recently added" is an ordering, and an ordering built from someone's private save dates

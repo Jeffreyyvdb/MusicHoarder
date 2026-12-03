@@ -5,6 +5,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Library;
@@ -230,6 +231,25 @@ public class AlbumSplitHealerTests
         Assert.All(demos, s => Assert.Equal(LibraryBuildStatus.Done, s.LibraryBuildStatus));
         Assert.All(demos, s => Assert.Null(s.PreviousDestinationPath));
         Assert.All(demos, s => Assert.Equal(s.SourcePath, s.DestinationPath));
+    }
+
+    [Fact]
+    public async Task A_members_split_album_is_neither_healed_nor_reported()
+    {
+        await using var db = NewContext();
+        // The same split DetectAsync_ReportsSplit reports for the library owner.
+        var one = Song("/m1.flac", title: "One", trackNumber: 1, year: 2007, releaseId: "rel-a");
+        one.OwnerUserId = TestUsers.FriendId;
+        var two = Song("/m2.flac", title: "Two", trackNumber: 2, year: 2008, releaseId: "rel-b");
+        two.OwnerUserId = TestUsers.FriendId;
+        db.Songs.AddRange(one, two);
+        await db.SaveChangesAsync();
+
+        Assert.Empty(await Healer(db).DetectAsync());
+        Assert.Empty(await Healer(db).DetectInLibraryAsync(
+            await db.Songs.IgnoreQueryFilters().AsNoTracking().ToListAsync()));
+        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), await Healer(db).HealAsync());
+        Assert.Equal(2008, (await db.Songs.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == two.Id)).Year);
     }
 
     [Fact]

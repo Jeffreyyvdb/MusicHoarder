@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
@@ -31,11 +32,13 @@ public static class SongsEndpoints
         app.MapPost("/songs/{id:int}/lyrics/transcribe", TranscribeLyrics)
             .WithName("TranscribeLyrics")
             .WithSummary("Experimental: transcribe a song's audio via OpenAI Whisper into a synced LRC, stored separately from LRCLIB lyrics for comparison.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/verify-timing", VerifyLyricsTiming)
             .WithName("VerifyLyricsTiming")
             .WithSummary("Check a song's LRC timestamps against its audio using one short AI-transcribed window, and shift the whole LRC when the drift turns out to be a constant offset.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/recheck", RecheckLyrics)
             .WithName("RecheckSongLyrics")
             .WithSummary("Ask LRCLIB again for a song whose lyrics are missing or unsynced — LRCLIB gains lyrics over time. Ignores the automatic backoff; never clears lyrics already stored.")
@@ -47,7 +50,8 @@ public static class SongsEndpoints
         app.MapPost("/songs/{id:int}/lyrics/translate", TranslateLyrics)
             .WithName("TranslateSongLyrics")
             .WithSummary("Generate a pronunciation guide (romanization) + English translation of this song's lyrics via LLM. Display-only; never written to file tags.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch");
         app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
@@ -67,7 +71,9 @@ public static class SongsEndpoints
         app.MapGet("/api/library/duplicates", ListDuplicates)
             .WithName("GetDuplicates")
             .WithSummary("List duplicate clusters (confirmed + suspected) with keeper election and per-member match evidence.")
-            .WithTags("Library");
+            .WithTags("Library")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPatch("/songs/{id:int}/manual-review", ManualReviewTrack)
             .WithName("ManualReviewTrack")
@@ -258,11 +264,10 @@ public static class SongsEndpoints
     ///
     /// <para>
     /// The two halves are deliberately asymmetric. Own rows run the original query and full
-    /// projection untouched, still behind the ambient tenancy filter. Granted rows go through
-    /// <see cref="ILibraryScopeResolver"/> and the redacted <see cref="SharedSongRowDto"/>. That
-    /// asymmetry is the safety property: a member owns zero song rows, so the own-rows half is
-    /// empty for them by construction, and an admin with no grants runs exactly the code path that
-    /// shipped before this endpoint was unified.
+    /// projection, still behind the ambient tenancy filter, so they can only be the caller's. Granted
+    /// rows go through <see cref="ILibraryScopeResolver"/> and the redacted <see cref="SharedSongRowDto"/>.
+    /// An own row names its host paths only when the self slice <see cref="LibrarySlice.ShowsHostDetails"/>:
+    /// a member's own rows leave them out, as a shared row does.
     /// </para>
     ///
     /// <para>
@@ -313,6 +318,10 @@ public static class SongsEndpoints
         // two cannot see different values.
         var downloadDirectory = enricherOptions.Value.DownloadDirectory;
         var syncedSourceDirectory = syncOptions.Value.SyncedSourceDirectory;
+
+        // Stamp: who may see host paths is folded in.
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var hostDetails = scope.Slices[0].ShowsHostDetails;
 
         var songs = await query
             .Select(s => new
@@ -421,7 +430,9 @@ public static class SongsEndpoints
             var matchWarnings = DeserializeWarnings(s.MatchWarnings);
             return new
             {
-            s.Id, s.SourcePath, s.FileName, s.Extension, s.FileSizeBytes,
+            s.Id,
+            SourcePath = hostDetails ? s.SourcePath : "",
+            s.FileName, s.Extension, s.FileSizeBytes,
             // When the track entered the collection. A row from before that column existed (the
             // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
             // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
@@ -452,7 +463,7 @@ public static class SongsEndpoints
             s.OriginalMetadataCaptured,
             s.IsDuplicate, s.DuplicateOfId,
             s.LibraryBuildStatus,
-            s.DestinationPath,
+            DestinationPath = hostDetails ? s.DestinationPath : null,
             LyricsStatus = s.LyricsStatus.ToString(),
             s.HasSyncedLyrics,
             s.HasPlainLyrics,
@@ -516,7 +527,6 @@ public static class SongsEndpoints
         // rows you own, and ScopeSongs already excludes deleted, duplicate, and synthetic rows.
         // Stamp: the grants, the grantors' names and songs, and the caller's listening state — see
         // the reads inside the resolver and the projection.
-        var scope = await scopeResolver.ResolveAsync(db, ct);
         var (sharedSongs, grantors) =
             await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
 
@@ -731,7 +741,8 @@ public static class SongsEndpoints
 
         var probed = false;
         var deferred = false;
-        if (free.Status != LyricsSyncStatus.Ok && await probe.IsAvailableAsync(ct))
+        // Paid AI timing probes belong to the library owner's library; the free structural check above still runs for any row.
+        if (free.Status != LyricsSyncStatus.Ok && LibraryOwner.Owns(song.OwnerUserId) && await probe.IsAvailableAsync(ct))
         {
             var filePath = ResolveAudioFilePath(song);
             if (filePath is not null)
@@ -789,7 +800,7 @@ public static class SongsEndpoints
                 new { message = "Lyrics transcription is disabled or not configured. Enable it in Settings → Providers and set LyricsTranscription:ApiKey." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        var song = await db.Songs.OnlyLibraryOwner().FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -905,7 +916,7 @@ public static class SongsEndpoints
         return $"The transcription quota is used up for now. Try again in {when}.";
     }
 
-    private static async Task<IResult> TranslateLyrics(
+    internal static async Task<IResult> TranslateLyrics(
         int id,
         MusicHoarderDbContext db,
         ILyricsTranslationService translator,
@@ -916,7 +927,7 @@ public static class SongsEndpoints
                 new { message = "Lyrics translation is disabled or not configured. Enable it in Settings → Providers and set QualityGrading:ApiKey/BaseUrl." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        var song = await db.Songs.OnlyLibraryOwner().FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -1143,10 +1154,10 @@ public static class SongsEndpoints
         CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        // Paths only for a song the caller owns — for a granted row they are the grantor's.
+        // Paths only where the self slice shows them: for a granted row they are the grantor's.
         return found is null
             ? SongNotFound()
-            : await StreamSongFileAsync(found.Value.Song, format, decoder, ct, includePaths: found.Value.Slice.IsSelf);
+            : await StreamSongFileAsync(found.Value.Song, format, decoder, ct, includePaths: found.Value.Slice.ShowsHostDetails);
     }
 
     /// <summary>
@@ -1683,7 +1694,7 @@ public static class SongsEndpoints
         });
     }
 
-    internal static async Task<IResult> GetEnrichmentDetail(int id, MusicHoarderDbContext db)
+    internal static async Task<IResult> GetEnrichmentDetail(int id, MusicHoarderDbContext db, ICurrentUserAccessor currentUser)
     {
         var song = await db.Songs
             .AsNoTracking()
@@ -1692,6 +1703,8 @@ public static class SongsEndpoints
 
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        var hostDetails = HostDetails.VisibleTo(currentUser.User);
 
         // "Embedded" tags = the file's original tags. Once an enrichment match is applied we snapshot
         // them into Original*; before that the live row still holds the untouched embedded tags. When
@@ -1739,7 +1752,7 @@ public static class SongsEndpoints
                 attemptedAtUtc = a.AttemptedAtUtc,
                 retryAfterUtc = a.RetryAfterUtc,
                 nextRetryAfterUtc = a.NextRetryAfterUtc,
-                error = a.Error,
+                error = hostDetails ? a.Error : null,
                 searchQuery = a.SearchQuery,
                 candidate = DeserializeCandidate(a.MatchedDataJson),
             })
@@ -1769,16 +1782,16 @@ public static class SongsEndpoints
         return Results.Ok(new
         {
             id = song.Id,
-            sourcePath = song.SourcePath,
+            sourcePath = hostDetails ? song.SourcePath : "",
             fileName = song.FileName,
-            destinationPath = song.DestinationPath,
+            destinationPath = hostDetails ? song.DestinationPath : null,
             enrichmentStatus = song.EnrichmentStatus.ToString(),
             isManuallyApproved = song.IsManuallyApproved,
             manuallyApprovedAtUtc = song.ManuallyApprovedAtUtc,
             matchedBy = song.MatchedBy,
             matchConfidence = song.MatchConfidence,
             matchWarnings = DeserializeWarnings(song.MatchWarnings),
-            enrichmentError = song.EnrichmentError,
+            enrichmentError = hostDetails ? song.EnrichmentError : null,
             // The full Chromaprint fingerprint lives here; the song list only says whether one exists.
             fingerprint = song.Fingerprint,
             // Read only by a single track's panes, so they live here rather than in GET /songs: the
@@ -1795,8 +1808,8 @@ public static class SongsEndpoints
             diff,
             providerAttempts,
             changeLog,
-            trackSync = await GetTrackSyncInfoAsync(db, id),
-            upgrade = await GetLatestUpgradeInfoAsync(db, id),
+            trackSync = hostDetails ? await GetTrackSyncInfoAsync(db, id) : null,
+            upgrade = hostDetails ? await GetLatestUpgradeInfoAsync(db, id) : null,
         });
     }
 

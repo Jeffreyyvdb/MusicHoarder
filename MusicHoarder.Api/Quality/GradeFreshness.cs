@@ -44,10 +44,10 @@ public static class QualityGradingQueries
     private static readonly EnrichmentStatus[] GradeableStatuses =
         [EnrichmentStatus.Matched, EnrichmentStatus.NeedsReview];
 
-    /// <summary>Songs the auto-grade sweep may grade. The demo library is read-only and never graded.</summary>
+    /// <summary>Songs the auto-grade sweep may grade: the library owner's, since grading is paid for.</summary>
     public static IQueryable<SongMetadata> WhereGradeable(this IQueryable<SongMetadata> songs)
         => songs
-            .ExcludingDemoTenant()
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
             .Where(s => GradeableStatuses.Contains(s.EnrichmentStatus));
 

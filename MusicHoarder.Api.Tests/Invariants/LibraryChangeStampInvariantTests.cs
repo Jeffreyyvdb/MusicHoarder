@@ -202,12 +202,14 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             .Distinct()
             .Order()
             .ToList();
-        Assert.True(callerReads.All(n => n is "UserId" or "Id" or "User"),
-            "the lists depend on a caller fact other than their id: " + string.Join(", ", callerReads));
+        // Besides the id, the lists read whether the caller is a member, who may not see host paths.
+        Assert.True(callerReads.All(n => n is "UserId" or "Id" or "User" or "IsMember" or "Role"),
+            "the lists depend on a caller fact other than their id and role: " + string.Join(", ", callerReads));
         var stampFacts = Il.Read(typeof(LibraryChangeStamp).GetMethod(nameof(LibraryChangeStamp.ComputeAsync))!.DeclaringType!
             .GetNestedTypes(Il.All).Single(t => t.Name.Contains("ComputeAsync")).GetMethod("MoveNext", Il.All)!)
             .Select(i => i.Operand).OfType<MethodInfo>().Select(Name).ToList();
         Assert.Contains(stampFacts, n => n.EndsWith("ICurrentUserAccessor.get_UserId", StringComparison.Ordinal));
+        Assert.Contains(stampFacts, n => n.EndsWith("LibrarySlice.get_ShowsHostDetails", StringComparison.Ordinal));
         Assert.Contains(stampFacts, n => n.EndsWith("MusicEnricherOptions.get_DownloadDirectory", StringComparison.Ordinal));
         Assert.Contains(stampFacts, n => n.EndsWith("SyncOptions.get_SyncedSourceDirectory", StringComparison.Ordinal));
     }

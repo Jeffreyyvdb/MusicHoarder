@@ -124,7 +124,7 @@ public static class MusicVideoEndpoints
     /// track reports "no video". It is safe only because the song was already authorized.
     /// </para>
     /// </summary>
-    private static async Task<(SongMusicVideo? Video, bool IsSelf)> ResolveVideoAsync(
+    private static async Task<(SongMusicVideo? Video, bool ShowsHostDetails)> ResolveVideoAsync(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
@@ -132,16 +132,16 @@ public static class MusicVideoEndpoints
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(v => v.SongId == found.Value.Song.Id, ct);
-        return (video, found.Value.Slice.IsSelf);
+        return (video, found.Value.Slice.ShowsHostDetails);
     }
 
     internal static async Task<IResult> GetVideoInfo(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
-        var (video, isSelf) = await ResolveVideoAsync(id, db, scopeResolver, ct);
+        var (video, showsHostDetails) = await ResolveVideoAsync(id, db, scopeResolver, ct);
         return video is null
             ? Results.NotFound(new { message = "No music video for this song." })
-            : Results.Ok(ToDto(video, includeDiagnostics: isSelf));
+            : Results.Ok(ToDto(video, includeDiagnostics: showsHostDetails));
     }
 
     internal static async Task<IResult> StreamVideo(
@@ -203,6 +203,7 @@ public static class MusicVideoEndpoints
         IProviderRegistry? providerRegistry = null)
     {
         var song = await db.Songs.AsNoTracking()
+            .OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -276,6 +277,7 @@ public static class MusicVideoEndpoints
             return Results.BadRequest(new { message = "Not a YouTube video id." });
 
         var exists = await db.Songs.AsNoTracking()
+            .OnlyLibraryOwner()
             .AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (!exists)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -442,7 +444,7 @@ public static class MusicVideoEndpoints
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        var song = await db.Songs.AsNoTracking()
+        var song = await db.Songs.AsNoTracking().OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -471,6 +473,9 @@ public static class MusicVideoEndpoints
 
         if (request.ResetToAuto == true)
         {
+            // The worker aligns only the library owner's videos; reset another's and nothing would re-align it.
+            if (!await db.Songs.OnlyLibraryOwner().AnyAsync(s => s.Id == id, ct))
+                return Results.Conflict(new { message = "Automatic alignment is only available for the library owner's songs." });
             video.SyncOffsetMs = 0;
             video.SyncSource = MusicVideoSyncSource.Unaligned;
             video.SyncConfidence = null;

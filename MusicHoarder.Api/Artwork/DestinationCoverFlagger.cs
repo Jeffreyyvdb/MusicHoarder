@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Artwork;
@@ -16,8 +15,8 @@ internal static class DestinationCoverFlagger
 {
     /// <summary>
     /// Called after a cover was written into <paramref name="folder"/>: sets <c>HasCoverArt = true</c>
-    /// and stamps <see cref="SongMetadata.CoverUpdatedAtUtc"/> for the non-deleted, non-synthetic,
-    /// non-demo songs whose <see cref="SongMetadata.DestinationPath"/> lives directly in it. The stamp
+    /// and stamps <see cref="SongMetadata.CoverUpdatedAtUtc"/> for the library owner's non-deleted,
+    /// non-synthetic songs whose <see cref="SongMetadata.DestinationPath"/> lives directly in it. The stamp
     /// goes on every such song, not only the ones that had no art: a replaced cover must move each
     /// song's cover URL version, or browsers keep the old image under the unchanged URL. Tracked
     /// load + <c>SaveChanges</c> (the EF in-memory test provider can't translate <c>ExecuteUpdate</c>).
@@ -32,7 +31,7 @@ internal static class DestinationCoverFlagger
 
         var songs = await db.Songs
             .IgnoreQueryFilters()
-            .ExcludingDemoTenant()
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null
                 && !s.IsSynthetic
                 && s.DestinationPath != null

@@ -5,6 +5,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Quality.Jev;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Quality.Jev;
 
@@ -117,11 +118,13 @@ public class GraderTrialIsolationTests
         var a = TrialTestKit.AddSong(db, title: "A");
         var b = TrialTestKit.AddSong(db, title: "B");
         var demo = TrialTestKit.AddSong(db, owner: WellKnownUsers.DemoId, title: "Demo");
+        var members = TrialTestKit.AddSong(db, owner: TestUsers.FriendId, title: "Member");
         await db.SaveChangesAsync();
         db.SongQualityGrades.AddRange(
             TrialTestKit.Grade(a.Id, Fingerprint(a)),
             TrialTestKit.Grade(b.Id, Fingerprint(b), SongQualityVerdict.Wrong),
-            TrialTestKit.Grade(demo.Id, Fingerprint(demo), owner: WellKnownUsers.DemoId));
+            TrialTestKit.Grade(demo.Id, Fingerprint(demo), owner: WellKnownUsers.DemoId),
+            TrialTestKit.Grade(members.Id, Fingerprint(members), owner: TestUsers.FriendId));
         await db.SaveChangesAsync();
 
         var decisions = new TrialTestKit.FakeDecisionClient(_ => TrialTestKit.SongAnswers());
@@ -130,7 +133,7 @@ public class GraderTrialIsolationTests
         var first = await runner.RunAsync(GraderSubjectKind.Song, 10, GraderRunSource.Shadow, default);
         var second = await runner.RunAsync(GraderSubjectKind.Song, 10, GraderRunSource.Shadow, default);
 
-        Assert.Equal(2, first.Graded);       // the demo library is never graded
+        Assert.Equal(2, first.Graded);       // only the library owner's grades are paid to compare
         Assert.Equal(2, first.Backfilled);   // both grades predate the trial
         Assert.Equal(0, second.Touched);
         Assert.Equal(2, decisions.Requests.Count);
@@ -139,7 +142,7 @@ public class GraderTrialIsolationTests
         Assert.Equal(2, runs.Count(r => r.Arm == GraderArm.Incumbent && r.Source == GraderRunSource.Backfill));
         Assert.Equal(2, runs.Count(r => r.Arm == GraderArm.Decision));
         Assert.Equal(SongQualityVerdict.Wrong, runs.Single(r => r.Arm == GraderArm.Incumbent && r.SubjectId == b.Id).Verdict);
-        Assert.Equal(3, await db.SongQualityGrades.CountAsync());
+        Assert.Equal(4, await db.SongQualityGrades.CountAsync());
     }
 
     [Fact]
@@ -179,6 +182,47 @@ public class GraderTrialIsolationTests
 
         Assert.Equal(0, result.Touched);
         Assert.Empty(decisions.Requests);
+    }
+
+    [Fact]
+    public async Task Stability_pass_and_dossier_loader_skip_non_owner_songs()
+    {
+        var db = TrialTestKit.CreateDb();
+        var memberSong = TrialTestKit.AddSong(db, owner: TestUsers.FriendId, title: "Member");
+        await db.SaveChangesAsync();
+        var fp = "member-fp";
+        db.GraderComparisonRuns.Add(new GraderComparisonRun
+        {
+            SubjectKind = GraderSubjectKind.Song,
+            SubjectId = memberSong.Id,
+            OwnerUserId = TestUsers.FriendId,
+            Arm = GraderArm.Decision,
+            Source = GraderRunSource.Shadow,
+            Model = Jev,
+            Version = JevQuestions.SongVersion,
+            InputFingerprint = fp,
+            Verdict = SongQualityVerdict.Good,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var decisions = new TrialTestKit.FakeDecisionClient(_ => TrialTestKit.SongAnswers());
+        var chat = new TrialTestKit.FakeChatClient("""{"score":82,"verdict":"good","summary":"ok","issues":[]}""");
+        var jev = new JevGradingService(
+            new TrialTestKit.ScopeFactory(db), decisions, chat, Factory(),
+            new TrialTestKit.NoAlbums(), new TrialTestKit.StubOwner(),
+            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }), Grading,
+            NullLogger<JevGradingService>.Instance);
+        var runner = new GraderTrialRunner(
+            new TrialTestKit.ScopeFactory(db), jev, new TrialTestKit.StubOwner(),
+            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }),
+            NullLogger<GraderTrialRunner>.Instance);
+
+        var result = await runner.RunStabilityAsync(GraderSubjectKind.Song, 10, includeIncumbent: true, default);
+        Assert.Equal(0, result.Touched);
+        Assert.Empty(decisions.Requests);
+        Assert.Equal(0, chat.CallCount);
+        Assert.Null(await QualityGradingService.LoadDossierAsync(db, Factory(), memberSong.Id, default));
     }
 
     private static readonly TrialTestKit.Monitor<QualityGradingOptions> Grading =

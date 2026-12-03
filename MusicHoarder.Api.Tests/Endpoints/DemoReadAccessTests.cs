@@ -14,9 +14,9 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 
 /// <summary>
 /// The demo account may read the admin pages whose data is only ever its own rows (History, the
-/// Artist names and Album names queues, Share links, Wishlist, Album matches), and nothing else; a
-/// member gets none of them. Runs each route's real request delegate, so the filters are the ones
-/// the route table actually wires.
+/// Artist names, Album names and Duplicate tracks queues, Share links, Wishlist, Album matches, AI grades, Folders), and
+/// nothing else; a member gets none of them. Runs each route's real request delegate, so the filters
+/// are the ones the route table actually wires.
 ///
 /// <para>
 /// Services are dummies: a caller the filter rejects never reaches the handler, and a caller it
@@ -38,9 +38,21 @@ public class DemoReadAccessTests
         "/api/shares/{id:int}/stats",
         "/api/wishlist",
         "/api/wishlist/sources",
+        "/api/albums/detail",
+        "/api/albums/timeline",
         "/api/albums/quality/overview",
         "/api/library/albums/duplicates",
         "/api/inbox/decision-counts",
+        "/api/library/duplicates",
+        "/api/quality/overview",
+        "/api/quality/directories",
+        "/api/quality/songs",
+        "/api/quality/songs/{id:int}",
+        "/api/quality/export/songs/{id:int}",
+        "/api/quality/export/directory",
+        "/api/quality/export/library",
+        "/library/directory-tree",
+        "/library/directory-tree/files",
     ];
 
     public static TheoryData<string> DemoReadableRoutes => new(DemoRoutes);
@@ -170,6 +182,9 @@ public class DemoReadAccessTests
         routes.MapInboxCountsEndpoints();
         routes.MapBackgroundWorkEndpoints();
         routes.MapInstanceSettingsEndpoints();
+        routes.MapSongsEndpoints();
+        routes.MapAlbumsEndpoints();
+        routes.MapDashboardEndpoints();
         return _endpoints = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
     }
 
@@ -184,6 +199,7 @@ public class DemoReadAccessTests
         var endpoint = Endpoint(method, route);
         var http = NewContext(caller, method, endpoint);
         http.Request.RouteValues["id"] = "1";
+        http.Request.QueryString = new QueryString("?path=music");
         try
         {
             await endpoint.RequestDelegate!(http);

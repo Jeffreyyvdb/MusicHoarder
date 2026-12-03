@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -50,7 +51,7 @@ public class SongsEndpointsPropertyTests
                 db.Songs.Add(song);
                 db.SaveChanges();
 
-                using var detail = JsonDocument.Parse(Written(SongsEndpoints.GetEnrichmentDetail(song.Id, db).GetAwaiter().GetResult()));
+                using var detail = JsonDocument.Parse(Written(SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)).GetAwaiter().GetResult()));
                 var source = detail.RootElement.GetProperty("source");
                 var expected = captured ? original : live;
 

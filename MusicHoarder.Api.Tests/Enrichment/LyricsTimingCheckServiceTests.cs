@@ -8,6 +8,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -64,6 +65,8 @@ public class LyricsTimingCheckServiceTests : IDisposable
         var unconfirmed = AddSong(db, 2, LyricsSyncStatus.Ok);
         var alreadyProbed = AddSong(db, 3, LyricsSyncStatus.Ok, probeAttempts: 1);
         var showingAi = AddSong(db, 4, LyricsSyncStatus.Ok, preferred: PreferredLyricsSource.Transcribed);
+        var membersSuspect = AddSong(db, 5, LyricsSyncStatus.Suspect, owner: TestUsers.FriendId);
+        var membersUnconfirmed = AddSong(db, 6, LyricsSyncStatus.Ok, owner: TestUsers.FriendId);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -71,11 +74,32 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         Assert.True(await service.RunProbePassAsync(CancellationToken.None));
 
-        // Suspect first, then the never-probed Ok song; nothing else.
+        // Suspect first, then the never-probed Ok song; nothing else, and nothing outside the library
+        // owner's library, whose budget the probe spends.
         Assert.Equal([suspect.SourcePath!, unconfirmed.SourcePath!], transcriber.ClipCalls);
         Assert.Equal(1, unconfirmed.LyricsSyncProbeAttempts);
         Assert.Equal(1, alreadyProbed.LyricsSyncProbeAttempts);
         Assert.Equal(0, showingAi.LyricsSyncProbeAttempts);
+        Assert.Equal(0, membersSuspect.LyricsSyncProbeAttempts);
+        Assert.Equal(0, membersUnconfirmed.LyricsSyncProbeAttempts);
+    }
+
+    [Fact]
+    public async Task free_pass_judges_every_library_but_the_demo()
+    {
+        await using var db = CreateDbContext();
+        var owners = AddSong(db, 1, LyricsSyncStatus.NotChecked);
+        var members = AddSong(db, 2, LyricsSyncStatus.NotChecked, owner: TestUsers.FriendId);
+        var demos = AddSong(db, 3, LyricsSyncStatus.NotChecked, owner: WellKnownUsers.DemoId);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber();
+        Assert.True(await NewService(db, transcriber, new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        Assert.NotEqual(LyricsSyncStatus.NotChecked, owners.LyricsSyncStatus);
+        Assert.NotEqual(LyricsSyncStatus.NotChecked, members.LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.NotChecked, demos.LyricsSyncStatus);
+        Assert.Empty(transcriber.ClipCalls);
     }
 
     [Fact]
@@ -192,6 +216,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         AddSong(db, 7, LyricsSyncStatus.Suspect, probeAttempts: 1, instrumental: true);
         AddSong(db, 8, LyricsSyncStatus.Suspect, probeAttempts: 1, owner: WellKnownUsers.DemoId);
         AddSong(db, 9, LyricsSyncStatus.Suspect, probeAttempts: 1, deleted: true);
+        AddSong(db, 10, LyricsSyncStatus.Suspect, probeAttempts: 1, owner: TestUsers.FriendId);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -700,6 +725,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         msOnly.DurationMs = 200_000;
         // The AI's mark with official words beside it is a leftover; the words are what count.
         AddUnsynced(db, 17, instrumental: true);
+        AddUnsynced(db, 18, owner: TestUsers.FriendId);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();

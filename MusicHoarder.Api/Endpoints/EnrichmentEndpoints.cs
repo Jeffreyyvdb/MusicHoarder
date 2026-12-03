@@ -78,11 +78,12 @@ public static class EnrichmentEndpoints
                     .CountAsync(ct);
 
                 // Held only by the lyrics gate = (build-ready ignoring the gate) − (build-ready with the gate).
+                var hosted = opts.StorageMode == StorageMode.Hosted;
                 var cutoff = LibraryBuildQuery.LyricsWaitCutoff(opts);
                 var lyricsHeld = cutoff is null
                     ? 0
-                    : await LibraryBuildQuery.BuildCandidates(db.Songs, lyricsWaitCutoff: null, max, upgradeRequests: db.UpgradeRequests).CountAsync(ct)
-                      - await LibraryBuildQuery.BuildCandidates(db.Songs, cutoff, max, upgradeRequests: db.UpgradeRequests).CountAsync(ct);
+                    : await LibraryBuildQuery.BuildCandidates(db.Songs, lyricsWaitCutoff: null, max, upgradeRequests: db.UpgradeRequests, hostedStorage: hosted).CountAsync(ct)
+                      - await LibraryBuildQuery.BuildCandidates(db.Songs, cutoff, max, upgradeRequests: db.UpgradeRequests, hostedStorage: hosted).CountAsync(ct);
 
                 return Results.Ok(new { quarantined, lyricsHeld });
             })
@@ -248,6 +249,7 @@ public static class EnrichmentEndpoints
                 string artist,
                 string album,
                 MusicHoarderDbContext db,
+                ICurrentUserAccessor currentUser,
                 JobManager jobManager,
                 IDirectoryAvailability availability,
                 ICanonicalAlbumConsolidator consolidator,
@@ -256,6 +258,9 @@ public static class EnrichmentEndpoints
             {
                 if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(album))
                     return Results.BadRequest(new { message = "artist and album are required." });
+
+                if (options.Value.StorageMode != StorageMode.Hosted && !LibraryOwner.Owns(currentUser.UserId))
+                    return Results.Conflict(new { error = "folder_build_owner_only", message = "Folder-mode library builds only run for the library owner." });
 
                 if (!availability.Current.CanBuild(options.Value.StorageMode))
                     return Results.Conflict(new { message = "Source/destination directory is offline. Reconnect to your music library before rebuilding." });

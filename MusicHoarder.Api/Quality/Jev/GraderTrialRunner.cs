@@ -99,9 +99,10 @@ public sealed class GraderTrialRunner(
         using (var scope = scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var owner = ownerLookup.OwnerUserId;
             var version = QuestionVersion(kind);
             var answered = db.GraderComparisonRuns.IgnoreQueryFilters()
-                .Where(r => r.SubjectKind == kind && r.Arm == GraderArm.Decision && r.Model == model
+                .Where(r => r.OwnerUserId == owner && r.SubjectKind == kind && r.Arm == GraderArm.Decision && r.Model == model
                     && r.Version == version && r.ErrorCode == null);
 
             candidates = await answered
@@ -182,8 +183,8 @@ public sealed class GraderTrialRunner(
 
         var runs = db.GraderComparisonRuns.IgnoreQueryFilters();
         var rows = await db.SongQualityGrades.IgnoreQueryFilters().LatestPerSong()
-            .Where(g => g.OwnerUserId != WellKnownUsers.DemoId
-                && g.InputFingerprint != null
+            .OnlyLibraryOwner()
+            .Where(g => g.InputFingerprint != null
                 && g.PromptVersion == QualityGradingPrompt.Version
                 && g.SongId % 100 < percent
                 && !runs.Any(r => r.SubjectKind == GraderSubjectKind.Song && r.SubjectId == g.SongId

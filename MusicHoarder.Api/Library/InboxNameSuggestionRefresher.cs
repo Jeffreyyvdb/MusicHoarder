@@ -145,7 +145,7 @@ public sealed class InboxNameSuggestionRefresher(
             if (set?.InputStamp is not null && stamp is not null && set.InputStamp.AsSpan().SequenceEqual(stamp))
                 return false;
 
-            // The split-album report spans every account's library: only an admin's rows may hold it.
+            // The split-album report is the library owner's whoever reads it: only an admin's rows may hold it.
             var isAdmin = await db.Users.IgnoreQueryFilters()
                 .AnyAsync(u => u.Id == ownerUserId && u.Role == UserRole.Admin, ct);
             var reports = await detector.DetectAsync(ownerUserId, splitAlbums: isAdmin, ct);

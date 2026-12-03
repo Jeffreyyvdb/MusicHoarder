@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -376,13 +375,8 @@ public sealed class ExternalCoverArtSweepBackgroundService(
     {
         var unflagged = await db.Songs
             .IgnoreQueryFilters()
-            .ExcludingDemoTenant()
-            .Where(s => !s.HasCoverArt
-                && s.DeletedAtUtc == null
-                && !s.IsSynthetic
-                && !s.IsUnreleased
-                && s.LibraryBuildStatus == LibraryBuildStatus.Done
-                && s.DestinationPath != null)
+            .WhereBuiltForCoverSweep()
+            .Where(s => !s.HasCoverArt)
             .ToListAsync(ct);
 
         if (unflagged.Count == 0)

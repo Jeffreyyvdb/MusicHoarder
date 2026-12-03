@@ -52,7 +52,7 @@
     formatBitrate,
     formatTotalDuration
   } from '#lib/formatters.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -75,7 +75,10 @@
     const [songsRes, detailRes, gradeRes] = await Promise.allSettled([
       fetchSongs(),
       fetchEnrichmentDetail(id),
-      fetchSongQualityGrade(id)
+      // The API refuses a member: grades are the admin's, shown read-only to the demo.
+      isAdmin(page.data.user) || isDemo(page.data.user)
+        ? fetchSongQualityGrade(id)
+        : Promise.resolve(null)
     ]);
 
     if (songsRes.status === 'fulfilled') {

@@ -6,6 +6,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -738,6 +739,34 @@ public class WishlistDownloadProcessorTests : IDisposable
         await processor.ProcessBatchAsync(db, Owner, default);
 
         Assert.Empty(videos.Calls);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_AnotherLibrarysItem_DownloadsTheAudioButNeverAVideo()
+    {
+        // Music videos are the library owner's alone, whatever the server flag or the item asks for.
+        await using var db = CreateDbContext();
+        var item = MakePending("track-1");
+        item.OwnerUserId = TestUsers.FriendId;
+        item.DownloadMusicVideo = true;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        var videos = new FakeMusicVideoDownloader
+        {
+            OnDownload = _ => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", "vid-1", null),
+        };
+        var processor = CreateProcessor(
+            new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
+            downloadMusicVideos: true,
+            videoDownloader: videos);
+
+        await processor.ProcessBatchAsync(db, TestUsers.FriendId, default);
+
+        Assert.Empty(videos.Calls);
+        var reloaded = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(WishlistItemStatus.Downloaded, reloaded.Status);
+        Assert.Null(reloaded.DownloadedVideoFilePath);
     }
 
     [Fact]

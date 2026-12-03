@@ -128,6 +128,24 @@ public class RebuildOnMetadataChangeInterceptorTests
         Assert.Null(song.PreviousDestinationPath);
     }
 
+    [Fact]
+    public async Task Tag_change_on_another_accounts_built_song_does_not_reset_folder_build()
+    {
+        await using var db = NewContext(autoStartPipeline: true);
+        var song = NewSong();
+        song.OwnerUserId = MusicHoarder.Api.Tests.Auth.TestUsers.FriendId;
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.MarkBuildDone(DestPath);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        song.PlainLyrics = "lyrics landed later";
+        await db.SaveChangesAsync();
+
+        Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
+        Assert.Equal(DestPath, song.DestinationPath);
+    }
+
     private static async Task<SongMetadata> SeedBuiltSongAsync(MusicHoarderDbContext db)
     {
         var song = NewSong();
