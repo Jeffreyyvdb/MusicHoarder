@@ -115,6 +115,7 @@ public class QualityGradingService(
     {
         var song = await db.Songs
             .IgnoreQueryFilters()
+            .OnlyLibraryOwner()
             .Include(s => s.ProviderAttempts)
             .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (song is null)

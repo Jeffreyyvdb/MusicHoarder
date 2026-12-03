@@ -22,7 +22,8 @@ public static class DashboardEndpoints
             .RequireAdmin().AllowDemoRead();
         app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles")
             .RequireAdmin().AllowDemoRead();
-        app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference");
+        app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference")
+            .RequireAdmin();
         return app;
     }
 

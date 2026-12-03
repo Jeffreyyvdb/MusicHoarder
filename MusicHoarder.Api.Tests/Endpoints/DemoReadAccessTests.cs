@@ -38,6 +38,8 @@ public class DemoReadAccessTests
         "/api/shares/{id:int}/stats",
         "/api/wishlist",
         "/api/wishlist/sources",
+        "/api/albums/detail",
+        "/api/albums/timeline",
         "/api/albums/quality/overview",
         "/api/library/albums/duplicates",
         "/api/inbox/decision-counts",
@@ -181,6 +183,7 @@ public class DemoReadAccessTests
         routes.MapBackgroundWorkEndpoints();
         routes.MapInstanceSettingsEndpoints();
         routes.MapSongsEndpoints();
+        routes.MapAlbumsEndpoints();
         routes.MapDashboardEndpoints();
         return _endpoints = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
     }

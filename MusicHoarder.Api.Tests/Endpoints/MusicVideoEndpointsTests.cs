@@ -326,6 +326,24 @@ public class MusicVideoEndpointsTests
     }
 
     [Fact]
+    public async Task GetVideoCandidates_and_ProbeVideoCandidate_return_404_for_another_accounts_song()
+    {
+        await using var db = NewContext();
+        var song = Song(1);
+        song.OwnerUserId = TestUsers.FriendId;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var listResult = await MusicVideoEndpoints.GetVideoCandidates(
+            1, refresh: true, db, cache: null!, Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions()), default);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)listResult).StatusCode);
+
+        var probeResult = await MusicVideoEndpoints.ProbeVideoCandidate(
+            1, "dQw4w9WgXcQ", db, probe: null!, cache: null!, default);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)probeResult).StatusCode);
+    }
+
+    [Fact]
     public async Task SetVideoOffset_NoBodyValues_Returns400()
     {
         await using var db = NewContext();

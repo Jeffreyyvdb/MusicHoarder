@@ -73,6 +73,46 @@ public class MusicVideoBackgroundServiceTests
         Assert.Equal(MusicVideoStatus.Failed, rows[2].Status);
     }
 
+    [Fact]
+    public async Task Startup_queues_measurements_only_for_live_library_owner_videos()
+    {
+        await using var db = NewContext();
+        var deletedOwner = Song(3, WellKnownUsers.OwnerId);
+        deletedOwner.SoftDelete();
+        db.Songs.AddRange(Song(1, WellKnownUsers.OwnerId), Song(2, TestUsers.FriendId), deletedOwner);
+        db.SongMusicVideos.AddRange(
+            new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Ready, FilePath = "/v/1.mp4" },
+            new SongMusicVideo { SongId = 2, Status = MusicVideoStatus.Ready, FilePath = "/v/2.mp4" },
+            new SongMusicVideo { SongId = 3, Status = MusicVideoStatus.Ready, FilePath = "/v/3.mp4" });
+        await db.SaveChangesAsync();
+        var channel = new MusicVideoChannel();
+
+        await Worker(db, channel).EnqueueUnmeasuredAsync(default);
+
+        Assert.True(channel.Reader.TryRead(out var work));
+        Assert.Equal(new MusicVideoWorkItem(1, MusicVideoWorkKind.Measure), work);
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task Prefetch_start_gate_ignores_non_owner_videos_and_counts_soft_deleted_owner_videos()
+    {
+        await using var db = NewContext();
+        db.Songs.Add(Song(1, TestUsers.FriendId));
+        db.SongMusicVideos.Add(new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Ready, FilePath = "/v/1.mp4" });
+        await db.SaveChangesAsync();
+
+        Assert.False(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, default));
+
+        var deletedOwner = Song(2, WellKnownUsers.OwnerId);
+        deletedOwner.SoftDelete();
+        db.Songs.Add(deletedOwner);
+        db.SongMusicVideos.Add(new SongMusicVideo { SongId = 2, Status = MusicVideoStatus.Ready, FilePath = "/v/2.mp4" });
+        await db.SaveChangesAsync();
+
+        Assert.True(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, default));
+    }
+
     private sealed class SingleContextScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
     {
         public IServiceScope CreateScope() => new Scope(new Provider(db));

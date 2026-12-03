@@ -20,10 +20,9 @@ public static class AlbumsEndpoints
 {
     public static IEndpointRouteBuilder MapAlbumsEndpoints(this IEndpointRouteBuilder app)
     {
-        // The read-only album GETs deliberately have no RequireAdmin: the demo account (UserRole.Demo)
-        // must be able to browse album data too. Auth is still mandatory (RequireAuthMiddleware) and
-        // every owner-scoped table is filtered by the EF global query filter — same posture as the
-        // songs GETs.
+        // GET /api/albums has no RequireAdmin so members and the demo can browse albums (scoped to
+        // the caller's own + shared rows, without host paths for members). /detail and /timeline
+        // inspect canonical albums and folder-level write events, so they are admin-only with demo read.
         app.MapGet("/api/albums", ListAlbums)
             .WithName("ListAlbums")
             .WithSummary("Every album the caller may see, grouped server-side: destination folder first, then folded by name. Carries track ids rather than track rows — clients join them against GET /songs.")
@@ -33,7 +32,9 @@ public static class AlbumsEndpoints
         app.MapGet("/api/albums/detail", GetAlbumDetail)
             .WithName("GetAlbumDetail")
             .WithSummary("Combined per-album payload: reconciled canonical tracklist (owned-annotated) plus the latest reconciliation grade, resolved in one request.")
-            .WithTags("Library");
+            .WithTags("Library")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPost("/api/albums/canonical-status", GetCanonicalStatuses)
             .WithName("GetAlbumCanonicalStatuses")
@@ -44,7 +45,9 @@ public static class AlbumsEndpoints
         app.MapGet("/api/albums/timeline", GetAlbumTimeline)
             .WithName("GetAlbumTimeline")
             .WithSummary("Chronological provenance timeline for an album: discovery, per-provider enrichment rollups, canonical resolution, AI grades, and destination writes.")
-            .WithTags("Library");
+            .WithTags("Library")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPost("/api/albums/tracks/{canonicalTrackId:int}/acquire", AcquireCanonicalTrack)
             .WithName("AcquireCanonicalTrack")

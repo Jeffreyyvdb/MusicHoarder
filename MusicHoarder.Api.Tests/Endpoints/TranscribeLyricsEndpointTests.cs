@@ -271,4 +271,49 @@ public class TranscribeLyricsEndpointTests : IDisposable
         Assert.Equal(TranscriptionStatus.NotRequested, saved.TranscriptionStatus);
         Assert.Empty(await db.TranscriptionAudioSpends.ToListAsync());
     }
+
+    [Fact]
+    public async Task transcribe_and_translate_reject_another_accounts_song_without_spending()
+    {
+        await using var db = NewContext();
+        var song = NewBuiltSongWithLyrics();
+        song.OwnerUserId = MusicHoarder.Api.Tests.Auth.TestUsers.FriendId;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber(new TranscriptionResult(
+            "[00:01.00]line", "line", "whisper-1", AlignedToReference: true));
+        var transcribeResult = await SongsEndpoints.TranscribeLyrics(
+            song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        Assert.Equal(StatusCodes.Status404NotFound, Assert.IsAssignableFrom<IStatusCodeHttpResult>(transcribeResult).StatusCode);
+        Assert.Empty(await db.TranscriptionAudioSpends.ToListAsync());
+
+        var translator = new FakeTranslator();
+        var translateResult = await SongsEndpoints.TranslateLyrics(
+            song.Id, db, translator, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status404NotFound, Assert.IsAssignableFrom<IStatusCodeHttpResult>(translateResult).StatusCode);
+        Assert.Equal(0, translator.Calls);
+
+        // Free timing check still runs, while the paid AI probe branch is never entered for a non-owner song.
+        song.SyncedLyrics = "[05:00.00]way past song end";
+        song.DurationSeconds = 10;
+        await db.SaveChangesAsync();
+        var verifyResult = await SongsEndpoints.VerifyLyricsTiming(
+            song.Id, db, probe: null!, new StaticOptionsMonitor<MusicHoarder.Api.Options.LyricsTimingOptions>(new MusicHoarder.Api.Options.LyricsTimingOptions { EnableAiProbe = true }), CancellationToken.None);
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(verifyResult).StatusCode);
+        var verifyBody = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(verifyResult).Value);
+        Assert.False(verifyBody.GetProperty("UsedAi").GetBoolean());
+    }
+
+    private sealed class FakeTranslator : ILyricsTranslationService
+    {
+        public bool IsConfigured => true;
+        public int Calls { get; private set; }
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<LyricsTranslationResult> TranslateAsync(string? synced, string? plain, string? artist, string? title, CancellationToken ct = default)
+        {
+            Calls++;
+            throw new InvalidOperationException("must not be called for non-owner songs");
+        }
+    }
 }

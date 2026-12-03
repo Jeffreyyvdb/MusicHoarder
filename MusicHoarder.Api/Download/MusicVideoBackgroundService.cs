@@ -166,16 +166,20 @@ public class MusicVideoBackgroundService(
     /// measurement existed, and any whose measurement failed last time (an unreadable file, ffmpeg
     /// missing). One keyframe decode each, run one at a time behind whatever else is queued.
     /// </summary>
-    private async Task EnqueueUnmeasuredAsync(CancellationToken ct)
+    internal async Task EnqueueUnmeasuredAsync(CancellationToken ct)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            // IgnoreQueryFilters: background scope (see ResetStaleFetchingAsync).
+            // IgnoreQueryFilters: background scope (see ResetStaleFetchingAsync). Match ProcessAsync's
+            // live library-owner check so startup never queues measurements the worker will discard.
             var unmeasured = await db.SongMusicVideos
                 .IgnoreQueryFilters()
-                .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.LetterboxFraction == null)
+                .Where(v => v.Status == MusicVideoStatus.Ready
+                    && v.FilePath != null
+                    && v.LetterboxFraction == null
+                    && db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId && s.DeletedAtUtc == null))
                 .Select(v => v.SongId)
                 .ToListAsync(ct);
             if (unmeasured.Count == 0)

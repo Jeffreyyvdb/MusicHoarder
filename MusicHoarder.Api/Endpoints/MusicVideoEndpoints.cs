@@ -203,6 +203,7 @@ public static class MusicVideoEndpoints
         IProviderRegistry? providerRegistry = null)
     {
         var song = await db.Songs.AsNoTracking()
+            .OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -276,6 +277,7 @@ public static class MusicVideoEndpoints
             return Results.BadRequest(new { message = "Not a YouTube video id." });
 
         var exists = await db.Songs.AsNoTracking()
+            .OnlyLibraryOwner()
             .AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (!exists)
             return Results.NotFound(new { message = $"Song with id {id} not found." });

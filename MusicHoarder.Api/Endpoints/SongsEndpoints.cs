@@ -32,11 +32,13 @@ public static class SongsEndpoints
         app.MapPost("/songs/{id:int}/lyrics/transcribe", TranscribeLyrics)
             .WithName("TranscribeLyrics")
             .WithSummary("Experimental: transcribe a song's audio via OpenAI Whisper into a synced LRC, stored separately from LRCLIB lyrics for comparison.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/verify-timing", VerifyLyricsTiming)
             .WithName("VerifyLyricsTiming")
             .WithSummary("Check a song's LRC timestamps against its audio using one short AI-transcribed window, and shift the whole LRC when the drift turns out to be a constant offset.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/recheck", RecheckLyrics)
             .WithName("RecheckSongLyrics")
             .WithSummary("Ask LRCLIB again for a song whose lyrics are missing or unsynced — LRCLIB gains lyrics over time. Ignores the automatic backoff; never clears lyrics already stored.")
@@ -48,7 +50,8 @@ public static class SongsEndpoints
         app.MapPost("/songs/{id:int}/lyrics/translate", TranslateLyrics)
             .WithName("TranslateSongLyrics")
             .WithSummary("Generate a pronunciation guide (romanization) + English translation of this song's lyrics via LLM. Display-only; never written to file tags.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch");
         app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
@@ -738,7 +741,8 @@ public static class SongsEndpoints
 
         var probed = false;
         var deferred = false;
-        if (free.Status != LyricsSyncStatus.Ok && await probe.IsAvailableAsync(ct))
+        // Paid AI timing probes belong to the library owner's library; the free structural check above still runs for any row.
+        if (free.Status != LyricsSyncStatus.Ok && LibraryOwner.Owns(song.OwnerUserId) && await probe.IsAvailableAsync(ct))
         {
             var filePath = ResolveAudioFilePath(song);
             if (filePath is not null)
@@ -796,7 +800,7 @@ public static class SongsEndpoints
                 new { message = "Lyrics transcription is disabled or not configured. Enable it in Settings → Providers and set LyricsTranscription:ApiKey." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        var song = await db.Songs.OnlyLibraryOwner().FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -912,7 +916,7 @@ public static class SongsEndpoints
         return $"The transcription quota is used up for now. Try again in {when}.";
     }
 
-    private static async Task<IResult> TranslateLyrics(
+    internal static async Task<IResult> TranslateLyrics(
         int id,
         MusicHoarderDbContext db,
         ILyricsTranslationService translator,
@@ -923,7 +927,7 @@ public static class SongsEndpoints
                 new { message = "Lyrics translation is disabled or not configured. Enable it in Settings → Providers and set QualityGrading:ApiKey/BaseUrl." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        var song = await db.Songs.OnlyLibraryOwner().FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 

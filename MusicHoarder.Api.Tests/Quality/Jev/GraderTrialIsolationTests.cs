@@ -184,6 +184,47 @@ public class GraderTrialIsolationTests
         Assert.Empty(decisions.Requests);
     }
 
+    [Fact]
+    public async Task Stability_pass_and_dossier_loader_skip_non_owner_songs()
+    {
+        var db = TrialTestKit.CreateDb();
+        var memberSong = TrialTestKit.AddSong(db, owner: TestUsers.FriendId, title: "Member");
+        await db.SaveChangesAsync();
+        var fp = "member-fp";
+        db.GraderComparisonRuns.Add(new GraderComparisonRun
+        {
+            SubjectKind = GraderSubjectKind.Song,
+            SubjectId = memberSong.Id,
+            OwnerUserId = TestUsers.FriendId,
+            Arm = GraderArm.Decision,
+            Source = GraderRunSource.Shadow,
+            Model = Jev,
+            Version = JevQuestions.SongVersion,
+            InputFingerprint = fp,
+            Verdict = SongQualityVerdict.Good,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var decisions = new TrialTestKit.FakeDecisionClient(_ => TrialTestKit.SongAnswers());
+        var chat = new TrialTestKit.FakeChatClient("""{"score":82,"verdict":"good","summary":"ok","issues":[]}""");
+        var jev = new JevGradingService(
+            new TrialTestKit.ScopeFactory(db), decisions, chat, Factory(),
+            new TrialTestKit.NoAlbums(), new TrialTestKit.StubOwner(),
+            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }), Grading,
+            NullLogger<JevGradingService>.Instance);
+        var runner = new GraderTrialRunner(
+            new TrialTestKit.ScopeFactory(db), jev, new TrialTestKit.StubOwner(),
+            new TrialTestKit.Monitor<JevGradingOptions>(new JevGradingOptions { Concurrency = 1, RequestsPerSecond = 50 }),
+            NullLogger<GraderTrialRunner>.Instance);
+
+        var result = await runner.RunStabilityAsync(GraderSubjectKind.Song, 10, includeIncumbent: true, default);
+        Assert.Equal(0, result.Touched);
+        Assert.Empty(decisions.Requests);
+        Assert.Equal(0, chat.CallCount);
+        Assert.Null(await QualityGradingService.LoadDossierAsync(db, Factory(), memberSong.Id, default));
+    }
+
     private static readonly TrialTestKit.Monitor<QualityGradingOptions> Grading =
         new(new QualityGradingOptions { ApiKey = "sk-test", Model = "deepseek/deepseek-v4-flash" });
 
