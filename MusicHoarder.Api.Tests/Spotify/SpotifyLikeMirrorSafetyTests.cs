@@ -239,6 +239,39 @@ public class SpotifyLikeMirrorSafetyTests
         Assert.DoesNotContain(TrackId(1), h.Liked["A"]);
     }
 
+    [Fact]
+    public async Task The_liked_songs_import_does_not_like_a_song_again_from_a_page_read_before_its_removal()
+    {
+        using var h = new Harness();
+        h.AddSong(1, liked: false, spotifyId: TrackId(1));
+        h.AddMirror(1, "A", TrackId(1));
+        h.Liked["A"].Add(TrackId(1));
+
+        // The sweep starts, the import reads a page that still holds the track, the sweep removes it,
+        // and only then does the import act on its page.
+        var pageRead = new TaskCompletionSource();
+        var sweepDone = new TaskCompletionSource();
+        Task import = Task.CompletedTask;
+        h.AfterLikedSongsRead = () =>
+        {
+            pageRead.SetResult();
+            sweepDone.Task.Wait();
+        };
+        h.AfterProfileRead = () =>
+        {
+            h.AfterProfileRead = null;
+            import = Task.Run(() => h.ImportLikedSongsAsync(autoLike: true));
+            pageRead.Task.Wait();
+        };
+        await h.SweepAsync();
+        sweepDone.SetResult();
+        await import;
+        await h.SweepAsync();
+
+        Assert.False(h.IsLiked(1));
+        Assert.DoesNotContain(TrackId(1), h.Liked["A"]);
+    }
+
     private sealed class ProcessDied : Exception;
 
     private sealed record Sent(string Method, string Account, IReadOnlyList<string> TrackIds);
@@ -261,6 +294,8 @@ public class SpotifyLikeMirrorSafetyTests
         public List<Sent> Requests { get; } = [];
 
         public Action? AfterProfileRead { get; set; }
+        /// <summary>Runs once a page of Liked Songs has been read, before it is answered.</summary>
+        public Action? AfterLikedSongsRead { get; set; }
         /// <summary>Runs once Spotify has applied a save or removal, before it answers.</summary>
         public Action? AfterWrite { get; set; }
         public string? RefreshGrantsAccount { get; set; }
@@ -408,7 +443,7 @@ public class SpotifyLikeMirrorSafetyTests
                     AfterProfileRead?.Invoke();
                     return Reply(JsonSerializer.Serialize(new { id = account }));
                 case "/v1/me/tracks":
-                    return Reply(JsonSerializer.Serialize(new
+                    var page = Reply(JsonSerializer.Serialize(new
                     {
                         total = Liked[account].Count,
                         items = Liked[account].Select(id => new
@@ -417,6 +452,8 @@ public class SpotifyLikeMirrorSafetyTests
                             track = new { id, name = "Song", artists = new[] { new { name = "Artist" } } },
                         }),
                     }));
+                    AfterLikedSongsRead?.Invoke();
+                    return page;
             }
 
             var ids = Uri.UnescapeDataString(url.Query["?uris=".Length..])

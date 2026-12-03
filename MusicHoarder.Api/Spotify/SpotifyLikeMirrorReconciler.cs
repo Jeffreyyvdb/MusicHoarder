@@ -109,7 +109,7 @@ public sealed class SpotifyLikeMirrorReconciler(
         var counts = new Counts();
         try
         {
-            await SettlePendingAsync(library, rows, now, ct);
+            await SettlePendingAsync(library, rows, ct);
 
             var agreedLiked = rows.Where(m => m.BaseFor(account) == true).Select(m => m.SongId).ToList();
             var candidates = await db.Songs.IgnoreQueryFilters().AsNoTracking()
@@ -158,7 +158,7 @@ public sealed class SpotifyLikeMirrorReconciler(
     /// Rows left pending for another account are not this account's to settle.
     /// </summary>
     private async Task SettlePendingAsync(
-        ISpotifyLibraryWriter library, List<SpotifyLikeMirror> rows, DateTime now, CancellationToken ct)
+        ISpotifyLibraryWriter library, List<SpotifyLikeMirror> rows, CancellationToken ct)
     {
         var pendingByTrack = rows
             .Where(m => m.IsPendingFor(library.AccountId))
@@ -171,7 +171,7 @@ public sealed class SpotifyLikeMirrorReconciler(
                 var saved = await library.ContainsAsync(trackIds, ct);
                 for (var i = 0; i < trackIds.Length; i++)
                     foreach (var row in pendingByTrack[trackIds[i]])
-                        row.Settle(saved[i], now);
+                        row.Settle(saved[i], DateTime.UtcNow);
             },
             ct);
     }
@@ -242,7 +242,7 @@ public sealed class SpotifyLikeMirrorReconciler(
                     }
                     foreach (var row in rowsByTrack[trackIds[i]])
                     {
-                        row.Agree(library.AccountId, trackIds[i], liked: true, now);
+                        row.Agree(library.AccountId, trackIds[i], liked: true, DateTime.UtcNow);
                         counts.Adopted++;
                     }
                 }
@@ -321,14 +321,16 @@ public sealed class SpotifyLikeMirrorReconciler(
                         await library.SaveAsync(sent, ct);
                     else
                         await library.RemoveAsync(sent, ct);
+                    // Stamped when Spotify answered, not when the sweep began: the liked songs import
+                    // skips a row that changed after it read its page.
                     foreach (var row in sent.SelectMany(trackId => rowsByTrack[trackId]))
                     {
-                        row.Settle(liked, now);
+                        row.Settle(liked, DateTime.UtcNow);
                         written++;
                     }
                 },
                 ct,
-                refused: trackId => rowsByTrack[trackId].ForEach(row => row.Withdraw(now)));
+                refused: trackId => rowsByTrack[trackId].ForEach(row => row.Withdraw(DateTime.UtcNow)));
         }
 
         return written;
