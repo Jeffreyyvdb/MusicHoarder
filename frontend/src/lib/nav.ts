@@ -36,7 +36,7 @@ import Users from '@lucide/svelte/icons/users';
 import VolumeX from '@lucide/svelte/icons/volume-x';
 import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
-import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 
 /**
@@ -466,6 +466,7 @@ export function navGroupsFor(user: NavAudience): NavGroup[] {
   // chatting.
   if (isAdmin(user)) return NAV_GROUPS;
   if (isDemo(user)) return DEMO_GROUPS;
+  if (canRequestMusic(user)) return REQUESTER_GROUPS;
   return NAV_GROUPS.filter((g) => g.id === 'listen' || g.id === 'chats');
 }
 
@@ -496,6 +497,20 @@ const DEMO_GROUPS: NavGroup[] = NAV_GROUPS.map((g) => ({
   items: g.items.filter((item) => !DEMO_HIDDEN_ITEMS.has(item.id))
 }));
 
+/**
+ * Add pages a member who may request music does not see, by nav item id:
+ * - `spotify`: reads the library owner's connected Spotify account.
+ * - `playlist-sync`: the instance's Navidrome .m3u8 export.
+ */
+export const REQUESTER_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['spotify', 'playlist-sync']);
+
+/** A member holding DownloadMusic: Listen, Chats and a trimmed Add. A constant, so it is referentially stable. */
+const REQUESTER_GROUPS: NavGroup[] = NAV_GROUPS.filter(
+  (g) => g.id === 'listen' || g.id === 'chats' || g.id === 'add'
+).map((g) =>
+  g.id === 'add' ? { ...g, items: g.items.filter((i) => !REQUESTER_HIDDEN_ITEMS.has(i.id)) } : g
+);
+
 /** Whoever the nav is being built for. Structural, so tests can pass a bare object. */
 export type NavAudience = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined;
 
@@ -512,7 +527,10 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
   // hiddenPathPrefixesFor — see navGroupsFor.
   if (isAdmin(user) || isDemo(user)) return ['/'];
 
-  const fromNav = navGroupsFor(user).flatMap((g) => g.items.map((item) => pathOf(item.href)));
+  const fromNav = navGroupsFor(user).flatMap((g) => [
+    pathOf(g.hub),
+    ...g.items.map((item) => pathOf(item.href))
+  ]);
   return [
     ...new Set([
       ...fromNav,
@@ -683,6 +701,13 @@ const ITEM_TABS: NavTab[] = MEMBER_LISTEN_TABS.map((item) => ({
 /** A member's tab bar: Listen's own pages, then Chats — the same tab an admin has. */
 const MEMBER_TABS: NavTab[] = [...ITEM_TABS, CHATS_TAB];
 
+/** A member who may request music: the admin's group tabs for Listen, Add and Chats. */
+const REQUESTER_TABS: NavTab[] = ['listen', 'add', 'chats'].map((id) => {
+  const tab = GROUP_TABS.find((t) => t.id === id);
+  if (!tab) throw new Error(`nav: no ${id} tab`);
+  return tab;
+});
+
 function listenItem(id: string): NavItem {
   const item = LISTEN.items.find((i) => i.id === id);
   if (!item) throw new Error(`nav: no Listen item '${id}'`);
@@ -705,7 +730,13 @@ function param(url: ReadonlyURL, name: string): string | null {
  * result is referentially stable per audience.
  */
 export function tabsFor(user: NavAudience): NavTab[] {
-  return navGroupsFor(user).length === NAV_GROUPS.length ? GROUP_TABS : MEMBER_TABS;
+  if (navGroupsFor(user).length === NAV_GROUPS.length) return GROUP_TABS;
+  return canRequestMusic(user) ? REQUESTER_TABS : MEMBER_TABS;
+}
+
+/** True when the tab bar has one tab per group (admin, demo, a member who may request music). */
+export function usesGroupTabs(user: NavAudience): boolean {
+  return tabsFor(user) !== MEMBER_TABS;
 }
 
 /**
@@ -720,9 +751,9 @@ export function findTab(id: string): NavTab | null {
 /** The tab whose root this URL is, or null when the URL is somewhere inside a tab. */
 function rootTabOf(url: ReadonlyURL, user: NavAudience): NavTab | null {
   const path = strip(url.pathname);
-  if (tabsFor(user) === GROUP_TABS) {
+  if (usesGroupTabs(user)) {
     if (path === '/inbox') return isInboxHub(url) ? INBOX_TAB : null;
-    return GROUP_TABS.find((t) => t.root === path) ?? null;
+    return tabsFor(user).find((t) => t.root === path) ?? null;
   }
   // /library is the Albums tab only as the grid: an album page, an artist view and the source
   // view all live at the same path and are pushed on top of it.
@@ -775,7 +806,7 @@ export function tabFor(
   const tabs = tabsFor(user);
   const active = activeTabId ? tabs.find((t) => t.id === activeTabId) : undefined;
 
-  if (tabs === GROUP_TABS) {
+  if (usesGroupTabs(user)) {
     if (active && (active.id === match.group.id || isSharedDestination(url))) return active;
     return tabs.find((t) => t.id === match.group.id) ?? null;
   }
@@ -837,7 +868,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
 
   // A member has no hubs: everything that is not a tab root sits on top of their Overview. That
   // includes /settings, which is not in their nav at all.
-  if (tabsFor(user) !== GROUP_TABS) return to(listenItem('overview'));
+  if (!usesGroupTabs(user)) return to(listenItem('overview'));
+  // A page of a group this account does not have (Settings sits in Manage) hangs off the Overview.
+  if (!navGroupsFor(user).some((g) => g.id === match.group.id)) return to(listenItem('overview'));
 
   // A pushed detail goes back to its list rather than to the hub: an Inbox item (selected by
   // ?song= or, for duplicates, ?group=) to its queue, a Discover playlist to Discover, a Settings

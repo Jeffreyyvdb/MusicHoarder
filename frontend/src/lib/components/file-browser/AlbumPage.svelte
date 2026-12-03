@@ -86,7 +86,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { can, isAdmin } from '#lib/auth/capabilities.ts';
+  import { can, hasReviewQueue, isAdmin } from '#lib/auth/capabilities.ts';
 
   type Props = {
     album: AlbumSummary | null;
@@ -359,6 +359,7 @@
   // Account-to-account sharing (grants) and public links are an owner power; friends/demo get
   // neither (and no ⋯ at all — every item in it is an admin action).
   const isOwner = $derived(isAdmin(page.data.user));
+  const showsReview = $derived(hasReviewQueue(page.data.user));
   const canShareWithPeople = $derived(isOwner && can(page.data.user, 'ManageOwnShares'));
   let shareWithFriendOpen = $state(false);
 
@@ -978,7 +979,8 @@
             {@const song = row.song}
             {@const isLoaded = playerStore.currentSong?.id === song.id}
             {@const artist = trackArtist(song)}
-            {@const needsReview = mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+            {@const needsReview =
+              showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
             <li
               use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
               use:swipeRow={{
@@ -1212,7 +1214,7 @@
                 </div>
                 <div class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[11.5px]">
                   <span class="truncate">{artist ?? album.artist}</span>
-                  {#if mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+                  {#if showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
                     <Badge
                       variant="warning"
                       class="min-h-0 px-1.5 py-px"

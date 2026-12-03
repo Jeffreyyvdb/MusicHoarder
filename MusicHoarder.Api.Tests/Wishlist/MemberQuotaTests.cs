@@ -83,7 +83,7 @@ public sealed class MemberQuotaTests
         await db.SaveChangesAsync();
 
         var result = await WishlistEndpoints.RetryItem(
-            parked.Id, db, new TestCurrentUserAccessor(MemberUser), Limits(requests: 1), default);
+            parked.Id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 1), default);
 
         Assert.Equal(MemberQuotas.RequestQuotaExceeded, Assert.IsType<ProblemHttpResult>(result).ProblemDetails.Extensions["errorCode"]);
         Assert.Equal(WishlistItemStatus.NotFound, (await db.WishlistItems.SingleAsync(w => w.Id == parked.Id)).Status);
@@ -95,7 +95,7 @@ public sealed class MemberQuotaTests
         var downloading = Item(Member, "downloading", WishlistItemStatus.Downloading);
 
         var outstanding = await OutstandingAfterARequeueRacingTheWorkerAsync(downloading, (db, id) =>
-            WishlistEndpoints.RetryItem(id, db, new TestCurrentUserAccessor(MemberUser), Limits(requests: 2), default));
+            WishlistEndpoints.RetryItem(id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default));
 
         Assert.Equal(2, outstanding);
     }
@@ -291,7 +291,8 @@ public sealed class MemberQuotaTests
                 db, deezer, ArtistTestKit.Queuer(db, deezer, options.Value), new ArtistTestKit.RecordingNotifier(),
                 options, NullLogger<ArtistMonitorSweep>.Instance);
             var discography = new ArtistDiscographyService(
-                db, deezer, new ArtistCatalogResolver(db, deezer, options, NullLogger<ArtistCatalogResolver>.Instance), options);
+                db, deezer, new ArtistCatalogResolver(db, deezer, options, NullLogger<ArtistCatalogResolver>.Instance),
+                new TestCurrentUserAccessor(MemberUser), options);
             return await ArtistDiscographyEndpoints.Follow(
                 new ArtistDiscographyEndpoints.FollowRequest(id, null, null, null),
                 db, deezer, monitor, discography, new TestCurrentUserAccessor(MemberUser),
@@ -447,7 +448,7 @@ public sealed class MemberQuotaTests
 
         await using (var db = database.NewContextFor(MemberUser))
         {
-            var result = await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), Limits(requests: 3), default);
+            var result = await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 3), default);
 
             Assert.Equal(new RetryBody(2, 2), Value<RetryBody>(result));
         }
@@ -457,6 +458,37 @@ public sealed class MemberQuotaTests
         // The stuck download comes back as it always has; of the three parked ones, the first the
         // downloader would claim.
         Assert.Equal(["asked", "stuck", "waiting"], pending.Order());
+    }
+
+    [PostgresFact]
+    public async Task Retry_all_with_nothing_to_retry_leaves_the_worker_asleep_for_a_member()
+    {
+        Assert.False(await RetryAllWakesAsync(failed: 0, limit: 3));
+        Assert.False(await RetryAllWakesAsync(failed: 0, limit: 0));
+    }
+
+    [PostgresFact]
+    public async Task Retry_all_that_gives_back_a_request_wakes_the_worker_for_a_member()
+    {
+        Assert.True(await RetryAllWakesAsync(failed: 1, limit: 3));
+        Assert.True(await RetryAllWakesAsync(failed: 1, limit: 0));
+    }
+
+    private static async Task<bool> RetryAllWakesAsync(int failed, int limit)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = database.NewContext())
+        {
+            seed.WishlistItems.Add(Item(Member, "done", WishlistItemStatus.Downloaded));
+            for (var i = 0; i < failed; i++)
+                seed.WishlistItems.Add(Item(Member, $"failed {i}", WishlistItemStatus.Failed));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = database.NewContextFor(MemberUser);
+        var jobs = new JobManager();
+        await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), jobs, Limits(requests: limit), default);
+        return jobs.DownloadWakes.TryRead(out _);
     }
 
     [PostgresFact]
@@ -471,7 +503,7 @@ public sealed class MemberQuotaTests
 
         await using var db = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var result = await WishlistEndpoints.RetryFailed(
-            db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Limits(requests: 1), default);
+            db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new JobManager(), Limits(requests: 1), default);
 
         Assert.Equal("""{"reset":1}""", System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value));
     }

@@ -8,7 +8,9 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { getArtistImageUrl, type ArtistSuggestion } from '#lib/api-client.ts';
-  import { messageOf } from '#lib/artist-discography.ts';
+  import { catalogChoiceAdvice, messageOf } from '#lib/artist-discography.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { page } from '$app/state';
   import { easeInOut, prefersReducedMotion } from '#lib/motion.ts';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -106,11 +108,10 @@
           description: 'There is nothing to follow for new releases.'
         });
       } else {
-        toast(`Which ${s.artist}?`, {
-          description: 'The catalog has more than one. Pick yours on the artist page to follow it.'
-        });
+        const advice = catalogChoiceAdvice(s.artist, isAdmin(page.data.user));
+        toast(`Which ${s.artist}?`, { description: advice.description });
         // The lookup can take a while; someone who has since left the page keeps where they went.
-        if (mounted) await goto(artistHref(s.artist));
+        if (mounted) await goto(advice.href);
       }
     } catch (err) {
       toast.error(messageOf(err, `Could not follow ${s.artist}.`));

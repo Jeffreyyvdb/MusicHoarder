@@ -13,6 +13,7 @@ import {
   surfaceFor,
   tabFor,
   tabsFor,
+  usesGroupTabs,
   type NavGroupId
 } from './nav';
 
@@ -379,6 +380,90 @@ describe('what each account may see', () => {
 const admin = { role: 'Admin' as const, isAdmin: true };
 const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
 const member = { role: 'Member' as const, isAdmin: false, capabilities: [] };
+const requester = {
+  role: 'Member' as const,
+  isAdmin: false,
+  capabilities: ['DownloadMusic' as const]
+};
+
+describe('a member who may request music', () => {
+  type Row = [name: string, user: Parameters<typeof tabsFor>[0], groups: string[], tabs: string[]];
+  const rows: Row[] = [
+    [
+      'admin',
+      admin,
+      ['listen', 'chats', 'inbox', 'add', 'manage'],
+      ['listen', 'chats', 'inbox', 'add', 'manage']
+    ],
+    [
+      'demo',
+      demo,
+      ['listen', 'chats', 'inbox', 'add', 'manage'],
+      ['listen', 'chats', 'inbox', 'add', 'manage']
+    ],
+    ['member', member, ['listen', 'chats'], ['overview', 'albums', 'artists', 'tracks', 'chats']],
+    ['requester', requester, ['listen', 'chats', 'add'], ['listen', 'add', 'chats']]
+  ];
+
+  it.each(rows)('%s: groups and tabs', (_name, user, groups, tabs) => {
+    expect(navGroupsFor(user).map((g) => g.id)).toEqual(groups);
+    expect(tabsFor(user).map((t) => t.id)).toEqual(tabs);
+  });
+
+  it.each([
+    ['admin', admin, true],
+    ['demo', demo, true],
+    ['member', member, false],
+    ['requester', requester, true]
+  ] as const)('%s: usesGroupTabs is %s', (_name, user, expected) => {
+    expect(usesGroupTabs(user)).toBe(expected);
+  });
+
+  it('gets Discover, Following and Wishlist in Add, never Spotify or Playlist sync', () => {
+    const add = navGroupsFor(requester).find((g) => g.id === 'add');
+    expect(add?.items.map((i) => i.id)).toEqual(['discover', 'following', 'wishlist']);
+  });
+
+  it('is allowed the Add hub and pages, refused the owner-only and administration pages', () => {
+    for (const path of ['/add', '/discover', '/following', '/wishlist', '/overview', '/chats']) {
+      expect(isPathAllowedFor(path, requester), path).toBe(true);
+    }
+    for (const path of ['/spotify', '/playlist-sync', '/inbox', '/pipeline', '/manage', '/stats']) {
+      expect(isPathAllowedFor(path, requester), path).toBe(false);
+    }
+  });
+
+  it('leaves a member without DownloadMusic where they were', () => {
+    for (const path of ['/add', '/discover', '/following', '/wishlist']) {
+      expect(isPathAllowedFor(path, member), path).toBe(false);
+    }
+  });
+
+  it('keeps the demo out of the flow even when its row holds the capability', () => {
+    const demoWithFlag = { ...demo, capabilities: ['DownloadMusic' as const] };
+    expect(navGroupsFor(demoWithFlag).length).toBe(NAV_GROUPS.length);
+    expect(isPathAllowedFor('/following', demoWithFlag)).toBe(false);
+  });
+
+  it('files Add pages under the Add tab and sends Back to the hub', () => {
+    expect(tabsFor(requester)).toBe(tabsFor(requester));
+    expect(isTabRoot(url('/add'), requester)).toBe(true);
+    expect(isTabRoot(url('/overview'), requester)).toBe(true);
+    expect(isTabRoot(url('/tracks'), requester)).toBe(false);
+    expect(tabFor(url('/wishlist'), requester, 'listen')?.id).toBe('add');
+    expect(tabFor(url('/settings'), requester, 'add')?.id).toBe('add');
+    expect(backFor(url('/wishlist'), requester)).toEqual({ label: 'Add', href: '/add' });
+    expect(backFor(url('/discover?playlist=p'), requester)).toEqual({
+      label: 'Discover',
+      href: '/discover'
+    });
+    expect(backFor(url('/settings'), requester)).toEqual({ label: 'Overview', href: '/overview' });
+    expect(backFor(url('/library?artist=X'), requester)).toEqual({
+      label: 'Artists',
+      href: '/artists'
+    });
+  });
+});
 
 describe('isInboxHub', () => {
   it('is a bare /inbox only', () => {

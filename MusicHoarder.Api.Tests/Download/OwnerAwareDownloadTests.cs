@@ -1,4 +1,8 @@
 using System.IO.Abstractions;
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,14 +12,26 @@ using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Import;
+using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
+using MusicHoarder.Api.Tests.Artists;
+using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Deezer;
+using MusicHoarder.Api.Tests.Discover;
+using MusicHoarder.Api.Tests.Endpoints;
+using MusicHoarder.Api.Tests.Import;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Sharing;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -119,6 +135,120 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
         Assert.False(navidrome.Reader.TryRead(out _));
         Assert.False(sync.Reader.TryRead(out _));
+    }
+
+    [PostgresFact]
+    public async Task A_member_subscribes_to_a_youtube_playlist_through_the_route_and_plays_what_it_downloads()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        var member = new CurrentUser(Member, "member@test.local", UserRole.Member, "Member", Capability.DownloadMusic | Capability.TrackListening);
+        var libraryOwner = TestCurrentUserAccessor.OwnerUser;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            var owned = ArtistTestKit.Song("Owned Already", "Library Owner's Album");
+            owned.LibraryBuildStatus = LibraryBuildStatus.Done;
+            owned.DestinationPath = "/library/Daft Punk/Library Owner's Album/Owned Already.flac";
+            db.Songs.Add(owned);
+            await db.SaveChangesAsync();
+        }
+        var libraryOwnersSongsBefore = await SongsJsonAsync(database, libraryOwner);
+
+        // The playlist's two videos, each probed to the album that names the fixture the provider writes.
+        var playlists = new FakeYouTubePlaylistReader();
+        playlists.Playlists["PLroadtrip"] = FakeYouTubePlaylistReader.Playlist(
+            "PLroadtrip", "Road trip", new YouTubePlaylistEntry("video000001", "One", 1_000), new YouTubePlaylistEntry("video000002", "Two", 1_000));
+        var videos = new FakeYouTubeMetadataResolver();
+        videos.Videos[ImportUrlParser.YouTubeWatchUrl("video000001")] = new YouTubeProbeResult("One", "Requested Artist", "silence.opus", 1_000, null);
+        videos.Videos[ImportUrlParser.YouTubeWatchUrl("video000002")] = new YouTubeProbeResult("Two", "Requested Artist", "silence.flac", 1_000, null);
+
+        // The library owner has paused downloads: a member's subscription must not undo that.
+        var jobs = new JobManager();
+        jobs.PauseStep(JobType.Download);
+        void Services(IServiceCollection services)
+        {
+            services.AddSingleton(options);
+            services.AddSingleton(jobs);
+            services.AddScoped(_ => database.NewContextFor(member));
+            services.AddScoped<IWishlistService>(scope => new WishlistService(
+                scope.GetRequiredService<MusicHoarderDbContext>(),
+                // Any call to Spotify throws: nothing here may reach the library owner's account.
+                DispatchProxy.Create<ISpotifyApiService, InertServices.ThrowingProxy>(),
+                new FakeDeezerCatalogService(), new FakeSpotifyPlaylistArchive(), new FakeSpotifyIsrcResolver(),
+                playlists, videos, options, NullLogger<WishlistService>.Instance));
+        }
+
+        var subscribed = await RouteHarness.SendAsync(
+            member, "POST", "/api/wishlist/sources", Services,
+            new AddWishlistSourceRequest(Type: null, SourceType: "YouTubePlaylist", PlaylistId: null, DeezerPlaylistId: null, AutoSync: true, YouTubePlaylistId: "PLroadtrip"));
+
+        Assert.Equal(StatusCodes.Status202Accepted, subscribed.Status);
+        // The snapshot runs after the answer and wakes the worker once its tracks are on the wishlist.
+        Assert.True(await jobs.DownloadWakes.WaitToReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.True(jobs.IsStepPaused(JobType.Download));
+        Assert.False(jobs.DownloadTriggers.TryRead(out _));
+
+        await using (var db = database.NewContext())
+        {
+            var round = await RunRoundAsync(db, options);
+            Assert.Equal(new DownloadRoundResult(Processed: 2, DownloadedForLibraryOwner: 0, DownloadedForOthers: 2), round);
+        }
+        await using (var db = database.NewContext())
+        {
+            var songs = await db.Songs.IgnoreQueryFilters().Where(s => s.OwnerUserId == Member).ToListAsync();
+            Assert.Equal(2, songs.Count);
+            foreach (var song in songs)
+                song.EnrichmentStatus = EnrichmentStatus.Matched;
+            await db.SaveChangesAsync();
+        }
+        var built = await HostedBuilder(database, options).ProcessNextBatchAsync(Guid.NewGuid());
+        Assert.Equal((2, 0), (built.Done, built.Failed));
+
+        using var mine = JsonDocument.Parse(await SongsJsonAsync(database, member));
+        var rows = mine.RootElement.GetProperty("songs").EnumerateArray().ToList();
+        Assert.Equal(["One", "Two"], rows.Select(r => r.GetProperty("title").GetString()).Order());
+        Assert.All(rows, row => Assert.True(row.GetProperty("isBuilt").GetBoolean()));
+        Assert.DoesNotContain(_root.Replace('\\', '/'), mine.RootElement.GetRawText());
+
+        await using (var db = database.NewContextFor(member))
+        {
+            foreach (var row in rows)
+            {
+                var stream = await SongsEndpoints.StreamSong(
+                    row.GetProperty("id").GetInt32(), null, db, TestLibraryScope.For(member), new FakePcmDecoder(), default);
+                await using var audio = Assert.IsType<FileStreamHttpResult>(stream).FileStream;
+                Assert.True(audio.Length > 0);
+            }
+        }
+
+        var wishlist = await RouteHarness.SendAsync(member, "GET", "/api/wishlist", Services);
+        var items = wishlist.Body!.Value.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(2, items.Count);
+        Assert.All(items, item =>
+        {
+            Assert.Equal(nameof(WishlistItemStatus.Downloaded), item.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, item.GetProperty("downloadedFilePath").ValueKind);
+        });
+
+        // The library owner: the same songs list, no file in their destination tree, and no mirror
+        // takes a member's song when a build or a like offers it.
+        Assert.Equal(libraryOwnersSongsBefore, await SongsJsonAsync(database, libraryOwner));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
+        var navidrome = new NavidromeLikeSyncChannel();
+        var sync = new TrackSyncChannel();
+        var navidromeEnqueuer = new NavidromeLikeEnqueuer(navidrome, new StaticOptionsMonitor<NavidromeOptions>(
+            new NavidromeOptions { Enabled = true, BaseUrl = "https://navidrome.example", Username = "owner", Password = "secret" }));
+        var syncEnqueuer = new TrackSyncEnqueuer(sync, new StaticOptionsMonitor<SyncOptions>(
+            new SyncOptions { Mode = SyncMode.Push, RemoteBaseUrl = "https://remote.example", ApiKey = "key" }));
+        foreach (var row in rows)
+        {
+            navidromeEnqueuer.TryEnqueue(row.GetProperty("id").GetInt32(), Member);
+            syncEnqueuer.TryEnqueue(row.GetProperty("id").GetInt32(), Member);
+        }
+        Assert.False(navidrome.Reader.TryRead(out _));
+        Assert.False(sync.Reader.TryRead(out _));
+        Assert.True(jobs.IsStepPaused(JobType.Download));
     }
 
     [PostgresFact]
@@ -946,6 +1076,14 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     {
         var owners = await DownloadOwners.EligibleAsync(db, options.Value.StorageMode, default);
         return await Processor(options, videos, onRequest).ProcessRoundAsync(db, owners, round, default);
+    }
+
+    /// <summary>The body of <c>GET /songs</c> for <paramref name="caller"/>, as the route serializes it.</summary>
+    private async Task<string> SongsJsonAsync(PostgresTestDatabase database, CurrentUser caller)
+    {
+        await using var db = database.NewContextFor(caller);
+        var result = await ListSongsCaller.Invoke(db, Downloads, caller: caller);
+        return JsonSerializer.Serialize(((IValueHttpResult)result).Value, SongsEndpoints.SongsListJson);
     }
 
     private IOptions<MusicEnricherOptions> Options(

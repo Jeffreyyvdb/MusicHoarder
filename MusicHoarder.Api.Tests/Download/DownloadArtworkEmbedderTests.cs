@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -16,6 +18,9 @@ public class DownloadArtworkEmbedderTests : IDisposable
 {
     private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
     private const string ImageUrl = "https://i.ytimg.example/vi/abc/maxresdefault.jpg";
+    private const string CdnImageUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
+    private static readonly Guid LibraryOwnerId = WellKnownUsers.OwnerId;
+    private static readonly Guid Member = TestUsers.FriendId;
     private readonly List<string> tempFiles = [];
 
     // opus is what yt-dlp produces by default, so its Xiph picture block is the case that matters
@@ -29,7 +34,7 @@ public class DownloadArtworkEmbedderTests : IDisposable
         var path = CopyFixture(fixture);
         var handler = new StubHandler { [ImageUrl] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        var embedded = await CreateEmbedder(handler).EmbedAsync(path, ImageUrl);
+        var embedded = await CreateEmbedder(handler).EmbedAsync(path, ImageUrl, LibraryOwnerId);
 
         Assert.True(embedded);
         using var file = TagLib.File.Create(path);
@@ -45,8 +50,8 @@ public class DownloadArtworkEmbedderTests : IDisposable
         var path = CopyFixture("silence.mp3");
         var handler = new StubHandler();
 
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, null));
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, "  "));
+        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, null, LibraryOwnerId));
+        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, "  ", LibraryOwnerId));
         Assert.Empty(handler.RequestedUrls);
     }
 
@@ -69,7 +74,7 @@ public class DownloadArtworkEmbedderTests : IDisposable
 
         var handler = new StubHandler { [ImageUrl] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl));
+        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl, LibraryOwnerId));
         Assert.Empty(handler.RequestedUrls);
         using var file = TagLib.File.Create(path);
         Assert.Equal(existing.Length, Assert.Single(file.Tag.Pictures).Data.Count);
@@ -87,9 +92,9 @@ public class DownloadArtworkEmbedderTests : IDisposable
         };
         var embedder = CreateEmbedder(handler);
 
-        Assert.False(await embedder.EmbedAsync(path, "https://img.example/tiny.jpg"));
-        Assert.False(await embedder.EmbedAsync(path, "https://img.example/html.jpg"));
-        Assert.False(await embedder.EmbedAsync(path, "https://img.example/missing.jpg"));
+        Assert.False(await embedder.EmbedAsync(path, "https://img.example/tiny.jpg", LibraryOwnerId));
+        Assert.False(await embedder.EmbedAsync(path, "https://img.example/html.jpg", LibraryOwnerId));
+        Assert.False(await embedder.EmbedAsync(path, "https://img.example/missing.jpg", LibraryOwnerId));
 
         using var file = TagLib.File.Create(path);
         Assert.Empty(file.Tag.Pictures);
@@ -101,11 +106,60 @@ public class DownloadArtworkEmbedderTests : IDisposable
         var path = Path.Combine(Path.GetTempPath(), $"mh-missing-{Guid.NewGuid():N}.opus");
         var handler = new StubHandler { [ImageUrl] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl));
+        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, ImageUrl, LibraryOwnerId));
     }
 
-    private static DownloadArtworkEmbedder CreateEmbedder(StubHandler handler) =>
+    [Theory]
+    [InlineData("http://169.254.169.254/latest/meta-data/")]
+    [InlineData("http://i.ytimg.com/vi/abc/hqdefault.jpg")]
+    [InlineData("https://i.ytimg.com:8443/vi/abc/hqdefault.jpg")]
+    [InlineData("https://intranet.local/cover.jpg")]
+    [InlineData("https://dzcdn.net.attacker.example/cover.jpg")]
+    public async Task Embed_ForAnotherAccount_FetchesNothingOutsideTheArtworkCdns(string url)
+    {
+        var path = CopyFixture("silence.mp3");
+        var owners = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+        var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+
+        Assert.False(await CreateEmbedder(owners, cdn).EmbedAsync(path, url, Member));
+
+        Assert.Empty(owners.RequestedUrls);
+        Assert.Empty(cdn.RequestedUrls);
+    }
+
+    [Theory]
+    [InlineData("https://i.ytimg.com/vi/abc/hqdefault.jpg")]
+    [InlineData("https://i.scdn.co/image/ab67616d0000b273")]
+    [InlineData("https://e-cdns-images.dzcdn.net/images/cover/x/1000x1000.jpg")]
+    [InlineData("https://yt3.ggpht.com/a/photo.jpg")]
+    [InlineData("https://lh3.googleusercontent.com/a/photo.jpg")]
+    public async Task Embed_ForAnotherAccount_FetchesAnArtworkCdnThroughTheRestrictedClient(string url)
+    {
+        var path = CopyFixture("silence.mp3");
+        var owners = new StubHandler();
+        var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+
+        Assert.True(await CreateEmbedder(owners, cdn).EmbedAsync(path, url, Member));
+
+        Assert.Empty(owners.RequestedUrls);
+        Assert.Equal([url], cdn.RequestedUrls);
+    }
+
+    [Fact]
+    public async Task Embed_ForAnotherAccount_RefusesAnImageAboveTheCap()
+    {
+        var path = CopyFixture("silence.mp3");
+        var cdn = new StubHandler { [CdnImageUrl] = (HttpStatusCode.OK, Jpeg(DownloadArtworkEmbedder.MaxArtworkBytes + 1)) };
+
+        Assert.False(await CreateEmbedder(new StubHandler(), cdn).EmbedAsync(path, CdnImageUrl, Member));
+
+        using var file = TagLib.File.Create(path);
+        Assert.Empty(file.Tag.Pictures);
+    }
+
+    private static DownloadArtworkEmbedder CreateEmbedder(StubHandler handler, StubHandler? cdnHandler = null) =>
         new(new HttpClient(handler),
+            new HttpClient(cdnHandler ?? new StubHandler()),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",

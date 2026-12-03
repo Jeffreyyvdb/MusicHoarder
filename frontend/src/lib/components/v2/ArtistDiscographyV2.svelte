@@ -7,7 +7,9 @@
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
-  import type { ArtistRelease } from '#lib/api-client.ts';
+  import { page as app } from '$app/state';
+  import type { ArtistRelease, CatalogArtist } from '#lib/api-client.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     acquirableReleases,
     availableFilters,
@@ -33,6 +35,8 @@
   const { state: page, hrefFor, compact }: Props = $props();
 
   const data = $derived(page.data);
+  // Which catalog artist a name is, is settled once for the whole server, so only an admin picks.
+  const canChoose = $derived(isAdmin(app.data.user));
   const releases = $derived(data?.releases ?? []);
   const filters = $derived(availableFilters(releases));
 
@@ -114,33 +118,32 @@
     <div class="bg-card mx-4 rounded-xl p-4 md:mx-0" data-elevated="">
       <p class="text-headline md:text-sm md:font-semibold">Which {data.artist} is this?</p>
       <p class="text-muted-foreground text-subheadline mt-0.5 md:text-xs">
-        No catalog artist by this name lists anything you own from them. Pick the right one to see
-        their releases.
+        {#if canChoose}
+          No catalog artist by this name lists anything you own from them. Pick the right one to see
+          their releases.
+        {:else}
+          No catalog artist by this name is confirmed as this one yet, so there are no releases to
+          show. To follow one of them,
+          <a href="/following" class="text-primary hover:underline">search the catalog</a>.
+        {/if}
       </p>
       <ul class="mt-3 flex flex-col">
         {#each data.candidates as candidate (candidate.id)}
           <li>
-            <button
-              type="button"
-              class="hover:bg-accent focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 rounded-lg px-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
-              onclick={() => void page.choose(candidate.id)}
-            >
-              <Cover
-                artist={candidate.name ?? data.artist}
-                title={candidate.name ?? data.artist}
-                coverUrl={candidate.pictureUrl}
-                size={40}
-                corner={20}
-                caption={false}
-              />
-              <span class="min-w-0 flex-1">
-                <span class="text-body block truncate md:text-sm">{candidate.name}</span>
-                <span class="text-muted-foreground text-footnote block md:text-xs">
-                  {catalogArtistCaption(candidate)}
-                </span>
-              </span>
-              <span class="text-primary text-subheadline md:text-sm">This one</span>
-            </button>
+            {#if canChoose}
+              <button
+                type="button"
+                class="hover:bg-accent focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 rounded-lg px-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+                onclick={() => void page.choose(candidate.id)}
+              >
+                {@render candidateIdentity(candidate, data.artist)}
+                <span class="text-primary text-subheadline md:text-sm">This one</span>
+              </button>
+            {:else}
+              <div class="flex min-h-14 items-center gap-3 px-2">
+                {@render candidateIdentity(candidate, data.artist)}
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -228,6 +231,23 @@
     </p>
   {/if}
 </section>
+
+{#snippet candidateIdentity(candidate: CatalogArtist, fallbackName: string)}
+  <Cover
+    artist={candidate.name ?? fallbackName}
+    title={candidate.name ?? fallbackName}
+    coverUrl={candidate.pictureUrl}
+    size={40}
+    corner={20}
+    caption={false}
+  />
+  <span class="min-w-0 flex-1">
+    <span class="text-body block truncate md:text-sm">{candidate.name}</span>
+    <span class="text-muted-foreground text-footnote block md:text-xs">
+      {catalogArtistCaption(candidate)}
+    </span>
+  </span>
+{/snippet}
 
 {#snippet card(release: ArtistRelease)}
   {@const state = releaseState(release)}

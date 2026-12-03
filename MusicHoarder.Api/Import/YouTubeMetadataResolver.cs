@@ -6,6 +6,7 @@ using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Import;
 
@@ -31,9 +32,10 @@ public interface IYouTubeMetadataResolver
     /// <summary>
     /// Probes a YouTube URL for a title/artist/duration/thumbnail guess so the URL-import preview can be
     /// pre-filled (the owner then edits before confirming). Returns a <see cref="YouTubeProbeOutcome"/> that
-    /// is either a success or a classified failure the caller can surface.
+    /// is either a success or a classified failure the caller can surface. Only the library owner's probes
+    /// (<paramref name="requestedBy"/>) are signed in with the instance's cookies.
     /// </summary>
-    Task<YouTubeProbeOutcome> ProbeAsync(string url, CancellationToken ct = default);
+    Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -50,12 +52,12 @@ public sealed class YouTubeMetadataResolver(
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
 
-    public async Task<YouTubeProbeOutcome> ProbeAsync(string url, CancellationToken ct = default)
+    public async Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(url)) return YouTubeProbeOutcome.Failed(null, null);
         var opts = options.Value;
 
-        await using var cookies = await cookieJar.AcquireAsync(ct);
+        await using var cookies = LibraryOwner.Owns(requestedBy) ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {

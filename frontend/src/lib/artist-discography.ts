@@ -175,6 +175,26 @@ export function catalogArtistCaption(artist: { fans: number; albumCount: number 
   return artist.albumCount > 0 ? `${fans} · ${artist.albumCount} releases` : fans;
 }
 
+/**
+ * Where to settle which catalog artist a name is, when the catalog has several. An admin picks on
+ * the artist page; nobody else may store that pick, so they find the artist with Following's search.
+ */
+export function catalogChoiceAdvice(
+  artist: string,
+  admin: boolean
+): { description: string; href: string } {
+  return admin
+    ? {
+        description: 'The catalog has more than one. Pick yours on the artist page to follow it.',
+        href: `/library?artist=${encodeURIComponent(artist)}`
+      }
+    : {
+        description:
+          'The catalog has more than one. Search for yours under Following and follow it there.',
+        href: '/following'
+      };
+}
+
 /** An error's own message, else the fallback. */
 export function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;

@@ -11,7 +11,7 @@ public sealed class FakeDownloadArtworkEmbedder : IDownloadArtworkEmbedder
 {
     public List<(string FilePath, string? ImageUrl)> Calls { get; } = [];
 
-    public Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
+    public Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
     {
         Calls.Add((filePath, imageUrl));
         return Task.FromResult(false);

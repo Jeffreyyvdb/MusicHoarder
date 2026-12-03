@@ -75,15 +75,19 @@ internal static class CatalogHosts
 
     internal static bool IsGoogleVideo(string? url) => IsHttpsHostOrSubdomain(url, "googlevideo.com");
 
-    private static bool IsHttpsHostOrSubdomain(string? url, string domain)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort)
-            return false;
-        if (!string.IsNullOrEmpty(uri.UserInfo))
-            return false;
-        return uri.IdnHost.Equals(domain, StringComparison.OrdinalIgnoreCase)
-            || uri.IdnHost.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsHostOrSubdomain(string host, string domain) =>
+        host.Equals(domain, StringComparison.OrdinalIgnoreCase)
+        || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The host of an https URL on the default port with no user info; null for anything else.</summary>
+    internal static string? HttpsHostOf(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
+            && string.IsNullOrEmpty(uri.UserInfo)
+            ? uri.IdnHost
+            : null;
+
+    private static bool IsHttpsHostOrSubdomain(string? url, string domain) =>
+        HttpsHostOf(url) is { } host && IsHostOrSubdomain(host, domain);
 }
 
 /// <summary>

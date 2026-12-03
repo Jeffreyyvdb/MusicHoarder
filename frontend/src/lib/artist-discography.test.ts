@@ -5,6 +5,7 @@ import {
   acquireSummary,
   availableFilters,
   catalogArtistCaption,
+  catalogChoiceAdvice,
   discographySummary,
   filterReleases,
   followSummary,
@@ -237,5 +238,21 @@ describe('shared follow helpers', () => {
       '5.2M fans · 39 releases'
     );
     expect(catalogArtistCaption({ fans: 120, albumCount: 0 })).toBe('120 fans');
+  });
+});
+
+describe('catalogChoiceAdvice', () => {
+  it('sends an admin to the artist page, where the pick is stored', () => {
+    expect(catalogChoiceAdvice('Daft Punk', true)).toEqual({
+      description: 'The catalog has more than one. Pick yours on the artist page to follow it.',
+      href: '/library?artist=Daft%20Punk'
+    });
+  });
+
+  it('sends anyone else to the search they can follow from, never to a pick they cannot make', () => {
+    const advice = catalogChoiceAdvice('Daft Punk', false);
+
+    expect(advice.href).toBe('/following');
+    expect(advice.description).not.toContain('artist page');
   });
 });

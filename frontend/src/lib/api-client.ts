@@ -382,8 +382,9 @@ export function resetGrantors(): void {
 /**
  * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
  * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
- * "invalid_url", "demo_read_only") so callers can branch on the failure kind, while `.message`
- * stays the human-readable text for banners. `code` is null when the body had no `error` field.
+ * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
+ * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
+ * human-readable text for banners. `code` is null when the body named neither.
  */
 export class ApiError extends Error {
   readonly code: string | null;
@@ -474,8 +475,15 @@ async function throwIfFailed(path: string, response: Response): Promise<void> {
       }
       // Anything else reads as raw JSON in error banners — fall back to the code itself as
       // readable text.
+      // A problem-details body (a refused request: 409 for no hosted storage, for a full quota, for
+      // a Spotify source) names its kind in `errorCode` instead of `error`, and its `detail` is the
+      // sentence to show.
+      const problemDetail =
+        typeof body.error !== 'string' && typeof body.detail === 'string' ? body.detail : null;
+      if (code === null && typeof body.errorCode === 'string') code = body.errorCode;
       detail =
         (body.message as string) ??
+        problemDetail ??
         (typeof body.error === 'string' ? body.error.replaceAll('_', ' ') : JSON.stringify(body));
     } catch (err) {
       if (err instanceof ApiError) throw err;
@@ -4217,8 +4225,11 @@ export async function removeWishlistItem(id: number): Promise<{ message: string 
   return requestJson<{ message: string }>(`/api/wishlist/items/${id}`, { method: 'DELETE' });
 }
 
-export async function retryFailedWishlistItems(): Promise<{ reset: number }> {
-  return requestJson<{ reset: number }>('/api/wishlist/items/retry-failed', { method: 'POST' });
+/** `leftOut`: failed rows a member's request limit kept back (absent for an unlimited caller). */
+export async function retryFailedWishlistItems(): Promise<{ reset: number; leftOut?: number }> {
+  return requestJson<{ reset: number; leftOut?: number }>('/api/wishlist/items/retry-failed', {
+    method: 'POST'
+  });
 }
 
 export async function triggerWishlistDownload(): Promise<{ jobId: string }> {

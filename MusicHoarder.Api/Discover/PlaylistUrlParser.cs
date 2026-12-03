@@ -93,6 +93,12 @@ public static partial class PlaylistUrlParser
         RegexOptions.IgnoreCase)]
     private static partial Regex YouTubeListRegex();
 
+    /// <summary>A YouTube list id as <c>list=</c> carries it. Anything else never goes into a URL.</summary>
+    public static bool IsYouTubeListId(string? id) => id is not null && YouTubeListIdRegex().IsMatch(id);
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{2,128}\z")]
+    private static partial Regex YouTubeListIdRegex();
+
     [GeneratedRegex(@"^\d+$")]
     private static partial Regex NumericRegex();
 

@@ -11,6 +11,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Wishlist;
 
@@ -20,22 +21,26 @@ namespace MusicHoarder.Api.Endpoints;
 /// Single-track "add from URL": paste a Spotify track or YouTube video link, resolve it to editable
 /// metadata, then queue it for download. The download flows through the existing
 /// scan → fingerprint → enrich → build pipeline like any wishlist item — and on a Push instance, the
-/// built track auto-syncs to the public receiver. Owner-only.
+/// built track auto-syncs to the public receiver. For any account that may download: the item is the
+/// caller's own, and it is fetched into the caller's own library.
 /// </summary>
 public static class ImportEndpoints
 {
     public static IEndpointRouteBuilder MapImportEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/import").WithTags("Import").RequireAdmin();
+        var group = app.MapGroup("/api/import").WithTags("Import");
 
         group.MapPost("/resolve", async (
                 ImportResolveRequest body,
                 ISpotifyCatalogSearchService catalog,
                 IYouTubeMetadataResolver youtube,
                 MusicHoarderDbContext db,
+                ICurrentUserAccessor currentUser,
                 IOptions<SpotifyOptions> spotifyOptions,
                 CancellationToken ct) =>
             {
+                var hostDetails = HostDetails.VisibleTo(currentUser.User);
+
                 if (!ImportUrlParser.TryParse(body.Url, out var kind, out var id))
                 {
                     // A playlist is not one track, but it is something this app can add: say so, with
@@ -58,13 +63,17 @@ public static class ImportEndpoints
 
                 if (kind == ImportUrlKind.SpotifyTrack)
                 {
+                    // The caller's own stored app credentials, else the server's: a catalog lookup by
+                    // client credentials, which never touches the library owner's Spotify account.
                     var settings = await db.SpotifySettings.AsNoTracking().FirstOrDefaultAsync(ct);
                     var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
                     if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
                         return Results.UnprocessableEntity(new
                         {
                             error = "spotify_not_configured",
-                            message = "Spotify API credentials are not configured. Add them in Settings to import Spotify links.",
+                            message = hostDetails
+                                ? "Spotify API credentials are not configured. Add them in Settings to import Spotify links."
+                                : "Spotify links cannot be read on this server. Paste a YouTube link instead.",
                         });
 
                     var track = await catalog.GetTrackAsync(clientId!, clientSecret!, id, ct);
@@ -89,18 +98,19 @@ public static class ImportEndpoints
 
                 // YouTube: probe the canonical watch URL (tracking/playlist params already stripped).
                 var watchUrl = ImportUrlParser.YouTubeWatchUrl(id);
-                var probe = await youtube.ProbeAsync(watchUrl, ct);
+                var probe = await youtube.ProbeAsync(watchUrl, currentUser.UserId, ct);
                 if (!probe.Ok)
                 {
                     // Lead with the actionable hint (bot check / missing JS runtime / private / …) and
                     // fall back to a generic message; include the raw yt-dlp detail for diagnostics.
-                    var message = probe.Hint
-                        ?? "Could not read that YouTube video. It may be private, age-restricted, or yt-dlp is unavailable.";
+                    // The hint and the detail describe the server (its cookies, its yt-dlp), so only a
+                    // caller who may see the host gets them.
+                    const string generic = "Could not read that YouTube video. It may be private, age-restricted, or yt-dlp is unavailable.";
                     return Results.UnprocessableEntity(new
                     {
                         error = probe.BinaryMissing ? "youtube_unavailable" : "youtube_probe_failed",
-                        message,
-                        detail = probe.Detail,
+                        message = hostDetails ? probe.Hint ?? generic : generic,
+                        detail = hostDetails ? probe.Detail : null,
                     });
                 }
 
@@ -119,11 +129,13 @@ public static class ImportEndpoints
                     SourceUrl: watchUrl));
             })
             .WithName("ImportResolve")
-            .WithSummary("Resolve a pasted Spotify track / YouTube video URL into editable, download-ready metadata.");
+            .WithSummary("Resolve a pasted Spotify track / YouTube video URL into editable, download-ready metadata.")
+            .RequireMusicRequest();
 
         group.MapPost("/", ImportTrack)
             .WithName("ImportTrack")
-            .WithSummary("Queue a resolved track for download (creates a wishlist item and triggers a download sweep).");
+            .WithSummary("Queue a resolved track for download (creates a wishlist item and triggers a download sweep).")
+            .RequireMusicRequest();
 
         return app;
     }
@@ -175,7 +187,6 @@ public static class ImportEndpoints
         // album is what lands the track in an "Unknown Album" destination folder with no cover.
         var album = DownloadTagWriter.ResolveAlbum(FirstFilled(body.Album, deezerTrack?.AlbumName), title);
         var isrc = NullIfBlank(FirstFilled(body.Isrc, deezerTrack?.Isrc));
-        var coverUrl = NullIfBlank(FirstFilled(body.CoverUrl, deezerTrack?.CoverUrl));
         var durationMs = body.DurationMs is > 0 ? body.DurationMs.Value : deezerTrack?.DurationMs ?? 0;
 
         // Re-validate a supplied SourceUrl through the parser rather than trusting the client —
@@ -184,6 +195,8 @@ public static class ImportEndpoints
         string? sourceUrl = null;
         string? youTubeVideoId = null;
         var spotifyTrackId = string.IsNullOrWhiteSpace(body.SpotifyTrackId) ? null : body.SpotifyTrackId!.Trim();
+        if (spotifyTrackId is not null && !LibraryOwner.Owns(currentUser.UserId) && !ArchiveFormat.IsSpotifyId(spotifyTrackId))
+            return MemberRequests.SpotifyTrackIdRefusal();
         if (!string.IsNullOrWhiteSpace(body.SourceUrl))
         {
             if (!ImportUrlParser.TryParse(body.SourceUrl, out var kind, out var vid) || kind != ImportUrlKind.YouTube)
@@ -197,6 +210,14 @@ public static class ImportEndpoints
 
         var ownerId = currentUser.UserId;
         var now = DateTime.UtcNow;
+        // The downloader fetches the cover from the server, so only the library owner may name one;
+        // anyone else's is the artwork the server itself found for the track.
+        var coverUrl = LibraryOwner.Owns(ownerId)
+            ? NullIfBlank(FirstFilled(body.CoverUrl, deezerTrack?.CoverUrl))
+            : NullIfBlank(deezerTrack?.CoverUrl)
+                ?? (youTubeVideoId is null ? null : ImportUrlParser.YouTubeThumbnailUrl(youTubeVideoId));
+        // Music videos are the library owner's alone, whatever anyone else's request says.
+        var downloadMusicVideo = LibraryOwner.Owns(ownerId) ? body.DownloadMusicVideo : false;
 
         // The ISRC only identifies a track here when Deezer vouched for it; a client-typed one is not a key.
         var dedupeIsrc = NullIfBlank(deezerTrack?.Isrc);
@@ -258,7 +279,7 @@ public static class ImportEndpoints
             existing.DeezerTrackId ??= deezerTrackId;
             if (durationMs > 0) existing.DurationMs = durationMs;
             if (coverUrl is not null) existing.AlbumArt = coverUrl;
-            if (body.DownloadMusicVideo is not null) existing.DownloadMusicVideo = body.DownloadMusicVideo;
+            if (downloadMusicVideo is not null) existing.DownloadMusicVideo = downloadMusicVideo;
             // A row imported before the column existed: it is this video, so give it the key.
             if (existing.SourceUrl == sourceUrl) existing.YouTubeVideoId ??= youTubeVideoId;
             existing.UpdatedAtUtc = now;
@@ -280,7 +301,7 @@ public static class ImportEndpoints
                 Isrc = isrc,
                 DurationMs = durationMs,
                 AlbumArt = coverUrl,
-                DownloadMusicVideo = body.DownloadMusicVideo,
+                DownloadMusicVideo = downloadMusicVideo,
                 // Manually imported "right now" — sort it to the top of the wishlist (which orders
                 // by SpotifyAddedAtUtc desc) and prioritize it in the download batch.
                 SpotifyAddedAtUtc = now,
@@ -311,7 +332,7 @@ public static class ImportEndpoints
         // Kick a download sweep now. If another job is running, TryStartJob fails and the item
         // stays Pending — it's picked up when the current job finishes (auto-sweep) or on the
         // next manual "Download" trigger.
-        var jobStarted = jobManager.TryStartJob(JobType.Download, out var jobId, out _);
+        var jobStarted = DownloadKick.For(jobManager, ownerId, out var jobId);
 
         return Results.Json(
             new { wishlistItemId = item.Id, jobStarted, jobId = jobStarted ? jobId : (Guid?)null, status = item.Status.ToString() },

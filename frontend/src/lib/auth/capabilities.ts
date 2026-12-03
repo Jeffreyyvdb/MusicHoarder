@@ -36,6 +36,23 @@ export function can(
   return (user.capabilities ?? []).includes(capability);
 }
 
+/** True when the person may request music: an admin, or a non-demo account holding DownloadMusic. */
+export function canRequestMusic(
+  user: Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined
+): boolean {
+  return !isDemo(user) && can(user, 'DownloadMusic');
+}
+
+/**
+ * True when the person has the review queues (the Inbox's Tag review): an admin, and the demo, which
+ * shows the whole product. Nobody else can act on a "needs review" mark, so it is not shown to them.
+ */
+export function hasReviewQueue(
+  user: Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined
+): boolean {
+  return isAdmin(user) || isDemo(user);
+}
+
 /** What to CALL an account in the UI: the wire role, or 'Anonymous' for none. */
 export function roleLabel(role: string | null | undefined): string {
   switch (role) {

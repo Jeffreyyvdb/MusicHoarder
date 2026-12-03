@@ -1019,6 +1019,71 @@ public class WishlistServiceTests
     private static readonly Guid Member = TestUsers.FriendId;
 
     [Fact]
+    public async Task A_members_youtube_sync_queues_the_audio_without_asking_for_the_music_video()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var source = await AddYouTubeSourceAsync(db);
+        source.OwnerUserId = Member;
+        await db.SaveChangesAsync();
+        var reader = new FakeYouTubePlaylistReader();
+        reader.Playlists[YouTubeListId] = FakeYouTubePlaylistReader.Playlist(YouTubeListId, "Cool music",
+            new YouTubePlaylistEntry("ZJzr2Dsputk", "Kendrick Lamar - Alright (Official Music Video)", 415_000));
+        var service = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader, youTubeVideos: new FakeYouTubeMetadataResolver());
+
+        await service.SyncSourceAsync(Member, source, default);
+
+        Assert.False((await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadMusicVideo);
+    }
+
+    [Theory]
+    [InlineData("LL")]
+    [InlineData("WL")]
+    [InlineData("LM")]
+    [InlineData("PL x/../y")]
+    public async Task A_members_source_on_an_account_list_is_never_read_and_the_library_owners_still_is(string listId)
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var members = await AddYouTubeSourceAsync(db);
+        members.OwnerUserId = Member;
+        members.YouTubePlaylistId = listId;
+        var libraryOwners = await AddYouTubeSourceAsync(db);
+        libraryOwners.YouTubePlaylistId = listId;
+        await db.SaveChangesAsync();
+        var reader = new FakeYouTubePlaylistReader();
+        reader.Playlists[listId] = FakeYouTubePlaylistReader.Playlist(listId, "Liked videos",
+            new YouTubePlaylistEntry("aaaaaaaaaaa", "X - A", 200_000));
+        var service = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader, youTubeVideos: new FakeYouTubeMetadataResolver());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SyncSourceAsync(Member, members, default));
+        Assert.Empty(reader.Reads);
+
+        await service.SyncSourceAsync(Owner, libraryOwners, default);
+        Assert.Equal([(listId, (int?)null)], reader.Reads);
+    }
+
+    [Theory]
+    [InlineData("LL")]
+    [InlineData("wl")]
+    [InlineData("LM")]
+    public async Task A_member_cannot_subscribe_to_an_account_list_and_the_library_owner_can(string listId)
+    {
+        await using var db = CreateDbContext();
+        var reader = new FakeYouTubePlaylistReader();
+        reader.Playlists[listId] = FakeYouTubePlaylistReader.Playlist(listId, "Liked videos");
+        var service = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateOrUpdateSourceAsync(Member, WishlistSourceType.YouTubePlaylist, listId, autoSync: true, default));
+        Assert.Empty(reader.Reads);
+        Assert.Empty(await db.WishlistSources.IgnoreQueryFilters().ToListAsync());
+
+        var source = await service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.YouTubePlaylist, listId, autoSync: true, default);
+        Assert.Equal("Liked videos", source.Name);
+    }
+
+    [Fact]
     public async Task A_members_Deezer_sync_adds_up_to_their_quota_and_the_rest_once_requests_have_downloaded()
     {
         await using var db = CreateDbContext();

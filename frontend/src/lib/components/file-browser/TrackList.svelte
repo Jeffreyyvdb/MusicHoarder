@@ -2,6 +2,8 @@
   import { untrack, type Snippet } from 'svelte';
   import { ArrowDown, ArrowUp, Clock, Heart, ListMusic, Pause, Play } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import { page } from '$app/state';
+  import { hasReviewQueue } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -74,6 +76,7 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
+  const showsReview = $derived(hasReviewQueue(page.data.user));
 
   function artistHref(s: ApiSong): string {
     return `/library?artist=${encodeURIComponent(artistOf(s))}`;
@@ -377,7 +380,8 @@
           {@const isLoaded = playerStore.currentSong?.id === song.id}
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
           {@const isLiked = Boolean(song.likedAtUtc)}
-          {@const needsReview = mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+          {@const needsReview =
+            showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
           {#if compact}
             <!-- Phone row: 48pt art, title over "artist · album", a trailing ⋯. The row is
                  two siblings, never nested controls: the main button (tap rule) and the menu. -->

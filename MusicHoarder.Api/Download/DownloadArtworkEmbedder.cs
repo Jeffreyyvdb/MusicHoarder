@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
+using MusicHoarder.Api.Catalog;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Download;
 
@@ -11,9 +13,10 @@ public interface IDownloadArtworkEmbedder
     /// Downloads <paramref name="imageUrl"/> and embeds it as the file's front cover. No-op when the
     /// URL is blank, the image is unusable, or the file already carries artwork. Best-effort: every
     /// failure is logged and swallowed — artwork never fails a download. Returns true when art was
-    /// written.
+    /// written. For anyone but the library owner (<paramref name="requestedBy"/>) the URL came from
+    /// someone the server does not trust to aim its requests, so only a known artwork CDN is fetched.
     /// </summary>
-    Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default);
+    Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -27,23 +30,41 @@ public interface IDownloadArtworkEmbedder
 /// art travel with the file: the scanner flags <c>HasCoverArt</c>, and the build's
 /// <see cref="Artwork.AlbumCoverWriter"/> writes it out as the destination folder's <c>cover.jpg</c>.
 /// </para>
+/// <para>
+/// Another account's artwork is fetched through <paramref name="artworkCdnClient"/>, which must not
+/// follow redirects (one could leave the allow-list), only from <see cref="ArtworkCdnHosts"/> and only up
+/// to <see cref="MaxArtworkBytes"/>, because the image ends up readable through that account's cover route.
+/// </para>
 /// </summary>
 public sealed class DownloadArtworkEmbedder(
     HttpClient httpClient,
+    HttpClient artworkCdnClient,
     IOptions<MusicEnricherOptions> options,
     ILogger<DownloadArtworkEmbedder> logger) : IDownloadArtworkEmbedder
 {
-    public async Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
+    internal const int MaxArtworkBytes = 8 * 1024 * 1024;
+
+    public async Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(imageUrl))
             return false;
+
+        var url = imageUrl.Trim();
+        var forLibraryOwner = LibraryOwner.Owns(requestedBy);
+        if (!forLibraryOwner && !ArtworkCdnHosts.Allows(url))
+        {
+            logger.LogDebug(
+                "Download artwork for {Path} skipped: {Url} is not a known artwork CDN",
+                filePath, LogSanitizer.ForLog(imageUrl));
+            return false;
+        }
 
         try
         {
             if (HasPicture(filePath))
                 return false;
 
-            var bytes = await DownloadAsync(imageUrl.Trim(), ct);
+            var bytes = forLibraryOwner ? await DownloadAsync(url, ct) : await DownloadFromCdnAsync(url, ct);
             if (bytes is null)
                 return false;
 
@@ -102,14 +123,47 @@ public sealed class DownloadArtworkEmbedder(
         }
 
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
-        // Below the floor it's a placeholder or an error page, not a cover (ytimg soft-404s a missing
-        // thumbnail variant with a tiny image rather than a 404).
-        if (bytes.Length < options.Value.ExternalCoverArtMinImageBytes)
+        return AboveFloor(bytes);
+    }
+
+    private async Task<byte[]?> DownloadFromCdnAsync(string url, CancellationToken ct)
+    {
+        using var response = await artworkCdnClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxArtworkBytes)
         {
-            logger.LogDebug("Download artwork rejected: {Bytes} bytes is below the minimum", bytes.Length);
+            logger.LogDebug(
+                "Download artwork fetch refused ({Status}, {Length} bytes) for {Url}",
+                (int)response.StatusCode, response.Content.Headers.ContentLength, LogSanitizer.ForLog(url));
             return null;
         }
 
-        return bytes;
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        var bytes = await CatalogPreviewService.ReadCappedAsync(body, MaxArtworkBytes, ct);
+        return bytes is null ? null : AboveFloor(bytes);
     }
+
+    // Below the floor it's a placeholder or an error page, not a cover (ytimg soft-404s a missing
+    // thumbnail variant with a tiny image rather than a 404).
+    private byte[]? AboveFloor(byte[] bytes)
+    {
+        if (bytes.Length >= options.Value.ExternalCoverArtMinImageBytes)
+            return bytes;
+        logger.LogDebug("Download artwork rejected: {Bytes} bytes is below the minimum", bytes.Length);
+        return null;
+    }
+}
+
+/// <summary>
+/// The image CDNs whose artwork the catalogs hand out: Spotify's album and playlist images, YouTube's
+/// and YouTube Music's thumbnails, Deezer's covers.
+/// </summary>
+internal static class ArtworkCdnHosts
+{
+    private static readonly string[] Hosts = ["i.scdn.co", "mosaic.scdn.co", "i.ytimg.com", "lh3.googleusercontent.com"];
+    private static readonly string[] Domains = ["ggpht.com", "dzcdn.net"];
+
+    internal static bool Allows(string? url) =>
+        CatalogHosts.HttpsHostOf(url) is { } host
+        && (Hosts.Contains(host, StringComparer.OrdinalIgnoreCase)
+            || Domains.Any(domain => CatalogHosts.IsHostOrSubdomain(host, domain)));
 }

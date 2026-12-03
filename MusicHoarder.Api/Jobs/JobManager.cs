@@ -81,10 +81,26 @@ public class JobManager
             FullMode = BoundedChannelFullMode.DropOldest
         });
 
+    private readonly Channel<bool> _downloadWakeChannel =
+        Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
+        {
+            FullMode = BoundedChannelFullMode.DropWrite
+        });
+
     public ChannelReader<Guid> ScanTriggers => _scanChannel.Reader;
     public ChannelReader<Guid> FingerprintTriggers => _fingerprintChannel.Reader;
     public ChannelReader<Guid> BuildTriggers => _buildChannel.Reader;
     public ChannelReader<Guid> DownloadTriggers => _downloadChannel.Reader;
+
+    /// <summary>What the download worker's idle wait listens to beside its triggers (<see cref="WakeDownloads"/>).</summary>
+    public ChannelReader<bool> DownloadWakes => _downloadWakeChannel.Reader;
+
+    /// <summary>
+    /// Has the download worker look for work now instead of at its next idle poll. Unlike
+    /// <see cref="TryStartJob"/> it starts nothing and leaves a paused step paused: the worker decides
+    /// as it does on a poll, so the feature switch, auto-download and the pause all still hold.
+    /// </summary>
+    public void WakeDownloads() => _downloadWakeChannel.Writer.TryWrite(true);
 
     // Scan jobs that must cascade into fingerprint→enrich→build even when AutoStartPipeline is off —
     // set for explicit acquisitions (URL import / wishlist download), where the user asked for the

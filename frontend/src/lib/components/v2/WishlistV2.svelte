@@ -106,6 +106,13 @@
     SlidersHorizontal,
     X
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import {
+    hasRequestsInFlight,
+    hasSourcesSyncing,
+    watchRequestsInFlight
+  } from '#lib/wishlist-progress.ts';
   import {
     albumCompletionSummary,
     fetchWishlist,
@@ -128,6 +135,7 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { retryFailedSummary, wishlistCountLabel } from '#lib/wishlist-copy.ts';
   import { formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
 
   type Filter = WishlistItemStatus | 'All';
@@ -163,6 +171,10 @@
   let total = $state(0);
   // Album completion's queue, kept apart from the list you curated. Collapsed by default: it's
   // machinery you occasionally want to inspect, not something to scroll past every visit.
+  // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
+  // whole instance, so they are the admin's; a member requests and retries their own items.
+  const admin = $derived(isAdmin(page.data.user));
+
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
@@ -320,7 +332,9 @@
       // outnumber real wishlist rows by orders of magnitude and would consume every page.
       const [mine, fill] = await Promise.all([
         fetchWishlist(status, 0, 200, 'user'),
-        fetchWishlist(status, 0, 200, 'albumfill')
+        admin
+          ? fetchWishlist(status, 0, 200, 'albumfill')
+          : Promise.resolve({ items: [] as WishlistItem[], total: 0 })
       ]);
       items = mine.items;
       total = mine.total;
@@ -370,6 +384,17 @@
     return poll(() => void loadItems(true), 3000);
   });
 
+  // Nobody but an admin is told about a run, so their own waiting rows keep the list fresh, and so
+  // does a source just added, whose rows the background read has not saved yet.
+  const sourcesSyncing = $derived(!admin && hasSourcesSyncing(sources));
+  const requestsInFlight = $derived(!admin && (hasRequestsInFlight(items) || sourcesSyncing));
+  $effect(() =>
+    watchRequestsInFlight(requestsInFlight, () => {
+      void loadItems(true);
+      if (sourcesSyncing) void loadSources();
+    })
+  );
+
   async function onTriggerDownload() {
     triggering = true;
     banner = null;
@@ -390,10 +415,9 @@
     retryingFailed = true;
     banner = null;
     try {
-      const { reset } = await retryFailedWishlistItems();
       banner = {
         type: 'success',
-        message: `Requeued ${reset} item${reset === 1 ? '' : 's'} — use “Download now” to retry.`
+        message: retryFailedSummary(await retryFailedWishlistItems(), admin)
       };
       await loadItems();
     } catch (err) {
@@ -586,7 +610,9 @@
 
   const downloadingNow = $derived(progress?.download?.status === 'Running');
   // Show the toggle/hint only when the feature is available on this deployment.
-  const showAutoDownloadControl = $derived(downloadsEnabled === true && autoDownload !== null);
+  const showAutoDownloadControl = $derived(
+    admin && downloadsEnabled === true && autoDownload !== null
+  );
   const sectionsPending = $derived(!compact && !(sourcesSettled && settingsSettled));
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
@@ -617,9 +643,8 @@
     // Nothing until the list has loaded: "0 queued" over a spinner is not a status.
     if (error) return undefined;
     if (loading) return null;
-    const n = visibleTotal.toLocaleString();
     const parts = [
-      statusFilter === 'All' ? `${n} queued` : `${n} ${STATUS_LABEL[statusFilter].toLowerCase()}`
+      wishlistCountLabel(visibleTotal, statusFilter === 'All' ? null : STATUS_LABEL[statusFilter])
     ];
     if (failedCount > 0) parts.push(`${failedCount.toLocaleString()} failed`);
     if (downloadingNow) parts.push(`downloading ${progress?.downloaded ?? 0}`);
@@ -646,15 +671,17 @@
 
 {#snippet downloadAction()}
   {#if compact}
-    <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
-    <Button
-      size="icon"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-      aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
-    </Button>
+    {#if admin}
+      <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
+      <Button
+        size="icon"
+        onclick={onTriggerDownload}
+        disabled={triggering || downloadingNow}
+        aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
+      >
+        {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
+      </Button>
+    {/if}
   {:else}
     <Button
       variant="outline"
@@ -669,19 +696,21 @@
         />{/if}
       <span class="text-nav-sm">Retry failed</span>
     </Button>
-    <Button
-      size="sm"
-      class="h-8 gap-1.5 px-2.5"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
-          class="size-4"
-        />{/if}
-      <span class="text-nav-sm"
-        >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+    {#if admin}
+      <Button
+        size="sm"
+        class="h-8 gap-1.5 px-2.5"
+        onclick={onTriggerDownload}
+        disabled={triggering || downloadingNow}
       >
-    </Button>
+        {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
+            class="size-4"
+          />{/if}
+        <span class="text-nav-sm"
+          >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+        >
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 

@@ -210,7 +210,7 @@ public class WishlistDownloadProcessor(
                         // image / YouTube thumbnail). yt-dlp embeds nothing, and the build's cover pass
                         // searches the external providers by album — which finds nothing for a one-off
                         // single. Network + disk only, and never fails the download.
-                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, token);
+                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, item.OwnerUserId, token);
                     }
                     // Companion music video: a second yt-dlp fetch, pinned to the exact video the audio
                     // came from when the audio provider knows it (SourceId), else the item's pasted

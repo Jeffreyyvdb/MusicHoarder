@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
@@ -61,12 +62,16 @@ public sealed record ArtistDiscographyResponse(
 /// <summary>
 /// An artist's discography as the artist page shows it: every release the trusted catalog artist
 /// lists, folded by edition, each annotated with what the owner already has and what is on its way.
-/// Reads the caller's own rows through the ambient owner filter.
+/// Reads the caller's own rows through the ambient owner filter. Which catalog artist the name is, is
+/// an instance-wide answer that only the library owner's songs may settle, and a stored answer says
+/// what that library holds, so anyone else is never shown it: their artist is linked by their own
+/// follow, or offered as unconfirmed candidates.
 /// </summary>
 public sealed class ArtistDiscographyService(
     MusicHoarderDbContext db,
     IDeezerCatalogService deezer,
     ArtistCatalogResolver resolver,
+    ICurrentUserAccessor currentUser,
     IOptions<MusicEnricherOptions> options,
     IProviderRegistry? providerRegistry = null)
 {
@@ -96,14 +101,17 @@ public sealed class ArtistDiscographyService(
         ArtistCatalogDto catalog;
         IReadOnlyList<ArtistCandidateDto> candidates = [];
         string? deezerArtistId;
-        if (follow is not null && await TrustedLinkAsync(artistKey, ct) is null)
+        var forLibraryOwner = LibraryOwner.Owns(currentUser.UserId);
+        if (follow is not null && (!forLibraryOwner || await TrustedLinkAsync(artistKey, ct) is null))
         {
             deezerArtistId = follow.DeezerArtistId;
             catalog = new ArtistCatalogDto("followed", follow.DeezerArtistId, follow.Name, follow.PictureUrl, 0);
         }
         else
         {
-            var resolution = await resolver.ResolveAsync(artistName, owned, ct);
+            var resolution = forLibraryOwner
+                ? await resolver.ResolveAsync(artistName, owned, ct)
+                : await resolver.CandidatesOnlyAsync(artistName, ct);
             var link = resolution.Link;
             deezerArtistId = resolution.IsTrusted ? link.DeezerArtistId : null;
             catalog = new ArtistCatalogDto(StatusName(link.Status), deezerArtistId, link.Name, link.PictureUrl, link.Fans);
@@ -158,8 +166,11 @@ public sealed class ArtistDiscographyService(
         var artistKeys = new[] { artistKey, TitleNormalizer.NormalizeForSearch(catalogName) }
             .Where(k => k.Length > 0).Distinct().ToList();
         var albumKeys = releases.Select(r => TitleNormalizer.NormalizeForSearch(r.Title)).Distinct().ToList();
+        // Canonical albums are the library owner's catalog (anyone else's requests carry no canonical
+        // album), so only their page counts tracks and queued items from it.
+        var readsCanonical = LibraryOwner.Owns(currentUser.UserId);
         var canonical = await db.CanonicalAlbums.AsNoTracking()
-            .Where(a => artistKeys.Contains(a.ArtistKey) && albumKeys.Contains(a.AlbumKey))
+            .Where(a => readsCanonical && artistKeys.Contains(a.ArtistKey) && albumKeys.Contains(a.AlbumKey))
             .Select(a => new { a.Id, a.AlbumKey, a.ResolvedTrackCount, a.Status })
             .ToListAsync(ct);
         var canonicalByAlbum = canonical
