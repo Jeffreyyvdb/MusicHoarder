@@ -33,7 +33,22 @@ public interface IDeezerCatalogService
     /// <summary>Artist search hits with portrait URLs (<c>GET /search/artist</c>).</summary>
     Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default);
 
-    /// <summary>Fetches an album with its full tracklist (<c>GET /album/{id}</c>); null if not found.</summary>
+    /// <summary>Album search for a free-text query with the caller's own limit (1-50): hits carry
+    /// cover, kind and track count. A failed request reads as no hits.</summary>
+    Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumsAsync(string query, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
+
+    /// <summary>Artist search for a free-text query with the caller's own limit (1-50).</summary>
+    Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>([]);
+
+    /// <summary>An artist's most played tracks (<c>GET /artist/{id}/top</c>), most played first. Null
+    /// when the request failed, which is not the same as an artist with no tracks.</summary>
+    Task<IReadOnlyList<DeezerCatalogTrack>?> GetArtistTopTracksAsync(string artistId, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeezerCatalogTrack>?>(null);
+
+    /// <summary>Fetches an album with its full tracklist (<c>GET /album/{id}</c>, then
+    /// <c>/album/{id}/tracks</c> for a list longer than the 25 tracks the album embeds); null if not found.</summary>
     Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default);
 
     /// <summary>An artist by id (<c>GET /artist/{id}</c>), or null.</summary>

@@ -104,37 +104,103 @@ public sealed class DeezerCatalogService(
         return json is null ? null : DeezerCatalogJson.ParseFirstAlbumId(json);
     }
 
-    public async Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default)
+    public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) =>
+        string.IsNullOrWhiteSpace(album) ? Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]) : SearchAlbumsAsync($"{artist} {album}".Trim(), 5, ct);
+
+    public async Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumsAsync(string query, int limit, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(album)) return [];
-        var query = $"{artist} {album}".Trim();
-        var json = await GetAsync($"{BaseUrl}/search/album?q={Uri.EscapeDataString(query)}&limit=5", ct);
-        return json is null ? [] : DeezerCatalogJson.ParseAlbumCandidates(json);
+        if (string.IsNullOrWhiteSpace(query)) return [];
+
+        limit = Math.Clamp(limit, 1, 50);
+        var cacheKey = $"deezer_album_search:{HashKey($"{limit}|{query}")}";
+        if (cache.TryGetValue(cacheKey, out IReadOnlyList<DeezerAlbumCandidate>? cached) && cached is not null)
+            return cached;
+
+        var json = await GetAsync($"{BaseUrl}/search/album?q={Uri.EscapeDataString(query)}&limit={limit}", ct);
+        if (json is null) return [];
+        var candidates = DeezerCatalogJson.ParseAlbumCandidates(json);
+        CacheFor(cacheKey, candidates, options.Value.DeezerApiSearchCacheMinutes);
+        return candidates;
     }
 
-    public async Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return [];
+    public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) =>
+        SearchArtistsAsync(name, 5, ct);
 
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
-        var cacheKey = $"deezer_artist_search:{hash}";
+    public async Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+
+        limit = Math.Clamp(limit, 1, 50);
+        var cacheKey = $"deezer_artist_search:{HashKey($"{limit}|{query}")}";
         if (cache.TryGetValue(cacheKey, out IReadOnlyList<DeezerArtistCandidate>? cached) && cached is not null)
             return cached;
 
-        var json = await GetAsync($"{BaseUrl}/search/artist?q={Uri.EscapeDataString(name)}&limit=5", ct);
-        var candidates = json is null ? [] : DeezerCatalogJson.ParseArtistCandidates(json);
-        cache.Set(cacheKey, candidates, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, options.Value.DeezerApiSearchCacheMinutes)),
-        });
+        var json = await GetAsync($"{BaseUrl}/search/artist?q={Uri.EscapeDataString(query)}&limit={limit}", ct);
+        if (json is null) return [];
+        var candidates = DeezerCatalogJson.ParseArtistCandidates(json);
+        CacheFor(cacheKey, candidates, options.Value.DeezerApiSearchCacheMinutes);
         return candidates;
+    }
+
+    public async Task<IReadOnlyList<DeezerCatalogTrack>?> GetArtistTopTracksAsync(string artistId, int limit, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(artistId)) return null;
+
+        limit = Math.Clamp(limit, 1, 50);
+        var cacheKey = $"deezer_artist_top:{artistId}:{limit}";
+        if (cache.TryGetValue(cacheKey, out IReadOnlyList<DeezerCatalogTrack>? cached) && cached is not null)
+            return cached;
+
+        var json = await GetAsync($"{BaseUrl}/artist/{Uri.EscapeDataString(artistId)}/top?limit={limit}", ct);
+        if (json is null) return null;
+        var tracks = DeezerCatalogJson.ParseSearchResponse(json);
+        CacheFor(cacheKey, tracks, Math.Clamp(options.Value.DeezerBrowseCacheMinutes, 1, 60));
+        return tracks;
     }
 
     public async Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(albumId)) return null;
+
+        var cacheKey = $"deezer_album:{albumId}";
+        if (cache.TryGetValue(cacheKey, out DeezerAlbumDetail? cached) && cached is not null)
+            return cached;
+
         var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}", ct);
-        return json is null ? null : DeezerCatalogJson.ParseAlbum(json);
+        var album = json is null ? null : DeezerCatalogJson.ParseAlbum(json);
+        if (album is null) return null;
+
+        // The embedded list stops at 25 tracks and carries no disc or position.
+        var complete = true;
+        if (album.TrackCount > album.Tracks.Count)
+        {
+            var tracks = await GetAlbumTracksAsync(albumId, album.TrackCount, ct);
+            if (tracks is null)
+                complete = false;
+            else
+                album = album with { Tracks = tracks };
+        }
+
+        // A tracklist that could not be completed is served but not remembered.
+        if (complete)
+            CacheFor(cacheKey, album, Math.Clamp(options.Value.DeezerBrowseCacheMinutes, 1, 60));
+        return album;
+    }
+
+    private async Task<IReadOnlyList<DeezerAlbumTrackItem>?> GetAlbumTracksAsync(string albumId, int expected, CancellationToken ct)
+    {
+        const int pageSize = 100;
+        var all = new List<DeezerAlbumTrackItem>();
+        for (var index = 0; index < 10_000; index += pageSize)
+        {
+            var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}/tracks?index={index}&limit={pageSize}", ct);
+            var page = json is null ? null : DeezerCatalogJson.ParseAlbumTracksPage(json);
+            if (page is null) return null;
+            all.AddRange(page.Value.Tracks);
+            if (!page.Value.HasNext || page.Value.Tracks.Count == 0 || all.Count >= expected) break;
+        }
+
+        return all;
     }
 
     public async Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default)
@@ -407,10 +473,13 @@ public sealed class DeezerCatalogService(
         return null;
     }
 
-    private static string BuildSearchCacheKey(string query, int limit)
-    {
-        var raw = $"{limit}|{query}";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-        return $"deezer_search:{hash}";
-    }
+    private static string BuildSearchCacheKey(string query, int limit) => $"deezer_search:{HashKey($"{limit}|{query}")}";
+
+    private static string HashKey(string raw) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+
+    private void CacheFor<T>(string cacheKey, T value, int minutes) =>
+        cache.Set(cacheKey, value, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, minutes)),
+        });
 }

@@ -61,18 +61,50 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>(ArtistSearchResults);
 
+    public List<DeezerAlbumCandidate> AlbumSearchResults { get; } = [];
+
+    /// <summary>Thrown by the artist, album, top-track and release reads when set, as a transport failure would.</summary>
+    public Exception? ArtistSearchFailure { get; set; }
+    public Exception? AlbumSearchFailure { get; set; }
+    public Exception? TopTracksFailure { get; set; }
+    public Exception? ReleasesFailure { get; set; }
+    public Exception? AlbumFailure { get; set; }
+    public Exception? ArtistFailure { get; set; }
+
+    /// <summary>An artist's top tracks by artist id; an id mapped to null simulates an unreadable listing.</summary>
+    public Dictionary<string, List<DeezerCatalogTrack>?> TopTracks { get; } = new(StringComparer.Ordinal);
+
+    public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default) =>
+        ArtistSearchFailure is { } failure
+            ? Task.FromException<IReadOnlyList<DeezerArtistCandidate>>(failure)
+            : Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>(ArtistSearchResults.Take(limit).ToList());
+
+    public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumsAsync(string query, int limit, CancellationToken ct = default) =>
+        AlbumSearchFailure is { } failure
+            ? Task.FromException<IReadOnlyList<DeezerAlbumCandidate>>(failure)
+            : Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>(AlbumSearchResults.Take(limit).ToList());
+
+    public Task<IReadOnlyList<DeezerCatalogTrack>?> GetArtistTopTracksAsync(string artistId, int limit, CancellationToken ct = default) =>
+        TopTracksFailure is { } failure
+            ? Task.FromException<IReadOnlyList<DeezerCatalogTrack>?>(failure)
+            : Task.FromResult<IReadOnlyList<DeezerCatalogTrack>?>(
+                TopTracks.TryGetValue(artistId, out var tracks) ? tracks?.Take(limit).ToList() : []);
+
     /// <summary>Awaited before each artist read, so a test can hold two requests at that point.</summary>
     public Func<Task>? BeforeArtistRead { get; set; }
 
     public async Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default)
     {
         if (BeforeArtistRead is not null) await BeforeArtistRead();
+        if (ArtistFailure is { } failure) throw failure;
         return ArtistSearchResults.FirstOrDefault(a => a.Id == artistId);
     }
 
     public Task<IReadOnlyList<DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
-            ArtistReleases.TryGetValue(artistId, out var releases) ? releases : []);
+        ReleasesFailure is { } failure
+            ? Task.FromException<IReadOnlyList<DeezerArtistRelease>?>(failure)
+            : Task.FromResult<IReadOnlyList<DeezerArtistRelease>?>(
+                ArtistReleases.TryGetValue(artistId, out var releases) ? releases : []);
 
     public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);
@@ -83,6 +115,7 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public async Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default)
     {
         if (BeforeAlbumRead is not null) await BeforeAlbumRead();
+        if (AlbumFailure is { } failure) throw failure;
         return Albums.GetValueOrDefault(albumId);
     }
 
