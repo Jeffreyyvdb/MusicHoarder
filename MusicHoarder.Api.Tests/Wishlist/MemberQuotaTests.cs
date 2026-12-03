@@ -526,7 +526,7 @@ public sealed class MemberQuotaTests
             gateDb, Limits(requests: 2).Value, new QuotaHolder(Member, Exempt: false), default);
 
         await using var handlerDb = SharedContext(name);
-        var retryTask = WishlistEndpoints.RetryItem(item.Id, handlerDb, new TestCurrentUserAccessor(MemberUser), Limits(requests: 2), default);
+        var retryTask = WishlistEndpoints.RetryItem(item.Id, handlerDb, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default);
 
         // Give RetryItem time to read the row and park on the admission lock, then delete the row.
         await Task.Delay(50);
@@ -557,7 +557,7 @@ public sealed class MemberQuotaTests
 
         await using (var db = database.NewContextFor(MemberUser))
         {
-            var result = await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), Limits(requests: 1), default);
+            var result = await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 1), default);
             Assert.Equal(new RetryBody(1, 1), Value<RetryBody>(result));
         }
 

@@ -450,6 +450,56 @@ public sealed class MemberRequestTests
     }
 
     [Fact]
+    public async Task A_members_artist_page_counts_their_own_queued_wishlist_tracks()
+    {
+        await using var db = NewContext(MemberUser);
+        db.FollowedArtists.Add(new FollowedArtist
+        {
+            OwnerUserId = Member, DeezerArtistId = "real", Name = "Daft Punk", ArtistKey = "daft punk",
+            FollowedAtUtc = DateTime.UtcNow,
+        });
+        db.WishlistItems.AddRange(
+            new WishlistItem
+            {
+                OwnerUserId = Member, Origin = WishlistItemOrigin.ArtistRequest,
+                Artist = "Daft Punk", Album = "Discovery", Title = "One More Time",
+                Status = WishlistItemStatus.Pending, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+            },
+            new WishlistItem
+            {
+                OwnerUserId = Member, Origin = WishlistItemOrigin.ArtistRequest,
+                Artist = "Daft Punk", Album = "Discovery", Title = "Aerodynamic",
+                Status = WishlistItemStatus.Failed, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+            });
+        await db.SaveChangesAsync();
+
+        var page = await Discography(db, DaftPunkCatalog(), MemberUser).BuildAsync("Daft Punk", default);
+        var release = Assert.Single(page.Releases);
+        Assert.Equal(1, release.QueuedTracks);
+        Assert.Equal(1, release.FailedTracks);
+    }
+
+    [Fact]
+    public async Task A_member_cannot_import_a_direct_youtube_video_that_fails_an_anonymous_probe()
+    {
+        await using var db = NewContext(MemberUser);
+        var result = await ImportEndpoints.ImportTrack(
+            new ImportTrackRequest(null, "Private Track", "Artist", null, null, null, null, null, VideoUrl, null),
+            db, new TestCurrentUserAccessor(MemberUser), new JobManager(), new FakeDeezerCatalogService(),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            {
+                StorageMode = StorageMode.Hosted,
+                EnableWishlistDownloads = true,
+                DownloadDirectory = "/downloads",
+            }),
+            default,
+            youTubeProbe: new UnreadableYouTube());
+
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
     public async Task The_library_owners_artist_page_still_reads_the_stored_link()
     {
         await using var db = ArtistTestKit.NewContext();

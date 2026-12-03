@@ -70,11 +70,12 @@ public sealed class YouTubePlaylistReader(
         var opts = options.Value;
         var url = PlaylistUrl(playlistId.Trim());
 
-        await using var cookies = LibraryOwner.Owns(requestedBy) ? await cookieJar.AcquireAsync(ct) : null;
+        var forOwner = LibraryOwner.Owns(requestedBy);
+        await using var cookies = forOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {
-            var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false);
+            var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous: !forOwner);
             psi.ArgumentList.Add("--flat-playlist");
             psi.ArgumentList.Add("--dump-single-json");
             psi.ArgumentList.Add("--no-warnings");

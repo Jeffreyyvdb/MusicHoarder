@@ -64,7 +64,10 @@ public class YtDlpDownloadProvider(
             var target = DirectUrl(req);
             if (target is null)
             {
-                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, cookiesPath, ct);
+                // Run YouTube search anonymously for non-owners so search results never reflect the
+                // library owner's signed-in session; cookies remain scoped to the single-video fetch.
+                var searchCookies = req.IsLibraryOwner ? cookiesPath : null;
+                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, searchCookies, anonymous: !req.IsLibraryOwner, ct);
                 if (picked is null)
                     return nothingToDownload!;
                 target = ImportUrlParser.YouTubeWatchUrl(picked.Id);
@@ -217,9 +220,9 @@ public class YtDlpDownloadProvider(
     /// the result to hand back when there is nothing to download: Missing lets the next provider try.
     /// </summary>
     private async Task<(MusicVideoDownloader.SearchCandidate? Picked, DownloadResult? NothingToDownload)> ResolveSearchAsync(
-        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, CancellationToken ct)
+        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, bool anonymous, CancellationToken ct)
     {
-        var outcome = await YtDlpSearch.RunAsync(opts, req, cookiesPath, ct);
+        var outcome = await YtDlpSearch.RunAsync(opts, req, cookiesPath, ct, anonymous: anonymous);
         var query = YtDlpSearch.BuildQuery(req);
 
         switch (outcome.Status)

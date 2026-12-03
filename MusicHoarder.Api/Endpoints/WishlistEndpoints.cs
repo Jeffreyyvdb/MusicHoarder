@@ -1,4 +1,5 @@
 using MusicHoarder.Api.Providers;
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -15,6 +16,20 @@ namespace MusicHoarder.Api.Endpoints;
 
 public static class WishlistEndpoints
 {
+    private static readonly ConcurrentDictionary<int, byte> InFlightSnapshots = new();
+    private static readonly SemaphoreSlim SnapshotConcurrency = new(4, 4);
+
+    private static CancellationToken TryGetStoppingToken(IServiceProvider services)
+    {
+        try
+        {
+            return services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
+        }
+        catch (InvalidOperationException)
+        {
+            return CancellationToken.None;
+        }
+    }
     public static IEndpointRouteBuilder MapWishlistEndpoints(this IEndpointRouteBuilder app)
     {
         // Every route here but the two the instance's operator runs (album completion, the download
@@ -143,6 +158,7 @@ public static class WishlistEndpoints
                 MusicHoarderDbContext db,
                 IOptions<MusicEnricherOptions> options,
                 ILoggerFactory loggerFactory,
+                HttpContext http,
                 CancellationToken ct) =>
             {
                 // Accept both the Spotify shape ({ type, playlistId }, archived Spotify playlists too) and
@@ -182,46 +198,65 @@ public static class WishlistEndpoints
                     var source = await wishlist.CreateOrUpdateSourceAsync(ownerId, type, playlistId, body.AutoSync ?? false, ct);
 
                     var sourceId = source.Id;
-                    _ = Task.Run(async () =>
+                    var stopping = TryGetStoppingToken(http.RequestServices);
+                    // Deduplicate concurrent snapshots for the same source and bound parallel snapshot
+                    // work so repeated POSTs cannot fan out unbounded background scrapes.
+                    if (InFlightSnapshots.TryAdd(sourceId, 0))
                     {
-                        using var scope = scopeFactory.CreateScope();
-                        var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
-                        try
+                        _ = Task.Run(async () =>
                         {
-                            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-                            var svc = scope.ServiceProvider.GetRequiredService<IWishlistService>();
-                            var src = await db.WishlistSources
-                                .IgnoreQueryFilters()
-                                .FirstOrDefaultAsync(s => s.Id == sourceId, CancellationToken.None);
-                            if (src is not null)
+                            var acquired = false;
+                            try
                             {
-                                var result = await svc.SyncSourceAsync(ownerId, src, CancellationToken.None);
-
-                                // Wake the download worker now rather than waiting its idle poll, so a
-                                // just-added source's tracks start fetching immediately. Gated by the
-                                // feature switch (config) + the auto-download runtime setting (mirrors the
-                                // worker's own auto-sweep gate). Anyone but the library owner only wakes
-                                // the worker, which applies those gates itself.
-                                var jobManager = scope.ServiceProvider.GetRequiredService<JobManager>();
-                                if (!LibraryOwner.Owns(ownerId))
+                                await SnapshotConcurrency.WaitAsync(stopping);
+                                acquired = true;
+                                using var scope = scopeFactory.CreateScope();
+                                var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
+                                var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+                                var svc = scope.ServiceProvider.GetRequiredService<IWishlistService>();
+                                var src = await db.WishlistSources
+                                    .IgnoreQueryFilters()
+                                    .FirstOrDefaultAsync(s => s.Id == sourceId, stopping);
+                                if (src is not null)
                                 {
-                                    if (result.Added > 0)
-                                        jobManager.WakeDownloads();
-                                    return;
-                                }
+                                    var result = await svc.SyncSourceAsync(ownerId, src, stopping);
 
-                                var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
-                                var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
-                                var autoDownload = (await runtime.GetAsync(CancellationToken.None)).AutoDownloadWishlist;
-                                if (result.Added > 0 && opts.EnableWishlistDownloads && autoDownload)
-                                    jobManager.TryStartJob(JobType.Download, out _, out _);
+                                    // Wake the download worker now rather than waiting its idle poll, so a
+                                    // just-added source's tracks start fetching immediately. Gated by the
+                                    // feature switch (config) + the auto-download runtime setting (mirrors the
+                                    // worker's own auto-sweep gate). Anyone but the library owner only wakes
+                                    // the worker, which applies those gates itself.
+                                    var jobManager = scope.ServiceProvider.GetRequiredService<JobManager>();
+                                    if (!LibraryOwner.Owns(ownerId))
+                                    {
+                                        if (result.Added > 0)
+                                            jobManager.WakeDownloads();
+                                        return;
+                                    }
+
+                                    var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
+                                    var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
+                                    var autoDownload = (await runtime.GetAsync(stopping)).AutoDownloadWishlist;
+                                    if (result.Added > 0 && opts.EnableWishlistDownloads && autoDownload)
+                                        jobManager.TryStartJob(JobType.Download, out _, out _);
+                                }
                             }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "Background wishlist snapshot failed for source {SourceId} (auto-sync will retry)", sourceId);
-                        }
-                    });
+                            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+                            {
+                            }
+                            catch (Exception ex)
+                            {
+                                var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
+                                logger.LogWarning(ex, "Background wishlist snapshot failed for source {SourceId} (auto-sync will retry)", sourceId);
+                            }
+                            finally
+                            {
+                                if (acquired)
+                                    SnapshotConcurrency.Release();
+                                InFlightSnapshots.TryRemove(sourceId, out _);
+                            }
+                        }, CancellationToken.None);
+                    }
 
                     return Results.Json(new { sourceId, queued = true }, statusCode: StatusCodes.Status202Accepted);
                 }

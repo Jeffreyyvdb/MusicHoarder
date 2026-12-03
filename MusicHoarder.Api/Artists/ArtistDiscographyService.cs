@@ -178,11 +178,37 @@ public sealed class ArtistDiscographyService(
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
         var canonicalIds = canonical.Select(a => a.Id).ToList();
-        var queue = await db.WishlistItems.AsNoTracking()
-            .Where(w => w.CanonicalAlbumId != null && canonicalIds.Contains(w.CanonicalAlbumId!.Value))
-            .GroupBy(w => new { CanonicalAlbumId = w.CanonicalAlbumId!.Value, w.Status })
-            .Select(g => new { g.Key.CanonicalAlbumId, g.Key.Status, Count = g.Count() })
-            .ToListAsync(ct);
+        var queue = canonicalIds.Count == 0
+            ? []
+            : await db.WishlistItems.AsNoTracking()
+                .Where(w => w.CanonicalAlbumId != null && canonicalIds.Contains(w.CanonicalAlbumId!.Value))
+                .GroupBy(w => new { CanonicalAlbumId = w.CanonicalAlbumId!.Value, w.Status })
+                .Select(g => new { g.Key.CanonicalAlbumId, g.Key.Status, Count = g.Count() })
+                .ToListAsync(ct);
+
+        // Non-owner requests carry no CanonicalAlbumId, so count their own wishlist rows by normalized
+        // release title (scoped by the ambient per-user filter and matched to this artist).
+        var artistKeySet = artistKeys.ToHashSet(StringComparer.Ordinal);
+        var albumKeySet = albumKeys.ToHashSet(StringComparer.Ordinal);
+        var memberQueueByAlbum = new Dictionary<string, List<(WishlistItemStatus Status, int Count)>>(StringComparer.Ordinal);
+        if (!readsCanonical && albumKeySet.Count > 0)
+        {
+            var memberItems = await db.WishlistItems.AsNoTracking()
+                .Where(w => w.Album != null && w.CanonicalAlbumId == null)
+                .Select(w => new { w.Album, w.Artist, w.Status })
+                .ToListAsync(ct);
+            foreach (var g in memberItems
+                .Select(w => (AlbumKey: TitleNormalizer.NormalizeForSearch(w.Album), ArtistKey: TitleNormalizer.NormalizeForSearch(w.Artist), w.Status))
+                .Where(x => albumKeySet.Contains(x.AlbumKey)
+                    && (artistKeySet.Contains(x.ArtistKey) || artistKeySet.Any(k => x.ArtistKey.Contains(k, StringComparison.Ordinal))))
+                .GroupBy(x => x.AlbumKey, StringComparer.Ordinal))
+            {
+                memberQueueByAlbum[g.Key] = g
+                    .GroupBy(x => x.Status)
+                    .Select(s => (s.Key, s.Count()))
+                    .ToList();
+            }
+        }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var result = new List<ArtistReleaseDto>(releases.Count);
@@ -201,7 +227,9 @@ public sealed class ArtistDiscographyService(
             int? total = fetched.Count > 0 ? fetched.Max(r => r.ResolvedTrackCount) : null;
             if (total is null && release.Kind == ArtistReleaseKinds.Single && ownedTracks > 0) total = ownedTracks;
 
-            var mine = queue.Where(q => ids.Contains(q.CanonicalAlbumId)).ToList();
+            var mine = readsCanonical
+                ? queue.Where(q => ids.Contains(q.CanonicalAlbumId)).Select(q => (q.Status, q.Count)).ToList()
+                : memberQueueByAlbum.GetValueOrDefault(albumKey) ?? [];
             int Count(params WishlistItemStatus[] statuses) => mine.Where(q => statuses.Contains(q.Status)).Sum(q => q.Count);
 
             result.Add(new ArtistReleaseDto(

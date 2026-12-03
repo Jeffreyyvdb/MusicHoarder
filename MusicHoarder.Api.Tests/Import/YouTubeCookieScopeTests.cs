@@ -48,6 +48,33 @@ public sealed class YouTubeCookieScopeTests
         Assert.Equal(1, jar.Acquired);
     }
 
+    [Fact]
+    public void Anonymous_yt_dlp_invocations_ignore_config_and_strip_credential_extra_args()
+    {
+        var opts = new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dest",
+            YtDlpPath = "/nonexistent/yt-dlp",
+            YtDlpExtraArgs = "--cookies /secret/c.txt --cookies-from-browser chrome --username=bob --password pw --netrc --config-locations /etc/yt.conf --extractor-args youtube:player_client=web",
+        };
+
+        var anon = MusicHoarder.Api.Download.YtDlpProcess.Create(opts, cookiesPath: "/secret/lease.txt", includeThrottle: false, anonymous: true);
+        Assert.Contains("--ignore-config", anon.ArgumentList);
+        Assert.DoesNotContain("--cookies", anon.ArgumentList);
+        Assert.DoesNotContain("/secret/lease.txt", anon.ArgumentList);
+        Assert.DoesNotContain("/secret/c.txt", anon.ArgumentList);
+        Assert.DoesNotContain("--cookies-from-browser", anon.ArgumentList);
+        Assert.DoesNotContain("chrome", anon.ArgumentList);
+        Assert.DoesNotContain("--username=bob", anon.ArgumentList);
+        Assert.DoesNotContain("--password", anon.ArgumentList);
+        Assert.DoesNotContain("pw", anon.ArgumentList);
+        Assert.DoesNotContain("--netrc", anon.ArgumentList);
+        Assert.DoesNotContain("--config-locations", anon.ArgumentList);
+        Assert.Contains("--extractor-args", anon.ArgumentList);
+        Assert.Contains("youtube:player_client=web", anon.ArgumentList);
+    }
+
     private sealed class CountingJar : IYtDlpCookieJar
     {
         public int Acquired { get; private set; }

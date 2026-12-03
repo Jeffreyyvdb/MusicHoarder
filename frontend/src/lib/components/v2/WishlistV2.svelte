@@ -111,6 +111,7 @@
   import {
     hasRequestsInFlight,
     hasSourcesSyncing,
+    onWishlistActivity,
     watchRequestsInFlight
   } from '#lib/wishlist-progress.ts';
   import {
@@ -330,16 +331,27 @@
     try {
       // Two separate paged requests, not one list partitioned client-side: album-fill items can
       // outnumber real wishlist rows by orders of magnitude and would consume every page.
-      const [mine, fill] = await Promise.all([
+      const [mine, fill, pendingProbe, downloadingProbe] = await Promise.all([
         fetchWishlist(status, 0, 200, 'user'),
         admin
           ? fetchWishlist(status, 0, 200, 'albumfill')
-          : Promise.resolve({ items: [] as WishlistItem[], total: 0 })
+          : Promise.resolve({ items: [] as WishlistItem[], total: 0 }),
+        !admin && status !== undefined
+          ? fetchWishlist('Pending', 0, 1, 'user')
+          : Promise.resolve(null),
+        !admin && status !== undefined
+          ? fetchWishlist('Downloading', 0, 1, 'user')
+          : Promise.resolve(null)
       ]);
       items = mine.items;
       total = mine.total;
       albumFillItems = fill.items;
       albumFillTotal = fill.total;
+      unfilteredInFlight =
+        !admin &&
+        (status === undefined
+          ? hasRequestsInFlight(mine.items)
+          : (pendingProbe?.total ?? 0) > 0 || (downloadingProbe?.total ?? 0) > 0);
     } catch (err) {
       if (!quiet) {
         error = err instanceof Error ? err.message : 'Failed to load wishlist';
@@ -362,7 +374,9 @@
   });
 
   // Live download progress: refresh the list when a download run finishes.
+  // Non-admins receive only idle SSE frames from /api/enrichment/progress, so skip the stream for them.
   $effect(() => {
+    if (!admin) return;
     let wasRunning = false;
     const close = openProgressStream((snapshot) => {
       progress = snapshot;
@@ -377,6 +391,14 @@
     return () => close();
   });
 
+  // Reload when a track or playlist is added from another surface (e.g. the top bar's Add from link).
+  $effect(() =>
+    onWishlistActivity(() => {
+      void loadItems(true);
+      void loadSources();
+    })
+  );
+
   // While a download run is active, poll the list so rows move Pending → Downloading → Downloaded
   // live instead of only refreshing once the run completes. Quiet reload = no spinner flicker.
   $effect(() => {
@@ -384,10 +406,13 @@
     return poll(() => void loadItems(true), 3000);
   });
 
-  // Nobody but an admin is told about a run, so their own waiting rows keep the list fresh, and so
-  // does a source just added, whose rows the background read has not saved yet.
+  // Nobody but an admin is told about a run, so their own waiting rows (regardless of active status
+  // filter) keep the list fresh, and so does a source just added whose rows have not saved yet.
+  let unfilteredInFlight = $state(false);
   const sourcesSyncing = $derived(!admin && hasSourcesSyncing(sources));
-  const requestsInFlight = $derived(!admin && (hasRequestsInFlight(items) || sourcesSyncing));
+  const requestsInFlight = $derived(
+    !admin && (unfilteredInFlight || hasRequestsInFlight(items) || sourcesSyncing)
+  );
   $effect(() =>
     watchRequestsInFlight(requestsInFlight, () => {
       void loadItems(true);
@@ -1148,22 +1173,26 @@
           >
         </div>
         {#if item.lastError && failed}
-          {@const why = describeDownloadError(item.lastError)}
-          <p class="text-footnote mt-0.5 md:text-xs">
-            <span class="text-destructive-text">{why.summary}</span>
-            {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
-          </p>
-          <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
-          <details class="text-footnote relative z-10 md:text-xs">
-            <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
-            <summary
-              class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
-            >
-              Details
-            </summary>
-            <pre
-              class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
-          </details>
+          {#if admin}
+            {@const why = describeDownloadError(item.lastError)}
+            <p class="text-footnote mt-0.5 md:text-xs">
+              <span class="text-destructive-text">{why.summary}</span>
+              {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
+            </p>
+            <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
+            <details class="text-footnote relative z-10 md:text-xs">
+              <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
+              <summary
+                class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
+              >
+                Details
+              </summary>
+              <pre
+                class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+            </details>
+          {:else}
+            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{item.lastError}</p>
+          {/if}
         {/if}
         {#if item.status === 'Failed'}
           <div class="text-footnote text-muted-foreground mt-0.5 truncate md:text-xs">

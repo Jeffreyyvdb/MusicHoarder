@@ -10,6 +10,7 @@ using MusicHoarder.Api.Listening;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Wishlist;
 
@@ -96,7 +97,12 @@ public static class ArtistDiscographyEndpoints
     {
         var opts = options.Value;
         if (!opts.EnableWishlistDownloads)
-            return Results.Conflict(new { message = "Downloads are off on this server (MusicEnricher:EnableWishlistDownloads)." });
+            return Results.Conflict(new
+            {
+                message = HostDetails.VisibleTo(currentUser.User)
+                    ? "Downloads are off on this server (MusicEnricher:EnableWishlistDownloads)."
+                    : "Downloads are disabled on this server.",
+            });
         if (string.IsNullOrWhiteSpace(body.Artist) || body.Releases is not { Count: > 0 })
             return Results.BadRequest(new { message = "artist and at least one release are required" });
 

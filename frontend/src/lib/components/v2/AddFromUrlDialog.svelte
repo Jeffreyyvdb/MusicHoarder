@@ -25,6 +25,7 @@
     type DiscoverResolveResult,
     type ImportResolveResult
   } from '#lib/api-client.ts';
+  import { notifyWishlistActivity } from '#lib/wishlist-progress.ts';
 
   let {
     open = $bindable(false),
@@ -131,6 +132,7 @@
     error = null;
     try {
       await subscribeToResolvedPlaylist(p);
+      notifyWishlistActivity();
       playlist = { ...p, subscribed: true };
       done =
         p.provider === 'youtube'
@@ -168,6 +170,7 @@
       done = res.jobStarted
         ? 'Downloading now — it’ll appear in your library once processed.'
         : 'Queued — it’ll download on the next sweep.';
+      notifyWishlistActivity();
       // Reset the preview so another link starts clean.
       resolved = null;
       url = '';

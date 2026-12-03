@@ -76,6 +76,8 @@ public class WishlistService(
     public async Task<WishlistSource> CreateOrUpdateSourceAsync(
         Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
     {
+        if (!LibraryOwner.Owns(ownerId) && MemberRequests.ReadsTheLibraryOwnersSpotify(type))
+            throw new InvalidOperationException("Live Spotify sources are only available to the library owner.");
         if (type == WishlistSourceType.Playlist && string.IsNullOrWhiteSpace(playlistId))
             throw new InvalidOperationException("A playlistId is required for a playlist source.");
         if (type == WishlistSourceType.SpotifyArchivePlaylist && !ArchiveFormat.IsSpotifyId(playlistId))
@@ -217,6 +219,8 @@ public class WishlistService(
     private async Task<WishlistSyncResult> SyncSpotifySourceAsync(
         Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct, int? maxPages)
     {
+        if (!LibraryOwner.Owns(ownerId))
+            return new WishlistSyncResult(source.Id, 0, 0);
         // Dedupe against everything already on the owner's wishlist (any source). The set is also
         // seeded as we insert, so a track that recurs within the same fetch counts as already-present.
         var existingIds = await db.WishlistItems

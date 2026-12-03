@@ -163,7 +163,7 @@ function toggle(next: PreviewTrack, allowFull = true): void {
   fullAllowed = allowFull;
   source = 'clip';
   warmed = null;
-  full = resolved.has(next.deezerId) ? { status: 'ready' } : { status: 'waiting' };
+  full = allowFull && resolved.has(next.deezerId) ? { status: 'ready' } : { status: 'waiting' };
   load(el, catalogPreviewUrl(next.deezerId));
 }
 
@@ -188,7 +188,7 @@ function togglePause(): void {
 
 /** Switch the current track from its clip to the whole song, from the start. */
 function playFull(): void {
-  if (!audio || !track || full.status !== 'ready') return;
+  if (!fullAllowed || !audio || !track || full.status !== 'ready') return;
   source = 'full';
   load(audio, catalogFullUrl(track.deezerId));
 }

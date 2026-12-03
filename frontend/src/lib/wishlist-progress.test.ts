@@ -4,6 +4,8 @@ import {
   FIRST_SYNC_WAIT_MS,
   hasRequestsInFlight,
   hasSourcesSyncing,
+  notifyWishlistActivity,
+  onWishlistActivity,
   REQUESTS_POLL_MS,
   watchRequestsInFlight
 } from '#lib/wishlist-progress.ts';
@@ -97,5 +99,15 @@ describe('watchRequestsInFlight', () => {
     setVisibility('visible');
     expect(reload).toHaveBeenCalledTimes(1);
     stop?.();
+  });
+
+  it('notifies subscribed Wishlist views when activity occurs outside the page', () => {
+    const listener = vi.fn();
+    const unsub = onWishlistActivity(listener);
+    notifyWishlistActivity();
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsub();
+    notifyWishlistActivity();
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

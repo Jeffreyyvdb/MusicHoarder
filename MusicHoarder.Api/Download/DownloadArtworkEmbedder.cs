@@ -111,9 +111,13 @@ public sealed class DownloadArtworkEmbedder(
         return tagFile.Tag.Pictures?.Length > 0;
     }
 
+    private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(15);
+
     private async Task<byte[]?> DownloadAsync(string url, CancellationToken ct)
     {
-        using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(FetchTimeout);
+        using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
         if (!response.IsSuccessStatusCode)
         {
             logger.LogDebug(
@@ -122,13 +126,15 @@ public sealed class DownloadArtworkEmbedder(
             return null;
         }
 
-        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        var bytes = await response.Content.ReadAsByteArrayAsync(budget.Token);
         return AboveFloor(bytes);
     }
 
     private async Task<byte[]?> DownloadFromCdnAsync(string url, CancellationToken ct)
     {
-        using var response = await artworkCdnClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(FetchTimeout);
+        using var response = await artworkCdnClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxArtworkBytes)
         {
             logger.LogDebug(
@@ -137,8 +143,8 @@ public sealed class DownloadArtworkEmbedder(
             return null;
         }
 
-        await using var body = await response.Content.ReadAsStreamAsync(ct);
-        var bytes = await CatalogPreviewService.ReadCappedAsync(body, MaxArtworkBytes, ct);
+        await using var body = await response.Content.ReadAsStreamAsync(budget.Token);
+        var bytes = await CatalogPreviewService.ReadCappedAsync(body, MaxArtworkBytes, budget.Token);
         return bytes is null ? null : AboveFloor(bytes);
     }
 

@@ -147,13 +147,27 @@ public static class ImportEndpoints
         JobManager jobManager,
         IDeezerCatalogService deezer,
         IOptions<MusicEnricherOptions> options,
-        CancellationToken ct)
+        CancellationToken ct,
+        IYouTubeMetadataResolver? youTubeProbe = null)
     {
         var opts = options.Value;
+        var showsHostDetails = HostDetails.VisibleTo(currentUser.User);
         if (!opts.EnableWishlistDownloads)
-            return Results.Conflict(new { error = "downloads_disabled", message = "Downloads are disabled (MusicEnricher:EnableWishlistDownloads)." });
+            return Results.Conflict(new
+            {
+                error = "downloads_disabled",
+                message = showsHostDetails
+                    ? "Downloads are disabled (MusicEnricher:EnableWishlistDownloads)."
+                    : "Downloads are disabled on this server.",
+            });
         if (string.IsNullOrWhiteSpace(opts.DownloadDirectory))
-            return Results.Conflict(new { error = "no_download_directory", message = "No download directory is configured (MusicEnricher:DownloadDirectory)." });
+            return Results.Conflict(new
+            {
+                error = "no_download_directory",
+                message = showsHostDetails
+                    ? "No download directory is configured (MusicEnricher:DownloadDirectory)."
+                    : "Downloads are not configured on this server.",
+            });
 
         // A Deezer track fills whatever the body left blank, so a client can send the id alone.
         var deezerTrackId = string.IsNullOrWhiteSpace(body.DeezerTrackId) ? null : body.DeezerTrackId.Trim();
@@ -203,6 +217,21 @@ public static class ImportEndpoints
                 return Results.BadRequest(new { error = "invalid_url", message = "Source URL must be a valid YouTube link." });
             sourceUrl = ImportUrlParser.YouTubeWatchUrl(vid);
             youTubeVideoId = vid;
+
+            // Establish public visibility anonymously before queueing a member's direct YouTube video
+            // URL, so a video readable only by the library owner's cookies cannot be imported by id.
+            if (!LibraryOwner.Owns(currentUser.UserId) && youTubeProbe is not null)
+            {
+                var probe = await youTubeProbe.ProbeAsync(sourceUrl, currentUser.UserId, ct);
+                if (!probe.Ok && !probe.BinaryMissing)
+                {
+                    return Results.Problem(
+                        title: "Video not available",
+                        detail: "That YouTube video is not publicly available.",
+                        statusCode: StatusCodes.Status422UnprocessableEntity,
+                        extensions: new Dictionary<string, object?> { ["errorCode"] = "youtube_video_unavailable" });
+                }
+            }
         }
 
         if (spotifyTrackId is null && sourceUrl is null && deezerTrackId is null)

@@ -172,7 +172,7 @@ public class WishlistDownloadProcessor(
                 new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
                 async (item, token) =>
                 {
-                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl);
+                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner);
                     // Provider chain: fall through to the next provider on NotFound, and also when the
                     // provider itself could not be reached (down / mid-redeploy) — remembering the
                     // first such provider so the item can be offered to it again later. A transient

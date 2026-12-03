@@ -287,7 +287,9 @@ public static class DiscoverEndpoints
             return Results.NotFound(new
             {
                 error = "not_found",
-                message = "Could not resolve that Spotify playlist via the live API, and the Spotify Playlist Archive is switched off in Settings.",
+                message = spotifyApi is null
+                    ? "Spotify playlists are not available on this server right now."
+                    : "Could not resolve that Spotify playlist via the live API, and the Spotify Playlist Archive is switched off in Settings.",
             });
         }
 

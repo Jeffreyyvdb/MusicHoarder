@@ -665,8 +665,6 @@ const GROUP_TABS: NavTab[] = NAV_GROUPS.map((g) => ({
   ...(g.id === 'chats' ? { badge: 'chats' as const } : {})
 }));
 
-const INBOX_TAB = GROUP_TABS.find((t) => t.id === 'inbox') ?? null;
-
 const CHATS_TAB = (() => {
   const tab = GROUP_TABS.find((t) => t.id === 'chats');
   if (!tab) throw new Error('nav: no Chats tab');
@@ -752,7 +750,7 @@ export function findTab(id: string): NavTab | null {
 function rootTabOf(url: ReadonlyURL, user: NavAudience): NavTab | null {
   const path = strip(url.pathname);
   if (usesGroupTabs(user)) {
-    if (path === '/inbox') return isInboxHub(url) ? INBOX_TAB : null;
+    if (path === '/inbox' && !isInboxHub(url)) return null;
     return tabsFor(user).find((t) => t.root === path) ?? null;
   }
   // /library is the Albums tab only as the grid: an album page, an artist view and the source

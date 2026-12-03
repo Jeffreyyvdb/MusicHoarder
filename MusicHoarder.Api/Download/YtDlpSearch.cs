@@ -63,9 +63,9 @@ internal static class YtDlpSearch
 
     /// <summary>Flat search (no per-video fetch) and pick. The caller logs and maps the outcome.</summary>
     internal static async Task<YtDlpSearchOutcome> RunAsync(
-        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, CancellationToken ct)
+        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, CancellationToken ct, bool anonymous = false)
     {
-        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false);
+        var psi = YtDlpProcess.Create(opts, anonymous ? null : cookiesPath, includeThrottle: false, anonymous: anonymous);
         psi.ArgumentList.Add("--flat-playlist");
         psi.ArgumentList.Add("-J");
         psi.ArgumentList.Add(BuildQuery(req));

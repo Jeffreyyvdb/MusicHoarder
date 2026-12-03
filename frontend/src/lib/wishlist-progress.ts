@@ -43,3 +43,18 @@ export function watchRequestsInFlight(
   if (!inFlight) return;
   return poll(reload, REQUESTS_POLL_MS);
 }
+
+const activityListeners = new Set<() => void>();
+
+/** Notify mounted Wishlist views that a track or source was just added (e.g. from the top bar). */
+export function notifyWishlistActivity(): void {
+  for (const listener of activityListeners) listener();
+}
+
+/** Subscribe to additions made outside the Wishlist view; returns an unsubscribe function. */
+export function onWishlistActivity(listener: () => void): () => void {
+  activityListeners.add(listener);
+  return () => {
+    activityListeners.delete(listener);
+  };
+}
