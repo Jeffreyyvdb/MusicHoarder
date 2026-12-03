@@ -105,6 +105,8 @@ public sealed class ArtistReleaseQueuer(
 
         // What the owner has: the album's own tracks (under its album key), and for a single or an EP
         // anything of the artist's by that title — a single is usually a cut of an album already owned.
+        if (!shared)
+            _songs = null;
         var artistSongs = await ArtistSongsAsync(ownerId, artistName, ct);
         var albumKey = canonical.AlbumKey;
         var albumSongs = artistSongs
@@ -193,13 +195,20 @@ public sealed class ArtistReleaseQueuer(
 
             if (previewMissing.Count > 0)
             {
-                spotifyIds = await ResolveSpotifyIdsAsync(canonical, previewMissing.Select(m => m.Track).ToList(), previewClaims.SpotifyIds, ct);
+                spotifyIds = await ResolveSpotifyIdsAsync(canonical, previewMissing.Select(m => m.Track).ToList(), new HashSet<string>(previewClaims.SpotifyIds, StringComparer.Ordinal), ct);
                 isrcs = await ResolveIsrcsAsync(previewMissing.Where(m => !spotifyIds.ContainsKey(m.Track.Id)).Select(m => m.DeezerId), ct);
             }
         }
 
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var room = admission.Room.Remaining;
+        if (followedRelease is not null && admission.Room.Limit is not null
+            && db.Entry(followedRelease).IsKeySet
+            && await db.Entry(followedRelease).GetDatabaseValuesAsync(ct) is { } persisted)
+        {
+            followedRelease.TracksQueued = persisted.GetValue<int>(nameof(FollowedArtistRelease.TracksQueued));
+            trackRoom = Math.Max(0, trackBudget - followedRelease.TracksQueued);
+        }
         int requeued = 0, capped = 0;
         var hitQuota = false;
         if (requeueFailed)
@@ -225,7 +234,9 @@ public sealed class ArtistReleaseQueuer(
             }
         }
 
-        // Refresh claims under the admission lock so concurrent inserts are never duplicated.
+        // The preview may predate another admitted request from this owner.
+        if (admission.Room.Limit is not null)
+            _claims = null;
         var claims = await ClaimsAsync(ownerId, ct);
 
         var missing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();

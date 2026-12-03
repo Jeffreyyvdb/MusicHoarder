@@ -194,10 +194,22 @@ public class WishlistService(
         /// <summary>Records on the source whether tracks are still left out (<see cref="WishlistSource.CutShortByQuota"/>).</summary>
         public void Record(WishlistSource source, bool readWholeList)
         {
-            if (CutShort)
-                source.CutShortByQuota = true;
-            else if (readWholeList)
-                source.CutShortByQuota = false;
+            if (!CutShort && !readWholeList)
+                return;
+            if ((holder.Exempt || options.MemberMaxOutstandingRequests <= 0) && !source.CutShortByQuota)
+                return;
+
+            source.CutShortByQuota = CutShort;
+            db.Entry(source).Property(s => s.CutShortByQuota).IsModified = true;
+        }
+
+        public async Task PersistFirstOmissionAsync(WishlistSource source, CancellationToken ct)
+        {
+            if (LeftOut != 1)
+                return;
+
+            Record(source, readWholeList: false);
+            await db.SaveChangesAsync(ct);
         }
     }
 
@@ -412,6 +424,7 @@ public class WishlistService(
                 });
                 added++;
             }
+            budget.Record(source, readWholeList: false);
             await db.SaveChangesAsync(ct);
         }
 
@@ -506,6 +519,7 @@ public class WishlistService(
                 if (recordedThroughSpotify.Count == 0)
                 {
                     budget.LeaveOut();
+                    await budget.PersistFirstOmissionAsync(source, ct);
                     continue;
                 }
             }
@@ -533,7 +547,11 @@ public class WishlistService(
                     alreadyPresent++;
                     continue;
                 }
-                if (!budget.TryTake()) continue;
+                if (!budget.TryTake())
+                {
+                    await budget.PersistFirstOmissionAsync(source, ct);
+                    continue;
+                }
                 var item = new WishlistItem
                 {
                     OwnerUserId = ownerId,
@@ -640,7 +658,6 @@ public class WishlistService(
 
         var added = 0;
         var alreadyPresent = 0;
-        var markedCutShort = source.CutShortByQuota;
         foreach (var entry in playlist.Entries)
         {
             ct.ThrowIfCancellationRequested();
@@ -653,14 +670,7 @@ public class WishlistService(
             if (budget.Spent)
             {
                 budget.LeaveOut();
-                if (!markedCutShort)
-                {
-                    // Persist CutShortByQuota immediately so a crash or failure mid-playlist never
-                    // strands a one-time import (AutoSync=false) without a resume marker.
-                    source.CutShortByQuota = true;
-                    await db.SaveChangesAsync(ct);
-                    markedCutShort = true;
-                }
+                await budget.PersistFirstOmissionAsync(source, ct);
                 continue;
             }
 
@@ -687,12 +697,7 @@ public class WishlistService(
                 }
                 if (!budget.TryTake())
                 {
-                    if (!markedCutShort)
-                    {
-                        source.CutShortByQuota = true;
-                        await db.SaveChangesAsync(ct);
-                        markedCutShort = true;
-                    }
+                    await budget.PersistFirstOmissionAsync(source, ct);
                     continue;
                 }
                 var now = DateTime.UtcNow;

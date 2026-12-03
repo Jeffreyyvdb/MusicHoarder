@@ -309,7 +309,12 @@ public static class ArtistDiscographyEndpoints
         var holder = QuotaHolder.Of(currentUser);
         var follows = await MemberQuotas.FollowsAsync(db, options.Value, holder, ct);
         if (follows.IsFull)
-            return MemberQuotas.FollowRefusal(follows);
+        {
+            existing = await db.FollowedArtists.FirstOrDefaultAsync(f => f.DeezerArtistId == deezerId, ct);
+            return existing is not null
+                ? Results.Ok(await discography.ToDtoAsync(existing, ct))
+                : MemberQuotas.FollowRefusal(follows);
+        }
 
         var artist = await deezer.GetArtistAsync(deezerId, ct);
         if (artist is null || string.IsNullOrWhiteSpace(artist.Name))
