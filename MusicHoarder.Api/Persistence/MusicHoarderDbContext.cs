@@ -143,6 +143,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<DirectoryPreference> DirectoryPreferences { get; set; } = null!;
     public DbSet<SpotifySettings> SpotifySettings { get; set; } = null!;
     public DbSet<SpotifyTrackLibraryMatch> SpotifyTrackLibraryMatches { get; set; } = null!;
+    public DbSet<SpotifyLikeMirror> SpotifyLikeMirrors { get; set; } = null!;
     public DbSet<WishlistSource> WishlistSources { get; set; } = null!;
     public DbSet<WishlistItem> WishlistItems { get; set; } = null!;
     public DbSet<FollowedArtist> FollowedArtists { get; set; } = null!;
@@ -545,6 +546,19 @@ public class MusicHoarderDbContext : DbContext
                 .HasFilter("\"SpotifyAddedAtUtc\" IS NOT NULL");
 
             entity.HasQueryFilter(m => !hasUser || m.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<SpotifyLikeMirror>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.OwnerUserId, e.SongId }).IsUnique();
+
+            entity.HasOne(e => e.Song)
+                .WithMany()
+                .HasForeignKey(e => e.SongId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 
         modelBuilder.Entity<WishlistSource>(entity =>

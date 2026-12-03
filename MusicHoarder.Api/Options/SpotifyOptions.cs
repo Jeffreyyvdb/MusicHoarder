@@ -111,6 +111,14 @@ public class SpotifyOptions
     public bool AutoLikeMatchedSongs { get; set; } = false;
 
     /// <summary>
+    /// How often (minutes) the Spotify like mirror sweeps, 0 = no periodic sweep (a like or unlike made
+    /// here still wakes it). The sweep saves the owner's MusicHoarder likes to Spotify Liked Songs and
+    /// removes them on unlike, and picks up likes written by other paths (Navidrome, instance sync, the
+    /// auto-like above).
+    /// </summary>
+    public int LikeMirrorIntervalMinutes { get; set; } = 30;
+
+    /// <summary>
     /// How often the wishlist sync runs a <em>full</em> sweep — every auto-synced source (Liked Songs
     /// and playlists) paged to completion, so playlist edits and any likes the fast poll's shallow
     /// window missed are reconciled (0 = disabled, no sync at all).

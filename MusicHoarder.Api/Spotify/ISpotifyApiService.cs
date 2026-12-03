@@ -13,6 +13,22 @@ public interface ISpotifyApiService
     /// doesn't exist.
     /// </summary>
     Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default);
+
+    /// <summary>The connected account's Spotify user id (<c>GET /me</c>).</summary>
+    Task<string> GetCurrentUserIdAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether each track is in the account's Liked Songs, in order. The Library endpoints replaced
+    /// <c>/me/tracks</c> in February 2026, and the old ones answer a bare 403 to a development-mode app.
+    /// At most <see cref="SpotifyApiService.MaxLibraryUris"/> tracks per call.
+    /// </summary>
+    Task<IReadOnlyList<bool>> AreTracksSavedAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+
+    /// <summary>Saves tracks to Liked Songs (needs <c>user-library-modify</c>). At most <see cref="SpotifyApiService.MaxLibraryUris"/> per call.</summary>
+    Task SaveTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+
+    /// <summary>Removes tracks from Liked Songs (needs <c>user-library-modify</c>). At most <see cref="SpotifyApiService.MaxLibraryUris"/> per call.</summary>
+    Task RemoveSavedTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
 }
 
 /// <summary>

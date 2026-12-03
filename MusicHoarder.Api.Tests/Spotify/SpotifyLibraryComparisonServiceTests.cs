@@ -459,6 +459,11 @@ public class SpotifyLibraryComparisonServiceTests
 
     private sealed class StubSpotifyApiService(SpotifyLikedSongsResponse likedSongs) : ISpotifyApiService
     {
+        public Task<string> GetCurrentUserIdAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<bool>> AreTracksSavedAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SaveTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task RemoveSavedTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
             var items = likedSongs.Items.Skip(offset).Take(limit).ToList();

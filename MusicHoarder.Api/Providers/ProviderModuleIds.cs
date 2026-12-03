@@ -72,6 +72,7 @@ public static class ProviderModuleIds
     // External integrations
     public const string IntegrationDiscoverArchive = "integration:discover-archive";
     public const string IntegrationNavidrome = "integration:navidrome";
+    public const string IntegrationSpotifyLikes = "integration:spotify-likes";
 
     public static string ForEnrichmentProvider(string providerName) => providerName switch
     {

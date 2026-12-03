@@ -25,6 +25,7 @@ public class SpotifyApiService(
     private static readonly TimeSpan PlaylistsCacheTtl = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RateLimitDefaultDelay = TimeSpan.FromSeconds(5);
     private const int MaxRetries = 3;
+    public const int MaxLibraryUris = 40;
 
     public async Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
     {
@@ -111,13 +112,44 @@ public class SpotifyApiService(
         }
     }
 
-    private async Task<string> SendAuthenticatedRequestAsync(string url, CancellationToken ct)
+    public async Task<string> GetCurrentUserIdAsync(CancellationToken ct = default)
+    {
+        var json = await SendAuthenticatedRequestAsync($"{BaseUrl}/me", ct);
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.GetProperty("id").GetString()
+            ?? throw new InvalidOperationException("Spotify /me returned no account id.");
+    }
+
+    public async Task<IReadOnlyList<bool>> AreTracksSavedAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
+    {
+        var json = await SendAuthenticatedRequestAsync($"{BaseUrl}/me/library/contains?uris={LibraryUris(trackIds)}", ct);
+        using var doc = JsonDocument.Parse(json);
+        var saved = doc.RootElement.EnumerateArray().Select(e => e.GetBoolean()).ToList();
+        if (saved.Count != trackIds.Count)
+            throw new InvalidOperationException("Spotify returned a different number of answers than tracks asked about.");
+        return saved;
+    }
+
+    public Task SaveTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) =>
+        SendAuthenticatedRequestAsync($"{BaseUrl}/me/library?uris={LibraryUris(trackIds)}", ct, HttpMethod.Put);
+
+    public Task RemoveSavedTracksAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) =>
+        SendAuthenticatedRequestAsync($"{BaseUrl}/me/library?uris={LibraryUris(trackIds)}", ct, HttpMethod.Delete);
+
+    private static string LibraryUris(IReadOnlyList<string> trackIds)
+    {
+        if (trackIds.Count is 0 or > MaxLibraryUris)
+            throw new ArgumentOutOfRangeException(nameof(trackIds), $"Spotify takes 1 to {MaxLibraryUris} tracks per call.");
+        return string.Join(',', trackIds.Select(id => Uri.EscapeDataString($"spotify:track:{id}")));
+    }
+
+    private async Task<string> SendAuthenticatedRequestAsync(string url, CancellationToken ct, HttpMethod? method = null)
     {
         var accessToken = await GetAccessTokenAsync(ct);
 
         for (var attempt = 0; attempt <= MaxRetries; attempt++)
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            var request = new HttpRequestMessage(method ?? HttpMethod.Get, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
             var response = await httpClient.SendAsync(request, ct);

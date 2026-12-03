@@ -155,13 +155,14 @@ public static class SongsEndpoints
     /// <para>
     /// The Navidrome and instance-sync enqueues stay strictly inside the owns-it branch. Those
     /// mirror the library owner's own taste to their own servers; pushing a guest's like there
-    /// would silently star tracks in the owner's Navidrome that the owner never liked.
+    /// would silently star tracks in the owner's Navidrome that the owner never liked. The same holds
+    /// for <see cref="ISpotifyLikeMirrorTrigger"/>, which never lets anyone else's like reach Spotify.
     /// </para>
     /// </summary>
     internal static async Task<IResult> LikeSong(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
-        ITrackSyncEnqueuer trackSync, CancellationToken ct)
+        ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
         if (found is null)
@@ -188,6 +189,7 @@ public static class SongsEndpoints
         {
             navidrome.TryEnqueue(song.Id, song.OwnerUserId);
             trackSync.TryEnqueue(song.Id, song.OwnerUserId);
+            spotifyLikes.Wake(song.OwnerUserId);
         }
         return Results.Ok(new { song.Id, song.LikedAtUtc });
     }
@@ -196,7 +198,7 @@ public static class SongsEndpoints
     internal static async Task<IResult> UnlikeSong(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
-        ITrackSyncEnqueuer trackSync, CancellationToken ct)
+        ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
         if (found is null)
@@ -220,6 +222,7 @@ public static class SongsEndpoints
         {
             navidrome.TryEnqueue(song.Id, song.OwnerUserId);
             trackSync.TryEnqueue(song.Id, song.OwnerUserId);
+            spotifyLikes.Wake(song.OwnerUserId);
         }
         return Results.Ok(new { song.Id, LikedAtUtc = (DateTime?)null });
     }

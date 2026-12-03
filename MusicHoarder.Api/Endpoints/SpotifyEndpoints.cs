@@ -129,7 +129,7 @@ public static class SpotifyEndpoints
                 // Spotify state is the OWNER's (services resolve WellKnownUsers.OwnerId regardless of
                 // caller), so report a clean "not connected" to non-owners rather than leaking it.
                 if (currentUser.User?.IsAdmin != true)
-                    return Results.Ok(new { connected = false, connectedAt = (DateTime?)null, hasCredentials = false, tokenExpired = false });
+                    return Results.Ok(new { connected = false, connectedAt = (DateTime?)null, hasCredentials = false, tokenExpired = false, canSaveLikes = false });
 
                 var status = await spotifyOAuth.GetStatusAsync(ct);
                 return Results.Ok(new
@@ -138,6 +138,7 @@ public static class SpotifyEndpoints
                     connectedAt = status.ConnectedAt,
                     hasCredentials = status.HasCredentials,
                     tokenExpired = status.TokenExpired,
+                    canSaveLikes = status.CanSaveLikes,
                 });
             })
             .WithName("SpotifyStatus")
