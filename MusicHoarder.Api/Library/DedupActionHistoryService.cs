@@ -112,7 +112,8 @@ public sealed class DedupActionHistoryService(
 
     // GROUP BY in the outer query rather than Distinct(), which EF nests in a subquery: there Postgres
     // aggregates every matching row before the LIMIT, while this form walks the (Source, CreatedAtUtc)
-    // index newest first and stops after `take` batches, however many heals the table holds.
+    // index newest first and stops once it has `take` of the caller's batches. A caller who owns none
+    // of the source's rows still reads all of them in the span.
     private static async Task<List<(string Source, DateTime CreatedAtUtc)>> RecentBatchesAsync(
         IQueryable<SongMetadataChange> changes, int take, CancellationToken ct)
     {
