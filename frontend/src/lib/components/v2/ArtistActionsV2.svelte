@@ -5,6 +5,7 @@
   import type { ShuffleScope } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import type { ArtistReleaseKind } from '#lib/api-client.ts';
   import {
     ALL_KINDS,
@@ -33,6 +34,8 @@
     const next = follow && toggleReleaseKind(follow.releaseKinds, kind, on);
     if (next) void page?.updateFollow({ releaseKinds: next });
   }
+
+  const FOLLOW_LABELS = ['Follow', 'Following'] as const;
 </script>
 
 <!-- Spotify's artist row: the big round Play, Shuffle beside it, then Follow and More. Play is the
@@ -61,8 +64,14 @@
       title={canFollow ? undefined : 'Waiting for the catalog to confirm who this is'}
       onclick={() => void page.toggleFollow()}
     >
-      {#if page.followBusy}<Spinner class="size-3.5" />{/if}
-      {follow ? 'Following' : 'Follow'}
+      <!-- As wide as "Following" either way, the spinner over the label rather than beside it, so
+           the button never grows under the finger and the menu beside it never moves. -->
+      <StableLabel
+        labels={FOLLOW_LABELS}
+        current={follow ? 'Following' : 'Follow'}
+        class={page.followBusy ? 'opacity-0' : undefined}
+      />
+      {#if page.followBusy}<Spinner class="absolute inset-0 m-auto size-3.5" />{/if}
     </button>
 
     {#if follow}

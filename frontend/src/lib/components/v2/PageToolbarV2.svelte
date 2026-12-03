@@ -177,6 +177,8 @@
   const showAccount = $derived(isTabRoot(page.url, user));
 
   const tabCount = $derived(tabs?.length ?? 0);
+  // Desktop bar: tabs in a centred middle column (see the bar markup).
+  const centredTabs = $derived(Boolean(tabs) && tabCount > 1);
   const segmentItems = $derived(
     (tabs ?? []).map((t) => ({ value: t.id, label: t.label, count: t.count ?? undefined }))
   );
@@ -505,10 +507,23 @@
     class="border-separator sticky top-0 z-20 shrink-0 border-b bg-(--page-bg)"
     style:--page-bg={pageBg}
   >
-    <div class="flex h-12 items-center gap-3 px-7">
+    <!-- With tabs, three columns: the tabs sit in the middle of the bar whatever the title beside
+         them says, so a count that arrives after the page (the title's meta) cannot push them
+         sideways under the pointer. -->
+    <div
+      class={cn(
+        'h-12 items-center gap-3 px-7',
+        centredTabs ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'flex'
+      )}
+    >
       <!-- shrink-0 + a max width: the tabs and the search give way first, and a long title still
            truncates at 45% rather than pushing the never-shrinking actions off the edge. -->
-      <div class="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1">
+      <div
+        class={cn(
+          'flex min-w-0 items-center gap-1',
+          centredTabs ? 'max-w-full' : 'max-w-[45%] shrink-0'
+        )}
+      >
         {#if backTarget}
           <Button
             variant="ghost"
@@ -539,12 +554,17 @@
         </div>
       </div>
 
-      <div class="flex min-w-0 flex-1 justify-center">
+      <div class={cn('flex min-w-0 justify-center', !centredTabs && 'flex-1')}>
         {@render tabControl('w-auto', 'min-w-0')}
       </div>
 
       {#if search || actions || more}
-        <div class="flex min-w-0 shrink-0 items-center gap-1.5">
+        <div
+          class={cn(
+            'flex min-w-0 shrink-0 items-center gap-1.5',
+            centredTabs && 'justify-self-end'
+          )}
+        >
           {#if search}
             <div class="w-56 min-w-32 shrink lg:w-64">{@render search()}</div>
           {/if}
@@ -635,8 +655,8 @@
     color: var(--foreground);
   }
   .nav-items
-    :global(:is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(.bg-primary):hover),
-  .nav-items > :global(:is(button, a):not(.bg-primary):hover),
+    :global(:is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(.bg-primary):active),
+  .nav-items > :global(:is(button, a):not(.bg-primary):active),
   .nav-items
     :global(
       :is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(
@@ -644,6 +664,17 @@
         )[aria-expanded='true']
     ) {
     background-color: var(--accent);
+  }
+  /* The hover fill only where a pointer can hover: a tap leaves :hover on the item until the next
+     tap elsewhere, so the press fill stuck on after Back or More had done their job. */
+  @media (hover: hover) and (pointer: fine) {
+    .nav-items
+      :global(
+        :is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(.bg-primary):hover
+      ),
+    .nav-items > :global(:is(button, a):not(.bg-primary):hover) {
+      background-color: var(--accent);
+    }
   }
   .nav-items :global(:is([data-slot='button'], [data-slot='dropdown-menu-trigger']) svg),
   .nav-items > :global(:is(button, a) svg) {

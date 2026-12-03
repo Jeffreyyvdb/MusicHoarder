@@ -128,7 +128,7 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
-  import { formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
+  import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
 
   type Filter = WishlistItemStatus | 'All';
 
@@ -678,9 +678,14 @@
       {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
           class="size-4"
         />{/if}
-      <span class="text-nav-sm"
-        >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
-      >
+      <!-- Sized for a three-digit "Downloading 000…" from the start: the run's status arrives
+           after the page, and the label growing then pushed Retry failed and the title aside. -->
+      <span class="text-nav-sm inline-grid text-center tabular-nums">
+        <span class="invisible col-start-1 row-start-1" aria-hidden="true">Downloading 000…</span>
+        <span class="col-start-1 row-start-1"
+          >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+        >
+      </span>
     </Button>
   {/if}
 {/snippet}
@@ -985,7 +990,7 @@
       label={source.name}
       sublabel="{playlistProviderLabel(source.provider)}{source.sourceType === 'LikedSongs'
         ? ''
-        : ' playlist'} · {source.itemCount.toLocaleString()} tracks"
+        : ' playlist'} · {formatCount(source.itemCount, 'track')}"
     >
       {#if source.lastSyncedAtUtc}
         <span class="text-footnote text-muted-foreground md:text-xs">

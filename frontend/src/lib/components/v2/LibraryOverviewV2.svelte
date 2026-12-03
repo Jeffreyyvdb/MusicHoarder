@@ -32,6 +32,7 @@
     type GroupSummary
   } from '#lib/api-client.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { formatCount } from '#lib/formatters.ts';
   import { albumHref, lastPlayedAlbums } from '#lib/library/last-played.ts';
   import { overviewDailySeed } from '#lib/library/overview-seed.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -232,12 +233,12 @@
      somewhere to go. Visible at rest — there is no hover on a phone. -->
 {#snippet sectionHeader(title: string, href: string | null, id: string)}
   <div class="flex items-center justify-between gap-3 px-4 md:px-7">
-    <h2 {id} class="text-title-2 md:text-lg md:font-semibold">{title}</h2>
+    <h2 {id} class="text-title-2 min-w-0 md:text-lg md:font-semibold">{title}</h2>
     {#if href}
       <a
         {href}
         aria-label="See all {title.toLowerCase()}"
-        class="text-primary text-body relative -mr-2 flex h-11 items-center gap-0.5 px-2 hover:underline md:h-8 md:text-sm"
+        class="text-primary text-body relative -mr-2 flex h-11 shrink-0 items-center gap-0.5 px-2 whitespace-nowrap hover:underline md:h-8 md:text-sm"
       >
         See all
         <ChevronRight class="size-4 md:hidden" aria-hidden="true" />
@@ -256,7 +257,7 @@
     <PageToolbarV2
       title={greeting}
       meta={songsStore.loaded || songsStore.error
-        ? `${trackListSongs.length.toLocaleString()} tracks · ${allAlbums.length.toLocaleString()} albums · ${artistGroups.length.toLocaleString()} artists`
+        ? `${formatCount(trackListSongs.length, 'track')} · ${formatCount(allAlbums.length, 'album')} · ${formatCount(artistGroups.length, 'artist')}`
         : null}
       metaFrom="lg"
     />

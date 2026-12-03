@@ -581,7 +581,7 @@
                 aria-pressed={isLiked}
                 title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
                 class={cn(
-                  'relative grid h-7 place-items-center transition-all active:scale-90',
+                  'relative grid h-7 place-items-center transition-[color,opacity,transform] duration-150 ease-out active:scale-90',
                   // The column is only 28px wide and the icon 14px; on touch (an iPad) grow the hit
                   // region with an invisible pseudo-element rather than the visible column.
                   "pointer-coarse:after:absolute pointer-coarse:after:-inset-3 pointer-coarse:after:content-['']",
