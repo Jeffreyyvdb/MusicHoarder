@@ -118,7 +118,6 @@ public class SpotifyLikeMirrorReconcilerTests
         await h.SweepAsync();
 
         Assert.Contains(TrackId(1), h.Spotify.Saved);
-        Assert.False((await h.MirrorAsync(1)).LastSyncedLiked);
     }
 
     // ── Whose songs ──────────────────────────────────────────────────────────

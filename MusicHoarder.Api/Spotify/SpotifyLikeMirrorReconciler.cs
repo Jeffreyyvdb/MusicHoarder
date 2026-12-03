@@ -274,18 +274,22 @@ public sealed class SpotifyLikeMirrorReconciler(
         {
             var row = rowBySong[candidate.Id];
             var trackId = ValidTrackId(row.SpotifyTrackId);
-            var stillLiked = trackId is null
-                || likedTracks.Contains(trackId)
-                || (ValidTrackId(candidate.SpotifyId) is { } own && likedTracks.Contains(own))
-                || (NormalizedIsrc(candidate.Isrc) is { } isrc && likedIsrcs.Contains(isrc));
-            if (stillLiked)
+            if (trackId is null)
             {
                 row.Settle(liked: false, now);
                 continue;
             }
 
-            if (!rowsByTrack.TryGetValue(trackId!, out var sameTrack))
-                rowsByTrack[trackId!] = sameTrack = [];
+            // The base stays liked, so the removal is decided again each sweep and goes through once
+            // the last copy standing for the track is unliked too.
+            var stillLiked = likedTracks.Contains(trackId)
+                || (ValidTrackId(candidate.SpotifyId) is { } own && likedTracks.Contains(own))
+                || (NormalizedIsrc(candidate.Isrc) is { } isrc && likedIsrcs.Contains(isrc));
+            if (stillLiked)
+                continue;
+
+            if (!rowsByTrack.TryGetValue(trackId, out var sameTrack))
+                rowsByTrack[trackId] = sameTrack = [];
             sameTrack.Add(row);
         }
 

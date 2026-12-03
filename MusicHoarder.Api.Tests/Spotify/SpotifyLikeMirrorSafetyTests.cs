@@ -115,6 +115,24 @@ public class SpotifyLikeMirrorSafetyTests
     }
 
     [Fact]
+    public async Task Unliking_the_last_copy_removes_the_track_an_earlier_copy_kept()
+    {
+        using var h = new Harness();
+        h.AddSong(1, liked: false, spotifyId: TrackId(1), isrc: Isrc);
+        h.AddMirror(1, "A", TrackId(1));
+        h.AddSong(2, liked: true, isrc: Isrc);
+        h.Liked["A"].Add(TrackId(1));
+        h.CatalogDown = true;
+        await h.SweepAsync();
+        Assert.Contains(TrackId(1), h.Liked["A"]);
+
+        h.SetLiked(2, false);
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(TrackId(1), h.Liked["A"]);
+    }
+
+    [Fact]
     public async Task A_catalog_lookup_that_got_no_answer_is_asked_again_on_the_next_sweep()
     {
         using var h = new Harness();
@@ -197,6 +215,23 @@ public class SpotifyLikeMirrorSafetyTests
         h.AddMirror(1, "A", TrackId(1));
         h.Liked["A"].Add(TrackId(1));
 
+        await h.ImportLikedSongsAsync(autoLike: true);
+        await h.SweepAsync();
+
+        Assert.False(h.IsLiked(1));
+        Assert.DoesNotContain(TrackId(1), h.Liked["A"]);
+    }
+
+    [Fact]
+    public async Task The_liked_songs_import_does_not_like_a_song_again_while_its_save_is_unsettled()
+    {
+        using var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.LoseReplyTo = "PUT";
+        await h.SweepAsync();
+        h.LoseReplyTo = null;
+
+        h.SetLiked(1, false);
         await h.ImportLikedSongsAsync(autoLike: true);
         await h.SweepAsync();
 
