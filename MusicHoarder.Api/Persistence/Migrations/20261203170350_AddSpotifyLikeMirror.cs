@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261203174719_AddSpotifyLikeMirror : Migration
+public partial class _20261203170350_AddSpotifyLikeMirror : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -29,7 +29,6 @@ public partial class _20261203174719_AddSpotifyLikeMirror : Migration
                 SpotifyAccountId = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
                 SpotifyTrackId = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                 LastSyncedLiked = table.Column<bool>(type: "boolean", nullable: true),
-                PendingLiked = table.Column<bool>(type: "boolean", nullable: true),
                 ResolveAttemptedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                 UpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
             },

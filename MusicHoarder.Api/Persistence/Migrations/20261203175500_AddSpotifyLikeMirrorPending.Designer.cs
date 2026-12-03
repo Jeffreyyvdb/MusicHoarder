@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261203174719_AddSpotifyLikeMirror")]
-partial class _20261203174719_AddSpotifyLikeMirror
+[Migration("20261203175500_AddSpotifyLikeMirrorPending")]
+partial class _20261203175500_AddSpotifyLikeMirrorPending
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
