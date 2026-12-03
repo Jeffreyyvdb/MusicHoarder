@@ -505,6 +505,29 @@ describe('a track streamed from the catalog', () => {
     expect(audio!.paused).toBe(true);
   });
 
+  it('drops a catalog pick still resolving when another device starts the session', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: false }),
+      devices: [phoneDevice]
+    });
+    let answer!: (value: object) => void;
+    api.resolveCatalogFullSong.mockImplementationOnce(
+      () => new Promise<object>((resolve) => (answer = resolve))
+    );
+    void playerStore.startQueue([catalog('101')], 0);
+    await flush(10);
+
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: true }),
+      devices: [phoneDevice]
+    });
+    answer({});
+    await flush(100);
+
+    expect(audio?.paused ?? true).toBe(true);
+  });
+
   it('keeps playing while the device it paused still reads as playing', async () => {
     const { playerStore } = await boot();
     api.handlers!.onSnapshot({
@@ -538,6 +561,28 @@ describe('a track streamed from the catalog', () => {
     expect(sent.every((report) => report.songId === 1)).toBe(true);
     expect(sent.every((report) => !(report.queue ?? []).some((id) => id < 0))).toBe(true);
     expect(sent.at(-1)).toMatchObject({ claim: false, songId: 1, isPlaying: false });
+  });
+  it('acknowledges a Next from the phone that lands on a catalog track', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue([song(1), catalog('101')], 0);
+    await flush(100);
+    api.handlers!.onSession(
+      remoteSession({ songId: 1, queueIndex: 0, activeDeviceId: ME, isPlaying: true })
+    );
+
+    api.handlers!.onCommand({
+      commandId: 'c-next',
+      command: 'next',
+      positionMs: null,
+      fromDeviceId: PHONE,
+      fromDeviceName: 'Safari on iPhone'
+    });
+    await flush(30_000);
+
+    expect(audio!.src).toBe('/api/mh/api/catalog/full/101');
+    expect(reports().some((report) => report.inResponseTo === 'c-next')).toBe(true);
+    expect(reports().every((report) => report.songId === 1)).toBe(true);
   });
 });
 

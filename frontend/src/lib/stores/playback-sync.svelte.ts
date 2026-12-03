@@ -389,10 +389,16 @@ function startsPlayingElsewhere(
   return !(before?.isPlaying && before.live && before.activeDeviceId === next.activeDeviceId);
 }
 
-/** Catalog tracks are in nobody's session, so nothing else would make this device step aside. */
+/**
+ * Catalog tracks are in nobody's session, so nothing else would make this device step aside. A
+ * catalog pick still resolving counts too: once its lookup answers it would start beside the other
+ * device, and `pause()` is what drops it.
+ */
 function yieldCatalogPlayback(s: PlaybackSession): void {
   const song = localPlayback.song;
-  if (!song || !isCatalogSong(song) || !localPlayback.playing()) return;
+  const playing = song !== null && isCatalogSong(song) && localPlayback.playing();
+  const pick = localPlayback.loading();
+  if (!playing && !(pick !== null && isCatalogSong(pick))) return;
   localPlayback.pause();
   announceElsewhere(s);
 }
@@ -547,8 +553,11 @@ async function flushReport(): Promise<void> {
     claimPending = false;
     const catalog = state !== null && isCatalogSong(state.song);
     if (catalog && claim) pauseSessionElsewhere();
-    // Held here as playing all the same: the session itself says what stopped.
-    const stopped = (request.stopped && !claim) || catalog ? stoppedReport() : null;
+    // Held here as playing all the same: the session itself says what stopped. A command that
+    // moved this device onto a catalog track (a Next from the phone) is still acknowledged, or
+    // its sender would report this device unreachable.
+    const ack = catalog ? request.inResponseTo : null;
+    const stopped = (request.stopped && !claim) || catalog ? stoppedReport(ack) : null;
     if (!stopped) return;
     report = stopped;
   } else {
@@ -629,9 +638,10 @@ function buildReport(
  * playing, with nothing of it loaded, can truthfully say. Not a claim, and not an acknowledgement.
  * Null once the session no longer names this device as playing.
  */
-function stoppedReport(): PlaybackStateReport | null {
+function stoppedReport(inResponseTo: string | null = null): PlaybackStateReport | null {
   const s = session;
-  if (!s || !deviceId || snapshotReportFor(s, deviceId, false) !== 'stopped') return null;
+  if (!s || !deviceId || s.activeDeviceId !== deviceId) return null;
+  if (!inResponseTo && snapshotReportFor(s, deviceId, false) !== 'stopped') return null;
   return {
     deviceId,
     installId,
@@ -639,7 +649,7 @@ function stoppedReport(): PlaybackStateReport | null {
     deviceKind,
     client: 'web',
     claim: false,
-    inResponseTo: null,
+    inResponseTo,
     songId: s.songId,
     title: s.title,
     artist: s.artist,

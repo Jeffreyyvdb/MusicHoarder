@@ -117,8 +117,14 @@
       const result = await acquireArtistReleases(album.artist, [
         { key: `catalog:${id}`, editionIds: [id], kind: album.kind }
       ]);
-      asked = true;
-      toast.success(acquireSummary(result), { description: album.title });
+      // The button stays while the request left tracks behind (a release it could not read, or a
+      // request limit), so the rest can be asked for again.
+      const leftBehind =
+        result.capped > 0 || result.skippedReleases > 0 || result.results.some((r) => r.error);
+      asked = result.queued > 0 && !leftBehind;
+      const summary = acquireSummary(result);
+      if (result.queued === 0 && leftBehind) toast.error(summary, { description: album.title });
+      else toast.success(summary, { description: album.title });
     } catch (err) {
       toast.error(messageOf(err, 'Could not get that album.'));
     } finally {
