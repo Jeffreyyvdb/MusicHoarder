@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -59,9 +58,12 @@ public sealed class ArtistMonitorSweep(
             return ArtistMonitorResult.Idle(ArtistMonitorResult.IdleDisabled);
 
         var now = DateTime.UtcNow;
+        // A follow queues downloads, so only the accounts whose requests are fetched are watched: a
+        // disabled account, or one that lost the capability, keeps its follows and they wait.
+        var owners = await DownloadOwners.EligibleAsync(db, opts.StorageMode, ct);
         var due = await db.FollowedArtists
             .IgnoreQueryFilters()
-            .Where(f => f.OwnerUserId != WellKnownUsers.DemoId)
+            .Where(f => owners.Contains(f.OwnerUserId))
             .Where(f => f.NextCheckAtUtc == null || f.NextCheckAtUtc <= now)
             .OrderBy(f => f.NextCheckAtUtc)
             .ThenBy(f => f.Id)

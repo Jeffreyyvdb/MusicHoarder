@@ -48,6 +48,40 @@ public class JobManagerTests
     }
 
     [Fact]
+    public void TryStartJobUnlessPaused_LeavesAPausedStepPaused_AndStartsAnIdleOneOnce()
+    {
+        var manager = new JobManager();
+        manager.PauseStep(JobType.Fingerprint);
+
+        Assert.False(manager.TryStartJobUnlessPaused(JobType.Fingerprint, out var refused));
+        Assert.Equal(Guid.Empty, refused);
+        Assert.True(manager.IsStepPaused(JobType.Fingerprint));
+        Assert.False(manager.FingerprintTriggers.TryRead(out _));
+
+        manager.ResumeStep(JobType.Fingerprint);
+        Assert.True(manager.TryStartJobUnlessPaused(JobType.Fingerprint, out var jobId));
+        Assert.False(manager.TryStartJobUnlessPaused(JobType.Fingerprint, out _));
+        Assert.True(manager.FingerprintTriggers.TryRead(out var queuedId));
+        Assert.Equal(jobId, queuedId);
+        Assert.Equal("Running", manager.GetStepSnapshot(JobType.Fingerprint).Status);
+    }
+
+    [Fact]
+    public async Task TryStartJobUnlessPaused_NeverClearsAPauseMadeWhileItRuns()
+    {
+        for (var i = 0; i < 2_000; i++)
+        {
+            var manager = new JobManager();
+            using var go = new Barrier(2);
+            var pause = Task.Run(() => { go.SignalAndWait(); manager.PauseStep(JobType.Fingerprint); });
+            var trigger = Task.Run(() => { go.SignalAndWait(); manager.TryStartJobUnlessPaused(JobType.Fingerprint, out _); });
+            await Task.WhenAll(pause, trigger);
+
+            Assert.True(manager.IsStepPaused(JobType.Fingerprint));
+        }
+    }
+
+    [Fact]
     public void TryStartJob_SameStepAlreadyRunning_ReturnsFalse()
     {
         var manager = new JobManager();

@@ -95,6 +95,45 @@ public class LibraryBuildQueryTests
         await AssertBuildOwners(db);
     }
 
+    [Fact]
+    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended()
+    {
+        await using var db = CreateDbContext();
+        await AssertHostedBuildOfOtherAccounts(db);
+    }
+
+    [PostgresFact]
+    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_on_postgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        await AssertHostedBuildOfOtherAccounts(db);
+    }
+
+    private static async Task AssertHostedBuildOfOtherAccounts(MusicHoarderDbContext db)
+    {
+        var member = TestUsers.FriendId;
+        db.Songs.AddRange(
+            Song(1, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.NeedsReview),
+            Song(2, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed),
+            Song(3, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Pending, owner: member),
+            Song(4, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Matched, owner: member),
+            Song(5, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.NeedsReview, owner: member),
+            Song(6, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: member),
+            Song(7, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: WellKnownUsers.DemoId),
+            Song(8, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: member, isDuplicate: true));
+        await db.SaveChangesAsync();
+
+        Assert.Equal([4, 5, 6], await Candidates(hostedStorage: true, buildNeedsReview: false));
+        Assert.Equal([1, 4, 5, 6], await Candidates(hostedStorage: true, buildNeedsReview: true));
+        Assert.Equal([], await Candidates(hostedStorage: false, buildNeedsReview: false));
+        Assert.Equal([1], await Candidates(hostedStorage: false, buildNeedsReview: true));
+
+        Task<List<int>> Candidates(bool hostedStorage, bool buildNeedsReview) => LibraryBuildQuery
+            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, buildNeedsReview, hostedStorage: hostedStorage)
+            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
+    }
+
     private static async Task AssertBuildOwners(MusicHoarderDbContext db)
     {
         db.Songs.AddRange(

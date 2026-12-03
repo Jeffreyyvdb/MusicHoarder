@@ -160,6 +160,60 @@ public class WishlistSyncBackgroundServiceTests
         Assert.Equal("Running", jobManager.GetStepSnapshot(JobType.Download).Status);
     }
 
+    [Theory]
+    [InlineData(StorageMode.Hosted, 1)]
+    [InlineData(StorageMode.Folders, 0)]
+    public async Task SyncOnce_SyncsAMembersPublicSources_ButNeverThroughTheLibraryOwnersSpotify(
+        StorageMode storageMode, int expectedForMember)
+    {
+        var member = TestUsers.FriendId;
+        var jobManager = new JobManager();
+        jobManager.PauseStep(JobType.Download);
+        var youTube = new MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader();
+        youTube.Playlists["PLtheirs"] = MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader.Playlist("PLtheirs", "Theirs",
+            new MusicHoarder.Api.Import.YouTubePlaylistEntry("bbbbbbbbbbb", "Artist - Song", 200_000));
+
+        // The library owner's Spotify is connected and has likes; a member's Liked Songs or Spotify
+        // playlist source would read that account.
+        var (svc, db) = BuildService(jobManager, enableDownloads: true, autoDownload: true,
+            liked: [], youTube: youTube, storageMode: storageMode,
+            seedExtra: ctx =>
+            {
+                ctx.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(
+                    member, UserRole.Member, Capability.DownloadMusic));
+                ctx.WishlistSources.AddRange(
+                    Source(WishlistSourceType.YouTubePlaylist, s => s.YouTubePlaylistId = "PLtheirs"),
+                    Source(WishlistSourceType.LikedSongs, _ => { }),
+                    Source(WishlistSourceType.Playlist, s => s.SpotifyPlaylistId = "sp1"));
+            });
+
+        var added = await svc.SyncOnceAsync(full: true, CancellationToken.None);
+
+        Assert.Equal(expectedForMember, added);
+        var items = await db.WishlistItems.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(expectedForMember, items.Count);
+        Assert.All(items, i => Assert.Equal((member, "bbbbbbbbbbb"), (i.OwnerUserId, i.YouTubeVideoId)));
+        var spotifySources = await db.WishlistSources.IgnoreQueryFilters()
+            .Where(s => s.OwnerUserId == member && s.SourceType != WishlistSourceType.YouTubePlaylist).ToListAsync();
+        Assert.All(spotifySources, s => Assert.Null(s.LastSyncedAtUtc));
+        // Another account's new items never start the Download job: that would clear the pause.
+        Assert.True(jobManager.IsStepPaused(JobType.Download));
+
+        WishlistSource Source(WishlistSourceType type, Action<WishlistSource> configure)
+        {
+            var source = new WishlistSource
+            {
+                OwnerUserId = member,
+                SourceType = type,
+                Name = type.ToString(),
+                AutoSync = true,
+                CreatedAtUtc = DateTime.UtcNow,
+            };
+            configure(source);
+            return source;
+        }
+    }
+
     [Fact]
     public async Task SyncOnce_FastPoll_LeavesYouTubePlaylistsToTheFullSweep()
     {
@@ -192,7 +246,8 @@ public class WishlistSyncBackgroundServiceTests
         ICurrentUserAccessor? scopeUser = null, bool spotifyConnected = true,
         MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService? deezer = null,
         Action<MusicHoarderDbContext>? seedExtra = null,
-        MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader? youTube = null)
+        MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader? youTube = null,
+        StorageMode storageMode = StorageMode.Folders)
     {
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
@@ -247,6 +302,7 @@ public class WishlistSyncBackgroundServiceTests
                 SourceDirectory = "/src",
                 DestinationDirectory = "/dst",
                 EnableWishlistDownloads = enableDownloads,
+                StorageMode = storageMode,
             }),
             new StubRuntimeSettings(autoDownload),
             NullLogger<WishlistSyncBackgroundService>.Instance);

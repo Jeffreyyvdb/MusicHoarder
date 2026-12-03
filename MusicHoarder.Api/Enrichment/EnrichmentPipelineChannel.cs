@@ -268,9 +268,10 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     /// <summary>
     /// Chain a library build when an enrichment cycle finishes. This is what makes a manual enrich
     /// (e.g. "enrich this folder") land in the library even when AutoStartPipeline is off and the
-    /// builder's auto-poll never runs — it reuses the same Build trigger as the manual /build button.
-    /// Harmless in auto mode: TryStartJob no-ops if a build is already running. Fired outside the
-    /// channel lock to avoid nesting it inside JobManager's lock.
+    /// builder's auto-poll never runs — it reuses the same Build trigger without clearing an explicit
+    /// pause on the Build step (so another account's download cascade never unpauses the owner's pause).
+    /// Harmless in auto mode: no-ops if a build is already running. Fired outside the channel lock to
+    /// avoid nesting it inside JobManager's lock.
     /// </summary>
-    private void TriggerBuild() => jobManager.TryStartJob(JobType.Build, out _, out _);
+    private void TriggerBuild() => jobManager.TryStartJobUnlessPaused(JobType.Build, out _);
 }

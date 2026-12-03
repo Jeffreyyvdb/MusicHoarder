@@ -88,6 +88,7 @@ public class WishlistDownloadProcessorPropertyTests
             new MusicVideoChannel(),
             new FakeDownloadArtworkEmbedder(),
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
+            TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
     }

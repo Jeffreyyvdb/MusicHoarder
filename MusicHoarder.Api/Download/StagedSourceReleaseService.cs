@@ -251,6 +251,9 @@ public class StagedSourceReleaseService(
             || current.DeletedAtUtc is not null
             || current.AudioAssetId is not null
             || await db.AudioAssets.AnyAsync(a => a.StoragePath == c.SourcePath && a.PurgedAtUtc == null, ct)
+            // Another library's song can have this file as its own source; it has no destination copy to fall back on.
+            || await db.Songs.IgnoreQueryFilters().AnyAsync(
+                s => s.OwnerUserId != song.OwnerUserId && s.DeletedAtUtc == null && s.SourcePath == c.SourcePath, ct)
             || !string.Equals(current.SourcePath, c.SourcePath, StringComparison.Ordinal))
         {
             await RevertAsync(song, ct);
