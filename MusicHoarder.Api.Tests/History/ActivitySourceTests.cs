@@ -660,7 +660,8 @@ public class ActivitySourceTests
 
     private sealed class NoDedupHistory : IDedupActionHistory
     {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default)
+        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DedupActionSummary>>([]);
 
         public Task<DedupActionRevertResult> RevertAsync(
@@ -670,7 +671,8 @@ public class ActivitySourceTests
 
     private sealed class StubDedupHistory(params DedupActionSummary[] actions) : IDedupActionHistory
     {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default)
+        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DedupActionSummary>>(actions);
 
         public Task<DedupActionRevertResult> RevertAsync(
