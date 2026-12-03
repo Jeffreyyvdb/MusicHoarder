@@ -184,6 +184,35 @@ public class SongsListContractTests
     }
 
     [Fact]
+    public async Task A_row_with_only_a_millisecond_duration_still_has_seconds()
+    {
+        // A song enriched from a provider that reports milliseconds and never fingerprinted (the demo
+        // library): every list reads durationSeconds, so without the fallback it showed "—".
+        await using var db = NewContext();
+        var msOnly = NewSong("/ms-only.mp3");
+        msOnly.DurationSeconds = null;
+        msOnly.DurationMs = 245_900;
+        var both = NewSong("/both.mp3");
+        both.DurationSeconds = 200;
+        both.DurationMs = 245_900;
+        var neither = NewSong("/neither.mp3");
+        neither.DurationSeconds = null;
+        neither.DurationMs = null;
+        db.Songs.AddRange(msOnly, both, neither);
+        await db.SaveChangesAsync();
+
+        var rows = Rows(await ListSongsCaller.Invoke(db))
+            .ToDictionary(r => (string)r.GetType().GetProperty("SourcePath")!.GetValue(r)!);
+
+        Assert.Equal(245, Seconds(rows["/ms-only.mp3"]));
+        Assert.Equal(200, Seconds(rows["/both.mp3"]));
+        Assert.Null(Seconds(rows["/neither.mp3"]));
+
+        static int? Seconds(object row) =>
+            (int?)row.GetType().GetProperty("DurationSeconds")!.GetValue(row);
+    }
+
+    [Fact]
     public async Task Tag_reviews_queue_gets_the_original_tags_beside_the_rows()
     {
         await using var db = NewContext();

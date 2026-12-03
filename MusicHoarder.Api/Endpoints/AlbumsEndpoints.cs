@@ -154,7 +154,10 @@ public static class AlbumsEndpoints
             .Select(s => new
             {
                 s.Id, s.FileName, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist, s.Artists,
-                s.Title, s.TrackNumber, s.Year, s.DurationSeconds, s.FileSizeBytes,
+                s.Title, s.TrackNumber, s.Year,
+                // Same fallback as the songs list, so a card's length matches its rows.
+                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
+                s.FileSizeBytes,
                 s.Genre, s.Label, s.CatalogNumber, s.Upc, s.ReleaseDate, s.MusicBrainzReleaseId,
                 s.HasCoverArt, s.PlayCount, s.LikedAtUtc, s.AcquisitionIntent, s.LibraryBuildStatus,
                 s.AudioAssetId, s.SpotifyId,
