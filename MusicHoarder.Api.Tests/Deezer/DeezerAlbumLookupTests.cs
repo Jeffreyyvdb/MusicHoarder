@@ -12,7 +12,12 @@ public class DeezerAlbumLookupTests
     [Fact]
     public async Task GetAlbumAsync_ParsesTracklistAndConvertsSecondsToMs()
     {
-        var handler = new StubHandler("""
+        const string tracks = """
+            { "data": [
+              { "id": 1, "title": "One More Time", "duration": 320, "track_position": 1, "disk_number": 1 },
+              { "id": 2, "title": "Aerodynamic", "duration": 210, "track_position": 2, "disk_number": 1 } ] }
+            """;
+        var handler = new RoutingHandler(url => url.AbsolutePath.EndsWith("/tracks") ? tracks : """
             {
               "id": 302127,
               "title": "Discovery",
@@ -123,28 +128,66 @@ public class DeezerAlbumLookupTests
         Assert.Equal(2, handler.Urls.Count);
     }
 
-    [Fact]
-    public async Task GetAlbumAsync_ServesTheEmbeddedList_AndDoesNotRememberIt_WhenPagingFails()
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{ "error": { "code": 800 } }""")]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    public async Task GetAlbumAsync_Throws_AndRemembersNothing_WhenATracklistPageCannotBeRead(HttpStatusCode status, string body)
     {
-        var handler = new RoutingHandler(url => url.AbsolutePath.EndsWith("/tracks") ? """{ "error": { "code": 800 } }""" : BigAlbum);
+        var handler = new RoutingHandler(
+            url => url.AbsolutePath.EndsWith("/tracks") ? body : BigAlbum,
+            url => url.AbsolutePath.EndsWith("/tracks") ? status : HttpStatusCode.OK);
         var service = CreateService(handler);
 
-        var first = await service.GetAlbumAsync("9");
-        await service.GetAlbumAsync("9");
+        await Assert.ThrowsAsync<HttpRequestException>(() => service.GetAlbumAsync("9"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => service.GetAlbumAsync("9"));
 
-        Assert.Single(first!.Tracks);
+        // Nothing was remembered, so the second read asked Deezer again.
         Assert.Equal(4, handler.Urls.Count);
     }
 
     [Fact]
-    public async Task GetAlbumAsync_ASmallAlbum_NeedsNoSecondRequest()
+    public async Task GetAlbumAsync_ReadsDiscAndPosition_EvenWhenTheWholeAlbumIsEmbedded()
     {
-        var handler = new RoutingHandler(_ => """{ "id": 1, "title": "Small", "nb_tracks": 1, "tracks": { "data": [ { "id": 1, "title": "t", "duration": 1 } ] } }""");
+        const string album = """
+            { "id": 1, "title": "Two discs", "nb_tracks": 2,
+              "tracks": { "data": [ { "id": 1, "title": "a", "duration": 1 }, { "id": 2, "title": "b", "duration": 1 } ] } }
+            """;
+        const string tracks = """
+            { "data": [
+              { "id": 1, "title": "a", "duration": 1, "track_position": 1, "disk_number": 1 },
+              { "id": 2, "title": "b", "duration": 1, "track_position": 1, "disk_number": 2 } ] }
+            """;
+        var handler = new RoutingHandler(url => url.AbsolutePath.EndsWith("/tracks") ? tracks : album);
 
-        var album = await CreateService(handler).GetAlbumAsync("1");
+        var read = await CreateService(handler).GetAlbumAsync("1");
 
-        Assert.Single(album!.Tracks);
+        Assert.Equal([(1, 1), (2, 1)], read!.Tracks.Select(t => (t.DiscNumber, t.TrackNumber)));
+    }
+
+    [Fact]
+    public async Task GetAlbumAsync_IsNull_WhenDeezerHasNoSuchAlbum()
+    {
+        var handler = new RoutingHandler(_ => """{ "error": { "type": "DataException", "code": 800 } }""");
+
+        Assert.Null(await CreateService(handler).GetAlbumAsync("1"));
         Assert.Single(handler.Urls);
+    }
+
+    [Fact]
+    public async Task GetAlbumAsync_Throws_WhenDeezerAnswersAnHttpError()
+    {
+        var handler = new RoutingHandler(_ => "", HttpStatusCode.BadGateway);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => CreateService(handler).GetAlbumAsync("1"));
+    }
+
+    [Fact]
+    public async Task GetAlbumCoverUrlAsync_ReadsTheAlbumAlone()
+    {
+        var handler = new RoutingHandler(_ => BigAlbum.Replace("\"id\": 9,", "\"id\": 9, \"cover_xl\": \"https://c/xl.jpg\","));
+
+        Assert.Equal("https://c/xl.jpg", await CreateService(handler).GetAlbumCoverUrlAsync("9"));
+        Assert.Equal("/album/9", Assert.Single(handler.Urls).AbsolutePath);
     }
 
     [Fact]
@@ -173,14 +216,16 @@ public class DeezerAlbumLookupTests
         Assert.Null(await CreateService(failing).GetArtistTopTracksAsync("27", 10));
     }
 
-    private sealed class RoutingHandler(Func<Uri, string> body, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+    private sealed class RoutingHandler(Func<Uri, string> body, Func<Uri, HttpStatusCode>? status = null) : HttpMessageHandler
     {
+        public RoutingHandler(Func<Uri, string> body, HttpStatusCode status) : this(body, _ => status) { }
+
         public List<Uri> Urls { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Urls.Add(request.RequestUri!);
-            return Task.FromResult(new HttpResponseMessage(status)
+            return Task.FromResult(new HttpResponseMessage(status?.Invoke(request.RequestUri!) ?? HttpStatusCode.OK)
             {
                 Content = new StringContent(body(request.RequestUri!), Encoding.UTF8, "application/json"),
             });

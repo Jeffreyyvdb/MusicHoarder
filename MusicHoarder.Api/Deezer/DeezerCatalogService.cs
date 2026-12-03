@@ -166,38 +166,43 @@ public sealed class DeezerCatalogService(
         if (cache.TryGetValue(cacheKey, out DeezerAlbumDetail? cached) && cached is not null)
             return cached;
 
-        var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}", ct);
+        var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}", ct, throwOnFailure: true);
         var album = json is null ? null : DeezerCatalogJson.ParseAlbum(json);
         if (album is null) return null;
 
-        // The embedded list stops at 25 tracks and carries no disc or position.
-        var complete = true;
-        if (album.TrackCount > album.Tracks.Count)
-        {
-            var tracks = await GetAlbumTracksAsync(albumId, album.TrackCount, ct);
-            if (tracks is null)
-                complete = false;
-            else
-                album = album with { Tracks = tracks };
-        }
+        // The embedded list stops at 25 tracks and carries no disc or position, so the tracklist is
+        // always read from /tracks. A tracklist that cannot be read whole fails the album: a caller
+        // that saves one (Get album, the canonical album fetch) must never take a part for the whole.
+        var tracks = await GetAlbumTracksAsync(albumId, ct);
+        if (tracks.Count == 0) return null;
+        album = album with { Tracks = tracks };
 
-        // A tracklist that could not be completed is served but not remembered.
-        if (complete)
-            CacheFor(cacheKey, album, Math.Clamp(options.Value.DeezerBrowseCacheMinutes, 1, 60));
+        CacheFor(cacheKey, album, Math.Clamp(options.Value.DeezerBrowseCacheMinutes, 1, 60));
         return album;
     }
 
-    private async Task<IReadOnlyList<DeezerAlbumTrackItem>?> GetAlbumTracksAsync(string albumId, int expected, CancellationToken ct)
+    public async Task<string?> GetAlbumCoverUrlAsync(string albumId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(albumId)) return null;
+        if (cache.TryGetValue($"deezer_album:{albumId}", out DeezerAlbumDetail? cached) && cached is not null)
+            return cached.CoverUrl;
+
+        var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}", ct);
+        return json is null ? null : DeezerCatalogJson.ParseAlbum(json)?.CoverUrl;
+    }
+
+    /// <summary>Every track of an album, in pages. Throws when a page cannot be read.</summary>
+    private async Task<IReadOnlyList<DeezerAlbumTrackItem>> GetAlbumTracksAsync(string albumId, CancellationToken ct)
     {
         const int pageSize = 100;
         var all = new List<DeezerAlbumTrackItem>();
         for (var index = 0; index < 10_000; index += pageSize)
         {
-            var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}/tracks?index={index}&limit={pageSize}", ct);
-            var page = json is null ? null : DeezerCatalogJson.ParseAlbumTracksPage(json);
-            if (page is null) return null;
-            all.AddRange(page.Value.Tracks);
-            if (!page.Value.HasNext || page.Value.Tracks.Count == 0 || all.Count >= expected) break;
+            var json = await GetAsync($"{BaseUrl}/album/{Uri.EscapeDataString(albumId)}/tracks?index={index}&limit={pageSize}", ct, throwOnFailure: true);
+            var page = (json is null ? null : DeezerCatalogJson.ParseAlbumTracksPage(json))
+                ?? throw new HttpRequestException($"Deezer returned an unreadable tracklist page for album {albumId}.");
+            all.AddRange(page.Tracks);
+            if (!page.HasNext || page.Tracks.Count == 0) break;
         }
 
         return all;
@@ -206,7 +211,7 @@ public sealed class DeezerCatalogService(
     public async Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(artistId)) return null;
-        var json = await GetAsync($"{BaseUrl}/artist/{Uri.EscapeDataString(artistId)}", ct);
+        var json = await GetAsync($"{BaseUrl}/artist/{Uri.EscapeDataString(artistId)}", ct, throwOnFailure: true);
         return json is null ? null : DeezerCatalogJson.ParseArtistDetail(json);
     }
 
@@ -415,8 +420,11 @@ public sealed class DeezerCatalogService(
         });
 
     /// <summary>GET with rate limiting + retry; returns the raw JSON body or null on failure.
-    /// Throws <see cref="ProviderRateLimitedException"/> when Deezer signals quota exhaustion.</summary>
-    private async Task<string?> GetAsync(string url, CancellationToken ct)
+    /// Throws <see cref="ProviderRateLimitedException"/> when Deezer signals quota exhaustion.
+    /// With <paramref name="throwOnFailure"/>, an HTTP error throws <see cref="HttpRequestException"/>
+    /// instead: Deezer answers a missing id with 200 and an error body, so an HTTP error is an outage,
+    /// and a caller that reports "not found" must be able to tell the two apart.</summary>
+    private async Task<string?> GetAsync(string url, CancellationToken ct, bool throwOnFailure = false)
     {
         using var lease = await RateLimiter.AcquireAsync(options.Value.DeezerApiRequestsPerSecond, ct);
         if (!lease.IsAcquired)
@@ -450,6 +458,8 @@ public sealed class DeezerCatalogService(
             {
                 var errBody = await response.Content.ReadAsStringAsync(ct);
                 logger.LogWarning("Deezer request failed: {Status} {Body}", (int)response.StatusCode, errBody);
+                if (throwOnFailure)
+                    throw new HttpRequestException($"Deezer answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
                 return null;
             }
 
