@@ -279,16 +279,12 @@ public class DownloadBackgroundService(
     /// neither spins on work no batch takes nor sleeps through work one would.
     /// </summary>
     private Task<int> CountPendingAsync(CancellationToken ct) =>
-        RunInScopeAsync(async (db, _) =>
+        RunInScopeAsync(async (db, processor) =>
         {
-            var owners = await EligibleOwnersAsync(db, ct);
-            if (owners.Count == 0) return 0;
-            return await db.WishlistItems
-                .IgnoreQueryFilters()
-                .Where(w => owners.Contains(w.OwnerUserId))
-                .ExcludingDemoTenant()
-                .Where(WishlistDownloadProcessor.IsClaimableAt(DateTime.UtcNow))
-                .CountAsync(ct);
+            var total = 0;
+            foreach (var ownerId in await EligibleOwnersAsync(db, ct))
+                total += await processor.ClaimableCountAsync(db, ownerId, ct);
+            return total;
         });
 
     /// <summary>Returns true if a download directory is configured and exists (creating it if needed).</summary>

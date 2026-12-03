@@ -11,6 +11,7 @@ using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -78,6 +79,7 @@ public static class ArtistDiscographyEndpoints
     internal static async Task<IResult> Acquire(
         AcquireRequest body,
         ArtistReleaseQueuer queuer,
+        MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
         IOptions<MusicEnricherOptions> options,
@@ -89,13 +91,18 @@ public static class ArtistDiscographyEndpoints
         if (string.IsNullOrWhiteSpace(body.Artist) || body.Releases is not { Count: > 0 })
             return Results.BadRequest(new { message = "artist and at least one release are required" });
 
+        var quota = await MemberQuotas.RequestsAsync(db, opts, QuotaHolder.Of(currentUser), ct);
+        if (quota.IsFull)
+            return MemberQuotas.RequestRefusal(quota);
+
         var budget = Math.Max(1, opts.ArtistRequestMaxTracks);
+        var quotaSpent = false;
         var results = new List<AcquireReleaseResult>(body.Releases.Count);
         var skipped = Math.Max(0, body.Releases.Count - 200);
         foreach (var release in body.Releases.Take(200))
         {
             // Budget spent: reading the rest from the catalog would only be to report them as capped.
-            if (budget <= 0)
+            if (budget <= 0 || quotaSpent)
             {
                 skipped++;
                 continue;
@@ -111,6 +118,7 @@ public static class ArtistDiscographyEndpoints
                 currentUser.UserId, body.Artist.Trim(), release.EditionIds, ArtistDiscography.KindOf(release.Kind),
                 WishlistItemOrigin.ArtistRequest, budget, requeueFailed: true, ct);
             budget -= result.Queued;
+            quotaSpent |= result.HitRequestQuota;
             results.Add(new AcquireReleaseResult(
                 release.Key, result.Title, result.Queued, result.Requeued, result.AlreadyOwned,
                 result.AlreadyQueued, result.Capped, result.Error));
@@ -263,6 +271,7 @@ public static class ArtistDiscographyEndpoints
         ICurrentUserAccessor currentUser,
         IKnownArtistIndex knownArtists,
         IArtistImagePrefetcher portraitPrefetcher,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(body.DeezerArtistId))
@@ -272,6 +281,12 @@ public static class ArtistDiscographyEndpoints
         var existing = await db.FollowedArtists.FirstOrDefaultAsync(f => f.DeezerArtistId == deezerId, ct);
         if (existing is not null)
             return Results.Ok(await discography.ToDtoAsync(existing, ct));
+
+        // Refused before the catalog is asked anything, then counted again under the admission.
+        var holder = QuotaHolder.Of(currentUser);
+        var follows = await MemberQuotas.FollowsAsync(db, options.Value, holder, ct);
+        if (follows.IsFull)
+            return MemberQuotas.FollowRefusal(follows);
 
         var artist = await deezer.GetArtistAsync(deezerId, ct);
         if (artist is null || string.IsNullOrWhiteSpace(artist.Name))
@@ -292,8 +307,13 @@ public static class ArtistDiscographyEndpoints
             AutoDownload = body.AutoDownload ?? true,
             FollowedAtUtc = DateTime.UtcNow,
         };
-        db.FollowedArtists.Add(follow);
-        await db.SaveChangesAsync(ct);
+        using (var admission = await MemberQuotas.AdmitFollowsAsync(db, options.Value, holder, ct))
+        {
+            if (admission.Room.IsFull)
+                return MemberQuotas.FollowRefusal(admission.Room);
+            db.FollowedArtists.Add(follow);
+            await db.SaveChangesAsync(ct);
+        }
 
         // The portrait lookup gate only knows followed artists from its periodic sweep; let it know
         // this one now so the Following page shows a portrait right away, not after the next sweep.

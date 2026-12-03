@@ -12,6 +12,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -234,6 +235,13 @@ public static class ImportEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
         }
+
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, QuotaHolder.Of(currentUser), ct);
+        // The worker may have finished the download since the read, freeing a slot another request took.
+        if (admission.Room.Limit is not null && existing is not null)
+            await db.Entry(existing).ReloadAsync(ct);
+        if ((existing is null || MemberQuotas.RequeueAdds(existing)) && admission.Room.IsFull)
+            return MemberQuotas.RequestRefusal(admission.Room);
 
         WishlistItem item;
         if (existing is not null)

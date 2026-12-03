@@ -1300,6 +1300,26 @@ public class MusicEnricherOptions
         : string.IsNullOrWhiteSpace(DownloadDirectory) ? string.Empty
         : Path.Combine(DownloadDirectory, "content");
 
+    // ── Member request quotas (Wishlist.MemberQuotas; admins are never limited, 0 means no limit) ──
+
+    /// <summary>
+    /// Most requests a member may have waiting at once: Pending, Downloading, or Failed with a retry
+    /// scheduled. Every way of adding a track counts, and a request route refuses past it.
+    /// </summary>
+    [Range(0, 100000)]
+    public int MemberMaxOutstandingRequests { get; set; } = 1000;
+
+    /// <summary>
+    /// Most downloads a member's requests may complete in any 24 hours. Enforced when the worker claims
+    /// work, so a member past it simply waits; adding requests is never refused for it.
+    /// </summary>
+    [Range(0, 100000)]
+    public int MemberMaxDownloadsPerDay { get; set; } = 300;
+
+    /// <summary>Most artists a member may follow for new releases.</summary>
+    [Range(0, 10000)]
+    public int MemberMaxFollowedArtists { get; set; } = 50;
+
     // ── Storage usage ───────────────────────────────────────────────────────
 
     /// <summary>

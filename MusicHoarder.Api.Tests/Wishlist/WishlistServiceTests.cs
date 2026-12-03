@@ -3,12 +3,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Import;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Discover;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Discover;
 using MusicHoarder.Api.Tests.Import;
+using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Tests.Wishlist;
@@ -1011,6 +1014,381 @@ public class WishlistServiceTests
         CreatedAtUtc = DateTime.UtcNow,
     };
 
+    // ── Member request quota ─────────────────────────────────────────────
+
+    private static readonly Guid Member = TestUsers.FriendId;
+
+    [Fact]
+    public async Task A_members_Deezer_sync_adds_up_to_their_quota_and_the_rest_once_requests_have_downloaded()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var source = new WishlistSource
+        {
+            OwnerUserId = Member,
+            SourceType = WishlistSourceType.DeezerPlaylist,
+            DeezerPlaylistId = "pl1",
+            Name = "RapCaviar",
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, 3, null, "chk-1");
+        deezer.PlaylistTracks["pl1"] =
+        [
+            new DeezerPlaylistTrack("d1", "One", "A", null, 200_000, null),
+            new DeezerPlaylistTrack("d2", "Two", "A", null, 200_000, null),
+            new DeezerPlaylistTrack("d3", "Three", "A", null, 200_000, null),
+        ];
+        var service = CreateService(db, new FakeSpotifyApi(), deezer, options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 2 });
+
+        var first = await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal((2, 1), (first.Added, first.LeftOut));
+        Assert.Null(source.RemoteChecksum);
+
+        await db.WishlistItems.IgnoreQueryFilters().ForEachAsync(w => w.Status = WishlistItemStatus.Downloaded);
+        await db.SaveChangesAsync();
+        var second = await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal((1, 0), (second.Added, second.LeftOut));
+        Assert.Equal("chk-1", source.RemoteChecksum);
+        Assert.Equal(["d1", "d2", "d3"],
+            await db.WishlistItems.IgnoreQueryFilters().OrderBy(w => w.DeezerTrackId).Select(w => w.DeezerTrackId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_members_archive_sync_cut_short_keeps_reading_the_snapshot_until_every_track_is_added()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var source = ArchiveSource();
+        source.OwnerUserId = Member;
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var archive = new FakeSpotifyPlaylistArchive().With(FakeSpotifyPlaylistArchive.Playlist(ArchiveId),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa1", "One"),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa2", "Two"));
+        var service = CreateService(db, new FakeSpotifyApi(), archive: archive,
+            options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
+
+        var first = await service.SyncSourceAsync(Member, source, default);
+        Assert.Equal((1, 1), (first.Added, first.LeftOut));
+        Assert.Null(source.RemoteChecksum);
+
+        (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status = WishlistItemStatus.Downloaded;
+        await db.SaveChangesAsync();
+        var second = await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal((1, 0), (second.Added, second.LeftOut));
+        Assert.Equal("snap-1", source.RemoteChecksum);
+    }
+
+    [Fact]
+    public async Task A_members_YouTube_sync_probes_only_the_videos_their_quota_has_room_for()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var source = await AddYouTubeSourceAsync(db);
+        source.OwnerUserId = Member;
+        await db.SaveChangesAsync();
+        var reader = new FakeYouTubePlaylistReader();
+        reader.Playlists[YouTubeListId] = FakeYouTubePlaylistReader.Playlist(YouTubeListId, "Cool music",
+            new YouTubePlaylistEntry("aaaaaaaaaaa", "X - A", 200_000),
+            new YouTubePlaylistEntry("bbbbbbbbbbb", "X - B", 200_000),
+            new YouTubePlaylistEntry("ccccccccccc", "X - C", 200_000));
+        var videos = new FakeYouTubeMetadataResolver();
+        foreach (var id in new[] { "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc" })
+            videos.Videos[$"https://www.youtube.com/watch?v={id}"] = new YouTubeProbeResult(id, "X", null, 200_000, null);
+        var service = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader, youTubeVideos: videos,
+            options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
+
+        var result = await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal((1, 2), (result.Added, result.LeftOut));
+        Assert.Equal(["https://www.youtube.com/watch?v=aaaaaaaaaaa"], videos.Probes);
+    }
+
+    [Fact]
+    public async Task An_admins_sync_is_never_limited()
+    {
+        await using var db = CreateDbContext();
+        var promoted = TestUsers.SecondFriendId;
+        db.Users.Add(DownloadOwnersTests.Account(promoted, UserRole.Admin, Capability.None));
+        var library = ArchiveSource();
+        var theirs = ArchiveSource();
+        theirs.OwnerUserId = promoted;
+        db.WishlistSources.AddRange(library, theirs);
+        await db.SaveChangesAsync();
+        var archive = new FakeSpotifyPlaylistArchive().With(FakeSpotifyPlaylistArchive.Playlist(ArchiveId),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa1", "One"),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa2", "Two"));
+        var service = CreateService(db, new FakeSpotifyApi(), archive: archive,
+            options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
+
+        var mine = await service.SyncSourceAsync(Owner, library, default);
+        var other = await service.SyncSourceAsync(promoted, theirs, default);
+
+        Assert.Equal((2, 0), (mine.Added, mine.LeftOut));
+        Assert.Equal((2, 0), (other.Added, other.LeftOut));
+    }
+
+    [Fact]
+    public async Task Two_of_a_members_syncs_running_at_once_add_no_more_than_their_quota_between_them()
+    {
+        var name = Guid.NewGuid().ToString("N");
+        var member = Guid.NewGuid();
+        await using (var seed = CreateDbContext(name))
+        {
+            seed.Users.Add(DownloadOwnersTests.Account(member, UserRole.Member, Capability.DownloadMusic));
+            seed.WishlistSources.AddRange(YouTubeSource(member, "PLone"), YouTubeSource(member, "PLtwo"));
+            await seed.SaveChangesAsync();
+        }
+        var reader = new FakeYouTubePlaylistReader();
+        reader.Playlists["PLone"] = FakeYouTubePlaylistReader.Playlist("PLone", "One",
+            new YouTubePlaylistEntry("aaaaaaaaaa1", "X - A1", 200_000), new YouTubePlaylistEntry("aaaaaaaaaa2", "X - A2", 200_000));
+        reader.Playlists["PLtwo"] = FakeYouTubePlaylistReader.Playlist("PLtwo", "Two",
+            new YouTubePlaylistEntry("bbbbbbbbbb1", "X - B1", 200_000), new YouTubePlaylistEntry("bbbbbbbbbb2", "X - B2", 200_000));
+        // Both syncs are past reading the room before either saves anything.
+        var arrived = 0;
+        var bothProbing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<WishlistSyncResult> Sync(string playlistId)
+        {
+            await using var db = CreateDbContext(name);
+            var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync(s => s.YouTubePlaylistId == playlistId);
+            var videos = new FakeYouTubeMetadataResolver
+            {
+                OnProbe = async _ =>
+                {
+                    if (Interlocked.Increment(ref arrived) == 2) bothProbing.SetResult();
+                    await bothProbing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                },
+            };
+            var service = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader, youTubeVideos: videos,
+                options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 2 });
+            return await service.SyncSourceAsync(member, source, default);
+        }
+
+        var results = await Task.WhenAll(Task.Run(() => Sync("PLone")), Task.Run(() => Sync("PLtwo")));
+
+        await using var check = CreateDbContext(name);
+        Assert.Equal(2, await check.WishlistItems.IgnoreQueryFilters().CountAsync());
+        Assert.Equal((2, 2), (results.Sum(r => r.Added), results.Sum(r => r.LeftOut)));
+    }
+
+    [Fact]
+    public async Task A_members_Deezer_sync_cut_short_reads_the_playlist_again_even_once_it_is_back_to_an_earlier_checksum()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var source = new WishlistSource
+        {
+            OwnerUserId = Member,
+            SourceType = WishlistSourceType.DeezerPlaylist,
+            DeezerPlaylistId = "pl1",
+            Name = "RapCaviar",
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var deezer = new FakeDeezerCatalogService();
+        var service = CreateService(db, new FakeSpotifyApi(), deezer, options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
+
+        Remote("chk-1", "d1");
+        await service.SyncSourceAsync(Member, source, default);
+        await DownloadAllAsync(db);
+        Remote("chk-2", "d1", "d2", "d3");
+        Assert.Equal(1, (await service.SyncSourceAsync(Member, source, default)).LeftOut);
+        Remote("chk-1", "d1");
+        await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal(["d1"], await RecordedAsync(db, source, w => w.DeezerTrackId));
+
+        void Remote(string checksum, params string[] ids)
+        {
+            deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, ids.Length, null, checksum);
+            deezer.PlaylistTracks["pl1"] = [.. ids.Select(id => new DeezerPlaylistTrack(id, id, "A", null, 200_000, null))];
+        }
+    }
+
+    [Fact]
+    public async Task A_members_archive_sync_cut_short_reads_the_snapshot_again_even_once_it_is_back_to_an_earlier_one()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var source = ArchiveSource();
+        source.OwnerUserId = Member;
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var archive = new FakeSpotifyPlaylistArchive();
+        var service = CreateService(db, new FakeSpotifyApi(), archive: archive,
+            options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
+        var one = FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa1", "One");
+
+        archive.With(FakeSpotifyPlaylistArchive.Playlist(ArchiveId, snapshotId: "snap-1"), one);
+        await service.SyncSourceAsync(Member, source, default);
+        await DownloadAllAsync(db);
+        archive.With(FakeSpotifyPlaylistArchive.Playlist(ArchiveId, snapshotId: "snap-2"), one,
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa2", "Two"),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa3", "Three"));
+        Assert.Equal(1, (await service.SyncSourceAsync(Member, source, default)).LeftOut);
+        archive.With(FakeSpotifyPlaylistArchive.Playlist(ArchiveId, snapshotId: "snap-1"), one);
+        await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal(["0aaaaaaaaaaaaaaaaaaaa1"], await RecordedAsync(db, source, w => w.SpotifyTrackId));
+    }
+
+    [Fact]
+    public async Task A_members_Deezer_sync_with_no_room_keeps_a_track_linked_through_its_Spotify_id_on_the_playlist()
+    {
+        await using var db = CreateDbContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        var liked = new WishlistItem
+        {
+            OwnerUserId = Member, SpotifyTrackId = "sp1", Title = "One", Artist = "A",
+            Status = WishlistItemStatus.Downloaded, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+        };
+        var source = DeezerSource(Member);
+        db.AddRange(liked, source);
+        await db.SaveChangesAsync();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.TracksById["d1"] = DeezerDetail("d1", "ISRC1");
+        deezer.TracksById["d2"] = DeezerDetail("d2", "ISRC2");
+        var resolver = new FakeSpotifyIsrcResolver();
+        resolver.ByIsrc["ISRC1"] = "sp1";
+        var service = CreateService(db, new FakeSpotifyApi(), deezer, resolver,
+            options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
+
+        Remote(deezer, "chk-1", "d1");
+        await service.SyncSourceAsync(Member, source, default);
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Member, DeezerTrackId = "elsewhere", Title = "Waiting", Artist = "B",
+            Status = WishlistItemStatus.Pending, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        Remote(deezer, "chk-2", "d1", "d2");
+        var full = await service.SyncSourceAsync(Member, source, default);
+
+        Assert.Equal(1, full.LeftOut);
+        Assert.Equal(["sp1"], await RecordedAsync(db, source, w => w.SpotifyTrackId));
+    }
+
+    [PostgresFact]
+    public async Task A_members_Deezer_sync_skips_a_track_another_request_saved_meanwhile_and_records_what_it_left_out()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var member = Guid.NewGuid();
+        await using var db = database.NewContext();
+        db.Users.Add(DownloadOwnersTests.Account(member, UserRole.Member, Capability.DownloadMusic));
+        var source = DeezerSource(member);
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var deezer = new FakeDeezerCatalogService();
+        Remote(deezer, "chk-1", "d1", "d2", "d3");
+        var options = new MusicEnricherOptions { MemberMaxOutstandingRequests = 2 };
+        var service = CreateService(db, new FakeSpotifyApi(), deezer, options: options);
+
+        var result = await SyncWhileAnotherRequestSavesAsync(database, member, options,
+            () => service.SyncSourceAsync(member, source, default),
+            new WishlistItem { DeezerTrackId = "d1", Title = "d1", Artist = "A" });
+
+        Assert.Equal((1, 1, 1), (result.Added, result.AlreadyPresent, result.LeftOut));
+        await using var check = database.NewContext();
+        Assert.True((await check.WishlistSources.IgnoreQueryFilters().SingleAsync()).CutShortByQuota);
+    }
+
+    [PostgresFact]
+    public async Task A_members_archive_sync_skips_a_track_another_request_saved_meanwhile_and_records_what_it_left_out()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var member = Guid.NewGuid();
+        await using var db = database.NewContext();
+        db.Users.Add(DownloadOwnersTests.Account(member, UserRole.Member, Capability.DownloadMusic));
+        var source = ArchiveSource();
+        source.OwnerUserId = member;
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var archive = new FakeSpotifyPlaylistArchive().With(FakeSpotifyPlaylistArchive.Playlist(ArchiveId),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa1", "One"),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa2", "Two"),
+            FakeSpotifyPlaylistArchive.Track("0aaaaaaaaaaaaaaaaaaaa3", "Three"));
+        var options = new MusicEnricherOptions { MemberMaxOutstandingRequests = 2 };
+        var service = CreateService(db, new FakeSpotifyApi(), archive: archive, options: options);
+
+        var result = await SyncWhileAnotherRequestSavesAsync(database, member, options,
+            () => service.SyncSourceAsync(member, source, default),
+            new WishlistItem { SpotifyTrackId = "0aaaaaaaaaaaaaaaaaaaa1", Title = "One", Artist = "Artist" });
+
+        Assert.Equal((1, 1, 1), (result.Added, result.AlreadyPresent, result.LeftOut));
+        await using var check = database.NewContext();
+        Assert.True((await check.WishlistSources.IgnoreQueryFilters().SingleAsync()).CutShortByQuota);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="sync"/> while another of the member's requests holds their admission, and
+    /// has that request save <paramref name="saved"/> once the sync has read what is on the wishlist.
+    /// </summary>
+    private static async Task<WishlistSyncResult> SyncWhileAnotherRequestSavesAsync(
+        PostgresTestDatabase database, Guid member, MusicEnricherOptions options,
+        Func<Task<WishlistSyncResult>> sync, WishlistItem saved)
+    {
+        await using var other = database.NewContext();
+        Task<WishlistSyncResult> syncing;
+        using (await MemberQuotas.AdmitRequestsAsync(other, options, new QuotaHolder(member, Exempt: false), default))
+        {
+            syncing = Task.Run(sync);
+            await Task.WhenAny(syncing, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            saved.OwnerUserId = member;
+            saved.Status = WishlistItemStatus.Pending;
+            saved.CreatedAtUtc = saved.UpdatedAtUtc = DateTime.UtcNow;
+            other.WishlistItems.Add(saved);
+            await other.SaveChangesAsync();
+        }
+        return await syncing;
+    }
+
+    private static WishlistSource DeezerSource(Guid owner) => new()
+    {
+        OwnerUserId = owner,
+        SourceType = WishlistSourceType.DeezerPlaylist,
+        DeezerPlaylistId = "pl1",
+        Name = "RapCaviar",
+        CreatedAtUtc = DateTime.UtcNow,
+    };
+
+    private static void Remote(FakeDeezerCatalogService deezer, string checksum, params string[] ids)
+    {
+        deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, null, ids.Length, null, checksum);
+        deezer.PlaylistTracks["pl1"] = [.. ids.Select(id => new DeezerPlaylistTrack(id, id, "A", null, 200_000, null))];
+    }
+
+    private static async Task DownloadAllAsync(MusicHoarderDbContext db)
+    {
+        await db.WishlistItems.IgnoreQueryFilters().ForEachAsync(w => w.Status = WishlistItemStatus.Downloaded);
+        await db.SaveChangesAsync();
+    }
+
+    private static Task<List<string?>> RecordedAsync(
+        MusicHoarderDbContext db, WishlistSource source, System.Linq.Expressions.Expression<Func<WishlistItem, string?>> key) =>
+        db.WishlistSourceTracks.IgnoreQueryFilters()
+            .Where(t => t.WishlistSourceId == source.Id)
+            .OrderBy(t => t.Position)
+            .Select(t => t.WishlistItem)
+            .Select(key)
+            .ToListAsync();
+
+    private static WishlistSource YouTubeSource(Guid owner, string playlistId) => new()
+    {
+        OwnerUserId = owner,
+        SourceType = WishlistSourceType.YouTubePlaylist,
+        YouTubePlaylistId = playlistId,
+        Name = playlistId,
+        CreatedAtUtc = DateTime.UtcNow,
+    };
+
     private static DeezerCatalogTrack DeezerDetail(string id, string? isrc) =>
         new(id, "Title", "Artist", "Album", 2024, 1, 200_000, isrc);
 
@@ -1021,10 +1399,11 @@ public class WishlistServiceTests
         ISpotifyIsrcResolver? resolver = null,
         IYouTubePlaylistReader? youTubePlaylists = null,
         IYouTubeMetadataResolver? youTubeVideos = null,
-        ISpotifyPlaylistArchive? archive = null) =>
+        ISpotifyPlaylistArchive? archive = null,
+        MusicEnricherOptions? options = null) =>
         new(db, api, deezer ?? new FakeDeezerCatalogService(), archive ?? new FakeSpotifyPlaylistArchive(), resolver ?? new FakeSpotifyIsrcResolver(),
             youTubePlaylists ?? new FakeYouTubePlaylistReader(), youTubeVideos ?? new FakeYouTubeMetadataResolver(),
-            NullLogger<WishlistService>.Instance);
+            Microsoft.Extensions.Options.Options.Create(options ?? new MusicEnricherOptions()), NullLogger<WishlistService>.Instance);
 
     private static SpotifyTrackItem Track(string id, string title, string? isrc = null) =>
         new(id, title, "Artist", "Album", null, 200_000, DateTime.UtcNow, isrc);

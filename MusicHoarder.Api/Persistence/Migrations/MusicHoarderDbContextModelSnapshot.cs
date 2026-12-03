@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202155900_AddInstanceSettings";
+    public override string LastMigrationId => "20261203075500_AddWishlistSourceCutShortByQuota";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3449,6 +3449,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("CutShortByQuota")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("DeezerPlaylistId")
                     .HasMaxLength(64)

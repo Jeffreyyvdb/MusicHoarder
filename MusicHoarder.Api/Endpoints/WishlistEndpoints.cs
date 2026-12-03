@@ -131,6 +131,8 @@ public static class WishlistEndpoints
                 IWishlistService wishlist,
                 IServiceScopeFactory scopeFactory,
                 ICurrentUserAccessor currentUser,
+                MusicHoarderDbContext db,
+                IOptions<MusicEnricherOptions> options,
                 ILoggerFactory loggerFactory,
                 CancellationToken ct) =>
             {
@@ -147,6 +149,12 @@ public static class WishlistEndpoints
                     WishlistSourceType.YouTubePlaylist => body.YouTubePlaylistId,
                     _ => body.PlaylistId,
                 };
+
+                // The snapshot adds only what the caller's quota has room for, and later syncs the rest
+                // as room frees up; with no room at all there is nothing to start.
+                var room = await MemberQuotas.RequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+                if (room.IsFull)
+                    return MemberQuotas.RequestRefusal(room);
 
                 try
                 {
@@ -252,38 +260,11 @@ public static class WishlistEndpoints
             .WithName("DeleteWishlistSource")
             .WithSummary("Remove a wishlist source (keeps already-acquired items).");
 
-        group.MapPost("/items/{id:int}/retry", async (int id, MusicHoarderDbContext db, CancellationToken ct) =>
-            {
-                var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
-                if (item is null)
-                    return Results.NotFound(new { message = $"Wishlist item {id} not found." });
-
-                item.Requeue(DateTime.UtcNow);
-                await db.SaveChangesAsync(ct);
-                return Results.Ok(new { item.Id, status = item.Status.ToString() });
-            })
+        group.MapPost("/items/{id:int}/retry", RetryItem)
             .WithName("RetryWishlistItem")
             .WithSummary("Reset a wishlist item to Pending so the download worker retries it.");
 
-        group.MapPost("/items/retry-failed", async (MusicHoarderDbContext db, CancellationToken ct) =>
-            {
-                // Bulk-requeue every Failed/NotFound item to Pending so the next download sweep
-                // re-attempts them — used after fixing a systemic cause (e.g. a missing downloader
-                // dependency) where retrying thousands of rows one by one is impractical.
-                var now = DateTime.UtcNow;
-                var reset = await db.WishlistItems
-                    .Where(w => w.Status == WishlistItemStatus.Failed
-                        || w.Status == WishlistItemStatus.NotFound
-                        || w.Status == WishlistItemStatus.Downloading)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(w => w.Status, WishlistItemStatus.Pending)
-                        .SetProperty(w => w.LastError, (string?)null)
-                        .SetProperty(w => w.AttemptCount, 0)
-                        .SetProperty(w => w.NextAttemptAtUtc, (DateTime?)null)
-                        .SetProperty(w => w.UpdatedAtUtc, now), ct);
-
-                return Results.Ok(new { reset });
-            })
+        group.MapPost("/items/retry-failed", RetryFailed)
             .WithName("RetryFailedWishlistItems")
             .WithSummary("Reset all Failed/NotFound items to Pending so the next download sweep retries them.");
 
@@ -346,6 +327,70 @@ public static class WishlistEndpoints
             .WithSummary("Kick off a download sweep of Pending wishlist items.");
 
         return app;
+    }
+
+    internal static async Task<IResult> RetryItem(
+        int id,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
+        if (item is null)
+            return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+        // The worker may have finished the download since the read, freeing a slot another request took.
+        if (admission.Room.Limit is not null)
+            await db.Entry(item).ReloadAsync(ct);
+        if (MemberQuotas.RequeueAdds(item) && admission.Room.IsFull)
+            return MemberQuotas.RequestRefusal(admission.Room);
+
+        item.Requeue(DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { item.Id, status = item.Status.ToString() });
+    }
+
+    internal static async Task<IResult> RetryFailed(
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        // Bulk-requeue every Failed/NotFound item to Pending so the next download sweep
+        // re-attempts them — used after fixing a systemic cause (e.g. a missing downloader
+        // dependency) where retrying thousands of rows one by one is impractical.
+        var now = DateTime.UtcNow;
+        var retryable = db.WishlistItems
+            .Where(w => w.Status == WishlistItemStatus.Failed
+                || w.Status == WishlistItemStatus.NotFound
+                || w.Status == WishlistItemStatus.Downloading);
+        Task<int> Requeue(IQueryable<WishlistItem> rows) => rows
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(w => w.Status, WishlistItemStatus.Pending)
+                .SetProperty(w => w.LastError, (string?)null)
+                .SetProperty(w => w.AttemptCount, 0)
+                .SetProperty(w => w.NextAttemptAtUtc, (DateTime?)null)
+                .SetProperty(w => w.UpdatedAtUtc, now), ct);
+
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+        var room = admission.Room;
+        if (room.Limit is null)
+            return Results.Ok(new { reset = await Requeue(retryable) });
+
+        // A limited caller gets back only as many parked rows as its quota has room for, in the
+        // order the downloader would claim them.
+        var parked = await retryable
+            .Where(MemberQuotas.IsNotOutstanding)
+            .OrderBy(WishlistItemOrigins.ClaimOrder)
+            .ThenBy(w => w.Id)
+            .Select(w => w.Id)
+            .ToListAsync(ct);
+        var allowed = parked.Take(room.Remaining).ToList();
+        var reset = await Requeue(retryable.Where(WishlistDownloadProcessor.IsOutstanding))
+            + await Requeue(db.WishlistItems.Where(w => allowed.Contains(w.Id)));
+        return Results.Ok(new { reset, leftOut = parked.Count - allowed.Count });
     }
 }
 

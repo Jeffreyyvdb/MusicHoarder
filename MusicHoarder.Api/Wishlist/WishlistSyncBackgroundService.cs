@@ -20,7 +20,8 @@ namespace MusicHoarder.Api.Wishlist;
 /// Mirrors the structure of <see cref="SpotifyLibraryMatchBackgroundService"/>.
 /// <para>
 /// A full sweep also syncs the public sources (Deezer, YouTube, archived Spotify playlists) of every
-/// other account whose requests are fetched (<see cref="DownloadOwners"/>).
+/// other account whose requests are fetched (<see cref="DownloadOwners"/>), and every source an
+/// owner's request quota cut short (<see cref="WishlistSource.CutShortByQuota"/>), auto-synced or not.
 /// </para>
 /// </summary>
 public class WishlistSyncBackgroundService(
@@ -133,7 +134,7 @@ public class WishlistSyncBackgroundService(
         // rows — silently disabling auto-sync.
         var sourcesQuery = db.WishlistSources
             .IgnoreQueryFilters()
-            .Where(s => s.OwnerUserId == ownerId && s.AutoSync);
+            .Where(s => s.OwnerUserId == ownerId && (s.AutoSync || s.CutShortByQuota));
         if (!full)
             sourcesQuery = sourcesQuery.Where(s => s.SourceType == WishlistSourceType.LikedSongs);
 

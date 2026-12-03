@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
@@ -11,9 +13,10 @@ using MusicHoarder.Api.Spotify;
 namespace MusicHoarder.Api.Wishlist;
 
 /// <summary>
-/// Result of registering a source / running a sync: how many new wishlist items were added.
+/// Result of registering a source / running a sync: how many new wishlist items were added, and how
+/// many new tracks were left for a later sync because the owner's request quota was full.
 /// </summary>
-public record WishlistSyncResult(int SourceId, int Added, int AlreadyPresent);
+public record WishlistSyncResult(int SourceId, int Added, int AlreadyPresent, int LeftOut = 0);
 
 public interface IWishlistService
 {
@@ -35,7 +38,9 @@ public interface IWishlistService
     /// <summary>
     /// Pages the source's current tracks and appends any not already on the owner's wishlist as
     /// Pending items (deduped by the owner's Spotify/Deezer track ids, or YouTube video ids). Updates
-    /// <see cref="WishlistSource.LastSyncedAtUtc"/>.
+    /// <see cref="WishlistSource.LastSyncedAtUtc"/>. Adds no more than the owner's request quota has room
+    /// for (<see cref="MemberQuotas"/>); a sync cut short never records the source as unchanged, and
+    /// marks it <see cref="WishlistSource.CutShortByQuota"/> so the periodic sync adds the rest.
     /// </summary>
     /// <param name="maxPages">
     /// When set, stop after this many Spotify pages (50 tracks each) instead of paging the whole source.
@@ -54,6 +59,7 @@ public class WishlistService(
     ISpotifyIsrcResolver isrcResolver,
     IYouTubePlaylistReader youTubePlaylists,
     IYouTubeMetadataResolver youTubeVideos,
+    IOptions<MusicEnricherOptions> options,
     ILogger<WishlistService> logger,
     IProviderRegistry? providerRegistry = null) : IWishlistService
 {
@@ -122,18 +128,72 @@ public class WishlistService(
         return source;
     }
 
-    public Task<WishlistSyncResult> SyncSourceAsync(
-        Guid ownerId, WishlistSource source, CancellationToken ct, int? maxPages = null) =>
-        source.SourceType switch
+    public async Task<WishlistSyncResult> SyncSourceAsync(
+        Guid ownerId, WishlistSource source, CancellationToken ct, int? maxPages = null)
+    {
+        var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
+        var room = await MemberQuotas.RequestsAsync(db, options.Value, holder, ct);
+        var budget = new AddBudget(db, options.Value, holder, room.Remaining);
+        return source.SourceType switch
         {
-            WishlistSourceType.DeezerPlaylist => SyncDeezerSourceAsync(ownerId, source, ct),
-            WishlistSourceType.YouTubePlaylist => SyncYouTubeSourceAsync(ownerId, source, ct),
-            WishlistSourceType.SpotifyArchivePlaylist => SyncSpotifyArchiveSourceAsync(ownerId, source, ct),
-            _ => SyncSpotifySourceAsync(ownerId, source, ct, maxPages),
+            WishlistSourceType.DeezerPlaylist => await SyncDeezerSourceAsync(ownerId, source, budget, ct),
+            WishlistSourceType.YouTubePlaylist => await SyncYouTubeSourceAsync(ownerId, source, budget, ct),
+            WishlistSourceType.SpotifyArchivePlaylist => await SyncSpotifyArchiveSourceAsync(ownerId, source, budget, ct),
+            _ => await SyncSpotifySourceAsync(ownerId, source, budget, ct, maxPages),
         };
+    }
+
+    /// <summary>
+    /// The new items one sync may still add, and how many it had to leave out. Each save of new items
+    /// runs inside <see cref="AdmitAsync"/>, which reads the room again and holds it until the save, so
+    /// a sync running beside another writer for the same owner never adds past the quota.
+    /// </summary>
+    private sealed class AddBudget(MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, int room)
+    {
+        public int LeftOut { get; private set; }
+
+        public bool CutShort => LeftOut > 0;
+
+        /// <summary>No room as of the last read, so a track that costs a provider request to describe is left out first.</summary>
+        public bool Spent => room == 0;
+
+        /// <summary>The quota limits the owner, so an admission holds their lock and other writers wait on it.</summary>
+        public bool Limited { get; private set; }
+
+        public async Task<IDisposable> AdmitAsync(CancellationToken ct)
+        {
+            var admission = await MemberQuotas.AdmitRequestsAsync(db, options, holder, ct);
+            room = admission.Room.Remaining;
+            Limited = admission.Room.Limit is not null;
+            return admission;
+        }
+
+        /// <summary>Takes a slot for one new item, or counts it as left out when none is left.</summary>
+        public bool TryTake()
+        {
+            if (room > 0)
+            {
+                room--;
+                return true;
+            }
+            LeftOut++;
+            return false;
+        }
+
+        public void LeaveOut() => LeftOut++;
+
+        /// <summary>Records on the source whether tracks are still left out (<see cref="WishlistSource.CutShortByQuota"/>).</summary>
+        public void Record(WishlistSource source, bool readWholeList)
+        {
+            if (CutShort)
+                source.CutShortByQuota = true;
+            else if (readWholeList)
+                source.CutShortByQuota = false;
+        }
+    }
 
     private async Task<WishlistSyncResult> SyncSpotifySourceAsync(
-        Guid ownerId, WishlistSource source, CancellationToken ct, int? maxPages)
+        Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct, int? maxPages)
     {
         // Dedupe against everything already on the owner's wishlist (any source). The set is also
         // seeded as we insert, so a track that recurs within the same fetch counts as already-present.
@@ -167,36 +227,40 @@ public class WishlistService(
             }
 
             var now = DateTime.UtcNow;
-            foreach (var track in items)
+            using (await budget.AdmitAsync(ct))
             {
-                if (string.IsNullOrEmpty(track.SpotifyId)) continue;
-                remoteOrder.Add(track.SpotifyId);
-                if (!seen.Add(track.SpotifyId))
+                foreach (var track in items)
                 {
-                    alreadyPresent++;
-                    continue;
+                    if (string.IsNullOrEmpty(track.SpotifyId)) continue;
+                    remoteOrder.Add(track.SpotifyId);
+                    if (!seen.Add(track.SpotifyId))
+                    {
+                        alreadyPresent++;
+                        continue;
+                    }
+                    if (!budget.TryTake()) continue;
+
+                    db.WishlistItems.Add(new WishlistItem
+                    {
+                        OwnerUserId = ownerId,
+                        WishlistSourceId = source.Id,
+                        SpotifyTrackId = track.SpotifyId,
+                        Title = track.Title,
+                        Artist = track.Artist,
+                        Album = track.Album,
+                        Isrc = track.Isrc,
+                        DurationMs = track.DurationMs,
+                        AlbumArt = track.AlbumArt,
+                        SpotifyAddedAtUtc = track.AddedAt == default ? null : track.AddedAt,
+                        Status = WishlistItemStatus.Pending,
+                        CreatedAtUtc = now,
+                        UpdatedAtUtc = now,
+                    });
+                    added++;
                 }
 
-                db.WishlistItems.Add(new WishlistItem
-                {
-                    OwnerUserId = ownerId,
-                    WishlistSourceId = source.Id,
-                    SpotifyTrackId = track.SpotifyId,
-                    Title = track.Title,
-                    Artist = track.Artist,
-                    Album = track.Album,
-                    Isrc = track.Isrc,
-                    DurationMs = track.DurationMs,
-                    AlbumArt = track.AlbumArt,
-                    SpotifyAddedAtUtc = track.AddedAt == default ? null : track.AddedAt,
-                    Status = WishlistItemStatus.Pending,
-                    CreatedAtUtc = now,
-                    UpdatedAtUtc = now,
-                });
-                added++;
+                await db.SaveChangesAsync(ct);
             }
-
-            await db.SaveChangesAsync(ct);
 
             offset += items.Count;
             if (offset >= total)
@@ -237,13 +301,14 @@ public class WishlistService(
             }
         }
 
+        budget.Record(source, complete);
         source.LastSyncedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new items", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent);
+        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
     }
 
     /// <summary>
@@ -252,7 +317,7 @@ public class WishlistService(
     /// skipped while the snapshot id has not moved. When the archive cannot answer nothing changes.
     /// </summary>
     private async Task<WishlistSyncResult> SyncSpotifyArchiveSourceAsync(
-        Guid ownerId, WishlistSource source, CancellationToken ct)
+        Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
             return new WishlistSyncResult(source.Id, 0, 0);
@@ -281,43 +346,47 @@ public class WishlistService(
             return new WishlistSyncResult(source.Id, 0, 0);
         }
 
-        var existingIds = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId && w.SpotifyTrackId != null)
-            .Select(w => w.SpotifyTrackId!)
-            .ToListAsync(ct);
-        var seen = new HashSet<string>(existingIds, StringComparer.Ordinal);
-
         var added = 0;
         var alreadyPresent = 0;
         var now = DateTime.UtcNow;
         var remoteOrder = new List<string>(archived.Tracks.Count);
-        foreach (var track in archived.Tracks)
+        using (await budget.AdmitAsync(ct))
         {
-            remoteOrder.Add(track.SpotifyTrackId);
-            if (!seen.Add(track.SpotifyTrackId))
+            // Read under the admission, so a track another of the owner's requests saved meanwhile is present.
+            var existingIds = await db.WishlistItems
+                .IgnoreQueryFilters()
+                .Where(w => w.OwnerUserId == ownerId && w.SpotifyTrackId != null)
+                .Select(w => w.SpotifyTrackId!)
+                .ToListAsync(ct);
+            var seen = new HashSet<string>(existingIds, StringComparer.Ordinal);
+            foreach (var track in archived.Tracks)
             {
-                alreadyPresent++;
-                continue;
-            }
+                remoteOrder.Add(track.SpotifyTrackId);
+                if (!seen.Add(track.SpotifyTrackId))
+                {
+                    alreadyPresent++;
+                    continue;
+                }
+                if (!budget.TryTake()) continue;
 
-            db.WishlistItems.Add(new WishlistItem
-            {
-                OwnerUserId = ownerId,
-                WishlistSourceId = source.Id,
-                SpotifyTrackId = track.SpotifyTrackId,
-                Title = track.Title,
-                Artist = ArchiveFormat.ArtistCredit(track.Artists),
-                Album = track.Album,
-                DurationMs = track.DurationMs,
-                SpotifyAddedAtUtc = track.AddedAtUtc,
-                Status = WishlistItemStatus.Pending,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now,
-            });
-            added++;
+                db.WishlistItems.Add(new WishlistItem
+                {
+                    OwnerUserId = ownerId,
+                    WishlistSourceId = source.Id,
+                    SpotifyTrackId = track.SpotifyTrackId,
+                    Title = track.Title,
+                    Artist = ArchiveFormat.ArtistCredit(track.Artists),
+                    Album = track.Album,
+                    DurationMs = track.DurationMs,
+                    SpotifyAddedAtUtc = track.AddedAtUtc,
+                    Status = WishlistItemStatus.Pending,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                });
+                added++;
+            }
+            await db.SaveChangesAsync(ct);
         }
-        await db.SaveChangesAsync(ct);
 
         var itemIdBySpotifyId = await db.WishlistItems
             .IgnoreQueryFilters()
@@ -326,18 +395,20 @@ public class WishlistService(
             .ToDictionaryAsync(w => w.SpotifyTrackId!, w => w.Id, StringComparer.Ordinal, ct);
         await RecordSourceTracksAsync(source, OrderedItemIds(remoteOrder, itemIdBySpotifyId), ct);
 
-        source.RemoteChecksum = snapshotId;
+        // A sync the quota cut short leaves no snapshot id to skip on, as a Deezer one leaves no checksum.
+        source.RemoteChecksum = budget.CutShort ? null : snapshotId;
+        budget.Record(source, readWholeList: true);
         source.LastSyncedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new archived Spotify items", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent);
+        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
     }
 
     private async Task<WishlistSyncResult> SyncDeezerSourceAsync(
-        Guid ownerId, WishlistSource source, CancellationToken ct)
+        Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(source.DeezerPlaylistId))
             return new WishlistSyncResult(source.Id, 0, 0);
@@ -380,6 +451,7 @@ public class WishlistService(
         // Each remote track's key, in order: its Deezer id, plus the Spotify id when that is what an
         // existing item was deduplicated on.
         var remoteOrder = new List<(string DeezerId, string? SpotifyId)>();
+        HashSet<string>? recordedThroughSpotify = null;
 
         foreach (var track in tracks)
         {
@@ -392,6 +464,17 @@ public class WishlistService(
                 alreadyPresent++;
                 continue;
             }
+            // Left out before the lookups below, which cost two provider calls a track, unless the
+            // playlist's recorded tracks hold one only a lookup finds: linking it adds no request.
+            if (budget.Spent)
+            {
+                recordedThroughSpotify ??= await RecordedThroughSpotifyAsync(source, tracks, ct);
+                if (recordedThroughSpotify.Count == 0)
+                {
+                    budget.LeaveOut();
+                    continue;
+                }
+            }
 
             // Hydrate the track for its ISRC (the tracklist payload omits it), then best-effort resolve a
             // Spotify id so this row shares the owner's cross-provider dedupe key.
@@ -402,49 +485,77 @@ public class WishlistService(
 
             if (spotifyId is not null && !seenSpotify.Add(spotifyId))
             {
+                recordedThroughSpotify?.Remove(spotifyId);
                 alreadyPresent++;
                 continue;
             }
 
-            db.WishlistItems.Add(new WishlistItem
+            using (await budget.AdmitAsync(ct))
             {
-                OwnerUserId = ownerId,
-                WishlistSourceId = source.Id,
-                SpotifyTrackId = spotifyId,
-                DeezerTrackId = track.Id,
-                Title = track.Title,
-                Artist = track.Artist,
-                Album = track.Album,
-                Isrc = isrc,
-                DurationMs = track.DurationMs,
-                AlbumArt = track.CoverUrl,
-                SpotifyAddedAtUtc = null,
-                Status = WishlistItemStatus.Pending,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now,
-            });
-            added++;
+                if (budget.Limited && await db.WishlistItems.IgnoreQueryFilters().AnyAsync(w => w.OwnerUserId == ownerId
+                        && (w.DeezerTrackId == track.Id || (spotifyId != null && w.SpotifyTrackId == spotifyId)), ct))
+                {
+                    // Another of the owner's requests saved it since the dedupe set was read.
+                    alreadyPresent++;
+                    continue;
+                }
+                if (!budget.TryTake()) continue;
+                var item = new WishlistItem
+                {
+                    OwnerUserId = ownerId,
+                    WishlistSourceId = source.Id,
+                    SpotifyTrackId = spotifyId,
+                    DeezerTrackId = track.Id,
+                    Title = track.Title,
+                    Artist = track.Artist,
+                    Album = track.Album,
+                    Isrc = isrc,
+                    DurationMs = track.DurationMs,
+                    AlbumArt = track.CoverUrl,
+                    SpotifyAddedAtUtc = null,
+                    Status = WishlistItemStatus.Pending,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                };
+                db.WishlistItems.Add(item);
 
-            // Persist incrementally so a long playlist snapshot appears progressively and survives a
-            // cancellation mid-run (mirrors the Spotify per-page behavior).
-            await db.SaveChangesAsync(ct);
+                // Persist incrementally so a long playlist snapshot appears progressively and survives
+                // a cancellation mid-run (mirrors the Spotify per-page behavior).
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    added++;
+                }
+                catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+                {
+                    // The unique (owner, Deezer id) or (owner, Spotify id) index: another run stored the
+                    // track first. Forget this copy so the context can keep saving.
+                    db.Entry(item).State = EntityState.Detached;
+                    alreadyPresent++;
+                    logger.LogInformation("Deezer track {TrackId} was already on the wishlist; skipped", track.Id);
+                }
+            }
         }
 
-        // Only advance the skip-if-unchanged checksum when the whole tracklist was fetched. A mid-run
-        // page failure leaves the inserted items persisted but the checksum unset, so the next sync
-        // retries the missing tail instead of the checksum-skip permanently hiding it.
-        if (tracksResult.IsComplete)
-        {
+        // Only advance the skip-if-unchanged checksum when the whole tracklist was fetched and added. A
+        // mid-run page failure leaves the inserted items persisted but the checksum unset, so the next
+        // sync retries the missing tail instead of the checksum-skip permanently hiding it. A quota that
+        // ran out clears it: the tracklist is recorded from this read, and a stored checksum of an
+        // earlier one would let the remote list returning to it skip the reads that add the rest.
+        if (budget.CutShort)
+            source.RemoteChecksum = null;
+        else if (tracksResult.IsComplete)
             source.RemoteChecksum = playlist?.Checksum;
+        if (tracksResult.IsComplete)
             await RecordDeezerSourceTracksAsync(ownerId, source, remoteOrder, ct);
-        }
+        budget.Record(source, tracksResult.IsComplete);
         source.LastSyncedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new Deezer items", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent);
+        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
     }
 
     /// <summary>
@@ -454,7 +565,7 @@ public class WishlistService(
     /// for its artist (and, for YouTube Music uploads, its album); only new videos cost a request.
     /// </summary>
     private async Task<WishlistSyncResult> SyncYouTubeSourceAsync(
-        Guid ownerId, WishlistSource source, CancellationToken ct)
+        Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(source.YouTubePlaylistId))
             return new WishlistSyncResult(source.Id, 0, 0);
@@ -491,6 +602,12 @@ public class WishlistService(
                 alreadyPresent++;
                 continue;
             }
+            // Left out before the re-check and the probe below, which is a YouTube request.
+            if (budget.Spent)
+            {
+                budget.LeaveOut();
+                continue;
+            }
 
             // Re-check before the probe: a first snapshot is slow, and the periodic sweep can reach the
             // same playlist while it runs. The other run may have stored this video since `seen` was read,
@@ -504,42 +621,46 @@ public class WishlistService(
 
             var watchUrl = ImportUrlParser.YouTubeWatchUrl(entry.VideoId);
             var video = await DescribeVideoAsync(entry, watchUrl, ct);
-            var now = DateTime.UtcNow;
-            var item = new WishlistItem
+            using (await budget.AdmitAsync(ct))
             {
-                OwnerUserId = ownerId,
-                WishlistSourceId = source.Id,
-                YouTubeVideoId = entry.VideoId,
-                SourceUrl = watchUrl,
-                Title = video.Title,
-                Artist = video.Artist,
-                Album = video.Album,
-                DurationMs = video.DurationMs,
-                AlbumArt = video.CoverUrl,
-                DownloadMusicVideo = true,
-                // No save date: YouTube's flat listing does not say when a video was added, and this
-                // column is read as "when you saved it on Spotify".
-                SpotifyAddedAtUtc = null,
-                Status = WishlistItemStatus.Pending,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now,
-            };
-            db.WishlistItems.Add(item);
+                if (!budget.TryTake()) continue;
+                var now = DateTime.UtcNow;
+                var item = new WishlistItem
+                {
+                    OwnerUserId = ownerId,
+                    WishlistSourceId = source.Id,
+                    YouTubeVideoId = entry.VideoId,
+                    SourceUrl = watchUrl,
+                    Title = video.Title,
+                    Artist = video.Artist,
+                    Album = video.Album,
+                    DurationMs = video.DurationMs,
+                    AlbumArt = video.CoverUrl,
+                    DownloadMusicVideo = true,
+                    // No save date: YouTube's flat listing does not say when a video was added, and this
+                    // column is read as "when you saved it on Spotify".
+                    SpotifyAddedAtUtc = null,
+                    Status = WishlistItemStatus.Pending,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                };
+                db.WishlistItems.Add(item);
 
-            // Per item, like the Deezer path: probing makes a first snapshot slow, so rows appear as they
-            // are read and a cancellation keeps what was done.
-            try
-            {
-                await db.SaveChangesAsync(ct);
-                added++;
-            }
-            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
-            {
-                // The unique (owner, video) index: the other run stored the video between the re-check
-                // above and this save. Forget this copy so the context can keep saving, and go on.
-                db.Entry(item).State = EntityState.Detached;
-                alreadyPresent++;
-                logger.LogInformation("YouTube video {VideoId} was already on the wishlist; skipped", entry.VideoId);
+                // Per item, like the Deezer path: probing makes a first snapshot slow, so rows appear as
+                // they are read and a cancellation keeps what was done.
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    added++;
+                }
+                catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+                {
+                    // The unique (owner, video) index: the other run stored the video between the
+                    // re-check above and this save. Forget this copy so the context can keep saving.
+                    db.Entry(item).State = EntityState.Detached;
+                    alreadyPresent++;
+                    logger.LogInformation("YouTube video {VideoId} was already on the wishlist; skipped", entry.VideoId);
+                }
             }
         }
 
@@ -547,13 +668,36 @@ public class WishlistService(
 
         // A source created while YouTube could not be read, and named after its id, catches up here.
         Describe(source, playlist.Title, playlist.ThumbnailUrl);
+        budget.Record(source, readWholeList: true);
         source.LastSyncedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new YouTube videos", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent);
+        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>
+    /// The Spotify ids of the source's recorded tracks that no Deezer id in <paramref name="tracks"/>
+    /// names: items linked to the playlist through a Spotify id, which only a lookup finds again.
+    /// </summary>
+    private async Task<HashSet<string>> RecordedThroughSpotifyAsync(
+        WishlistSource source, IReadOnlyList<DeezerPlaylistTrack> tracks, CancellationToken ct)
+    {
+        var read = tracks.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        var recorded = await db.WishlistSourceTracks
+            .IgnoreQueryFilters()
+            .Where(t => t.WishlistSourceId == source.Id && t.WishlistItem.SpotifyTrackId != null)
+            .Select(t => new { t.WishlistItem.SpotifyTrackId, t.WishlistItem.DeezerTrackId })
+            .ToListAsync(ct);
+        return recorded
+            .Where(r => r.DeezerTrackId is null || !read.Contains(r.DeezerTrackId))
+            .Select(r => r.SpotifyTrackId!)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     private async Task RecordDeezerSourceTracksAsync(
