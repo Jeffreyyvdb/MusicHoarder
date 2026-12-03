@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203075500_AddWishlistSourceCutShortByQuota";
+    public override string LastMigrationId => "20261203172938_IndexAppliedMetadataChangesBySourceAndTime";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2507,6 +2507,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("SongId", "CreatedAtUtc");
+
+                b.HasIndex("Source", "CreatedAtUtc")
+                    .HasFilter("\"AppliedAtUtc\" IS NOT NULL");
 
                 b.HasIndex("Source", "FieldName", "SongId");
 
