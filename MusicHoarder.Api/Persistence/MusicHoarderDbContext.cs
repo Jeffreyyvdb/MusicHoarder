@@ -427,6 +427,7 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.SongId, e.CreatedAtUtc });
             // Speeds up batched album-identity-heal lookups in AlbumSplitHealer.
             entity.HasIndex(e => new { e.Source, e.FieldName, e.SongId });
+            entity.HasIndex(e => new { e.Source, e.CreatedAtUtc }).HasFilter("\"AppliedAtUtc\" IS NOT NULL");
 
             entity.HasOne(e => e.Song)
                 .WithMany()
