@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Deezer;
@@ -180,6 +181,9 @@ public class WishlistService(
             return false;
         }
 
+        /// <summary>Returns a slot taken for an item that collided with a concurrent insert (23505).</summary>
+        public void Refund() => room++;
+
         public void LeaveOut() => LeftOut++;
 
         /// <summary>Records on the source whether tracks are still left out (<see cref="WishlistSource.CutShortByQuota"/>).</summary>
@@ -190,6 +194,21 @@ public class WishlistService(
             else if (readWholeList)
                 source.CutShortByQuota = false;
         }
+    }
+
+    private static readonly ConcurrentDictionary<int, SemaphoreSlim> SourceFinalizeGates = new();
+
+    private static async Task<IDisposable> LockSourceFinalizeAsync(int sourceId, CancellationToken ct)
+    {
+        var gate = SourceFinalizeGates.GetOrAdd(sourceId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        return new Releaser(gate);
+    }
+
+    private sealed class Releaser(SemaphoreSlim gate) : IDisposable
+    {
+        private SemaphoreSlim? _gate = gate;
+        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
     }
 
     private async Task<WishlistSyncResult> SyncSpotifySourceAsync(
@@ -338,6 +357,7 @@ public class WishlistService(
 
         var snapshotId = archived.Playlist.SnapshotId;
         if (source.TracksRecordedAtUtc is not null
+            && !source.CutShortByQuota
             && !string.IsNullOrEmpty(snapshotId)
             && string.Equals(snapshotId, source.RemoteChecksum, StringComparison.Ordinal))
         {
@@ -388,18 +408,24 @@ public class WishlistService(
             await db.SaveChangesAsync(ct);
         }
 
-        var itemIdBySpotifyId = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId && w.SpotifyTrackId != null && remoteOrder.Contains(w.SpotifyTrackId))
-            .Select(w => new { w.Id, w.SpotifyTrackId })
-            .ToDictionaryAsync(w => w.SpotifyTrackId!, w => w.Id, StringComparer.Ordinal, ct);
-        await RecordSourceTracksAsync(source, OrderedItemIds(remoteOrder, itemIdBySpotifyId), ct);
+        using (await LockSourceFinalizeAsync(source.Id, ct))
+        {
+            var itemIdBySpotifyId = await db.WishlistItems
+                .IgnoreQueryFilters()
+                .Where(w => w.OwnerUserId == ownerId && w.SpotifyTrackId != null && remoteOrder.Contains(w.SpotifyTrackId))
+                .Select(w => new { w.Id, w.SpotifyTrackId })
+                .ToDictionaryAsync(w => w.SpotifyTrackId!, w => w.Id, StringComparer.Ordinal, ct);
+            await RecordSourceTracksAsync(source, OrderedItemIds(remoteOrder, itemIdBySpotifyId), ct);
 
-        // A sync the quota cut short leaves no snapshot id to skip on, as a Deezer one leaves no checksum.
-        source.RemoteChecksum = budget.CutShort ? null : snapshotId;
-        budget.Record(source, readWholeList: true);
-        source.LastSyncedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+            // A sync the quota cut short leaves no snapshot id to skip on, as a Deezer one leaves no checksum.
+            // Force IsModified when clearing to null so a concurrent complete sync's checksum cannot survive.
+            source.RemoteChecksum = budget.CutShort ? null : snapshotId;
+            if (budget.CutShort)
+                db.Entry(source).Property(s => s.RemoteChecksum).IsModified = true;
+            budget.Record(source, readWholeList: true);
+            source.LastSyncedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new archived Spotify items", source.Id, LogSanitizer.ForLog(source.Name), added);
@@ -422,6 +448,7 @@ public class WishlistService(
         // recorded for the source's playlist, which needs one complete read.
         if (playlist is not null
             && source.TracksRecordedAtUtc is not null
+            && !source.CutShortByQuota
             && !string.IsNullOrEmpty(playlist.Checksum)
             && string.Equals(playlist.Checksum, source.RemoteChecksum, StringComparison.Ordinal))
         {
@@ -529,8 +556,9 @@ public class WishlistService(
                 catch (DbUpdateException ex) when (IsUniqueViolation(ex))
                 {
                     // The unique (owner, Deezer id) or (owner, Spotify id) index: another run stored the
-                    // track first. Forget this copy so the context can keep saving.
+                    // track first. Forget this copy so the context can keep saving, and restore the slot.
                     db.Entry(item).State = EntityState.Detached;
+                    budget.Refund();
                     alreadyPresent++;
                     logger.LogInformation("Deezer track {TrackId} was already on the wishlist; skipped", track.Id);
                 }
@@ -540,17 +568,25 @@ public class WishlistService(
         // Only advance the skip-if-unchanged checksum when the whole tracklist was fetched and added. A
         // mid-run page failure leaves the inserted items persisted but the checksum unset, so the next
         // sync retries the missing tail instead of the checksum-skip permanently hiding it. A quota that
-        // ran out clears it: the tracklist is recorded from this read, and a stored checksum of an
-        // earlier one would let the remote list returning to it skip the reads that add the rest.
-        if (budget.CutShort)
-            source.RemoteChecksum = null;
-        else if (tracksResult.IsComplete)
-            source.RemoteChecksum = playlist?.Checksum;
-        if (tracksResult.IsComplete)
-            await RecordDeezerSourceTracksAsync(ownerId, source, remoteOrder, ct);
-        budget.Record(source, tracksResult.IsComplete);
-        source.LastSyncedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        // ran out clears it (marked modified even if originally null so an overlapping complete sync's
+        // checksum cannot survive behind CutShortByQuota).
+        using (await LockSourceFinalizeAsync(source.Id, ct))
+        {
+            if (budget.CutShort)
+            {
+                source.RemoteChecksum = null;
+                db.Entry(source).Property(s => s.RemoteChecksum).IsModified = true;
+            }
+            else if (tracksResult.IsComplete)
+            {
+                source.RemoteChecksum = playlist?.Checksum;
+            }
+            if (tracksResult.IsComplete)
+                await RecordDeezerSourceTracksAsync(ownerId, source, remoteOrder, ct);
+            budget.Record(source, tracksResult.IsComplete);
+            source.LastSyncedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new Deezer items", source.Id, LogSanitizer.ForLog(source.Name), added);
@@ -594,6 +630,7 @@ public class WishlistService(
 
         var added = 0;
         var alreadyPresent = 0;
+        var markedCutShort = source.CutShortByQuota;
         foreach (var entry in playlist.Entries)
         {
             ct.ThrowIfCancellationRequested();
@@ -606,6 +643,14 @@ public class WishlistService(
             if (budget.Spent)
             {
                 budget.LeaveOut();
+                if (!markedCutShort)
+                {
+                    // Persist CutShortByQuota immediately so a crash or failure mid-playlist never
+                    // strands a one-time import (AutoSync=false) without a resume marker.
+                    source.CutShortByQuota = true;
+                    await db.SaveChangesAsync(ct);
+                    markedCutShort = true;
+                }
                 continue;
             }
 
@@ -623,7 +668,23 @@ public class WishlistService(
             var video = await DescribeVideoAsync(entry, watchUrl, ct);
             using (await budget.AdmitAsync(ct))
             {
-                if (!budget.TryTake()) continue;
+                if (budget.Limited && await db.WishlistItems.IgnoreQueryFilters()
+                        .AnyAsync(w => w.OwnerUserId == ownerId && w.YouTubeVideoId == entry.VideoId, ct))
+                {
+                    // Another of the owner's requests saved it while this video was being probed.
+                    alreadyPresent++;
+                    continue;
+                }
+                if (!budget.TryTake())
+                {
+                    if (!markedCutShort)
+                    {
+                        source.CutShortByQuota = true;
+                        await db.SaveChangesAsync(ct);
+                        markedCutShort = true;
+                    }
+                    continue;
+                }
                 var now = DateTime.UtcNow;
                 var item = new WishlistItem
                 {
@@ -656,21 +717,26 @@ public class WishlistService(
                 catch (DbUpdateException ex) when (IsUniqueViolation(ex))
                 {
                     // The unique (owner, video) index: the other run stored the video between the
-                    // re-check above and this save. Forget this copy so the context can keep saving.
+                    // re-check above and this save. Forget this copy so the context can keep saving,
+                    // and restore the slot.
                     db.Entry(item).State = EntityState.Detached;
+                    budget.Refund();
                     alreadyPresent++;
                     logger.LogInformation("YouTube video {VideoId} was already on the wishlist; skipped", entry.VideoId);
                 }
             }
         }
 
-        await RecordYouTubeSourceTracksAsync(ownerId, source, playlist.Entries.Select(e => e.VideoId).ToList(), ct);
+        using (await LockSourceFinalizeAsync(source.Id, ct))
+        {
+            await RecordYouTubeSourceTracksAsync(ownerId, source, playlist.Entries.Select(e => e.VideoId).ToList(), ct);
 
-        // A source created while YouTube could not be read, and named after its id, catches up here.
-        Describe(source, playlist.Title, playlist.ThumbnailUrl);
-        budget.Record(source, readWholeList: true);
-        source.LastSyncedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+            // A source created while YouTube could not be read, and named after its id, catches up here.
+            Describe(source, playlist.Title, playlist.ThumbnailUrl);
+            budget.Record(source, readWholeList: true);
+            source.LastSyncedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
 
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new YouTube videos", source.Id, LogSanitizer.ForLog(source.Name), added);

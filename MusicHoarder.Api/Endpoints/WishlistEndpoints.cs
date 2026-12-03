@@ -341,9 +341,13 @@ public static class WishlistEndpoints
             return Results.NotFound(new { message = $"Wishlist item {id} not found." });
 
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
-        // The worker may have finished the download since the read, freeing a slot another request took.
+        // The worker may have finished the download since the read, or another request may have deleted it.
         if (admission.Room.Limit is not null)
+        {
             await db.Entry(item).ReloadAsync(ct);
+            if (db.Entry(item).State == EntityState.Detached)
+                return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+        }
         if (MemberQuotas.RequeueAdds(item) && admission.Room.IsFull)
             return MemberQuotas.RequestRefusal(admission.Room);
 
@@ -384,12 +388,13 @@ public static class WishlistEndpoints
         var parked = await retryable
             .Where(MemberQuotas.IsNotOutstanding)
             .OrderBy(WishlistItemOrigins.ClaimOrder)
+            .ThenByDescending(w => w.SpotifyAddedAtUtc)
             .ThenBy(w => w.Id)
             .Select(w => w.Id)
             .ToListAsync(ct);
         var allowed = parked.Take(room.Remaining).ToList();
         var reset = await Requeue(retryable.Where(WishlistDownloadProcessor.IsOutstanding))
-            + await Requeue(db.WishlistItems.Where(w => allowed.Contains(w.Id)));
+            + (allowed.Count > 0 ? await Requeue(db.WishlistItems.Where(w => allowed.Contains(w.Id))) : 0);
         return Results.Ok(new { reset, leftOut = parked.Count - allowed.Count });
     }
 }

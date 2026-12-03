@@ -307,13 +307,22 @@ public static class ArtistDiscographyEndpoints
             AutoDownload = body.AutoDownload ?? true,
             FollowedAtUtc = DateTime.UtcNow,
         };
+        FollowedArtist? raceExisting = null;
         using (var admission = await MemberQuotas.AdmitFollowsAsync(db, options.Value, holder, ct))
         {
-            if (admission.Room.IsFull)
-                return MemberQuotas.FollowRefusal(admission.Room);
-            db.FollowedArtists.Add(follow);
-            await db.SaveChangesAsync(ct);
+            // Another concurrent request may have inserted this follow while we waited on the catalog
+            // or admission lock — keep the endpoint idempotent rather than returning 409 or 23505.
+            raceExisting = await db.FollowedArtists.FirstOrDefaultAsync(f => f.DeezerArtistId == deezerId, ct);
+            if (raceExisting is null)
+            {
+                if (admission.Room.IsFull)
+                    return MemberQuotas.FollowRefusal(admission.Room);
+                db.FollowedArtists.Add(follow);
+                await db.SaveChangesAsync(ct);
+            }
         }
+        if (raceExisting is not null)
+            return Results.Ok(await discography.ToDtoAsync(raceExisting, ct));
 
         // The portrait lookup gate only knows followed artists from its periodic sweep; let it know
         // this one now so the Following page shows a portrait right away, not after the next sweep.

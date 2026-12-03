@@ -476,6 +476,64 @@ public sealed class MemberQuotaTests
         Assert.Equal("""{"reset":1}""", System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value));
     }
 
+    [Fact]
+    public async Task Retry_item_returns_404_when_the_item_is_deleted_before_admission_reloads_it()
+    {
+        var name = Guid.NewGuid().ToString("N");
+        var item = Item(Member, "deleted-mid-flight", WishlistItemStatus.NotFound);
+        await using (var seed = SharedContext(name))
+        {
+            seed.WishlistItems.Add(item);
+            await seed.SaveChangesAsync();
+        }
+
+        // Hold the member's admission gate so we can delete the item after RetryItem reads it and
+        // before ReloadAsync runs inside AdmitRequestsAsync.
+        await using var gateDb = SharedContext(name);
+        using var gate = await MemberQuotas.AdmitRequestsAsync(
+            gateDb, Limits(requests: 2).Value, new QuotaHolder(Member, Exempt: false), default);
+
+        await using var handlerDb = SharedContext(name);
+        var retryTask = WishlistEndpoints.RetryItem(item.Id, handlerDb, new TestCurrentUserAccessor(MemberUser), Limits(requests: 2), default);
+
+        // Give RetryItem time to read the row and park on the admission lock, then delete the row.
+        await Task.Delay(50);
+        await using (var deleter = SharedContext(name))
+        {
+            deleter.WishlistItems.Remove(await deleter.WishlistItems.SingleAsync(w => w.Id == item.Id));
+            await deleter.SaveChangesAsync();
+        }
+        gate.Dispose();
+
+        var result = await retryTask;
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Retry_all_breaks_ties_by_newest_spotify_added_timestamp_first()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var older = Item(Member, "older", WishlistItemStatus.NotFound);
+        older.SpotifyAddedAtUtc = Now.AddDays(-5);
+        var newer = Item(Member, "newer", WishlistItemStatus.NotFound);
+        newer.SpotifyAddedAtUtc = Now.AddDays(-1);
+        await using (var seed = database.NewContext())
+        {
+            seed.WishlistItems.AddRange(older, newer);
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContextFor(MemberUser))
+        {
+            var result = await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), Limits(requests: 1), default);
+            Assert.Equal(new RetryBody(1, 1), Value<RetryBody>(result));
+        }
+
+        await using var check = database.NewContext();
+        var requeued = await check.WishlistItems.SingleAsync(w => w.Status == WishlistItemStatus.Pending);
+        Assert.Equal("newer", requeued.Title);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     private sealed record AcquireBody(int Queued, int Capped, IReadOnlyList<ArtistDiscographyEndpoints.AcquireReleaseResult> Results);

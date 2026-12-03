@@ -152,17 +152,68 @@ public sealed class ArtistReleaseQueuer(
             .Where(k => k.Length > 0)
             .ToHashSet(StringComparer.Ordinal);
 
-        using var admission = await MemberQuotas.AdmitRequestsAsync(
-            db, opts, await QuotaHolder.OfAsync(db, ownerId, ct), ct);
+        var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
+        var trackRoom = Math.Max(0, trackBudget - (followedRelease?.TracksQueued ?? 0));
+
+        // Resolve external catalog metadata (Spotify ids + up to MaxIsrcLookups sequential Deezer
+        // lookups) BEFORE taking the per-account request admission lock so slow provider I/O never
+        // blocks unrelated imports, retries, or syncs for this member. Pre-check room unlocked so we
+        // do not spend provider lookups past what the member's quota can currently hold.
+        var previewRoom = await MemberQuotas.RequestsAsync(db, opts, holder, ct);
+        var previewRequeues = requeueFailed
+            ? Math.Min(
+                previewRoom.Remaining,
+                existing.Count(w => w.Status == WishlistItemStatus.NotFound
+                    || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc is null)))
+            : 0;
+        var previewBudget = Math.Min(trackRoom, Math.Max(0, previewRoom.Remaining - previewRequeues));
+        Dictionary<int, string> spotifyIds = new();
+        Dictionary<string, string> isrcs = new(StringComparer.Ordinal);
+        if (previewBudget > 0)
+        {
+            var previewClaims = await ClaimsAsync(ownerId, ct);
+            var previewMissing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();
+            foreach (var track in orderedTracks)
+            {
+                if (previewMissing.Count >= previewBudget) break;
+                if (string.IsNullOrWhiteSpace(track.Title)) continue;
+                var titleKey = TitleNormalizer.NormalizeForSearch(track.Title);
+                if (matched.ContainsKey(track.Id) || (titleKey.Length > 0 && ownedTitles.Contains(titleKey)))
+                    continue;
+                if (titleKey.Length > 0 && existingKeys.Contains(titleKey))
+                    continue;
+                var source = trackArtists.GetValueOrDefault(titleKey);
+                var trackArtist = TrackArtist(source);
+                var deezerId = source?.Id;
+                if ((deezerId is not null && previewClaims.DeezerIds.Contains(deezerId))
+                    || (ClaimKey(trackArtist, track.Title) is { } claim && previewClaims.Tracks.Contains(claim)))
+                    continue;
+                previewMissing.Add((track, trackArtist, deezerId));
+            }
+
+            if (previewMissing.Count > 0)
+            {
+                spotifyIds = await ResolveSpotifyIdsAsync(canonical, previewMissing.Select(m => m.Track).ToList(), previewClaims.SpotifyIds, ct);
+                isrcs = await ResolveIsrcsAsync(previewMissing.Where(m => !spotifyIds.ContainsKey(m.Track.Id)).Select(m => m.DeezerId), ct);
+            }
+        }
+
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var room = admission.Room.Remaining;
         int requeued = 0, capped = 0;
         var hitQuota = false;
         if (requeueFailed)
         {
-            foreach (var item in existing.Where(w =>
-                         w.Status == WishlistItemStatus.NotFound
-                         || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc is null)))
+            foreach (var item in existing)
             {
+                if (admission.Room.Limit is not null)
+                {
+                    await db.Entry(item).ReloadAsync(ct);
+                    if (db.Entry(item).State == EntityState.Detached) continue;
+                }
+                if (item.Status != WishlistItemStatus.NotFound
+                    && !(item.Status == WishlistItemStatus.Failed && item.NextAttemptAtUtc is null))
+                    continue;
                 if (requeued == room)
                 {
                     capped++;
@@ -174,8 +225,7 @@ public sealed class ArtistReleaseQueuer(
             }
         }
 
-        // Any acquisition of the same recording already in flight, whatever asked for it — the cross-
-        // album claim album completion keeps, widened to every origin.
+        // Refresh claims under the admission lock so concurrent inserts are never duplicated.
         var claims = await ClaimsAsync(ownerId, ct);
 
         var missing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();
@@ -209,7 +259,6 @@ public sealed class ArtistReleaseQueuer(
             missing.Add((track, trackArtist, deezerId));
         }
 
-        var trackRoom = Math.Max(0, trackBudget - (followedRelease?.TracksQueued ?? 0));
         var budget = Math.Min(trackRoom, room - requeued);
         if (missing.Count > budget)
         {
@@ -220,13 +269,11 @@ public sealed class ArtistReleaseQueuer(
 
         if (missing.Count > 0)
         {
-            var spotifyIds = await ResolveSpotifyIdsAsync(canonical, missing.Select(m => m.Track).ToList(), claims.SpotifyIds, ct);
-            var isrcs = await ResolveIsrcsAsync(missing.Where(m => !spotifyIds.ContainsKey(m.Track.Id)).Select(m => m.DeezerId), ct);
-
             foreach (var (track, trackArtist, deezerId) in missing)
             {
                 if (ClaimKey(trackArtist, track.Title) is { } claim) claims.Tracks.Add(claim);
                 var usableDeezerId = deezerId is not null && claims.DeezerIds.Add(deezerId) ? deezerId : null;
+                var usableSpotifyId = spotifyIds.TryGetValue(track.Id, out var sid) && claims.SpotifyIds.Add(sid) ? sid : null;
                 db.WishlistItems.Add(new WishlistItem
                 {
                     OwnerUserId = ownerId,
@@ -238,7 +285,7 @@ public sealed class ArtistReleaseQueuer(
                     Album = albumTitle,
                     DurationMs = track.DurationMs ?? 0,
                     AlbumArt = canonical.CoverArtUrl is null ? null : Truncate(canonical.CoverArtUrl, 1024),
-                    SpotifyTrackId = spotifyIds.GetValueOrDefault(track.Id),
+                    SpotifyTrackId = usableSpotifyId,
                     DeezerTrackId = usableDeezerId,
                     Isrc = usableDeezerId is not null ? isrcs.GetValueOrDefault(usableDeezerId) : null,
                     Status = WishlistItemStatus.Pending,

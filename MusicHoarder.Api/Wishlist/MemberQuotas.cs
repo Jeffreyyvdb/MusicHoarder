@@ -105,14 +105,14 @@ public static class MemberQuotas
     /// </summary>
     public static Task<QuotaAdmission> AdmitRequestsAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct) =>
-        holder.Exempt || options.MemberMaxOutstandingRequests == 0
+        holder.Exempt || options.MemberMaxOutstandingRequests <= 0
             ? Task.FromResult(QuotaAdmission.Unlimited)
             : AdmitAsync(RequestAdmissions, holder, () => RequestsAsync(db, options, holder, ct), ct);
 
     /// <summary><see cref="FollowsAsync"/>, admitted as <see cref="AdmitRequestsAsync"/> admits requests.</summary>
     public static Task<QuotaAdmission> AdmitFollowsAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct) =>
-        holder.Exempt || options.MemberMaxFollowedArtists == 0
+        holder.Exempt || options.MemberMaxFollowedArtists <= 0
             ? Task.FromResult(QuotaAdmission.Unlimited)
             : AdmitAsync(FollowAdmissions, holder, () => FollowsAsync(db, options, holder, ct), ct);
 
@@ -135,7 +135,7 @@ public static class MemberQuotas
     public static async Task<QuotaRoom> RequestsAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct)
     {
-        if (holder.Exempt || options.MemberMaxOutstandingRequests == 0)
+        if (holder.Exempt || options.MemberMaxOutstandingRequests <= 0)
             return QuotaRoom.Unlimited;
         var used = await db.WishlistItems
             .IgnoreQueryFilters()
@@ -156,7 +156,7 @@ public static class MemberQuotas
     public static async Task<QuotaRoom> DownloadsTodayAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, DateTime now, CancellationToken ct)
     {
-        if (holder.Exempt || options.MemberMaxDownloadsPerDay == 0)
+        if (holder.Exempt || options.MemberMaxDownloadsPerDay <= 0)
             return QuotaRoom.Unlimited;
         var since = now - DownloadWindow;
         var used = await db.Songs
@@ -168,7 +168,7 @@ public static class MemberQuotas
     public static async Task<QuotaRoom> FollowsAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct)
     {
-        if (holder.Exempt || options.MemberMaxFollowedArtists == 0)
+        if (holder.Exempt || options.MemberMaxFollowedArtists <= 0)
             return QuotaRoom.Unlimited;
         var used = await db.FollowedArtists
             .IgnoreQueryFilters()

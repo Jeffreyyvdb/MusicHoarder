@@ -237,9 +237,13 @@ public static class ImportEndpoints
         }
 
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, QuotaHolder.Of(currentUser), ct);
-        // The worker may have finished the download since the read, freeing a slot another request took.
+        // The worker may have finished the download since the read, or another request may have deleted it.
         if (admission.Room.Limit is not null && existing is not null)
+        {
             await db.Entry(existing).ReloadAsync(ct);
+            if (db.Entry(existing).State == EntityState.Detached)
+                existing = null;
+        }
         if ((existing is null || MemberQuotas.RequeueAdds(existing)) && admission.Room.IsFull)
             return MemberQuotas.RequestRefusal(admission.Room);
 
