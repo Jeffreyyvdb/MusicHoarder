@@ -34,6 +34,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { albumKeyForSong } from '#lib/api-client.ts';
+  import { isCatalogSong } from '#lib/catalog-song.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -80,6 +81,9 @@
     return id == null ? undefined : songsStore.songsById.get(id);
   });
   const isLiked = $derived(Boolean(librarySong?.likedAtUtc));
+  const streamsFromCatalog = $derived(
+    playerStore.currentSong !== null && isCatalogSong(playerStore.currentSong)
+  );
 
   async function toggleLike() {
     if (!librarySong) return;
@@ -689,31 +693,33 @@
               </div>
             </div>
           </div>
-          <!-- Disabled, not missing, until the song's library row arrives (a session picked up
-               before the library loaded): its arrival must not move the buttons beside it. -->
-          <Button
-            variant="ghost"
-            size="icon"
-            class="{isLiked
-              ? 'text-primary hover:text-primary'
-              : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
-            disabled={!librarySong}
-            onclick={toggleLike}
-            aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-            aria-pressed={isLiked}
-          >
-            <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="text-muted-foreground hover:text-foreground size-8"
-            onclick={openNowPlaying}
-            data-mh-np-opener
-            aria-label="Lyrics"
-          >
-            <Quote class="size-4" />
-          </Button>
+          {#if !streamsFromCatalog}
+            <!-- Disabled, not missing, until the song's library row arrives (a session picked up
+                 before the library loaded): its arrival must not move the buttons beside it. -->
+            <Button
+              variant="ghost"
+              size="icon"
+              class="{isLiked
+                ? 'text-primary hover:text-primary'
+                : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
+              disabled={!librarySong}
+              onclick={toggleLike}
+              aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
+              aria-pressed={isLiked}
+            >
+              <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="text-muted-foreground hover:text-foreground size-8"
+              onclick={openNowPlaying}
+              data-mh-np-opener
+              aria-label="Lyrics"
+            >
+              <Quote class="size-4" />
+            </Button>
+          {/if}
 
           <Button
             variant="ghost"

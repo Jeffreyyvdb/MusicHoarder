@@ -2,12 +2,15 @@ import { untrack } from 'svelte';
 import { browser } from '$app/env';
 import { toast } from 'svelte-sonner';
 import {
+  ApiError,
   coverThumbUrl,
   fetchRadio,
   reportSongPlayed,
+  resolveCatalogFullSong,
   toPlayerSong,
   type ApiSong
 } from '#lib/api-client.ts';
+import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import {
   convertedStreamUrl,
@@ -86,6 +89,11 @@ export interface PlayerSong {
    * becomes its row once they do (see `hydrateStandIns`).
    */
   standIn?: boolean;
+  /**
+   * The Deezer id of a track that streams from the catalog instead of the library, set on those
+   * entries only (see `catalogPlayerSong`, and `isCatalogSong` for what it switches off).
+   */
+  catalogId?: string;
 }
 
 let currentSong = $state<PlayerSong | null>(null);
@@ -292,7 +300,7 @@ let loadGeneration = 0;
  * The pick whose pre-flight is on its way (see `loadAndPlay`): the queue has moved to it, the
  * element has not yet. Stale once another load bumps the generation.
  */
-let pendingLoad: { gen: number; songId: number } | null = null;
+let pendingLoad = $state.raw<{ gen: number; songId: number } | null>(null);
 /**
  * The generation of a song put on the element without playing it (see `dropPendingLoad`): its
  * listen is counted when it first plays, not when it loaded. Stale once another load bumps it.
@@ -681,7 +689,7 @@ function recoverStream(): boolean {
   }
   if (skipsInARow >= MAX_SKIPS_IN_A_ROW || !canAdvance()) return false;
   skipsInARow += 1;
-  toast.error('Skipped a track', { description: `Could not play "${song.title}".` });
+  toast.error('Skipped a track', { description: cannotPlay(song) });
   nextTrack(); // the player moving on, not someone pressing Next: nothing to claim or steer
   return true;
 }
@@ -695,7 +703,13 @@ function stopTrying() {
   if (audioEl && !audioEl.paused) audioEl.pause();
   isPlaying = false;
   setPlaybackState('paused');
-  if (song) toast.error('Playback failed', { description: `Could not play "${song.title}".` });
+  if (song) toast.error('Playback failed', { description: cannotPlay(song) });
+}
+
+function cannotPlay(song: PlayerSong): string {
+  return isCatalogSong(song)
+    ? `No full version found for "${song.title}".`
+    : `Could not play "${song.title}".`;
 }
 
 // ── Formats this browser cannot play ───────────────────────────────────────
@@ -724,6 +738,7 @@ function unplayableFormats(): UnplayableFormats {
 
 /** The URL to load for `song` here: the file as it is, unless this browser cannot play it. */
 function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+  if (isCatalogSong(song)) return { url: song.streamUrl, converted: false };
   const el = audioEl;
   const canPlayType =
     el && typeof el.canPlayType === 'function' ? (type: string) => el.canPlayType(type) : null;
@@ -762,7 +777,7 @@ function loadSource(el: PlayerAudio, song: PlayerSong) {
 function fallBackToConverted(): boolean {
   const el = audioEl;
   const song = currentSong;
-  if (!el || !song || sourceIsConverted) return false;
+  if (!el || !song || sourceIsConverted || isCatalogSong(song)) return false;
   const code = el.error?.code;
   // A network failure is not the format's fault; converting would not help.
   if (code !== MEDIA_ERR_DECODE && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return false;
@@ -939,7 +954,7 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
       isPlaying = true;
       if (listenOwed === loadGeneration && currentSong) {
         listenOwed = null;
-        reportPlay(currentSong.id);
+        reportPlay(currentSong);
       }
       return 'played';
     })
@@ -975,19 +990,28 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   // swaps synchronously: the device may already be playing this track (it moves on by itself when
   // a song ends), and a failed pre-flight would leave the store on the song before it.
   if (!document.hidden && !nativeEl) {
-    try {
-      const res = await fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } });
-      if (!res.ok) {
-        toast.error('Unable to play track', {
-          description: 'The audio file could not be found on the server.'
-        });
+    if (isCatalogSong(song)) {
+      const failure = await catalogPreflight(song);
+      if (failure) {
+        toast.error(failure.title, { description: failure.description });
+        if (!moveOnFromUnplayable(song, gen)) preflightFailed(gen);
+        return;
+      }
+    } else {
+      try {
+        const res = await fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } });
+        if (!res.ok) {
+          toast.error('Unable to play track', {
+            description: 'The audio file could not be found on the server.'
+          });
+          preflightFailed(gen);
+          return;
+        }
+      } catch {
+        toast.error('Unable to play track', { description: 'Could not connect to the server.' });
         preflightFailed(gen);
         return;
       }
-    } catch {
-      toast.error('Unable to play track', { description: 'Could not connect to the server.' });
-      preflightFailed(gen);
-      return;
     }
 
     if (gen !== loadGeneration) return;
@@ -1002,7 +1026,51 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
   loadSource(audioEl, song);
   void attemptPlay();
-  reportPlay(song.id);
+  reportPlay(song);
+  warmNextCatalogSong();
+}
+
+async function catalogPreflight(
+  song: PlayerSong & { catalogId: string }
+): Promise<{ title: string; description?: string } | null> {
+  try {
+    await resolveCatalogFullSong(song.catalogId);
+    return null;
+  } catch (err) {
+    const code = err instanceof ApiError ? err.code : null;
+    if (code === 'not_found' || code === 'youtube_failed') {
+      return { title: `No full version found for ${song.title}` };
+    }
+    return {
+      title: `Unable to play ${song.title}`,
+      description:
+        err instanceof ApiError && err.message ? err.message : 'Could not connect to the server.'
+    };
+  }
+}
+
+function moveOnFromUnplayable(song: PlayerSong, gen: number): boolean {
+  if (gen !== loadGeneration) return false;
+  if (queue[queueIndex]?.id !== song.id) return false;
+  if (skipsInARow >= MAX_SKIPS_IN_A_ROW || !canAdvance()) return false;
+  skipsInARow += 1;
+  pendingLoad = null;
+  nextTrack();
+  return true;
+}
+
+let warming: string | null = null;
+
+function warmNextCatalogSong() {
+  const next = queue[queueIndex + 1];
+  if (!next || !isCatalogSong(next) || warming !== null) return;
+  const id = next.catalogId;
+  warming = id;
+  void resolveCatalogFullSong(id)
+    .catch(() => {})
+    .finally(() => {
+      if (warming === id) warming = null;
+    });
 }
 
 /**
@@ -1067,9 +1135,10 @@ function dropPendingLoad() {
  * audio, so nothing here may make the library re-derive: `notePlayed` only writes the play down,
  * and the songs store shows it once the track is under way.
  */
-function reportPlay(songId: number) {
-  songsStore.notePlayed(songId);
-  void reportSongPlayed(songId).catch(() => {});
+function reportPlay(song: PlayerSong) {
+  if (isCatalogSong(song)) return;
+  songsStore.notePlayed(song.id);
+  void reportSongPlayed(song.id).catch(() => {});
 }
 
 /**
@@ -1110,7 +1179,7 @@ function seedQueue(
 
   // A deliberate pick re-seeds the station and revives an exhausted one: the user has just said
   // what they want to hear next, which is exactly the question the radio answers.
-  radioSeedId = song.id;
+  radioSeedId = radioSeedFor(song);
   radioExhausted = false;
   skipsInARow = 0;
   maybePrefetchRadio();
@@ -1440,6 +1509,19 @@ function skipToInQueue(position: number) {
   maybePrefetchRadio();
 }
 
+function librarySongIds(songs: readonly PlayerSong[]): number[] {
+  return songs.filter((song) => !isCatalogSong(song)).map((song) => song.id);
+}
+
+/**
+ * The station ranks library songs, so a catalog pick seeds it from a library song of its list. A
+ * list with none has no station and ends at its last track.
+ */
+function radioSeedFor(song: PlayerSong): number | null {
+  if (!isCatalogSong(song)) return song.id;
+  return queue.find((entry) => !isCatalogSong(entry))?.id ?? null;
+}
+
 /** Fetch the next batch before the queue actually runs out, so no gap is heard. */
 function maybePrefetchRadio() {
   if (queue.length - 1 - queueIndex <= RADIO_PREFETCH_AT) void topUpRadio();
@@ -1461,7 +1543,7 @@ async function topUpRadio(): Promise<boolean> {
   const seed = radioSeedId;
   radioTopUp = (async () => {
     try {
-      const heard = queue.map((s) => s.id);
+      const heard = librarySongIds(queue);
       const ids = await fetchRadio(seed, heard.slice(-RADIO_EXCLUDE_CAP), RADIO_BATCH);
       // The user may have picked something else while this was in flight; those ids are for a
       // station nobody is listening to any more.
@@ -1999,7 +2081,7 @@ function adoptQueue(target: AdoptTarget): Promise<PlayOutcome> {
   el.currentTime = target.positionSec;
   lastPlayedPosition = target.positionSec;
   const played = attemptPlay({ quietBlock: true });
-  if (target.listen) reportPlay(song.id);
+  if (target.listen) reportPlay(song);
   maybePrefetchRadio();
   return played;
 }
@@ -2045,6 +2127,7 @@ export interface LocalPlaybackState {
    * leads the element until it gets there.
    */
   song: PlayerSong;
+  /** The queue's library songs: catalog tracks are this device's own, and in nobody's session. */
   queue: number[];
   queueIndex: number;
   positionMs: number;
@@ -2068,12 +2151,13 @@ function localState(): LocalPlaybackState | null {
     const loading = pendingPick() !== null;
     const song = loading || !currentSong ? item : currentSong;
     if (!song) return null;
-    let ids = queue.map((s) => s.id);
-    let index = queueIndex;
+    let ids = librarySongIds(queue);
+    let index =
+      ids.length === queue.length ? queueIndex : librarySongIds(queue.slice(0, queueIndex)).length;
     if (song.id !== item?.id) {
-      index = indexNear(ids, song.id, queueIndex);
+      index = indexNear(ids, song.id, index);
       if (index < 0) {
-        ids = [song.id];
+        ids = librarySongIds([song]);
         index = 0;
       }
     }
@@ -2211,6 +2295,13 @@ export const playerStore = {
   get trackStep(): TrackStep {
     if (remoteView() || !arrival || arrival.song !== currentSong) return 'swap';
     return arrival.step;
+  },
+  /**
+   * The pick this device is still asking the server about (see `loadAndPlay`), which the song and
+   * state getters do not show yet.
+   */
+  get loadingSong(): PlayerSong | null {
+    return remoteView() ? null : pendingPick();
   },
   get hasNext() {
     const remote = remoteView();

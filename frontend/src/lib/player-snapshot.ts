@@ -1,3 +1,5 @@
+import { catalogFullUrl } from '#lib/api-client.ts';
+import { isCatalogId } from '#lib/catalog-song.ts';
 import type { QueuedBlock } from '#lib/player-queue.ts';
 import { isShuffleScope, type ShuffleScope } from '#lib/shuffle-prefs.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
@@ -311,6 +313,8 @@ function parseSong(entry: unknown): PlayerSong | null {
   if (!isOptionalString(entry.coverUrl) || !isOptionalString(entry.album)) return null;
   // Absent in snapshots written before songs carried it; the player then tries the original.
   if (!isOptionalString(entry.format)) return null;
+  const catalog = catalogField(entry);
+  if (!catalog) return null;
   return {
     id: entry.id as number,
     title: entry.title,
@@ -321,8 +325,17 @@ function parseSong(entry: unknown): PlayerSong | null {
     format: entry.format as string | null | undefined,
     // A reload before the library's rows arrived keeps a picked-up session's stand-ins as such,
     // so they still become their rows.
-    ...(entry.standIn === true ? { standIn: true } : {})
+    ...(entry.standIn === true ? { standIn: true } : {}),
+    ...catalog
   };
+}
+
+function catalogField(entry: Record<string, unknown>): { catalogId?: string } | null {
+  const id = entry.catalogId;
+  if (id === undefined) return {};
+  if (!isCatalogId(id)) return null;
+  if (entry.id !== -Number(id) || entry.streamUrl !== catalogFullUrl(id)) return null;
+  return { catalogId: id };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

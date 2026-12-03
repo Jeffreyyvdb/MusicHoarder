@@ -20,7 +20,8 @@ const api = vi.hoisted(() => ({
   reportPlaybackState: vi.fn(),
   sendPlaybackCommand: vi.fn(),
   fetchPlayback: vi.fn(),
-  reportSongPlayed: vi.fn(async () => {})
+  reportSongPlayed: vi.fn(async () => {}),
+  resolveCatalogFullSong: vi.fn(async () => ({}))
 }));
 /** The library's rows; a test that needs them reactive swaps in a `SvelteMap`. */
 const library = vi.hoisted(() => ({ rows: new Map<number, unknown>() }));
@@ -43,6 +44,7 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => {
     ...actual,
     fetchRadio: vi.fn(async () => []),
     reportSongPlayed: api.reportSongPlayed,
+    resolveCatalogFullSong: api.resolveCatalogFullSong,
     fetchPlayback: api.fetchPlayback,
     reportPlaybackState: api.reportPlaybackState,
     sendPlaybackCommand: api.sendPlaybackCommand,
@@ -422,6 +424,84 @@ describe('when the session moves to another device', () => {
     expect(player.playerStore.currentSong?.id).toBe(5);
     await flush(30_000);
     expect(reports()).toHaveLength(0);
+  });
+});
+
+describe('a track streamed from the catalog', () => {
+  const catalog = (deezerId: string) => ({
+    id: -Number(deezerId),
+    title: `Catalog ${deezerId}`,
+    artist: 'Artist',
+    streamUrl: `/api/mh/api/catalog/full/${deezerId}`,
+    catalogId: deezerId
+  });
+
+  it('is never claimed with, and its id never reported', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [] });
+
+    await playerStore.startQueue([catalog('101'), catalog('102')], 0);
+    expect(audio!.src).toBe('/api/mh/api/catalog/full/101');
+    await flush(30_000);
+
+    expect(reports()).toHaveLength(0);
+    expect(api.sendPlaybackCommand).not.toHaveBeenCalled();
+  });
+
+  it('pauses the device that plays the session, by command, and leaves the session with it', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: true }),
+      devices: [phoneDevice]
+    });
+    api.sendPlaybackCommand.mockResolvedValue('cmd-1');
+
+    await playerStore.startQueue([catalog('101')], 0);
+    await flush(100);
+
+    expect(audio!.src).toBe('/api/mh/api/catalog/full/101');
+    expect(audio!.paused).toBe(false);
+    expect(api.sendPlaybackCommand).toHaveBeenCalledTimes(1);
+    expect(api.sendPlaybackCommand).toHaveBeenCalledWith({
+      fromDeviceId: ME,
+      targetDeviceId: PHONE,
+      command: 'pause',
+      positionMs: null
+    });
+    expect(reports()).toHaveLength(0);
+    expect(playbackSync.showsSession).toBe(false);
+    expect(playerStore.currentSong?.id).toBe(-101);
+  });
+
+  it('sends no command when the other device is already paused', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({
+      session: remoteSession({ isPlaying: false }),
+      devices: [phoneDevice]
+    });
+
+    await playerStore.startQueue([catalog('101')], 0);
+    await flush(30_000);
+
+    expect(api.sendPlaybackCommand).not.toHaveBeenCalled();
+    expect(reports()).toHaveLength(0);
+  });
+
+  it('reached by a queue this device holds the session with, reports the session stopped, never the track', async () => {
+    const { playerStore } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [] });
+    await playerStore.startQueue([song(1), catalog('101')], 0);
+    await flush(100);
+    expect(reports()[0]).toMatchObject({ claim: true, songId: 1, queue: [1] });
+
+    audio!.end();
+    await flush(30_000);
+
+    expect(audio!.src).toBe('/api/mh/api/catalog/full/101');
+    const sent = reports();
+    expect(sent.every((report) => report.songId === 1)).toBe(true);
+    expect(sent.every((report) => !(report.queue ?? []).some((id) => id < 0))).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ claim: false, songId: 1, isPlaying: false });
   });
 });
 

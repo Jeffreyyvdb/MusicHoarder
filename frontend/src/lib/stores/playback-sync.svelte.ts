@@ -35,6 +35,7 @@ import {
   sendPlaybackCommand,
   toPlayerSong
 } from '#lib/api-client.ts';
+import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
@@ -519,8 +520,10 @@ async function flushReport(): Promise<void> {
   if (!state || !isSessionTrack(state.song)) {
     queuedReport = null;
     claimPending = false;
+    const catalog = state !== null && isCatalogSong(state.song);
+    if (catalog && claim) pauseSessionElsewhere();
     // Held here as playing all the same: the session itself says what stopped.
-    const stopped = request.stopped && !claim ? stoppedReport() : null;
+    const stopped = (request.stopped && !claim) || catalog ? stoppedReport() : null;
     if (!stopped) return;
     report = stopped;
   } else {
@@ -552,6 +555,10 @@ async function flushReport(): Promise<void> {
     reportInFlight = false;
     if (queuedReport && enabled) armReport(REPORT_PROMPT_MS);
   }
+}
+
+function pauseSessionElsewhere(): void {
+  if (mode === 'remote' && view?.isPlaying) command('pause');
 }
 
 /** Read through a function: TypeScript would otherwise keep the pre-`await` narrowing. */

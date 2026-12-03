@@ -1,8 +1,8 @@
 import { toast } from 'svelte-sonner';
 import { toPlayerSong, type ApiSong } from '#lib/api-client.ts';
-import { playerStore } from '#lib/stores/player.svelte.ts';
+import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
 import { songDetail } from '#lib/stores/song-detail.svelte.ts';
-import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
+import { artistOf } from '#lib/track-list-view.svelte.ts';
 
 /**
  * The one way a list adds a song to the queue — a row's swipe, its menu's Play next and Add to
@@ -28,11 +28,15 @@ export function openQueue(): void {
 
 /** Add `song` to the queue (`last`) or straight after the current song (`next`), and say so. */
 export function queueSong(song: ApiSong, where: 'next' | 'last' = 'last'): void {
-  const outcome = playerStore.addToQueue(toPlayerSong(song, artistOf(song)), where);
+  queuePlayerSong(toPlayerSong(song, artistOf(song)), where);
+}
+
+export function queuePlayerSong(entry: PlayerSong, where: 'next' | 'last' = 'last'): void {
+  const outcome = playerStore.addToQueue(entry, where);
   if (outcome === 'queued') {
     toast(where === 'next' ? 'Playing next' : 'Added to queue', {
       id: TOAST_ID,
-      description: titleOf(song),
+      description: entry.title,
       duration: 2500,
       action: { label: 'Open', onClick: openQueue }
     });

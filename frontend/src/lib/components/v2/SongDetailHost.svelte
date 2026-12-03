@@ -6,6 +6,7 @@
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
   import TrackPanel from '#lib/components/file-browser/TrackPanel.svelte';
+  import CatalogTrackPanel from '#lib/components/file-browser/CatalogTrackPanel.svelte';
   import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
   import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
   import ReportDownloadSheet from '#lib/components/v2/ReportDownloadSheet.svelte';
@@ -16,6 +17,7 @@
     DIM_UNKNOWN
   } from '#lib/components/file-browser/now-playing/cover-dim.ts';
   import { coverUrlForSong, coverThumbUrl } from '#lib/api-client.ts';
+  import { isCatalogSong, isCatalogSongId } from '#lib/catalog-song.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -33,17 +35,32 @@
   // cover-dim.ts). While it is open the installed app's status bar is painted black to match
   // (themeSurface), the tab bar hides (the shell reads songDetail.isOpen) and the mini player hides
   // (registerPanel).
+  const catalogTarget = $derived.by(() => {
+    const song = playerStore.currentSong;
+    if (!songDetail.isOpen || !song || !isCatalogSong(song)) return null;
+    return songDetail.target?.songId === song.id ? song : null;
+  });
   let departing = $state.raw<typeof songDetail.resolved>(null);
+  let departingCatalog = $state.raw<typeof catalogTarget>(null);
   $effect.pre(() => {
-    if (songDetail.resolved) departing = songDetail.resolved;
+    if (songDetail.resolved) {
+      departing = songDetail.resolved;
+      departingCatalog = null;
+    } else if (catalogTarget) {
+      departingCatalog = catalogTarget;
+      departing = null;
+    }
   });
   const r = $derived(songDetail.resolved ?? (songDetail.isOpen ? null : departing));
+  const catalog = $derived(catalogTarget ?? (songDetail.isOpen ? null : departingCatalog));
 
   const surface = $derived(skinLook('bg-black', 'bg-background'));
 
   // Ambient backdrop: a large, heavily-blurred fill of the track's cover. Own-cover URLs get a
   // modest size (the blur hides detail); external URLs pass through unchanged.
-  const coverUrl = $derived(r ? (coverUrlForSong(r.song) ?? r.album.coverUrl ?? null) : null);
+  const coverUrl = $derived(
+    r ? (coverUrlForSong(r.song) ?? r.album.coverUrl ?? null) : (catalog?.coverUrl ?? null)
+  );
   const ambientUrl = $derived(coverThumbUrl(coverUrl, 600));
 
   // How much black goes over this cover so white text keeps its contrast (cover-dim.ts). Sampled
@@ -225,7 +242,13 @@
   let lastPlayingId: number | null = null;
   $effect(() => {
     const playingId = playerStore.currentSong?.id ?? null;
-    if (playingId === null) return; // stop/clear: keep the last real song as the anchor
+    if (playingId === null) {
+      // stop/clear: keep the last real song as the anchor
+      untrack(() => {
+        if (songDetail.isOpen && isCatalogSongId(songDetail.target?.songId)) songDetail.close();
+      });
+      return;
+    }
     const prev = lastPlayingId;
     lastPlayingId = playingId;
     if (playingId === prev) return;
@@ -249,7 +272,8 @@
   $effect(() => {
     void resolveAttempt; // Try again restarts the grace period
     unresolvedTimedOut = false;
-    if (!songDetail.isOpen || r || detailState !== 'loaded' || songsStore.isLoading) return;
+    if (!songDetail.isOpen || r || catalog) return;
+    if (detailState !== 'loaded' || songsStore.isLoading) return;
     const timer = setTimeout(() => (unresolvedTimedOut = true), 8000);
     return () => clearTimeout(timer);
   });
@@ -268,12 +292,16 @@
 
   // "Now playing" when the overlay shows the loaded song; "Song details" for a browsed one — the
   // dialog's name says which job it is doing.
-  const isNowPlaying = $derived(r != null && playerStore.currentSong?.id === r.song.id);
+  const isNowPlaying = $derived(
+    catalog != null || (r != null && playerStore.currentSong?.id === r.song.id)
+  );
   const dialogTitle = $derived(isNowPlaying ? 'Now playing' : 'Song details');
   const dialogDescription = $derived(
-    isAdmin(page.data.user)
-      ? 'Artwork, lyrics, video, details, fingerprint and enrichment for this song.'
-      : 'Artwork, lyrics, video and details for this song.'
+    catalog
+      ? 'Artwork, playback controls and the queue for this song.'
+      : isAdmin(page.data.user)
+        ? 'Artwork, lyrics, video, details, fingerprint and enrichment for this song.'
+        : 'Artwork, lyrics, video and details for this song.'
   );
 
   // "Share with a friend…" opens the per-album grant sheet over Now Playing (nested, z-70, in the
@@ -470,6 +498,13 @@
             onAddToPlaylist={addToPlaylist}
             onReport={reportSong}
             bind:watching={videoWatching}
+          />
+        {:else if catalog}
+          <CatalogTrackPanel
+            song={catalog}
+            requestedMode={songDetail.target?.mode}
+            requestSeq={songDetail.target?.seq ?? 0}
+            onClose={() => songDetail.close()}
           />
         {:else if detailState === 'error'}
           <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
