@@ -68,19 +68,27 @@ public sealed class DownloadWakeTests
         }
     }
 
-    [Fact]
-    public async Task What_arrives_during_an_idle_wait_is_still_there_for_the_next_pass()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_arrives_during_an_idle_wait_is_still_there_for_the_next_pass(bool wake)
     {
         var jobs = new JobManager();
         var waiting = DownloadBackgroundService.WaitForWorkAsync(jobs, TimeSpan.FromHours(1), default);
 
-        jobs.WakeDownloads();
-        Assert.True(jobs.TryStartJob(JobType.Download, out var jobId, out _));
-        await waiting.WaitAsync(Patience);
-
-        Assert.True(jobs.DownloadWakes.TryRead(out _));
-        Assert.True(jobs.DownloadTriggers.TryRead(out var triggered));
-        Assert.Equal(jobId, triggered);
+        if (wake)
+        {
+            jobs.WakeDownloads();
+            await waiting.WaitAsync(Patience);
+            Assert.True(jobs.DownloadWakes.TryRead(out _));
+        }
+        else
+        {
+            Assert.True(jobs.TryStartJob(JobType.Download, out var jobId, out _));
+            await waiting.WaitAsync(Patience);
+            Assert.True(jobs.DownloadTriggers.TryRead(out var triggered));
+            Assert.Equal(jobId, triggered);
+        }
     }
 
     /// <summary>Auto-download off, and a count of how often the worker asked: once per look for work.</summary>

@@ -228,8 +228,7 @@ public class DownloadBackgroundService(
     /// The idle wait: returns once a download is triggered, the worker is woken, a download provider is
     /// switched on or off (<paramref name="observedChange"/>, when there is a registry), or
     /// <paramref name="idle"/> passes. It reads neither channel, so whatever arrived is still there for
-    /// the next pass. The waits that lose are cancelled, or every poll would leave one more waiter on
-    /// each channel.
+    /// the next pass. A shared work signal avoids registering idle waiters on the channels.
     /// </summary>
     internal static async Task WaitForWorkAsync(
         JobManager jobs, TimeSpan idle, CancellationToken ct,
@@ -237,8 +236,7 @@ public class DownloadBackgroundService(
     {
         using var waits = CancellationTokenSource.CreateLinkedTokenSource(ct);
         await Task.WhenAny(
-            jobs.DownloadTriggers.WaitToReadAsync(waits.Token).AsTask(),
-            jobs.DownloadWakes.WaitToReadAsync(waits.Token).AsTask(),
+            jobs.WaitForDownloadWorkAsync(waits.Token),
             providers is not null
                 ? providers.WaitForChangeOrDelayAsync(ProviderCategory.Download, idle, waits.Token, observedChange)
                 : Task.Delay(idle, waits.Token));

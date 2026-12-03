@@ -87,6 +87,8 @@ public class JobManager
             FullMode = BoundedChannelFullMode.DropWrite
         });
 
+    private TaskCompletionSource _downloadWork = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public ChannelReader<Guid> ScanTriggers => _scanChannel.Reader;
     public ChannelReader<Guid> FingerprintTriggers => _fingerprintChannel.Reader;
     public ChannelReader<Guid> BuildTriggers => _buildChannel.Reader;
@@ -100,7 +102,30 @@ public class JobManager
     /// <see cref="TryStartJob"/> it starts nothing and leaves a paused step paused: the worker decides
     /// as it does on a poll, so the feature switch, auto-download and the pause all still hold.
     /// </summary>
-    public void WakeDownloads() => _downloadWakeChannel.Writer.TryWrite(true);
+    public void WakeDownloads()
+    {
+        _downloadWakeChannel.Writer.TryWrite(true);
+        SignalDownloadWork();
+    }
+
+    internal Task WaitForDownloadWorkAsync(CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (DownloadTriggers.TryPeek(out _) || DownloadWakes.TryPeek(out _))
+                return Task.CompletedTask;
+            return _downloadWork.Task.WaitAsync(ct);
+        }
+    }
+
+    private void SignalDownloadWork()
+    {
+        lock (_lock)
+        {
+            _downloadWork.TrySetResult();
+            _downloadWork = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
 
     // Scan jobs that must cascade into fingerprint→enrich→build even when AutoStartPipeline is off —
     // set for explicit acquisitions (URL import / wishlist download), where the user asked for the
@@ -147,6 +172,8 @@ public class JobManager
         // EnrichmentPipelineChannel, so TryStartJob(Enrich) only flips the step Running.
         if (jobType is not (JobType.Purge or JobType.Enrich))
             GetChannel(jobType).Writer.TryWrite(jobId);
+        if (jobType == JobType.Download)
+            SignalDownloadWork();
         return true;
     }
 
