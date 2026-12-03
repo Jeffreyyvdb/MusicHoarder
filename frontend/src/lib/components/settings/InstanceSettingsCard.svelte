@@ -1,0 +1,294 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Loader2 } from '@lucide/svelte';
+  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
+  import FieldRow from '#lib/components/settings/FieldRow.svelte';
+  import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import {
+    fetchInstanceSettings,
+    saveInstanceSettings,
+    type InstanceSettingView,
+    type InstanceSettings
+  } from '#lib/api-client.ts';
+  import {
+    canRemove,
+    changesFor,
+    groupSettings,
+    initialDrafts,
+    isEditable,
+    labelOf,
+    problemsFor,
+    splitErrors,
+    type Draft,
+    type SettingsGroup
+  } from '#lib/components/settings/instance-settings.ts';
+
+  /**
+   * Keys and integrations an admin can set here instead of in the server's environment. The
+   * parent renders this for an admin only: it is instance-wide credential state, and the API
+   * refuses everyone else. A value the environment sets wins and is shown read-only, naming the
+   * variable. A secret never comes back from the server, so it shows as set or not set.
+   */
+  type Outcome = {
+    saved: boolean;
+    general: string[];
+    byKey: Record<string, string[]>;
+  };
+
+  let data = $state<InstanceSettings | null>(null);
+  let loadError = $state<string | null>(null);
+  let drafts = $state<Record<string, Draft>>({});
+  let saving = $state<string | null>(null);
+  let outcomes = $state<Record<string, Outcome>>({});
+
+  const groups = $derived(data ? groupSettings(data.settings) : []);
+
+  const problemKeys = $derived(new Set(data?.problems.flatMap((p) => p.keys)));
+
+  /** After a save only that group's fields start over: another group's unsaved edits stay. */
+  function take(next: InstanceSettings, saved?: SettingsGroup) {
+    const fresh = initialDrafts(next.settings);
+    const stillChanged = changesFor(
+      next.settings,
+      drafts,
+      new Set(next.problems.flatMap((p) => p.keys))
+    );
+    for (const previous of data?.settings ?? []) {
+      if (
+        saved &&
+        previous.group !== saved.id &&
+        previous.key in stillChanged &&
+        previous.key in changesFor([previous], drafts, problemKeys)
+      )
+        fresh[previous.key] = drafts[previous.key];
+    }
+    data = next;
+    drafts = fresh;
+  }
+
+  onMount(() => {
+    fetchInstanceSettings().then(take, () => {
+      loadError = 'Could not read the instance settings.';
+    });
+  });
+
+  function edited(group: SettingsGroup) {
+    if (outcomes[group.id]) delete outcomes[group.id];
+  }
+
+  async function save(group: SettingsGroup) {
+    const values = changesFor(group.settings, drafts, problemKeys);
+    if (saving || Object.keys(values).length === 0) return;
+    saving = group.id;
+    try {
+      const result = await saveInstanceSettings(values);
+      if (result.ok) {
+        take(result.settings, group);
+        outcomes[group.id] = { saved: true, general: [], byKey: {} };
+      } else {
+        const split = splitErrors(result.errors, group.settings);
+        const general = split.general.length > 0 ? split.general : [result.message];
+        outcomes[group.id] = { saved: false, general, byKey: split.byKey };
+      }
+    } catch (err) {
+      outcomes[group.id] = {
+        saved: false,
+        general: [err instanceof Error ? err.message : 'Could not save.'],
+        byKey: {}
+      };
+    } finally {
+      saving = null;
+    }
+  }
+
+  const fieldId = (key: string) => `instance-${key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+
+  // URLs and addresses get their keyboards without type=url/email: a sender may carry a display
+  // name ("Music <noreply@example.com>"), which the browser's email type would reject.
+  const inputMode = (s: InstanceSettingView) =>
+    s.kind === 'url' ? 'url' : s.kind === 'email' ? 'email' : undefined;
+</script>
+
+{#snippet pinned(s: InstanceSettingView)}
+  {@const pin = s.pinnedBy}
+  <FieldRow label={labelOf(s.key)}>
+    <p class="text-body min-w-0 font-mono break-all select-text md:text-xs">
+      {#if s.kind === 'secret'}
+        {s.hasValue ? 'Set' : 'Not set'}
+      {:else}
+        {s.value || 'Not set'}
+      {/if}
+    </p>
+    {#snippet hint()}
+      Set by the server’s environment{#if pin}:
+        <code class="bg-muted rounded px-1">{pin.variable}</code>
+        (or <code class="bg-muted rounded px-1">{pin.configVariable}</code>){/if}. Remove it there
+      to edit this here.
+      {#if s.hasSavedValue}
+        A value saved here is kept and takes over once the variable is gone.
+      {/if}
+    {/snippet}
+  </FieldRow>
+{/snippet}
+
+{#snippet editable(group: SettingsGroup, s: InstanceSettingView)}
+  {@const id = fieldId(s.key)}
+  {@const draft = drafts[s.key]}
+  {@const errors = outcomes[group.id]?.byKey[s.key] ?? []}
+  {#snippet remove()}
+    <Button
+      type="button"
+      disabled={saving === group.id}
+      variant="gray"
+      class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+      aria-pressed={draft.clear}
+      aria-label={draft.clear
+        ? `Keep the saved ${labelOf(s.key)}`
+        : `Remove the saved ${labelOf(s.key)}`}
+      onclick={() => {
+        draft.clear = !draft.clear;
+        draft.text = '';
+        edited(group);
+      }}
+    >
+      {draft.clear ? 'Undo' : 'Remove'}
+    </Button>
+  {/snippet}
+  {#if draft}
+    {#if s.kind === 'secret'}
+      <FieldRow
+        label={labelOf(s.key)}
+        for={id}
+        hint={draft.clear
+          ? 'Removed when you save.'
+          : problemKeys.has(s.key)
+            ? 'Saved value ignored. Replace or remove it.'
+            : s.hasValue
+              ? 'Set. Enter a new value to replace it.'
+              : 'Not set.'}
+      >
+        <div class="flex items-center gap-2">
+          <Input
+            {id}
+            disabled={saving === group.id || draft.clear}
+            type="password"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
+            enterkeyhint="done"
+            placeholder={s.hasValue && !draft.clear ? '••••••••••••' : ''}
+            bind:value={drafts[s.key].text}
+            oninput={() => edited(group)}
+            aria-invalid={errors.length > 0 || undefined}
+            class="min-w-0 flex-1 font-mono"
+          />
+          {#if canRemove(s, problemKeys.has(s.key))}
+            {@render remove()}
+          {/if}
+        </div>
+        {#each errors as message (message)}
+          <StatusLine tone="error">{message}</StatusLine>
+        {/each}
+      </FieldRow>
+    {:else}
+      <FieldRow
+        label={labelOf(s.key)}
+        for={id}
+        hint={draft.clear
+          ? 'Removed when you save.'
+          : s.source === 'saved' && s.defaultValue
+            ? 'Saved here. Empty it to go back to the default.'
+            : undefined}
+      >
+        <div class="flex items-center gap-2">
+          <Input
+            {id}
+            disabled={saving === group.id || draft.clear}
+            type="text"
+            inputmode={inputMode(s)}
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
+            enterkeyhint="done"
+            placeholder={s.defaultValue || 'Not set'}
+            bind:value={drafts[s.key].text}
+            oninput={() => edited(group)}
+            aria-invalid={errors.length > 0 || undefined}
+            class="min-w-0 flex-1 font-mono"
+          />
+          {#if canRemove(s, problemKeys.has(s.key))}
+            {@render remove()}
+          {/if}
+        </div>
+        {#each errors as message (message)}
+          <StatusLine tone="error">{message}</StatusLine>
+        {/each}
+      </FieldRow>
+    {/if}
+  {/if}
+{/snippet}
+
+{#if loadError}
+  <StatusLine tone="error" class="px-4">{loadError}</StatusLine>
+{:else if !data}
+  <div class="flex justify-center py-12">
+    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-label="Loading" />
+  </div>
+{:else}
+  {#each groups as group (group.id)}
+    {@const problems = problemsFor(data.problems, group.settings)}
+    {@const outcome = outcomes[group.id]}
+    {@const changed = Object.keys(changesFor(group.settings, drafts, problemKeys)).length > 0}
+    {@const anyEditable = group.settings.some(isEditable)}
+    {#snippet footer()}
+      <div class="flex flex-col gap-2">
+        {#each problems as problem (problem.reason + problem.keys.join())}
+          <StatusLine tone="error">
+            {problem.keys.map(labelOf).join(', ')}: {problem.reason}
+          </StatusLine>
+        {/each}
+        {#if outcome?.saved}
+          <StatusLine tone="success">Saved.</StatusLine>
+        {/if}
+        {#each outcome?.general ?? [] as message (message)}
+          <StatusLine tone="error">{message}</StatusLine>
+        {/each}
+        {#if group.about}
+          <p>{group.about}</p>
+        {/if}
+      </div>
+    {/snippet}
+
+    <GroupedList.Section headingLevel={2} header={group.title} {footer}>
+      {#each group.settings as s (s.key)}
+        {#if isEditable(s)}
+          {@render editable(group, s)}
+        {:else}
+          {@render pinned(s)}
+        {/if}
+      {/each}
+      {#if anyEditable}
+        <GroupedList.Row
+          onclick={() => void save(group)}
+          disabled={!changed || saving !== null}
+          aria-label="Save {group.title}"
+        >
+          <span
+            class="text-body md:text-sm {changed && saving === null
+              ? 'text-primary'
+              : 'text-muted-foreground-dim'}">Save</span
+          >
+          {#snippet trailing()}
+            {#if saving === group.id}
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+            {/if}
+          {/snippet}
+        </GroupedList.Row>
+      {/if}
+    </GroupedList.Section>
+  {/each}
+{/if}
