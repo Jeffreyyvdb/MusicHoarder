@@ -192,7 +192,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         return sites.OrderBy(s => s.Item1, StringComparer.Ordinal).ToList();
     }
 
-    [Fact(Skip = "counterexample: ten auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the two replays")]
+    [Fact(Skip = "counterexample: ten auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the source-reconnect replay")]
     public void Every_auto_trigger_checks_the_pause_before_TryStartJob()
     {
         var unguarded = AutoTriggerSites().Where(s => !s.Guarded).ToList();
@@ -212,7 +212,6 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
             "Download/QualityUpgradeService.cs Scan",
             "Enrichment/EnrichmentBackgroundService.cs Build",
             "Enrichment/EnrichmentBackgroundService.cs Build",
-            "Enrichment/EnrichmentPipelineChannel.cs Build",
             "Pipeline/DirectoryAvailability.cs Scan",
             "Scanner/ScannerBackgroundService.cs Fingerprint",
             "Soulseek/UpgradeMergeService.cs Build",
@@ -251,7 +250,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Finishing_an_enrichment_cycle_unpauses_a_paused_build_step()
+    public void Finishing_an_enrichment_cycle_preserves_a_paused_build_step()
     {
         var jobs = new JobManager();
         jobs.PauseStep(JobType.Build);
@@ -260,7 +259,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         channel.Enqueue(1);
         channel.MarkProcessed();
 
-        Assert.False(jobs.IsStepPaused(JobType.Build));
-        Assert.Equal("Running", jobs.GetStepSnapshot(JobType.Build).Status);
+        Assert.True(jobs.IsStepPaused(JobType.Build));
+        Assert.Equal("Paused", jobs.GetStepSnapshot(JobType.Build).Status);
     }
 }

@@ -384,12 +384,26 @@ public static class AlbumsEndpoints
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
         IOptionsMonitor<QualityGradingOptions> gradingOptions,
-        CancellationToken ct)
+        CancellationToken ct,
+        ICurrentUserAccessor? currentUser = null)
     {
         var artistKey = TitleNormalizer.NormalizeForSearch(artist);
         var albumKey = TitleNormalizer.NormalizeForSearch(album);
         if (artistKey.Length == 0 || albumKey.Length == 0)
             return Results.NotFound(new { message = "Album not specified." });
+
+        if (currentUser?.User is { IsDemo: true } demo)
+        {
+            var artistLower = artist.ToLowerInvariant();
+            var albumLower = album.ToLowerInvariant();
+            var demoOwnsAlbum = await db.Songs.AnyAsync(s => s.OwnerUserId == demo.Id
+                && s.DeletedAtUtc == null
+                && s.Album != null && s.Album.ToLower() == albumLower
+                && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower
+                && (year == null || s.Year == year), ct);
+            if (!demoOwnsAlbum)
+                return Results.NotFound(new { message = "Album not found." });
+        }
 
         // Resolve the canonical album once (with its tracks) — both the tracklist and the grade hang
         // off this single lookup, so there's no duplicate resolve.

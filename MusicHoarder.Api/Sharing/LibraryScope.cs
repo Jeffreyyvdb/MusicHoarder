@@ -36,7 +36,7 @@ public sealed record LibrarySlice(Guid GrantorUserId, bool IsSelf, string? Grant
 public static class HostDetails
 {
     // Allowlist for authenticated callers (Admins and Demo); null stays true for unauthenticated unit-test scopes.
-    public static bool VisibleTo(CurrentUser? caller) => caller is null or { IsAdmin: true } or { IsDemo: true };
+    public static bool VisibleTo(CurrentUser? caller) => caller is null or { Role: UserRole.Admin or UserRole.Demo };
 }
 
 /// <summary>Everything the calling account may read, split by whose library it comes from.</summary>
