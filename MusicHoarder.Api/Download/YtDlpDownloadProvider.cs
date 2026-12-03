@@ -55,7 +55,7 @@ public class YtDlpDownloadProvider(
         var opts = options.Value;
         var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
 
-        await using var cookies = await cookieJar.AcquireAsync(ct);
+        await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {
@@ -64,10 +64,7 @@ public class YtDlpDownloadProvider(
             var target = DirectUrl(req);
             if (target is null)
             {
-                // Run YouTube search anonymously for non-owners so search results never reflect the
-                // library owner's signed-in session; cookies remain scoped to the single-video fetch.
-                var searchCookies = req.IsLibraryOwner ? cookiesPath : null;
-                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, searchCookies, anonymous: !req.IsLibraryOwner, ct);
+                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, cookiesPath, anonymous: !req.IsLibraryOwner, ct);
                 if (picked is null)
                     return nothingToDownload!;
                 target = ImportUrlParser.YouTubeWatchUrl(picked.Id);
@@ -138,6 +135,8 @@ public class YtDlpDownloadProvider(
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (!req.IsLibraryOwner)
+            psi.ArgumentList.Add("--ignore-config");
         psi.ArgumentList.Add("--no-playlist");
         psi.ArgumentList.Add("--no-progress");
         // Never backdate the staged file to YouTube's Last-Modified header: recovery uses mtime to
@@ -186,7 +185,8 @@ public class YtDlpDownloadProvider(
             psi.ArgumentList.Add(cookiesPath);
         }
         // Power-user escape hatch: extra extractor-args / proxy flags without a code change.
-        foreach (var extra in SplitArgs(opts.YtDlpExtraArgs))
+        var extraArgs = SplitArgs(opts.YtDlpExtraArgs).ToList();
+        foreach (var extra in req.IsLibraryOwner ? extraArgs : YtDlpProcess.FilterAnonymousExtraArgs(extraArgs))
             psi.ArgumentList.Add(extra);
         psi.ArgumentList.Add("-o");
         psi.ArgumentList.Add(outputTemplate);

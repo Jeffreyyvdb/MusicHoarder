@@ -220,10 +220,10 @@ public static class ImportEndpoints
 
             // Establish public visibility anonymously before queueing a member's direct YouTube video
             // URL, so a video readable only by the library owner's cookies cannot be imported by id.
-            if (!LibraryOwner.Owns(currentUser.UserId) && youTubeProbe is not null)
+            if (!LibraryOwner.Owns(currentUser.UserId))
             {
-                var probe = await youTubeProbe.ProbeAsync(sourceUrl, currentUser.UserId, ct);
-                if (!probe.Ok && !probe.BinaryMissing)
+                var probe = youTubeProbe is null ? null : await youTubeProbe.ProbeAsync(sourceUrl, currentUser.UserId, ct);
+                if (probe is not { Ok: true })
                 {
                     return Results.Problem(
                         title: "Video not available",

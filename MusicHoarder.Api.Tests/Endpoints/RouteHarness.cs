@@ -117,7 +117,7 @@ internal static class RouteHarness
         {
             await pipeline(http);
         }
-        catch (Exception)
+        catch (Exception) when (http.Items.ContainsKey(RouteTable.HandlerEntered))
         {
             return new RouteOutcome(http.Response.StatusCode, Threw: true, null);
         }

@@ -331,27 +331,17 @@
     try {
       // Two separate paged requests, not one list partitioned client-side: album-fill items can
       // outnumber real wishlist rows by orders of magnitude and would consume every page.
-      const [mine, fill, pendingProbe, downloadingProbe] = await Promise.all([
+      const [mine, fill] = await Promise.all([
         fetchWishlist(status, 0, 200, 'user'),
         admin
           ? fetchWishlist(status, 0, 200, 'albumfill')
-          : Promise.resolve({ items: [] as WishlistItem[], total: 0 }),
-        !admin && status !== undefined
-          ? fetchWishlist('Pending', 0, 1, 'user')
-          : Promise.resolve(null),
-        !admin && status !== undefined
-          ? fetchWishlist('Downloading', 0, 1, 'user')
-          : Promise.resolve(null)
+          : Promise.resolve({ items: [] as WishlistItem[], total: 0 })
       ]);
       items = mine.items;
       total = mine.total;
       albumFillItems = fill.items;
       albumFillTotal = fill.total;
-      unfilteredInFlight =
-        !admin &&
-        (status === undefined
-          ? hasRequestsInFlight(mine.items)
-          : (pendingProbe?.total ?? 0) > 0 || (downloadingProbe?.total ?? 0) > 0);
+      unfilteredInFlight = mine.hasOutstanding ?? hasRequestsInFlight(mine.items);
     } catch (err) {
       if (!quiet) {
         error = err instanceof Error ? err.message : 'Failed to load wishlist';
@@ -410,13 +400,11 @@
   // filter) keep the list fresh, and so does a source just added whose rows have not saved yet.
   let unfilteredInFlight = $state(false);
   const sourcesSyncing = $derived(!admin && hasSourcesSyncing(sources));
-  const requestsInFlight = $derived(
-    !admin && (unfilteredInFlight || hasRequestsInFlight(items) || sourcesSyncing)
-  );
+  const requestsInFlight = $derived(!admin && (unfilteredInFlight || sourcesSyncing));
   $effect(() =>
-    watchRequestsInFlight(requestsInFlight, () => {
-      void loadItems(true);
-      if (sourcesSyncing) void loadSources();
+    watchRequestsInFlight(requestsInFlight, async () => {
+      if (sourcesSyncing) await loadSources();
+      await loadItems(true);
     })
   );
 

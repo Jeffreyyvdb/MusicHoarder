@@ -7,9 +7,7 @@
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
-  import { page as app } from '$app/state';
   import type { ArtistRelease, CatalogArtist } from '#lib/api-client.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     acquirableReleases,
     availableFilters,
@@ -35,8 +33,7 @@
   const { state: page, hrefFor, compact }: Props = $props();
 
   const data = $derived(page.data);
-  // Which catalog artist a name is, is settled once for the whole server, so only an admin picks.
-  const canChoose = $derived(isAdmin(app.data.user));
+  const canChoose = $derived(data?.canChooseCatalogArtist ?? false);
   const releases = $derived(data?.releases ?? []);
   const filters = $derived(availableFilters(releases));
 

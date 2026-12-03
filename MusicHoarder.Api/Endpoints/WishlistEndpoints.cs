@@ -59,8 +59,6 @@ public static class WishlistEndpoints
                 var skip = Math.Max(offset ?? 0, 0);
 
                 var query = db.WishlistItems.AsNoTracking().AsQueryable();
-                if (statusFilter is { } s)
-                    query = query.Where(w => w.Status == s);
 
                 // Album-completion items are a background drip and can outnumber real wishlist rows by
                 // orders of magnitude. Since this endpoint pages server-side, they'd consume every page
@@ -72,6 +70,11 @@ public static class WishlistEndpoints
                     // Artist releases are things a person asked for (or followed), so they list with the rest.
                     _ => query.Where(w => w.Origin != WishlistItemOrigin.AlbumCompletion),
                 };
+
+                var hasOutstanding = !LibraryOwner.Owns(currentUser.UserId)
+                    && await query.AnyAsync(WishlistDownloadProcessor.IsOutstanding, ct);
+                if (statusFilter is { } s)
+                    query = query.Where(w => w.Status == s);
 
                 var total = await query.CountAsync(ct);
                 var items = await query
@@ -113,7 +116,7 @@ public static class WishlistEndpoints
                 if (!HostDetails.VisibleTo(currentUser.User))
                     items = items.ConvertAll(item => item.WithoutHostDetails());
 
-                return Results.Ok(new WishlistItemsResponse(total, skip, take, items));
+                return Results.Ok(new WishlistItemsResponse(total, skip, take, items, hasOutstanding));
             })
             .WithName("GetWishlist")
             .WithSummary("Paginated wishlist items, optionally filtered by status. `source` selects user-requested items (default), `albumfill`, or `all`.")
@@ -528,7 +531,8 @@ public sealed record WishlistItemsResponse(
     int Total,
     int Offset,
     int Limit,
-    IReadOnlyList<WishlistItemDto> Items);
+    IReadOnlyList<WishlistItemDto> Items,
+    bool HasOutstanding = false);
 
 public sealed record WishlistSourceDto(
     int Id,

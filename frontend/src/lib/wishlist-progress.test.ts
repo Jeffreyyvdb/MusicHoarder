@@ -17,6 +17,12 @@ describe('hasRequestsInFlight', () => {
     expect(hasRequestsInFlight(rows('Downloaded', status, 'Failed'))).toBe(true);
   });
 
+  it('keeps refreshing a request waiting for an automatic retry', () => {
+    expect(
+      hasRequestsInFlight([{ status: 'Failed', nextAttemptAtUtc: '2026-12-03T12:00:00Z' }])
+    ).toBe(true);
+  });
+
   it('is false once every request has ended one way or another', () => {
     expect(hasRequestsInFlight(rows('Downloaded', 'Failed', 'NotFound', 'SkippedOwned'))).toBe(
       false

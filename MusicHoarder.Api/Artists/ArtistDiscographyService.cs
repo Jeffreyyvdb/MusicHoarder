@@ -57,7 +57,8 @@ public sealed record ArtistDiscographyResponse(
     FollowedArtistDto? Follow,
     IReadOnlyList<ArtistReleaseDto> Releases,
     bool ReleasesUnavailable,
-    bool DownloadsEnabled);
+    bool DownloadsEnabled,
+    bool CanChooseCatalogArtist = false);
 
 /// <summary>
 /// An artist's discography as the artist page shows it: every release the trusted catalog artist
@@ -126,14 +127,14 @@ public sealed class ArtistDiscographyService(
         var followDto = follow is null ? null : await ToDtoAsync(follow, ct);
         var downloadsEnabled = options.Value.EnableWishlistDownloads;
         if (deezerArtistId is null)
-            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], false, downloadsEnabled);
+            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], false, downloadsEnabled, forLibraryOwner);
 
         var listing = await deezer.GetArtistReleasesAsync(deezerArtistId, ct);
         if (listing is null)
-            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], true, downloadsEnabled);
+            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], true, downloadsEnabled, forLibraryOwner);
 
         var releases = await AnnotateAsync(ArtistDiscography.Group(listing), owned, artistKey, catalog.Name, ct);
-        return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, releases, false, downloadsEnabled);
+        return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, releases, false, downloadsEnabled, forLibraryOwner);
     }
 
     private async Task<ArtistCatalogLink?> TrustedLinkAsync(string artistKey, CancellationToken ct) =>
@@ -200,7 +201,7 @@ public sealed class ArtistDiscographyService(
             foreach (var g in memberItems
                 .Select(w => (AlbumKey: TitleNormalizer.NormalizeForSearch(w.Album), ArtistKey: TitleNormalizer.NormalizeForSearch(w.Artist), w.Status))
                 .Where(x => albumKeySet.Contains(x.AlbumKey)
-                    && (artistKeySet.Contains(x.ArtistKey) || artistKeySet.Any(k => x.ArtistKey.Contains(k, StringComparison.Ordinal))))
+                    && artistKeySet.Contains(x.ArtistKey))
                 .GroupBy(x => x.AlbumKey, StringComparer.Ordinal))
             {
                 memberQueueByAlbum[g.Key] = g

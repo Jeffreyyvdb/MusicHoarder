@@ -69,8 +69,10 @@ public static class ArtistDiscographyEndpoints
     public sealed record CatalogLinkRequest(string Artist, string DeezerArtistId);
 
     internal static async Task<IResult> ChooseCatalogArtist(
-        CatalogLinkRequest body, ArtistCatalogResolver resolver, CancellationToken ct)
+        CatalogLinkRequest body, ArtistCatalogResolver resolver, ICurrentUserAccessor currentUser, CancellationToken ct)
     {
+        if (!LibraryOwner.Owns(currentUser.UserId))
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (string.IsNullOrWhiteSpace(body.Artist) || string.IsNullOrWhiteSpace(body.DeezerArtistId))
             return Results.BadRequest(new { message = "artist and deezerArtistId are required" });
         var link = await resolver.ChooseAsync(body.Artist.Trim(), body.DeezerArtistId.Trim(), ct);

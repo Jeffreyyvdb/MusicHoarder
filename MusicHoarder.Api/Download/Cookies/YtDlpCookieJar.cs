@@ -37,10 +37,8 @@ public sealed class YtDlpCookieLease(string path, Func<string, Task> onDispose) 
 
 /// <summary>
 /// The instance's YouTube cookies, which sign yt-dlp in as the account that uploaded them. A playlist
-/// read or a video probe made for anyone but the library owner goes without them, since a list read
-/// signed in can be that account's own (Liked videos, Watch later, a private playlist). Downloading one
-/// video by its id still uses them for every account: the video is public, and the cookies are what
-/// gets a download past YouTube's bot check.
+/// read, probe or download for anyone but the library owner goes without them, so changes to a
+/// video's visibility after admission cannot expose a private video to another account.
 /// </summary>
 public interface IYtDlpCookieJar
 {

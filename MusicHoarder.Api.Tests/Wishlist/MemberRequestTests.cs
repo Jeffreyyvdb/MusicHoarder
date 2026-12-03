@@ -19,6 +19,7 @@ using MusicHoarder.Api.Tests.Artists;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Discover;
+using MusicHoarder.Api.Tests.Import;
 using MusicHoarder.Api.Tests.Endpoints;
 using MusicHoarder.Api.Wishlist;
 
@@ -479,8 +480,10 @@ public sealed class MemberRequestTests
         Assert.Equal(1, release.FailedTracks);
     }
 
-    [Fact]
-    public async Task A_member_cannot_import_a_direct_youtube_video_that_fails_an_anonymous_probe()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_member_cannot_import_a_direct_youtube_video_that_fails_an_anonymous_probe(bool binaryMissing)
     {
         await using var db = NewContext(MemberUser);
         var result = await ImportEndpoints.ImportTrack(
@@ -493,7 +496,7 @@ public sealed class MemberRequestTests
                 DownloadDirectory = "/downloads",
             }),
             default,
-            youTubeProbe: new UnreadableYouTube());
+            youTubeProbe: new UnreadableYouTube(binaryMissing));
 
         Assert.Equal(StatusCodes.Status422UnprocessableEntity, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
@@ -598,7 +601,10 @@ public sealed class MemberRequestTests
                 SourceUrl: spotifyTrackId is null ? VideoUrl : null, DownloadMusicVideo: downloadMusicVideo),
             db, new TestCurrentUserAccessor(caller), jobs, new FakeDeezerCatalogService(),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),
-            default);
+            default, youTubeProbe: new FakeYouTubeMetadataResolver
+            {
+                Videos = { [VideoUrl] = new("Around the World", "Daft Punk", "Homework", 200_000, null) },
+            });
 
     private static FakeDeezerCatalogService DaftPunkCatalog()
     {
@@ -630,14 +636,14 @@ public sealed class MemberRequestTests
         };
 
     /// <summary>yt-dlp failing the way it does behind a datacenter bot check: a hint about the server, and its raw output.</summary>
-    private sealed class UnreadableYouTube : IYouTubeMetadataResolver, IYouTubePlaylistReader
+    private sealed class UnreadableYouTube(bool binaryMissing = false) : IYouTubeMetadataResolver, IYouTubePlaylistReader
     {
         private readonly List<Guid> readers = [];
 
         public int Reads(Guid requestedBy) => readers.Count(r => r == requestedBy);
 
         public Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default) =>
-            Task.FromResult(YouTubeProbeOutcome.Failed(ServerHint, RawError));
+            Task.FromResult(binaryMissing ? YouTubeProbeOutcome.Missing() : YouTubeProbeOutcome.Failed(ServerHint, RawError));
 
         public Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, Guid requestedBy, CancellationToken ct)
         {

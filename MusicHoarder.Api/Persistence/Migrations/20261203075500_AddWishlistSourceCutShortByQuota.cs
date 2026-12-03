@@ -10,19 +10,26 @@ public partial class AddWishlistSourceCutShortByQuota : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddColumn<bool>(
-            name: "CutShortByQuota",
-            table: "WishlistSources",
-            type: "boolean",
-            nullable: false,
-            defaultValue: false);
+        // A preview may already have applied this column under the pre-merge migration ID.
+        migrationBuilder.Sql("""
+            ALTER TABLE "WishlistSources"
+                ADD COLUMN IF NOT EXISTS "CutShortByQuota" boolean NOT NULL DEFAULT false;
+            """);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropColumn(
-            name: "CutShortByQuota",
-            table: "WishlistSources");
+        migrationBuilder.Sql("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM "__EFMigrationsHistory"
+                    WHERE "MigrationId" = '20261202100809_AddWishlistSourceCutShortByQuota'
+                ) THEN
+                    ALTER TABLE "WishlistSources" DROP COLUMN "CutShortByQuota";
+                END IF;
+            END $$;
+            """);
     }
 }

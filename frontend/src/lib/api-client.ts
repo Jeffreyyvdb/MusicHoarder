@@ -4023,6 +4023,7 @@ export interface WishlistItemsResponse {
   offset: number;
   limit: number;
   items: WishlistItem[];
+  hasOutstanding?: boolean;
 }
 
 export interface WishlistSource {
@@ -6098,6 +6099,7 @@ export interface ArtistDiscography {
   /** The catalog could not be read just now — not the same as an artist with no releases. */
   releasesUnavailable: boolean;
   downloadsEnabled: boolean;
+  canChooseCatalogArtist?: boolean;
 }
 
 export async function fetchArtistDiscography(artist: string): Promise<ArtistDiscography> {

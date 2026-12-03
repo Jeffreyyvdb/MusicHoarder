@@ -5,8 +5,15 @@ import { poll } from '#lib/poll.ts';
 export const REQUESTS_POLL_MS = 5000;
 
 /** True while any of these requests is waiting for, or in, the downloader. */
-export function hasRequestsInFlight(items: readonly Pick<WishlistItem, 'status'>[]): boolean {
-  return items.some((item) => item.status === 'Pending' || item.status === 'Downloading');
+export function hasRequestsInFlight(
+  items: readonly Pick<WishlistItem, 'status' | 'nextAttemptAtUtc'>[]
+): boolean {
+  return items.some(
+    (item) =>
+      item.status === 'Pending' ||
+      item.status === 'Downloading' ||
+      (item.status === 'Failed' && item.nextAttemptAtUtc != null)
+  );
 }
 
 /**

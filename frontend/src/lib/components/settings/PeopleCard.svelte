@@ -278,7 +278,7 @@
     {
       key: 'DownloadMusic',
       label: 'Request downloads',
-      hint: 'Requests land in their own library, not yours. No album completion, no Spotify.'
+      hint: 'Requests land in their own library, not yours. No album completion or Spotify subscriptions.'
     },
     {
       key: 'ManageOwnShares',
