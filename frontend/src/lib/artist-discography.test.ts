@@ -4,6 +4,7 @@ import {
   acquirableReleases,
   acquireSummary,
   availableFilters,
+  catalogAlbumHref,
   catalogArtistCaption,
   discographySummary,
   filterReleases,
@@ -112,6 +113,19 @@ describe('filters', () => {
       release({ key: 'soon', upcoming: true })
     ];
     expect(acquirableReleases(list).map((r) => r.key)).toEqual(['missing', 'partial']);
+  });
+});
+
+describe('catalogAlbumHref', () => {
+  it('opens the edition the server elected, on its catalog album page', () => {
+    expect(catalogAlbumHref(release({ editionIds: ['302127', '9'] }))).toBe(
+      '/catalog/album/302127'
+    );
+  });
+
+  it('is nothing for a release with no edition, or an id that is not a catalog id', () => {
+    expect(catalogAlbumHref(release({ editionIds: [] }))).toBeNull();
+    expect(catalogAlbumHref(release({ editionIds: ['../settings'] }))).toBeNull();
   });
 });
 
