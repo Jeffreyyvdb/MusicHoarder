@@ -13,7 +13,7 @@
   bind:ref
   data-slot="command-list"
   class={cn(
-    'no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto focus-visible:outline-hidden',
+    'no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-hidden',
     className
   )}
   {...restProps}

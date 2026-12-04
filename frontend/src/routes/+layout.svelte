@@ -4,6 +4,7 @@
   import { ModeWatcher, mode } from 'mode-watcher';
   import { onMount } from 'svelte';
   import { page, updated } from '$app/state';
+  import { dev } from '$app/env';
   import { toast } from 'svelte-sonner';
   import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import Analytics from '#lib/components/Analytics.svelte';
@@ -135,3 +136,9 @@
 />
 
 {@render children()}
+
+{#if dev}
+  {#await import('#lib/components/dev/DevDataSwitch.svelte') then { default: DevDataSwitch }}
+    <DevDataSwitch />
+  {/await}
+{/if}

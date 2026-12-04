@@ -341,7 +341,9 @@ public static class SongsEndpoints
                 s.Title,
                 s.Year,
                 s.TrackNumber,
-                s.DurationSeconds,
+                // fpcalc writes DurationSeconds; a row it never measured may still know its length
+                // from its tags (DurationMs), and a list showing "—" for it reads as broken.
+                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
                 s.DurationMs,
                 s.Bitrate,
                 s.HasCoverArt,

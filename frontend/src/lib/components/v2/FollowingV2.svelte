@@ -8,6 +8,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import {
@@ -157,6 +158,8 @@
         ? null
         : undefined
   );
+
+  const FOLLOW_LABELS = ['Follow', 'Following'] as const;
 </script>
 
 {#snippet searchField()}
@@ -222,8 +225,12 @@
                   aria-pressed={following ? 'true' : 'false'}
                   onclick={() => follow(artist)}
                 >
-                  {#if busy.has(artist.id)}<Spinner class="size-3.5" />{/if}
-                  {following ? 'Following' : 'Follow'}
+                  <StableLabel
+                    labels={FOLLOW_LABELS}
+                    current={following ? 'Following' : 'Follow'}
+                    class={busy.has(artist.id) ? 'opacity-0' : undefined}
+                  />
+                  {#if busy.has(artist.id)}<Spinner class="absolute inset-0 m-auto size-3.5" />{/if}
                 </button>
               </li>
             {/each}

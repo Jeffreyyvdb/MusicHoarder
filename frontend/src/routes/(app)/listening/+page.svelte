@@ -19,7 +19,7 @@
     type ListeningRange,
     type ListeningStats
   } from '#lib/api-client.ts';
-  import { formatRelativeTime } from '#lib/formatters.ts';
+  import { formatCount, formatRelativeTime } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     activityBuckets,
@@ -97,10 +97,12 @@
       stats.recent.length === 0 &&
       !(stats.skips?.total ?? 0)
   );
+  // An empty period still has its line ("0 streams · …"): the loading skeleton held that line, and
+  // dropping it when the answer was "nothing yet" pulled the period picker up under the finger.
   const meta = $derived(
-    stats && !isEmpty
-      ? `${stats.totals.streams.toLocaleString()} streams · ${rangeInfo.long}`
-      : !stats && !error
+    stats
+      ? `${formatCount(stats.totals.streams, 'stream')} · ${rangeInfo.long}`
+      : !error
         ? null
         : undefined
   );

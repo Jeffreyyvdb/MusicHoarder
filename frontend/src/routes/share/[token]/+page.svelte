@@ -38,7 +38,7 @@
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import { formatOf } from '#lib/audio-formats.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
-  import { formatDuration } from '#lib/formatters.ts';
+  import { formatCount, formatDuration } from '#lib/formatters.ts';
   import {
     claimHardwareSkin,
     mediaAppearance,
@@ -492,7 +492,7 @@
     <meta
       property="og:description"
       content={isAlbumShare
-        ? `Listen to ${tracks.length} tracks, shared from a MusicHoarder library.`
+        ? `Listen to ${formatCount(tracks.length, 'track')}, shared from a MusicHoarder library.`
         : `Listen to “${activeTrack.title}”, shared from a MusicHoarder library.`}
     />
     {#if ogImage}

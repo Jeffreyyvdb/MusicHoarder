@@ -88,9 +88,7 @@
     title="Playlists"
     {meta}
     metaFrom="lg"
-    search={total > 0 || (!playlistsStore.hasLoaded && !playlistsStore.error)
-      ? searchField
-      : undefined}
+    search={playlistsStore.error && !playlistsStore.hasLoaded ? undefined : searchField}
   >
     {#snippet actions()}
       <Button

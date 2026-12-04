@@ -92,7 +92,7 @@
             strokeWidth={isActive ? 2.25 : 1.75}
             aria-hidden="true"
           />
-          <span class="text-caption-2 max-w-full truncate px-1">{tab.label}</span>
+          <span class="text-caption-2 max-w-full truncate px-px">{tab.label}</span>
           {#if badge != null}
             <!-- z-10: every tab is positioned, so a later tab (the active one's fill) would otherwise
                  paint over a badge wide enough ("99+") to reach into it. -->

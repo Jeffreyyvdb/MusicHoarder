@@ -87,7 +87,12 @@
   } from '#lib/api-client.ts';
   import { isAnyUnreleasedSong, isUnreleasedSong } from '#lib/release-status.ts';
   import { parseBrowseFilter, applyBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
-  import { formatDuration, formatFileSize, formatTotalDuration } from '#lib/formatters.ts';
+  import {
+    formatCount,
+    formatDuration,
+    formatFileSize,
+    formatTotalDuration
+  } from '#lib/formatters.ts';
   import { toPlayerSong } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -803,7 +808,7 @@
     }
     const enriched =
       !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
-    return `${totalTracks.toLocaleString()} tracks · ${artistCount.toLocaleString()} artists${enriched}${sharedBySuffix}`;
+    return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
   });
 
   const artistMeta = $derived.by(() => {
@@ -1325,11 +1330,14 @@
             class="shrink-0 shadow-[0_10px_30px_rgb(0_0_0/0.25)]"
           />
           <div
-            class="flex min-w-0 flex-col items-center gap-1 text-center md:items-start md:pb-2 md:text-left"
+            class="flex w-full min-w-0 flex-col items-center gap-1 text-center md:w-auto md:flex-1 md:items-start md:pb-2 md:text-left"
           >
+            <!-- Wraps rather than truncates: the name is what identifies the page. A name with no
+                 spaces breaks anywhere instead of running off both edges of a centred column. -->
             <h1
               bind:this={artistHeroTitle}
-              class="max-w-full truncate text-[34px] leading-tight font-black tracking-tight md:text-5xl lg:text-7xl"
+              title={artistName}
+              class="line-clamp-3 max-w-full text-[34px] leading-tight font-black tracking-tight text-balance [overflow-wrap:anywhere] md:text-5xl lg:text-7xl"
             >
               {artistName}
             </h1>
@@ -1399,7 +1407,7 @@
                     type="button"
                     class="hover:bg-accent focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-xl p-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
                     onclick={() => playAll(likedArtistSongs)}
-                    aria-label={`Play the ${likedArtistSongs.length} songs you liked by ${artistName}`}
+                    aria-label={`Play the ${formatCount(likedArtistSongs.length, 'song')} you liked by ${artistName}`}
                   >
                     <span class="relative shrink-0">
                       <Cover

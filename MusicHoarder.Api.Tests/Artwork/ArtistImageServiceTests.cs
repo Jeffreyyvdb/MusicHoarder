@@ -320,11 +320,11 @@ public class ArtistImageServiceTests
     public async Task Refresh_NotFoundIsNegativeCachedUntilRetryWindow()
     {
         using var db = CreateDbContext();
-        SeedLibraryArtist(db, "Unknown Artist");
+        SeedLibraryArtist(db, "Garage Band Nobody Heard");
         var (service, _, deezer, spotify) = CreateService(db);
 
-        await service.RefreshAsync("Unknown Artist");
-        await service.RefreshAsync("Unknown Artist");
+        await service.RefreshAsync("Garage Band Nobody Heard");
+        await service.RefreshAsync("Garage Band Nobody Heard");
 
         Assert.Equal(1, spotify.SearchCalls);
         Assert.Equal(1, deezer.SearchCalls);
@@ -334,12 +334,34 @@ public class ArtistImageServiceTests
         // Age the row past the not-found retry window: the next pass fetches again.
         row.FetchedAtUtc = DateTime.UtcNow.AddDays(-15);
         await db.SaveChangesAsync();
-        spotify.Candidates = [new SpotifyArtistCandidate("Unknown Artist", "https://i.scdn.example/ua.jpg")];
+        spotify.Candidates = [new SpotifyArtistCandidate("Garage Band Nobody Heard", "https://i.scdn.example/ua.jpg")];
 
-        await service.RefreshAsync("Unknown Artist");
+        await service.RefreshAsync("Garage Band Nobody Heard");
         Assert.Equal("https://i.scdn.example/ua.jpg", row.ImageUrl);
         Assert.Equal(2, spotify.SearchCalls);
         Assert.Equal(1, deezer.SearchCalls);
+    }
+
+    [Fact]
+    public async Task Placeholder_names_never_get_a_portrait()
+    {
+        // A provider search for "Unknown Artist" answers with whoever is called that, and every
+        // untagged song in the library then wore a stranger's face.
+        using var db = CreateDbContext();
+        SeedLibraryArtist(db, "Unknown Artist");
+        SeedLibraryArtist(db, "Various Artists");
+        var (service, _, deezer, spotify) = CreateService(db);
+        spotify.Candidates = [new SpotifyArtistCandidate("Unknown Artist", "https://i.scdn.example/ua.jpg")];
+
+        await service.RefreshAsync("Unknown Artist");
+        var lookup = await service.LookupAsync("Various Artists");
+        var map = await service.GetImagesMapAsync(["Unknown Artist", "Various Artists"]);
+
+        Assert.Equal(0, spotify.SearchCalls);
+        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Empty(db.ArtistImages);
+        Assert.False(lookup.Pending);
+        Assert.All(map.Values, Assert.Null);
     }
 
     [Fact]

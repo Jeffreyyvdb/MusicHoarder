@@ -125,9 +125,53 @@ async function proxy(
   });
 }
 
-const handler: RequestHandler = ({ request, params, url, locals }) => {
+const handler: RequestHandler = async ({ request, params, url, locals }) => {
+  // `vite dev` only (not a build, not the unit tests, which run without SvelteKit).
+  if (import.meta.env.DEV && import.meta.env.MODE === 'development') {
+    const response = await devDataProxy(request, params.path ?? '', url.search, locals.requestId);
+    if (response) return response;
+  }
   return proxy(request, params.path ?? '', url.search, locals.requestId);
 };
+
+/**
+ * `vite dev` only: serve the library under one of the stress sets in `#lib/server/dev-data`
+ * (chosen by the dev data switch's cookie). Undefined means "proxy as usual".
+ */
+async function devDataProxy(
+  request: Request,
+  path: string,
+  search: string,
+  requestId: string | undefined
+): Promise<Response | undefined> {
+  const { applyDevDataset, devDatasetFrom, devRewritePath, isDevDataPath } =
+    await import('#lib/server/dev-data.ts');
+  const dataset = devDatasetFrom(request.headers.get('cookie'));
+  if (dataset === 'demo') return undefined;
+  const rewritten = devRewritePath(path);
+  if (rewritten.status) return new Response(null, { status: rewritten.status });
+  if (request.method !== 'GET' || !isDevDataPath(path)) {
+    return rewritten.path === path ? undefined : proxy(request, rewritten.path, search, requestId);
+  }
+  // Both responses are needed to keep songs and albums consistent; ask for each without a tag.
+  const headers = new Headers(request.headers);
+  headers.delete('if-none-match');
+  headers.set('accept-encoding', 'identity');
+  const read = async (p: string, q: string) =>
+    (await (await proxy(new Request(request.url, { headers }), p, q, requestId)).json()) as {
+      songs?: never[];
+      albums?: never[];
+    };
+  const [songs, albums] = await Promise.all([
+    read('songs', '?includeDeleted=false'),
+    read('api/albums', '')
+  ]);
+  const body = applyDevDataset(dataset, path, path === 'songs' ? songs : albums, {
+    ...songs,
+    ...albums
+  });
+  return Response.json(body, { headers: { 'cache-control': 'no-store' } });
+}
 
 export const GET = handler;
 export const POST = handler;

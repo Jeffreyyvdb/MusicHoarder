@@ -260,10 +260,11 @@
   );
 
   // Albums and tracks carry a second line. A phone stacks it under the title (the iOS search
-  // result), so neither truncates the other; a desktop keeps one row with it right-aligned.
+  // result), so neither truncates the other; a desktop keeps one row with it right-aligned, capped
+  // at half the row so a long album name cannot squeeze the title it describes to a few letters.
   const twoLine = 'flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-3';
   const secondLine =
-    'text-muted-foreground text-footnote truncate md:ml-auto md:min-w-0 md:text-right md:text-xs';
+    'text-muted-foreground text-footnote truncate md:ml-auto md:min-w-0 md:max-w-1/2 md:shrink-0 md:text-right md:text-xs';
 
   function trackArtist(s: ApiSong): string {
     return s.artist ?? s.albumArtist ?? 'Unknown Artist';
