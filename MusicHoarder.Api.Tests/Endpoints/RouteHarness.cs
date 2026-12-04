@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -117,7 +118,7 @@ internal static class RouteHarness
         {
             await pipeline(http);
         }
-        catch (Exception) when (http.Items.ContainsKey(RouteTable.HandlerEntered))
+        catch (Exception ex) when (ReachedHandler(ex, route.Endpoint.Metadata.GetMetadata<MethodInfo>()))
         {
             return new RouteOutcome(http.Response.StatusCode, Threw: true, null);
         }
@@ -127,5 +128,18 @@ internal static class RouteHarness
         if (text.Length > 0 && text[0] is '{' or '[')
             answer = JsonDocument.Parse(text).RootElement.Clone();
         return new RouteOutcome(http.Response.StatusCode, Threw: false, answer);
+    }
+
+    private static bool ReachedHandler(Exception error, MethodInfo? handler)
+    {
+        if (handler is null)
+            return false;
+
+        var stateMachine = handler.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+        return new StackTrace(error).GetFrames().Any(frame =>
+        {
+            var method = frame.GetMethod();
+            return method == handler || (stateMachine is not null && method?.DeclaringType == stateMachine);
+        });
     }
 }

@@ -27,8 +27,6 @@ internal static class RouteTable
     internal static IReadOnlyList<Route> Routes => Built.Value.Routes;
     internal static IReadOnlyList<MethodInfo> MapCalls => Built.Value.MapCalls;
 
-    internal static readonly object HandlerEntered = new();
-
     internal static readonly string[] Verbs = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
 
     internal static bool IsSafe(string verb) => verb is "GET" or "HEAD" or "OPTIONS";
@@ -56,18 +54,8 @@ internal static class RouteTable
         var builder = WebApplication.CreateSlimBuilder();
         var app = builder.Build();
         var routes = new AnyServiceRouteBuilder(app.Services);
-        var group = routes.MapGroup("");
-        ((IEndpointConventionBuilder)group).Finally(builder =>
-        {
-            if (builder is RouteEndpointBuilder route)
-                route.FilterFactories.Add((_, next) => invocation =>
-                {
-                    invocation.HttpContext.Items[HandlerEntered] = true;
-                    return next(invocation);
-                });
-        });
         foreach (var call in calls)
-            call.Invoke(null, [group]);
+            call.Invoke(null, [routes]);
 
         var endpoints = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
 

@@ -173,6 +173,17 @@ public class MusicRequestAccessTests
         Assert.Equal(admitted ? Handler : "refused", outcome.Admitted ? Handler : "refused");
     }
 
+    [Fact]
+    public async Task A_storage_filter_exception_is_not_counted_as_handler_entry()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RouteHarness.EndpointAsync(
+            Callers["downloader"], "POST", "/api/import",
+            services => services.Configure<MusicEnricherOptions>(_ =>
+                throw new InvalidOperationException("Storage filter failed."))));
+
+        Assert.Equal("Storage filter failed.", error.Message);
+    }
+
     [Theory]
     [MemberData(nameof(RequestWrites))]
     public async Task Without_hosted_storage_a_request_write_is_refused_to_everyone_but_the_library_owner(string route)
