@@ -118,7 +118,7 @@ public sealed record SharedSongRowDto
             Year = song.Year,
             TrackNumber = song.TrackNumber,
             DiscNumber = song.DiscNumber,
-            DurationSeconds = song.DurationSeconds,
+            DurationSeconds = song.DurationSeconds ?? song.DurationMs / 1000,
             DurationMs = song.DurationMs,
             Bitrate = song.Bitrate,
             Genre = song.Genre,

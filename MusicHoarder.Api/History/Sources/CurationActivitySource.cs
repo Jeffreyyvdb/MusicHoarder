@@ -28,9 +28,8 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
     /// </summary>
     private async Task<List<HistorySummary>> CollectDedupActionsAsync(ActivityWindow window, CancellationToken ct)
     {
-        var actions = await dedupHistory.ListAsync(take: 200, ct);
+        var actions = await dedupHistory.ListAsync(take: 200, window.FromUtc, window.ToUtc, ct);
         return actions
-            .Where(a => window.Covers(a.CreatedAtUtc))
             .Select(a => ActivityText.Summary(
                 ActivityCategory.Curation, DedupKind(a.Source), a.Reverted ? ActivityTint.Info : ActivityTint.Ok,
                 idKey: $"{a.Source}|{a.BatchTicks}",

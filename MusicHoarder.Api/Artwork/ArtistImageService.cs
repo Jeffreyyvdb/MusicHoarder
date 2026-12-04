@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -95,7 +96,7 @@ public sealed class ArtistImageService : IArtistImageService
             return default;
 
         var normalized = TitleNormalizer.NormalizeForDedup(name);
-        if (normalized.Length == 0 || name.Length > MaxNameLength)
+        if (normalized.Length == 0 || name.Length > MaxNameLength || IsPlaceholder(name))
             return default;
 
         var cached = await _db.ArtistImages.AsNoTracking()
@@ -140,7 +141,7 @@ public sealed class ArtistImageService : IArtistImageService
         var byNormalized = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var name in names)
         {
-            if (string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength)
+            if (string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength || IsPlaceholder(name))
             {
                 result[name] = null;
                 continue;
@@ -192,7 +193,7 @@ public sealed class ArtistImageService : IArtistImageService
     public async Task RefreshAsync(string name, CancellationToken ct = default)
     {
         var opts = _options.Value;
-        if (string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength)
+        if (string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength || IsPlaceholder(name))
             return;
 
         if (!await _providerRegistry.HasAnyEnabledAsync(ProviderCategory.ArtistImage, ct))
@@ -264,6 +265,12 @@ public sealed class ArtistImageService : IArtistImageService
         cached.FetchedAtUtc = now;
         await SaveBestEffortAsync(ct);
     }
+
+    /// <summary>
+    /// "Unknown Artist" and "Various Artists" name a slot, not a person: a provider search for one
+    /// answers with whichever stranger is called that, and every untagged song wore their portrait.
+    /// </summary>
+    private static bool IsPlaceholder(string name) => ArtistCreditEvidence.IsPlaceholderName(name);
 
     internal static bool IsStale(ArtistImage cached, MusicEnricherOptions opts, DateTime now) =>
         IsStale(cached.FetchedAtUtc, cached.ImageUrl is not null, opts, now);

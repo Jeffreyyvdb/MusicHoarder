@@ -33,6 +33,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -143,6 +144,7 @@
   // The ScrollArea viewport, so we can clamp scrollTop after the list shrinks (see below).
   let scrollViewport = $state<HTMLElement | null>(null);
   // The hero's album title: the nav bar's inline title fades in once it has scrolled under the bar.
+  const PLAY_LABELS = ['Play', 'Pause'] as const;
   let heroTitleEl = $state<HTMLElement | null>(null);
   // What identifies the album we need the detail for. Kept apart from the fetching effect on
   // purpose: `album` is a *fresh object* after every songs-store refresh (the library rebuilds its
@@ -821,10 +823,14 @@
         <div
           class="mt-4 flex w-full min-w-0 flex-1 flex-col items-center md:mt-0 md:w-auto md:items-start"
         >
+          <!-- Clamped: a real album title can run to 400 characters (Fiona Apple's second), which
+               wrapped to sixteen lines and pushed Play off a phone screen. The full title is the
+               tooltip and the nav bar's. -->
           <h2
             bind:this={heroTitleEl}
             data-mh-hero-title=""
-            class="text-title-2 max-w-full text-balance md:text-[28px] md:leading-tight"
+            title={album.title}
+            class="text-title-2 line-clamp-4 max-w-full text-balance [overflow-wrap:anywhere] md:line-clamp-3 md:text-[28px] md:leading-tight"
           >
             {album.title}
           </h2>
@@ -878,12 +884,22 @@
             </div>
           {:else}
             <div class="mt-4 flex gap-2">
-              <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAlbumStart}>
-                {#if playerStore.isPlaying && currentlyPlaying}
-                  <Pause class="size-4" fill="currentColor" /> Pause
-                {:else}
-                  <Play class="size-4" fill="currentColor" /> Play
-                {/if}
+              <!-- As wide as "Pause" from the start, so Shuffle beside it never moves on a press. -->
+              <Button size="sm" class="h-8 rounded-full px-3" onclick={playAlbumStart}>
+                <StableLabel
+                  labels={PLAY_LABELS}
+                  current={playerStore.isPlaying && currentlyPlaying ? 'Pause' : 'Play'}
+                  class="gap-1.5"
+                >
+                  {#snippet item(label)}
+                    {#if label === 'Pause'}
+                      <Pause class="size-4" fill="currentColor" />
+                    {:else}
+                      <Play class="size-4" fill="currentColor" />
+                    {/if}
+                    {label}
+                  {/snippet}
+                </StableLabel>
               </Button>
               {#if shuffleScope}
                 <ShuffleToggle scope={shuffleScope} appearance="sm" />

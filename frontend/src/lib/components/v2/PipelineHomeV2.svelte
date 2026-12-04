@@ -21,6 +21,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import {
@@ -584,14 +585,16 @@
   // 20 up + the 18px line + 6 down = 44.
   const HEADER_LINK =
     'text-primary relative inline-flex items-center gap-0.5 font-medium focus-visible:outline-hidden hover:underline focus-visible:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1.5';
+
+  const PAUSE_LABELS = ['Pause', 'Resume'] as const;
 </script>
 
 {#snippet sectionHeader(title: string, link?: { href: string; label: string })}
   <!-- A span, not a div: it sits inside the section's <h2>. -->
   <span class="flex items-baseline justify-between gap-3">
-    <span>{title}</span>
+    <span class="min-w-0">{title}</span>
     {#if link}
-      <a href={link.href} class={HEADER_LINK}>{link.label}</a>
+      <a href={link.href} class="{HEADER_LINK} shrink-0 whitespace-nowrap">{link.label}</a>
     {/if}
   </span>
 {/snippet}
@@ -643,7 +646,11 @@
   <GroupedList.Row {label} href={opts?.href} chevron={!!opts?.href}>
     {#snippet trailing()}
       {#if opts?.loading}
-        <Skeleton class="h-4 w-12" />
+        <!-- The value's own line box, so the figure replaces it without the row's trailing slot
+             changing height (a bare h-4 was 6px shorter than the text). -->
+        <span aria-hidden="true" class="text-body inline-flex items-center md:text-sm">
+          <Skeleton class="inline-block h-[0.9em] w-12 align-middle" />
+        </span>
       {:else}
         <span
           class={cn(
@@ -802,7 +809,7 @@
                     {:else}
                       <Pause aria-hidden="true" />
                     {/if}
-                    {j.paused ? 'Resume' : 'Pause'}
+                    <StableLabel labels={PAUSE_LABELS} current={j.paused ? 'Resume' : 'Pause'} />
                   </Button>
                 {/if}
               {/snippet}
@@ -993,7 +1000,10 @@
               <span class={cn('text-body md:text-sm', isActive && 'font-semibold')}>{st.label}</span
               >
               {#if isActive}
-                <span class="text-subheadline text-muted-foreground mt-0.5 md:text-xs"
+                <!-- One line whatever it says: the placeholder wrapped to two on a phone, and the
+                     row then shrank under everything below it when the counts arrived. -->
+                <span
+                  class="text-subheadline text-muted-foreground mt-0.5 block truncate md:text-xs"
                   >{@render stageDetailLine()}</span
                 >
               {/if}

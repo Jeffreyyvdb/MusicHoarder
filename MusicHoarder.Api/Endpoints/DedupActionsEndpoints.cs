@@ -32,7 +32,7 @@ public static class DedupActionsEndpoints
 
     internal static async Task<IResult> List(IDedupActionHistory history, CancellationToken ct)
     {
-        var actions = await history.ListAsync(take: 20, ct);
+        var actions = await history.ListAsync(take: 20, ct: ct);
         return Results.Ok(new { count = actions.Count, actions });
     }
 

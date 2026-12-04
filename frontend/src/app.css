@@ -8,6 +8,18 @@
    classes (`data-open:animate-in`) and Tailwind's default `data-*` variants look for. */
 @custom-variant data-open (&[data-state="open"]);
 @custom-variant data-closed (&[data-state="closed"]);
+/* `hover:` only where the primary pointer can hover AND is precise. Tailwind's default checks
+   `(hover: hover)` alone, which some Android phones claim with a touchscreen: there a tap leaves
+   :hover applied until the next tap elsewhere, so a row or button stays lit after it was used.
+   Press feedback on touch comes from `active:`. A touch-first device (an iPad, even with a
+   trackpad) gets the `pointer-coarse:` resting state that every hover reveal already has. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
 
 /* Hide the scrollbar while keeping the element scrollable (e.g. horizontal tab
  * strips that swipe-scroll on mobile, the sidebar content, the command list) — on touch-only
@@ -463,6 +475,12 @@
     background-color: var(--mh-page-surface, var(--background));
     scroll-behavior: smooth;
   }
+  /* A sideways scroller (shelves, chip rows, tab strips; the edge swipe already skips them) keeps
+     a sideways scroll to itself: at its first item a trackpad swipe or a fling would otherwise
+     chain to the page, which in Chrome and Safari on a Mac is the Back gesture. */
+  [data-scroll-x] {
+    overscroll-behavior-x: contain;
+  }
   /* This clamp covers CSS transitions and animations only. Svelte's `transition:fly` (and friends)
      run through the Web Animations API, which it cannot reach: give those `motionFly(...)` from
      $lib/motion, which drops the travel under Reduce Motion. */
@@ -595,6 +613,11 @@
    cards, rows, menus or content. Always paired with `.mh-glass`, the accessibility hook below.
    A utility (not a component class) so it takes variants, e.g. `max-md:mh-chrome`. */
 @utility mh-chrome {
+  /* Chrome is controls, never content: holding a tab or the mini player must not select its label
+     or open iOS's link preview, as it would on a page link in a browser tab. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   background: var(--chrome);
   -webkit-backdrop-filter: blur(24px) saturate(1.5);
   backdrop-filter: blur(24px) saturate(1.5);

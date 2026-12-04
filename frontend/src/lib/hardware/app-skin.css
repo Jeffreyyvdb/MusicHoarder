@@ -765,8 +765,10 @@
 :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button'] {
   border-bottom: 0;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button']:hover {
-  background: var(--mh-tray-hover);
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button']:hover {
+    background: var(--mh-tray-hover);
+  }
 }
 /* The loaded track: the whole line in red, bold. */
 :root[data-mh-skin='hardware'] [data-mh-tracks] > [aria-current='true'],
@@ -1797,8 +1799,14 @@
   font-weight: 700;
 }
 
-:root[data-mh-skin='hardware'] [data-mh-console-queue] button:is(:hover, :focus-visible) {
+:root[data-mh-skin='hardware'] [data-mh-console-queue] button:is(:focus-visible, :active) {
   background: rgb(0 0 0 / 0.1);
+}
+/* Hover only where a pointer can hover: a tap leaves :hover on the button until the next tap. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-console-queue] button:hover {
+    background: rgb(0 0 0 / 0.1);
+  }
 }
 
 :root[data-mh-skin='hardware'] [data-mh-console-queue] small {
@@ -1978,6 +1986,13 @@
   font-size: 10px;
   font-weight: 600;
 }
+/* A 320pt phone gives each key about 40px: printed with full tracking, "MANAGE" and "LISTEN" were
+   cut to "MANA…" and "LIST…". */
+@media (max-width: 359px) {
+  :root[data-mh-skin='hardware'] [data-mh-tabbar] > a {
+    letter-spacing: 0.02em;
+  }
+}
 /* The count is a number, not a printed label: no tracking, which would push "99+" into the next
    key. */
 :root[data-mh-skin='hardware'] [data-mh-tabbar] [data-mh-tab-badge] {
@@ -2011,9 +2026,11 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-:root[data-mh-skin='hardware'] [data-mh-readout]:hover {
-  background: var(--mh-lcd);
-  filter: brightness(1.03);
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-readout]:hover {
+    background: var(--mh-lcd);
+    filter: brightness(1.03);
+  }
 }
 :root[data-mh-skin='hardware'] [data-mh-tray-list] {
   margin: 20px 22px 24px;
@@ -2064,8 +2081,13 @@
   color: var(--mh-tray-red);
   font-weight: 700;
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:hover {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:active {
   background: var(--mh-tray-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:hover {
+    background: var(--mh-tray-hover);
+  }
 }
 :root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::before,
 :root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::after {

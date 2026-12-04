@@ -6,6 +6,7 @@
   // bar carry "active" instead.
   import type { Component } from 'svelte';
   import { Loader2, Pause, Play } from '@lucide/svelte';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import { Progress } from '#lib/components/ui/progress/index.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -44,6 +45,8 @@
   // Pause is offered while the step runs; Resume whenever it is paused, running or not (a paused
   // idle step is one auto-triggers skip).
   const showControl = $derived(onTogglePause != null && (status === 'Running' || isPaused));
+
+  const PAUSE_LABELS = ['Pause', 'Resume'] as const;
 </script>
 
 <div
@@ -97,7 +100,7 @@
           {:else}
             <Pause class="size-3" />
           {/if}
-          {isPaused ? 'Resume' : 'Pause'}
+          <StableLabel labels={PAUSE_LABELS} current={isPaused ? 'Resume' : 'Pause'} />
         </button>
       {/if}
     </div>
