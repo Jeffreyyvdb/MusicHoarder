@@ -15,7 +15,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
-  import { matchesQuery } from '#lib/search/match.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
 
   // A Spotify playlist, as a page pushed from the Playlists grid (/spotify?tab=playlists&
   // playlist=<id>): its own nav bar with Back to the grid, the cover centred on a phone.
@@ -66,11 +66,8 @@
     void loadTracks(0);
   });
 
-  const filteredTracks = $derived(
-    searchQuery
-      ? tracks.filter((t) => matchesQuery(searchQuery, t.title, t.artist, t.album))
-      : tracks
-  );
+  const trackIndex = $derived(indexForSearch(tracks, (t) => [t.title, t.artist, t.album]));
+  const filteredTracks = $derived(filterBySearch(trackIndex, searchTerms(searchQuery)));
 
   function toggleExpand(id: string) {
     const next = new Set(expandedMatchIds);
@@ -116,6 +113,7 @@
       largeTitle={false}
       back={{ label: 'Spotify', href: backHref }}
       search={compact ? undefined : filterField}
+      matches={{ shown: filteredTracks.length, total: tracks.length }}
     />
 
     <!-- Hero: the cover centred on a phone, beside the title on desktop. -->

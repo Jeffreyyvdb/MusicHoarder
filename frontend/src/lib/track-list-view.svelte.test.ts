@@ -3,7 +3,6 @@ import { flushSync } from 'svelte';
 import {
   CHIP_KEYS,
   CHIP_LABELS,
-  countSummary,
   createTrackListView,
   FRIEND_CHIP_KEYS,
   isTrackListSong,
@@ -492,14 +491,5 @@ describe('tapActionFor', () => {
     expect(tapActionFor(4, 5)).toBe('play');
     expect(tapActionFor(4, null)).toBe('play');
     expect(tapActionFor(4, undefined)).toBe('play');
-  });
-});
-
-describe('countSummary', () => {
-  it('reads "N things" unfiltered and "N of M" once something narrows it', () => {
-    expect(countSummary(64, 64, 'track')).toBe('64 tracks');
-    expect(countSummary(1, 1, 'track')).toBe('1 track');
-    expect(countSummary(12, 64, 'track')).toBe('12 of 64');
-    expect(countSummary(3622, 3622, 'track')).toBe(`${(3622).toLocaleString()} tracks`);
   });
 });

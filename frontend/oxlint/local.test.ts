@@ -158,6 +158,22 @@ tester.run('no-substring-search', rules['no-substring-search'], {
   ]
 });
 
+tester.run('no-match-in-filter', rules['no-match-in-filter'], {
+  valid: [
+    'const hit = matchesQuery(query, row.name);',
+    'const rows = filterBySearch(index, searchTerms(query));',
+    'const rows = list.filter((row) => row.ok);'
+  ],
+  invalid: [
+    { code: 'const rows = list.filter((p) => matchesQuery(query, p.name));', errors: 1 },
+    {
+      code: 'const rows = list.filter(function (p) { return matchesQuery(q, p.a, p.b); });',
+      errors: 1
+    },
+    { code: 'const hit = list.some((p) => p.ok && matchesQuery(q, p.name));', errors: 1 }
+  ]
+});
+
 tester.run('no-global-assignment-in-tests', rules['no-global-assignment-in-tests'], {
   valid: [
     "vi.stubGlobal('fetch', mock);",

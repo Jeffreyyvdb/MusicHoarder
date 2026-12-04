@@ -52,7 +52,6 @@
   import {
     CHIP_KEYS,
     CHIP_LABELS,
-    countSummary,
     createTrackListView,
     FRIEND_CHIP_KEYS,
     parseChips,
@@ -793,8 +792,8 @@
     // "0 tracks" before the library has arrived is not a count: keep the line, not a wrong number.
     if (libraryPending) return null;
     if (isListTab) {
-      const { sorted, songs, stats, sortKey, sortDir } = listView;
-      const head = countSummary(sorted.length, songs.length, 'track');
+      const { sorted, stats, sortKey, sortDir } = listView;
+      const head = formatCount(sorted.length, 'track');
       // Nothing to total when the list is empty — the empty state explains itself.
       if (sorted.length === 0) return head;
       if (compact) return `${head} · ${formatTotalDuration(stats.totalSec)}${sharedBySuffix}`;
@@ -803,13 +802,19 @@
     if (compact) {
       const year = browse && !browse.artist ? `${browseFilterLabel(browse)} · ` : '';
       return tab === 'albums'
-        ? `${year}${countSummary(filteredAlbums.length, scopedAlbums.length, 'album')}${sharedBySuffix}`
-        : `${countSummary(filteredArtists.length, artistGroups.length, 'artist')}${sharedBySuffix}`;
+        ? `${year}${formatCount(filteredAlbums.length, 'album')}${sharedBySuffix}`
+        : `${formatCount(filteredArtists.length, 'artist')}${sharedBySuffix}`;
     }
     const enriched =
       !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
     return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
   });
+
+  const gridMatches = $derived(
+    tab === 'albums'
+      ? { shown: filteredAlbums.length, total: scopedAlbums.length }
+      : { shown: filteredArtists.length, total: artistGroups.length }
+  );
 
   const artistMeta = $derived.by(() => {
     // Held open (not dropped) while this artist's songs and albums load, so the title doesn't jump
@@ -1060,6 +1065,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
+    matches={{ shown: listView.sorted.length, total: listView.songs.length }}
     filterRow={compact ? undefined : chipRow}
   >
     {#snippet actions()}
@@ -1519,7 +1525,13 @@
   <!-- Albums / Artists: the nav bar is the ScrollArea's first child, so its large title and search
        scroll away and the bar collapses; the viewport already reserves the tab-bar clearance. -->
   <ScrollArea bind:viewportRef={gridViewport} class="min-h-0 flex-1">
-    <PageToolbarV2 title={TOOLBAR_TITLE[tab]} meta={toolbarMeta} metaFrom="lg" search={searchField}>
+    <PageToolbarV2
+      title={TOOLBAR_TITLE[tab]}
+      meta={toolbarMeta}
+      metaFrom="lg"
+      search={searchField}
+      matches={gridMatches}
+    >
       {#snippet actions()}
         {#if tab === 'albums'}
           {@render albumsMenu()}

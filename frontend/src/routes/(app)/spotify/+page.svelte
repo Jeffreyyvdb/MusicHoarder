@@ -45,7 +45,7 @@
   import PlaylistGridSkeleton from '#lib/components/spotify/PlaylistGridSkeleton.svelte';
   import PlaylistDetailView from '#lib/components/spotify/PlaylistDetailView.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { matchesQuery } from '#lib/search/match.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
   let status = $state<SpotifyStatusResponse | null>(null);
@@ -365,35 +365,31 @@
     expandedLikedMatchIds = next;
   }
 
-  const filteredLikedSongs = $derived(
-    likedSearchQuery
-      ? likedSongs.filter((t) => matchesQuery(likedSearchQuery, t.title, t.artist, t.album))
-      : likedSongs
+  const likedIndex = $derived(indexForSearch(likedSongs, (t) => [t.title, t.artist, t.album]));
+  const filteredLikedSongs = $derived(filterBySearch(likedIndex, searchTerms(likedSearchQuery)));
+
+  const playlistIndex = $derived(indexForSearch(playlists, (p) => [p.name]));
+  const filteredPlaylists = $derived(
+    filterBySearch(playlistIndex, searchTerms(playlistSearchQuery))
   );
 
-  const filteredPlaylists = $derived(
-    playlistSearchQuery
-      ? playlists.filter((p) => matchesQuery(playlistSearchQuery, p.name))
-      : playlists
+  const searchMatches = $derived(
+    spotifyTab === 'liked'
+      ? { shown: filteredLikedSongs.length, total: likedSongs.length }
+      : { shown: filteredPlaylists.length, total: playlists.length }
   );
 
   const hasCredentials = $derived(credentials?.hasClientSecret && credentials?.clientId);
 
   // The one subtitle: what this view holds. When the connection was made is Settings › Sources'
-  // business, not this header's. A search covers only the loaded songs, so its count says so.
+  // business, not this header's.
   const meta = $derived.by(() => {
     if (spotifyTab === 'liked') {
       if (likedTotal == null) return undefined;
-      if (likedSearchQuery) {
-        const n = filteredLikedSongs.length;
-        const scope = compact ? `${likedSongs.length.toLocaleString()} loaded` : 'this page';
-        return `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'} in ${scope}`;
-      }
       return `${likedTotal.toLocaleString()} liked songs`;
     }
     if (!playlistsLoaded) return undefined;
-    const filtered = playlistSearchQuery ? `${filteredPlaylists.length} of ` : '';
-    return `${filtered}${playlists.length} playlists`;
+    return `${playlists.length} playlists`;
   });
 
   // The grid unmounts while a playlist is open; put it back where it was on return.
@@ -613,6 +609,7 @@
         title="Spotify"
         {meta}
         metaFrom="lg"
+        matches={searchMatches}
         tabs={SPOTIFY_TABS}
         activeTab={spotifyTab}
         onselectTab={selectTab}

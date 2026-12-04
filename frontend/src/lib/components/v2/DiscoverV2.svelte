@@ -570,7 +570,13 @@
       class="min-h-0 flex-1"
       viewportClass="overscroll-contain"
     >
-      <PageToolbarV2 title="Discover" meta={gridMeta} metaFrom="lg">
+      <!-- The search asks the server for matching playlists, so the list is whatever it returned. -->
+      <PageToolbarV2
+        title="Discover"
+        meta={gridMeta}
+        metaFrom="lg"
+        matches={{ shown: playlists.length, total: playlists.length }}
+      >
         {#snippet search()}
           <SearchField bind:value={searchQuery} label="Search playlists" />
         {/snippet}

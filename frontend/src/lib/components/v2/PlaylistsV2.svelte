@@ -10,7 +10,7 @@
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import type { LibraryPlaylist } from '#lib/api-client.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
-  import { matchesQuery } from '#lib/search/match.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
@@ -25,21 +25,17 @@
   let query = $state('');
   let newOpen = $state(false);
 
-  const matches = $derived.by(() => {
-    const all = playlistsStore.playlists;
-    return all.filter((p) => matchesQuery(query, p.name));
-  });
-  const own = $derived(matches.filter((p) => !p.source));
-  const synced = $derived(matches.filter((p) => p.source));
+  const playlistIndex = $derived(indexForSearch(playlistsStore.playlists, (p) => [p.name]));
+  const matching = $derived(filterBySearch(playlistIndex, searchTerms(query)));
+  const own = $derived(matching.filter((p) => !p.source));
+  const synced = $derived(matching.filter((p) => p.source));
   const total = $derived(playlistsStore.playlists.length);
   const meta = $derived(
     !playlistsStore.hasLoaded
       ? playlistsStore.error
         ? undefined
         : null
-      : query.trim()
-        ? `${matches.length} of ${total}`
-        : `${total} ${total === 1 ? 'playlist' : 'playlists'}`
+      : `${total} ${total === 1 ? 'playlist' : 'playlists'}`
   );
 
   async function createPlaylist(name: string) {
@@ -89,6 +85,7 @@
     {meta}
     metaFrom="lg"
     search={playlistsStore.error && !playlistsStore.hasLoaded ? undefined : searchField}
+    matches={{ shown: matching.length, total }}
   >
     {#snippet actions()}
       <Button
@@ -124,7 +121,7 @@
         hint="Make one here, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too."
         action={{ label: 'New Playlist', onclick: () => (newOpen = true) }}
       />
-    {:else if matches.length === 0}
+    {:else if matching.length === 0}
       <EmptyState
         icon={Search}
         title={`No results for “${query.trim()}”`}

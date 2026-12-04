@@ -52,7 +52,7 @@
   // bands scroll sideways rather than wrap.
   type Tab = { id: string; label: string; count?: number | string | null };
 
-  type Props = {
+  type BaseProps = {
     /** Ignored — decorative page glyphs are gone. Kept so existing call sites compile. */
     icon?: Component;
     /** The page name. Short — this is a label, not a sentence. */
@@ -98,8 +98,6 @@
     back?: NavBack | null;
     /** DropdownMenu items for a trailing More (…) pull-down. The bar renders the trigger. */
     more?: Snippet;
-    /** A search field (usually `SearchField`): under the large title on a phone, trailing on md+. */
-    search?: Snippet;
     /** Show the phone's large title (default). Off: the inline title shows at rest. */
     largeTitle?: boolean;
     /**
@@ -122,6 +120,21 @@
     grouped?: boolean;
   };
 
+  /**
+   * A page with a search field says how much of its list the search leaves, so the state is never
+   * lost when the field scrolls away: a `search` always comes with `matches`. While
+   * `shown` differs from `total` the subtitle reads "<shown> of <total>" in place of `meta`.
+   */
+  type SearchProps =
+    | { search?: undefined; matches?: { shown: number; total: number } }
+    | {
+        /** A search field (usually `SearchField`): under the large title on a phone, trailing on md+. */
+        search: Snippet;
+        matches: { shown: number; total: number };
+      };
+
+  type Props = BaseProps & SearchProps;
+
   const {
     title,
     meta,
@@ -135,11 +148,18 @@
     back,
     more,
     search,
+    matches,
     largeTitle = true,
     collapseAfter,
     titleLabel,
     grouped
   }: Props = $props();
+
+  const shownMeta = $derived(
+    matches && matches.shown !== matches.total
+      ? `${matches.shown.toLocaleString()} of ${matches.total.toLocaleString()}`
+      : meta
+  );
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -418,14 +438,14 @@
           <h1 class="text-headline max-w-full truncate">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
           </h1>
-          {#if meta}
+          {#if shownMeta}
             <p
-              aria-hidden={titleLabel && meta === titleLabel ? 'true' : undefined}
+              aria-hidden={titleLabel && shownMeta === titleLabel ? 'true' : undefined}
               class="text-caption-1 text-muted-foreground max-w-full truncate font-normal tabular-nums"
             >
-              {meta}
+              {shownMeta}
             </p>
-          {:else if meta === null}
+          {:else if shownMeta === null}
             {@render metaPlaceholder('text-caption-1 w-24')}
           {/if}
         </div>
@@ -459,9 +479,9 @@
   {#if largeTitle}
     <div class="shrink-0 px-4 pb-0.5">
       <h1 bind:this={titleEl} class="text-large-title line-clamp-2 break-words">{title}</h1>
-      {#if meta}
-        <p class="text-subheadline text-muted-foreground tabular-nums">{meta}</p>
-      {:else if meta === null}
+      {#if shownMeta}
+        <p class="text-subheadline text-muted-foreground tabular-nums">{shownMeta}</p>
+      {:else if shownMeta === null}
         {@render metaPlaceholder('text-subheadline w-40')}
       {/if}
     </div>
@@ -470,7 +490,7 @@
   {/if}
 
   <!-- 3. The controls. They scroll away too (UISearchController's hide-on-scroll); a page that
-       filters says "N of M" in its subtitle, so the state is never lost with the field. -->
+       filters says "N of M" in its subtitle (`matches`), so the state is never lost with the field. -->
   {#if search}
     <!-- UISearchBar's 36pt field; its 44pt hit area overhangs the band's padding (see <style>). -->
     <div class={cn('nav-search shrink-0 px-4 pb-2', largeTitle ? 'pt-0' : 'pt-2')}>
@@ -543,12 +563,12 @@
           <h1 class="max-w-full shrink-0 truncate text-[17px] leading-[22px] font-semibold">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
           </h1>
-          {#if meta}
+          {#if shownMeta}
             <span
               class={cn(
                 'text-muted-foreground text-nav-xs hidden min-w-0 truncate whitespace-nowrap tabular-nums',
                 metaFrom === 'lg' ? 'lg:inline' : 'md:inline'
-              )}>{meta}</span
+              )}>{shownMeta}</span
             >
           {/if}
         </div>
