@@ -381,7 +381,7 @@
   const enrichmentNormalized = $derived(mapEnrichmentStatus(song.enrichmentStatus));
 
   // The Metadata tab's "Status" row reads its value straight off the domain vocabulary
-  // (Pending/Matched/NeedsReview/Failed — see CLAUDE.md's pipeline architecture), not the
+  // (Pending/Matched/NeedsReview/Failed, the backend's EnrichmentStatus), not the
   // raw normalized code, which a viewer would otherwise see verbatim as e.g. "needsreview".
   const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
     pending: 'Pending',

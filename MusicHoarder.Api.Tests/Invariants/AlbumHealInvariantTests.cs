@@ -11,7 +11,7 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
 /// "Once AlbumIdentityHealedAtUtc is set, enrichment fills its empty album-identity fields but never
-/// overwrites them" (CLAUDE.md, SongMetadata.AlbumIdentityHealedAtUtc, MetadataMerger.HealedAlbumFields).
+/// overwrites them" (SongMetadata.AlbumIdentityHealedAtUtc, MetadataMerger.HealedAlbumFields).
 ///
 /// Domain for <see cref="MetadataMerger.ApplyMatch"/>: for each of the nine healed fields, and for
 /// all nine at once, existing value {null, "", "   ", a good value, a placeholder the heuristics call

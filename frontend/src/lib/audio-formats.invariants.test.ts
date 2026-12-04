@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
 /*
- * Explicit-state model check of the rule in CLAUDE.md "Formats a browser cannot play" and
+ * Explicit-state model check of the formats-a-browser-cannot-play rule in
  * player.svelte.ts `fallBackToConverted`: a format is remembered as unplayable for this browser
  * only once (a) the ORIGINAL stream of a song in it failed with a decode / not-supported error
  * before its metadata arrived, (b) that song's decoded stream then loaded its metadata, and (c) the

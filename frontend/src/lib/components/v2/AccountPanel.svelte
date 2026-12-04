@@ -153,7 +153,7 @@
   const watching = $derived(watchingLabel(folders.length));
 
   // ── appearance ──────────────────────────────────────────────────────────────
-  // A deliberate HIG departure kept from the old top bar (CLAUDE.md): it defaults to System and
+  // A deliberate HIG departure kept from the old top bar. It defaults to System and
   // keeps that option, so the OS stays the source of truth unless someone overrides it.
   type Appearance = 'system' | 'light' | 'dark';
   const appearanceItems: SegmentedControlItem<Appearance>[] = [
