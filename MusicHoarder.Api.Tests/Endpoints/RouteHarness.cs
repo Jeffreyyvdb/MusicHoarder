@@ -93,6 +93,7 @@ internal static class RouteHarness
         var services = new ServiceCollection();
         services.AddSingleton<ICurrentUserAccessor>(accessor);
         services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
         services.AddProblemDetails();
         configure?.Invoke(services);
         // The route table binds every class from the services, a request's body record included.
