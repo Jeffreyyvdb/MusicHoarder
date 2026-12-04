@@ -9,8 +9,6 @@
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { getArtistImageUrl, type ArtistSuggestion } from '#lib/api-client.ts';
   import { catalogChoiceAdvice, messageOf } from '#lib/artist-discography.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
-  import { page } from '$app/state';
   import { easeInOut, prefersReducedMotion } from '#lib/motion.ts';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -108,7 +106,7 @@
           description: 'There is nothing to follow for new releases.'
         });
       } else {
-        const advice = catalogChoiceAdvice(s.artist, isAdmin(page.data.user));
+        const advice = catalogChoiceAdvice(s.artist, result === 'needs-choice');
         toast(`Which ${s.artist}?`, { description: advice.description });
         // The lookup can take a while; someone who has since left the page keeps where they went.
         if (mounted) await goto(advice.href);

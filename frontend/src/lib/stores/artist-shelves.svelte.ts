@@ -9,9 +9,11 @@ import {
 
 /**
  * What following a suggestion came to. `needs-choice`: the catalog lists more than one artist of the
- * name and none is proven, so its page asks. `not-found`: the catalog has no artist of that name.
+ * name and none is proven, so its page asks. `needs-search`: the same, for someone the page does not
+ * let pick (only the library owner may), who follows through Following's search instead.
+ * `not-found`: the catalog has no artist of that name.
  */
-export type SuggestionFollowResult = 'followed' | 'needs-choice' | 'not-found';
+export type SuggestionFollowResult = 'followed' | 'needs-choice' | 'needs-search' | 'not-found';
 
 /** How long the Artists grid waits for the shelves before showing without them. */
 const SETTLE_WAIT_MS = 1500;
@@ -71,14 +73,19 @@ class ArtistShelves {
       let id = suggestion.deezerArtistId ?? null;
       let follow: FollowedArtist | null = null;
       let candidates = 0;
+      let canChoose = false;
       if (!id) {
         const discography = await fetchArtistDiscography(artist);
         follow = discography.follow;
         id = discography.catalog.deezerArtistId;
         candidates = discography.candidates.length;
+        canChoose = discography.canChooseCatalogArtist ?? false;
       }
       if (!follow) {
-        if (!id) return candidates > 0 ? 'needs-choice' : 'not-found';
+        if (!id) {
+          if (candidates === 0) return 'not-found';
+          return canChoose ? 'needs-choice' : 'needs-search';
+        }
         follow = await followArtist({ deezerArtistId: id, artist });
       }
       beforeMove?.(follow);

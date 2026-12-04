@@ -182,14 +182,15 @@ export function catalogArtistCaption(artist: { fans: number; albumCount: number 
 }
 
 /**
- * Where to settle which catalog artist a name is, when the catalog has several. An admin picks on
- * the artist page; nobody else may store that pick, so they find the artist with Following's search.
+ * Where to settle which catalog artist a name is, when the catalog has several. Someone the server
+ * lets choose (`canChooseCatalogArtist`, the library owner) picks on the artist page; nobody else may
+ * store that pick, so they find the artist with Following's search.
  */
 export function catalogChoiceAdvice(
   artist: string,
-  admin: boolean
+  canChoose: boolean
 ): { description: string; href: string } {
-  return admin
+  return canChoose
     ? {
         description: 'The catalog has more than one. Pick yours on the artist page to follow it.',
         href: `/library?artist=${encodeURIComponent(artist)}`

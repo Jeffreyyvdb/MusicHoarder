@@ -256,7 +256,7 @@ describe('shared follow helpers', () => {
 });
 
 describe('catalogChoiceAdvice', () => {
-  it('sends an admin to the artist page, where the pick is stored', () => {
+  it('sends someone who may choose to the artist page, where the pick is stored', () => {
     expect(catalogChoiceAdvice('Daft Punk', true)).toEqual({
       description: 'The catalog has more than one. Pick yours on the artist page to follow it.',
       href: '/library?artist=Daft%20Punk'

@@ -256,6 +256,9 @@ public static class ImportEndpoints
         // synced YouTube playlist already put on the wishlist.
         // The Deezer id is unique per owner, so the row holding it wins: requeueing another match
         // and giving it this id would collide with that row. An ISRC is only a fallback key.
+        // Read under the claim lock, so the worker cannot claim another account's row between this
+        // read and the requeue below (see the Downloading check there).
+        using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct);
         var holder = QuotaHolder.Of(currentUser);
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var candidates = await db.WishlistItems.Where(w =>
@@ -287,6 +290,11 @@ public static class ImportEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
         }
+
+        // Another account's download keeps its row Downloading until it is done; requeueing it would
+        // let the request be removed while it runs. Importing it again changes nothing then.
+        if (claim is not null && existing?.Status == WishlistItemStatus.Downloading)
+            return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
 
         if (existing is null || MemberQuotas.RequeueAdds(existing))
         {

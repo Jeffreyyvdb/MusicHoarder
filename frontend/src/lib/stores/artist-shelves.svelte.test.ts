@@ -112,14 +112,27 @@ describe('artist shelves', () => {
     expect(shelves.suggestions).toEqual([]);
   });
 
-  it('asks for a choice when several catalog artists share the name, and follows nothing', async () => {
+  it('sends someone who may pick to the choice when several catalog artists share the name', async () => {
+    const shelves = await loadShelves([], [suggestion('Bo')]);
+    const candidate = { id: '1', name: 'Bo', pictureUrl: null, fans: 0, albumCount: 1 };
+    api.fetchArtistDiscography.mockResolvedValue({
+      ...discography(null, [candidate, { ...candidate, id: '2' }]),
+      canChooseCatalogArtist: true
+    });
+
+    await expect(shelves.follow(suggestion('Bo'))).resolves.toBe('needs-choice');
+
+    expect(api.followArtist).not.toHaveBeenCalled();
+  });
+
+  it('sends anyone who may not pick to the search when several share the name, and follows nothing', async () => {
     const shelves = await loadShelves([], [suggestion('Bo')]);
     const candidate = { id: '1', name: 'Bo', pictureUrl: null, fans: 0, albumCount: 1 };
     api.fetchArtistDiscography.mockResolvedValue(
       discography(null, [candidate, { ...candidate, id: '2' }])
     );
 
-    await expect(shelves.follow(suggestion('Bo'))).resolves.toBe('needs-choice');
+    await expect(shelves.follow(suggestion('Bo'))).resolves.toBe('needs-search');
 
     expect(api.followArtist).not.toHaveBeenCalled();
     expect(shelves.suggestions?.map((s) => s.artist)).toEqual(['Bo']);

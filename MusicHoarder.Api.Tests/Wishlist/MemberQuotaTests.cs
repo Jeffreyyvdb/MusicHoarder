@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artists;
 using MusicHoarder.Api.Artwork;
@@ -90,25 +89,31 @@ public sealed class MemberQuotaTests
     }
 
     [Fact]
-    public async Task Retrying_a_download_the_worker_finishes_meanwhile_never_takes_the_member_past_their_limit()
+    public async Task A_member_cannot_retry_a_request_while_it_downloads_so_it_cannot_be_removed_mid_download()
     {
+        await using var db = ArtistTestKit.NewContext();
         var downloading = Item(Member, "downloading", WishlistItemStatus.Downloading);
+        db.WishlistItems.Add(downloading);
+        await db.SaveChangesAsync();
 
-        var outstanding = await OutstandingAfterARequeueRacingTheWorkerAsync(downloading, (db, id) =>
-            WishlistEndpoints.RetryItem(id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 2), default));
+        var result = await WishlistEndpoints.RetryItem(
+            downloading.Id, db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 0), default);
 
-        Assert.Equal(2, outstanding);
+        Assert.Equal(WishlistEndpoints.ItemDownloadingCode, Assert.IsType<ProblemHttpResult>(result).ProblemDetails.Extensions["errorCode"]);
+        Assert.Equal(WishlistItemStatus.Downloading, (await db.WishlistItems.SingleAsync(w => w.Id == downloading.Id)).Status);
     }
 
     [Fact]
-    public async Task Importing_again_a_track_the_worker_finishes_meanwhile_never_takes_the_member_past_their_limit()
+    public async Task Importing_again_a_track_a_member_is_downloading_leaves_its_download_alone()
     {
+        await using var db = ArtistTestKit.NewContext();
         var downloading = Item(Member, "downloading", WishlistItemStatus.Downloading, deezerId: "3135556");
+        db.WishlistItems.Add(downloading);
+        await db.SaveChangesAsync();
 
-        var outstanding = await OutstandingAfterARequeueRacingTheWorkerAsync(downloading, (db, _) =>
-            Import(db, MemberUser, "3135556", limit: 2));
+        await Import(db, MemberUser, "3135556", limit: 0);
 
-        Assert.Equal(2, outstanding);
+        Assert.Equal(WishlistItemStatus.Downloading, (await db.WishlistItems.SingleAsync(w => w.Id == downloading.Id)).Status);
     }
 
     [Fact]
@@ -450,14 +455,15 @@ public sealed class MemberQuotaTests
         {
             var result = await WishlistEndpoints.RetryFailed(db, new TestCurrentUserAccessor(MemberUser), new JobManager(), Limits(requests: 3), default);
 
-            Assert.Equal(new RetryBody(2, 2), Value<RetryBody>(result));
+            Assert.Equal(new RetryBody(1, 2), Value<RetryBody>(result));
         }
 
         await using var check = database.NewContext();
         var pending = await check.WishlistItems.Where(w => w.Status == WishlistItemStatus.Pending).Select(w => w.Title).ToListAsync();
-        // The stuck download comes back as it always has; of the three parked ones, the first the
-        // downloader would claim.
-        Assert.Equal(["asked", "stuck", "waiting"], pending.Order());
+        // Of the three parked ones, the first the downloader would claim. The download stays
+        // Downloading: it may be running, and the worker reclaims it between runs if it is not.
+        Assert.Equal(["asked", "waiting"], pending.Order());
+        Assert.Equal(WishlistItemStatus.Downloading, (await check.WishlistItems.SingleAsync(w => w.Title == "stuck")).Status);
     }
 
     [PostgresFact]
@@ -585,64 +591,6 @@ public sealed class MemberQuotaTests
                 EnableWishlistDownloads = true, DownloadDirectory = "/downloads", MemberMaxOutstandingRequests = limit,
             }),
             default);
-    }
-
-    /// <summary>
-    /// Requeues <paramref name="downloading"/> beside one other waiting request at a limit of 2, while
-    /// the worker finishes that download and another request tries for the slot it frees, all between
-    /// the handler reading the row and saving it. Returns the member's outstanding requests after.
-    /// </summary>
-    private static async Task<int> OutstandingAfterARequeueRacingTheWorkerAsync(
-        WishlistItem downloading, Func<MusicHoarderDbContext, int, Task<IResult>> requeue)
-    {
-        var name = Guid.NewGuid().ToString("N");
-        await using (var seed = SharedContext(name))
-        {
-            seed.WishlistItems.AddRange(downloading, Item(Member, "waiting"));
-            await seed.SaveChangesAsync();
-        }
-        var hold = new HoldFirstSave();
-        await using var handlerDb = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name).AddInterceptors(hold).Options);
-
-        var handler = requeue(handlerDb, downloading.Id);
-        await hold.Saving.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await using (var worker = SharedContext(name))
-        {
-            (await worker.WishlistItems.SingleAsync(w => w.Id == downloading.Id)).Status = WishlistItemStatus.Downloaded;
-            await worker.SaveChangesAsync();
-        }
-        var another = Task.Run(async () =>
-        {
-            await using var db = SharedContext(name);
-            using var admission = await MemberQuotas.AdmitRequestsAsync(
-                db, Limits(requests: 2).Value, new QuotaHolder(Member, Exempt: false), default);
-            if (admission.Room.IsFull) return;
-            db.WishlistItems.Add(Item(Member, "another"));
-            await db.SaveChangesAsync();
-        });
-        await Task.WhenAny(another, Task.Delay(TimeSpan.FromMilliseconds(500)));
-        hold.Go.SetResult();
-        await Task.WhenAll(handler, another);
-
-        await using var check = SharedContext(name);
-        return await check.WishlistItems.CountAsync(WishlistDownloadProcessor.IsOutstanding);
-    }
-
-    /// <summary>Holds a context's first save until <see cref="Go"/>, after saying it has reached it.</summary>
-    private sealed class HoldFirstSave : SaveChangesInterceptor
-    {
-        public TaskCompletionSource Saving { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource Go { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (Saving.TrySetResult())
-                await Go.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-            return result;
-        }
     }
 
     private static MusicHoarderDbContext SharedContext(string name) =>
