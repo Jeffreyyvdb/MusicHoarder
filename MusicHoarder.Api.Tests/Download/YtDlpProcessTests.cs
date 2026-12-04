@@ -35,24 +35,55 @@ public class YtDlpProcessTests
     [Fact]
     public async Task RunAsync_Timeout_KillsTheProcess()
     {
-        // Observe the pid through a marker file the child writes only if it survives the deadline.
-        var marker = Path.Combine(Path.GetTempPath(), $"ytdlp-kill-{Guid.NewGuid():N}");
+        // The child records its pid, then becomes a sleep far longer than the deadline. It must not
+        // be able to finish on its own: under a loaded test run the deadline's timer can fire
+        // seconds late, and a child that exits first makes the run look like it never timed out.
+        var pidFile = Path.Combine(Path.GetTempPath(), $"ytdlp-kill-{Guid.NewGuid():N}");
         var psi = new ProcessStartInfo("/bin/sh")
         {
-            ArgumentList = { "-c", $"sleep 1; touch '{marker}'" },
+            ArgumentList = { "-c", $"echo $$ > '{pidFile}'; exec sleep 300" },
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
 
-        var (timedOut, _, _, _) = await YtDlpProcess.RunAsync(
-            psi, TimeSpan.FromMilliseconds(200), CancellationToken.None);
-        Assert.True(timedOut);
+        try
+        {
+            var (timedOut, _, _, _) = await YtDlpProcess.RunAsync(
+                psi, TimeSpan.FromMilliseconds(200), CancellationToken.None);
+            Assert.True(timedOut);
 
-        // Well past when the abandoned child would have written it.
-        await Task.Delay(2000);
-        Assert.False(File.Exists(marker), "yt-dlp kept running after its deadline");
+            // Killed before it wrote its pid: nothing is left running.
+            if (!File.Exists(pidFile))
+                return;
+            var pid = int.Parse(File.ReadAllText(pidFile).Trim());
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (IsRunning(pid) && DateTime.UtcNow < deadline)
+                await Task.Delay(50);
+            Assert.False(IsRunning(pid), "yt-dlp kept running after its deadline");
+        }
+        finally
+        {
+            File.Delete(pidFile);
+        }
+    }
+
+    /// <summary>Alive and not a zombie waiting to be reaped.</summary>
+    private static bool IsRunning(int pid)
+    {
+        try
+        {
+            // /proc/<pid>/stat is "pid (comm) state ..."; comm may hold spaces, so read past the ')'.
+            var stat = File.ReadAllText($"/proc/{pid}/stat");
+            var state = stat[(stat.LastIndexOf(')') + 2)..][0];
+            return state is not ('Z' or 'X');
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     [Fact]
