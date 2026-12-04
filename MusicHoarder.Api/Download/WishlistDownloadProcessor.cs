@@ -28,6 +28,29 @@ public class WishlistDownloadProcessor(
     ILogger<WishlistDownloadProcessor> logger,
     IProviderRegistry? providerRegistry = null)
 {
+    private static readonly SemaphoreSlim MemberClaims = new(1, 1);
+
+    // Keep removal from racing the interval between selecting and marking a member's batch.
+    internal static async Task<IDisposable?> LockMemberClaimsAsync(Guid ownerId, CancellationToken ct)
+    {
+        if (LibraryOwner.Owns(ownerId))
+            return null;
+
+        await MemberClaims.WaitAsync(ct);
+        return new MemberClaim();
+    }
+
+    private sealed class MemberClaim : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                MemberClaims.Release();
+        }
+    }
+
     /// <summary>
     /// Where providers write. The scanner skips folders whose name starts with a dot, so a download is
     /// never indexed from here; it reaches a scanned folder only through <see cref="DownloadPublication"/>.
@@ -59,6 +82,7 @@ public class WishlistDownloadProcessor(
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
         if (take is { } share)
             batchSize = Math.Clamp(share, 1, batchSize);
+        using var memberClaim = await LockMemberClaimsAsync(ownerId, ct);
         var claimTime = DateTime.UtcNow;
 
         var batch = await db.WishlistItems
@@ -157,6 +181,8 @@ public class WishlistDownloadProcessor(
             }
             await db.SaveChangesAsync(ct);
         }
+
+        memberClaim?.Dispose();
 
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra

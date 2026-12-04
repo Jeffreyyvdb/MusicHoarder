@@ -90,6 +90,23 @@ public sealed class MemberRequestTests
         AssertReachedTheWishlistService(outcome);
     }
 
+    [Theory]
+    [InlineData(WishlistItemStatus.Pending, StatusCodes.Status200OK)]
+    [InlineData(WishlistItemStatus.Downloading, StatusCodes.Status409Conflict)]
+    public async Task A_member_can_remove_a_waiting_request_but_not_one_held_by_the_worker(
+        WishlistItemStatus status, int expected)
+    {
+        await using var db = NewContext(MemberUser);
+        var item = Item(Member, "request", status);
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        var outcome = await RouteHarness.SendAsync(MemberUser, "DELETE", $"/api/wishlist/items/{item.Id}", Hosted(db));
+
+        Assert.Equal(expected, outcome.Status);
+        Assert.Equal(status == WishlistItemStatus.Downloading, await db.WishlistItems.AnyAsync(w => w.Id == item.Id));
+    }
+
     // ── what a member is told ────────────────────────────────────────────
 
     [Fact]

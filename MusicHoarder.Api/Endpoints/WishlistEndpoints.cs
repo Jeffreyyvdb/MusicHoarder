@@ -332,11 +332,21 @@ public static class WishlistEndpoints
             .WithSummary("Reset all Failed/NotFound items to Pending so the next download sweep retries them.")
             .RequireMusicRequest();
 
-        group.MapDelete("/items/{id:int}", async (int id, MusicHoarderDbContext db, CancellationToken ct) =>
+        group.MapDelete("/items/{id:int}", async (
+                int id, MusicHoarderDbContext db, ICurrentUserAccessor currentUser, CancellationToken ct) =>
             {
+                var ownerId = currentUser.UserId;
+                using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(ownerId, ct);
                 var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
                 if (item is null)
                     return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+
+                if (!LibraryOwner.Owns(ownerId) && item.Status == WishlistItemStatus.Downloading)
+                    return Results.Problem(
+                        title: "Download in progress",
+                        detail: "Wait for the download to finish before removing this request.",
+                        statusCode: StatusCodes.Status409Conflict,
+                        extensions: new Dictionary<string, object?> { ["errorCode"] = "wishlist_item_downloading" });
 
                 db.WishlistItems.Remove(item);
                 await db.SaveChangesAsync(ct);
