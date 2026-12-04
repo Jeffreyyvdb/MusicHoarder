@@ -78,6 +78,11 @@ jobs:
       - name: Build perf seed
         run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj -c Release
 
+      # Nothing else here references it, and `aspire do push` builds it with warnings as errors, so a
+      # warning in it would otherwise pass this check and stop the deploy after the merge.
+      - name: Build AppHost
+        run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj -c Release
+
       - name: Test
         run: >-
           dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-build -c Release --verbosity normal

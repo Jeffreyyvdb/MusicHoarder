@@ -6,9 +6,10 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <UserSecretsId>df146f6f-c6e2-439e-aab4-9a0c9f006153</UserSecretsId>
-        <!-- Aspire 17 deprecates this SDK and AddProject for Microsoft.NET.Sdk + AddDotnetProject. That
-             move changes how `aspire do push` publishes the API image, so it is its own change, verified
-             against a real push. Until then the legacy model stays, without its deprecation warnings. -->
+        <!-- Aspire 17 deprecates this SDK and AddProject for Microsoft.NET.Sdk + AddDotnetProject.
+             `aspire do push` builds and pushes the API image from this AppHost, so that move is its own
+             change, verified against a real push. Until then the legacy model stays, without its
+             deprecation warnings. -->
         <SuppressAspireAppHostSdkObsoleteWarning>true</SuppressAspireAppHostSdkObsoleteWarning>
     </PropertyGroup>
 
