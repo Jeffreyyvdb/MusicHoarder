@@ -113,7 +113,11 @@
       largeTitle={false}
       back={{ label: 'Spotify', href: backHref }}
       search={compact ? undefined : filterField}
-      matches={{ shown: filteredTracks.length, total: tracks.length }}
+      matches={{
+        shown: filteredTracks.length,
+        total: tracks.length,
+        detail: tracks.length < total ? 'on this page' : undefined
+      }}
     />
 
     <!-- Hero: the cover centred on a phone, beside the title on desktop. -->
@@ -189,7 +193,9 @@
         <span class="w-8 text-right">#</span>
         <span class="size-10"></span>
         <span class="flex-1"
-          >Title · {searchQuery ? `${filteredTracks.length} of ` : ''}{total}</span
+          >Title · {searchQuery
+            ? `${filteredTracks.length} of ${tracks.length}${tracks.length < total ? ' on this page' : ''}`
+            : total}</span
         >
         <span class="hidden max-w-[200px] md:block">Album</span>
         <span class="w-12 text-right"><Clock class="inline size-3.5" aria-label="Duration" /></span>

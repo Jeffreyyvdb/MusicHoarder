@@ -91,7 +91,9 @@ public class ModelRulesTests
             var key = $"{entity.ClrType.Name}.{property.Name}";
             if (NoLegacyRows.ContainsKey(key))
                 continue;
-            if (!legacySource.Contains($"s.{property.Name}", StringComparison.Ordinal))
+            // Found by the legacy-row query and marked modified on each row it found.
+            if (!legacySource.Contains($"s.{property.Name} != null", StringComparison.Ordinal)
+                || !legacySource.Contains($"Property(s => s.{property.Name}).IsModified = true", StringComparison.Ordinal))
                 missing.Add(key);
         }
 

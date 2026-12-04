@@ -339,7 +339,11 @@
       title="By folder"
       meta={headerMeta}
       metaFrom="lg"
-      matches={{ shown: visibleChildren.length, total: children.length }}
+      matches={{
+        shown: visibleChildren.length,
+        total: children.length,
+        detail: tree ? `${matchedPct}% enriched` : undefined
+      }}
       filters={!compact && (isLoading || tree) ? filterChips : undefined}
     >
       {#snippet actions()}

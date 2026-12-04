@@ -84,8 +84,9 @@ public partial class InstanceSettingsCatalogTests
         foreach (var file in Directory.GetFiles(Path.Combine(RepoRoot(), "MusicHoarder.Api"), "appsettings*.json"))
         {
             var filled = new ConfigurationBuilder().AddJsonFile(file).Build().AsEnumerable()
-                .Where(kv => System.Text.RegularExpressions.Regex.IsMatch(
-                    kv.Key.Split(':')[^1], "(Secret|Password|ApiKey|Token|SigningKey|ConnectionString)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .Where(kv => kv.Key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase)
+                    || System.Text.RegularExpressions.Regex.IsMatch(
+                        kv.Key.Split(':')[^1], "(Secret|Password|ApiKey|Token|SigningKey|ConnectionString)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
                 .Select(kv => kv.Key)
                 .ToList();

@@ -373,9 +373,19 @@
     filterBySearch(playlistIndex, searchTerms(playlistSearchQuery))
   );
 
+  // A liked-songs search covers only the songs loaded so far, so its count says so.
   const searchMatches = $derived(
     spotifyTab === 'liked'
-      ? { shown: filteredLikedSongs.length, total: likedSongs.length }
+      ? {
+          shown: filteredLikedSongs.length,
+          total: likedSongs.length,
+          detail:
+            likedTotal != null && likedSongs.length < likedTotal
+              ? compact
+                ? 'loaded so far'
+                : 'on this page'
+              : undefined
+        }
       : { shown: filteredPlaylists.length, total: playlists.length }
   );
 

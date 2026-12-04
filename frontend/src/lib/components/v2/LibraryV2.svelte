@@ -792,12 +792,8 @@
     // "0 tracks" before the library has arrived is not a count: keep the line, not a wrong number.
     if (libraryPending) return null;
     if (isListTab) {
-      const { sorted, stats, sortKey, sortDir } = listView;
-      const head = formatCount(sorted.length, 'track');
-      // Nothing to total when the list is empty — the empty state explains itself.
-      if (sorted.length === 0) return head;
-      if (compact) return `${head} · ${formatTotalDuration(stats.totalSec)}${sharedBySuffix}`;
-      return `${head} · ${formatFileSize(stats.totalBytes)} · ${formatTotalDuration(stats.totalSec)} · by ${SORT_LABELS[sortKey]} ${sortDir === 'asc' ? '↑' : '↓'}${sharedBySuffix}`;
+      const head = formatCount(listView.sorted.length, 'track');
+      return listDetail ? `${head} · ${listDetail}` : head;
     }
     if (compact) {
       const year = browse && !browse.artist ? `${browseFilterLabel(browse)} · ` : '';
@@ -810,11 +806,24 @@
     return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
   });
 
-  const gridMatches = $derived(
-    tab === 'albums'
-      ? { shown: filteredAlbums.length, total: scopedAlbums.length }
-      : { shown: filteredArtists.length, total: artistGroups.length }
-  );
+  // What the tracks subtitle says besides its count, so it stays beside "N of M" while filtered.
+  // Nothing to total when the list is empty — the empty state explains itself.
+  const listDetail = $derived.by(() => {
+    const { sorted, stats, sortKey, sortDir } = listView;
+    if (sorted.length === 0) return '';
+    const rest = compact
+      ? formatTotalDuration(stats.totalSec)
+      : `${formatFileSize(stats.totalBytes)} · ${formatTotalDuration(stats.totalSec)} · by ${SORT_LABELS[sortKey]} ${sortDir === 'asc' ? '↑' : '↓'}`;
+    return `${rest}${sharedBySuffix}`;
+  });
+
+  const gridMatches = $derived.by(() => {
+    const year = compact && browse && !browse.artist ? ` · ${browseFilterLabel(browse)}` : '';
+    const detail = `${tab === 'albums' ? year : ''}${sharedBySuffix}`.replace(/^ · /, '');
+    return tab === 'albums'
+      ? { shown: filteredAlbums.length, total: scopedAlbums.length, detail }
+      : { shown: filteredArtists.length, total: artistGroups.length, detail };
+  });
 
   const artistMeta = $derived.by(() => {
     // Held open (not dropped) while this artist's songs and albums load, so the title doesn't jump
@@ -1065,7 +1074,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
-    matches={{ shown: listView.sorted.length, total: listView.songs.length }}
+    matches={{ shown: listView.sorted.length, total: listView.songs.length, detail: listDetail }}
     filterRow={compact ? undefined : chipRow}
   >
     {#snippet actions()}

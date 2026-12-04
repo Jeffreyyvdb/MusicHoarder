@@ -100,26 +100,30 @@ const noRoleBranch = restrictedSyntax(
 
 // A per-field `includes(query)` can express neither "best friend with fall out" nor "juice best
 // friend": one search rule folds accents and matches every term in any field.
+export const substringSearchMessage =
+  'Do not search with `x.toLowerCase().includes(q)`: list search is one rule, #lib/search/match.ts (multi-term, accent-folded, any field). Use `matchesQuery(query, ...fields)` or `indexForSearch` / `filterBySearch`. Not a search? Disable this line and say why.';
+
 const noSubstringSearch = restrictedSyntax(
   'Disallow lowercase-and-includes list search in UI code.',
   [
     {
       selector:
         "CallExpression[callee.type='MemberExpression'][callee.property.name='includes'][callee.object.type='CallExpression'][callee.object.callee.property.name=/^to(Locale)?LowerCase$/]",
-      message:
-        'Do not search with `x.toLowerCase().includes(q)`: list search is one rule, #lib/search/match.ts (multi-term, accent-folded, any field). Use `matchesQuery(query, ...fields)` or `indexForSearch` / `filterBySearch`. Not a search? Disable this line and say why.'
+      message: substringSearchMessage
     }
   ]
 );
 
 // matchesQuery folds every field on every call, so inside a list filter it re-normalises the
 // whole list on each keystroke. A list filter indexes once and filters by terms.
+export const matchInFilterMessage =
+  'Do not call `matchesQuery` inside a list filter: it re-folds every field of every row on each keystroke. Build `indexForSearch(rows, fieldsOf)` once in a `$derived` and filter with `filterBySearch(index, searchTerms(query))` (#lib/search/match.ts).';
+
 const noMatchInFilter = restrictedSyntax('Disallow matchesQuery inside a list filter callback.', [
   {
     selector:
       "CallExpression[callee.property.name=/^(filter|find|some|every)$/] > :matches(ArrowFunctionExpression, FunctionExpression) CallExpression[callee.name='matchesQuery']",
-    message:
-      'Do not call `matchesQuery` inside a list filter: it re-folds every field of every row on each keystroke. Build `indexForSearch(rows, fieldsOf)` once in a `$derived` and filter with `filterBySearch(index, searchTerms(query))` (#lib/search/match.ts).'
+    message: matchInFilterMessage
   }
 ]);
 
@@ -187,7 +191,7 @@ export const opacityMessage =
 export const OPACITY_EXEMPT_FILE = 'src/lib/components/file-browser/LyricsPanel.svelte';
 
 const OPACITY_CLASS =
-  /(?<![\w-])(?:[\w-]+:)*(?:text-foreground|text-muted-foreground|(?:bg|border|ring)-(?:secondary|muted|accent|input|separator|switch-off))\/\d/;
+  /(?<![\w-])(?:[\w-]+:)*(?:text-foreground|text-muted-foreground|(?:bg|border|ring)-(?:secondary|muted|accent|input|separator|switch-off))\/[\d[]/;
 
 /** Whether a class string dims a text or fill token with an opacity modifier. */
 export function hasTokenOpacity(text) {

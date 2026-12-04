@@ -121,16 +121,22 @@
   };
 
   /**
+   * How much of a list a search or filter leaves. While `shown` differs from `total` the subtitle
+   * reads "<shown> of <total>", then `detail` (what `meta` says besides its count), in place of
+   * `meta`; it shows from md even when `metaFrom` is lg, and is announced politely.
+   */
+  type Matches = { shown: number; total: number; detail?: string };
+
+  /**
    * A page with a search field says how much of its list the search leaves, so the state is never
-   * lost when the field scrolls away: a `search` always comes with `matches`. While
-   * `shown` differs from `total` the subtitle reads "<shown> of <total>" in place of `meta`.
+   * lost when the field scrolls away: a `search` always comes with `matches`.
    */
   type SearchProps =
-    | { search?: undefined; matches?: { shown: number; total: number } }
+    | { search?: undefined; matches?: Matches }
     | {
         /** A search field (usually `SearchField`): under the large title on a phone, trailing on md+. */
         search: Snippet;
-        matches: { shown: number; total: number };
+        matches: Matches;
       };
 
   type Props = BaseProps & SearchProps;
@@ -155,10 +161,13 @@
     grouped
   }: Props = $props();
 
-  const shownMeta = $derived(
+  const matchCount = $derived(
     matches && matches.shown !== matches.total
       ? `${matches.shown.toLocaleString()} of ${matches.total.toLocaleString()}`
-      : meta
+      : null
+  );
+  const shownMeta = $derived(
+    matchCount ? [matchCount, matches?.detail].filter(Boolean).join(' · ') : meta
   );
 
   const isMobile = new IsMobile();
@@ -567,7 +576,7 @@
             <span
               class={cn(
                 'text-muted-foreground text-nav-xs hidden min-w-0 truncate whitespace-nowrap tabular-nums',
-                metaFrom === 'lg' ? 'lg:inline' : 'md:inline'
+                metaFrom === 'lg' && !matchCount ? 'lg:inline' : 'md:inline'
               )}>{shownMeta}</span
             >
           {/if}
@@ -610,6 +619,9 @@
     {/if}
   </header>
 {/if}
+
+<!-- The count changes as someone types while focus stays in the field: say it without moving focus. -->
+<span class="sr-only" role="status">{matchCount ?? ''}</span>
 
 <style>
   /* The scroll edge: no bar background — a band behind the bar that is solid page colour at

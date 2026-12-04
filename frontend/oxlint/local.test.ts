@@ -205,7 +205,8 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
     { code: "const c = 'pointer-fine:hover:text-foreground/80';", errors: 1 },
     { code: "const c = 'dark:bg-input/30';", errors: 1 },
     { code: "const c = 'border-separator/50 text-muted-foreground/50';", errors: 1 },
-    { code: 'const c = `ring-switch-off/20 ${x}`;', errors: 1 }
+    { code: 'const c = `ring-switch-off/20 ${x}`;', errors: 1 },
+    { code: "const c = 'text-muted-foreground/[.35]';", errors: 1 }
   ]
 });
 
@@ -247,17 +248,42 @@ describe('sideways-scroller in .svelte markup', () => {
   });
 });
 
+describe('search rules in .svelte markup', () => {
+  const source = [
+    '<script>',
+    '  const rows = list.filter((r) => r.ok);',
+    '</script>',
+    '',
+    '{#each rows.filter((r) => matchesQuery(query, r.name)) as row}{row.name}{/each}',
+    '{#each rows.filter((r) => r.name.toLowerCase().includes(q)) as row}{row.name}{/each}',
+    '{#each filterBySearch(index, searchTerms(query)) as row}{row.name}{/each}',
+    '{#if matchesQuery(query, title)}<p>{title}</p>{/if}'
+  ].join('\n');
+
+  it('reports a matchesQuery list filter and a lowercase-includes search in markup', () => {
+    expect(
+      checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Row.svelte:5:8: local(no-match-in-filter)',
+      'Row.svelte:6:27: local(no-substring-search)'
+    ]);
+  });
+});
+
 describe('no-class-opacity in .svelte markup', () => {
   const source = [
     '<div class="text-muted-foreground/50 flex">a</div>',
     '<div class="text-muted-foreground-dim bg-secondary">b</div>',
-    "<div class={cn('gap-2', 'dark:bg-input/30')}></div>"
+    "<div class={cn('gap-2', 'dark:bg-input/30')}></div>",
+    '<button aria-label="Compare text-muted-foreground/50">c</button>',
+    '<p class="text-muted-foreground/[.35]">d</p>'
   ].join('\n');
 
-  it('reports each dimmed token at its own line and column', () => {
+  it('reports each dimmed token in a class at its own line and column', () => {
     expect(checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ')[0])).toEqual([
       'Row.svelte:1:13',
-      'Row.svelte:3:25'
+      'Row.svelte:3:25',
+      'Row.svelte:5:11'
     ]);
   });
 
