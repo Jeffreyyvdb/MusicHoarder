@@ -9,6 +9,7 @@
  */
 
 import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+import { isCatalogSong } from '#lib/catalog-song.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import { indexForSearch, rankBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
 import type { ModelContextTool } from './model-context.ts';
@@ -139,7 +140,8 @@ function albumSummary(a: AlbumSummary) {
 }
 
 function playerSongSummary(s: PlayerSong) {
-  return { id: s.id, title: s.title, artist: s.artist, album: s.album ?? null };
+  const names = { title: s.title, artist: s.artist, album: s.album ?? null };
+  return isCatalogSong(s) ? { id: null, ...names, inLibrary: false } : { id: s.id, ...names };
 }
 
 function playlistSummary(p: LibraryPlaylist) {

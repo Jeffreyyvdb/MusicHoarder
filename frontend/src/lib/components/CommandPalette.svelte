@@ -441,6 +441,7 @@
             bind:this={catalogResults}
             query={catalogQuery}
             onhighlight={(value) => (highlighted = value)}
+            onnavigate={navigate}
             onclear={() => {
               query = '';
               catalogQuery = null;
@@ -590,7 +591,9 @@
     {/if}
     {#if catalogShown}
       <p class="text-muted-foreground hidden shrink-0 border-t px-3 py-2 text-xs md:block">
-        {canPreview ? `↵ to preview · ${modifierHint} to add` : `↵ to add`}
+        {canPreview
+          ? `↵ to open, or preview a song · ${modifierHint} to add a song`
+          : `↵ to open, or add a song`}
       </p>
     {/if}
   </Dialog.Content>

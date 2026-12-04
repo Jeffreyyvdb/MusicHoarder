@@ -80,6 +80,8 @@ function under(base: string): (url: ReadonlyURL) => boolean {
   };
 }
 
+const CATALOG_PATH = '/catalog';
+
 /** Exact path only — used where a child route must NOT inherit the match. */
 function exact(base: string): (url: ReadonlyURL) => boolean {
   return (url) => strip(url.pathname) === base;
@@ -158,7 +160,7 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Library,
     // A track page belongs to Listen without being one of its items: the sidebar lights the group
     // header, and on a phone the tab bar keeps whichever tab pushed the track page (tabFor).
-    match: under('/track'),
+    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url),
     items: [
       {
         id: 'overview',
@@ -534,8 +536,15 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
  * Inbox's queues share `/inbox` and are told apart by `?tab=`, so a hidden queue is handled by
  * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). This is
  * what keeps the demo account, which otherwise roams everywhere, off the pages its nav hides.
+ * The admin-only pages no nav item names are refused the same way.
  */
 export function hiddenPathPrefixesFor(user: NavAudience): string[] {
+  return [...new Set([...hiddenNavPathsFor(user), ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS)])];
+}
+
+const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH];
+
+function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));
   const items = NAV_GROUPS.flatMap((g) => g.items);
   const open = new Set([
@@ -797,7 +806,7 @@ export function tabFor(
 
 /** Pages every tab links to, which therefore stay on whichever tab pushed them (see tabFor). */
 function isSharedDestination(url: ReadonlyURL): boolean {
-  return under('/track')(url) || under('/settings')(url);
+  return under('/track')(url) || under('/settings')(url) || under(CATALOG_PATH)(url);
 }
 
 /** Where a back button goes and what it is called (the label is spoken, not shown, on a phone). */
@@ -830,6 +839,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
     if (artist) return to(listenItem('artists'));
   }
   if (under('/track')(url)) return to(listenItem('tracks'));
+  if (under(CATALOG_PATH)(url)) {
+    return to(listenItem(under(`${CATALOG_PATH}/artist`)(url) ? 'artists' : 'albums'));
+  }
   // A conversation, and the share-sheet page, go back to the list of chats — for every audience.
   if (match.group.id === CHATS_TAB.id) return { label: CHATS_TAB.label, href: CHATS_TAB.root };
   // A playlist's page goes back to the Playlists list.

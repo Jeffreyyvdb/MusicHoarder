@@ -21,10 +21,10 @@ public sealed class DeezerCoverArtProvider(
         if (albumId is null)
             return null;
 
-        var album = await deezer.GetAlbumAsync(albumId, ct);
-        if (string.IsNullOrWhiteSpace(album?.CoverUrl))
+        var coverUrl = await deezer.GetAlbumCoverUrlAsync(albumId, ct);
+        if (string.IsNullOrWhiteSpace(coverUrl))
             return null;
 
-        return await downloader.DownloadAsync(album.CoverUrl, Source, ct);
+        return await downloader.DownloadAsync(coverUrl, Source, ct);
     }
 }

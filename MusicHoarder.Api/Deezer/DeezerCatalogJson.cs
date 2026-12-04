@@ -103,14 +103,20 @@ internal static class DeezerCatalogJson
             : 0;
 
         var artist = "";
-        if (track.TryGetProperty("artist", out var artistEl) && artistEl.ValueKind == JsonValueKind.Object &&
-            artistEl.TryGetProperty("name", out var artistName) && artistName.ValueKind == JsonValueKind.String)
-            artist = artistName.GetString() ?? "";
+        string? artistId = null;
+        if (track.TryGetProperty("artist", out var artistEl) && artistEl.ValueKind == JsonValueKind.Object)
+        {
+            artist = ReadString(artistEl, "name") ?? "";
+            artistId = ReadIdAsString(artistEl);
+        }
 
         var albumName = "";
-        if (track.TryGetProperty("album", out var albumEl) && albumEl.ValueKind == JsonValueKind.Object &&
-            albumEl.TryGetProperty("title", out var albumTitle) && albumTitle.ValueKind == JsonValueKind.String)
-            albumName = albumTitle.GetString() ?? "";
+        string? albumId = null;
+        if (track.TryGetProperty("album", out var albumEl) && albumEl.ValueKind == JsonValueKind.Object)
+        {
+            albumName = ReadString(albumEl, "title") ?? "";
+            albumId = ReadIdAsString(albumEl);
+        }
 
         // ISRC, release date, track position and contributors are only present on full track detail.
         string? isrc = null;
@@ -139,7 +145,8 @@ internal static class DeezerCatalogJson
         var isExplicit = track.TryGetProperty("explicit_lyrics", out var expl) && expl.ValueKind == JsonValueKind.True;
 
         return new DeezerCatalogTrack(id, title, artist, albumName, releaseYear, trackNumber, durationSec * 1000, isrc,
-            Artists: artists, CoverUrl: coverUrl, PreviewUrl: preview, Explicit: isExplicit);
+            Artists: artists, CoverUrl: coverUrl, PreviewUrl: preview, Explicit: isExplicit,
+            AlbumId: albumId, ArtistId: artistId);
     }
 
     private static string? FirstString(JsonElement el, params string[] names)
@@ -216,10 +223,16 @@ internal static class DeezerCatalogJson
                 var id = ReadIdAsString(item);
                 if (id is null) continue;
                 var title = ReadString(item, "title");
-                string? artistName = item.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.Object
-                    ? ReadString(aEl, "name")
-                    : null;
-                candidates.Add(new DeezerAlbumCandidate(id, title, artistName));
+                string? artistName = null;
+                string? artistId = null;
+                if (item.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.Object)
+                {
+                    artistName = ReadString(aEl, "name");
+                    artistId = ReadIdAsString(aEl);
+                }
+                candidates.Add(new DeezerAlbumCandidate(id, title, artistName, artistId,
+                    FirstString(item, "cover_big", "cover_medium"), ReadString(item, "record_type"),
+                    ReadInt(item, "nb_tracks"), ReadTrue(item, "explicit_lyrics")));
             }
 
             return candidates;
@@ -238,59 +251,84 @@ internal static class DeezerCatalogJson
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
 
-            var id = root.TryGetProperty("id", out var idEl)
-                ? idEl.ValueKind switch
-                {
-                    JsonValueKind.Number => idEl.GetInt64().ToString(),
-                    JsonValueKind.String => idEl.GetString() ?? "",
-                    _ => "",
-                }
-                : "";
+            var id = ReadIdAsString(root);
             if (string.IsNullOrEmpty(id)) return null;
 
-            var title = root.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() : null;
+            var title = ReadString(root, "title");
             int? year = root.TryGetProperty("release_date", out var rdEl) && rdEl.ValueKind == JsonValueKind.String
                 ? ReleaseDateParser.ParseYear(rdEl.GetString()) : null;
-            string? artist = root.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.Object &&
-                aEl.TryGetProperty("name", out var an) && an.ValueKind == JsonValueKind.String ? an.GetString() : null;
-            string? cover = root.TryGetProperty("cover_xl", out var cEl) && cEl.ValueKind == JsonValueKind.String
-                ? cEl.GetString()
-                : root.TryGetProperty("cover_big", out var cbEl) && cbEl.ValueKind == JsonValueKind.String ? cbEl.GetString() : null;
-
-            var tracks = new List<DeezerAlbumTrackItem>();
-            if (root.TryGetProperty("tracks", out var tracksEl) && tracksEl.TryGetProperty("data", out var data) &&
-                data.ValueKind == JsonValueKind.Array)
+            DateOnly? releaseDate = DateOnly.TryParseExact(ReadString(root, "release_date"), "yyyy-MM-dd", out var date) ? date : null;
+            string? artist = null;
+            string? artistId = null;
+            if (root.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.Object)
             {
-                var ordinal = 0;
-                foreach (var t in data.EnumerateArray())
-                {
-                    if (t.ValueKind != JsonValueKind.Object) continue;
-                    ordinal++;
-                    var disc = t.TryGetProperty("disk_number", out var dk) && dk.ValueKind == JsonValueKind.Number ? dk.GetInt32() : 1;
-                    var pos = t.TryGetProperty("track_position", out var tp) && tp.ValueKind == JsonValueKind.Number ? tp.GetInt32() : ordinal;
-                    var tTitle = t.TryGetProperty("title", out var ti) && ti.ValueKind == JsonValueKind.String ? ti.GetString() : null;
-                    var durSec = t.TryGetProperty("duration", out var du) && du.ValueKind == JsonValueKind.Number ? du.GetInt32() : 0;
-                    var tId = t.TryGetProperty("id", out var tid)
-                        ? tid.ValueKind switch
-                        {
-                            JsonValueKind.Number => tid.GetInt64().ToString(),
-                            JsonValueKind.String => tid.GetString(),
-                            _ => null,
-                        }
-                        : null;
-                    string? tArtist = t.TryGetProperty("artist", out var taEl) && taEl.ValueKind == JsonValueKind.Object
-                        ? ReadString(taEl, "name")
-                        : null;
-                    tracks.Add(new DeezerAlbumTrackItem(disc, pos, tTitle, durSec * 1000, tId, tArtist));
-                }
+                artist = ReadString(aEl, "name");
+                artistId = ReadIdAsString(aEl);
             }
+            var cover = ReadString(root, "cover_xl") ?? ReadString(root, "cover_big");
 
-            return new DeezerAlbumDetail(id, title, artist, year, cover, tracks);
+            IReadOnlyList<DeezerAlbumTrackItem> tracks = root.TryGetProperty("tracks", out var tracksEl)
+                ? ParseAlbumTrackItems(tracksEl)
+                : [];
+
+            return new DeezerAlbumDetail(id, title, artist, year, cover, tracks, artistId,
+                ReadString(root, "record_type"), releaseDate, ReadTrue(root, "explicit_lyrics"), ReadInt(root, "nb_tracks"));
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// One page of <c>GET /album/{id}/tracks</c>, which unlike the list embedded in the album carries
+    /// each track's disc and position, and whether another page follows. Null for a body that is not a page.
+    /// </summary>
+    internal static (IReadOnlyList<DeezerAlbumTrackItem> Tracks, bool HasNext)? ParseAlbumTracksPage(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                return null;
+
+            var hasNext = root.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.String
+                && !string.IsNullOrEmpty(next.GetString());
+            return (ParseAlbumTrackItems(root), hasNext);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static List<DeezerAlbumTrackItem> ParseAlbumTrackItems(JsonElement container)
+    {
+        var tracks = new List<DeezerAlbumTrackItem>();
+        if (!container.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            return tracks;
+
+        var ordinal = 0;
+        foreach (var t in data.EnumerateArray())
+        {
+            if (t.ValueKind != JsonValueKind.Object) continue;
+            ordinal++;
+            var disc = t.TryGetProperty("disk_number", out var dk) && dk.ValueKind == JsonValueKind.Number ? dk.GetInt32() : 1;
+            var pos = t.TryGetProperty("track_position", out var tp) && tp.ValueKind == JsonValueKind.Number ? tp.GetInt32() : ordinal;
+            string? tArtist = null;
+            string? tArtistId = null;
+            if (t.TryGetProperty("artist", out var taEl) && taEl.ValueKind == JsonValueKind.Object)
+            {
+                tArtist = ReadString(taEl, "name");
+                tArtistId = ReadIdAsString(taEl);
+            }
+            tracks.Add(new DeezerAlbumTrackItem(disc, pos, ReadString(t, "title"), ReadInt(t, "duration") * 1000,
+                ReadIdAsString(t), tArtist, tArtistId, ReadTrue(t, "explicit_lyrics"), !string.IsNullOrEmpty(ReadString(t, "preview"))));
+        }
+
+        return tracks;
     }
 
     // --- Artists ---
@@ -385,6 +423,9 @@ internal static class DeezerCatalogJson
 
     private static int ReadInt(JsonElement obj, string property) =>
         obj.TryGetProperty(property, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var v) ? v : 0;
+
+    private static bool ReadTrue(JsonElement obj, string property) =>
+        obj.TryGetProperty(property, out var el) && el.ValueKind == JsonValueKind.True;
 
 
     private static string? ReadString(JsonElement obj, string property) =>

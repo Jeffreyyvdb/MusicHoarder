@@ -351,7 +351,17 @@ public sealed class ArtistReleaseQueuer(
         DeezerAlbumDetail? best = null;
         foreach (var id in editionIds.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.Ordinal).Take(MaxEditionsRead))
         {
-            var detail = await deezer.GetAlbumAsync(id, ct);
+            DeezerAlbumDetail? detail;
+            try
+            {
+                detail = await deezer.GetAlbumAsync(id, ct);
+            }
+            catch (HttpRequestException)
+            {
+                // An edition that cannot be read whole is passed over, never queued in part.
+                continue;
+            }
+
             if (detail is not null && (best is null || detail.Tracks.Count > best.Tracks.Count))
                 best = detail;
         }
