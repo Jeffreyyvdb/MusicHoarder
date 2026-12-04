@@ -184,10 +184,11 @@ public class YtDlpDownloadProvider(
             psi.ArgumentList.Add("--cookies");
             psi.ArgumentList.Add(cookiesPath);
         }
-        // Power-user escape hatch: extra extractor-args / proxy flags without a code change.
-        var extraArgs = SplitArgs(opts.YtDlpExtraArgs).ToList();
-        foreach (var extra in req.IsLibraryOwner ? extraArgs : YtDlpProcess.FilterAnonymousExtraArgs(extraArgs))
-            psi.ArgumentList.Add(extra);
+        if (req.IsLibraryOwner)
+        {
+            foreach (var extra in SplitArgs(opts.YtDlpExtraArgs))
+                psi.ArgumentList.Add(extra);
+        }
         psi.ArgumentList.Add("-o");
         psi.ArgumentList.Add(outputTemplate);
         psi.ArgumentList.Add(target);

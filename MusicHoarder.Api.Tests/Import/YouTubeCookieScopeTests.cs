@@ -49,7 +49,7 @@ public sealed class YouTubeCookieScopeTests
     }
 
     [Fact]
-    public void Anonymous_yt_dlp_invocations_ignore_config_and_strip_credential_extra_args()
+    public void Anonymous_yt_dlp_invocations_ignore_config_and_operator_extra_args()
     {
         var opts = new MusicEnricherOptions
         {
@@ -71,8 +71,12 @@ public sealed class YouTubeCookieScopeTests
         Assert.DoesNotContain("pw", anon.ArgumentList);
         Assert.DoesNotContain("--netrc", anon.ArgumentList);
         Assert.DoesNotContain("--config-locations", anon.ArgumentList);
-        Assert.Contains("--extractor-args", anon.ArgumentList);
-        Assert.Contains("youtube:player_client=web", anon.ArgumentList);
+        Assert.DoesNotContain("--extractor-args", anon.ArgumentList);
+        Assert.DoesNotContain("youtube:player_client=web", anon.ArgumentList);
+
+        var owner = MusicHoarder.Api.Download.YtDlpProcess.Create(opts, cookiesPath: "/secret/lease.txt", includeThrottle: false);
+        Assert.Contains("/secret/lease.txt", owner.ArgumentList);
+        Assert.Contains("youtube:player_client=web", owner.ArgumentList);
     }
 
     private sealed class CountingJar : IYtDlpCookieJar

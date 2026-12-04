@@ -15,9 +15,7 @@ internal static class YtDlpProcess
     /// <summary>
     /// A yt-dlp command with the common flags applied. <paramref name="includeThrottle"/> adds the
     /// sleep intervals: they exist to pace bulk downloads and only add latency to a metadata call.
-    /// When <paramref name="anonymous"/> is true (non-owner probes, playlist reads, and searches),
-    /// cookies are never attached, <c>--ignore-config</c> disables user/system yt-dlp config files,
-    /// and credential/config flags are stripped from <see cref="MusicEnricherOptions.YtDlpExtraArgs"/>.
+    /// Anonymous invocations omit the operator's cookies and extra arguments and disable yt-dlp config files.
     /// </summary>
     public static ProcessStartInfo Create(
         MusicEnricherOptions opts, string? cookiesPath, bool includeThrottle, bool anonymous = false)
@@ -53,46 +51,13 @@ internal static class YtDlpProcess
             psi.ArgumentList.Add("--cookies");
             psi.ArgumentList.Add(cookiesPath);
         }
-        var extraArgs = YtDlpDownloadProvider.SplitArgs(opts.YtDlpExtraArgs).ToList();
-        foreach (var extra in anonymous ? FilterAnonymousExtraArgs(extraArgs) : extraArgs)
-            psi.ArgumentList.Add(extra);
+        if (!anonymous)
+        {
+            foreach (var extra in YtDlpDownloadProvider.SplitArgs(opts.YtDlpExtraArgs))
+                psi.ArgumentList.Add(extra);
+        }
         return psi;
     }
-
-    /// <summary>
-    /// Drops credential- and config-loading flags from operator-supplied <c>YtDlpExtraArgs</c> so an
-    /// anonymous non-owner invocation cannot inherit YouTube authentication from extra args or config files.
-    /// </summary>
-    internal static IReadOnlyList<string> FilterAnonymousExtraArgs(IReadOnlyList<string> args)
-    {
-        var result = new List<string>(args.Count);
-        for (var i = 0; i < args.Count; i++)
-        {
-            var arg = args[i];
-            if (IsCredentialFlagWithValue(arg))
-            {
-                // Skip flag + separate value argument when not passed as --flag=value.
-                if (!arg.Contains('=') && i + 1 < args.Count)
-                    i++;
-                continue;
-            }
-            if (IsCredentialBooleanFlag(arg))
-                continue;
-            result.Add(arg);
-        }
-        return result;
-    }
-
-    private static bool IsCredentialFlagWithValue(string arg)
-    {
-        var name = arg.Contains('=') ? arg[..arg.IndexOf('=')] : arg;
-        return name is "--cookies" or "--cookies-from-browser" or "--username" or "-u"
-            or "--password" or "-p" or "--twofactor" or "-2" or "--netrc-location"
-            or "--netrc-cmd" or "--config-locations" or "--config-location";
-    }
-
-    private static bool IsCredentialBooleanFlag(string arg) =>
-        arg is "--netrc" or "-n";
 
     /// <summary>
     /// Runs yt-dlp to completion. On cancellation the process is KILLED rather than abandoned:
