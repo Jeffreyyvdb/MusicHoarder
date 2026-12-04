@@ -214,7 +214,7 @@
                   aria-current={selected ? 'page' : undefined}
                   class={cn(
                     'focus-visible:ring-ring flex items-center gap-3 px-4 py-2.5 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:rounded-xl md:px-3',
-                    selected ? 'bg-secondary' : 'hover:bg-secondary/0 md:hover:bg-accent'
+                    selected ? 'bg-secondary' : 'md:hover:bg-accent'
                   )}
                 >
                   <ChatAvatar person={conversation.members[0]} size={compact ? 52 : 44} />

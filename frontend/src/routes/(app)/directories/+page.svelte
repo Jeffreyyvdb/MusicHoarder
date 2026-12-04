@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
+  import { matchesQuery } from '#lib/search/match.ts';
   import {
     fetchDirectoryMatchTree,
     setDirectoryExpectedLow,
@@ -267,11 +268,7 @@
 
   const visibleChildren = $derived.by(() => {
     let rows = children;
-    const q = query.trim().toLowerCase();
-    if (q)
-      rows = rows.filter(
-        (c) => c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q)
-      );
+    rows = rows.filter((c) => matchesQuery(query, c.name, c.path));
 
     if (filter === 'expected') rows = rows.filter((c) => c.expectedLow);
     else if (filter === 'review') rows = rows.filter((c) => !c.expectedLow && hasReview(c));

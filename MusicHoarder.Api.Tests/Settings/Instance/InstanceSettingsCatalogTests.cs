@@ -77,6 +77,23 @@ public partial class InstanceSettingsCatalogTests
         }
     }
 
+    // The repo is public: a credential in a committed appsettings file is published for good.
+    [Fact]
+    public void The_appsettings_files_hold_no_credential()
+    {
+        foreach (var file in Directory.GetFiles(Path.Combine(RepoRoot(), "MusicHoarder.Api"), "appsettings*.json"))
+        {
+            var filled = new ConfigurationBuilder().AddJsonFile(file).Build().AsEnumerable()
+                .Where(kv => System.Text.RegularExpressions.Regex.IsMatch(
+                    kv.Key.Split(':')[^1], "(Secret|Password|ApiKey|Token|SigningKey|ConnectionString)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
+                .Select(kv => kv.Key)
+                .ToList();
+            Assert.True(filled.Count == 0,
+                $"{Path.GetFileName(file)} holds a value for {string.Join(", ", filled)}. This repo is public: credentials come from environment variables, AppHost parameters or user-secrets, never a tracked file.");
+        }
+    }
+
     [Fact]
     public void Every_committed_compose_file_passes_each_key_as_its_own_variable_with_at_most_a_known_baked_default()
     {

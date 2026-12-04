@@ -1,11 +1,17 @@
-// local/sideways-scroller for the markup of .svelte files, which oxlint's JS plugins never see
+// local/sideways-scroller and local/no-class-opacity for the markup of .svelte files, which oxlint's JS plugins never see
 // (they get the <script> blocks only, and cannot report outside them). Checks the same strings
 // the rule does there: attribute text, and string and template literals in markup expressions.
 // Usage: bun oxlint/svelte-markup.mjs [dir | file.svelte...]   (default: src)
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
-import { isSidewaysWithoutY, sidewaysMessage } from './local.mjs';
+import {
+  hasTokenOpacity,
+  isSidewaysWithoutY,
+  OPACITY_EXEMPT_FILE,
+  opacityMessage,
+  sidewaysMessage
+} from './local.mjs';
 
 const IGNORED = /^src\/lib\/stores\//;
 
@@ -38,13 +44,16 @@ function lineColumn(source, offset) {
 
 /** Problems in one .svelte file, as `path:line:column: message` lines. */
 export function checkSvelteMarkup(path, source) {
-  if (!/overflow-x-/.test(source)) return [];
+  const opacity = relative('.', path) !== OPACITY_EXEMPT_FILE && /\/\d/.test(source);
+  if (!opacity && !/overflow-x-/.test(source)) return [];
   const { fragment } = parse(source, { modern: true });
   const problems = [];
   for (const [start, text] of collectStrings(fragment, false, [])) {
-    if (!isSidewaysWithoutY(text)) continue;
     const [line, column] = lineColumn(source, start);
-    problems.push(`${path}:${line}:${column}: local(sideways-scroller): ${sidewaysMessage}`);
+    if (isSidewaysWithoutY(text))
+      problems.push(`${path}:${line}:${column}: local(sideways-scroller): ${sidewaysMessage}`);
+    if (opacity && hasTokenOpacity(text))
+      problems.push(`${path}:${line}:${column}: local(no-class-opacity): ${opacityMessage}`);
   }
   return problems;
 }

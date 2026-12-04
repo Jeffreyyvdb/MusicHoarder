@@ -15,6 +15,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { matchesQuery } from '#lib/search/match.ts';
 
   // A Spotify playlist, as a page pushed from the Playlists grid (/spotify?tab=playlists&
   // playlist=<id>): its own nav bar with Back to the grid, the cover centred on a phone.
@@ -67,12 +68,7 @@
 
   const filteredTracks = $derived(
     searchQuery
-      ? tracks.filter(
-          (t) =>
-            t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            t.artist.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            t.album.toLowerCase().includes(searchQuery.toLowerCase())
-        )
+      ? tracks.filter((t) => matchesQuery(searchQuery, t.title, t.artist, t.album))
       : tracks
   );
 

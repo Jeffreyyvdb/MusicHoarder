@@ -45,6 +45,7 @@
   import PlaylistGridSkeleton from '#lib/components/spotify/PlaylistGridSkeleton.svelte';
   import PlaylistDetailView from '#lib/components/spotify/PlaylistDetailView.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import { matchesQuery } from '#lib/search/match.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
   let status = $state<SpotifyStatusResponse | null>(null);
@@ -366,18 +367,13 @@
 
   const filteredLikedSongs = $derived(
     likedSearchQuery
-      ? likedSongs.filter(
-          (t) =>
-            t.title.toLowerCase().includes(likedSearchQuery.toLowerCase()) ||
-            t.artist.toLowerCase().includes(likedSearchQuery.toLowerCase()) ||
-            t.album.toLowerCase().includes(likedSearchQuery.toLowerCase())
-        )
+      ? likedSongs.filter((t) => matchesQuery(likedSearchQuery, t.title, t.artist, t.album))
       : likedSongs
   );
 
   const filteredPlaylists = $derived(
     playlistSearchQuery
-      ? playlists.filter((p) => p.name.toLowerCase().includes(playlistSearchQuery.toLowerCase()))
+      ? playlists.filter((p) => matchesQuery(playlistSearchQuery, p.name))
       : playlists
   );
 

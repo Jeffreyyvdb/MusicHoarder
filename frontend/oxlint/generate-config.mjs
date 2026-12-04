@@ -6,6 +6,7 @@
 //   bun oxlint/generate-config.mjs
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
+import { OPACITY_EXEMPT_FILE } from './local.mjs';
 
 const OUTPUT = '.oxlintrc.json';
 const OXLINT = 'node_modules/.bin/oxlint';
@@ -60,6 +61,46 @@ const pluginOf = (rule) => rule.split('/')[0];
 const SOURCES = ['src/**/*.ts', 'src/**/*.svelte'];
 const TESTS = ['src/**/*.test.ts'];
 
+const HARDWARE_PATTERNS = [
+  { group: ['**/hardware-mode.svelte*'], importNames: ['hardwareMode'] },
+  { group: ['**/hardware/behaviors/active*'], importNames: ['skinActive'] }
+];
+const HARDWARE_EXEMPT = [
+  'src/lib/hardware/**',
+  'src/routes/+layout.svelte',
+  'src/lib/components/v2/AccountPanel.svelte',
+  'src/lib/components/CommandPalette.svelte'
+];
+const FLY_PATH = {
+  name: 'svelte/transition',
+  importNames: ['fly'],
+  message:
+    "Import `fly` from #lib/motion, not svelte/transition: Reduce Motion's CSS clamp cannot reach Svelte's Web Animations, and that `fly` applies motionFly to its parameters."
+};
+const FLY_HOME = 'src/lib/motion.ts';
+const CAPACITOR_PATTERN = {
+  group: ['@capacitor/*'],
+  message:
+    'The web bundle never imports @capacitor/*: the app shell injects its bridge, reached through #lib/native/shell, and the same pages run in a plain browser.'
+};
+
+/** no-restricted-imports takes one option set per file, so each exemption gets its own override. */
+function restrictedImportOverrides() {
+  const rule = (options) => ({ rules: { 'eslint/no-restricted-imports': ['error', options] } });
+  return [
+    {
+      files: SOURCES,
+      excludeFiles: [...HARDWARE_EXEMPT, FLY_HOME],
+      ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH] })
+    },
+    {
+      files: HARDWARE_EXEMPT,
+      ...rule({ patterns: [CAPACITOR_PATTERN], paths: [FLY_PATH] })
+    },
+    { files: [FLY_HOME], ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN] }) }
+  ];
+}
+
 /** `off` maps a scope ('root' or a kind's name) to { rule: note }. */
 function buildConfig(off) {
   const offRules = (scope) =>
@@ -99,29 +140,44 @@ function buildConfig(off) {
       { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-bare-poll': 'error' } },
       {
         files: SOURCES,
-        excludeFiles: ['src/lib/stores/**', ...TESTS],
-        rules: { 'local/no-song-scan': 'error', 'local/sideways-scroller': 'error' }
+        excludeFiles: [
+          'src/lib/navigation/replace-url.ts',
+          'src/lib/stores/tab-memory.svelte.ts',
+          ...TESTS
+        ],
+        rules: { 'local/no-goto-replace': 'error' }
       },
       {
         files: SOURCES,
+        excludeFiles: ['src/lib/auth/capabilities.ts', ...TESTS],
+        rules: { 'local/no-role-branch': 'error' }
+      },
+      {
+        files: ['src/**/*.svelte', 'src/routes/**/*.ts'],
+        excludeFiles: TESTS,
+        rules: { 'local/no-substring-search': 'error' }
+      },
+      {
+        files: SOURCES,
+        excludeFiles: [OPACITY_EXEMPT_FILE, ...TESTS],
+        rules: { 'local/no-class-opacity': 'error' }
+      },
+      { files: TESTS, rules: { 'local/no-global-assignment-in-tests': 'error' } },
+      {
+        files: SOURCES,
         excludeFiles: [
-          'src/lib/hardware/**',
-          'src/routes/+layout.svelte',
-          'src/lib/components/v2/AccountPanel.svelte',
-          'src/lib/components/CommandPalette.svelte'
+          'src/lib/stores/player.svelte.ts',
+          'src/lib/hardware/behaviors/sound.ts',
+          ...TESTS
         ],
-        rules: {
-          'eslint/no-restricted-imports': [
-            'error',
-            {
-              patterns: [
-                { group: ['**/hardware-mode.svelte*'], importNames: ['hardwareMode'] },
-                { group: ['**/hardware/behaviors/active*'], importNames: ['skinActive'] }
-              ]
-            }
-          ]
-        }
-      }
+        rules: { 'local/no-audio-session': 'error' }
+      },
+      {
+        files: SOURCES,
+        excludeFiles: ['src/lib/stores/**', ...TESTS],
+        rules: { 'local/no-song-scan': 'error', 'local/sideways-scroller': 'error' }
+      },
+      ...restrictedImportOverrides()
     ]
   };
 }

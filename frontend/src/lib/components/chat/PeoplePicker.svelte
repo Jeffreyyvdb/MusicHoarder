@@ -6,6 +6,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { matchesQuery } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
 
@@ -28,11 +29,8 @@
     chatStore.conversations.forEach((c, index) => {
       for (const m of c.members) if (!recency.has(m.id)) recency.set(m.id, index);
     });
-    const q = query.trim().toLowerCase();
     return people
-      .filter(
-        (p) => !q || p.name.toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q)
-      )
+      .filter((p) => matchesQuery(query, p.name, p.email))
       .sort(
         (a, b) =>
           (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -

@@ -10,6 +10,7 @@
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import type { LibraryPlaylist } from '#lib/api-client.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
+  import { matchesQuery } from '#lib/search/match.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
@@ -25,9 +26,8 @@
   let newOpen = $state(false);
 
   const matches = $derived.by(() => {
-    const q = query.trim().toLocaleLowerCase();
     const all = playlistsStore.playlists;
-    return q ? all.filter((p) => p.name.toLocaleLowerCase().includes(q)) : all;
+    return all.filter((p) => matchesQuery(query, p.name));
   });
   const own = $derived(matches.filter((p) => !p.source));
   const synced = $derived(matches.filter((p) => p.source));
