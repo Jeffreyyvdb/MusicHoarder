@@ -75,11 +75,25 @@ public static class ArtistDiscographyEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (string.IsNullOrWhiteSpace(body.Artist) || string.IsNullOrWhiteSpace(body.DeezerArtistId))
             return Results.BadRequest(new { message = "artist and deezerArtistId are required" });
-        var link = await resolver.ChooseAsync(body.Artist.Trim(), body.DeezerArtistId.Trim(), ct);
+        ArtistCatalogLink? link;
+        try
+        {
+            link = await resolver.ChooseAsync(body.Artist.Trim(), body.DeezerArtistId.Trim(), ct);
+        }
+        catch (HttpRequestException)
+        {
+            return CatalogUnreachable();
+        }
+
         return link is null
             ? Results.NotFound(new { message = "The catalog has no artist with that id." })
             : Results.Ok(new { status = "chosen", link.DeezerArtistId, link.Name });
     }
+
+    /// <summary>Deezer answered with an HTTP error: an outage, not an unknown artist.</summary>
+    private static IResult CatalogUnreachable() =>
+        Results.Json(new { message = "The catalog could not be reached. Try again in a moment." },
+            statusCode: StatusCodes.Status502BadGateway);
 
     public sealed record AcquireRelease(string? Key, IReadOnlyList<string> EditionIds, string? Kind);
 
@@ -318,7 +332,16 @@ public static class ArtistDiscographyEndpoints
                 : MemberQuotas.FollowRefusal(follows);
         }
 
-        var artist = await deezer.GetArtistAsync(deezerId, ct);
+        DeezerArtistCandidate? artist;
+        try
+        {
+            artist = await deezer.GetArtistAsync(deezerId, ct);
+        }
+        catch (HttpRequestException)
+        {
+            return CatalogUnreachable();
+        }
+
         if (artist is null || string.IsNullOrWhiteSpace(artist.Name))
             return Results.NotFound(new { message = "The catalog has no artist with that id." });
 

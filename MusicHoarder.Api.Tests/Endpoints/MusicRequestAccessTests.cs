@@ -57,6 +57,8 @@ public class MusicRequestAccessTests
         ("POST /api/discover/resolve", Access.RequestWrite),
 
         ("GET /api/catalog/search", Access.RequestRead),
+        ("GET /api/catalog/albums/{deezerId}", Access.AdminRead),
+        ("GET /api/catalog/artists/{deezerId}", Access.AdminRead),
         ("GET /api/catalog/preview/{deezerId}", Access.RequestRead),
         ("GET /api/catalog/full/{deezerId}/resolve", Access.AdminRead),
         ("GET /api/catalog/full/{deezerId}", Access.AdminRead),

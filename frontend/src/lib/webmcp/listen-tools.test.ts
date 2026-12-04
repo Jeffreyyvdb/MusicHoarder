@@ -294,6 +294,32 @@ describe('playback control', () => {
     });
   });
 
+  it('never hands out a catalog track\u2019s player id as a song id', async () => {
+    const { call, player } = setup();
+    const catalog: PlayerSong = {
+      id: -3135556,
+      title: 'One More Time',
+      artist: 'Daft Punk',
+      album: 'Discovery',
+      streamUrl: '/api/mh/api/catalog/full/3135556',
+      catalogId: '3135556'
+    };
+    player.state.queue = [catalog, catalog];
+    player.state.index = 0;
+    player.state.currentSong = catalog;
+
+    const state = await call('get_playback_state');
+
+    expect(state.nowPlaying).toEqual({
+      id: null,
+      title: 'One More Time',
+      artist: 'Daft Punk',
+      album: 'Discovery',
+      inLibrary: false
+    });
+    expect(JSON.stringify(state)).not.toContain('3135556');
+  });
+
   it('steers the player, and refuses what cannot happen', async () => {
     const { call, player } = setup();
     expect(await call('control_playback', { action: 'pause' })).toHaveProperty('error');

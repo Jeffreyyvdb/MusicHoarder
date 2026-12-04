@@ -12,6 +12,7 @@
     acquirableReleases,
     availableFilters,
     canAcquire,
+    catalogAlbumHref,
     catalogArtistCaption,
     DISCOGRAPHY_FILTERS,
     discographySummary,
@@ -248,7 +249,8 @@
 
 {#snippet card(release: ArtistRelease)}
   {@const state = releaseState(release)}
-  {@const href = state === 'complete' || state === 'partial' ? hrefFor(release) : null}
+  {@const owned = state === 'complete' || state === 'partial' ? hrefFor(release) : null}
+  {@const href = owned ?? catalogAlbumHref(release)}
   {@const status = releaseStatusLabel(release)}
   {@const busy = page.acquiring.has(release.key)}
   <div class="group relative flex flex-col gap-1.5">

@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { importTrack, type CatalogTrack } from '#lib/api-client.ts';
 import { messageOf } from '#lib/artist-discography.ts';
 import { wishlistLabel } from '#lib/catalog-status.ts';
@@ -19,9 +20,12 @@ let added = $state.raw<ReadonlyMap<string, string>>(new Map());
  * have found nothing, and must be addable again), unless an add for it is still under way.
  */
 function remember(tracks: readonly CatalogTrack[]): void {
-  known = new Map([...known, ...tracks.map((t) => [t.deezerId, t] as const)]);
-  const fresh = new Set(tracks.map((t) => t.deezerId));
-  added = new Map([...added].filter(([id]) => !fresh.has(id) || adding.has(id)));
+  // Reads what it writes: untracked, so an effect that calls it does not feed itself.
+  untrack(() => {
+    known = new Map([...known, ...tracks.map((t) => [t.deezerId, t] as const)]);
+    const fresh = new Set(tracks.map((t) => t.deezerId));
+    added = new Map([...added].filter(([id]) => !fresh.has(id) || adding.has(id)));
+  });
 }
 
 /** The word shown instead of Add (a status, or "Queued"), or null when the track can be added. */

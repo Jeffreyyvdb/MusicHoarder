@@ -266,6 +266,15 @@ describe('what each account may see', () => {
     }
   });
 
+  it('opens the catalog pages to an admin only', () => {
+    const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
+    for (const path of ['/catalog/album/302127', '/catalog/artist/27']) {
+      expect(allowed(path, admin), path).toBe(true);
+      expect(allowed(path, demo), path).toBe(false);
+      expect(allowed(path, member), path).toBe(false);
+    }
+  });
+
   it('hides from the demo account only the pages whose data is not its own', () => {
     // Their reads are instance-wide (or admin-only by design), so the API refuses the demo; the
     // nav and the route guard follow rather than show a page that only errors.
@@ -599,6 +608,12 @@ describe('tabFor', () => {
     expect(tab('/settings', admin, 'manage')).toBe('manage');
   });
 
+  it('keeps a catalog page on whichever tab the palette was opened from', () => {
+    expect(tab('/catalog/album/302127', admin, 'inbox')).toBe('inbox');
+    expect(tab('/catalog/artist/27', admin, 'manage')).toBe('manage');
+    expect(tab('/catalog/album/302127', admin)).toBe('listen');
+  });
+
   it('keeps a track page on whichever tab pushed it', () => {
     // View timeline from an Inbox item, a History entry: a shared detail, not a Listen page.
     expect(tab('/track/42', demo, 'inbox')).toBe('inbox');
@@ -655,6 +670,11 @@ describe('backFor', () => {
     for (const path of ['/overview', '/library', '/artists', '/tracks?f=mh-liked']) {
       expect(back(path, member), path).toBeNull();
     }
+  });
+
+  it('sends a catalog page back to the list of its kind', () => {
+    expect(back('/catalog/album/302127', admin)).toEqual({ label: 'Albums', href: '/library' });
+    expect(back('/catalog/artist/27', admin)).toEqual({ label: 'Artists', href: '/artists' });
   });
 
   it('sends a conversation back to the list of chats, for every audience', () => {

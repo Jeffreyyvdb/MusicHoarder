@@ -122,4 +122,71 @@ public class DeezerCatalogJsonTests
         Assert.Equal("42", DeezerCatalogJson.ParseFirstAlbumId(body));
         Assert.Equal([new DeezerAlbumCandidate("42", "Hit", "Art")], DeezerCatalogJson.ParseAlbumCandidates(body));
     }
+
+    [Fact]
+    public void SearchHit_ReadsTheAlbumAndArtistIds()
+    {
+        const string body = """
+            { "data": [ { "id": 3135553, "title": "One More Time", "duration": 320, "explicit_lyrics": false,
+              "artist": { "id": 27, "name": "Daft Punk" },
+              "album": { "id": 302127, "title": "Discovery", "cover_medium": "https://cdn/m.jpg" } } ] }
+            """;
+
+        var hit = Assert.Single(DeezerCatalogJson.ParseSearchResponse(body));
+
+        Assert.Equal(("302127", "27"), (hit.AlbumId, hit.ArtistId));
+    }
+
+    [Fact]
+    public void AlbumCandidates_ReadWhatAResultRowShows()
+    {
+        const string body = """
+            { "data": [ { "id": 96126, "title": "Thriller", "cover_medium": "https://cdn/m.jpg", "cover_big": "https://cdn/b.jpg",
+              "nb_tracks": 9, "record_type": "album", "explicit_lyrics": true,
+              "artist": { "id": 259, "name": "Michael Jackson" } } ] }
+            """;
+
+        var candidate = Assert.Single(DeezerCatalogJson.ParseAlbumCandidates(body));
+
+        Assert.Equal(new DeezerAlbumCandidate("96126", "Thriller", "Michael Jackson", "259", "https://cdn/b.jpg", "album", 9, true), candidate);
+    }
+
+    [Fact]
+    public void Album_ReadsIdentityKindDateAndTrackCount_AndTheEmbeddedListHasNoDiscOrPosition()
+    {
+        const string body = """
+            { "id": 302127, "title": "Discovery", "nb_tracks": 14, "release_date": "2001-03-07", "record_type": "album",
+              "explicit_lyrics": true, "cover_xl": "https://cdn/xl.jpg",
+              "artist": { "id": 27, "name": "Daft Punk" },
+              "tracks": { "data": [
+                { "id": 3135553, "title": "One More Time", "duration": 320, "explicit_lyrics": false, "preview": "https://p/1.mp3",
+                  "artist": { "id": 27, "name": "Daft Punk" } },
+                { "id": 3135554, "title": "Aerodynamic", "duration": 212, "artist": { "id": 27, "name": "Daft Punk" } } ] } }
+            """;
+
+        var album = DeezerCatalogJson.ParseAlbum(body)!;
+
+        Assert.Equal(("27", "album", new DateOnly(2001, 3, 7), true, 14), (album.ArtistId, album.RecordType, album.ReleaseDate, album.Explicit, album.TrackCount));
+        Assert.Equal([(1, 1, "27", true), (1, 2, "27", false)], album.Tracks.Select(t => (t.DiscNumber, t.TrackNumber, t.ArtistId, t.HasPreview)));
+    }
+
+    [Fact]
+    public void AlbumTracksPage_CarriesDiscAndPosition_AndWhetherAnotherPageFollows()
+    {
+        const string body = """
+            { "data": [
+              { "id": 7, "title": "A", "duration": 100, "track_position": 1, "disk_number": 2, "explicit_lyrics": true, "preview": "https://p/7.mp3",
+                "artist": { "id": 9, "name": "X" } } ],
+              "total": 26, "next": "https://api.deezer.com/album/1/tracks?index=100" }
+            """;
+
+        var (tracks, hasNext) = DeezerCatalogJson.ParseAlbumTracksPage(body)!.Value;
+
+        Assert.True(hasNext);
+        Assert.Equal(new DeezerAlbumTrackItem(2, 1, "A", 100_000, "7", "X", "9", true, true), Assert.Single(tracks));
+    }
+
+    [Fact]
+    public void AlbumTracksPage_IsNullForAnErrorBody() =>
+        Assert.Null(DeezerCatalogJson.ParseAlbumTracksPage("""{ "error": { "code": 800 } }"""));
 }

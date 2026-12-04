@@ -251,4 +251,19 @@ public class ArtistReleaseQueuerTests
         Assert.NotNull(result.Error);
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
     }
+
+    [Fact]
+    public async Task Queue_AReleaseWhoseTracklistCannotBeReadWholeIsAnError_AndQueuesNothing()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService { AlbumFailure = new HttpRequestException("page 2 failed") };
+        deezer.Albums["d"] = Album("d", "Discovery", "Daft Punk", "Aerodynamic");
+
+        var result = await Queuer(db, deezer).QueueAsync(
+            Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
+
+        Assert.NotNull(result.Error);
+        Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await db.CanonicalAlbums.ToListAsync());
+    }
 }

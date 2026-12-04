@@ -17,9 +17,12 @@ public class SpotifyOAuthService(
     IOptions<SpotifyOptions> spotifyOptions,
     ILogger<SpotifyOAuthService> logger) : ISpotifyOAuthService
 {
-    private static readonly string[] Scopes =
+    public const string LibraryModifyScope = "user-library-modify";
+
+    public static IReadOnlyList<string> Scopes { get; } =
     [
         "user-library-read",
+        LibraryModifyScope,
         "playlist-read-private",
         "playlist-read-collaborative"
     ];
@@ -101,7 +104,7 @@ public class SpotifyOAuthService(
                 return new SpotifyTokenResult(false, "Failed to parse token response.");
 
             await MutateSettingsAsync(s =>
-                s.StoreTokens(tokenResponse.AccessToken, tokenResponse.RefreshToken!, tokenResponse.ExpiresIn), ct);
+                s.StoreTokens(tokenResponse.AccessToken, tokenResponse.RefreshToken!, tokenResponse.ExpiresIn, tokenResponse.Scope), ct);
 
             logger.LogInformation("Spotify OAuth tokens stored successfully");
 
@@ -159,7 +162,7 @@ public class SpotifyOAuthService(
                 return new SpotifyTokenResult(false, "Failed to parse refresh token response.");
 
             await MutateSettingsAsync(s =>
-                s.UpdateAccessToken(tokenResponse.AccessToken, tokenResponse.ExpiresIn, tokenResponse.RefreshToken), ct);
+                s.UpdateAccessToken(tokenResponse.AccessToken, tokenResponse.ExpiresIn, tokenResponse.RefreshToken, tokenResponse.Scope), ct);
 
             logger.LogInformation("Spotify access token refreshed successfully");
             return new SpotifyTokenResult(true);
@@ -181,7 +184,8 @@ public class SpotifyOAuthService(
             settings.IsConnected,
             settings.ConnectedAtUtc,
             SpotifyAppCredentialsResolver.HasAppCredentials(settings, spotifyOptions.Value),
-            tokenExpired);
+            tokenExpired,
+            settings.CanSaveLikes);
     }
 
     public async Task DisconnectAsync(CancellationToken ct = default)

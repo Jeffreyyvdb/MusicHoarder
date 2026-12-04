@@ -1,0 +1,270 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlayerSong } from './player.svelte';
+
+const api = vi.hoisted(() => ({
+  fetchRadio: vi.fn(async (): Promise<number[]> => []),
+  reportSongPlayed: vi.fn(async () => {}),
+  resolveCatalogFullSong: vi.fn(async (_id: string) => ({}))
+}));
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
+const notePlayed = vi.hoisted(() => vi.fn());
+
+vi.mock('$app/env', () => ({ browser: true }));
+vi.mock('svelte-sonner', () => ({ toast }));
+vi.mock('#lib/api-client.ts', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('#lib/api-client.ts')>()).ApiError,
+  catalogFullUrl: (id: string) => `/api/mh/api/catalog/full/${id}`,
+  coverThumbUrl: () => null,
+  fetchRadio: api.fetchRadio,
+  reportSongPlayed: api.reportSongPlayed,
+  resolveCatalogFullSong: api.resolveCatalogFullSong,
+  toPlayerSong: vi.fn()
+}));
+vi.mock('#lib/stores/songs.svelte.ts', () => ({
+  songsStore: { notePlayed, songsById: new Map() }
+}));
+vi.mock('#lib/track-list-view.svelte.ts', () => ({ artistOf: vi.fn() }));
+
+class FakeAudio extends EventTarget {
+  static instances: FakeAudio[] = [];
+  src = '';
+  preload = '';
+  volume = 1;
+  defaultPlaybackRate = 1;
+  playbackRate = 1;
+  preservesPitch = true;
+  currentTime = 0;
+  duration = NaN;
+  paused = true;
+  loop = false;
+  seeking = false;
+  readyState = 0;
+  play = vi.fn(async () => {
+    this.paused = false;
+  });
+  pause = vi.fn(() => {
+    this.paused = true;
+  });
+  load = vi.fn();
+  removeAttribute = vi.fn();
+  error: { code: number } | null = null;
+  canPlayType = vi.fn((_type: string) => 'maybe');
+
+  fail(code: number) {
+    this.error = { code };
+    this.dispatchEvent(new Event('error'));
+  }
+
+  playFrom(position: number) {
+    this.readyState = 4;
+    this.currentTime = position;
+    this.dispatchEvent(new Event('playing'));
+    this.dispatchEvent(new Event('timeupdate'));
+  }
+
+  /** The song reaching its end with `loop` set: the element seeks itself back to the start. */
+  loopToStart() {
+    this.currentTime = 0;
+    this.dispatchEvent(new Event('seeking'));
+  }
+
+  constructor() {
+    super();
+    FakeAudio.instances.push(this);
+  }
+}
+
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
+const librarySong = (id: number): PlayerSong => ({
+  id,
+  title: `Track ${id}`,
+  artist: 'Artist',
+  streamUrl: `/api/mh/songs/${id}/stream`
+});
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+async function loadPlayer() {
+  const { playerStore, initPlayer, localPlayback } = await import('./player.svelte');
+  const { catalogPlayerSong } = await import('#lib/catalog-song.ts');
+  initPlayer();
+  const catalogSong = (deezerId: string) =>
+    catalogPlayerSong({
+      deezerId,
+      title: `Catalog ${deezerId}`,
+      artist: 'Artist',
+      album: 'Album',
+      coverUrl: null
+    });
+  return { playerStore, localPlayback, catalogSong, audio: FakeAudio.instances.at(-1)! };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  vi.resetModules();
+  FakeAudio.instances = [];
+  api.fetchRadio.mockReset().mockResolvedValue([]);
+  api.reportSongPlayed.mockClear();
+  api.resolveCatalogFullSong.mockReset().mockResolvedValue({});
+  toast.mockClear();
+  toast.error.mockClear();
+  notePlayed.mockClear();
+  fetchMock = vi.fn(async () => ({ ok: true }));
+  vi.stubGlobal('Audio', FakeAudio);
+  vi.stubGlobal('document', { hidden: false });
+  vi.stubGlobal('navigator', { audioSession: { type: 'auto' } });
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('a catalog track', () => {
+  it('streams from the catalog once its full version is found, with no file pre-flight', async () => {
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101')], 0);
+
+    expect(api.resolveCatalogFullSong).toHaveBeenCalledWith('101');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(audio.src).toBe('/api/mh/api/catalog/full/101');
+    expect(audio.play).toHaveBeenCalled();
+    expect(playerStore.currentSong).toMatchObject({ id: -101, catalogId: '101' });
+  });
+
+  it('is not counted as a play: no report, nothing noted on the library', async () => {
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101')], 0);
+    audio.playFrom(30);
+    await settle();
+
+    expect(api.reportSongPlayed).not.toHaveBeenCalled();
+    expect(notePlayed).not.toHaveBeenCalled();
+  });
+
+  it('never loads the decoded stream, whatever the browser says of its format', async () => {
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+    audio.canPlayType.mockReturnValue('');
+
+    await playerStore.startQueue([{ ...catalogSong('101'), format: 'opus' }], 0);
+    expect(audio.src).toBe('/api/mh/api/catalog/full/101');
+
+    audio.fail(MEDIA_ERR_SRC_NOT_SUPPORTED);
+    await settle();
+    expect(audio.src).not.toContain('format=wav');
+  });
+});
+
+describe('the next catalog track', () => {
+  it('has its full version looked up while this one starts, one at a time', async () => {
+    const { playerStore, catalogSong } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101'), catalogSong('102'), catalogSong('103')], 0);
+
+    expect(api.resolveCatalogFullSong.mock.calls.map(([id]) => id)).toEqual(['101', '102']);
+  });
+
+  it('is not looked up when what follows is a library song', async () => {
+    const { playerStore, catalogSong } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101'), librarySong(5)], 0);
+
+    expect(api.resolveCatalogFullSong).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a catalog track no full version exists for', () => {
+  const notFound = async () => {
+    const { ApiError } = await import('#lib/api-client.ts');
+    return new ApiError('Nothing found', 'not_found', 404);
+  };
+
+  it('says so and moves on to the next track', async () => {
+    api.resolveCatalogFullSong.mockImplementation(async (id) => {
+      if (id === '101') throw await notFound();
+      return {};
+    });
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101'), catalogSong('102')], 0);
+
+    expect(toast.error).toHaveBeenCalledWith('No full version found for Catalog 101', {
+      description: undefined
+    });
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(-102));
+    expect(audio.src).toBe('/api/mh/api/catalog/full/102');
+  });
+
+  it('stays put when nothing follows it', async () => {
+    api.resolveCatalogFullSong.mockRejectedValue(await notFound());
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101')], 0);
+    await settle();
+
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(audio.src).toBe('');
+    expect(audio.play).not.toHaveBeenCalled();
+  });
+
+  it('gives up after three in a row rather than walking the whole album', async () => {
+    api.resolveCatalogFullSong.mockRejectedValue(await notFound());
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+    const album = ['101', '102', '103', '104', '105', '106'].map(catalogSong);
+
+    await playerStore.startQueue(album, 0);
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(4));
+    await settle();
+
+    expect(toast.error).toHaveBeenCalledTimes(4);
+    expect(audio.play).not.toHaveBeenCalled();
+  });
+});
+
+describe('the station', () => {
+  it('is never asked for a queue of catalog tracks alone: it ends at its last track', async () => {
+    const { playerStore, catalogSong, audio } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101')], 0);
+    audio.playFrom(200);
+    audio.loopToStart();
+    await settle();
+
+    expect(api.fetchRadio).not.toHaveBeenCalled();
+    expect(playerStore.hasNext).toBe(false);
+  });
+
+  it('is seeded from a library song of the list, and never told a catalog id', async () => {
+    const { playerStore, catalogSong } = await loadPlayer();
+
+    await playerStore.startQueue([catalogSong('101'), librarySong(5)], 0);
+    await settle();
+
+    expect(api.fetchRadio).toHaveBeenCalledTimes(1);
+    const [seed, heard] = api.fetchRadio.mock.calls[0] as unknown as [number, number[]];
+    expect(seed).toBe(5);
+    expect(heard).toEqual([5]);
+  });
+});
+
+describe("what the account's session is told", () => {
+  it('names only the library songs of a mixed queue, at the place the current one has among them', async () => {
+    const { playerStore, localPlayback, catalogSong } = await loadPlayer();
+
+    await playerStore.startQueue([librarySong(1), catalogSong('101'), librarySong(2)], 2);
+
+    expect(localPlayback.state()).toMatchObject({ queue: [1, 2], queueIndex: 1 });
+  });
+
+  it('never carries a catalog id while a catalog track is the current one', async () => {
+    const { playerStore, localPlayback, catalogSong } = await loadPlayer();
+
+    await playerStore.startQueue([librarySong(1), catalogSong('101'), librarySong(2)], 1);
+
+    const state = localPlayback.state();
+    expect(state?.song.catalogId).toBe('101');
+    expect(state?.queue).toEqual([1, 2]);
+  });
+});

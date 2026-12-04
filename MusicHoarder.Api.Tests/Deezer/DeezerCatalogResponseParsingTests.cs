@@ -150,9 +150,9 @@ public class DeezerCatalogResponseParsingTests
     }
 
     [Fact]
-    public async Task GetAlbum_DefaultsDiscAndPositionAndFallsBackToTheBigCover()
+    public void ParseAlbum_DefaultsDiscAndPositionAndFallsBackToTheBigCover()
     {
-        var stub = new RoutingStub(_ => Json("""
+        var album = DeezerCatalogJson.ParseAlbum("""
             { "id": "77", "title": "Album", "release_date": "not a date",
               "cover_xl": 5, "cover_big": "https://c/big.jpg",
               "artist": { "name": 1 },
@@ -162,9 +162,7 @@ public class DeezerCatalogResponseParsingTests
                   { "id": 2, "title": "Second", "duration": 62, "disk_number": 2, "track_position": 9 },
                   { "title": "Third", "disk_number": "2", "track_position": "3", "duration": "63" }
               ] } }
-            """));
-
-        var album = await CreateService(stub).GetAlbumAsync("77");
+            """);
 
         Assert.NotNull(album);
         Assert.Equal(("77", "Album", (string?)null, (int?)null, "https://c/big.jpg"),
@@ -179,11 +177,9 @@ public class DeezerCatalogResponseParsingTests
     }
 
     [Fact]
-    public async Task GetAlbum_WithoutTracks_HasAnEmptyTracklist_AndPrefersTheXlCover()
+    public void ParseAlbum_WithoutTracks_HasAnEmptyTracklist_AndPrefersTheXlCover()
     {
-        var stub = new RoutingStub(_ => Json("""{ "id": 1, "cover_xl": "https://c/xl.jpg", "cover_big": "https://c/big.jpg", "tracks": {} }"""));
-
-        var album = await CreateService(stub).GetAlbumAsync("1");
+        var album = DeezerCatalogJson.ParseAlbum("""{ "id": 1, "cover_xl": "https://c/xl.jpg", "cover_big": "https://c/big.jpg", "tracks": {} }""");
 
         Assert.NotNull(album);
         Assert.Equal(("1", (string?)null, "https://c/xl.jpg"), (album!.Id, album.Title, album.CoverUrl));

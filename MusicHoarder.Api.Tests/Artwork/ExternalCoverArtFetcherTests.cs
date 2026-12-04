@@ -411,6 +411,9 @@ public class ExternalCoverArtFetcherTests
         public Task<IReadOnlyList<SpotifyArtistCandidate>> SearchArtistCandidatesAsync(string clientId, string clientSecret, string name, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<SpotifyArtistCandidate>>([]);
 
+        public Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
         public Task<string?> SearchTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
             => Task.FromResult<string?>(null);
     }

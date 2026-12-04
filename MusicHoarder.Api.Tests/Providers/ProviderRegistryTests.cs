@@ -484,6 +484,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.AiGradingJev,
             ProviderModuleIds.IntegrationDiscoverArchive,
             ProviderModuleIds.IntegrationNavidrome,
+            ProviderModuleIds.IntegrationSpotifyLikes,
         ];
         // Note: count matches expectedIds.Length
         Assert.Equal(expectedIds.Length, ids.Count);

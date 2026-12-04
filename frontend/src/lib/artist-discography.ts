@@ -4,6 +4,7 @@ import type {
   ArtistReleaseKind,
   FollowedRelease
 } from '#lib/api-client.ts';
+import { isCatalogId } from '#lib/catalog-song.ts';
 
 /** Where a release stands for you, which decides its card's badge and whether it can be fetched. */
 export type ReleaseState = 'complete' | 'partial' | 'missing' | 'queued' | 'upcoming';
@@ -44,6 +45,11 @@ export const ALL_KINDS: readonly ArtistReleaseKind[] = ['album', 'ep', 'single',
 export function releaseYear(r: Pick<ArtistRelease, 'releaseDate'>): number | null {
   const year = r.releaseDate ? Number.parseInt(r.releaseDate.slice(0, 4), 10) : NaN;
   return Number.isFinite(year) ? year : null;
+}
+
+export function catalogAlbumHref(release: Pick<ArtistRelease, 'editionIds'>): string | null {
+  const [id] = release.editionIds;
+  return isCatalogId(id) ? `/catalog/album/${id}` : null;
 }
 
 /** A card's second line, the way Spotify writes it: "2024 · Album". */

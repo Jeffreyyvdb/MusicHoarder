@@ -599,6 +599,15 @@ public static class ProviderModuleServiceCollectionExtensions
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured("Set Navidrome:BaseUrl, Username and Password on the server.")));
         });
+
+        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+            ProviderModuleIds.IntegrationSpotifyLikes,
+            ProviderCategory.Integrations,
+            "Save likes to Spotify",
+            "Saves songs liked in MusicHoarder to your Spotify Liked Songs and removes them when you unlike them. Needs Spotify connected with the library permission.",
+            () => 300,
+            () => true,
+            supportsOrdering: false));
     }
 
     private static async Task<ProviderReadiness> CheckSpotifyCredsAsync(

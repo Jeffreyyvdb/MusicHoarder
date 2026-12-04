@@ -164,6 +164,7 @@ public partial class SpotifyLibraryComparisonService(
 
         while (true)
         {
+            var pageReadAtUtc = DateTime.UtcNow;
             var page = await spotifyApi.GetLikedSongsAsync(spotifyOffset, batchSize, ct);
             if (page.Items.Count == 0)
                 break;
@@ -216,7 +217,7 @@ public partial class SpotifyLibraryComparisonService(
             await db.SaveChangesAsync(ct);
 
             if (pageAutoLikeSongIds.Count > 0)
-                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, pageAutoLikeSongIds, now, ct);
+                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, pageAutoLikeSongIds, pageReadAtUtc, now, ct);
 
             spotifyOffset += page.Items.Count;
             if (spotifyOffset >= page.Total)
@@ -249,16 +250,28 @@ public partial class SpotifyLibraryComparisonService(
     /// re-enqueues them, and it never removes a like. Returns the number of songs newly liked.
     /// </summary>
     private async Task<int> AutoLikeMatchedSongsAsync(
-        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<int> songIds, DateTime now, CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<int> songIds, DateTime pageReadAtUtc, DateTime now,
+        CancellationToken ct)
     {
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
         // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see LoadTrackIndexAsync).
+        // A song unliked here stays in Liked Songs until the like mirror has sent the unlike. Liking it
+        // again from that list would undo the unlike before it ever reached Spotify. A write still
+        // pending may be a save that landed, which the mirror has yet to learn and undo. And a row that
+        // changed after the page was read may be a removal the page predates.
+        var unlikeNotSent = db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId
+                && (m.LastSyncedLiked == true || m.PendingLiked != null || m.UpdatedAtUtc >= pageReadAtUtc))
+            .Select(m => m.SongId);
+
         var toLike = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.OwnerUserId == ownerId
                 && s.DeletedAtUtc == null
                 && s.LikedAtUtc == null
-                && songIds.Contains(s.Id))
+                && songIds.Contains(s.Id)
+                && !unlikeNotSent.Contains(s.Id))
             .ToListAsync(ct);
 
         if (toLike.Count == 0)

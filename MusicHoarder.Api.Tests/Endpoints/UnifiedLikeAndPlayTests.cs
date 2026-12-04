@@ -29,7 +29,7 @@ public class UnifiedLikeAndPlayTests
         {
             var result = await SongsEndpoints.LikeSong(
                 1, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
-                navidrome, sync, CancellationToken.None);
+                navidrome, sync, new RecordingSpotifyLikeTrigger(), CancellationToken.None);
             Assert.Equal(StatusCodes.Status200OK, StatusOf(result));
         }
 
@@ -55,12 +55,13 @@ public class UnifiedLikeAndPlayTests
 
         var navidrome = new RecordingNavidromeEnqueuer();
         var sync = new RecordingTrackSyncEnqueuer();
+        var spotify = new RecordingSpotifyLikeTrigger();
 
         await using (var db = Context(options, Member))
         {
             await SongsEndpoints.LikeSong(
                 1, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
-                navidrome, sync, CancellationToken.None);
+                navidrome, sync, spotify, CancellationToken.None);
             await SongsEndpoints.ReportPlayed(
                 1, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
                 CancellationToken.None);
@@ -68,6 +69,7 @@ public class UnifiedLikeAndPlayTests
 
         Assert.Empty(navidrome.Calls);
         Assert.Empty(sync.Calls);
+        Assert.Empty(spotify.Wakes);
     }
 
     [Fact]
@@ -79,12 +81,13 @@ public class UnifiedLikeAndPlayTests
 
         var navidrome = new RecordingNavidromeEnqueuer();
         var sync = new RecordingTrackSyncEnqueuer();
+        var spotify = new RecordingSpotifyLikeTrigger();
 
         await using (var db = Context(options, Admin))
         {
             await SongsEndpoints.LikeSong(
                 1, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                navidrome, sync, CancellationToken.None);
+                navidrome, sync, spotify, CancellationToken.None);
         }
 
         await using var verify = new MusicHoarderDbContext(options);
@@ -93,6 +96,7 @@ public class UnifiedLikeAndPlayTests
 
         Assert.Equal((1, TestUsers.OwnerId), Assert.Single(navidrome.Calls));
         Assert.Equal((1, TestUsers.OwnerId), Assert.Single(sync.Calls));
+        Assert.Equal(TestUsers.OwnerId, Assert.Single(spotify.Wakes));
     }
 
     [Fact]
@@ -137,7 +141,7 @@ public class UnifiedLikeAndPlayTests
         {
             await SongsEndpoints.UnlikeSong(
                 1, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
-                new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(), CancellationToken.None);
+                new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(), new RecordingSpotifyLikeTrigger(), CancellationToken.None);
         }
 
         await using var verify = new MusicHoarderDbContext(options);
@@ -155,7 +159,7 @@ public class UnifiedLikeAndPlayTests
         {
             var result = await SongsEndpoints.LikeSong(
                 2, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
-                new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(), CancellationToken.None);
+                new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(), new RecordingSpotifyLikeTrigger(), CancellationToken.None);
             Assert.Equal(StatusCodes.Status404NotFound, StatusOf(result));
         }
 

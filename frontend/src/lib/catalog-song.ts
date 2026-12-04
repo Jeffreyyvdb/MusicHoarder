@@ -1,0 +1,32 @@
+import { catalogFullUrl, type CatalogTrack } from '#lib/api-client.ts';
+import type { PlayerSong } from '#lib/stores/player.svelte.ts';
+
+/** A Deezer id as the catalog routes take it: digits only, and short enough to be an exact number. */
+export function isCatalogId(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{1,15}$/.test(value);
+}
+
+/** Whether a player entry streams from the catalog rather than from the library. */
+export function isCatalogSong<T extends { catalogId?: string }>(
+  song: T
+): song is T & { catalogId: string } {
+  return song.catalogId !== undefined;
+}
+
+export function isCatalogSongId(id: number | null | undefined): boolean {
+  return id != null && id < 0;
+}
+
+export function catalogPlayerSong(
+  track: Pick<CatalogTrack, 'deezerId' | 'title' | 'artist' | 'album' | 'coverUrl'>
+): PlayerSong {
+  return {
+    id: -Number(track.deezerId),
+    title: track.title,
+    artist: track.artist,
+    streamUrl: catalogFullUrl(track.deezerId),
+    coverUrl: track.coverUrl,
+    album: track.album,
+    catalogId: track.deezerId
+  };
+}

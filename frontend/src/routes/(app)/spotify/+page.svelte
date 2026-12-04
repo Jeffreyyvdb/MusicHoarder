@@ -167,7 +167,8 @@
             ({
               connected: false,
               hasCredentials: false,
-              tokenExpired: false
+              tokenExpired: false,
+              canSaveLikes: false
             }) as SpotifyStatusResponse
         ),
         fetchSpotifyCredentials().catch(
@@ -177,7 +178,12 @@
       status = statusResult;
       credentials = credsResult;
     } catch {
-      status = { connected: false, hasCredentials: false, tokenExpired: false };
+      status = {
+        connected: false,
+        hasCredentials: false,
+        tokenExpired: false,
+        canSaveLikes: false
+      };
       credentials = { clientId: null, hasClientSecret: false };
     } finally {
       isLoadingStatus = false;
@@ -332,7 +338,13 @@
     try {
       await disconnectSpotify();
       if (status) {
-        status = { ...status, connected: false, connectedAt: null, tokenExpired: false };
+        status = {
+          ...status,
+          connected: false,
+          connectedAt: null,
+          tokenExpired: false,
+          canSaveLikes: false
+        };
       }
       likedSongs = [];
       playlists = [];

@@ -554,7 +554,8 @@
               ({
                 connected: false,
                 hasCredentials: false,
-                tokenExpired: false
+                tokenExpired: false,
+                canSaveLikes: false
               }) as SpotifyStatusResponse
           ),
           fetchPurgeStatus().catch(() => null),
@@ -1104,6 +1105,9 @@
         <StatusLine tone="error">{spotifyError}</StatusLine>
       {/if}
       <p>Pulls liked songs, playlists and release metadata. Audio is never streamed.</p>
+      {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
+        <p>Reconnect Spotify so songs you like here can be saved to your Spotify Liked Songs.</p>
+      {/if}
       <!-- Open until Spotify is connected: the steps are what someone setting it up needs. -->
       <details open={!spotifyStatus?.connected}>
         <summary class={SUMMARY}>How to get Spotify API credentials</summary>
@@ -1220,6 +1224,9 @@
       disabled: !admin || !clientId.trim() || !clientSecret.trim(),
       busy: isSaving
     })}
+    {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
+      {@render actionRow('Reconnect Spotify', handleConnectSpotify, { busy: isConnecting })}
+    {/if}
     {#if spotifyStatus?.connected}
       {@render actionRow('Disconnect Spotify…', () => (disconnectOpen = true), {
         destructive: true

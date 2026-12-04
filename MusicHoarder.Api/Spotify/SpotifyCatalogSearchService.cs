@@ -102,12 +102,16 @@ public sealed class SpotifyCatalogSearchService(
         return json is null ? null : SpotifyCatalogJson.ParseAlbum(json);
     }
 
-    public async Task<string?> SearchTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
+    public async Task<string?> SearchTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default) =>
+        (await LookupTrackIdByIsrcAsync(clientId, clientSecret, isrc, ct)).TrackId;
+
+    public async Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(isrc)) return null;
+        if (string.IsNullOrWhiteSpace(isrc)) return SpotifyIsrcLookup.NotFound;
         var q = Uri.EscapeDataString($"isrc:{isrc}");
         var json = await api.GetJsonAsync(clientId, clientSecret, $"{ApiSearchUrl}?q={q}&type=track&limit=1", ct);
-        return json is null ? null : SpotifyCatalogJson.ParseFirstTrackId(json);
+        if (json is null) return SpotifyIsrcLookup.Unanswered;
+        return SpotifyCatalogJson.ParseFirstTrackId(json) is { } trackId ? SpotifyIsrcLookup.Found(trackId) : SpotifyIsrcLookup.NotFound;
     }
 
     private static string BuildSearchCacheKey(string query, int limit, string? market)

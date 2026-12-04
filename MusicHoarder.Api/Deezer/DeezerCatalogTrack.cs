@@ -21,16 +21,27 @@ public record DeezerCatalogTrack(
     string? CoverUrl = null,
     /// <summary>The 30-second clip. Its URL carries an expiring token, so it is never stored or sent to a client.</summary>
     string? PreviewUrl = null,
-    bool Explicit = false);
+    bool Explicit = false,
+    string? AlbumId = null,
+    string? ArtistId = null);
 
-/// <summary>A Deezer album with its full tracklist (from <c>GET /album/{id}</c>).</summary>
+/// <summary>
+/// A Deezer album with its full tracklist (from <c>GET /album/{id}</c>, whose embedded list stops at
+/// 25 tracks, so the service pages <c>/album/{id}/tracks</c> for the rest).
+/// <see cref="TrackCount"/> is Deezer's <c>nb_tracks</c>.
+/// </summary>
 public record DeezerAlbumDetail(
     string Id,
     string? Title,
     string? Artist,
     int? Year,
     string? CoverUrl,
-    IReadOnlyList<DeezerAlbumTrackItem> Tracks);
+    IReadOnlyList<DeezerAlbumTrackItem> Tracks,
+    string? ArtistId = null,
+    string? RecordType = null,
+    DateOnly? ReleaseDate = null,
+    bool Explicit = false,
+    int TrackCount = 0);
 
 public record DeezerAlbumTrackItem(
     int DiscNumber,
@@ -39,10 +50,24 @@ public record DeezerAlbumTrackItem(
     int DurationMs,
     string? Id,
     /// <summary>The track's own artist — differs from the album's on a compilation or a feature.</summary>
-    string? Artist = null);
+    string? Artist = null,
+    string? ArtistId = null,
+    bool Explicit = false,
+    bool HasPreview = false);
 
-/// <summary>An album search hit (<c>GET /search/album</c>) carrying enough identity to verify the match.</summary>
-public record DeezerAlbumCandidate(string Id, string? Title, string? ArtistName);
+/// <summary>
+/// An album search hit (<c>GET /search/album</c>): enough identity to verify a match, and what a
+/// result row shows (cover, kind, track count).
+/// </summary>
+public record DeezerAlbumCandidate(
+    string Id,
+    string? Title,
+    string? ArtistName,
+    string? ArtistId = null,
+    string? CoverUrl = null,
+    string? RecordType = null,
+    int TrackCount = 0,
+    bool Explicit = false);
 
 /// <summary>
 /// An artist search hit (<c>GET /search/artist</c>) with its portraits: <see cref="PictureUrl"/>

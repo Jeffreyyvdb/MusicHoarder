@@ -13,7 +13,8 @@ import { describe, expect, it } from 'vitest';
 const COPIES = [
   'file-browser/TrackList.svelte',
   'file-browser/AlbumPage.svelte',
-  'v2/LibraryV2.svelte'
+  'v2/LibraryV2.svelte',
+  'catalog/CatalogTrackRows.svelte'
 ];
 
 /** Properties a browser animates without layout or paint. */

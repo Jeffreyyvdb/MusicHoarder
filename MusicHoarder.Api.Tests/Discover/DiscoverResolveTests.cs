@@ -13,6 +13,8 @@ public class DiscoverResolveTests
 
     private sealed class Spotify(SpotifyPlaylistLookupResult? result, Exception? throws = null) : ISpotifyApiService
     {
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default) =>
             throws is null ? Task.FromResult(result!) : Task.FromException<SpotifyPlaylistLookupResult>(throws);
 
