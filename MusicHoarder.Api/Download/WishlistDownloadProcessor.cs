@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
@@ -28,26 +29,28 @@ public class WishlistDownloadProcessor(
     ILogger<WishlistDownloadProcessor> logger,
     IProviderRegistry? providerRegistry = null)
 {
-    private static readonly SemaphoreSlim MemberClaims = new(1, 1);
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
 
-    // Keep removal from racing the interval between selecting and marking a member's batch.
+    // Keep removal from racing the interval between selecting and marking a member's batch. One lock
+    // per account: the worker claims one account's batch at a time, so other accounts never wait.
     internal static async Task<IDisposable?> LockMemberClaimsAsync(Guid ownerId, CancellationToken ct)
     {
         if (LibraryOwner.Owns(ownerId))
             return null;
 
-        await MemberClaims.WaitAsync(ct);
-        return new MemberClaim();
+        var gate = MemberClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        return new MemberClaim(gate);
     }
 
-    private sealed class MemberClaim : IDisposable
+    private sealed class MemberClaim(SemaphoreSlim gate) : IDisposable
     {
         private int _released;
 
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
-                MemberClaims.Release();
+                gate.Release();
         }
     }
 
