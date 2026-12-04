@@ -28,7 +28,8 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
         {
             var path = Path.Combine(root.FullName, name);
             File.WriteAllText(path, "#!/bin/sh\n" + body + "\n");
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
         Script("ffmpeg", "exec cat /dev/zero");
         Script("ffprobe", "echo '{\"streams\":[{\"duration\":\"240.0\"}]}'");

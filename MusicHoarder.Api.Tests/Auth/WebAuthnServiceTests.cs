@@ -242,8 +242,8 @@ public class WebAuthnServiceTests
 
         var fido2 = new Fido2(new Fido2Configuration
         {
-            ServerDomain = "localhost",
-            ServerName = "MusicHoarder Tests",
+            RPID = "localhost",
+            RPName = "MusicHoarder Tests",
             Origins = new HashSet<string> { "https://localhost" },
         });
 

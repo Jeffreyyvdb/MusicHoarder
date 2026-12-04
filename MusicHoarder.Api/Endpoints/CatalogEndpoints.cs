@@ -209,7 +209,7 @@ public static class CatalogEndpoints
     }
 
     /// <summary>Null when Deezer could not be reached or rate limited, so a caller can degrade that part alone.</summary>
-    private static async Task<T?> TryRead<T>(Func<Task<T?>> read, string what, string subject, ILogger logger, CancellationToken ct)
+    private static async Task<T?> TryRead<T>(Func<Task<T>> read, string what, string subject, ILogger logger, CancellationToken ct)
     {
         try
         {

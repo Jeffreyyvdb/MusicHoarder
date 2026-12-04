@@ -194,8 +194,8 @@ public static class ServiceCollectionExtensions
             var (rpId, origins) = ResolveRelyingParty(webAuthn, frontend);
             return new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
             {
-                ServerDomain = rpId,
-                ServerName = webAuthn.RpName,
+                RPID = rpId,
+                RPName = webAuthn.RpName,
                 Origins = origins,
             });
         });

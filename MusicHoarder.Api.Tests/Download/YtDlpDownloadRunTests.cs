@@ -126,7 +126,8 @@ public sealed class YtDlpDownloadRunTests : IDisposable
             stem="${out%".%(ext)s"}"
             {{download}}
             """);
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         return new YtDlpDownloadProvider(
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions

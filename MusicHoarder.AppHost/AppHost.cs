@@ -173,6 +173,7 @@ var postgres = builder.AddPostgres("postgres")
     .WithDataVolume(dataVolumeName);
 var postgresdb = postgres.AddDatabase("musichoarderdb");
 
+#pragma warning disable CS0618 // AddProject: see SuppressAspireAppHostSdkObsoleteWarning in the csproj.
 var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WaitFor(postgresdb)
     .WithReference(postgresdb)
@@ -202,6 +203,7 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("StreamingFlac__SidecarUrl", streamingFlacSidecarUrl)
     .WithExternalHttpEndpoints()
     .WithUrl("/scalar", "Scalar");
+#pragma warning restore CS0618
 #pragma warning disable ASPIRECOMPUTE003
 #pragma warning disable ASPIREPIPELINES003 // WithRemoteImageTag is experimental.
 // The tag `aspire do push` writes. CI sets MH_IMAGE_TAG: `edge` on every push to main (what our own

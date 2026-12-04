@@ -87,7 +87,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
 
     private static async Task<Reads> CaptureReadsAsync()
     {
-        var options = NewDatabase(b => b.ReplaceService<IQueryCompiler, RecordingQueryCompiler>());
+        var options = NewDatabase(RecordingQueryCompiler.Install);
         var sink = new List<Expression>();
         RecordingQueryCompiler.Sink.Value = sink;
         try

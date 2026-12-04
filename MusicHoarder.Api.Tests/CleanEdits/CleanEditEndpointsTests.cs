@@ -73,7 +73,7 @@ public class CleanEditEndpointsTests
 
         var list = await ListAsync();
 
-        Assert.Equal(["Stronger", "Make Her Say"], list.Items.Select(i => i.Title).ToArray());
+        Assert.Equal<string?>(["Stronger", "Make Her Say"], list.Items.Select(i => i.Title));
         var muted = list.Items.Single(i => i.Verdict == "mutedWords");
         Assert.Equal(0.52, muted.Margin);
         Assert.Equal(new[] { 53.0, 64.3 }, muted.MutedAtSeconds);
@@ -95,6 +95,6 @@ public class CleanEditEndpointsTests
         var page = await ListAsync(limit: 2, offset: 2);
 
         Assert.Equal(5, page.FoundTotal);
-        Assert.Equal(["Song 2", "Song 3"], page.Items.Select(i => i.Title).ToArray());
+        Assert.Equal<string?>(["Song 2", "Song 3"], page.Items.Select(i => i.Title));
     }
 }
