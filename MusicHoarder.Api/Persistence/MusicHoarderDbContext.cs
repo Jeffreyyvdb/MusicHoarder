@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MusicHoarder.Api.Auth;
 namespace MusicHoarder.Api.Persistence;
 
@@ -533,7 +534,7 @@ public class MusicHoarderDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).ValueGeneratedNever();
             if (_secretProtector is not null)
-                entity.Property(e => e.Content).HasConversion(new ProtectedStringConverter(_secretProtector));
+                entity.Property(e => e.Content).HasConversion((ValueConverter)new ProtectedStringConverter(_secretProtector));
         });
 
         modelBuilder.Entity<SpotifyTrackLibraryMatch>(entity =>

@@ -20,7 +20,7 @@ public class AuthInvariantTests
     public void CapabilityDefaults_All_is_every_defined_flag()
     {
         var union = Enum.GetValues<Capability>().Aggregate(Capability.None, (a, c) => a | c);
-        Assert.Equal(union, CapabilityDefaults.All);
+        Assert.Equal(CapabilityDefaults.All, union);
     }
 
     /// <summary>
