@@ -41,7 +41,7 @@ public class LikesAndPlaysTests
 
         await using (var db = NewContext(options))
         {
-            var result = await SongsEndpoints.LikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, CancellationToken.None);
+            var result = await SongsEndpoints.LikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, new RecordingSpotifyLikeTrigger(), CancellationToken.None);
             Assert.NotNull(GetProperty<DateTime?>(ResultValue(result), "LikedAtUtc"));
         }
 
@@ -55,7 +55,7 @@ public class LikesAndPlaysTests
         // Re-liking keeps the original timestamp (idempotent).
         await using (var db = NewContext(options))
         {
-            await SongsEndpoints.LikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, CancellationToken.None);
+            await SongsEndpoints.LikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, new RecordingSpotifyLikeTrigger(), CancellationToken.None);
         }
 
         await using (var db = NewContext(options))
@@ -81,7 +81,7 @@ public class LikesAndPlaysTests
 
         await using (var db = NewContext(options))
         {
-            await SongsEndpoints.UnlikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, CancellationToken.None);
+            await SongsEndpoints.UnlikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, new RecordingSpotifyLikeTrigger(), CancellationToken.None);
         }
 
         await using (var db = NewContext(options))
@@ -136,7 +136,7 @@ public class LikesAndPlaysTests
         await using (var db = new MusicHoarderDbContext(
             options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
         {
-            var result = await SongsEndpoints.LikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, CancellationToken.None);
+            var result = await SongsEndpoints.LikeSong(songId, db, TestLibraryScope.For(TestUsers.OwnerId), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), Noop, NoopSync, new RecordingSpotifyLikeTrigger(), CancellationToken.None);
             Assert.Equal(StatusCodes.Status404NotFound, GetStatusCode(result));
         }
 

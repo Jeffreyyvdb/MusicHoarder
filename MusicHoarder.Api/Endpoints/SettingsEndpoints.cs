@@ -5,6 +5,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -52,7 +53,7 @@ public static class SettingsEndpoints
                         AppleMusic: effective.EnableAppleMusicProvider),
                     Spotify: new SpotifyView(
                         OAuthRedirectBaseUrl: spotifyOptions.Value.OAuthRedirectBaseUrl,
-                        Scopes: SpotifyScopes),
+                        Scopes: SpotifyOAuthService.Scopes),
                     QualityGrading: new QualityGradingView(
                         Enabled: effective.QualityGradingEnabled,
                         Configured: qualityConfigured),
@@ -244,14 +245,6 @@ public static class SettingsEndpoints
             Ready: state.Readiness.IsReady,
             ReadinessReason: state.Readiness.Reason,
             UpdatedAtUtc: state.UpdatedAtUtc);
-
-    private static readonly string[] SpotifyScopes =
-    [
-        "user-library-read",
-        "playlist-read-private",
-        "playlist-read-collaborative",
-        "user-top-read",
-    ];
 }
 
 public sealed record SettingsResponse(

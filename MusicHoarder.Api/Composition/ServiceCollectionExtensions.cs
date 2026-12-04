@@ -751,6 +751,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SpotifyTokenRefreshHealth>();
         services.AddHostedService<SpotifyTokenRefreshService>();
         services.AddHostedService<SpotifyLibraryMatchBackgroundService>();
+        services.AddScoped<SpotifyLikeMirrorReconciler>();
+        services.AddSingleton<SpotifyLikeMirrorBackgroundService>();
+        services.AddSingleton<ISpotifyLikeMirrorTrigger>(sp => sp.GetRequiredService<SpotifyLikeMirrorBackgroundService>());
+        services.AddHostedService(sp => sp.GetRequiredService<SpotifyLikeMirrorBackgroundService>());
         services.AddSingleton<ISpotifyIsrcResolver, SpotifyIsrcResolver>();
         services.AddScoped<IWishlistService, WishlistService>();
         services.AddHostedService<WishlistSyncBackgroundService>();

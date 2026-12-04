@@ -393,6 +393,8 @@ public class WishlistSyncBackgroundServiceTests
 
     private sealed class FakeSpotifyApi : ISpotifyApiService
     {
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
         public List<SpotifyTrackItem> LikedSongs { get; set; } = [];
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)

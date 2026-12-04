@@ -84,6 +84,8 @@ public class PlaylistCollectionsEndpointTests
 
     private sealed class StubApi(SpotifyPlaylistsResponse playlists) : ISpotifyApiService
     {
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default) =>
             Task.FromResult(new SpotifyLikedSongsResponse(0, offset, limit, []));
 

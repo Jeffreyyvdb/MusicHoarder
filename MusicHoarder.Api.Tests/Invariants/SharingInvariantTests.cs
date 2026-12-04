@@ -104,8 +104,8 @@ public class SharingInvariantTests
                 var accessor = new TestCurrentUserAccessor(caller);
                 result = action switch
                 {
-                    "like" => await SongsEndpoints.LikeSong(songId, db, scope, accessor, navidrome, sync, default),
-                    "unlike" => await SongsEndpoints.UnlikeSong(songId, db, scope, accessor, navidrome, sync, default),
+                    "like" => await SongsEndpoints.LikeSong(songId, db, scope, accessor, navidrome, sync, new RecordingSpotifyLikeTrigger(), default),
+                    "unlike" => await SongsEndpoints.UnlikeSong(songId, db, scope, accessor, navidrome, sync, new RecordingSpotifyLikeTrigger(), default),
                     _ => await SongsEndpoints.ReportPlayed(songId, db, scope, accessor, default),
                 };
             }

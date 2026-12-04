@@ -3835,6 +3835,8 @@ export interface SpotifyStatusResponse {
   connectedAt?: string | null;
   hasCredentials: boolean;
   tokenExpired: boolean;
+  /** Connected with the permission to save to Liked Songs; false until a connection made before that scope existed is redone. */
+  canSaveLikes: boolean;
 }
 
 export interface SpotifyConnectResponse {

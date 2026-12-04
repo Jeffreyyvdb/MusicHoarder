@@ -138,4 +138,7 @@ public sealed class FakeSpotifyIsrcResolver : MusicHoarder.Api.Spotify.ISpotifyI
 
     public Task<string?> ResolveTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
         Task.FromResult(isrc is not null ? ByIsrc.GetValueOrDefault(isrc) : null);
+
+    public Task<MusicHoarder.Api.Spotify.SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default) =>
+        throw new NotSupportedException();
 }

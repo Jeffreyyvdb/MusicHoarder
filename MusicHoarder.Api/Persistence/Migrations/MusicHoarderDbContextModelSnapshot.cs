@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203172938_IndexAppliedMetadataChangesBySourceAndTime";
+    public override string LastMigrationId => "20261203175500_AddSpotifyLikeMirrorPending";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2944,6 +2944,50 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SongVideoCandidateSets");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.SpotifyLikeMirror", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool?>("LastSyncedLiked")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool?>("PendingLiked")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime?>("ResolveAttemptedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("SongId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("SpotifyAccountId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("SpotifyTrackId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SongId");
+
+                b.HasIndex("OwnerUserId", "SongId")
+                    .IsUnique();
+
+                b.ToTable("SpotifyLikeMirrors");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SpotifySettings", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2963,6 +3007,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("ConnectedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("GrantedScopes")
+                    .HasColumnType("text");
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
@@ -3824,6 +3871,17 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.SongVideoCandidateSet", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Persistence.SongMetadata", "Song")
+                    .WithMany()
+                    .HasForeignKey("SongId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Song");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.SpotifyLikeMirror", b =>
             {
                 b.HasOne("MusicHoarder.Api.Persistence.SongMetadata", "Song")
                     .WithMany()

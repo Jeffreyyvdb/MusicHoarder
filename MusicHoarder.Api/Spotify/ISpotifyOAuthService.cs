@@ -20,6 +20,7 @@ public record SpotifyStatusResult(
     bool Connected,
     DateTime? ConnectedAt,
     bool HasCredentials,
-    bool TokenExpired);
+    bool TokenExpired,
+    bool CanSaveLikes = false);
 
 public record SpotifyCredentialsResult(string? ClientId, bool HasClientSecret);
