@@ -54,13 +54,14 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
     {
         var name = $"mh_template_{Guid.NewGuid():N}";
         var template = new PostgresTestDatabase(name, ConnectionStringFor(name));
+        // Registered before the migration so a template whose migration fails is dropped too.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => template.DisposeAsync().AsTask().GetAwaiter().GetResult();
         await using (var db = template.NewContext())
             await db.Database.MigrateAsync();
         // Postgres copies a template only while nothing is connected to it, and the pool keeps the
         // migration's connection open.
         await using (var pooled = new NpgsqlConnection(template._connectionString))
             NpgsqlConnection.ClearPool(pooled);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => template.DisposeAsync().AsTask().GetAwaiter().GetResult();
         return name;
     }
 
