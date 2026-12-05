@@ -25,7 +25,7 @@
     seenMessageId,
     startsDay
   } from '#lib/chat/chat-text.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -47,6 +47,7 @@
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
+  const canRequest = $derived(canRequestMusic(user));
 
   let conversation = $state<ChatConversation | null>(null);
   let messages = $state<ChatMessage[]>([]);
@@ -356,7 +357,7 @@
                 {message}
                 continues={continuesRun(previous, message) && !startsDay(previous, message)}
                 lastOfRun={!next || !continuesRun(message, next) || startsDay(message, next)}
-                onadd={admin ? addToLibrary : undefined}
+                onadd={canRequest ? addToLibrary : undefined}
               />
               {#if message.id === seenId}
                 <p
@@ -381,6 +382,6 @@
   {/if}
 </div>
 
-{#if admin}
+{#if canRequest}
   <AddFromUrlDialog bind:open={addOpen} initialUrl={addUrl} />
 {/if}

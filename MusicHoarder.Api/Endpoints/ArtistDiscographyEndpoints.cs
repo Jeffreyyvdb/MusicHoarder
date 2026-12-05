@@ -10,6 +10,7 @@ using MusicHoarder.Api.Listening;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Wishlist;
 
@@ -17,34 +18,43 @@ namespace MusicHoarder.Api.Endpoints;
 
 /// <summary>
 /// An artist's discography (every release the catalog lists, against what the owner has), "Get album"
-/// / "Get discography", and following artists for their new releases. Admin-only: these queue
-/// downloads, and the discography reads a third-party catalog for the instance.
+/// / "Get discography", and following artists for their new releases. For any account that may
+/// download: each works on the caller's own songs, follows and wishlist. Saying which catalog artist a
+/// library name is (<c>catalog-link</c>) writes an instance-wide row, so that one is the admin's.
 /// </summary>
 public static class ArtistDiscographyEndpoints
 {
     public static IEndpointRouteBuilder MapArtistDiscographyEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/artists").RequireAdmin().WithTags("Artists");
+        var group = app.MapGroup("/api/artists").WithTags("Artists");
 
         group.MapGet("/discography", GetDiscography)
-            .WithSummary("The artist's catalog releases, folded by edition, with what the owner has of each.");
+            .WithSummary("The artist's catalog releases, folded by edition, with what the owner has of each.")
+            .RequireCapability(Capability.DownloadMusic);
         group.MapPost("/catalog-link", ChooseCatalogArtist)
-            .WithSummary("Says which catalog artist a library artist is, when the name alone could not prove it.");
+            .WithSummary("Says which catalog artist a library artist is, when the name alone could not prove it.")
+            .RequireAdmin();
         group.MapPost("/acquire", Acquire)
-            .WithSummary("Queues the missing tracks of one or more releases (\"Get album\", \"Get discography\").");
+            .WithSummary("Queues the missing tracks of one or more releases (\"Get album\", \"Get discography\").")
+            .RequireMusicRequest();
         group.MapGet("/search", Search)
-            .WithSummary("Catalog artists by name, for following an artist that is not in the library yet.");
+            .WithSummary("Catalog artists by name, for following an artist that is not in the library yet.")
+            .RequireCapability(Capability.DownloadMusic);
 
         group.MapGet("/following", ListFollowing)
-            .WithSummary("Followed artists and the releases the monitor found for them.");
+            .WithSummary("Followed artists and the releases the monitor found for them.")
+            .RequireCapability(Capability.DownloadMusic);
         group.MapPost("/following", Follow)
-            .WithSummary("Follows a catalog artist; what it has released so far becomes the baseline.");
-        group.MapPatch("/following/{id:int}", UpdateFollow);
-        group.MapDelete("/following/{id:int}", Unfollow);
+            .WithSummary("Follows a catalog artist; what it has released so far becomes the baseline.")
+            .RequireMusicRequest();
+        group.MapPatch("/following/{id:int}", UpdateFollow).RequireMusicRequest();
+        group.MapDelete("/following/{id:int}", Unfollow).RequireMusicRequest();
         group.MapPost("/following/{id:int}/check", CheckOne)
-            .WithSummary("Checks one followed artist for new releases now.");
+            .WithSummary("Checks one followed artist for new releases now.")
+            .RequireMusicRequest();
         group.MapGet("/suggestions", ListSuggestions)
-            .WithSummary("Artists the caller has been listening to lately and does not follow yet.");
+            .WithSummary("Artists the caller has been listening to lately and does not follow yet.")
+            .RequireCapability(Capability.DownloadMusic);
 
         return app;
     }
@@ -59,8 +69,10 @@ public static class ArtistDiscographyEndpoints
     public sealed record CatalogLinkRequest(string Artist, string DeezerArtistId);
 
     internal static async Task<IResult> ChooseCatalogArtist(
-        CatalogLinkRequest body, ArtistCatalogResolver resolver, CancellationToken ct)
+        CatalogLinkRequest body, ArtistCatalogResolver resolver, ICurrentUserAccessor currentUser, CancellationToken ct)
     {
+        if (!LibraryOwner.Owns(currentUser.UserId))
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (string.IsNullOrWhiteSpace(body.Artist) || string.IsNullOrWhiteSpace(body.DeezerArtistId))
             return Results.BadRequest(new { message = "artist and deezerArtistId are required" });
         ArtistCatalogLink? link;
@@ -101,7 +113,12 @@ public static class ArtistDiscographyEndpoints
     {
         var opts = options.Value;
         if (!opts.EnableWishlistDownloads)
-            return Results.Conflict(new { message = "Downloads are off on this server (MusicEnricher:EnableWishlistDownloads)." });
+            return Results.Conflict(new
+            {
+                message = HostDetails.VisibleTo(currentUser.User)
+                    ? "Downloads are off on this server (MusicEnricher:EnableWishlistDownloads)."
+                    : "Downloads are disabled on this server.",
+            });
         if (string.IsNullOrWhiteSpace(body.Artist) || body.Releases is not { Count: > 0 })
             return Results.BadRequest(new { message = "artist and at least one release are required" });
 
@@ -139,7 +156,7 @@ public static class ArtistDiscographyEndpoints
         }
 
         var queued = results.Sum(r => r.Queued + r.Requeued);
-        var jobStarted = queued > 0 && jobManager.TryStartJob(JobType.Download, out _, out _);
+        var jobStarted = queued > 0 && DownloadKick.For(jobManager, currentUser.UserId, out _);
         return Results.Ok(new
         {
             queued,
@@ -227,8 +244,11 @@ public static class ArtistDiscographyEndpoints
     /// asks the catalog, so it is cheap enough for the Artists page to call on every visit. An artist
     /// without a trusted link comes back without an id, and following it goes through its page.
     /// </summary>
-    internal static async Task<IResult> ListSuggestions(MusicHoarderDbContext db, CancellationToken ct)
+    internal static async Task<IResult> ListSuggestions(MusicHoarderDbContext db, ICurrentUserAccessor currentUser, CancellationToken ct)
     {
+        // The stored links were proven against the library owner's songs; anyone else is linked only
+        // through their own follows, or the links would tell them which artists that library holds.
+        var readsLinks = LibraryOwner.Owns(currentUser.UserId);
         var now = DateTime.UtcNow;
         var from = now - ArtistSuggestions.Window;
         var plays = await db.ListeningEvents.AsNoTracking()
@@ -242,10 +262,12 @@ public static class ArtistDiscographyEndpoints
         // A follow is a catalog id, so a library spelling linked to that id ("ASAP Rocky" for a follow
         // made as "A$AP Rocky") is followed too.
         var followedIds = follows.Select(f => f.DeezerArtistId).ToList();
-        var linkedToFollowed = await TrustedLinks(db)
-            .Where(l => l.DeezerArtistId != null && followedIds.Contains(l.DeezerArtistId))
-            .Select(l => l.ArtistKey)
-            .ToListAsync(ct);
+        var linkedToFollowed = readsLinks
+            ? await TrustedLinks(db)
+                .Where(l => l.DeezerArtistId != null && followedIds.Contains(l.DeezerArtistId))
+                .Select(l => l.ArtistKey)
+                .ToListAsync(ct)
+            : [];
         var followedKeys = follows
             .SelectMany(f => new[] { f.ArtistKey, ArtistSuggestions.KeyOf(f.Name) })
             .Concat(linkedToFollowed)
@@ -257,13 +279,16 @@ public static class ArtistDiscographyEndpoints
             return Results.Ok(new ArtistSuggestionsResponse([]));
 
         var keys = ranked.Select(r => r.Key).ToList();
-        var links = await TrustedLinks(db)
-            .Where(l => keys.Contains(l.ArtistKey))
-            .Select(l => new { l.ArtistKey, l.DeezerArtistId })
-            .ToListAsync(ct);
-        var idByKey = links
-            .GroupBy(l => l.ArtistKey, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().DeezerArtistId, StringComparer.Ordinal);
+        var idByKey = readsLinks
+            ? (await TrustedLinks(db)
+                    .Where(l => keys.Contains(l.ArtistKey))
+                    .Select(l => new { l.ArtistKey, l.DeezerArtistId })
+                    .ToListAsync(ct))
+                .GroupBy(l => l.ArtistKey, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First().DeezerArtistId, StringComparer.Ordinal)
+            : follows
+                .GroupBy(f => f.ArtistKey, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (string?)g.First().DeezerArtistId, StringComparer.Ordinal);
 
         return Results.Ok(new ArtistSuggestionsResponse(ranked
             .Select(r => new ArtistSuggestion(r.Artist, r.Plays, r.Songs, r.LastPlayedAtUtc, idByKey.GetValueOrDefault(r.Key)))

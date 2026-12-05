@@ -22,7 +22,7 @@
   import { localPlayback } from '#lib/stores/player.svelte.ts';
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
-  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import {
     buildArtistGroups,
     type ApiSong,
@@ -116,7 +116,7 @@
   // Beyond the library: the admin can search the music catalog for what they typed (⌘↵, or the
   // last row), hear a result and queue its download without leaving the palette. Only on request,
   // because every catalog search is a call to an outside service.
-  const canSearchCatalog = $derived(isAdmin(page.data.user));
+  const canSearchCatalog = $derived(canRequestMusic(page.data.user));
   const MIN_CATALOG_QUERY = 2;
   // Never for the easter egg or a `looping:<key>` query: the key must not leave the device.
   const offersCatalog = $derived.by(

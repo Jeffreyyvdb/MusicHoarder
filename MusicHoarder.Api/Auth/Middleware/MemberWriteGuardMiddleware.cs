@@ -98,6 +98,26 @@ public sealed partial class MemberWriteGuardMiddleware
         Playlist("PUT", "/songs"),
         Playlist("DELETE", @"/songs/\d+"),
 
+        // Asking for music, for an account the admin has let download. Every one of these reads or
+        // writes the caller's own wishlist, sources and follows through the per-user query filter, and
+        // what it queues is fetched into the caller's own library. One rule per verb and shape, ids as
+        // digits: the operator's neighbours (/api/wishlist/download, /complete-albums,
+        // /api/artists/catalog-link, /api/albums/tracks/{id}/acquire) match none of them.
+        Request("POST", "/api/wishlist/sources"),
+        Request("PATCH", @"/api/wishlist/sources/\d+"),
+        Request("DELETE", @"/api/wishlist/sources/\d+"),
+        Request("POST", @"/api/wishlist/items/\d+/retry"),
+        Request("POST", "/api/wishlist/items/retry-failed"),
+        Request("DELETE", @"/api/wishlist/items/\d+"),
+        Request("POST", "/api/import/resolve"),
+        Request("POST", "/api/import"),
+        Request("POST", "/api/discover/resolve"),
+        Request("POST", "/api/artists/acquire"),
+        Request("POST", "/api/artists/following"),
+        Request("PATCH", @"/api/artists/following/\d+"),
+        Request("DELETE", @"/api/artists/following/\d+"),
+        Request("POST", @"/api/artists/following/\d+/check"),
+
         // A public share link's open/play beacons. Anyone on the internet holding the link may send
         // these, so a member who happens to be signed in when they open one must too — otherwise
         // their visit silently goes uncounted. They write a ShareVisit row and nothing else.
@@ -176,6 +196,13 @@ public sealed partial class MemberWriteGuardMiddleware
     /// <summary><c>/api/playlists/{id}</c> plus an exact tail (a regex fragment, e.g. <c>/songs/\d+</c>).</summary>
     private static WriteRule Playlist(string method, string tailPattern) =>
         new(method, new Regex($@"^/api/playlists/\d+{tailPattern}/?$", RegexOptions.IgnoreCase), Capability.None);
+
+    /// <summary>
+    /// One exact request route (a regex with literal slashes and <c>\d+</c> ids), for a holder of
+    /// <see cref="Capability.DownloadMusic"/>.
+    /// </summary>
+    private static WriteRule Request(string method, string pathPattern) =>
+        new(method, new Regex($"^{pathPattern}/?$", RegexOptions.IgnoreCase), Capability.DownloadMusic);
 
     /// <summary><c>/api/share/{token}/{leaf}</c>, with the token one path segment.</summary>
     private static Regex ShareBeacon(string leafPattern) =>

@@ -114,13 +114,38 @@ public class ArtistSuggestionsTests
         }
 
         var admin = new CurrentUser(TestUsers.OwnerId, "a@test.local", UserRole.Admin, "Admin");
-        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(admin));
-        var result = await ArtistDiscographyEndpoints.ListSuggestions(db, CancellationToken.None);
+        var accessor = new TestCurrentUserAccessor(admin);
+        await using var db = new MusicHoarderDbContext(options, accessor);
+        var result = await ArtistDiscographyEndpoints.ListSuggestions(db, accessor, CancellationToken.None);
 
         var suggestions = Assert.IsType<Ok<ArtistSuggestionsResponse>>(result).Value!.Suggestions;
         Assert.Equal(["Followed By A Friend", "Linked One", "Unproven"], suggestions.Select(s => s.Artist).Order());
         Assert.Equal("42", suggestions.Single(s => s.Artist == "Linked One").DeezerArtistId);
         Assert.Null(suggestions.Single(s => s.Artist == "Unproven").DeezerArtistId);
+    }
+
+    [Fact]
+    public async Task A_members_suggestions_never_name_the_catalog_artist_the_library_owners_songs_proved()
+    {
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var at = DateTime.UtcNow.AddDays(-1);
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            for (var i = 0; i < 3; i++)
+                seed.ListeningEvents.Add(Event(TestUsers.FriendId, i, "Linked One", at));
+            seed.ArtistCatalogLinks.Add(
+                new ArtistCatalogLink { ArtistKey = "linked one", Status = ArtistCatalogLinkStatus.Linked, DeezerArtistId = "42" });
+            await seed.SaveChangesAsync();
+        }
+
+        var accessor = new TestCurrentUserAccessor(new CurrentUser(TestUsers.FriendId, "m@test.local", UserRole.Member, "Member"));
+        await using var db = new MusicHoarderDbContext(options, accessor);
+        var result = await ArtistDiscographyEndpoints.ListSuggestions(db, accessor, CancellationToken.None);
+
+        var suggestion = Assert.Single(Assert.IsType<Ok<ArtistSuggestionsResponse>>(result).Value!.Suggestions);
+        Assert.Equal("Linked One", suggestion.Artist);
+        Assert.Null(suggestion.DeezerArtistId);
     }
 
     private static ListeningEventRow Play(int songId, string artist, int daysAgo, string? albumArtist = null) =>

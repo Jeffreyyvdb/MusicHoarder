@@ -55,7 +55,7 @@ public class YtDlpDownloadProvider(
         var opts = options.Value;
         var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
 
-        await using var cookies = await cookieJar.AcquireAsync(ct);
+        await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {
@@ -64,7 +64,7 @@ public class YtDlpDownloadProvider(
             var target = DirectUrl(req);
             if (target is null)
             {
-                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, cookiesPath, ct);
+                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, cookiesPath, anonymous: !req.IsLibraryOwner, ct);
                 if (picked is null)
                     return nothingToDownload!;
                 target = ImportUrlParser.YouTubeWatchUrl(picked.Id);
@@ -135,6 +135,8 @@ public class YtDlpDownloadProvider(
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (!req.IsLibraryOwner)
+            psi.ArgumentList.Add("--ignore-config");
         psi.ArgumentList.Add("--no-playlist");
         psi.ArgumentList.Add("--no-progress");
         // Never backdate the staged file to YouTube's Last-Modified header: recovery uses mtime to
@@ -182,9 +184,11 @@ public class YtDlpDownloadProvider(
             psi.ArgumentList.Add("--cookies");
             psi.ArgumentList.Add(cookiesPath);
         }
-        // Power-user escape hatch: extra extractor-args / proxy flags without a code change.
-        foreach (var extra in SplitArgs(opts.YtDlpExtraArgs))
-            psi.ArgumentList.Add(extra);
+        if (req.IsLibraryOwner)
+        {
+            foreach (var extra in SplitArgs(opts.YtDlpExtraArgs))
+                psi.ArgumentList.Add(extra);
+        }
         psi.ArgumentList.Add("-o");
         psi.ArgumentList.Add(outputTemplate);
         psi.ArgumentList.Add(target);
@@ -217,9 +221,9 @@ public class YtDlpDownloadProvider(
     /// the result to hand back when there is nothing to download: Missing lets the next provider try.
     /// </summary>
     private async Task<(MusicVideoDownloader.SearchCandidate? Picked, DownloadResult? NothingToDownload)> ResolveSearchAsync(
-        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, CancellationToken ct)
+        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, bool anonymous, CancellationToken ct)
     {
-        var outcome = await YtDlpSearch.RunAsync(opts, req, cookiesPath, ct);
+        var outcome = await YtDlpSearch.RunAsync(opts, req, cookiesPath, ct, anonymous: anonymous);
         var query = YtDlpSearch.BuildQuery(req);
 
         switch (outcome.Status)

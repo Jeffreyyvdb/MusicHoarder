@@ -1,5 +1,3 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -94,7 +92,8 @@ public class DemoReadAccessTests
     {
         var (status, error) = await Invoke(TestCurrentUserAccessor.FriendUser, "GET", route);
         Assert.Equal(StatusCodes.Status403Forbidden, status);
-        Assert.Equal("admin_required", error);
+        // The wishlist is a member's too, once the admin lets them download.
+        Assert.Equal(route.StartsWith("/api/wishlist", StringComparison.Ordinal) ? "capability_required" : "admin_required", error);
     }
 
     [Theory]
@@ -230,7 +229,7 @@ public class DemoReadAccessTests
         var services = new ServiceCollection();
         services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(caller));
         services.AddLogging();
-        var http = new DefaultHttpContext { RequestServices = new DummyServices(services.BuildServiceProvider()) };
+        var http = new DefaultHttpContext { RequestServices = new InertServices(services.BuildServiceProvider()) };
         http.Request.Method = method;
         http.Response.Body = new MemoryStream();
         http.SetEndpoint(endpoint);
@@ -244,30 +243,6 @@ public class DemoReadAccessTests
         if (text.Length == 0) return null;
         using var doc = System.Text.Json.JsonDocument.Parse(text);
         return doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : null;
-    }
-
-    /// <summary>
-    /// Resolves what is registered and hands out an inert stand-in for everything else, so a
-    /// handler's service parameters bind without the services behind them.
-    /// </summary>
-    private sealed class DummyServices(IServiceProvider inner) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            var real = inner.GetService(serviceType);
-            if (real is not null) return real;
-            if (serviceType.IsInterface)
-                return DispatchProxy.Create(serviceType, typeof(ThrowingProxy));
-            if (serviceType.IsClass && !serviceType.IsAbstract)
-                return RuntimeHelpers.GetUninitializedObject(serviceType);
-            return null;
-        }
-    }
-
-    public class ThrowingProxy : DispatchProxy
-    {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            throw new InvalidOperationException("Dummy service used: the handler was reached.");
     }
 
     private sealed class TestRouteBuilder(IServiceProvider inner) : IEndpointRouteBuilder

@@ -278,7 +278,7 @@
     {
       key: 'DownloadMusic',
       label: 'Request downloads',
-      hint: 'Not wired up yet — the download pipeline is still yours alone.'
+      hint: 'Requests land in their own library, not yours. No album completion or Spotify subscriptions.'
     },
     {
       key: 'ManageOwnShares',

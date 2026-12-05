@@ -25,7 +25,8 @@ public record DownloadRequest(
     int DurationMs,
     string DestinationDirectory,
     string? SpotifyTrackId = null,
-    string? SourceUrl = null);
+    string? SourceUrl = null,
+    bool IsLibraryOwner = true);
 
 /// <summary>
 /// Outcome of a download attempt. Three failure kinds, and a provider chain treats them differently:

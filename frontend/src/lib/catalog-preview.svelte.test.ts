@@ -144,6 +144,13 @@ describe('the full song', () => {
     expect(api.resolve).not.toHaveBeenCalled();
   });
 
+  it('is never looked up when the account may not audition it', () => {
+    preview.toggle(one, false);
+    reach(5);
+    expect(api.resolve).not.toHaveBeenCalled();
+    expect(preview.full.status).toBe('waiting');
+  });
+
   it('becomes available once the lookup succeeds, then plays from the start', async () => {
     preview.toggle(one);
     expect(preview.full.status).toBe('waiting');

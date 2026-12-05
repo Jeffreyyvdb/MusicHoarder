@@ -89,6 +89,28 @@ public sealed class ArtistCatalogResolver(
         return new ArtistCatalogResolution(link, candidates);
     }
 
+    /// <summary>
+    /// The same-name candidates as unconfirmed, for a caller whose library may not decide the link.
+    /// Links are instance-wide and were proven against the library owner's songs, so this neither reads
+    /// a stored one (it would say what that library holds) nor proves or stores anything.
+    /// </summary>
+    public async Task<ArtistCatalogResolution> CandidatesOnlyAsync(string artistName, CancellationToken ct)
+    {
+        var key = TitleNormalizer.NormalizeForSearch(artistName);
+        var candidates = await CandidatesAsync(artistName, ct);
+        var likeliest = candidates.FirstOrDefault();
+        return new ArtistCatalogResolution(
+            new ArtistCatalogLink
+            {
+                ArtistKey = key,
+                Status = likeliest is null ? ArtistCatalogLinkStatus.NotFound : ArtistCatalogLinkStatus.Unconfirmed,
+                Name = likeliest?.Name,
+                PictureUrl = likeliest?.PictureUrlLarge ?? likeliest?.PictureUrl,
+                Fans = likeliest?.Fans ?? 0,
+            },
+            candidates);
+    }
+
     /// <summary>A person's pick wins over any search, and is never re-checked.</summary>
     public async Task<ArtistCatalogLink?> ChooseAsync(string artistName, string deezerArtistId, CancellationToken ct)
     {

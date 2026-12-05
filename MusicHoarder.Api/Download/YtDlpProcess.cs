@@ -15,8 +15,10 @@ internal static class YtDlpProcess
     /// <summary>
     /// A yt-dlp command with the common flags applied. <paramref name="includeThrottle"/> adds the
     /// sleep intervals: they exist to pace bulk downloads and only add latency to a metadata call.
+    /// Anonymous invocations omit the operator's cookies and extra arguments and disable yt-dlp config files.
     /// </summary>
-    public static ProcessStartInfo Create(MusicEnricherOptions opts, string? cookiesPath, bool includeThrottle)
+    public static ProcessStartInfo Create(
+        MusicEnricherOptions opts, string? cookiesPath, bool includeThrottle, bool anonymous = false)
     {
         var psi = new ProcessStartInfo(opts.YtDlpPath)
         {
@@ -25,6 +27,8 @@ internal static class YtDlpProcess
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (anonymous)
+            psi.ArgumentList.Add("--ignore-config");
         psi.ArgumentList.Add("--no-playlist");
         psi.ArgumentList.Add("--no-progress");
         if (includeThrottle && opts.DownloadSleepSeconds > 0)
@@ -42,13 +46,16 @@ internal static class YtDlpProcess
             psi.ArgumentList.Add("--ffmpeg-location");
             psi.ArgumentList.Add(opts.FfmpegPath);
         }
-        if (cookiesPath is not null)
+        if (!anonymous && cookiesPath is not null)
         {
             psi.ArgumentList.Add("--cookies");
             psi.ArgumentList.Add(cookiesPath);
         }
-        foreach (var extra in YtDlpDownloadProvider.SplitArgs(opts.YtDlpExtraArgs))
-            psi.ArgumentList.Add(extra);
+        if (!anonymous)
+        {
+            foreach (var extra in YtDlpDownloadProvider.SplitArgs(opts.YtDlpExtraArgs))
+                psi.ArgumentList.Add(extra);
+        }
         return psi;
     }
 

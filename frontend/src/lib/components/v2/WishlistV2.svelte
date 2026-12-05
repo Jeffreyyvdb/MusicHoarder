@@ -106,6 +106,14 @@
     SlidersHorizontal,
     X
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import {
+    hasRequestsInFlight,
+    hasSourcesSyncing,
+    onWishlistActivity,
+    watchRequestsInFlight
+  } from '#lib/wishlist-progress.ts';
   import {
     albumCompletionSummary,
     fetchWishlist,
@@ -128,6 +136,7 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { retryFailedSummary, wishlistCountLabel } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
 
   type Filter = WishlistItemStatus | 'All';
@@ -163,6 +172,10 @@
   let total = $state(0);
   // Album completion's queue, kept apart from the list you curated. Collapsed by default: it's
   // machinery you occasionally want to inspect, not something to scroll past every visit.
+  // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
+  // whole instance, so they are the admin's; a member requests and retries their own items.
+  const admin = $derived(isAdmin(page.data.user));
+
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
@@ -320,12 +333,15 @@
       // outnumber real wishlist rows by orders of magnitude and would consume every page.
       const [mine, fill] = await Promise.all([
         fetchWishlist(status, 0, 200, 'user'),
-        fetchWishlist(status, 0, 200, 'albumfill')
+        admin
+          ? fetchWishlist(status, 0, 200, 'albumfill')
+          : Promise.resolve({ items: [] as WishlistItem[], total: 0 })
       ]);
       items = mine.items;
       total = mine.total;
       albumFillItems = fill.items;
       albumFillTotal = fill.total;
+      unfilteredInFlight = mine.hasOutstanding ?? hasRequestsInFlight(mine.items);
     } catch (err) {
       if (!quiet) {
         error = err instanceof Error ? err.message : 'Failed to load wishlist';
@@ -348,7 +364,9 @@
   });
 
   // Live download progress: refresh the list when a download run finishes.
+  // Non-admins receive only idle SSE frames from /api/enrichment/progress, so skip the stream for them.
   $effect(() => {
+    if (!admin) return;
     let wasRunning = false;
     const close = openProgressStream((snapshot) => {
       progress = snapshot;
@@ -363,12 +381,32 @@
     return () => close();
   });
 
+  // Reload when a track or playlist is added from another surface (e.g. the top bar's Add from link).
+  $effect(() =>
+    onWishlistActivity(() => {
+      void loadItems(true);
+      void loadSources();
+    })
+  );
+
   // While a download run is active, poll the list so rows move Pending → Downloading → Downloaded
   // live instead of only refreshing once the run completes. Quiet reload = no spinner flicker.
   $effect(() => {
     if (!downloadingNow) return;
     return poll(() => void loadItems(true), 3000);
   });
+
+  // Nobody but an admin is told about a run, so their own waiting rows (regardless of active status
+  // filter) keep the list fresh, and so does a source just added whose rows have not saved yet.
+  let unfilteredInFlight = $state(false);
+  const sourcesSyncing = $derived(!admin && hasSourcesSyncing(sources));
+  const requestsInFlight = $derived(!admin && (unfilteredInFlight || sourcesSyncing));
+  $effect(() =>
+    watchRequestsInFlight(requestsInFlight, async () => {
+      if (sourcesSyncing) await loadSources();
+      await loadItems(true);
+    })
+  );
 
   async function onTriggerDownload() {
     triggering = true;
@@ -390,10 +428,9 @@
     retryingFailed = true;
     banner = null;
     try {
-      const { reset } = await retryFailedWishlistItems();
       banner = {
         type: 'success',
-        message: `Requeued ${reset} item${reset === 1 ? '' : 's'} — use “Download now” to retry.`
+        message: retryFailedSummary(await retryFailedWishlistItems(), admin)
       };
       await loadItems();
     } catch (err) {
@@ -586,7 +623,9 @@
 
   const downloadingNow = $derived(progress?.download?.status === 'Running');
   // Show the toggle/hint only when the feature is available on this deployment.
-  const showAutoDownloadControl = $derived(downloadsEnabled === true && autoDownload !== null);
+  const showAutoDownloadControl = $derived(
+    admin && downloadsEnabled === true && autoDownload !== null
+  );
   const sectionsPending = $derived(!compact && !(sourcesSettled && settingsSettled));
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
@@ -617,9 +656,8 @@
     // Nothing until the list has loaded: "0 queued" over a spinner is not a status.
     if (error) return undefined;
     if (loading) return null;
-    const n = visibleTotal.toLocaleString();
     const parts = [
-      statusFilter === 'All' ? `${n} queued` : `${n} ${STATUS_LABEL[statusFilter].toLowerCase()}`
+      wishlistCountLabel(visibleTotal, statusFilter === 'All' ? null : STATUS_LABEL[statusFilter])
     ];
     if (failedCount > 0) parts.push(`${failedCount.toLocaleString()} failed`);
     if (downloadingNow) parts.push(`downloading ${progress?.downloaded ?? 0}`);
@@ -646,15 +684,17 @@
 
 {#snippet downloadAction()}
   {#if compact}
-    <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
-    <Button
-      size="icon"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-      aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
-    </Button>
+    {#if admin}
+      <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
+      <Button
+        size="icon"
+        onclick={onTriggerDownload}
+        disabled={triggering || downloadingNow}
+        aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
+      >
+        {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
+      </Button>
+    {/if}
   {:else}
     <Button
       variant="outline"
@@ -669,24 +709,26 @@
         />{/if}
       <span class="text-nav-sm">Retry failed</span>
     </Button>
-    <Button
-      size="sm"
-      class="h-8 gap-1.5 px-2.5"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
-          class="size-4"
-        />{/if}
-      <!-- Sized for a three-digit "Downloading 000…" from the start: the run's status arrives
-           after the page, and the label growing then pushed Retry failed and the title aside. -->
-      <span class="text-nav-sm inline-grid text-center tabular-nums">
-        <span class="invisible col-start-1 row-start-1" aria-hidden="true">Downloading 000…</span>
-        <span class="col-start-1 row-start-1"
-          >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
-        >
-      </span>
-    </Button>
+    {#if admin}
+      <Button
+        size="sm"
+        class="h-8 gap-1.5 px-2.5"
+        onclick={onTriggerDownload}
+        disabled={triggering || downloadingNow}
+      >
+        {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
+            class="size-4"
+          />{/if}
+        <!-- Sized for a three-digit "Downloading 000…" from the start: the run's status arrives
+             after the page, and the label growing then pushed Retry failed and the title aside. -->
+        <span class="text-nav-sm inline-grid text-center tabular-nums">
+          <span class="invisible col-start-1 row-start-1" aria-hidden="true">Downloading 000…</span>
+          <span class="col-start-1 row-start-1"
+            >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+          >
+        </span>
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -1124,22 +1166,26 @@
           >
         </div>
         {#if item.lastError && failed}
-          {@const why = describeDownloadError(item.lastError)}
-          <p class="text-footnote mt-0.5 md:text-xs">
-            <span class="text-destructive-text">{why.summary}</span>
-            {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
-          </p>
-          <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
-          <details class="text-footnote relative z-10 md:text-xs">
-            <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
-            <summary
-              class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
-            >
-              Details
-            </summary>
-            <pre
-              class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
-          </details>
+          {#if admin}
+            {@const why = describeDownloadError(item.lastError)}
+            <p class="text-footnote mt-0.5 md:text-xs">
+              <span class="text-destructive-text">{why.summary}</span>
+              {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
+            </p>
+            <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
+            <details class="text-footnote relative z-10 md:text-xs">
+              <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
+              <summary
+                class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
+              >
+                Details
+              </summary>
+              <pre
+                class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+            </details>
+          {:else}
+            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{item.lastError}</p>
+          {/if}
         {/if}
         {#if item.status === 'Failed'}
           <div class="text-footnote text-muted-foreground mt-0.5 truncate md:text-xs">

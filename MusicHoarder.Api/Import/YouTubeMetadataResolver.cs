@@ -6,6 +6,7 @@ using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Import;
 
@@ -31,9 +32,10 @@ public interface IYouTubeMetadataResolver
     /// <summary>
     /// Probes a YouTube URL for a title/artist/duration/thumbnail guess so the URL-import preview can be
     /// pre-filled (the owner then edits before confirming). Returns a <see cref="YouTubeProbeOutcome"/> that
-    /// is either a success or a classified failure the caller can surface.
+    /// is either a success or a classified failure the caller can surface. Only the library owner's probes
+    /// (<paramref name="requestedBy"/>) are signed in with the instance's cookies.
     /// </summary>
-    Task<YouTubeProbeOutcome> ProbeAsync(string url, CancellationToken ct = default);
+    Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -50,50 +52,32 @@ public sealed class YouTubeMetadataResolver(
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
 
-    public async Task<YouTubeProbeOutcome> ProbeAsync(string url, CancellationToken ct = default)
+    public async Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(url)) return YouTubeProbeOutcome.Failed(null, null);
         var opts = options.Value;
 
-        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var forOwner = LibraryOwner.Owns(requestedBy);
+        await using var cookies = forOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {
-            var psi = new ProcessStartInfo(opts.YtDlpPath)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
+            var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous: !forOwner);
             psi.ArgumentList.Add("--dump-single-json");
             psi.ArgumentList.Add("--skip-download");
-            psi.ArgumentList.Add("--no-playlist");
             psi.ArgumentList.Add("--no-warnings");
-            if (cookiesPath is not null)
-            {
-                psi.ArgumentList.Add("--cookies");
-                psi.ArgumentList.Add(cookiesPath);
-            }
-            foreach (var extra in YtDlpDownloadProvider.SplitArgs(opts.YtDlpExtraArgs))
-                psi.ArgumentList.Add(extra);
             psi.ArgumentList.Add(url.Trim());
 
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(ProbeTimeout);
-            var token = timeoutCts.Token;
-
-            using var process = new Process { StartInfo = psi };
-            process.Start();
-            var outputTask = process.StandardOutput.ReadToEndAsync(token);
-            var errorTask = process.StandardError.ReadToEndAsync(token);
-            await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(token));
-
-            var stderr = errorTask.Result.Trim();
+            var (timedOut, exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ProbeTimeout, ct);
+            if (timedOut)
+            {
+                logger.LogWarning("yt-dlp probe timed out after {Seconds}s for {Url}", ProbeTimeout.TotalSeconds, LogSanitizer.ForLog(url));
+                return YouTubeProbeOutcome.Failed("Timed out reading the video.", null);
+            }
 
             // Trust parseable stdout regardless of exit code: yt-dlp can emit the full JSON and THEN crash
             // on exit (e.g. saving a read-only cookies file), so a non-zero exit doesn't mean no result.
-            var parsed = string.IsNullOrWhiteSpace(outputTask.Result) ? null : Parse(outputTask.Result);
+            var parsed = string.IsNullOrWhiteSpace(stdout) ? null : Parse(stdout);
             if (parsed is not null)
                 return YouTubeProbeOutcome.Success(parsed);
 
@@ -101,18 +85,12 @@ public sealed class YouTubeMetadataResolver(
             // both live at the end, so head-truncation would hide the root cause.
             logger.LogInformation(
                 "yt-dlp probe exited {Code} for {Url}: {Error}",
-                process.ExitCode, LogSanitizer.ForLog(url), LogSanitizer.ForLog(YtDlpErrors.Tail(stderr)));
+                exitCode, LogSanitizer.ForLog(url), LogSanitizer.ForLog(YtDlpErrors.Tail(stderr)));
             return YouTubeProbeOutcome.Failed(YtDlpErrors.Classify(stderr), YtDlpErrors.Tail(stderr));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
-        }
-        catch (OperationCanceledException)
-        {
-            // Our own probe timeout (not the caller's token) — surface it distinctly.
-            logger.LogWarning("yt-dlp probe timed out after {Seconds}s for {Url}", ProbeTimeout.TotalSeconds, LogSanitizer.ForLog(url));
-            return YouTubeProbeOutcome.Failed("Timed out reading the video.", null);
         }
         catch (Win32Exception ex)
         {

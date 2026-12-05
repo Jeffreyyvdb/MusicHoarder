@@ -5,6 +5,7 @@ using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Import;
 
@@ -38,16 +39,17 @@ public interface IYouTubePlaylistReader
     /// <summary>
     /// Lists a YouTube playlist without downloading anything. <paramref name="maxEntries"/> null reads
     /// every video; a small number reads only the first page, which is enough for the name, cover and
-    /// count (the link preview and a new source's row).
+    /// count (the link preview and a new source's row). Only the library owner's reads
+    /// (<paramref name="requestedBy"/>) are signed in with the instance's cookies.
     /// </summary>
-    Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, CancellationToken ct);
+    Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, Guid requestedBy, CancellationToken ct);
 }
 
 /// <summary>
 /// Reads a YouTube playlist with <c>yt-dlp --flat-playlist --dump-single-json</c>: one request per
-/// hundred videos, none per video. Shares the downloader's yt-dlp path, cookies and extra args, so a
-/// playlist the server can download from is one it can list — and a private playlist becomes readable
-/// when the cookies belong to the account that owns it.
+/// hundred videos, none per video. Shares the downloader's yt-dlp path and extra args, and for the
+/// library owner its cookies, so a private playlist of the cookies' account is readable to them alone
+/// (see <see cref="IYtDlpCookieJar"/>).
 /// </summary>
 public sealed class YouTubePlaylistReader(
     IOptions<MusicEnricherOptions> options,
@@ -58,7 +60,7 @@ public sealed class YouTubePlaylistReader(
     private static readonly TimeSpan FullReadTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PreviewTimeout = TimeSpan.FromSeconds(45);
 
-    public async Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, CancellationToken ct)
+    public async Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, Guid requestedBy, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(playlistId)) return YouTubePlaylistOutcome.Failed(null, null);
         var sanitizedPlaylistId = playlistId
@@ -68,11 +70,12 @@ public sealed class YouTubePlaylistReader(
         var opts = options.Value;
         var url = PlaylistUrl(playlistId.Trim());
 
-        await using var cookies = await cookieJar.AcquireAsync(ct);
+        var forOwner = LibraryOwner.Owns(requestedBy);
+        await using var cookies = forOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {
-            var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false);
+            var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous: !forOwner);
             psi.ArgumentList.Add("--flat-playlist");
             psi.ArgumentList.Add("--dump-single-json");
             psi.ArgumentList.Add("--no-warnings");
