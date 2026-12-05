@@ -143,7 +143,7 @@ public sealed class YtDlpCookieJar(
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            var row = await db.YouTubeCookieJars.FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var row = await Row(db.YouTubeCookieJars).FirstOrDefaultAsync(ct).ConfigureAwait(false);
             if (row is null)
                 return false;
             db.YouTubeCookieJars.Remove(row);
@@ -168,7 +168,7 @@ public sealed class YtDlpCookieJar(
             {
                 using var scope = scopeFactory.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-                var row = await db.YouTubeCookieJars.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                var row = await Row(db.YouTubeCookieJars).AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
                 // A null Content is a row the key ring can no longer open: it counts as no upload.
                 _stored = row is { Content: { Length: > 0 } content } ? ToStored(content, row.UploadedAtUtc, row.RefreshedAtUtc) : null;
                 _loaded = true;
@@ -214,7 +214,7 @@ public sealed class YtDlpCookieJar(
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        var row = await db.YouTubeCookieJars.FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var row = await Row(db.YouTubeCookieJars).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (row is null)
         {
             row = new YouTubeCookieJar();
@@ -229,6 +229,12 @@ public sealed class YtDlpCookieJar(
         _stored = ToStored(content, uploadedAtUtc, refreshedAtUtc);
         _loaded = true;
     }
+
+    /// <summary>
+    /// The singleton row by its key. Unfiltered, EF warns on every start that First() may pick any row.
+    /// </summary>
+    private static IQueryable<YouTubeCookieJar> Row(DbSet<YouTubeCookieJar> jars) =>
+        jars.Where(j => j.Id == YouTubeCookieJar.SingletonId);
 
     private static Stored ToStored(string content, DateTime uploadedAtUtc, DateTime? refreshedAtUtc) =>
         new(content, NetscapeCookies.Parse(content).Cookies, uploadedAtUtc, refreshedAtUtc);
