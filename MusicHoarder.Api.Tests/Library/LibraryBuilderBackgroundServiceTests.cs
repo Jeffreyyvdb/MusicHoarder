@@ -79,9 +79,17 @@ public sealed class LibraryBuilderBackgroundServiceTests
             }),
             NullLogger<LibraryBuilderBackgroundService>.Instance);
 
+        var run = new BuildRun(jobs, worker, services, default);
         await worker.StartAsync(default);
-        var token = await builder.Started.Task.WaitAsync(Patience);
-        return new BuildRun(jobs, worker, services, token);
+        try
+        {
+            return run with { BuildToken = await builder.Started.Task.WaitAsync(Patience) };
+        }
+        catch
+        {
+            await run.DisposeAsync();
+            throw;
+        }
     }
 
     private sealed record BuildRun(
