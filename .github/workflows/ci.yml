@@ -103,9 +103,12 @@ jobs:
       # added, which moved the whole band up. 300 is about 50 s over the p95. It fails a change that
       # adds about 100 s to a typical run, or a minute to a slow one; a smaller slowdown has to be
       # caught by watching the trend, because the runners alone vary this job by about 80 s.
+      # 360 since 2026-12-05: main's last six pushes ran 224-300 s (two at 299 s and 300 s), and
+      # PR #870, a frontend-only change, went over at 331 s and 307 s with all 6,370 tests passing.
+      # The Test step alone now runs 124-171 s, up from about 110 s on 2026-12-02.
       - uses: ./.github/actions/budget
         with:
-          seconds: 300
+          seconds: 360
 
   frontend:
     runs-on: ubuntu-latest
