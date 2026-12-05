@@ -89,8 +89,8 @@ export function createLyricsDoc(opts: {
   let loadedGeniusSongId = $state<number | null>(null);
   // The lyrics sources keep gaining lyrics, so a track that had none (or only unsynced ones) when
   // it was enriched can have an LRC today. The background sweep picks that up on a multi-day
-  // backoff; this is for when the user can already see the lyrics at a source. The server asks
-  // every enabled provider (LRCLIB, Apple Music, Genius) in its usual order. The endpoint only ever
+  // backoff; this is for when the user can already see the lyrics at a source. The server runs
+  // the same provider fallback as enrichment (see recheckSongLyrics). The endpoint only ever
   // adds lyrics, so there is nothing to undo.
   let recheckState = $state<'idle' | 'checking' | 'unchanged'>('idle');
   let statusOverride = $state<LyricsStatus | null>(null);

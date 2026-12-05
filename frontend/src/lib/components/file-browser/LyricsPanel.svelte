@@ -260,9 +260,7 @@
       {/if}
     </Button>
     {#if doc.recheckState === 'unchanged'}
-      <p class="text-footnote text-muted-foreground">
-        No lyrics source has anything new for this track yet.
-      </p>
+      <p class="text-footnote text-muted-foreground">No lyrics were added or updated.</p>
     {/if}
   {/if}
 {/snippet}
