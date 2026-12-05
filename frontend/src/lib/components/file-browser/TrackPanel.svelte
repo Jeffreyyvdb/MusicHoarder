@@ -311,7 +311,7 @@
     await lrclibDoc.recheck();
     if (song.id !== id) return;
     if (lrclibDoc.hasAny) toggleMode('lyrics');
-    else toast('LRCLIB still has nothing for this track');
+    else toast('Still no lyrics found for this track');
   }
 
   function findVideo() {
@@ -344,7 +344,7 @@
         ? 'Re-sync these lyrics to the audio and add a pronunciation guide + translation — one go.'
         : 'Transcribe the audio and add a pronunciation guide + translation — one go.'
       : ai.canTranscribe
-        ? 'Transcribe the audio with AI to compare against LRCLIB.'
+        ? 'Transcribe the audio with AI to compare against the fetched lyrics.'
         : 'Generate a pronunciation guide + English translation to sing along.'
   );
   function startEnhance() {
@@ -381,7 +381,7 @@
         : 'Lyrics are fetched automatically after a metadata match.'
   );
   const lyricsOfferActions = $derived([
-    { label: 'Check LRCLIB again', onAction: () => void recheckLyrics() },
+    { label: 'Search for lyrics again', onAction: () => void recheckLyrics() },
     // Picking it here is the confirmation: a second sheet would ask the same question again.
     ...(ai.canEnhance ? [{ label: ai.enhanceLabel, onAction: startEnhance }] : [])
   ]);

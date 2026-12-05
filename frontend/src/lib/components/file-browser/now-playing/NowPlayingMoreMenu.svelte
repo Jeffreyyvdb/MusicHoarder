@@ -100,7 +100,9 @@
 
   const speedOptions = [0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5];
 
-  const recheckLabel = $derived(lrclibDoc.hasAny ? 'Look for synced lyrics' : 'Check LRCLIB again');
+  const recheckLabel = $derived(
+    lrclibDoc.hasAny ? 'Look for synced lyrics' : 'Search for lyrics again'
+  );
   const canRecheck = $derived(isOwner && !lrclibDoc.hasSynced && !ai.confirmedInstrumental);
   const canCheckTiming = $derived(isOwner && lrclibDoc.hasSynced);
   const canPickSource = $derived(isOwner && ai.canCompare);

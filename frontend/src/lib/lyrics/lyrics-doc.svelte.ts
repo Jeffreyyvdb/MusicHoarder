@@ -35,7 +35,7 @@ export type LyricsDoc = ReturnType<typeof createLyricsDoc>;
 /**
  * One lyrics document on screen: its text (as passed in, or fetched when only the flags are
  * known), the Synced/Plain choice, and the two maintenance actions on the stored LRCLIB copy —
- * "Check LRCLIB again" and "Check the timing" — with their results.
+ * "Search for lyrics again" and "Check the timing" — with their results.
  *
  * This used to be LyricsPanel's own state. It moved out so Now Playing can offer those actions
  * from its ⋯ menu and show the timing verdict in the lyrics status row while no panel is mounted
@@ -87,9 +87,10 @@ export function createLyricsDoc(opts: {
   let loadedSyncIssue = $state<string | null>(null);
   let loadedOrigin = $state<LyricsOrigin>('lrclib');
   let loadedGeniusSongId = $state<number | null>(null);
-  // LRCLIB keeps gaining lyrics, so a track that had none (or only unsynced ones) when it was
-  // enriched can have an LRC today. The background sweep picks that up on a multi-day backoff;
-  // this is for when the user can already see the lyrics on lrclib.net. The endpoint only ever
+  // The lyrics sources keep gaining lyrics, so a track that had none (or only unsynced ones) when
+  // it was enriched can have an LRC today. The background sweep picks that up on a multi-day
+  // backoff; this is for when the user can already see the lyrics at a source. The server runs
+  // the same provider fallback as enrichment (see recheckSongLyrics). The endpoint only ever
   // adds lyrics, so there is nothing to undo.
   let recheckState = $state<'idle' | 'checking' | 'unchanged'>('idle');
   let statusOverride = $state<LyricsStatus | null>(null);
