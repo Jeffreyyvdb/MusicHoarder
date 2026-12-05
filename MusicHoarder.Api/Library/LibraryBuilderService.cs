@@ -1214,13 +1214,27 @@ public class LibraryBuilderService(
 
     // A row that moved prunes its old copy, unless another live row still claims that file: rows built
     // before the path guards can share one path, and there the old file is the other row's only copy.
+    // A claim is a DestinationPath, or a PreviousDestinationPath a reset parked it in (for a released
+    // row that copy is the only audio left to rebuild from). The check and the delete run under the
+    // old path's build lock so a build writing there in this batch can't land between them. The lock
+    // is only tried, never waited on: two songs swapping paths would each hold the other's lock.
     private async Task DeleteOldCopyUnlessHeldAsync(MusicHoarderDbContext db, SongMetadata song, CancellationToken ct)
     {
         var oldPath = song.PreviousDestinationPath!;
+        using var oldPathLock = TryAcquireDestinationLock(oldPath);
+        if (oldPathLock is null)
+        {
+            logger.LogWarning(
+                "Keeping {OldPath} after song {SongId} moved away from it: another build is writing that path",
+                oldPath, song.Id);
+            return;
+        }
+
         var holderId = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(s => s.Id != song.Id && s.DeletedAtUtc == null && s.DestinationPath == oldPath)
+            .Where(s => s.Id != song.Id && s.DeletedAtUtc == null
+                && (s.DestinationPath == oldPath || s.PreviousDestinationPath == oldPath))
             .Select(s => (int?)s.Id)
             .FirstOrDefaultAsync(ct);
         if (holderId is { } holder)
@@ -1530,6 +1544,13 @@ public class LibraryBuilderService(
         var semaphore = destinationLocks.GetOrAdd(canonicalPath, static _ => new SemaphoreSlim(1, 1));
         await semaphore.WaitAsync(ct);
         return new DestinationLockReleaser(semaphore);
+    }
+
+    private IDisposable? TryAcquireDestinationLock(string destinationPath)
+    {
+        var canonicalPath = fileSystem.Path.GetFullPath(destinationPath);
+        var semaphore = destinationLocks.GetOrAdd(canonicalPath, static _ => new SemaphoreSlim(1, 1));
+        return semaphore.Wait(0) ? new DestinationLockReleaser(semaphore) : null;
     }
 
     private sealed class DestinationLockReleaser(SemaphoreSlim semaphore) : IDisposable
