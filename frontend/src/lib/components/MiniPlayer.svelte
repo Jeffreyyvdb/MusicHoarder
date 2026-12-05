@@ -18,8 +18,7 @@
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { tick } from 'svelte';
-  import { fly } from 'svelte/transition';
-  import { EASE_OUT, motionFly, prefersReducedMotion } from '#lib/motion.ts';
+  import { EASE_OUT, fly, prefersReducedMotion } from '#lib/motion.ts';
   import { trackSlideIn, trackSlideOut } from '#lib/track-slide.ts';
   import { cubicOut } from 'svelte/easing';
   import { goto } from '$app/navigation';
@@ -51,7 +50,7 @@
   const isMobile = new IsMobile();
 
   function miniExit() {
-    return motionFly({ y: 8, duration: 200, easing: cubicOut });
+    return { y: 8, duration: 200, easing: cubicOut };
   }
 
   // Progress as a 0..1 fraction. Driven into the seek bar via `transform: scaleX`

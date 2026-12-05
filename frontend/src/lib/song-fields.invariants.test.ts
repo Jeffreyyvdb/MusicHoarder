@@ -3,8 +3,8 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /*
- * Exhaustive scan of every .ts and .svelte file under src/ (tests excluded) for two rules CLAUDE.md
- * states and nothing enforces:
+ * Exhaustive scan of every .ts and .svelte file under src/ (tests excluded) for two rules nothing
+ * else enforces:
  *  - GET /songs leaves out every null-valued property (SongsEndpoints.SongsListJson,
  *    WhenWritingNull) while patchSong writes explicit nulls, so a nullable ApiSong field is
  *    compared with `== null` / `??`, never `=== null` / `!== null` / `=== undefined` / `!== undefined`;

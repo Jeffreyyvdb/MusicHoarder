@@ -6,6 +6,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
 
@@ -23,21 +24,17 @@
 
   let query = $state('');
 
+  const peopleIndex = $derived(indexForSearch(people, (p) => [p.name, p.email]));
   const ordered = $derived.by(() => {
     const recency = new Map<string, number>();
     chatStore.conversations.forEach((c, index) => {
       for (const m of c.members) if (!recency.has(m.id)) recency.set(m.id, index);
     });
-    const q = query.trim().toLowerCase();
-    return people
-      .filter(
-        (p) => !q || p.name.toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q)
-      )
-      .sort(
-        (a, b) =>
-          (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-            (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
-      );
+    return filterBySearch(peopleIndex, searchTerms(query)).sort(
+      (a, b) =>
+        (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
+    );
   });
 </script>
 

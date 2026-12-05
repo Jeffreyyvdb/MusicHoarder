@@ -108,6 +108,108 @@ tester.run('no-bare-poll', rules['no-bare-poll'], {
   ]
 });
 
+tester.run('no-goto-replace', rules['no-goto-replace'], {
+  valid: [
+    'goto(url);',
+    'goto(url, { replaceState: false });',
+    'goto(url, { replace: false });',
+    'replaceUrl(url);'
+  ],
+  invalid: [
+    { code: 'goto(url, { replace: true });', errors: 1 },
+    { code: 'await goto(`/x?${q}`, { replace: true, keepFocus: true });', errors: 1 }
+  ]
+});
+
+tester.run('no-role-branch', rules['no-role-branch'], {
+  valid: [
+    'const label = user.role;',
+    'if (isAdmin(user)) go();',
+    "const ok = user.name === 'Admin';",
+    'switch (user.kind) { case 1: break; }'
+  ],
+  invalid: [
+    { code: "if (user.role === 'Admin') go();", errors: 1 },
+    { code: "const demo = user?.role === 'Demo';", errors: 1 },
+    { code: "const other = 'Member' != page.data.user.role;", errors: 1 },
+    { code: "switch (user.role) { case 'Admin': break; }", errors: 1 }
+  ]
+});
+
+tester.run('no-audio-session', rules['no-audio-session'], {
+  valid: ['const audio = new Audio(src);', 'const session = player.session;'],
+  invalid: [
+    { code: "navigator.audioSession.type = 'playback';", errors: 1 },
+    { code: 'const ctx = new AudioContext();', errors: 1 },
+    { code: 'const Ctor = window.webkitAudioContext;', errors: 1 }
+  ]
+});
+
+tester.run('no-substring-search', rules['no-substring-search'], {
+  valid: [
+    'const hit = matchesQuery(query, row.name, row.path);',
+    'const has = row.name.includes(q);',
+    'const lower = row.name.toLowerCase();'
+  ],
+  invalid: [
+    { code: 'const hit = row.name.toLowerCase().includes(q);', errors: 1 },
+    { code: 'const hit = row.name.toLocaleLowerCase().includes(q.toLowerCase());', errors: 1 },
+    { code: 'const hit = (row.email ?? "").toLowerCase()?.includes(q);', errors: 1 }
+  ]
+});
+
+tester.run('no-match-in-filter', rules['no-match-in-filter'], {
+  valid: [
+    'const hit = matchesQuery(query, row.name);',
+    'const rows = filterBySearch(index, searchTerms(query));',
+    'const rows = list.filter((row) => row.ok);'
+  ],
+  invalid: [
+    { code: 'const rows = list.filter((p) => matchesQuery(query, p.name));', errors: 1 },
+    {
+      code: 'const rows = list.filter(function (p) { return matchesQuery(q, p.a, p.b); });',
+      errors: 1
+    },
+    { code: 'const hit = list.some((p) => p.ok && matchesQuery(q, p.name));', errors: 1 }
+  ]
+});
+
+tester.run('no-global-assignment-in-tests', rules['no-global-assignment-in-tests'], {
+  valid: [
+    "vi.stubGlobal('fetch', mock);",
+    "vi.stubEnv('NODE_ENV', 'test');",
+    'const env = process.env.HOME;',
+    'const local = {}; local.fetch = mock;'
+  ],
+  invalid: [
+    { code: 'globalThis.fetch = mock;', errors: 1 },
+    { code: 'window.innerWidth = 400;', errors: 1 },
+    { code: 'global.document = doc;', errors: 1 },
+    { code: "process.env.TOKEN = 'x';", errors: 1 },
+    {
+      code: '(globalThis as unknown as Record<string, unknown>).fetch = mock;',
+      filename: 'cast.test.ts',
+      errors: 1
+    }
+  ]
+});
+
+tester.run('no-class-opacity', rules['no-class-opacity'], {
+  valid: [
+    "const c = 'text-muted-foreground-dim bg-secondary hover:bg-accent';",
+    "const c = 'bg-primary/50 text-primary/80 bg-black/40';",
+    'const c = `text-foreground ${on}`;'
+  ],
+  invalid: [
+    { code: "const c = 'text-foreground/55';", errors: 1 },
+    { code: "const c = 'pointer-fine:hover:text-foreground/80';", errors: 1 },
+    { code: "const c = 'dark:bg-input/30';", errors: 1 },
+    { code: "const c = 'border-separator/50 text-muted-foreground/50';", errors: 1 },
+    { code: 'const c = `ring-switch-off/20 ${x}`;', errors: 1 },
+    { code: "const c = 'text-muted-foreground/[.35]';", errors: 1 }
+  ]
+});
+
 tester.run('sideways-scroller', rules['sideways-scroller'], {
   valid: [
     "const row = 'flex overflow-x-auto overflow-y-hidden';",
@@ -143,5 +245,51 @@ describe('sideways-scroller in .svelte markup', () => {
   it('leaves the script blocks to oxlint', () => {
     const script = "<script>const row = 'overflow-x-auto';</script>";
     expect(checkSvelteMarkup('Row.svelte', script)).toEqual([]);
+  });
+});
+
+describe('search rules in .svelte markup', () => {
+  const source = [
+    '<script>',
+    '  const rows = list.filter((r) => r.ok);',
+    '</script>',
+    '',
+    '{#each rows.filter((r) => matchesQuery(query, r.name)) as row}{row.name}{/each}',
+    '{#each rows.filter((r) => r.name.toLowerCase().includes(q)) as row}{row.name}{/each}',
+    '{#each filterBySearch(index, searchTerms(query)) as row}{row.name}{/each}',
+    '{#if matchesQuery(query, title)}<p>{title}</p>{/if}'
+  ].join('\n');
+
+  it('reports a matchesQuery list filter and a lowercase-includes search in markup', () => {
+    expect(
+      checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Row.svelte:5:8: local(no-match-in-filter)',
+      'Row.svelte:6:27: local(no-substring-search)'
+    ]);
+  });
+});
+
+describe('no-class-opacity in .svelte markup', () => {
+  const source = [
+    '<div class="text-muted-foreground/50 flex">a</div>',
+    '<div class="text-muted-foreground-dim bg-secondary">b</div>',
+    "<div class={cn('gap-2', 'dark:bg-input/30')}></div>",
+    '<button aria-label="Compare text-muted-foreground/50">c</button>',
+    '<p class="text-muted-foreground/[.35]">d</p>'
+  ].join('\n');
+
+  it('reports each dimmed token in a class at its own line and column', () => {
+    expect(checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ')[0])).toEqual([
+      'Row.svelte:1:13',
+      'Row.svelte:3:25',
+      'Row.svelte:5:11'
+    ]);
+  });
+
+  it('exempts the media appearance file', () => {
+    expect(checkSvelteMarkup('src/lib/components/file-browser/LyricsPanel.svelte', source)).toEqual(
+      []
+    );
   });
 });

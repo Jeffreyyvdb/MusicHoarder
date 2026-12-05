@@ -52,7 +52,6 @@
   import {
     CHIP_KEYS,
     CHIP_LABELS,
-    countSummary,
     createTrackListView,
     FRIEND_CHIP_KEYS,
     parseChips,
@@ -793,22 +792,37 @@
     // "0 tracks" before the library has arrived is not a count: keep the line, not a wrong number.
     if (libraryPending) return null;
     if (isListTab) {
-      const { sorted, songs, stats, sortKey, sortDir } = listView;
-      const head = countSummary(sorted.length, songs.length, 'track');
-      // Nothing to total when the list is empty — the empty state explains itself.
-      if (sorted.length === 0) return head;
-      if (compact) return `${head} · ${formatTotalDuration(stats.totalSec)}${sharedBySuffix}`;
-      return `${head} · ${formatFileSize(stats.totalBytes)} · ${formatTotalDuration(stats.totalSec)} · by ${SORT_LABELS[sortKey]} ${sortDir === 'asc' ? '↑' : '↓'}${sharedBySuffix}`;
+      const head = formatCount(listView.sorted.length, 'track');
+      return listDetail ? `${head} · ${listDetail}` : head;
     }
     if (compact) {
       const year = browse && !browse.artist ? `${browseFilterLabel(browse)} · ` : '';
       return tab === 'albums'
-        ? `${year}${countSummary(filteredAlbums.length, scopedAlbums.length, 'album')}${sharedBySuffix}`
-        : `${countSummary(filteredArtists.length, artistGroups.length, 'artist')}${sharedBySuffix}`;
+        ? `${year}${formatCount(filteredAlbums.length, 'album')}${sharedBySuffix}`
+        : `${formatCount(filteredArtists.length, 'artist')}${sharedBySuffix}`;
     }
     const enriched =
       !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
     return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
+  });
+
+  // What the tracks subtitle says besides its count, so it stays beside "N of M" while filtered.
+  // Nothing to total when the list is empty — the empty state explains itself.
+  const listDetail = $derived.by(() => {
+    const { sorted, stats, sortKey, sortDir } = listView;
+    if (sorted.length === 0) return '';
+    const rest = compact
+      ? formatTotalDuration(stats.totalSec)
+      : `${formatFileSize(stats.totalBytes)} · ${formatTotalDuration(stats.totalSec)} · by ${SORT_LABELS[sortKey]} ${sortDir === 'asc' ? '↑' : '↓'}`;
+    return `${rest}${sharedBySuffix}`;
+  });
+
+  const gridMatches = $derived.by(() => {
+    const year = compact && browse && !browse.artist ? ` · ${browseFilterLabel(browse)}` : '';
+    const detail = `${tab === 'albums' ? year : ''}${sharedBySuffix}`.replace(/^ · /, '');
+    return tab === 'albums'
+      ? { shown: filteredAlbums.length, total: scopedAlbums.length, detail }
+      : { shown: filteredArtists.length, total: artistGroups.length, detail };
   });
 
   const artistMeta = $derived.by(() => {
@@ -1060,6 +1074,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
+    matches={{ shown: listView.sorted.length, total: listView.songs.length, detail: listDetail }}
     filterRow={compact ? undefined : chipRow}
   >
     {#snippet actions()}
@@ -1519,7 +1534,13 @@
   <!-- Albums / Artists: the nav bar is the ScrollArea's first child, so its large title and search
        scroll away and the bar collapses; the viewport already reserves the tab-bar clearance. -->
   <ScrollArea bind:viewportRef={gridViewport} class="min-h-0 flex-1">
-    <PageToolbarV2 title={TOOLBAR_TITLE[tab]} meta={toolbarMeta} metaFrom="lg" search={searchField}>
+    <PageToolbarV2
+      title={TOOLBAR_TITLE[tab]}
+      meta={toolbarMeta}
+      metaFrom="lg"
+      search={searchField}
+      matches={gridMatches}
+    >
       {#snippet actions()}
         {#if tab === 'albums'}
           {@render albumsMenu()}

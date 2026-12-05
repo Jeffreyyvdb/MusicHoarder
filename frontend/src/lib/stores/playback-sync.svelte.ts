@@ -1086,7 +1086,7 @@ function start(user: SessionUser | null | undefined): void {
     });
   });
 
-  // eslint-disable-next-line local/no-bare-poll -- Connect's heartbeat keeps its own rules (CLAUDE.md, playback sync)
+  // eslint-disable-next-line local/no-bare-poll -- Connect's heartbeat keeps its own rules (PlaybackCoordinator)
   heartbeat = setInterval(() => {
     expireClaim();
     if (!enabled || !localPlayback.song || !holdsSessionHere()) return;

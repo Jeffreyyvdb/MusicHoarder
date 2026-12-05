@@ -17,8 +17,7 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 ///
 /// <para>
 /// Every client downloads that response whole, ten thousand rows and more, so a field there costs its
-/// name and value once per song on every cold start. The rule (CLAUDE.md, "The library is thousands of
-/// rows") is that it carries only what a list or a player reads; a single track's pane fetches the
+/// name and value once per song on every cold start. The rule is that it carries only what a list or a player reads; a single track's pane fetches the
 /// rest from <c>/songs/{id}/enrichment-detail</c> or <c>/api/tracks/{id}/lyrics</c>. A perf audit on
 /// 2026-11-15 found thirteen fields each read by one detail pane only, which had crept in one by one.
 /// This test is what stops the fourteenth: adding a key fails here until it is added to the list

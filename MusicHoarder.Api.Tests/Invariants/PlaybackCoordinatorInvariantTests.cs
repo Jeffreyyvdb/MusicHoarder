@@ -12,7 +12,7 @@ namespace MusicHoarder.Api.Tests.Invariants;
 /// Explicit-state model check of the real <see cref="PlaybackCoordinator"/>: breadth-first
 /// over every sequence of stream, report, command, clock, flush and restart events for one account
 /// and two devices, deduplicated on the coordinator's own internal state (read by reflection, times
-/// relative to the clock), with the Connect rules from CLAUDE.md asserted on every transition.
+/// relative to the clock), with the Connect rules asserted on every transition.
 /// <c>MH_INVARIANT_DEPTH</c> deepens the search beyond the CI depth.
 /// </summary>
 public sealed class PlaybackCoordinatorInvariantTests

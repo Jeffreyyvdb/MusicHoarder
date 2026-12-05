@@ -15,6 +15,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
 
   // A Spotify playlist, as a page pushed from the Playlists grid (/spotify?tab=playlists&
   // playlist=<id>): its own nav bar with Back to the grid, the cover centred on a phone.
@@ -65,16 +66,8 @@
     void loadTracks(0);
   });
 
-  const filteredTracks = $derived(
-    searchQuery
-      ? tracks.filter(
-          (t) =>
-            t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            t.artist.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            t.album.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-      : tracks
-  );
+  const trackIndex = $derived(indexForSearch(tracks, (t) => [t.title, t.artist, t.album]));
+  const filteredTracks = $derived(filterBySearch(trackIndex, searchTerms(searchQuery)));
 
   function toggleExpand(id: string) {
     const next = new Set(expandedMatchIds);
@@ -120,6 +113,11 @@
       largeTitle={false}
       back={{ label: 'Spotify', href: backHref }}
       search={compact ? undefined : filterField}
+      matches={{
+        shown: filteredTracks.length,
+        total: tracks.length,
+        detail: tracks.length < total ? 'on this page' : undefined
+      }}
     />
 
     <!-- Hero: the cover centred on a phone, beside the title on desktop. -->
@@ -195,7 +193,9 @@
         <span class="w-8 text-right">#</span>
         <span class="size-10"></span>
         <span class="flex-1"
-          >Title · {searchQuery ? `${filteredTracks.length} of ` : ''}{total}</span
+          >Title · {searchQuery
+            ? `${filteredTracks.length} of ${tracks.length}${tracks.length < total ? ' on this page' : ''}`
+            : total}</span
         >
         <span class="hidden max-w-[200px] md:block">Album</span>
         <span class="w-12 text-right"><Clock class="inline size-3.5" aria-label="Duration" /></span>

@@ -254,7 +254,7 @@
   });
 
   // The Last played widget's shelf, once the library is loaded and a while after each counted
-  // play. The sort runs in the timer, never in a play's own task (see CLAUDE.md on plays), and
+  // play. The sort runs in the timer, never in a play's own task, and
   // publishShelf drops an unchanged shelf. Never for the demo account, whose library is shared.
   $effect(() => {
     if (!widgetsAvailable() || isDemo(page.data.user)) return;

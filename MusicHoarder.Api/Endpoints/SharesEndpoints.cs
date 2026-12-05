@@ -533,7 +533,7 @@ public static class SharesEndpoints
     /// Every song the share's token may touch, in tracklist order. Song scope is just the shared
     /// row; Album scope is the owner's tracks carrying the same (album-artist, album) tags — the
     /// same grouping the album pages use. Year is deliberately not matched: per-track enrichment
-    /// can leave one album's tracks with inconsistent years (see CLAUDE.md).
+    /// can leave one album's tracks with inconsistent years.
     /// </summary>
     private static async Task<List<SongMetadata>> LoadSongsInScopeAsync(
         MusicHoarderDbContext db,

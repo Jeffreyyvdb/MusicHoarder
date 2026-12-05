@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import {
     fetchDirectoryMatchTree,
     setDirectoryExpectedLow,
@@ -265,13 +266,9 @@
     return b;
   });
 
+  const childIndex = $derived(indexForSearch(children, (c) => [c.name, c.path]));
   const visibleChildren = $derived.by(() => {
-    let rows = children;
-    const q = query.trim().toLowerCase();
-    if (q)
-      rows = rows.filter(
-        (c) => c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q)
-      );
+    let rows = filterBySearch(childIndex, searchTerms(query));
 
     if (filter === 'expected') rows = rows.filter((c) => c.expectedLow);
     else if (filter === 'review') rows = rows.filter((c) => !c.expectedLow && hasReview(c));
@@ -302,18 +299,12 @@
   ];
   const sortLabel = $derived(SORTS.find((s) => s.id === sort)?.label ?? 'Sort');
 
-  // The subtitle says what the list is showing: the library figure normally, "N of M folders"
-  // once a search or filter narrows it (the search field scrolls away on a phone, so this line
-  // is where the narrowing stays visible).
-  const narrowed = $derived(query.trim() !== '' || filter !== 'all');
   const headerMeta = $derived(
     isLoading
       ? null
       : !tree
         ? undefined
-        : narrowed
-          ? `${visibleChildren.length.toLocaleString()} of ${children.length.toLocaleString()} folders · ${matchedPct}% enriched`
-          : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
+        : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
   );
 </script>
 
@@ -348,6 +339,11 @@
       title="By folder"
       meta={headerMeta}
       metaFrom="lg"
+      matches={{
+        shown: visibleChildren.length,
+        total: children.length,
+        detail: tree ? `${matchedPct}% enriched` : undefined
+      }}
       filters={!compact && (isLoading || tree) ? filterChips : undefined}
     >
       {#snippet actions()}

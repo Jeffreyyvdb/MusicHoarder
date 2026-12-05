@@ -155,21 +155,6 @@ export function isTrackListSong(s: ApiSong): boolean {
 }
 
 /**
- * The count half of a list's subtitle: "64 tracks" while nothing narrows it, "12 of 64" once
- * something does — so an unfiltered list never reads "3,525 of 3,525", and a filtered one always
- * says so even after its search field and filter tokens have scrolled away.
- */
-export function countSummary(
-  shown: number,
-  total: number,
-  noun: string,
-  plural = `${noun}s`
-): string {
-  if (shown === total) return `${shown.toLocaleString()} ${shown === 1 ? noun : plural}`;
-  return `${shown.toLocaleString()} of ${total.toLocaleString()}`;
-}
-
-/**
  * The compact tap rule, shared by both clients: a row that is not the loaded song plays the list
  * it sits in, starting from it; the loaded row opens Now Playing instead (resuming it if paused).
  * A tap never pauses and never restarts — the two things a tap on a song you are listening to

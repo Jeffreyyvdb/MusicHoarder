@@ -159,6 +159,8 @@
         : undefined
   );
 
+  const followCount = $derived(data?.follows.length ?? 0);
+
   const FOLLOW_LABELS = ['Follow', 'Following'] as const;
 </script>
 
@@ -167,7 +169,14 @@
 {/snippet}
 
 <ScrollArea class="min-h-0 flex-1">
-  <PageToolbarV2 title="Following" {meta} metaFrom="lg" search={searchField} />
+  <!-- The field looks artists up in the catalog; it never narrows the followed list, so shown equals total. -->
+  <PageToolbarV2
+    title="Following"
+    {meta}
+    metaFrom="lg"
+    search={searchField}
+    matches={{ shown: followCount, total: followCount }}
+  />
 
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-8 pt-2 pb-6 md:px-7 md:pt-4">
     {#if data && (!data.monitorEnabled || !data.downloadsEnabled)}

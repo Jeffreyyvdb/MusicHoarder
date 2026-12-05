@@ -28,7 +28,7 @@ dotnet user-secrets set "Parameters:source-directory" "/tmp/musichoarder-source"
 dotnet user-secrets set "Parameters:destination-directory" "/tmp/musichoarder-dest" --project MusicHoarder.AppHost
 ```
 
-See `README.md` and `CLAUDE.md` for the full architecture overview and configuration details.
+See `README.md` for the architecture overview and configuration details.
 
 ## Running checks locally
 
@@ -76,8 +76,8 @@ semantic-release, and your commit subject decides the release bump.
 - **Never commit secrets, credentials, personal data, or local environment paths.**
   See `SECURITY.md`.
 
-`AGENTS.md` has the long-form design notes and conventions, including a frontend
-flex/scrolling gotcha that comes up often.
+Most conventions are enforced by the lint rules in `frontend/oxlint/` and the tests; a failing
+check's message says what the rule is and why.
 
 ## License
 

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import {
     ScanLine,
@@ -22,7 +21,7 @@
   } from '#lib/stores/pipeline-overlay.svelte.ts';
   import PipelineStageCard from './PipelineStageCard.svelte';
   import PipelineLogRow from './PipelineLogRow.svelte';
-  import { motionFly } from '#lib/motion.ts';
+  import { fly } from '#lib/motion.ts';
 
   const snap = $derived(pipelineOverlay.snapshot);
   const overview = $derived(pipelineOverlay.overview);
@@ -86,7 +85,7 @@
 
 <aside
   class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t md:flex"
-  transition:fly={motionFly({ y: 40, duration: 250, easing: cubicOut, opacity: 0 })}
+  transition:fly={{ y: 40, duration: 250, easing: cubicOut, opacity: 0 }}
 >
   <header class="border-border flex items-center justify-between gap-4 border-b px-5 py-3">
     <div class="flex min-w-0 items-center gap-3">

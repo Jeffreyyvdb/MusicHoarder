@@ -152,7 +152,7 @@ being refused for its signature. CI attaches a debug APK to every run of the `Mo
 
 A release build takes `-PmhVersionName`, `-PmhVersionCode` and a keystore through
 `MH_KEYSTORE_PATH`, `MH_KEYSTORE_PASSWORD`, `MH_KEY_ALIAS`, `MH_KEY_PASSWORD`. `release.yml` builds
-one on every release and uploads it to Google Play (see the root `CLAUDE.md`, "Releases"). When
+one on every release and uploads it to Google Play (see `.github/workflows/release.yml`). When
 Play refuses an upload (a Play Console form left unanswered, say), fix that, then re-publish the
 same version without cutting a release: `gh workflow run release.yml -f android_version=X.Y.Z`
 rebuilds that tag, re-attaches its APK and uploads the bundle.
