@@ -179,6 +179,7 @@ public sealed class YtDlpCookieJarTests : IDisposable
         var lease = await jar.AcquireAsync(CancellationToken.None);
         File.WriteAllText(lease!.Path, "# Netscape HTTP Cookie File\n" + SignedIn.Replace("fake-sid", "rotated-sid"));
         await lease.DisposeAsync();
+        Assert.Contains("rotated-sid", (await db.YouTubeCookieJars.AsNoTracking().SingleAsync()).Content);
         Assert.True(await jar.DeleteUploadedAsync(CancellationToken.None));
 
         Assert.DoesNotContain(CoreEventId.FirstWithoutOrderByAndFilterWarning, log.EventIds);
