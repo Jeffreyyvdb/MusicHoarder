@@ -14,7 +14,7 @@
         "@opentelemetry/sdk-node": "^0.301.2",
         "@opentelemetry/sdk-trace": "^3.1.1",
         "@ui-sdk/core": "0.1.0-beta.20",
-        "@ui-sdk/svelte": "0.1.0-beta.17",
+        "@ui-sdk/svelte": "0.1.0-beta.20",
         "bits-ui": "^2.22.0",
         "clsx": "^2.1.1",
         "import-in-the-middle": "^3.7.1",
@@ -564,7 +564,7 @@
 
     "@ui-sdk/core": ["@ui-sdk/core@0.1.0-beta.20", "", {}, "sha512-LuC5Ks+chWV5vEpjZFPWsYVnngIkZQFUC3HHGNVdRQyLVKfSZv/Hd7zotzRa0pnoN2BWcNk33ipe2G7dZYzZxg=="],
 
-    "@ui-sdk/svelte": ["@ui-sdk/svelte@0.1.0-beta.17", "", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.17", "svelte": ">=5.33" } }, "sha512-iqtDoSGFt3jUa/38Y2cNVm6Tbi3gtpl1FPs4+QXK5e6dkDzI8UvY68xtEADD/D8xsrZReizD9yQOsWbVZ/VLNw=="],
+    "@ui-sdk/svelte": ["@ui-sdk/svelte@0.1.0-beta.20", "", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.20", "svelte": ">=5.33" } }, "sha512-yTPItvmK97+7cMV6/4epsMj/xzwbNyRgf0G8C8Rm5rmTTN7IPmBSQ/uESUZUve8RQgdQjCRWaFO8lt2WGxiChg=="],
 
     "@vitest/mocker": ["@vitest/mocker@5.1.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.31", "@vitest/spy": "5.1.1", "estree-walker": "^3.0.3", "magic-string": "^1.4.5" }, "peerDependencies": { "msw": "^2.4.9 || ^3.0.0", "vite": "^6.0.0 || ^7.0.0 || ^8.0.0" }, "optionalPeers": ["msw", "vite"] }, "sha512-b2OgTB4+3ImWIVafXKazJXwLKwQxUNnix6b3xUvUTMh7RyXlrtzoxfZr8aEz9zkHOMAS4K5lu3TvFWoiVeVTQg=="],
 
