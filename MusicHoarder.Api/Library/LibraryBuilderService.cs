@@ -1142,7 +1142,7 @@ public class LibraryBuilderService(
             if (!string.IsNullOrWhiteSpace(song.PreviousDestinationPath)
                 && !PathsEqual(song.PreviousDestinationPath, destinationPath))
             {
-                destinationCleaner.DeleteManagedPathAndPrune(song.PreviousDestinationPath, options.Value.DestinationDirectory);
+                await DeleteOldCopyUnlessHeldAsync(db, song, ct);
             }
 
             // Record what actually landed on disk, diffed against the previous write (or the
@@ -1210,6 +1210,28 @@ public class LibraryBuilderService(
             }
             return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
         }
+    }
+
+    // A row that moved prunes its old copy, unless another live row still claims that file: rows built
+    // before the path guards can share one path, and there the old file is the other row's only copy.
+    private async Task DeleteOldCopyUnlessHeldAsync(MusicHoarderDbContext db, SongMetadata song, CancellationToken ct)
+    {
+        var oldPath = song.PreviousDestinationPath!;
+        var holderId = await db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Id != song.Id && s.DeletedAtUtc == null && s.DestinationPath == oldPath)
+            .Select(s => (int?)s.Id)
+            .FirstOrDefaultAsync(ct);
+        if (holderId is { } holder)
+        {
+            logger.LogWarning(
+                "Keeping {OldPath} after song {SongId} moved away from it: song {HolderId} still holds that file",
+                oldPath, song.Id, holder);
+            return;
+        }
+
+        destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
     }
 
     private void YieldToBuiltSong(List<SongMetadata> duplicateHolders, int songId, string destinationPath)

@@ -1745,6 +1745,42 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
+    public async Task ProcessNextBatchAsync_KeepsTheOldFile_WhenAnotherRowStillHoldsItAfterAMove()
+    {
+        // Legacy shape: two live rows claim one library file (built before the path guards existed).
+        // When one of them moves to a new folder, the old file is still the other row's only library
+        // copy, so the move must leave it where it is rather than prune it as "its own old copy".
+        var sharedDestination = "/dest/Old Artist/2020 - Old Album/01 - Track.mp3";
+        var newDestination = "/dest/Artist/2026 - Album/01 - Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/track.mp3"] = new("AAAAA"),
+            ["/source/b/track.mp3"] = new("BBBBB"),
+            [sharedDestination] = new("BBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var mover = CreateMatchedSong("/source/a/track.mp3", 5);
+        mover.MarkBuildDone(sharedDestination);
+        mover.ResetLibraryBuild();   // e.g. artist credit healed → new folder
+        var holder = CreateMatchedSong("/source/b/track.mp3", 5, libraryBuildStatus: LibraryBuildStatus.Done);
+        holder.DestinationPath = sharedDestination;
+        db.Songs.AddRange(mover, holder);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedMover = await db.Songs.SingleAsync(s => s.Id == mover.Id);
+        var storedHolder = await db.Songs.SingleAsync(s => s.Id == holder.Id);
+        Assert.Equal(1, result.Done);
+        Assert.Equal(newDestination, storedMover.DestinationPath);
+        Assert.Equal("AAAAA", fileSystem.File.ReadAllText(newDestination));
+        Assert.Equal(sharedDestination, storedHolder.DestinationPath);
+        Assert.Equal("BBBBB", fileSystem.File.ReadAllText(sharedDestination));
+    }
+
+    [Fact]
     public async Task ProcessNextBatchAsync_FailsClearly_WhenReleasedRowHasNoCopyLeft()
     {
         var sourcePath = "/downloads/track.mp3";
