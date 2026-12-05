@@ -83,10 +83,15 @@
   const SHELF_SIZE = 12;
   /** Rows per column in the Favourite tracks list. */
   const FAVOURITE_ROWS = 4;
+  /** Columns in the Favourite tracks list; the cap is whole columns, so none ends short. */
+  const FAVOURITE_COLUMNS = 3;
 
   // ── sections ────────────────────────────────────────────────────────────────
   const favoriteTracks = $derived(
-    sortSongsByRecentlyLiked(builtSongs.filter((s) => Boolean(s.likedAtUtc))).slice(0, 10)
+    sortSongsByRecentlyLiked(builtSongs.filter((s) => Boolean(s.likedAtUtc))).slice(
+      0,
+      FAVOURITE_ROWS * FAVOURITE_COLUMNS
+    )
   );
 
   const recentAlbums = $derived(sortAlbumsByRecency(allAlbums).slice(0, SHELF_SIZE));
@@ -315,7 +320,7 @@
         {/if}
 
         <!-- Favourite tracks: ONE list, laid out as Apple Music's "Top songs" — columns of four rows
-             that page sideways on a phone (all ten stay one swipe away without pushing the shelves
+             that page sideways on a phone (all twelve stay one swipe away without pushing the shelves
              off the screen) and sit side by side on a desktop. Sized from the data: four or fewer
              favourites are one full-width column of exactly that many rows, with nothing to page
              to and no blank rows reserved under it. -->
