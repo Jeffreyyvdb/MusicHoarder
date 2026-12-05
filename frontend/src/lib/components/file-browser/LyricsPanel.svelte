@@ -60,7 +60,7 @@
      * on it while no panel is mounted). Without one the panel makes its own from the props above.
      */
     doc?: LyricsDoc;
-    /** Hide owner-only mutation controls (LRCLIB recheck) — used on the public share page. */
+    /** Hide owner-only mutation controls (lyrics re-check) — used on the public share page. */
     readOnly?: boolean;
   };
 
@@ -242,7 +242,7 @@
 </script>
 
 {#snippet recheckButton(label: string)}
-  <!-- Re-checking LRCLIB is a server write on the owner's row — hidden for friend/demo/share views. -->
+  <!-- Re-checking the lyrics sources writes to the owner's row — hidden for friend/demo/share views. -->
   {#if !readOnly && isAdmin(page.data.user)}
     <Button
       variant="subtle"
@@ -253,7 +253,7 @@
     >
       {#if doc.recheckState === 'checking'}
         <Loader2 class="size-3.5 animate-spin" />
-        Checking LRCLIB…
+        Searching lyrics sources…
       {:else}
         <RefreshCw class="size-3.5" />
         {label}
@@ -261,7 +261,7 @@
     </Button>
     {#if doc.recheckState === 'unchanged'}
       <p class="text-footnote text-muted-foreground">
-        LRCLIB still has nothing new for this track.
+        No lyrics source has anything new for this track yet.
       </p>
     {/if}
   {/if}
@@ -306,7 +306,7 @@
       {/if}
     </p>
     <LyricsStatusBadge status={doc.status} />
-    {@render recheckButton('Check LRCLIB again')}
+    {@render recheckButton('Search for lyrics again')}
   </div>
 {:else}
   <div class="flex min-h-0 flex-1 flex-col gap-3">
@@ -379,9 +379,9 @@
     {/if}
 
     <!--
-      Unsynced lyrics are not a dead end: LRCLIB is community-contributed, so someone may have
-      added an LRC for this track since it was enriched. Offered in both variants — the theater
-      view is where a missing LRC is actually noticed.
+      Unsynced lyrics are not a dead end: the lyrics sources keep growing (LRCLIB is
+      community-contributed), so one may have synced lyrics for this track since it was enriched.
+      Offered in both variants — the theater view is where a missing LRC is actually noticed.
     -->
     {#if !doc.hasSynced}
       <div

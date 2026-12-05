@@ -2567,7 +2567,7 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
 
 export interface RecheckLyricsResponse {
   id: number;
-  /** True when LRCLIB returned something better than what was stored (first lyrics, or an LRC). */
+  /** True when a lyrics source returned something better than what was stored (first lyrics, or an LRC). */
   updated: boolean;
   lyricsStatus: string;
   hasSyncedLyrics: boolean;
@@ -2577,10 +2577,10 @@ export interface RecheckLyricsResponse {
 }
 
 /**
- * Ask LRCLIB again for a track whose lyrics are missing or unsynced. LRCLIB is community-contributed
- * and gains lyrics over time, and the background sweep only re-checks on a multi-day backoff — this is
- * the "I can see it on lrclib.net right now" escape hatch. It can only ever add lyrics, never remove
- * them, and re-tags the built file when it finds something.
+ * Ask the lyrics sources again (every enabled provider: LRCLIB, Apple Music, Genius) for a track whose
+ * lyrics are missing or unsynced. They gain lyrics over time, and the background sweep only re-checks
+ * on a multi-day backoff — this is the "I can see it at the source right now" escape hatch. It can
+ * only ever add lyrics, never remove them, and re-tags the built file when it finds something.
  */
 export async function recheckSongLyrics(songId: number): Promise<RecheckLyricsResponse> {
   return writingLyrics(

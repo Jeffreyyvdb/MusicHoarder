@@ -4,7 +4,7 @@ import type { LyricsStatus } from '#lib/types.ts';
 
 /**
  * The lyrics document moved out of LyricsPanel so Now Playing's ⋯ menu and lyrics status row can
- * drive "Check LRCLIB again" / "Check the timing" with no panel mounted. What is pinned here is
+ * drive "Search for lyrics again" / "Check the timing" with no panel mounted. What is pinned here is
  * what used to be implicit in the panel: the reset is keyed on the song (not on the text props),
  * a document that was handed its text never fetches, and a result that lands after the song
  * changed is dropped instead of painted onto the next one.
@@ -234,7 +234,7 @@ describe('createLyricsDoc', () => {
     expect(doc.plain).toBe('second');
   });
 
-  it('reports an unchanged LRCLIB re-check, and swaps the text in when there is news', async () => {
+  it('reports an unchanged lyrics re-check, and swaps the text in when there is news', async () => {
     const quiet = setup({ songId: 3, status: 'NotFound' });
     quiet.drive();
     await quiet.doc.recheck();
