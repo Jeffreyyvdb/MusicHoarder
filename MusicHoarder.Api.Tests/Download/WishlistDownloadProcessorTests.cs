@@ -364,7 +364,7 @@ public class WishlistDownloadProcessorTests : IDisposable
 
         Assert.Equal(1, reset);
         var byTrack = await db.WishlistItems.IgnoreQueryFilters()
-            .ToDictionaryAsync(w => w.SpotifyTrackId, w => w.Status);
+            .ToDictionaryAsync(w => w.SpotifyTrackId!, w => w.Status);
         Assert.Equal(WishlistItemStatus.Pending, byTrack["track-stuck"]);   // reclaimed
         Assert.Equal(WishlistItemStatus.Pending, byTrack["track-pending"]); // untouched
         Assert.Equal(WishlistItemStatus.Downloaded, byTrack["track-done"]); // untouched

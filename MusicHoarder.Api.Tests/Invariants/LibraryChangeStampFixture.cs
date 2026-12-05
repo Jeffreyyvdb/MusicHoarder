@@ -233,6 +233,9 @@ internal sealed class RecordingQueryCompiler(
 {
     internal static readonly AsyncLocal<List<Expression>?> Sink = new();
 
+    internal static void Install(DbContextOptionsBuilder options) =>
+        options.ReplaceService<IQueryCompiler, RecordingQueryCompiler>();
+
     public override TResult Execute<TResult>(Expression query)
     {
         Sink.Value?.Add(query);

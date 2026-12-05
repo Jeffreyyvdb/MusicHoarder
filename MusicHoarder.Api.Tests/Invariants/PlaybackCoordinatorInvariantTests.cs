@@ -455,14 +455,14 @@ public sealed class PlaybackCoordinatorInvariantTests
     }
 
     [Fact]
-    public void Without_pings_a_pruned_device_loses_its_reconnect_grace()
+    public async Task Without_pings_a_pruned_device_loses_its_reconnect_grace()
     {
         var path = new Step[] { new Sub(A), new Tick(76), new Unsub(A), new Tick(4) };
         var world = new World { Pings = false };
         foreach (var step in path) world.Apply(step);
         Assert.DoesNotContain(A, world.KnownDevices());
         Assert.True(world.Truth[A].Connected(world.Now), "the stream closed 4 s ago, inside the reconnect grace");
-        var outcome = world.Coordinator.ReportAsync(User, PlaybackTestKit.Report(A, claim: true, queue: [1, 2, 3], queueIndex: 1), CancellationToken.None).GetAwaiter().GetResult();
+        var outcome = await world.Coordinator.ReportAsync(User, PlaybackTestKit.Report(A, claim: true, queue: [1, 2, 3], queueIndex: 1), CancellationToken.None);
         Assert.True(outcome.Value is { Accepted: true, Session: { Live: false, IsPlaying: false } }, $"{outcome.Value?.Session}");
     }
 
