@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Download.Cookies;
 
@@ -158,8 +161,40 @@ public sealed class YtDlpCookieJarTests : IDisposable
         Assert.Equal(2, snapshot.Cookies.Count);
     }
 
-    private YtDlpCookieJar CreateJar(string? filePath = null) =>
-        new(new SimpleScopeFactory(_db),
+    /// <summary>
+    /// The jar's table holds one row, but EF's relational translator still warns that an unfiltered
+    /// First() may pick any row, once per query shape on every API start. Only a relational provider
+    /// raises it, hence Postgres.
+    /// </summary>
+    [PostgresFact]
+    public async Task ReadsAndWritesTheRowWithoutEfsFirstWithoutOrderByWarning()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var log = new EventLog();
+        await using var db = database.NewContext(log);
+
+        await CreateJar(db: db).SaveUploadedAsync(Parse(SignedIn), CancellationToken.None);
+        db.ChangeTracker.Clear();
+        var jar = CreateJar(db: db);
+        var lease = await jar.AcquireAsync(CancellationToken.None);
+        File.WriteAllText(lease!.Path, "# Netscape HTTP Cookie File\n" + SignedIn.Replace("fake-sid", "rotated-sid"));
+        await lease.DisposeAsync();
+        Assert.True(await jar.DeleteUploadedAsync(CancellationToken.None));
+
+        Assert.DoesNotContain(CoreEventId.FirstWithoutOrderByAndFilterWarning, log.EventIds);
+    }
+
+    private sealed class EventLog : ILogger
+    {
+        public List<EventId> EventIds { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => EventIds.Add(eventId);
+    }
+
+    private YtDlpCookieJar CreateJar(string? filePath = null, MusicHoarderDbContext? db = null) =>
+        new(new SimpleScopeFactory(db ?? _db),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
