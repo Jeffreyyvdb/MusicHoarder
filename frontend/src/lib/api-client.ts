@@ -2578,11 +2578,11 @@ export interface RecheckLyricsResponse {
 
 /**
  * Search the lyrics sources again for a track whose lyrics are missing or unsynced: the server walks the
- * enabled providers in fallback order (LRCLIB, Apple Music, Genius), skips plain-only ones when plain
- * lyrics are already stored, and stops at the first synced result. The sources gain lyrics over time,
- * and the background sweep only re-checks on a multi-day backoff — this is the "I can see it at the
- * source right now" escape hatch. It can only ever add lyrics, never remove them, and re-tags the
- * built file when it finds something.
+ * enabled providers in their configured priority order (LRCLIB, Apple Music, Genius by default),
+ * skips plain-only ones when plain lyrics are already stored, and stops at the first synced result.
+ * The sources gain lyrics over time, and the background sweep only re-checks on a multi-day backoff —
+ * this is the "I can see it at the source right now" escape hatch. It can only ever add lyrics, never
+ * remove them, and re-tags the built file when it finds something.
  */
 export async function recheckSongLyrics(songId: number): Promise<RecheckLyricsResponse> {
   return writingLyrics(
