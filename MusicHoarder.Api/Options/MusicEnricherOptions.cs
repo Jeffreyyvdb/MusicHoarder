@@ -68,10 +68,12 @@ public class MusicEnricherOptions
     /// that failed to mount (its mountpoint is still there, empty) or a subtree the scan could not
     /// read than a real deletion. When a scan finds at least
     /// <see cref="Scanner.IndexService.DeletionGuardMinimumFiles"/> files fewer than the root's known
-    /// songs, and that is more than this percentage of them, the scan soft-deletes nothing under that
-    /// root and logs a warning; new and changed files are still indexed. Moving or renaming folders
+    /// songs, and that is more than this percentage of them, the scan treats the root as unavailable:
+    /// it adds, updates and soft-deletes nothing there and logs a warning. Moving or renaming folders
     /// does not trip it, because the moved files are still found. To let an intended large deletion
-    /// through, set 0 (off) for one scan and then restore the value.
+    /// through, set 0 (off) for one scan and then restore the value. The setting is read at startup and
+    /// applies to every root, including the scan that runs on startup, so turn it off only while every
+    /// share is mounted.
     /// </summary>
     [Range(0, 100)]
     public int ScanMaxDeletionPercent { get; set; } = 25;

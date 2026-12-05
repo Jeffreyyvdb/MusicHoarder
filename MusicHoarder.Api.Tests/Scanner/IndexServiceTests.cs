@@ -251,6 +251,76 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Index_ReconcilesExactly_OnceAPartlyUnreadableRootHeals_EvenAfterFilesMoved()
+    {
+        // While 20 of 50 files are unreadable, the other 30 move to new paths. The scan must not index
+        // the moved files under their new paths while the old rows stay: those extra rows would keep the
+        // root over the limit once it heals, and the old rows would never be cleared.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        var aside = Directory.CreateDirectory(Path.Combine(tempDir, "unreadable")).FullName;
+        foreach (var file in files.Take(20)) File.Move(file, Path.Combine(aside, Path.GetFileName(file)));
+        var album = Directory.CreateDirectory(Path.Combine(root, "Album")).FullName;
+        foreach (var file in files.Skip(20)) File.Move(file, Path.Combine(album, Path.GetFileName(file)));
+        var guarded = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((30, 0, 0), (guarded.TotalFiles, guarded.NewFiles, guarded.DeletedFiles));
+        Assert.Equal(50, await db.Songs.IgnoreQueryFilters().CountAsync());
+
+        foreach (var file in files.Take(20)) File.Move(Path.Combine(aside, Path.GetFileName(file)), file);
+        var healed = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 30, 30), (healed.TotalFiles, healed.NewFiles, healed.DeletedFiles));
+        var live = await db.Songs.Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
+        Assert.Equal(
+            Directory.EnumerateFiles(root, "*.mp3", SearchOption.AllDirectories).Order(),
+            live.Order());
+    }
+
+    [Fact]
+    public async Task Index_KeepsTheOwnersRows_WhenOnlyAnotherAccountsFilesAreStillReadable()
+    {
+        // Another account's files are found but never become the owner's songs, so they must not stand
+        // in for the owner's 50 files that went missing.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "downloads")).FullName;
+        await using var db = NewContext();
+        foreach (var path in WriteTracks(Directory.CreateDirectory(Path.Combine(root, "theirs")).FullName, 50))
+            db.Songs.Add(SongAt(path, TestUsers.FriendId));
+        foreach (var path in WriteTracks(Directory.CreateDirectory(Path.Combine(root, "mine")).FullName, 50))
+            db.Songs.Add(SongAt(path, WellKnownUsers.OwnerId));
+        await db.SaveChangesAsync();
+        Directory.Delete(Path.Combine(root, "mine"), recursive: true);
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 0), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(100, await db.Songs.IgnoreQueryFilters().CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesManyRowsIndexedFromTheMusicVideoDirectory()
+    {
+        // Rows the scan skips by rule are never found; they must not count as songs the root lost.
+        var videos = Directory.CreateDirectory(Path.Combine(tempDir, "videos")).FullName;
+        await using var db = NewContext();
+        foreach (var i in Enumerable.Range(0, 25))
+        {
+            var stream = Path.Combine(videos, $"clip-{i:D2}.f140.m4a");
+            await File.WriteAllBytesAsync(stream, [1, 2, 3]);
+            db.Songs.Add(Seed(stream.Replace('\\', '/')));
+        }
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(25, result.DeletedFiles);
+        Assert.Equal(0, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
     public async Task Index_SoftDeletesTheOldPaths_WhenTheFilesWereMovedWithinTheRoot()
     {
         // Every old path is missing, but the files are all still there under their new paths.

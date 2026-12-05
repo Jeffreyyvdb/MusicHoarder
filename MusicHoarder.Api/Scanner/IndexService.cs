@@ -142,18 +142,7 @@ public class IndexService(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!SupportedExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
-                continue;
-
-            // Skip dot-files and anything under a dot-directory within the root: in-flight sync
-            // uploads (.incoming/), Syncthing's .stfolder, .Trash, macOS ._ resource forks — none
-            // are library content, and a half-written upload indexed mid-stream would create a
-            // corrupt-file row that immediately re-scans as changed.
-            if (HasHiddenSegment(file, rootPrefix))
-                continue;
-
-            if (videoDirectoryPrefix is not null
-                && file.Replace('\\', '/').StartsWith(videoDirectoryPrefix, StringComparison.Ordinal))
+            if (!IsIndexable(file, rootPrefix, videoDirectoryPrefix))
                 continue;
 
             // Counted as discovered even when unsettled: this set drives deletion reconciliation, so
@@ -221,21 +210,28 @@ public class IndexService(
             "Discovery complete: {Total} total, {New} new, {Changed} changed, {Skipped} unchanged",
             totalDiscovered, newCount, changedCount, skippedCount);
 
-        // ── Phase 3: Soft-delete files no longer on disk ──────────────────────
-        int deletedCount;
-        if (RootShrankTooFar(existingSongs.Count, totalDiscovered, opts.ScanMaxDeletionPercent))
+        // A root holding far fewer files than it has songs is more likely unmounted (an empty mountpoint
+        // still exists) or partly unreadable than emptied on purpose, so this scan leaves it alone, as it
+        // would an offline root. Indexing the files it did find would be wrong too: a file moved while
+        // its old path was unreadable would gain a second row, and those extra rows would keep the root
+        // over the limit after it heals. Rows the scan skips by rule (see IsIndexable) are never found,
+        // so they do not count as songs the root should hold. Only files that are, or are about to
+        // become, the owner's songs count as found: another account's files, or unrecorded content-store
+        // files, sitting in a readable part of the root must not hide the loss of the owner's songs.
+        var knownSongs = existingSongs.Keys.Count(path => IsIndexable(path, rootPrefix, videoDirectoryPrefix));
+        var songsFound = allDiscoveredPaths.Count(existingSongs.ContainsKey) + newCount;
+        if (RootShrankTooFar(knownSongs, songsFound, opts.ScanMaxDeletionPercent))
         {
             logger.LogWarning(
-                "Index {ScanId} soft-deleted nothing under {Directory}: it holds {Found} file(s) but {Known} song(s) are known there. " +
+                "Index {ScanId} left {Directory} unchanged: it holds {Found} of the owner's file(s) but {Known} song(s) are known there. " +
                 "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
                 "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 for one scan",
-                scanId, directoryPath, totalDiscovered, existingSongs.Count, opts.ScanMaxDeletionPercent);
-            deletedCount = 0;
+                scanId, directoryPath, songsFound, knownSongs, opts.ScanMaxDeletionPercent);
+            return new IndexResult(totalDiscovered, 0, 0, 0, 0, 0, DateTime.UtcNow - startTime);
         }
-        else
-        {
-            deletedCount = await MarkDeletedAsync(existingSongs.Keys, allDiscoveredPaths, cancellationToken);
-        }
+
+        // ── Phase 3: Soft-delete files no longer on disk ──────────────────────
+        var deletedCount = await MarkDeletedAsync(existingSongs.Keys, allDiscoveredPaths, cancellationToken);
 
         if (reportProgress)
         {
@@ -450,6 +446,26 @@ public class IndexService(
     /// likely unreachable than deleted. Compares counts rather than paths, so a reorganised folder,
     /// whose files are found again under new paths, still reconciles.
     /// </summary>
+    /// <summary>
+    /// Whether a file under the root is one the scan indexes. A row whose path fails this is never
+    /// counted as discovered, so reconciliation soft-deletes it.
+    /// </summary>
+    private static bool IsIndexable(string file, string rootPrefix, string? videoDirectoryPrefix)
+    {
+        if (!SupportedExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
+            return false;
+
+        // Skip dot-files and anything under a dot-directory within the root: in-flight sync
+        // uploads (.incoming/), Syncthing's .stfolder, .Trash, macOS ._ resource forks — none
+        // are library content, and a half-written upload indexed mid-stream would create a
+        // corrupt-file row that immediately re-scans as changed.
+        if (HasHiddenSegment(file, rootPrefix))
+            return false;
+
+        return videoDirectoryPrefix is null
+            || !file.Replace('\\', '/').StartsWith(videoDirectoryPrefix, StringComparison.Ordinal);
+    }
+
     internal static bool RootShrankTooFar(int knownSongs, int filesFound, int maxDeletionPercent)
     {
         var shrinkage = knownSongs - filesFound;
