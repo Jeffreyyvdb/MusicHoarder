@@ -13,7 +13,7 @@
         "@opentelemetry/exporter-trace-otlp-proto": "^0.301.2",
         "@opentelemetry/sdk-node": "^0.301.2",
         "@opentelemetry/sdk-trace": "^3.1.1",
-        "@ui-sdk/core": "0.1.0-beta.17",
+        "@ui-sdk/core": "0.1.0-beta.20",
         "@ui-sdk/svelte": "0.1.0-beta.17",
         "bits-ui": "^2.22.0",
         "clsx": "^2.1.1",
@@ -562,7 +562,7 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
-    "@ui-sdk/core": ["@ui-sdk/core@0.1.0-beta.17", "", {}, "sha512-wBWNqT0Qf1sE6fqD1XuBnSGBFcY6+cek1z7rKl/r4j2bsv2or9i7z44PLy0J9hmflm3IJ5MLW0P4ur2H9BCIvg=="],
+    "@ui-sdk/core": ["@ui-sdk/core@0.1.0-beta.20", "", {}, "sha512-LuC5Ks+chWV5vEpjZFPWsYVnngIkZQFUC3HHGNVdRQyLVKfSZv/Hd7zotzRa0pnoN2BWcNk33ipe2G7dZYzZxg=="],
 
     "@ui-sdk/svelte": ["@ui-sdk/svelte@0.1.0-beta.17", "", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.17", "svelte": ">=5.33" } }, "sha512-iqtDoSGFt3jUa/38Y2cNVm6Tbi3gtpl1FPs4+QXK5e6dkDzI8UvY68xtEADD/D8xsrZReizD9yQOsWbVZ/VLNw=="],
 
