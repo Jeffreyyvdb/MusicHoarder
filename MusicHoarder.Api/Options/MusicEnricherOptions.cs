@@ -1398,9 +1398,9 @@ public class MusicEnricherOptions
     public int DuplicateDurationToleranceSeconds { get; set; } = 3;
 
     /// <summary>
-    /// Largest metadata/identifier block that will be pairwise-expanded during candidate generation.
-    /// A pathological block (e.g. hundreds of untitled tracks sharing one normalized key) is skipped
-    /// with a warning instead of generating O(n²) comparisons.
+    /// Largest metadata/identifier block that will be pairwise-expanded in one piece during
+    /// candidate generation. A larger block (e.g. dozens of copies of one track) is expanded in
+    /// overlapping windows of this size instead, so it is still resolved without O(n²) comparisons.
     /// </summary>
     [Range(2, 1000)]
     public int DuplicateMaxBlockSize { get; set; } = 50;

@@ -54,19 +54,38 @@ public sealed class DuplicateCandidateGenerator(ILogger<DuplicateCandidateGenera
                 if (members.Count < 2)
                     continue;
 
-                if (members.Count > opts.DuplicateMaxBlockSize)
+                if (members.Count <= opts.DuplicateMaxBlockSize)
                 {
-                    logger.LogWarning(
-                        "Skipping pathological duplicate-candidate block ({Kind}, {Count} songs, owner {OwnerUserId}): key {Key}",
-                        blockKind, members.Count, ownerId, group.Key);
+                    AddAllPairs(members, reason, pairGuard);
                     continue;
                 }
 
-                for (var i = 0; i < members.Count; i++)
-                    for (var j = i + 1; j < members.Count; j++)
-                        if (pairGuard(members[i], members[j]))
-                            AddPair(members[i], members[j], reason);
+                // An oversized block is still expanded, just not as one n² sweep: windows of at most
+                // DuplicateMaxBlockSize members (ordered by id so passes agree), each sharing its first
+                // member with the previous window's last. Pairs stay O(n · cap), and the shared member
+                // lets union-find join the windows into one cluster with a single keeper.
+                logger.LogDebug(
+                    "Chunking oversized duplicate-candidate block ({Kind}, {Count} songs, owner {OwnerUserId}): key {Key}",
+                    blockKind, members.Count, ownerId, group.Key);
+                members.Sort((a, b) => a.Id.CompareTo(b.Id));
+                var stride = opts.DuplicateMaxBlockSize - 1;
+                for (var start = 0; start < members.Count - 1; start += stride)
+                {
+                    var length = Math.Min(opts.DuplicateMaxBlockSize, members.Count - start);
+                    AddAllPairs(members.GetRange(start, length), reason, pairGuard);
+                }
             }
+        }
+
+        void AddAllPairs(
+            List<SongMetadata> members,
+            DuplicateMatchReason reason,
+            Func<SongMetadata, SongMetadata, bool> pairGuard)
+        {
+            for (var i = 0; i < members.Count; i++)
+                for (var j = i + 1; j < members.Count; j++)
+                    if (pairGuard(members[i], members[j]))
+                        AddPair(members[i], members[j], reason);
         }
 
         // Exact fingerprint equality — byte-identical audio; no further guards needed.

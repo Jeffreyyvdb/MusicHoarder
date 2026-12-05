@@ -703,29 +703,32 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
-    public async Task DetectDuplicates_OversizedBlock_IsSkippedWithoutPairingAnyMember()
+    public async Task DetectDuplicates_OversizedBlock_IsStillResolvedToOneKeeper()
     {
-        // A block over DuplicateMaxBlockSize is pathological (one fingerprint on hundreds of files,
-        // say) and is dropped whole rather than exploding into n² comparisons; other blocks in the
-        // same run are unaffected.
+        // A block over DuplicateMaxBlockSize (dozens of copies of one track, say) is expanded in
+        // overlapping windows rather than n² at once, and the windows still join into one cluster:
+        // one keeper, every other copy flagged as its duplicate.
         await using var db = CreateDbContext();
         db.Songs.AddRange(
-            CreateSong(1, "/a/1.mp3", ".mp3", "FP_BIG", bitrate: 320, size: 10_000_000, title: "Big One"),
-            CreateSong(2, "/a/2.mp3", ".mp3", "FP_BIG", bitrate: 320, size: 10_000_000, title: "Big Two"),
-            CreateSong(3, "/a/3.mp3", ".mp3", "FP_BIG", bitrate: 320, size: 10_000_000, title: "Big Three"),
-            CreateSong(4, "/b/4.mp3", ".mp3", "FP_PAIR", bitrate: 320, size: 10_000_000, title: "Pair A"),
-            CreateSong(5, "/b/5.mp3", ".mp3", "FP_PAIR", bitrate: 128, size: 4_000_000, title: "Pair B"));
+            CreateSong(1, "/a/1.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
+            CreateSong(2, "/a/2.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
+            CreateSong(3, "/a/3.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
+            CreateSong(4, "/a/4.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
+            CreateSong(5, "/a/5.flac", ".flac", "FP_BIG", bitrate: 1000, size: 30_000_000));
         await db.SaveChangesAsync();
 
         var service = CreateService(db, options: new MusicEnricherOptions { DuplicateMaxBlockSize = 2 });
         var result = await service.DetectDuplicatesAsync();
 
         Assert.Equal(1, result.GroupsFound);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.Equal((4, 5), (link.SongIdLow, link.SongIdHigh));
+        Assert.Equal(4, await db.SongDuplicateLinks.CountAsync());
         var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.All(songs.Take(3), s => Assert.False(s.IsDuplicate));
-        Assert.True(songs[4].IsDuplicate);
+        Assert.False(songs[4].IsDuplicate);
+        Assert.All(songs.Take(4), s =>
+        {
+            Assert.True(s.IsDuplicate);
+            Assert.Equal(5, s.DuplicateOfId);
+        });
     }
 
     [Fact]
