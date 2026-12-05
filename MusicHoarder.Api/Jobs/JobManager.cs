@@ -330,19 +330,7 @@ public class JobManager
         }
     }
 
-    // ── Backward-compat helpers used by ScannerBackgroundService ──────────────
-
-    /// <summary>Backward compat: returns the CT for the most recently started step.</summary>
-    public CancellationToken GetCurrentCancellationToken()
-    {
-        lock (_lock)
-        {
-            foreach (var step in _steps.Values)
-                if (step.Status == JobRunStatus.Running && step.Cts is not null)
-                    return step.Cts.Token;
-            return CancellationToken.None;
-        }
-    }
+    // ── Backward-compat helpers used by the background workers ────────────────
 
     /// <summary>Backward compat: signals complete on whichever step owns this jobId.</summary>
     public void SignalComplete(Guid jobId, bool cancelled = false)

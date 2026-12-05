@@ -119,7 +119,7 @@ public class DownloadBackgroundService(
             if (jobManager.DownloadTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Download);
                 if (!ready)
                 {
                     logger.LogInformation(
