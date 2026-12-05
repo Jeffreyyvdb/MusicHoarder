@@ -199,6 +199,98 @@ public class IndexServiceTests : IDisposable
         Assert.Equal("/dest/Artist/Album/01 - Back.mp3", reloaded.PreviousDestinationPath);
     }
 
+    [Fact]
+    public async Task Index_KeepsEveryRow_WhenTheRootComesBackEmpty()
+    {
+        // A network share that fails to mount leaves its mountpoint behind as an empty directory: the
+        // root still exists, so the scan runs, finds nothing and must not read that as "every song was
+        // deleted".
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files) File.Delete(file);
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.True(Directory.Exists(root));
+        Assert.Equal((0, 0), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesAFewRemovedFiles()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files.Take(3)) File.Delete(file);
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((47, 3), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(47, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_KeepsEveryRow_WhenMoreThanTheAllowedShareOfARootGoesMissing()
+    {
+        // An unreadable subtree is skipped by the enumeration without an error, so a share that lost
+        // part of its tree looks the same as one whose files were deleted.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files.Take(30)) File.Delete(file);
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((20, 0), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesTheOldPaths_WhenTheFilesWereMovedWithinTheRoot()
+    {
+        // Every old path is missing, but the files are all still there under their new paths.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        var album = Directory.CreateDirectory(Path.Combine(root, "Artist", "Album")).FullName;
+        foreach (var file in files) File.Move(file, Path.Combine(album, Path.GetFileName(file)));
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 50, 50), (result.TotalFiles, result.NewFiles, result.DeletedFiles));
+        var live = await db.Songs.Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
+        Assert.Equal(50, live.Count);
+        Assert.All(live, path => Assert.StartsWith(album, path));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesAWholeRoot_WhenTheGuardIsTurnedOff()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files) File.Delete(file);
+        var result = await CreateService(db, maxDeletionPercent: 0).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal(50, result.DeletedFiles);
+        Assert.Equal(0, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    private static List<string> WriteTracks(string root, int count)
+    {
+        var files = Enumerable.Range(0, count).Select(i => Path.Combine(root, $"track-{i:D3}.mp3")).ToList();
+        foreach (var file in files) File.WriteAllBytes(file, [1, 2, 3]);
+        return files;
+    }
+
     private static SongMetadata Seed(string sourcePath) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
@@ -700,7 +792,7 @@ public class IndexServiceTests : IDisposable
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
         string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null,
-        StorageMode storageMode = StorageMode.Folders) => new(
+        StorageMode storageMode = StorageMode.Folders, int? maxDeletionPercent = null) => new(
         scanner ?? new StubFileScanner(),
         db,
         new ScanProgressTracker(),
@@ -713,6 +805,7 @@ public class IndexServiceTests : IDisposable
             DownloadDirectory = downloadDirectory,
             ScanSettleSeconds = settleSeconds,
             StorageMode = storageMode,
+            ScanMaxDeletionPercent = maxDeletionPercent ?? new MusicEnricherOptions().ScanMaxDeletionPercent,
         }),
         videoChannel ?? new MusicVideoChannel(),
         NullLogger<IndexService>.Instance);

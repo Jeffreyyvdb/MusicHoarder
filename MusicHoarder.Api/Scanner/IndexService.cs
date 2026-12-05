@@ -222,7 +222,20 @@ public class IndexService(
             totalDiscovered, newCount, changedCount, skippedCount);
 
         // ── Phase 3: Soft-delete files no longer on disk ──────────────────────
-        var deletedCount = await MarkDeletedAsync(existingSongs.Keys, allDiscoveredPaths, cancellationToken);
+        int deletedCount;
+        if (RootShrankTooFar(existingSongs.Count, totalDiscovered, opts.ScanMaxDeletionPercent))
+        {
+            logger.LogWarning(
+                "Index {ScanId} soft-deleted nothing under {Directory}: it holds {Found} file(s) but {Known} song(s) are known there. " +
+                "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
+                "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 for one scan",
+                scanId, directoryPath, totalDiscovered, existingSongs.Count, opts.ScanMaxDeletionPercent);
+            deletedCount = 0;
+        }
+        else
+        {
+            deletedCount = await MarkDeletedAsync(existingSongs.Keys, allDiscoveredPaths, cancellationToken);
+        }
 
         if (reportProgress)
         {
@@ -424,6 +437,25 @@ public class IndexService(
         }
 
         return promoted;
+    }
+
+    /// <summary>
+    /// The smallest drop in a root's file count that can trip <see cref="MusicEnricherOptions.ScanMaxDeletionPercent"/>.
+    /// Below this a small root (a handful of staged downloads) reconciles normally even when it empties.
+    /// </summary>
+    internal const int DeletionGuardMinimumFiles = 20;
+
+    /// <summary>
+    /// Whether the root holds so many fewer files than it has known songs that the missing ones are more
+    /// likely unreachable than deleted. Compares counts rather than paths, so a reorganised folder,
+    /// whose files are found again under new paths, still reconciles.
+    /// </summary>
+    internal static bool RootShrankTooFar(int knownSongs, int filesFound, int maxDeletionPercent)
+    {
+        var shrinkage = knownSongs - filesFound;
+        return maxDeletionPercent > 0
+            && shrinkage >= DeletionGuardMinimumFiles
+            && shrinkage * 100L > knownSongs * (long)maxDeletionPercent;
     }
 
     private async Task<int> MarkDeletedAsync(
