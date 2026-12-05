@@ -119,11 +119,11 @@ public class DuplicateCandidateGeneratorTests
     [Fact]
     public void Generate_ExpandsABlockOverTheCapInOverlappingWindows()
     {
-        // Seven copies with a cap of three: windows {1,2,3}, {3,4,5}, {5,6,7}. Only in-window pairs
-        // are proposed, and each window shares a member with the next so the block stays connected.
+        // Six copies with a cap of three: windows {1,2,3}, {3,4,5} and the short tail {5,6}. Only
+        // in-window pairs are proposed, and each window shares a member with the next so the block
+        // stays connected.
         var candidates = Generate(
             new MusicEnricherOptions { DuplicateMaxBlockSize = 3 },
-            Song(7, fingerprint: "BIG"),
             Song(3, fingerprint: "BIG"),
             Song(5, fingerprint: "BIG"),
             Song(1, fingerprint: "BIG"),
@@ -135,7 +135,7 @@ public class DuplicateCandidateGeneratorTests
             [
                 new SongIdPair(1, 2), new SongIdPair(1, 3), new SongIdPair(2, 3),
                 new SongIdPair(3, 4), new SongIdPair(3, 5), new SongIdPair(4, 5),
-                new SongIdPair(5, 6), new SongIdPair(5, 7), new SongIdPair(6, 7),
+                new SongIdPair(5, 6),
             ],
             candidates.Keys.OrderBy(p => p.Low).ThenBy(p => p.High));
     }
