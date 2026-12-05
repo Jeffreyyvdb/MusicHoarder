@@ -256,6 +256,10 @@ public class IndexService(
         // it once per directory and reuse across every track in that folder — the scan is parallel.
         var folderCoverCache = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
 
+        // The writer is the channel's only reader. If it fails, the producers must stop too, or they
+        // fill the bounded channel and wait on it forever, leaving the scan job Running.
+        using var producersCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
         var processingTask = Task.Run(async () =>
         {
             try
@@ -268,7 +272,7 @@ public class IndexService(
                         // than 2×: the extra in-flight tasks only blocked more thread-pool threads
                         // on synchronous TagLib reads, starving request handling under load.
                         MaxDegreeOfParallelism = opts.SmbConcurrency,
-                        CancellationToken = cancellationToken
+                        CancellationToken = producersCts.Token
                     },
                     async (filePath, ct) =>
                     {
@@ -332,11 +336,21 @@ public class IndexService(
             {
                 processedChannel.Writer.Complete();
             }
-        }, cancellationToken);
+        }, producersCts.Token);
 
-        var dbWriteTask = WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, cancellationToken);
+        try
+        {
+            await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, cancellationToken);
+        }
+        catch
+        {
+            // Report the writer's error, not the cancellation it causes in the producers.
+            await producersCts.CancelAsync();
+            await processingTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
 
-        await Task.WhenAll(processingTask, dbWriteTask);
+        await processingTask;
 
         if (reportProgress) progressTracker.Complete(scanId);
 
