@@ -210,7 +210,8 @@ internal static class ComposeFileExtensions
     /// swarm build's app/env contract but keeps an orchestrator-appropriate plain-compose shape —
     /// <c>restart</c>/<c>pull_policy: always</c> instead of swarm <c>deploy:</c> blocks, the destination
     /// as a managed named volume (reaped on teardown) instead of a host bind, no demo media, and the
-    /// preview-only knobs (manual pipeline, no auto wishlist sync, shared-parent passkey Rp id + seed).
+    /// preview-only knobs (manual pipeline, no auto wishlist sync). The passkey RP id is left to derive
+    /// from each preview's own host, so a preview can never act on another deployment's passkeys.
     /// </summary>
     private static void ConfigureForPreview(this ComposeFile file)
     {
@@ -247,10 +248,6 @@ internal static class ComposeFileExtensions
         // stages (fingerprint/enrich/build) are driven manually from the UI; no background wishlist sync.
         api.Environment["MusicEnricher__AutoStartPipeline"] = "false";
         api.Environment["Spotify__WishlistSyncIntervalMinutes"] = "0";
-        // Pin the passkey relying-party id to the shared parent domain (not the per-PR host) so one
-        // registered passkey works on every pr-<n> subdomain; the seed gives owner login on a fresh DB.
-        api.Environment["WebAuthn__RpId"] = "${WEBAUTHN_RP_ID:-}";
-        api.Environment["Auth__OwnerSeedCredentialJson"] = "${OWNER_SEED_CREDENTIAL_JSON:-}";
 
         // No swarm depends_on conditions (the api retries Postgres via Npgsql; the frontend's health
         // probe is independent). No demo media on previews (MountDemoMedia is swarm-only).

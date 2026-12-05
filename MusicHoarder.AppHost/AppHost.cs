@@ -59,7 +59,7 @@ var spotifyOAuthStateKey = builder.AddParameter("spotify-oauth-state-key", build
     .WithDescription("Shared HMAC key that signs the Spotify OAuth state. MUST be identical across local dev, the prod relay, and every PR preview. Empty → opaque unsigned state (offline dev only).")
     .AsOptional();
 var spotifyReturnOriginAllowlist = builder.AddParameter("spotify-return-origin-allowlist", builder.Configuration["Parameters:spotify-return-origin-allowlist"] ?? "https://localhost:* http://127.0.0.1:*")
-    .WithDescription("Comma/space-separated origins the Spotify relay may bounce back to (prod origin, *.<preview-domain>, and loopback for local dev). Single '*' matches one host/port segment.")
+    .WithDescription("Comma/space-separated origins the Spotify relay may bounce back to (prod origin, https://pr-*-<preview-domain> for PR previews, and loopback for local dev). Single '*' matches one host/port segment.")
     .AsOptional();
 
 // Umami analytics is read by the frontend at runtime via $env/dynamic/public, so these are plain

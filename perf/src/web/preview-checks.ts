@@ -4,7 +4,7 @@
 // forced colors, and — signed in as the demo account — one <main> and only native progress bars on
 // the app pages, with no CSP violations or script errors anywhere.
 //
-//   node src/web/preview-checks.ts https://pr-123.preview.example.com
+//   node src/web/preview-checks.ts https://pr-123-preview.example.com
 //
 // Prints one PASS/FAIL line per check and exits 1 when any fails. Runs under Node (like run.ts),
 // since Playwright loses its browser pipe under Bun. Chromium: PERF_CHROMIUM, else the one
