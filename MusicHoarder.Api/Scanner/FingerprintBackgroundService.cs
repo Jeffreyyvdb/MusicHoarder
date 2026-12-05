@@ -40,7 +40,7 @@ public class FingerprintBackgroundService(
             if (jobManager.FingerprintTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Fingerprint);
                 if (!sourceAvailable)
                 {
                     logger.LogWarning("Fingerprint {JobId} skipped — source directory is offline", jobId);
