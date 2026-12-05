@@ -374,6 +374,25 @@ public sealed class LyricsTranscriptionService(
         return string.Join(' ', words.Take(150));
     }
 
+    /// <summary>The longest <c>prompt</c> the transcription API accepts; a longer one is refused with 400 invalid_prompt.</summary>
+    internal const int MaxPromptChars = 896;
+
+    /// <summary>
+    /// Cuts a prompt to <see cref="MaxPromptChars"/> at a word boundary. Applied where the prompt is sent, so
+    /// every caller's prompt fits: 150 words of real lyrics often run past the limit, and the API rejects the
+    /// whole request rather than truncating. <see cref="string.Length"/> counts UTF-16 units, never fewer than
+    /// the API's characters, so the cap holds for any script.
+    /// </summary>
+    internal static string? CapPrompt(string? prompt)
+    {
+        if (prompt is null || prompt.Length <= MaxPromptChars)
+            return prompt;
+        var cut = prompt.LastIndexOf(' ', MaxPromptChars);
+        if (cut <= 0)
+            cut = char.IsHighSurrogate(prompt[MaxPromptChars - 1]) ? MaxPromptChars - 1 : MaxPromptChars; // never split a surrogate pair
+        return prompt[..cut].TrimEnd();
+    }
+
     /// <summary>Posts the mp3 to <c>/audio/transcriptions</c>, retrying transient failures with backoff.</summary>
     private async Task<WhisperVerboseResponse> UploadWithRetryAsync(
         string mp3Path,
@@ -383,6 +402,7 @@ public sealed class LyricsTranscriptionService(
         CancellationToken ct)
     {
         var url = $"{opts.BaseUrl.TrimEnd('/')}/audio/transcriptions";
+        promptText = CapPrompt(promptText);
         var maxAttempts = Math.Max(0, opts.MaxRetries) + 1;
 
         // Whether the last attempt sent audio the provider may have counted: a 429 is a refusal, not a run.
@@ -472,7 +492,9 @@ public sealed class LyricsTranscriptionService(
             {
                 throw; // caller cancellation — never retry
             }
-            catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)
+            // An HttpRequestException carrying a status is the verdict thrown above for a response we chose not
+            // to retry (a 400 invalid_prompt, say); only a status-less one is a network failure worth another try.
+            catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException { StatusCode: null } or IOException)
             {
                 if (attempt >= maxAttempts - 1)
                 {
