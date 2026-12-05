@@ -38,14 +38,53 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         _connectionString = connectionString;
     }
 
+    // Migrating a fresh database takes seconds and every [PostgresFact] needs one, so the test run migrates
+    // one template once and each test gets a copy of it, which Postgres makes in a fraction of a second.
+    private static readonly Lazy<Task<string>> MigratedTemplate = new(CreateMigratedTemplateAsync);
+
     public static async Task<PostgresTestDatabase> CreateAsync()
     {
+        var template = await MigratedTemplate.Value;
         var name = $"mh_test_{Guid.NewGuid():N}";
-        var connectionString = new NpgsqlConnectionStringBuilder(ServerConnectionString) { Database = name }.ConnectionString;
-        var database = new PostgresTestDatabase(name, connectionString);
-        await using var db = database.NewContext();
-        await db.Database.MigrateAsync();
-        return database;
+        await ExecuteOnServerAsync($"CREATE DATABASE \"{name}\" TEMPLATE \"{template}\"");
+        return new PostgresTestDatabase(name, ConnectionStringFor(name));
+    }
+
+    private static async Task<string> CreateMigratedTemplateAsync()
+    {
+        var name = $"mh_template_{Guid.NewGuid():N}";
+        var template = new PostgresTestDatabase(name, ConnectionStringFor(name));
+        // Registered before the migration so a template whose migration fails is dropped too. An exception
+        // thrown from a ProcessExit handler aborts the test host after it has reported its results.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                template.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"Could not drop the test template database {name}: {e.Message}");
+            }
+        };
+        await using (var db = template.NewContext())
+            await db.Database.MigrateAsync();
+        // Postgres copies a template only while nothing is connected to it, and the pool keeps the
+        // migration's connection open.
+        await using (var pooled = new NpgsqlConnection(template._connectionString))
+            NpgsqlConnection.ClearPool(pooled);
+        return name;
+    }
+
+    private static string ConnectionStringFor(string database) =>
+        new NpgsqlConnectionStringBuilder(ServerConnectionString) { Database = database }.ConnectionString;
+
+    private static async Task ExecuteOnServerAsync(string sql)
+    {
+        await using var server = new NpgsqlConnection(ServerConnectionString);
+        await server.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, server);
+        await command.ExecuteNonQueryAsync();
     }
 
     /// <summary>A context on this database; with <paramref name="log"/>, EF's warnings and errors are written to it.</summary>
@@ -70,9 +109,6 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();
-        await using var server = new NpgsqlConnection(ServerConnectionString);
-        await server.OpenAsync();
-        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)", server);
-        await drop.ExecuteNonQueryAsync();
+        await ExecuteOnServerAsync($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)");
     }
 }
