@@ -60,7 +60,7 @@ public sealed class AcoustIdService(
             using var responseMessage = await httpClient.GetAsync(url, ct);
             if ((int)responseMessage.StatusCode == 429)
             {
-                var retryAfter = responseMessage.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5);
+                var retryAfter = RetryAfterHeader.Read(responseMessage, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(5);
                 logger.LogWarning(
                     "AcoustID returned 429 Too Many Requests. RetryAfter={RetryAfterSeconds}",
                     retryAfter.TotalSeconds);

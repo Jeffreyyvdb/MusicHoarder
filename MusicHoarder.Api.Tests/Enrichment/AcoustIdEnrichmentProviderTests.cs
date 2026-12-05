@@ -43,7 +43,24 @@ public class AcoustIdEnrichmentProviderTests
     {
         // Through the real client: a throttled lookup must back off for the server's Retry-After,
         // not be recorded as a miss that waits out the no-match cooldown.
-        var httpClient = new HttpClient(new TooManyRequestsHandler(TimeSpan.FromSeconds(42)))
+        var outcome = await TryEnrichAgainst429Async(new RetryConditionHeaderValue(TimeSpan.FromSeconds(42)));
+
+        var limited = Assert.IsType<ProviderRateLimited>(outcome);
+        Assert.Equal(TimeSpan.FromSeconds(42), limited.RetryAfter);
+    }
+
+    [Fact]
+    public async Task TryEnrich_AcoustIdAnswers429WithAnHttpDate_BacksOffUntilThatDate()
+    {
+        var outcome = await TryEnrichAgainst429Async(new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddMinutes(10)));
+
+        var limited = Assert.IsType<ProviderRateLimited>(outcome);
+        Assert.InRange(limited.RetryAfter, TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(10));
+    }
+
+    private static Task<ProviderOutcome> TryEnrichAgainst429Async(RetryConditionHeaderValue retryAfter)
+    {
+        var httpClient = new HttpClient(new TooManyRequestsHandler(retryAfter))
         {
             BaseAddress = new Uri("https://api.acoustid.org/"),
         };
@@ -58,18 +75,15 @@ public class AcoustIdEnrichmentProviderTests
             new AcoustIdMatchValidator(),
             NullLogger<AcoustIdEnrichmentProvider>.Instance);
 
-        var outcome = await provider.TryEnrichAsync(Song());
-
-        var limited = Assert.IsType<ProviderRateLimited>(outcome);
-        Assert.Equal(TimeSpan.FromSeconds(42), limited.RetryAfter);
+        return provider.TryEnrichAsync(Song());
     }
 
-    private sealed class TooManyRequestsHandler(TimeSpan retryAfter) : HttpMessageHandler
+    private sealed class TooManyRequestsHandler(RetryConditionHeaderValue retryAfter) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-            response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfter);
+            response.Headers.RetryAfter = retryAfter;
             return Task.FromResult(response);
         }
     }
