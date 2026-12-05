@@ -1,6 +1,9 @@
+using System.Net;
+using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -33,6 +36,42 @@ public class AcoustIdEnrichmentProviderTests
         var matched = Assert.IsType<ProviderMatched>(outcome);
         Assert.Equal("21 Savage; Travis Scott; Metro Boomin", matched.Result.Artists);
         Assert.Equal("mbid-21; mbid-travis; mbid-metro", matched.Result.ArtistMusicBrainzIds);
+    }
+
+    [Fact]
+    public async Task TryEnrich_AcoustIdAnswers429_IsRateLimitedForTheRetryAfterDelay()
+    {
+        // Through the real client: a throttled lookup must back off for the server's Retry-After,
+        // not be recorded as a miss that waits out the no-match cooldown.
+        var httpClient = new HttpClient(new TooManyRequestsHandler(TimeSpan.FromSeconds(42)))
+        {
+            BaseAddress = new Uri("https://api.acoustid.org/"),
+        };
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+            AcoustIdApiKey = "test-key",
+        });
+        var provider = new AcoustIdEnrichmentProvider(
+            new AcoustIdService(httpClient, options, NullLogger<AcoustIdService>.Instance),
+            new AcoustIdMatchValidator(),
+            NullLogger<AcoustIdEnrichmentProvider>.Instance);
+
+        var outcome = await provider.TryEnrichAsync(Song());
+
+        var limited = Assert.IsType<ProviderRateLimited>(outcome);
+        Assert.Equal(TimeSpan.FromSeconds(42), limited.RetryAfter);
+    }
+
+    private sealed class TooManyRequestsHandler(TimeSpan retryAfter) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfter);
+            return Task.FromResult(response);
+        }
     }
 
     private static SongMetadata Song() => new()

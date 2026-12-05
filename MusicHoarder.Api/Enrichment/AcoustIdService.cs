@@ -144,7 +144,9 @@ public sealed class AcoustIdService(
         {
             throw;
         }
-        catch (Exception ex)
+        // The 429 above is thrown inside this try; it must reach the provider, which turns it into a
+        // backoff. Swallowed here it came back as null and was recorded as a no-match.
+        catch (Exception ex) when (ex is not ProviderRateLimitedException)
         {
             logger.LogWarning(ex, "AcoustID lookup failed unexpectedly");
             return null;
