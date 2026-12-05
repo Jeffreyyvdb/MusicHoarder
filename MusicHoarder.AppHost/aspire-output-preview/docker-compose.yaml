@@ -84,8 +84,6 @@ services:
       OTEL_SERVICE_NAME: "api"
       MusicEnricher__AutoStartPipeline: "false"
       Spotify__WishlistSyncIntervalMinutes: "0"
-      WebAuthn__RpId: "${WEBAUTHN_RP_ID:-}"
-      Auth__OwnerSeedCredentialJson: "${OWNER_SEED_CREDENTIAL_JSON:-}"
     expose:
       - "${API_PORT}"
     volumes:

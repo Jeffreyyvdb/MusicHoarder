@@ -76,7 +76,7 @@ export function verifyRelayState(
 
 /**
  * Matches a return origin against a comma/whitespace-separated allowlist. Each entry is an origin pattern where a
- * single `*` matches one run of non-dot/non-slash characters — e.g. `https://*.preview.example.com` (any PR
+ * single `*` matches one run of non-dot/non-slash characters — e.g. `https://pr-*-preview.example.com` (any PR
  * subdomain) or `https://localhost:*` / `http://127.0.0.1:*` (any local dev port).
  */
 export function isAllowedReturnOrigin(origin: string, allowlist: string): boolean {

@@ -101,8 +101,8 @@ public class WebAuthnServiceTests
     [MemberData(nameof(SharedUserIds))]
     public async Task CompleteAuthentication_never_reports_unknown_for_a_shared_user_handle(Guid sharedId)
     {
-        // Previews share the RP id and the frozen owner id, so a passkey unknown here may be live
-        // on another instance: telling the password manager to drop it would break that instance.
+        // Every instance has the frozen owner id, so a passkey unknown here may be live on another
+        // instance with the same RP id: telling the password manager to drop it would break that one.
         var (svc, _) = MakeService();
         var assertion = UnknownAssertion(sharedId);
 
