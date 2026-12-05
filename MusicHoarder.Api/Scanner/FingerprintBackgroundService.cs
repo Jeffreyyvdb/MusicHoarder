@@ -126,11 +126,16 @@ public class FingerprintBackgroundService(
                 else
                     logger.LogInformation("Fingerprint run {RunId} complete", jobId);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            // ct links the job's token to app shutdown: a cancel or pause landing mid-batch throws from
+            // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
                 jobManager.SignalComplete(jobId, cancelled: true);
-                logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);
+                if (stoppingToken.IsCancellationRequested)
+                    logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);
+                else
+                    logger.LogInformation("Fingerprint run {RunId} cancelled mid-batch", jobId);
             }
             catch (Exception ex)
             {
