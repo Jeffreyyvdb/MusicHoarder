@@ -44,6 +44,16 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
         Assert.Equal(LyricsTranscriptionService.MaxPromptChars, capped.Length);
     }
 
+    [Fact]
+    public void a_hard_cut_never_splits_a_surrogate_pair()
+    {
+        var head = new string('a', LyricsTranscriptionService.MaxPromptChars - 1);
+
+        var capped = LyricsTranscriptionService.CapPrompt(head + "\U0001F600" + "tail")!;
+
+        Assert.Equal(head, capped);
+    }
+
     [FfmpegFact]
     public async Task a_long_prompt_reaches_the_api_within_the_limit()
     {

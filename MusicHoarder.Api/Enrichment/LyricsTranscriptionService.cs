@@ -388,7 +388,9 @@ public sealed class LyricsTranscriptionService(
         if (prompt is null || prompt.Length <= MaxPromptChars)
             return prompt;
         var cut = prompt.LastIndexOf(' ', MaxPromptChars);
-        return (cut > 0 ? prompt[..cut] : prompt[..MaxPromptChars]).TrimEnd();
+        if (cut <= 0)
+            cut = char.IsHighSurrogate(prompt[MaxPromptChars - 1]) ? MaxPromptChars - 1 : MaxPromptChars; // never split a surrogate pair
+        return prompt[..cut].TrimEnd();
     }
 
     /// <summary>Posts the mp3 to <c>/audio/transcriptions</c>, retrying transient failures with backoff.</summary>
