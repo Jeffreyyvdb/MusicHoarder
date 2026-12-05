@@ -58,7 +58,17 @@ public partial class SpotifyLibraryComparisonService(
             var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(song, index);
             var row = ToPersistedRow(song, status, matched, confidence, source, now);
             if (existingById.TryGetValue(song.SpotifyId, out var existing))
+            {
+                // Only the liked sweep says whether a track is liked. A playlist export of a liked
+                // track refreshes its match but keeps it liked, with its save date rather than the
+                // date it was added to the playlist.
+                if (existing.Source == SourceLikedSync)
+                {
+                    row.Source = SourceLikedSync;
+                    row.SpotifyAddedAtUtc = existing.SpotifyAddedAtUtc;
+                }
                 CopyMatchOntoExisting(existing, row);
+            }
             else
             {
                 db.SpotifyTrackLibraryMatches.Add(row);
@@ -158,6 +168,10 @@ public partial class SpotifyLibraryComparisonService(
         const int batchSize = 50;
         var spotifyOffset = 0;
         var autoLikeEnabled = spotifyOptions.Value.AutoLikeMatchedSongs;
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        int? firstTotal = null;
+        var feedChanged = false;
+        var readToTheEnd = false;
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -166,8 +180,13 @@ public partial class SpotifyLibraryComparisonService(
         {
             var pageReadAtUtc = DateTime.UtcNow;
             var page = await spotifyApi.GetLikedSongsAsync(spotifyOffset, batchSize, ct);
+            firstTotal ??= page.Total;
+            feedChanged |= page.Total != firstTotal;
             if (page.Items.Count == 0)
+            {
+                readToTheEnd = spotifyOffset >= page.Total;
                 break;
+            }
 
             total = page.Total;
 
@@ -192,6 +211,7 @@ public partial class SpotifyLibraryComparisonService(
             {
                 if (string.IsNullOrWhiteSpace(song.SpotifyId))
                     continue;
+                seenIds.Add(song.SpotifyId);
 
                 var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(song, index);
                 switch (status)
@@ -221,8 +241,18 @@ public partial class SpotifyLibraryComparisonService(
 
             spotifyOffset += page.Items.Count;
             if (spotifyOffset >= page.Total)
+            {
+                readToTheEnd = true;
                 break;
+            }
         }
+
+        // Spotify pages by offset, so a like or unlike during the sweep shifts tracks between pages
+        // and one can go unseen. Only a sweep that read every page of an unchanged feed knows which
+        // tracks are no longer liked.
+        var unliked = readToTheEnd && !feedChanged
+            ? await ForgetUnlikedTracksAsync(db, seenIds, now, ct)
+            : 0;
 
         var ownerIdSync = ownerLookup.OwnerUserId;
         var settings = await db.SpotifySettings
@@ -239,8 +269,34 @@ public partial class SpotifyLibraryComparisonService(
         }
 
         logger.LogInformation(
-            "Spotify liked library match sync finished: total={Total}, inLibrary={InLib}, possible={Possible}, notInLibrary={NotIn}, autoLiked={AutoLiked}",
-            total, inLibrary, possible, notIn, autoLiked);
+            "Spotify liked library match sync finished: total={Total}, inLibrary={InLib}, possible={Possible}, notInLibrary={NotIn}, autoLiked={AutoLiked}, unliked={Unliked}, complete={Complete}",
+            total, inLibrary, possible, notIn, autoLiked, unliked, readToTheEnd && !feedChanged);
+    }
+
+    /// <summary>
+    /// Turns the owner's liked-songs rows for tracks the sweep did not see into plain match-cache
+    /// rows. The match stays, because the wishlist download and the playlist views still read it
+    /// for that track; the row leaves the liked views and stops giving the song a save date.
+    /// </summary>
+    private async Task<int> ForgetUnlikedTracksAsync(
+        MusicHoarderDbContext db, IReadOnlyCollection<string> likedIds, DateTime now, CancellationToken ct)
+    {
+        var ownerId = ownerLookup.OwnerUserId;
+        var unliked = await db.SpotifyTrackLibraryMatches
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId
+                && m.Source == SourceLikedSync
+                && !likedIds.Contains(m.SpotifyTrackId))
+            .ToListAsync(ct);
+        foreach (var row in unliked)
+        {
+            row.Source = SourceApiPage;
+            row.SpotifyAddedAtUtc = null;
+            row.UpdatedAtUtc = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return unliked.Count;
     }
 
     /// <summary>
@@ -319,7 +375,9 @@ public partial class SpotifyLibraryComparisonService(
         var baseQuery = db.SpotifyTrackLibraryMatches
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(m => m.OwnerUserId == ownerIdCmp && m.MatchStatus == statusInt);
+            .Where(m => m.OwnerUserId == ownerIdCmp
+                && m.Source == SourceLikedSync
+                && m.MatchStatus == statusInt);
 
         var totalFiltered = await baseQuery.CountAsync(ct);
         var rows = await baseQuery
