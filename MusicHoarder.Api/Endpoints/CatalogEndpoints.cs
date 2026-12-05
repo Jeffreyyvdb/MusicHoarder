@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artists;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Catalog;
 using MusicHoarder.Api.Deezer;
@@ -13,7 +14,9 @@ namespace MusicHoarder.Api.Endpoints;
 /// <summary>
 /// Find a song, hear it, queue it: Deezer search, its 30-second clip, and a full-song audition
 /// through YouTube. The audio is served from here because the page may only load media from its own
-/// origin. Admin only, like the import it feeds.
+/// origin. The search and the clip are for any account that may download, like the import they
+/// feed. The full-song audition runs yt-dlp on the instance's YouTube session for something nobody
+/// asked to keep, so it stays the admin's.
 /// </summary>
 public static class CatalogEndpoints
 {
@@ -27,31 +30,37 @@ public static class CatalogEndpoints
 
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/catalog").WithTags("Catalog").RequireAdmin();
+        var group = app.MapGroup("/api/catalog").WithTags("Catalog");
 
         group.MapGet("/search", Search)
             .WithName("CatalogSearch")
-            .WithSummary("Search Deezer's catalog for artists, albums and tracks, marking tracks already on the wishlist.");
+            .WithSummary("Search Deezer's catalog for artists, albums and tracks, marking tracks already on the wishlist.")
+            .RequireCapability(Capability.DownloadMusic);
 
         group.MapGet("/albums/{deezerId}", GetAlbum)
             .WithName("CatalogAlbum")
-            .WithSummary("A Deezer album with its whole tracklist, marking tracks already on the wishlist.");
+            .WithSummary("A Deezer album with its whole tracklist, marking tracks already on the wishlist.")
+            .RequireAdmin();
 
         group.MapGet("/artists/{deezerId}", GetArtist)
             .WithName("CatalogArtist")
-            .WithSummary("A Deezer artist with top tracks and a folded discography.");
+            .WithSummary("A Deezer artist with top tracks and a folded discography.")
+            .RequireAdmin();
 
         group.MapGet("/preview/{deezerId}", Preview)
             .WithName("CatalogPreview")
-            .WithSummary("A track's 30-second Deezer clip as audio/mpeg.");
+            .WithSummary("A track's 30-second Deezer clip as audio/mpeg.")
+            .RequireCapability(Capability.DownloadMusic);
 
         group.MapGet("/full/{deezerId}/resolve", ResolveFull)
             .WithName("CatalogFullResolve")
-            .WithSummary("Find the YouTube audio for a track and warm the cache the stream route reads.");
+            .WithSummary("Find the YouTube audio for a track and warm the cache the stream route reads.")
+            .RequireAdmin();
 
         group.MapGet("/full/{deezerId}", StreamFull)
             .WithName("CatalogFullStream")
-            .WithSummary("The full song, proxied from YouTube with range support.");
+            .WithSummary("The full song, proxied from YouTube with range support.")
+            .RequireAdmin();
 
         return app;
     }

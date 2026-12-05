@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
@@ -28,6 +29,31 @@ public class WishlistDownloadProcessor(
     ILogger<WishlistDownloadProcessor> logger,
     IProviderRegistry? providerRegistry = null)
 {
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
+
+    // Keep removal from racing the interval between selecting and marking a member's batch. One lock
+    // per account: the worker claims one account's batch at a time, so other accounts never wait.
+    internal static async Task<IDisposable?> LockMemberClaimsAsync(Guid ownerId, CancellationToken ct)
+    {
+        if (LibraryOwner.Owns(ownerId))
+            return null;
+
+        var gate = MemberClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        return new MemberClaim(gate);
+    }
+
+    private sealed class MemberClaim(SemaphoreSlim gate) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                gate.Release();
+        }
+    }
+
     /// <summary>
     /// Where providers write. The scanner skips folders whose name starts with a dot, so a download is
     /// never indexed from here; it reaches a scanned folder only through <see cref="DownloadPublication"/>.
@@ -59,6 +85,7 @@ public class WishlistDownloadProcessor(
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
         if (take is { } share)
             batchSize = Math.Clamp(share, 1, batchSize);
+        using var memberClaim = await LockMemberClaimsAsync(ownerId, ct);
         var claimTime = DateTime.UtcNow;
 
         var batch = await db.WishlistItems
@@ -158,6 +185,8 @@ public class WishlistDownloadProcessor(
             await db.SaveChangesAsync(ct);
         }
 
+        memberClaim?.Dispose();
+
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
@@ -172,7 +201,7 @@ public class WishlistDownloadProcessor(
                 new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
                 async (item, token) =>
                 {
-                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl);
+                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner);
                     // Provider chain: fall through to the next provider on NotFound, and also when the
                     // provider itself could not be reached (down / mid-redeploy) — remembering the
                     // first such provider so the item can be offered to it again later. A transient
@@ -210,7 +239,7 @@ public class WishlistDownloadProcessor(
                         // image / YouTube thumbnail). yt-dlp embeds nothing, and the build's cover pass
                         // searches the external providers by album — which finds nothing for a one-off
                         // single. Network + disk only, and never fails the download.
-                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, token);
+                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, item.OwnerUserId, token);
                     }
                     // Companion music video: a second yt-dlp fetch, pinned to the exact video the audio
                     // came from when the audio provider knows it (SourceId), else the item's pasted

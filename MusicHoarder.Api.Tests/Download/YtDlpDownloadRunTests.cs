@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Tests.Download;
@@ -90,6 +91,32 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         Assert.EndsWith("https://www.youtube.com/watch?v=dQw4w9WgXcQ", call);
     }
 
+    [Fact]
+    public async Task Member_download_does_not_send_operator_credentials()
+    {
+        var provider = Provider(search: "exit 1", download: "exit 1",
+            cookieJar: new NoOperatorCookies(), extraArgs: "--cookies operator.txt --netrc");
+        var request = Request() with
+        {
+            IsLibraryOwner = false,
+            SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        };
+
+        Assert.False((await provider.DownloadAsync(request, default)).Success);
+        var call = Assert.Single(Calls());
+        Assert.Contains("--ignore-config", call);
+        Assert.DoesNotContain("operator.txt", call);
+        Assert.DoesNotContain("--netrc", call);
+    }
+
+    private sealed class NoOperatorCookies : IYtDlpCookieJar
+    {
+        public Task<YtDlpCookieLease?> AcquireAsync(CancellationToken ct) => throw new InvalidOperationException();
+        public Task<CookieSnapshot> GetSnapshotAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task SaveUploadedAsync(IReadOnlyList<YtCookie> cookies, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> DeleteUploadedAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private const string WritesAudio = """
         printf 'x' > "$stem.opus"
         echo "${target##*=}"
@@ -106,7 +133,7 @@ public sealed class YtDlpDownloadRunTests : IDisposable
     /// <paramref name="download"/>, with <c>$stem</c> (the <c>-o</c> template without <c>.%(ext)s</c>)
     /// and <c>$target</c> (the last argument) set.
     /// </summary>
-    private YtDlpDownloadProvider Provider(string search, string download)
+    private YtDlpDownloadProvider Provider(string search, string download, IYtDlpCookieJar? cookieJar = null, string? extraArgs = null)
     {
         var script = Path.Combine(tempDir, "yt-dlp");
         File.WriteAllText(script, $$"""
@@ -136,8 +163,9 @@ public sealed class YtDlpDownloadRunTests : IDisposable
                 DestinationDirectory = "/dest",
                 YtDlpPath = script,
                 DownloadSleepSeconds = 0,
+                YtDlpExtraArgs = extraArgs ?? string.Empty,
             }),
-            new NoCookieJar(),
+            cookieJar ?? new NoCookieJar(),
             NullLogger<YtDlpDownloadProvider>.Instance);
     }
 

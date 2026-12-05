@@ -101,7 +101,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
 
   // The song-detail panel is the global SongDetailHost (mounted in the app shell), so Library
   // hosts no detail pane of its own — track selection just drives the shared store.
@@ -394,9 +394,9 @@
       : buildArtistGroups(releaseScoped, { primaryOnly: artistMode === 'primary' })
   );
   const artistSearchIndex = $derived(indexForSearch(artistGroups, (g) => [g.label]));
-  // Following and suggestions sit above the grid for an admin (follows are admin-only), and step
+  // Following and suggestions sit above the grid for whoever may request music, and step
   // aside while a search is typed: then the grid is the answer.
-  const showArtistShelves = $derived(isAdmin(page.data.user) && query.trim() === '');
+  const showArtistShelves = $derived(canRequestMusic(page.data.user) && query.trim() === '');
   let artistShelvesInView = $state(false);
   // The grid (even its skeleton) waits until the shelves above it have answered, so they never
   // land on top of a grid already on screen and push it down.
@@ -707,8 +707,8 @@
     popularExpanded = false;
   });
 
-  // The catalog side is administration (it queues downloads), so only an admin's page asks for it.
-  const showCatalog = $derived(isArtistView && isAdmin(page.data.user));
+  // The catalog side queues downloads, so only an account that may request music asks for it.
+  const showCatalog = $derived(isArtistView && canRequestMusic(page.data.user));
   const artistPage = new ArtistPageState();
   $effect(() => {
     if (showCatalog && artistName && untrack(() => artistPage.artist) !== artistName) {

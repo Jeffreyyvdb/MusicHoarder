@@ -1,3 +1,7 @@
+using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Wishlist;
+
 namespace MusicHoarder.Api.Auth.EndpointFilters;
 
 /// <summary>
@@ -7,6 +11,11 @@ namespace MusicHoarder.Api.Auth.EndpointFilters;
 /// <para>
 /// The one exception is the demo account reading an endpoint marked with
 /// <see cref="RouteHandlerBuilderExtensions.AllowDemoRead"/> — see <see cref="DemoReadable"/>.
+/// </para>
+///
+/// <para>
+/// The demo account can be granted nothing, so whatever the capability its refusal is the admin
+/// gate's: "ask an administrator to enable it" would be wrong advice.
 /// </para>
 /// </summary>
 public sealed class RequireCapabilityFilter(Capability required, string errorCode) : IEndpointFilter
@@ -18,7 +27,28 @@ public sealed class RequireCapabilityFilter(Capability required, string errorCod
         if (accessor.User is null)
             return Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
         if (!accessor.User.Can(required) && !DemoReadable.Permits(http, accessor.User))
-            return Results.Json(new { error = errorCode }, statusCode: StatusCodes.Status403Forbidden);
+            return Results.Json(
+                new { error = accessor.User.IsDemo ? RouteHandlerBuilderExtensions.AdminRequired : errorCode },
+                statusCode: StatusCodes.Status403Forbidden);
+
+        return await next(context);
+    }
+}
+
+/// <summary>
+/// Refuses a request for music the instance could not store for its caller
+/// (<see cref="MemberRequests.CanBeStored"/>), before the handler does anything. Apply with
+/// <see cref="RouteHandlerBuilderExtensions.RequireMusicRequest"/>.
+/// </summary>
+public sealed class RequestStorageFilter : IEndpointFilter
+{
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var services = context.HttpContext.RequestServices;
+        var storage = services.GetRequiredService<IOptions<MusicEnricherOptions>>().Value.StorageMode;
+        var caller = services.GetRequiredService<ICurrentUserAccessor>();
+        if (!MemberRequests.CanBeStored(storage, caller.UserId))
+            return MemberRequests.StorageRefusal();
 
         return await next(context);
     }
@@ -104,6 +134,14 @@ public static class RouteHandlerBuilderExtensions
         builder.AddEndpointFilter(new RequireCapabilityFilter(capability, ErrorCodeFor(capability)));
 
     /// <summary>
+    /// A write through which an account asks for music: the caller must hold
+    /// <see cref="Capability.DownloadMusic"/>, and the instance must be able to store a download for
+    /// them. Reads of the same pages take <c>RequireCapability(Capability.DownloadMusic)</c> alone.
+    /// </summary>
+    public static RouteHandlerBuilder RequireMusicRequest(this RouteHandlerBuilder builder) =>
+        builder.RequireCapability(Capability.DownloadMusic).AddEndpointFilter<RequestStorageFilter>();
+
+    /// <summary>
     /// Lets the demo account read this endpoint past its admin gate. See <see cref="DemoReadable"/>
     /// for what a read must (not) return before it gets this.
     /// </summary>
@@ -113,9 +151,11 @@ public static class RouteHandlerBuilderExtensions
     public static RouteHandlerBuilder RequireNonDemo(this RouteHandlerBuilder builder) =>
         builder.AddEndpointFilter<RequireNonDemoFilter>();
 
+    internal const string AdminRequired = "admin_required";
+
     private static string ErrorCodeFor(Capability capability) => capability switch
     {
-        Capability.Administer => "admin_required",
+        Capability.Administer => AdminRequired,
         _ => "capability_required",
     };
 }

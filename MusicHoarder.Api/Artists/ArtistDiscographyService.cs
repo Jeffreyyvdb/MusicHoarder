@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
@@ -56,17 +57,22 @@ public sealed record ArtistDiscographyResponse(
     FollowedArtistDto? Follow,
     IReadOnlyList<ArtistReleaseDto> Releases,
     bool ReleasesUnavailable,
-    bool DownloadsEnabled);
+    bool DownloadsEnabled,
+    bool CanChooseCatalogArtist = false);
 
 /// <summary>
 /// An artist's discography as the artist page shows it: every release the trusted catalog artist
 /// lists, folded by edition, each annotated with what the owner already has and what is on its way.
-/// Reads the caller's own rows through the ambient owner filter.
+/// Reads the caller's own rows through the ambient owner filter. Which catalog artist the name is, is
+/// an instance-wide answer that only the library owner's songs may settle, and a stored answer says
+/// what that library holds, so anyone else is never shown it: their artist is linked by their own
+/// follow, or offered as unconfirmed candidates.
 /// </summary>
 public sealed class ArtistDiscographyService(
     MusicHoarderDbContext db,
     IDeezerCatalogService deezer,
     ArtistCatalogResolver resolver,
+    ICurrentUserAccessor currentUser,
     IOptions<MusicEnricherOptions> options,
     IProviderRegistry? providerRegistry = null)
 {
@@ -96,14 +102,17 @@ public sealed class ArtistDiscographyService(
         ArtistCatalogDto catalog;
         IReadOnlyList<ArtistCandidateDto> candidates = [];
         string? deezerArtistId;
-        if (follow is not null && await TrustedLinkAsync(artistKey, ct) is null)
+        var forLibraryOwner = LibraryOwner.Owns(currentUser.UserId);
+        if (follow is not null && (!forLibraryOwner || await TrustedLinkAsync(artistKey, ct) is null))
         {
             deezerArtistId = follow.DeezerArtistId;
             catalog = new ArtistCatalogDto("followed", follow.DeezerArtistId, follow.Name, follow.PictureUrl, 0);
         }
         else
         {
-            var resolution = await resolver.ResolveAsync(artistName, owned, ct);
+            var resolution = forLibraryOwner
+                ? await resolver.ResolveAsync(artistName, owned, ct)
+                : await resolver.CandidatesOnlyAsync(artistName, ct);
             var link = resolution.Link;
             deezerArtistId = resolution.IsTrusted ? link.DeezerArtistId : null;
             catalog = new ArtistCatalogDto(StatusName(link.Status), deezerArtistId, link.Name, link.PictureUrl, link.Fans);
@@ -118,14 +127,14 @@ public sealed class ArtistDiscographyService(
         var followDto = follow is null ? null : await ToDtoAsync(follow, ct);
         var downloadsEnabled = options.Value.EnableWishlistDownloads;
         if (deezerArtistId is null)
-            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], false, downloadsEnabled);
+            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], false, downloadsEnabled, forLibraryOwner);
 
         var listing = await deezer.GetArtistReleasesAsync(deezerArtistId, ct);
         if (listing is null)
-            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], true, downloadsEnabled);
+            return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, [], true, downloadsEnabled, forLibraryOwner);
 
         var releases = await AnnotateAsync(ArtistDiscography.Group(listing), owned, artistKey, catalog.Name, ct);
-        return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, releases, false, downloadsEnabled);
+        return new ArtistDiscographyResponse(artistName, catalog, candidates, followDto, releases, false, downloadsEnabled, forLibraryOwner);
     }
 
     private async Task<ArtistCatalogLink?> TrustedLinkAsync(string artistKey, CancellationToken ct) =>
@@ -158,8 +167,11 @@ public sealed class ArtistDiscographyService(
         var artistKeys = new[] { artistKey, TitleNormalizer.NormalizeForSearch(catalogName) }
             .Where(k => k.Length > 0).Distinct().ToList();
         var albumKeys = releases.Select(r => TitleNormalizer.NormalizeForSearch(r.Title)).Distinct().ToList();
+        // Canonical albums are the library owner's catalog (anyone else's requests carry no canonical
+        // album), so only their page counts tracks and queued items from it.
+        var readsCanonical = LibraryOwner.Owns(currentUser.UserId);
         var canonical = await db.CanonicalAlbums.AsNoTracking()
-            .Where(a => artistKeys.Contains(a.ArtistKey) && albumKeys.Contains(a.AlbumKey))
+            .Where(a => readsCanonical && artistKeys.Contains(a.ArtistKey) && albumKeys.Contains(a.AlbumKey))
             .Select(a => new { a.Id, a.AlbumKey, a.ResolvedTrackCount, a.Status })
             .ToListAsync(ct);
         var canonicalByAlbum = canonical
@@ -167,11 +179,37 @@ public sealed class ArtistDiscographyService(
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
         var canonicalIds = canonical.Select(a => a.Id).ToList();
-        var queue = await db.WishlistItems.AsNoTracking()
-            .Where(w => w.CanonicalAlbumId != null && canonicalIds.Contains(w.CanonicalAlbumId!.Value))
-            .GroupBy(w => new { CanonicalAlbumId = w.CanonicalAlbumId!.Value, w.Status })
-            .Select(g => new { g.Key.CanonicalAlbumId, g.Key.Status, Count = g.Count() })
-            .ToListAsync(ct);
+        var queue = canonicalIds.Count == 0
+            ? []
+            : await db.WishlistItems.AsNoTracking()
+                .Where(w => w.CanonicalAlbumId != null && canonicalIds.Contains(w.CanonicalAlbumId!.Value))
+                .GroupBy(w => new { CanonicalAlbumId = w.CanonicalAlbumId!.Value, w.Status })
+                .Select(g => new { g.Key.CanonicalAlbumId, g.Key.Status, Count = g.Count() })
+                .ToListAsync(ct);
+
+        // Non-owner requests carry no CanonicalAlbumId, so count their own wishlist rows by normalized
+        // release title (scoped by the ambient per-user filter and matched to this artist).
+        var artistKeySet = artistKeys.ToHashSet(StringComparer.Ordinal);
+        var albumKeySet = albumKeys.ToHashSet(StringComparer.Ordinal);
+        var memberQueueByAlbum = new Dictionary<string, List<(WishlistItemStatus Status, int Count)>>(StringComparer.Ordinal);
+        if (!readsCanonical && albumKeySet.Count > 0)
+        {
+            var memberItems = await db.WishlistItems.AsNoTracking()
+                .Where(w => w.Album != null && w.CanonicalAlbumId == null)
+                .Select(w => new { w.Album, w.Artist, w.Status })
+                .ToListAsync(ct);
+            foreach (var g in memberItems
+                .Select(w => (AlbumKey: TitleNormalizer.NormalizeForSearch(w.Album), ArtistKey: TitleNormalizer.NormalizeForSearch(w.Artist), w.Status))
+                .Where(x => albumKeySet.Contains(x.AlbumKey)
+                    && artistKeySet.Contains(x.ArtistKey))
+                .GroupBy(x => x.AlbumKey, StringComparer.Ordinal))
+            {
+                memberQueueByAlbum[g.Key] = g
+                    .GroupBy(x => x.Status)
+                    .Select(s => (s.Key, s.Count()))
+                    .ToList();
+            }
+        }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var result = new List<ArtistReleaseDto>(releases.Count);
@@ -190,7 +228,9 @@ public sealed class ArtistDiscographyService(
             int? total = fetched.Count > 0 ? fetched.Max(r => r.ResolvedTrackCount) : null;
             if (total is null && release.Kind == ArtistReleaseKinds.Single && ownedTracks > 0) total = ownedTracks;
 
-            var mine = queue.Where(q => ids.Contains(q.CanonicalAlbumId)).ToList();
+            var mine = readsCanonical
+                ? queue.Where(q => ids.Contains(q.CanonicalAlbumId)).Select(q => (q.Status, q.Count)).ToList()
+                : memberQueueByAlbum.GetValueOrDefault(albumKey) ?? [];
             int Count(params WishlistItemStatus[] statuses) => mine.Where(q => statuses.Contains(q.Status)).Sum(q => q.Count);
 
             result.Add(new ArtistReleaseDto(

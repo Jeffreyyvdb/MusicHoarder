@@ -10,7 +10,7 @@
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { navGroupsFor, resolveNav } from '#lib/nav.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
   let addOpen = $state(false);
@@ -43,7 +43,7 @@
   });
 
   // Adding music is admin work: Demo and members keep search and their account only.
-  const isFriend = $derived(!isAdmin(page.data.user));
+  const canRequest = $derived(canRequestMusic(page.data.user));
 </script>
 
 <!--
@@ -89,7 +89,7 @@
         {shortcutHint}
       </kbd>
     </Button>
-    {#if !isFriend}
+    {#if canRequest}
       <Button
         variant="gray"
         size="sm"
@@ -109,6 +109,6 @@
   </div>
 </header>
 
-{#if !isFriend}
+{#if canRequest}
   <AddFromUrlDialog bind:open={addOpen} />
 {/if}

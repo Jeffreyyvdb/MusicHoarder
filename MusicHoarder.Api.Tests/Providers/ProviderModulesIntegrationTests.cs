@@ -618,7 +618,7 @@ public class ProviderModulesIntegrationTests
 
     private sealed class NoopArtworkEmbedder : IDownloadArtworkEmbedder
     {
-        public Task<bool> EmbedAsync(string filePath, string? imageUrl, CancellationToken ct = default)
+        public Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default)
             => Task.FromResult(false);
     }
 

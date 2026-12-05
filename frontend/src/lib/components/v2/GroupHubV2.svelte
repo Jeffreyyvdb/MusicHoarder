@@ -11,7 +11,7 @@
   import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
 
   // A group's hub: the root of its tab on a phone — a grouped list of the group's pages, the iOS
   // Settings / Music Library pattern — and, for Add and Manage, a page of its own on a desktop
@@ -28,6 +28,7 @@
   // navGroupsFor, not NAV_GROUPS: the demo account's nav leaves out a few pages (DEMO_HIDDEN_ITEMS).
   const navGroup = $derived(navGroupsFor(page.data.user).find((g) => g.id === group));
   const admin = $derived(isAdmin(page.data.user));
+  const canRequest = $derived(canRequestMusic(page.data.user));
   const version = $derived(page.data.appVersion as string | null | undefined);
 
   function items(ids: readonly string[]): NavItem[] {
@@ -172,7 +173,7 @@
             {/if}
           {/each}
         {:else if group === 'add'}
-          {#if admin}
+          {#if canRequest}
             <GroupedList.Section
               footer="Paste a Spotify track or YouTube video to download it into your library — or a playlist link to keep it in sync."
             >
@@ -248,7 +249,7 @@
     </ScrollArea>
   </div>
 
-  {#if group === 'add' && admin}
+  {#if group === 'add' && canRequest}
     <AddFromUrlDialog bind:open={addOpen} />
   {/if}
 {/if}

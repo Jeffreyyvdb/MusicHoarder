@@ -36,7 +36,7 @@
   import { albumHref, lastPlayedAlbums } from '#lib/library/last-played.ts';
   import { overviewDailySeed } from '#lib/library/overview-seed.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { NAV_GROUPS, navGroupsFor } from '#lib/nav.ts';
+  import { usesGroupTabs } from '#lib/nav.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -133,7 +133,7 @@
   // The Listen pages the tab bar does not carry. An admin's and the demo's tab bar has one tab per
   // group, so every page is a row here; a member's tab bar already IS Overview / Albums / Artists /
   // Tracks (and Chats), so only Playlists and Listening are. Phones only — the desktop sidebar lists them all.
-  const groupTabs = $derived(navGroupsFor(user).length === NAV_GROUPS.length);
+  const groupTabs = $derived(usesGroupTabs(user));
   // The Playlists row's count; the list is small, and opening Playlists next reuses it.
   $effect(() => {
     if (compact) playlistsStore.revalidate();

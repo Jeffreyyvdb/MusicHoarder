@@ -48,6 +48,9 @@ public class DownloadBackgroundService(
         while (!stoppingToken.IsCancellationRequested)
         {
             var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.Download);
+            // This pass answers every wake raised so far; one raised from here on ends the idle wait.
+            while (jobManager.DownloadWakes.TryRead(out _)) { }
+
             // Finish publishing downloads a crash left parked, link any already-downloaded items the
             // scanner has since ingested, and reclaim any items left Downloading by a crash/restart
             // mid-fetch (we're between runs here, so a Downloading item can only be stale).
@@ -144,12 +147,9 @@ public class DownloadBackgroundService(
 
                 if (!autoSweep || pendingCount == 0)
                 {
-                    var triggerTask = jobManager.DownloadTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = providerRegistry is not null
-                        ? providerRegistry.WaitForChangeOrDelayAsync(
-                            ProviderCategory.Download, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken, observedChange)
-                        : Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(triggerTask, delayTask);
+                    await WaitForWorkAsync(
+                        jobManager, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken,
+                        providerRegistry, observedChange);
                     continue;
                 }
 
@@ -222,6 +222,25 @@ public class DownloadBackgroundService(
                 await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
             }
         }
+    }
+
+    /// <summary>
+    /// The idle wait: returns once a download is triggered, the worker is woken, a download provider is
+    /// switched on or off (<paramref name="observedChange"/>, when there is a registry), or
+    /// <paramref name="idle"/> passes. It reads neither channel, so whatever arrived is still there for
+    /// the next pass. A shared work signal avoids registering idle waiters on the channels.
+    /// </summary>
+    internal static async Task WaitForWorkAsync(
+        JobManager jobs, TimeSpan idle, CancellationToken ct,
+        IProviderRegistry? providers = null, Task? observedChange = null)
+    {
+        using var waits = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await Task.WhenAny(
+            jobs.WaitForDownloadWorkAsync(waits.Token),
+            providers is not null
+                ? providers.WaitForChangeOrDelayAsync(ProviderCategory.Download, idle, waits.Token, observedChange)
+                : Task.Delay(idle, waits.Token));
+        await waits.CancelAsync();
     }
 
     /// <summary>

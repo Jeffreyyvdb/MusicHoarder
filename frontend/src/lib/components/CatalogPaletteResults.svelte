@@ -11,6 +11,8 @@
     type CatalogTrack
   } from '#lib/api-client.ts';
   import { KIND_LABEL, messageOf } from '#lib/artist-discography.ts';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { buildOwnedIndex, isInLibrary } from '#lib/catalog-match.ts';
   import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
@@ -39,6 +41,7 @@
   const ARTIST_PREFIX = 'catalog-artist-';
   const ALBUM_PREFIX = 'catalog-album-';
   const canPreview = previewAvailable();
+  const canBrowseCatalog = $derived(isAdmin(page.data.user));
 
   type Search =
     | { status: 'loading' }
@@ -50,15 +53,17 @@
 
   $effect(() => {
     const q = query;
+    const browse = canBrowseCatalog;
     void attempt;
     const controller = new AbortController();
     search = { status: 'loading' };
     searchCatalog(q, controller.signal).then(
       (result) => {
         if (controller.signal.aborted) return;
-        search = { status: 'ready', ...result };
-        catalogAdds.remember(result.tracks);
-        onhighlight(firstValue(result));
+        const visible = browse ? result : { ...result, artists: [], albums: [] };
+        search = { status: 'ready', ...visible };
+        catalogAdds.remember(visible.tracks);
+        onhighlight(firstValue(visible));
       },
       (err: unknown) => {
         if (controller.signal.aborted) return;
@@ -102,7 +107,10 @@
 
   function choose(track: CatalogTrack) {
     if (canPreview && track.hasPreview) {
-      catalogPreview.toggle({ deezerId: track.deezerId, title: track.title, artist: track.artist });
+      catalogPreview.toggle(
+        { deezerId: track.deezerId, title: track.title, artist: track.artist },
+        canBrowseCatalog
+      );
     } else {
       void catalogAdds.add(track);
     }

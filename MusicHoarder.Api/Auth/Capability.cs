@@ -22,13 +22,17 @@ public enum Capability
     None = 0,
 
     /// <summary>
-    /// May request downloads and manage wishlist entries.
+    /// May ask for music and manage their own wishlist: paste a link, subscribe to a Deezer, YouTube
+    /// or archived Spotify playlist, add from the catalog search, follow an artist, get an album.
     ///
     /// <para>
-    /// The pipeline honours it: in hosted storage a holder's wishlist is fetched into their own library
-    /// (<see cref="Persistence.DownloadOwners"/>). No request endpoint is open to members yet, so
-    /// granting it changes nothing a member can reach. Do not gate <c>/api/wishlist</c> on it until
-    /// those routes are redacted and guarded for a member.
+    /// A holder's requests are fetched into their own library (<see cref="Persistence.DownloadOwners"/>),
+    /// which needs hosted storage: with a shared destination folder every request write is refused
+    /// (<see cref="Wishlist.MemberRequests.CanBeStored"/>). The request routes carry
+    /// <c>RequireMusicRequest()</c> or <c>RequireCapability(DownloadMusic)</c>, and each write has its
+    /// rule in <see cref="Middleware.MemberWriteGuardMiddleware"/>. What stays the admin's on those
+    /// surfaces: the download trigger, album completion, the catalog's full-song audition, the
+    /// artist catalog link, and everything read through the library owner's Spotify account.
     /// </para>
     /// </summary>
     DownloadMusic = 1 << 0,

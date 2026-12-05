@@ -76,6 +76,8 @@ public class WishlistService(
     public async Task<WishlistSource> CreateOrUpdateSourceAsync(
         Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
     {
+        if (!LibraryOwner.Owns(ownerId) && MemberRequests.ReadsTheLibraryOwnersSpotify(type))
+            throw new InvalidOperationException("Live Spotify sources are only available to the library owner.");
         if (type == WishlistSourceType.Playlist && string.IsNullOrWhiteSpace(playlistId))
             throw new InvalidOperationException("A playlistId is required for a playlist source.");
         if (type == WishlistSourceType.SpotifyArchivePlaylist && !ArchiveFormat.IsSpotifyId(playlistId))
@@ -84,6 +86,9 @@ public class WishlistService(
             throw new InvalidOperationException("A deezerPlaylistId is required for a Deezer playlist source.");
         if (type == WishlistSourceType.YouTubePlaylist && string.IsNullOrWhiteSpace(playlistId))
             throw new InvalidOperationException("A youTubePlaylistId is required for a YouTube playlist source.");
+        if (type == WishlistSourceType.YouTubePlaylist && !LibraryOwner.Owns(ownerId)
+            && !MemberRequests.MayReadYouTubeList(playlistId?.Trim()))
+            throw new InvalidOperationException("That YouTube list is tied to an account and cannot be added.");
 
         // The single provider playlist id lands in exactly one of the typed columns (matches the unique
         // indexes: Spotify playlists key on SpotifyPlaylistId, Deezer on DeezerPlaylistId, YouTube on
@@ -92,7 +97,7 @@ public class WishlistService(
         var deezerPlaylistId = type == WishlistSourceType.DeezerPlaylist ? playlistId : null;
         var youTubePlaylistId = type == WishlistSourceType.YouTubePlaylist ? playlistId?.Trim() : null;
 
-        var (name, imageUrl) = await ResolveSourceMetadataAsync(type, playlistId, ct);
+        var (name, imageUrl) = await ResolveSourceMetadataAsync(ownerId, type, playlistId, ct);
 
         var source = await db.WishlistSources
             .IgnoreQueryFilters()
@@ -226,6 +231,8 @@ public class WishlistService(
     private async Task<WishlistSyncResult> SyncSpotifySourceAsync(
         Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct, int? maxPages)
     {
+        if (!LibraryOwner.Owns(ownerId))
+            return new WishlistSyncResult(source.Id, 0, 0);
         // Dedupe against everything already on the owner's wishlist (any source). The set is also
         // seeded as we insert, so a track that recurs within the same fetch counts as already-present.
         var existingIds = await db.WishlistItems
@@ -613,18 +620,21 @@ public class WishlistService(
     }
 
     /// <summary>
-    /// Appends the playlist's new videos. Each item downloads that exact video — its audio, and the
-    /// clip itself as the song's music video, whatever the server's music-video default: the video is
-    /// why it is on the list. The flat listing carries no channel, so each new video is probed once
-    /// for its artist (and, for YouTube Music uploads, its album); only new videos cost a request.
+    /// Appends the playlist's new videos. Each item downloads that exact video — its audio, and for
+    /// the library owner the clip itself as the song's music video, whatever the server's
+    /// music-video default: the video is why it is on the list. The flat listing carries no channel,
+    /// so each new video is probed once for its artist (and, for YouTube Music uploads, its album);
+    /// only new videos cost a request.
     /// </summary>
     private async Task<WishlistSyncResult> SyncYouTubeSourceAsync(
         Guid ownerId, WishlistSource source, AddBudget budget, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(source.YouTubePlaylistId))
             return new WishlistSyncResult(source.Id, 0, 0);
+        if (!LibraryOwner.Owns(ownerId) && !MemberRequests.MayReadYouTubeList(source.YouTubePlaylistId))
+            throw new InvalidOperationException("That YouTube list is tied to an account and is not read for this library.");
 
-        var outcome = await youTubePlaylists.ReadAsync(source.YouTubePlaylistId, maxEntries: null, ct);
+        var outcome = await youTubePlaylists.ReadAsync(source.YouTubePlaylistId, maxEntries: null, ownerId, ct);
         if (!outcome.Ok)
             throw new InvalidOperationException(
                 $"Could not read the YouTube playlist: {outcome.Hint ?? outcome.Detail ?? "no detail from yt-dlp"}");
@@ -675,7 +685,7 @@ public class WishlistService(
             }
 
             var watchUrl = ImportUrlParser.YouTubeWatchUrl(entry.VideoId);
-            var video = await DescribeVideoAsync(entry, watchUrl, ct);
+            var video = await DescribeVideoAsync(entry, watchUrl, ownerId, ct);
             using (await budget.AdmitAsync(ct))
             {
                 if (budget.Limited && await db.WishlistItems.IgnoreQueryFilters()
@@ -702,7 +712,8 @@ public class WishlistService(
                     Album = video.Album,
                     DurationMs = video.DurationMs,
                     AlbumArt = video.CoverUrl,
-                    DownloadMusicVideo = true,
+                    // Music videos are the library owner's alone (the processor fetches none for anyone else).
+                    DownloadMusicVideo = LibraryOwner.Owns(ownerId),
                     // No save date: YouTube's flat listing does not say when a video was added, and this
                     // column is read as "when you saved it on Spotify".
                     SpotifyAddedAtUtc = null,
@@ -887,18 +898,18 @@ public class WishlistService(
     /// noise in TITLE is what sends a downloaded track to review instead of a match.
     /// </summary>
     private async Task<YouTubeVideoIdentity> DescribeVideoAsync(
-        YouTubePlaylistEntry entry, string watchUrl, CancellationToken ct)
+        YouTubePlaylistEntry entry, string watchUrl, Guid ownerId, CancellationToken ct)
     {
-        var probe = await youTubeVideos.ProbeAsync(watchUrl, ct);
+        var probe = await youTubeVideos.ProbeAsync(watchUrl, ownerId, ct);
         if (probe.Result is { } r)
             return new YouTubeVideoIdentity(
                 CleanTitle(r.Title), r.Artist, r.Album,
                 r.DurationMs > 0 ? r.DurationMs : entry.DurationMs,
-                r.ThumbnailUrl ?? DefaultThumbnail(entry.VideoId));
+                r.ThumbnailUrl ?? ImportUrlParser.YouTubeThumbnailUrl(entry.VideoId));
 
         var (artist, title) = YouTubeMetadataResolver.Derive(entry.Title, track: null, artist: null, uploader: null);
         return new YouTubeVideoIdentity(
-            CleanTitle(title), artist, Album: null, entry.DurationMs, DefaultThumbnail(entry.VideoId));
+            CleanTitle(title), artist, Album: null, entry.DurationMs, ImportUrlParser.YouTubeThumbnailUrl(entry.VideoId));
     }
 
     private static string CleanTitle(string title)
@@ -918,8 +929,6 @@ public class WishlistService(
         source.ImageUrl = imageUrl ?? source.ImageUrl;
     }
 
-    /// <summary>The one thumbnail every YouTube video has (480×360); the probe usually finds a larger one.</summary>
-    private static string DefaultThumbnail(string videoId) => $"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg";
 
     private async Task<(IReadOnlyList<SpotifyTrackItem> Items, int Total)> FetchSpotifyPageAsync(
         WishlistSource source, int offset, CancellationToken ct)
@@ -940,7 +949,7 @@ public class WishlistService(
     }
 
     private async Task<(string Name, string? ImageUrl)> ResolveSourceMetadataAsync(
-        WishlistSourceType type, string? playlistId, CancellationToken ct)
+        Guid ownerId, WishlistSourceType type, string? playlistId, CancellationToken ct)
     {
         if (type == WishlistSourceType.LikedSongs)
             return ("Liked Songs", null);
@@ -950,7 +959,7 @@ public class WishlistService(
             // First page only: the name, cover and count, not every video.
             var outcome = string.IsNullOrWhiteSpace(playlistId)
                 ? null
-                : await youTubePlaylists.ReadAsync(playlistId, maxEntries: 1, ct);
+                : await youTubePlaylists.ReadAsync(playlistId, maxEntries: 1, ownerId, ct);
             return outcome?.Playlist is { } youTube
                 ? (youTube.Title, youTube.ThumbnailUrl)
                 : (playlistId ?? "Playlist", null);
