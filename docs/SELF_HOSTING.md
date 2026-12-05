@@ -156,6 +156,8 @@ web form:
   `LYRICS_TRANSCRIPTION_MODEL=whisper-large-v3` (already the compose defaults). Songs that *do* have
   LRCLIB lyrics are timed by deterministic forced alignment (no LLM); songs with *no* lyrics at all
   optionally use a fast cleanup LLM (`LYRICS_TRANSCRIPTION_LLM_MODEL`) via the `QUALITY_GRADING_*` creds.
+  The background defaults are sized for Groq's free tier (10 requests a minute, 100 a day, 30 minutes of
+  audio an hour, 2 hours a day) and leave a share of each limit for runs you start by hand.
 - **Umami analytics** — set `PUBLIC_UMAMI_SRC` (full `…/script.js` URL) and
   `PUBLIC_UMAMI_WEBSITE_ID` to load a self-hosted Umami tracker.
 - **OpenTelemetry (logs, traces, metrics)** — off by default; the app's logs still go to
