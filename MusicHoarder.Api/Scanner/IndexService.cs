@@ -702,6 +702,9 @@ public class IndexService(
     /// The file is the library owner's too when they have a live row there, or while a download or
     /// quality upgrade of their own waits for the scan to ingest it (the same bytes, fetched again for
     /// them). Once that download is linked, or that upgrade has ended, it no longer claims the file.
+    /// A download whose link the worker cleared after its song was soft-deleted claims the file again on
+    /// purpose: a soft delete the scan does not honor (a bare delete, a file missed by one scan) is undone
+    /// as it is when nobody else holds the file. A removal meant to stick clears the request's path.
     /// </summary>
     private IQueryable<string> HeldPathsForOthers(Guid ownerId)
     {

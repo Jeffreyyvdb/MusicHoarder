@@ -182,6 +182,18 @@ public class UpgradeMergeService(
                 musicVideo.SyncSource = MusicVideoSyncSource.Unaligned;
                 musicVideo.SyncConfidence = null;
             }
+            // The requests that fetched the old file follow the song to the new one. The old file stays
+            // when another account's song plays it, and a request still naming it would claim it for
+            // the library owner again once this song is removed and its link cleared.
+            var fetchers = await db.WishlistItems
+                .IgnoreQueryFilters()
+                .Where(w => w.OwnerUserId == target.OwnerUserId && w.DownloadedFilePath == oldSourcePath)
+                .ToListAsync(ct);
+            foreach (var item in fetchers)
+            {
+                item.DownloadedFilePath = target.SourcePath;
+                item.UpdatedAtUtc = DateTime.UtcNow;
+            }
             request.MarkTerminal(UpgradeRequestStatus.Completed);
             await db.SaveChangesAsync(ct);
         }
