@@ -201,8 +201,11 @@ public class WishlistItem
     /// </summary>
     public DateTime? NextAttemptAtUtc { get; set; }
 
+    /// <summary>The longest <see cref="DownloadedFilePath"/> the column holds.</summary>
+    public const int MaxPathLength = 2048;
+
     /// <summary>Absolute path of the downloaded file under the source directory, once fetched.</summary>
-    [MaxLength(2048)]
+    [MaxLength(MaxPathLength)]
     public string? DownloadedFilePath { get; set; }
 
     /// <summary>

@@ -9,6 +9,7 @@ namespace MusicHoarder.Api.Persistence.Migrations;
 /// downloaded requests linked to it naming the old one, which can come back at the same content-store
 /// path when anyone stores those bytes again. Points each such request at its song's file, as
 /// <see cref="Download.WishlistDownloadProcessor.FollowMovedSongAsync"/> now does when a song moves.
+/// A song path longer than the request column is left alone, as that method leaves it.
 /// </summary>
 public partial class _20261206150522_PointDownloadedRequestsAtTheirSongsFile : Migration
 {
@@ -24,7 +25,8 @@ public partial class _20261206150522_PointDownloadedRequestsAtTheirSongsFile : M
             WHERE w."DownloadedSongId" = s."Id"
               AND w."OwnerUserId" = s."OwnerUserId"
               AND w."DownloadedFilePath" IS NOT NULL
-              AND w."DownloadedFilePath" <> s."SourcePath";
+              AND w."DownloadedFilePath" <> s."SourcePath"
+              AND length(s."SourcePath") <= 2048;
             """);
     }
 

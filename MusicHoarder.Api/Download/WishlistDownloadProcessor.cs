@@ -862,6 +862,10 @@ public class WishlistDownloadProcessor(
     public static async Task FollowMovedSongAsync(
         MusicHoarderDbContext db, SongMetadata song, string oldPath, CancellationToken ct)
     {
+        // The request column cannot hold it, and a failed save would take the song's move with it.
+        if (song.SourcePath.Length > WishlistItem.MaxPathLength)
+            return;
+
         var requests = await db.WishlistItems
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == song.OwnerUserId && w.DownloadedFilePath != null
