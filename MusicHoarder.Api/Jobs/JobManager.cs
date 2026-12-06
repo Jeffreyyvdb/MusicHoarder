@@ -217,7 +217,10 @@ public class JobManager
     }
 
     /// <summary>
-    /// Returns the cancellation token for the given step's current job.
+    /// Returns the cancellation token of the given step's latest run. A worker reads it right after it
+    /// takes that step's trigger: the token belongs to the triggered run because only the worker that
+    /// consumed the trigger ends the run (<see cref="SignalComplete(Guid, bool)"/>, <see cref="SignalFailed(Guid)"/>).
+    /// Once that run has ended the token is stale and never fires, so it is no use to a caller outside a run.
     /// </summary>
     public CancellationToken GetCancellationToken(JobType jobType)
     {

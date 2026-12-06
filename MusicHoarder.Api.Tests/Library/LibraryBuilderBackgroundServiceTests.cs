@@ -100,6 +100,9 @@ public sealed class LibraryBuilderBackgroundServiceTests
     {
         public async ValueTask DisposeAsync()
         {
+            // Release a still-running build through its step too, so teardown cannot hang even if the
+            // worker hands the builder the bare step token instead of one linked to its stopping token.
+            Jobs.Cancel();
             await Worker.StopAsync(default);
             Worker.Dispose();
             await Services.DisposeAsync();
