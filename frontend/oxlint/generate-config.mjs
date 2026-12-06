@@ -46,7 +46,9 @@ const OFF = {
   'eslint/curly': 'the formatter owns this (eslint-config-prettier turned it off)',
   'unicorn/empty-brace-spaces': 'the formatter owns this (eslint-config-prettier turned it off)',
   'unicorn/no-nested-ternary': 'the formatter owns this (eslint-config-prettier turned it off)',
-  'unicorn/number-literal-case': 'the formatter owns this (eslint-config-prettier turned it off)'
+  'unicorn/number-literal-case': 'the formatter owns this (eslint-config-prettier turned it off)',
+  'typescript/no-unsafe-class-instance-assignment':
+    'oxlint 1.96 lists it but oxlint-tsgolint 7.0.2009 does not implement it, so type-aware linting aborts with "unknown rule"; drop this line once a tsgolint release ships it'
 };
 
 /** Options for rules that are on. */
