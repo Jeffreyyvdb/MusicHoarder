@@ -74,8 +74,8 @@ public class MusicEnricherOptions
     /// that arrive in the same scan offset missing ones: a share that drops out while as many new files
     /// land elsewhere in the root still reconciles. To let an intended large deletion
     /// through, set 0 (off) for one scan and then restore the value; 100 allows every deletion too. The
-    /// setting is read at startup and applies to every root, including the scan that runs on startup, so
-    /// turn it off only while every share is mounted.
+    /// setting is read at startup, so both changes need a restart. It applies to every root, including
+    /// the scan that runs on startup, so turn it off only while every share is mounted.
     /// </summary>
     [Range(0, 100)]
     public int ScanMaxDeletionPercent { get; set; } = 25;
