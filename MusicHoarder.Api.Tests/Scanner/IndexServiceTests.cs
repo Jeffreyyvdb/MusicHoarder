@@ -704,8 +704,9 @@ public class IndexServiceTests : IDisposable
         }
         finally
         {
-            // Releases a hung pipeline so a failing run does not leave its tasks behind.
+            // Releases a hung pipeline and lets it unwind before the context and files are disposed.
             await cts.CancelAsync();
+            await ((Task)index).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
     }
 
