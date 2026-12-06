@@ -854,6 +854,28 @@ public class WishlistDownloadProcessor(
             || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc != null);
 
     /// <summary>
+    /// Points the requests that fetched <paramref name="song"/> at the file it now plays, after its source
+    /// moved from <paramref name="oldPath"/>. The old file can stay on disk for another account's song;
+    /// a request still naming it would claim it for this library again once the song is removed and the
+    /// link cleared. Does not save.
+    /// </summary>
+    public static async Task FollowMovedSongAsync(
+        MusicHoarderDbContext db, SongMetadata song, string oldPath, CancellationToken ct)
+    {
+        var requests = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => w.OwnerUserId == song.OwnerUserId && w.DownloadedFilePath != null
+                && (w.DownloadedFilePath == oldPath || w.DownloadedSongId == song.Id))
+            .ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        foreach (var request in requests.Where(w => w.DownloadedFilePath != song.SourcePath))
+        {
+            request.DownloadedFilePath = song.SourcePath;
+            request.UpdatedAtUtc = now;
+        }
+    }
+
+    /// <summary>
     /// Links Downloaded items to the library song the scanner created for their file (matching
     /// <see cref="SongMetadata.SourcePath"/> to <see cref="WishlistItem.DownloadedFilePath"/>). Also
     /// heals items whose previously-linked song was soft-deleted: re-links to a live song if the file

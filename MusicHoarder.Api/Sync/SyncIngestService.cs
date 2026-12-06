@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Logging;
@@ -135,6 +136,7 @@ public sealed class SyncIngestService(
         // refresh sweep may have flipped it to Pending since, and the lock alone would strand it there.
         db.Entry(existing).Property(s => s.EnrichmentStatus).IsModified = true;
         existing.ResetLibraryBuild();
+        await WishlistDownloadProcessor.FollowMovedSongAsync(db, existing, oldPath, ct);
         await db.SaveChangesAsync(ct);
 
         DeleteManagedSourceFile(oldPath, opts);
