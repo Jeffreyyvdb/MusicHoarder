@@ -863,8 +863,9 @@ public class WishlistDownloadProcessor(
         MusicHoarderDbContext db, SongMetadata song, string oldPath, CancellationToken ct)
     {
         // A path the column cannot hold would fail the save that moves the song. Such a request names no
-        // file instead: it keeps its link, and a request without a path never claims a file.
-        var path = song.SourcePath.Length > WishlistItem.MaxPathLength ? null : song.SourcePath;
+        // file instead: it keeps its link, and a request without a path never claims a file. The column
+        // counts characters, so a character outside the BMP counts once here too.
+        var path = song.SourcePath.EnumerateRunes().Count() > WishlistItem.MaxPathLength ? null : song.SourcePath;
         var requests = await db.WishlistItems
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == song.OwnerUserId && w.DownloadedFilePath != null
