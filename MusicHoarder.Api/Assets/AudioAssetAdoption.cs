@@ -82,8 +82,7 @@ public sealed class AudioAssetAdoptionService(
                 try
                 {
                     if (await registry.ReadAsync(song.SourcePath, token) is { } facts
-                        && facts.SizeBytes == song.FileSizeBytes
-                        && Math.Abs((facts.LastWriteUtc - song.LastModifiedUtc).Ticks) < TimeSpan.TicksPerMicrosecond)
+                        && AudioAssetRegistry.IsIndexedFile(facts, song))
                         read[song.Id] = facts;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

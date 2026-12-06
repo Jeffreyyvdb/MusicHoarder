@@ -497,6 +497,8 @@ public class IndexServiceTests : IDisposable
         RewrittenWithinTheSameSecond,
         // No hash was recorded for the old bytes, so a moved mtime has to count as a change.
         TouchedWithoutARecordedHash,
+        // New bytes whose mtime looks like the indexed one cut to a whole second: the hash still decides.
+        ReplacedWithAWholeSecondMtime,
     }
 
     [Theory]
@@ -504,20 +506,23 @@ public class IndexServiceTests : IDisposable
     [InlineData(ContentChange.ResizedWithinTheSameSecond)]
     [InlineData(ContentChange.RewrittenWithinTheSameSecond)]
     [InlineData(ContentChange.TouchedWithoutARecordedHash)]
+    [InlineData(ContentChange.ReplacedWithAWholeSecondMtime)]
     public async Task Index_ResetsEnrichment_WhenTheFileReallyChanged(ContentChange change)
     {
         byte[] indexedBytes = [1, 2, 3];
         var path = Path.Combine(tempDir, "track.mp3");
         await File.WriteAllBytesAsync(path, change switch
         {
-            ContentChange.ReplacedWithSameSize or ContentChange.RewrittenWithinTheSameSecond => [4, 5, 6],
+            ContentChange.ReplacedWithSameSize or ContentChange.RewrittenWithinTheSameSecond
+                or ContentChange.ReplacedWithAWholeSecondMtime => [4, 5, 6],
             ContentChange.ResizedWithinTheSameSecond => [1, 2, 3, 4],
             _ => indexedBytes,
         });
         var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
         var (indexedAt, fileAt) = change switch
         {
-            ContentChange.ResizedWithinTheSameSecond => (second.AddTicks(7_345_670), second),
+            ContentChange.ResizedWithinTheSameSecond or ContentChange.ReplacedWithAWholeSecondMtime
+                => (second.AddTicks(7_345_670), second),
             ContentChange.RewrittenWithinTheSameSecond => (second.AddTicks(1_000_000), second.AddTicks(7_345_670)),
             _ => (second.AddDays(-30), second),
         };

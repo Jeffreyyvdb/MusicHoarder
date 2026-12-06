@@ -88,6 +88,16 @@ public sealed class AudioAssetRegistry(
     }
 
     /// <summary>
+    /// Whether <paramref name="facts"/> were read from the file <paramref name="song"/> was indexed from: the
+    /// same size and modification time, to the microsecond Postgres keeps. Linkers leave a file that changed
+    /// since for the scanner to re-index first, so an asset's hash always describes the bytes its songs were
+    /// indexed from. The scanner relies on that to tell a touched file from a changed one.
+    /// </summary>
+    public static bool IsIndexedFile(AudioFileFacts facts, SongMetadata song)
+        => facts.SizeBytes == song.FileSizeBytes
+           && Math.Abs((facts.LastWriteUtc - song.LastModifiedUtc).Ticks) < TimeSpan.TicksPerMicrosecond;
+
+    /// <summary>
     /// Whether the file is still the one <see cref="ReadAsync"/> hashed: there, with the same size and
     /// modification time. Linkers check it under <see cref="ClaimAsync"/>, after hashing outside it.
     /// </summary>

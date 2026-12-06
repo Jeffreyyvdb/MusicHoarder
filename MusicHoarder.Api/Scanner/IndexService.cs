@@ -189,16 +189,21 @@ public class IndexService(
             }
             else if (!DateTimeIsEqualMicroseconds(existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc))
             {
+                // A recorded hash answers the question outright; only without one does a whole-second
+                // mtime count as precision loss.
                 var restamp = new Restamp(file, existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc);
-                if (LostSubSecondPrecision(existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc))
+                if (existing.AssetSha256 is { } sha256)
+                {
+                    filesToProcess.Add(file);
+                    hashChecks[file] = (sha256, restamp);
+                }
+                else if (LostSubSecondPrecision(existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc))
                 {
                     restamps.Enqueue(restamp);
                 }
                 else
                 {
                     filesToProcess.Add(file);
-                    if (existing.AssetSha256 is { } sha256)
-                        hashChecks[file] = (sha256, restamp);
                 }
             }
         }
@@ -240,8 +245,8 @@ public class IndexService(
                 unsettledCount, opts.ScanSettleSeconds);
 
         logger.LogInformation(
-            "Discovery complete: {Total} total, {New} new, {Changed} changed, {Skipped} unchanged",
-            totalDiscovered, newCount, changedCount, skippedCount);
+            "Discovery complete: {Total} total, {New} new, {Changed} changed ({Hashing} of them hashed first to tell a touch from a change), {Skipped} unchanged",
+            totalDiscovered, newCount, changedCount, hashChecks.Count, skippedCount);
 
         // A root holding far fewer files than it has songs is more likely unmounted (an empty mountpoint
         // still exists) or partly unreadable than emptied on purpose, so this scan leaves it alone, as it
@@ -785,7 +790,9 @@ public class IndexService(
     /// <summary>
     /// True when <paramref name="fileUtc"/> is <paramref name="indexedUtc"/> cut or rounded to a whole
     /// second: the file was copied to storage that keeps whole-second modification times (SFTP, some
-    /// network shares) and read back with the fraction gone. Same size, same bytes.
+    /// network shares) and read back with the fraction gone. Used only for rows with no recorded hash. A
+    /// same-size replacement whose mtime lands on that same whole second goes unnoticed: the price of not
+    /// re-enriching a whole library that moved.
     /// </summary>
     internal static bool LostSubSecondPrecision(DateTime indexedUtc, DateTime fileUtc)
         => fileUtc.Ticks % TimeSpan.TicksPerSecond == 0
