@@ -42,7 +42,7 @@ public class LibraryBuilderBackgroundService(
             if (jobManager.BuildTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Build);
                 if (!directoriesAvailable)
                 {
                     logger.LogWarning("Library build {JobId} skipped — source/destination directory is offline", jobId);

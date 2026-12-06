@@ -217,7 +217,10 @@ public class JobManager
     }
 
     /// <summary>
-    /// Returns the cancellation token for the given step's current job.
+    /// Returns the cancellation token of the given step's latest run. A worker reads it right after it
+    /// takes that step's trigger: the token belongs to the triggered run because only the worker that
+    /// consumed the trigger ends the run (<see cref="SignalComplete(Guid, bool)"/>, <see cref="SignalFailed(Guid)"/>).
+    /// Once that run has ended the token is stale and never fires, so it is no use to a caller outside a run.
     /// </summary>
     public CancellationToken GetCancellationToken(JobType jobType)
     {
@@ -330,19 +333,7 @@ public class JobManager
         }
     }
 
-    // ── Backward-compat helpers used by ScannerBackgroundService ──────────────
-
-    /// <summary>Backward compat: returns the CT for the most recently started step.</summary>
-    public CancellationToken GetCurrentCancellationToken()
-    {
-        lock (_lock)
-        {
-            foreach (var step in _steps.Values)
-                if (step.Status == JobRunStatus.Running && step.Cts is not null)
-                    return step.Cts.Token;
-            return CancellationToken.None;
-        }
-    }
+    // ── Backward-compat helpers used by the background workers ────────────────
 
     /// <summary>Backward compat: signals complete on whichever step owns this jobId.</summary>
     public void SignalComplete(Guid jobId, bool cancelled = false)

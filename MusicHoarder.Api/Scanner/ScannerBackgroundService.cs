@@ -21,7 +21,7 @@ public class ScannerBackgroundService(
         // triggers once the source directory is actually reachable.
         await foreach (var jobId in jobManager.ScanTriggers.ReadAllAsync(stoppingToken))
         {
-            var jobToken = jobManager.GetCurrentCancellationToken();
+            var jobToken = jobManager.GetCancellationToken(JobType.Scan);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, jobToken);
             var ct = linkedCts.Token;
 
