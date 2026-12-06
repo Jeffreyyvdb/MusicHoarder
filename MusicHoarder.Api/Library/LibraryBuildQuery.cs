@@ -13,6 +13,18 @@ namespace MusicHoarder.Api.Library;
 public static class LibraryBuildQuery
 {
     /// <summary>
+    /// How long another account's song waits in hosted storage for its enrichment to end before it is
+    /// built with the tags it has. Enrichment can stay Pending for good: with every provider off the
+    /// orchestrator skips the song, and a song nothing can search is never picked up. One song's
+    /// enrichment usually ends within minutes, and a throttled provider holds a song for
+    /// <c>RateLimitDeferralMinutes</c> (30 by default) before consensus goes on without it. A long
+    /// backlog can outlast the wait, and its songs then show their download tags until enrichment
+    /// reaches them. A song built early is still enriched, and the app shows the tags enrichment writes
+    /// later: hosted storage writes none into the file.
+    /// </summary>
+    public static readonly TimeSpan OtherAccountsEnrichmentWait = TimeSpan.FromHours(1);
+
+    /// <summary>
     /// Real (non-synthetic, non-deleted, non-duplicate) Matched tracks the builder should process:
     /// anything not yet <see cref="LibraryBuildStatus.Done"/>, plus Done rows flagged for a forced
     /// re-tag/relocate (a non-null <see cref="SongMetadata.PreviousDestinationPath"/> or a missing
@@ -30,15 +42,17 @@ public static class LibraryBuildQuery
     /// In hosted storage a Done row with an asset is built though it has no destination copy, so only a
     /// Done row with neither is picked up again. Otherwise the build copies into the destination tree,
     /// which belongs to the library owner, so it takes only their rows. In hosted storage another
-    /// account's row is built as soon as its enrichment has ended, whatever the outcome: nothing is
-    /// tagged or copied, its file already carries what was asked for, and that account has no review
-    /// queue to release it from.
+    /// account's row is built as soon as its enrichment has ended, whatever the outcome, or once it has
+    /// waited <see cref="OtherAccountsEnrichmentWait"/> since its file was indexed: nothing is tagged or
+    /// copied, its file already carries what was asked for, and that account has no review queue to
+    /// release it from, nor any view of a song still Pending.
     /// </param>
     public static IQueryable<SongMetadata> BuildCandidates(
         IQueryable<SongMetadata> songs, DateTime? lyricsWaitCutoff, int maxBuildAttempts,
         bool buildNeedsReview = false, IQueryable<UpgradeRequest>? upgradeRequests = null,
         bool hostedStorage = false)
     {
+        var enrichmentWaitCutoff = DateTime.UtcNow - OtherAccountsEnrichmentWait;
         var query = songs
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
             // Demo songs stream straight off their read-only mount (DestinationPath == SourcePath);
@@ -51,7 +65,7 @@ public static class LibraryBuildQuery
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched
                 || (buildNeedsReview && s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
                 || (hostedStorage && s.OwnerUserId != WellKnownUsers.OwnerId
-                    && s.EnrichmentStatus != EnrichmentStatus.Pending))
+                    && (s.EnrichmentStatus != EnrichmentStatus.Pending || s.IndexedAtUtc < enrichmentWaitCutoff)))
             .Where(s => s.LibraryBuildStatus != LibraryBuildStatus.Done
                 || (s.DestinationPath == null && (!hostedStorage || s.AudioAssetId == null))
                 || s.PreviousDestinationPath != null)
