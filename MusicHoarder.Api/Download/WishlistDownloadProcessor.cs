@@ -862,19 +862,18 @@ public class WishlistDownloadProcessor(
     public static async Task FollowMovedSongAsync(
         MusicHoarderDbContext db, SongMetadata song, string oldPath, CancellationToken ct)
     {
-        // The request column cannot hold it, and a failed save would take the song's move with it.
-        if (song.SourcePath.Length > WishlistItem.MaxPathLength)
-            return;
-
+        // A path the column cannot hold would fail the save that moves the song. Such a request names no
+        // file instead: it keeps its link, and a request without a path never claims a file.
+        var path = song.SourcePath.Length > WishlistItem.MaxPathLength ? null : song.SourcePath;
         var requests = await db.WishlistItems
             .IgnoreQueryFilters()
             .Where(w => w.OwnerUserId == song.OwnerUserId && w.DownloadedFilePath != null
                 && (w.DownloadedFilePath == oldPath || w.DownloadedSongId == song.Id))
             .ToListAsync(ct);
         var now = DateTime.UtcNow;
-        foreach (var request in requests.Where(w => w.DownloadedFilePath != song.SourcePath))
+        foreach (var request in requests.Where(w => w.DownloadedFilePath != path))
         {
-            request.DownloadedFilePath = song.SourcePath;
+            request.DownloadedFilePath = path;
             request.UpdatedAtUtc = now;
         }
     }
