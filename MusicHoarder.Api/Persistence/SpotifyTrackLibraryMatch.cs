@@ -34,7 +34,10 @@ public class SpotifyTrackLibraryMatch
     public DateTime UpdatedAtUtc { get; set; }
 
     /// <summary>
-    /// "liked_sync" when written by periodic liked-songs sync; "api_page" when written on-demand for playlist / first page views.
+    /// "liked_sync" while the track is in the owner's Spotify liked songs, as of the last liked-songs
+    /// sweep; a complete sweep turns the rows of tracks it no longer sees, and that Spotify confirms
+    /// are not liked, into "api_page". "api_page" and "playlist_export" rows are only a match cache
+    /// for tracks seen elsewhere, and are never part of the liked views or a save date.
     /// </summary>
     [MaxLength(32)]
     public string Source { get; set; } = "api_page";

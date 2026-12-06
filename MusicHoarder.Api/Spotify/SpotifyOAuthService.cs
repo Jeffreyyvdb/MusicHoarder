@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -39,17 +38,16 @@ public class SpotifyOAuthService(
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             throw new InvalidOperationException("Spotify ClientId and ClientSecret must be configured before connecting.");
 
-        // Signed state carries the originating env's origin so the prod relay can bounce the browser back to complete
-        // the exchange here; falls back to an opaque random value for standalone dev (no relay, no signing key).
-        var signingKey = spotifyOptions.Value.OAuthStateSigningKey;
-        if (!string.IsNullOrEmpty(signingKey) && string.IsNullOrWhiteSpace(returnOrigin))
+        // The signed state carries the originating env's origin so the prod relay can bounce the browser back to
+        // complete the exchange here, and so the callback can reject any state it did not issue.
+        var options = spotifyOptions.Value;
+        var origin = returnOrigin?.Trim().TrimEnd('/') ?? string.Empty;
+        if (!string.IsNullOrEmpty(options.OAuthStateSigningKey) && origin.Length == 0)
             logger.LogWarning(
-                "Spotify OAuthStateSigningKey is set but returnOrigin is empty (Frontend:PublicBaseUrl likely unset) — " +
-                "emitting an opaque unsigned state, which the relay/callback will reject. Check the frontend base URL config.");
+                "Spotify OAuthStateSigningKey is set but returnOrigin is empty (Frontend:PublicBaseUrl likely unset), so " +
+                "the relay and the callback will reject the state. Check the frontend base URL config.");
 
-        var state = !string.IsNullOrEmpty(signingKey) && !string.IsNullOrWhiteSpace(returnOrigin)
-            ? SpotifyOAuthStateProtector.Create(returnOrigin.Trim().TrimEnd('/'), signingKey)
-            : GenerateState();
+        var state = SpotifyOAuthStateProtector.Create(origin, SpotifyOAuthStateProtector.SigningKeyFor(options));
         var scopeString = string.Join(" ", Scopes);
 
         var url = $"{AuthorizeUrl}" +
@@ -324,14 +322,5 @@ public class SpotifyOAuthService(
         }
 
         return $"{fallback}: {(int)statusCode} {statusCode}";
-    }
-
-    private static string GenerateState()
-    {
-        var bytes = RandomNumberGenerator.GetBytes(32);
-        return Convert.ToBase64String(bytes)
-            .Replace("+", "-")
-            .Replace("/", "_")
-            .TrimEnd('=');
     }
 }

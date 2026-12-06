@@ -81,24 +81,24 @@ public static class SpotifyEndpoints
                     return Results.BadRequest(new { message = missing });
                 }
 
-                // When the relay flow is active, the state is signed and carries this env's own origin. Reject any
-                // state we didn't issue (forged/tampered/replayed, or minted for a different environment) before we
-                // exchange the code — this is the CSRF/open-redirect guard for the relay bounce.
-                var signingKey = spotifyOptions.Value.OAuthStateSigningKey;
-                if (!string.IsNullOrEmpty(signingKey))
+                // Every state /connect issues is signed and carries this env's own origin. Reject any state we didn't
+                // issue (missing, forged, tampered, expired, or minted for a different environment) before we exchange
+                // the code: this is the CSRF / login-injection guard, and the open-redirect guard for the relay bounce.
+                // The origin names the environment a state is for. An empty origin names none, so it is only accepted
+                // under the per-process key: under a shared key, any other deployment without a base URL could mint it.
+                var ttl = TimeSpan.FromMinutes(Math.Max(1, spotifyOptions.Value.OAuthStateTtlMinutes));
+                var signingKey = SpotifyOAuthStateProtector.SigningKeyFor(spotifyOptions.Value);
+                var stateOk = SpotifyOAuthStateProtector.TryValidate(state, signingKey, ttl, out var stateOrigin)
+                    && string.Equals(stateOrigin, baseUrl, StringComparison.OrdinalIgnoreCase)
+                    && (stateOrigin.Length > 0 || string.IsNullOrEmpty(spotifyOptions.Value.OAuthStateSigningKey));
+                if (!stateOk)
                 {
-                    var ttl = TimeSpan.FromMinutes(Math.Max(1, spotifyOptions.Value.OAuthStateTtlMinutes));
-                    var stateOk = SpotifyOAuthStateProtector.TryValidate(state, signingKey, ttl, out var stateOrigin)
-                        && (baseUrl.Length == 0 || string.Equals(stateOrigin, baseUrl, StringComparison.OrdinalIgnoreCase));
-                    if (!stateOk)
-                    {
-                        const string badState = "Invalid or expired OAuth state.";
-                        if (jsonMode)
-                            return Results.Ok(new { connected = false, error = badState });
-                        if (useBrowserRedirect)
-                            return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(badState)}");
-                        return Results.BadRequest(new { message = badState });
-                    }
+                    const string badState = "Invalid or expired OAuth state.";
+                    if (jsonMode)
+                        return Results.Ok(new { connected = false, error = badState });
+                    if (useBrowserRedirect)
+                        return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(badState)}");
+                    return Results.BadRequest(new { message = badState });
                 }
 
                 var result = await spotifyOAuth.ExchangeCodeAsync(code, redirectUri, ct);

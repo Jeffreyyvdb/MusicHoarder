@@ -40,7 +40,7 @@ public class FingerprintBackgroundService(
             if (jobManager.FingerprintTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Fingerprint);
                 if (!sourceAvailable)
                 {
                     logger.LogWarning("Fingerprint {JobId} skipped — source directory is offline", jobId);
@@ -126,11 +126,16 @@ public class FingerprintBackgroundService(
                 else
                     logger.LogInformation("Fingerprint run {RunId} complete", jobId);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            // ct links the job's token to app shutdown: a cancel or pause landing mid-batch throws from
+            // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
                 jobManager.SignalComplete(jobId, cancelled: true);
-                logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);
+                if (stoppingToken.IsCancellationRequested)
+                    logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);
+                else
+                    logger.LogInformation("Fingerprint run {RunId} cancelled mid-batch", jobId);
             }
             catch (Exception ex)
             {
@@ -241,12 +246,14 @@ public class FingerprintBackgroundService(
         // An upgrade's provisional row is fingerprinted for the merge sweep only, which then deletes it.
         if (fingerprintedIds.Count > 0)
         {
+            // Not cancellable: the fingerprints above are committed, so these songs are no longer pending,
+            // and if a cancel skipped the enqueue only the startup backfill in auto mode would find them.
             var provisionalIds = await db2.Songs
                 .IgnoreQueryFilters()
                 .Where(s => fingerprintedIds.Contains(s.Id))
                 .OnlyUpgradeProvisionals(db2.UpgradeRequests.IgnoreQueryFilters())
                 .Select(s => s.Id)
-                .ToListAsync(ct);
+                .ToListAsync(CancellationToken.None);
             fingerprintedIds = fingerprintedIds.Except(provisionalIds).ToList();
         }
         if (fingerprintedIds.Count > 0)

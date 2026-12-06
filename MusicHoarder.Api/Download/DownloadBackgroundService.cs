@@ -119,7 +119,7 @@ public class DownloadBackgroundService(
             if (jobManager.DownloadTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Download);
                 if (!ready)
                 {
                     logger.LogInformation(
@@ -208,11 +208,16 @@ public class DownloadBackgroundService(
 
                 logger.LogInformation("Download run {RunId} {Outcome}", jobId, wasCancelled ? "cancelled" : "complete");
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            // ct links the job's token to app shutdown: a cancel or pause landing mid-batch throws from
+            // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
                 jobManager.SignalComplete(jobId, cancelled: true);
-                logger.LogInformation("Download run {RunId} stopped with application", jobId);
+                if (stoppingToken.IsCancellationRequested)
+                    logger.LogInformation("Download run {RunId} stopped with application", jobId);
+                else
+                    logger.LogInformation("Download run {RunId} cancelled mid-batch", jobId);
             }
             catch (Exception ex)
             {

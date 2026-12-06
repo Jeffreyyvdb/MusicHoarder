@@ -42,7 +42,7 @@ public class LibraryBuilderBackgroundService(
             if (jobManager.BuildTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Build);
                 if (!directoriesAvailable)
                 {
                     logger.LogWarning("Library build {JobId} skipped — source/destination directory is offline", jobId);
@@ -144,11 +144,16 @@ public class LibraryBuilderBackgroundService(
                 else
                     logger.LogInformation("Library build run {RunId} complete", jobId);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            // ct links the job's token to app shutdown: a cancel or pause landing mid-batch throws from
+            // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
                 jobManager.SignalComplete(jobId, cancelled: true);
-                logger.LogInformation("Library build run {RunId} stopped with application", jobId);
+                if (stoppingToken.IsCancellationRequested)
+                    logger.LogInformation("Library build run {RunId} stopped with application", jobId);
+                else
+                    logger.LogInformation("Library build run {RunId} cancelled mid-batch", jobId);
             }
             catch (Exception ex)
             {

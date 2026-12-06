@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Tests.Spotify;
@@ -75,6 +76,31 @@ public class SpotifyOAuthStateProtectorTests
         var state = SpotifyOAuthStateProtector.Create("https://localhost:65284", Key);
 
         Assert.False(SpotifyOAuthStateProtector.TryValidate(state, "", Ttl, out _));
+    }
+
+    [Fact]
+    public void Create_then_validate_round_trips_an_empty_origin()
+    {
+        var state = SpotifyOAuthStateProtector.Create("", Key);
+
+        Assert.True(SpotifyOAuthStateProtector.TryValidate(state, Key, Ttl, out var origin));
+        Assert.Equal("", origin);
+    }
+
+    [Fact]
+    public void SigningKeyFor_uses_the_configured_key()
+    {
+        Assert.Equal(Key, SpotifyOAuthStateProtector.SigningKeyFor(new SpotifyOptions { OAuthStateSigningKey = Key }));
+    }
+
+    [Fact]
+    public void SigningKeyFor_falls_back_to_one_random_key_per_process()
+    {
+        var first = SpotifyOAuthStateProtector.SigningKeyFor(new SpotifyOptions());
+        var second = SpotifyOAuthStateProtector.SigningKeyFor(new SpotifyOptions { OAuthStateSigningKey = "" });
+
+        Assert.False(string.IsNullOrEmpty(first));
+        Assert.Equal(first, second);
     }
 
     [Fact]
