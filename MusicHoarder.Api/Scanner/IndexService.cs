@@ -234,7 +234,7 @@ public class IndexService(
                 logger.LogWarning(
                     "Index {ScanId} left {Directory} unchanged: it holds {Found} of the owner's file(s) but {Known} song(s) are known there. " +
                     "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
-                    "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 for one scan",
+                    "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0, restart, let one scan run, then restore it.",
                     scanId, directoryPath, songsFound, knownSongs, opts.ScanMaxDeletionPercent);
             else
                 logger.LogInformation(

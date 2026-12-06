@@ -70,7 +70,9 @@ public class MusicEnricherOptions
     /// <see cref="Scanner.IndexService.DeletionGuardMinimumFiles"/> files fewer than the root's known
     /// songs, and that is more than this percentage of them, the scan treats the root as unavailable:
     /// it adds, updates and soft-deletes nothing there and logs a warning. Moving or renaming folders
-    /// does not trip it, because the moved files are still found. To let an intended large deletion
+    /// does not trip it, because the moved files are still found. Because it compares counts, new files
+    /// that arrive in the same scan offset missing ones: a share that drops out while as many new files
+    /// land elsewhere in the root still reconciles. To let an intended large deletion
     /// through, set 0 (off) for one scan and then restore the value; 100 allows every deletion too. The
     /// setting is read at startup and applies to every root, including the scan that runs on startup, so
     /// turn it off only while every share is mounted.
