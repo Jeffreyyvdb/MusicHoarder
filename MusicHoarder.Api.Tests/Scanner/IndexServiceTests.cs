@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
@@ -684,6 +685,44 @@ public class IndexServiceTests : IDisposable
         DeletedAtUtc = removed ? DateTime.UtcNow : null,
     };
 
+    [Fact]
+    public async Task Index_FailsWithTheWritersError_WhenABatchSaveThrows_InsteadOfHanging()
+    {
+        // More files than the channel holds (DbBatchSize * 2), so once the single writer stops reading
+        // the producers fill the channel and would wait on it for good.
+        for (var i = 0; i < 40; i++)
+            await File.WriteAllBytesAsync(Path.Combine(tempDir, $"track{i:D2}.mp3"), [1, 2, 3]);
+
+        await using var db = NewContext(new FailingSave());
+        using var cts = new CancellationTokenSource();
+        var tracker = new ScanProgressTracker();
+        var index = CreateService(db, dbBatchSize: 2, progressTracker: tracker)
+            .IndexAsync(Guid.NewGuid(), tempDir, cancellationToken: cts.Token);
+
+        try
+        {
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => index.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(FailingSave.Message, error.Message);
+            // The dashboard reads an incomplete tracker as a scan still running.
+            Assert.True(tracker.GetCurrent()?.IsComplete);
+        }
+        finally
+        {
+            // Releases a hung pipeline and lets it unwind before the context and files are disposed.
+            await cts.CancelAsync();
+            await ((Task)index).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
+    }
+
+    private sealed class FailingSave : SaveChangesInterceptor
+    {
+        public const string Message = "batch save failed";
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+            => throw new DbUpdateException(Message);
+    }
+
     /// <summary>Runs <paramref name="whileScanning"/> after the file was found and before its row is written.</summary>
     private sealed class SavingScanner(Func<Task> whileScanning) : IFileScanner
     {
@@ -700,10 +739,11 @@ public class IndexServiceTests : IDisposable
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
         string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null,
-        StorageMode storageMode = StorageMode.Folders) => new(
+        StorageMode storageMode = StorageMode.Folders, int dbBatchSize = 100,
+        ScanProgressTracker? progressTracker = null) => new(
         scanner ?? new StubFileScanner(),
         db,
-        new ScanProgressTracker(),
+        progressTracker ?? new ScanProgressTracker(),
         new StubOwnerLookup(),
         new CoverArtResolver(new FileSystem(), new NoPictureReader()),
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -713,14 +753,16 @@ public class IndexServiceTests : IDisposable
             DownloadDirectory = downloadDirectory,
             ScanSettleSeconds = settleSeconds,
             StorageMode = storageMode,
+            DbBatchSize = dbBatchSize,
         }),
         videoChannel ?? new MusicVideoChannel(),
         NullLogger<IndexService>.Instance);
 
-    private static MusicHoarderDbContext NewContext()
+    private static MusicHoarderDbContext NewContext(params IInterceptor[] interceptors)
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .AddInterceptors(interceptors)
             .Options;
         return new MusicHoarderDbContext(options);
     }
