@@ -162,6 +162,9 @@
   // the same state inside an $effect is the read-modify-write loop that froze the song-detail
   // panel, and it is just as easy to reintroduce with a URL as with a store.
   const chips = $derived(parseChips(page.url.searchParams.get('f')));
+  // The heart chip alone is the sidebar's Favourites item, so the page carries that name too.
+  const favouritesView = $derived(chips.length === 1 && chips[0] === 'mh-liked');
+  const tracksTitle = $derived(favouritesView ? CHIP_LABELS['mh-liked'] : 'My tracks');
 
   function setChips(next: ChipKey[]) {
     const url = new URL(page.url.href);
@@ -1070,7 +1073,7 @@
      title, search, filter tokens and Play/Shuffle scroll away with the rows. -->
 {#snippet tracksHeader()}
   <PageToolbarV2
-    title="My tracks"
+    title={tracksTitle}
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
@@ -1139,6 +1142,13 @@
 {#snippet tracksEmpty()}
   {#if query.trim()}
     {@render searchMiss(listView.hasFilters, () => listView.clearFilters())}
+  {:else if favouritesView}
+    <EmptyState
+      icon={Heart}
+      title="No favourites yet"
+      hint="Heart a track to add it here. My tracks holds everything you chose, hearted or not."
+      action={{ label: 'Show My tracks', onclick: () => listView.clearFilters() }}
+    />
   {:else if listView.hasFilters}
     <EmptyState
       icon={ListMusic}
