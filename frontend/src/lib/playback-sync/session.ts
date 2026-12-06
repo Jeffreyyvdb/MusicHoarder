@@ -255,6 +255,26 @@ export function sessionLine(
   return mode === 'remembered' ? verb : `${verb} on another device`;
 }
 
+/**
+ * Just the place the shown session is, for a slot too narrow for `sessionLine` (the wide mini
+ * bar's): "iPhone" for "Safari on iPhone" or "MusicHoarder on iPhone", "Another tab", "Another
+ * device". The device icon beside it and the tint say playing-there; the full line stays the
+ * label. Null wherever `sessionLine` is.
+ */
+export function sessionPlace(
+  mode: PlaybackMode,
+  session: PlaybackSession | null,
+  sameBrowser: boolean
+): string | null {
+  if (mode === 'local' || !session) return null;
+  if (sameBrowser) return 'Another tab';
+  const name = session.activeDeviceName?.trim();
+  if (!name) return 'Another device';
+  // Names are "<browser or app> on <platform>" (describeDevice); another client's may not be.
+  const at = name.lastIndexOf(' on ');
+  return at > 0 ? name.slice(at + 4).trim() || name : name;
+}
+
 /** The superseded toast's title: "Now playing on iPhone" / "Now playing in another tab". */
 export function nowPlayingElsewhere(name: string | null, sameBrowser: boolean): string {
   if (sameBrowser) return 'Now playing in another tab';

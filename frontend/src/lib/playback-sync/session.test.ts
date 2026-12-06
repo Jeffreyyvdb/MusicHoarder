@@ -13,6 +13,7 @@ import {
   nowPlayingElsewhere,
   resolveAdoptQueue,
   sessionLine,
+  sessionPlace,
   shouldApplySession,
   showsSession,
   snapshotReportFor,
@@ -325,6 +326,22 @@ describe('labels', () => {
     );
     expect(sessionLine('remote', session(), true)).toBe('Playing in another tab');
     expect(sessionLine('remembered', session(), true)).toBe('Last played in another tab');
+  });
+
+  it('names only the place for the narrow slot', () => {
+    expect(sessionPlace('remote', session(), false)).toBe('iPhone');
+    expect(
+      sessionPlace('remote', session({ activeDeviceName: 'MusicHoarder on Android tablet' }), false)
+    ).toBe('Android tablet');
+    expect(sessionPlace('remembered', session({ activeDeviceName: 'Kitchen' }), false)).toBe(
+      'Kitchen'
+    );
+    expect(sessionPlace('remote', session(), true)).toBe('Another tab');
+    expect(sessionPlace('remote', session({ activeDeviceName: ' ' }), false)).toBe(
+      'Another device'
+    );
+    expect(sessionPlace('local', session(), false)).toBeNull();
+    expect(sessionPlace('remote', null, false)).toBeNull();
   });
 
   it('manages without a name, and says nothing in local mode', () => {
