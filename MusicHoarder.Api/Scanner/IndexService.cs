@@ -88,7 +88,13 @@ public class IndexService(
             .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && !s.DeletedAtUtc.HasValue
                 && !s.SourceReleasedAtUtc.HasValue)
             .Where(s => s.SourcePath.StartsWith(rootPrefix))
-            .Select(s => new { s.SourcePath, s.LastModifiedUtc, s.FileSizeBytes })
+            .Select(s => new
+            {
+                s.SourcePath,
+                s.LastModifiedUtc,
+                s.FileSizeBytes,
+                AssetSha256 = s.AudioAsset == null ? null : s.AudioAsset.Sha256,
+            })
             .ToDictionaryAsync(s => s.SourcePath, cancellationToken);
 
         // Files that are another account's song (or committed download awaiting its song row) and not the
@@ -109,6 +115,13 @@ public class IndexService(
         // a readable folder must not hide songs that became unreadable elsewhere. See the guard below.
         var unsettledNewPaths = new HashSet<string>(StringComparer.Ordinal);
         var filesToProcess = new List<string>();
+
+        // Files whose mtime moved while their bytes did not. Re-indexing one would reset its enrichment
+        // and build for nothing, so only its stored mtime is moved (ApplyRestampsAsync).
+        var restamps = new ConcurrentQueue<Restamp>();
+        // Same-size files with a moved mtime whose indexed bytes are known by their asset's hash: hashed
+        // before they are re-indexed, and restamped instead when the hash still matches.
+        var hashChecks = new Dictionary<string, (string Sha256, Restamp Restamp)>(StringComparer.Ordinal);
 
         logger.LogInformation("dEnumerating {Directory}…", directoryPath);
 
@@ -170,10 +183,23 @@ public class IndexService(
                 filesToProcess.Add(file);
                 newFilePaths.Add(file);
             }
-            else if (!DateTimeIsEqualMicroseconds(existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc)
-                     || existing.FileSizeBytes != fileInfo.Length)
+            else if (existing.FileSizeBytes != fileInfo.Length)
             {
                 filesToProcess.Add(file);
+            }
+            else if (!DateTimeIsEqualMicroseconds(existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc))
+            {
+                var restamp = new Restamp(file, existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc);
+                if (LostSubSecondPrecision(existing.LastModifiedUtc, fileInfo.LastWriteTimeUtc))
+                {
+                    restamps.Enqueue(restamp);
+                }
+                else
+                {
+                    filesToProcess.Add(file);
+                    if (existing.AssetSha256 is { } sha256)
+                        hashChecks[file] = (sha256, restamp);
+                }
             }
         }
 
@@ -252,6 +278,7 @@ public class IndexService(
 
         // ── Phase 3: Soft-delete files no longer on disk ──────────────────────
         var deletedCount = await MarkDeletedAsync(existingSongs.Keys, allDiscoveredPaths, cancellationToken);
+        await ApplyRestampsAsync(restamps, cancellationToken);
 
         if (reportProgress)
         {
@@ -280,6 +307,7 @@ public class IndexService(
 
         var semaphore = new SemaphoreSlim(opts.SmbConcurrency, opts.SmbConcurrency);
         var failedCount = 0;
+        var sameBytesCount = 0;
 
         // Folder-level cover art (cover/folder/front.*) is a property of the directory, so resolve
         // it once per directory and reuse across every track in that folder — the scan is parallel.
@@ -308,6 +336,15 @@ public class IndexService(
                         await semaphore.WaitAsync(ct);
                         try
                         {
+                            if (hashChecks.TryGetValue(filePath, out var check)
+                                && await StillHasBytesAsync(filePath, check.Sha256, ct))
+                            {
+                                restamps.Enqueue(check.Restamp);
+                                Interlocked.Increment(ref sameBytesCount);
+                                if (reportProgress) progressTracker.IncrementSkipped();
+                                return;
+                            }
+
                             var metadata = await fileScanner.ScanFileAsync(filePath, tagsOnly: true, ct);
 
                             if (metadata is not null)
@@ -382,6 +419,9 @@ public class IndexService(
             }
 
             await processingTask;
+            await ApplyRestampsAsync(restamps, cancellationToken);
+            changedCount -= sameBytesCount;
+            skippedCount += sameBytesCount;
         }
         finally
         {
@@ -741,4 +781,63 @@ public class IndexService(
 
     internal static bool DateTimeIsEqualMicroseconds(DateTime a, DateTime b)
         => Math.Abs((a - b).TotalMicroseconds) < 1;
+
+    /// <summary>
+    /// True when <paramref name="fileUtc"/> is <paramref name="indexedUtc"/> cut or rounded to a whole
+    /// second: the file was copied to storage that keeps whole-second modification times (SFTP, some
+    /// network shares) and read back with the fraction gone. Same size, same bytes.
+    /// </summary>
+    internal static bool LostSubSecondPrecision(DateTime indexedUtc, DateTime fileUtc)
+        => fileUtc.Ticks % TimeSpan.TicksPerSecond == 0
+           && Math.Abs((indexedUtc - fileUtc).Ticks) < TimeSpan.TicksPerSecond;
+
+    /// <summary>A file whose bytes are the ones indexed at <paramref name="IndexedUtc"/>, now dated <paramref name="FileUtc"/>.</summary>
+    private sealed record Restamp(string Path, DateTime IndexedUtc, DateTime FileUtc);
+
+    /// <summary>Whether the file still hashes to <paramref name="sha256"/>. False when it cannot be read.</summary>
+    private async Task<bool> StillHasBytesAsync(string path, string sha256, CancellationToken ct)
+    {
+        try
+        {
+            return (await Assets.AudioAssetRegistry.HashAsync(path, ct)).Sha256 == sha256;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not hash {File}; re-indexing it as changed", Path.GetFileName(path));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Moves the stored mtime of each restamped row to its file's, and nothing else: the match, the build
+    /// and the asset link all describe bytes that did not change. Saving the mtime keeps the next scan from
+    /// looking again, and keeps the jobs that compare it exactly (asset adoption, the fingerprint sweep's
+    /// failure stamp) agreeing with the file. A row re-indexed since discovery read it is left alone.
+    /// </summary>
+    private async Task ApplyRestampsAsync(ConcurrentQueue<Restamp> restamps, CancellationToken ct)
+    {
+        var ownerId = ownerLookup.OwnerUserId;
+        while (!restamps.IsEmpty)
+        {
+            var batch = new Dictionary<string, Restamp>(StringComparer.Ordinal);
+            while (batch.Count < options.Value.DbBatchSize && restamps.TryDequeue(out var restamp))
+                batch[restamp.Path] = restamp;
+            var paths = batch.Keys.ToList();
+            var songs = await dbContext.Songs
+                .IgnoreQueryFilters()
+                .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && s.DeletedAtUtc == null
+                    && paths.Contains(s.SourcePath))
+                .ToListAsync(ct);
+            foreach (var song in songs)
+            {
+                var restamp = batch[song.SourcePath];
+                if (!DateTimeIsEqualMicroseconds(song.LastModifiedUtc, restamp.IndexedUtc))
+                    continue;
+                if (song.FingerprintFailedLastModifiedUtc == song.LastModifiedUtc)
+                    song.FingerprintFailedLastModifiedUtc = restamp.FileUtc;
+                song.LastModifiedUtc = restamp.FileUtc;
+            }
+            await dbContext.SaveChangesAsync(ct);
+        }
+    }
 }

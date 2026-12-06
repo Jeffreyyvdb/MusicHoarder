@@ -72,19 +72,19 @@ public sealed class AudioAssetRegistry(
             return null;
 
         var lastWrite = File.GetLastWriteTimeUtc(path);
-        string sha;
-        long size;
-        await using (var stream = new FileStream(
-            path, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize,
-            FileOptions.Asynchronous | FileOptions.SequentialScan))
-        {
-            size = stream.Length;
-            sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
-        }
-
+        var (sha, size) = await HashAsync(path, ct);
         var (codec, bitrate, sampleRate, durationMs) = Probe(path);
         return new AudioFileFacts(
             NormalizePath(path), sha, size, ContainerOf(path), codec, bitrate, sampleRate, durationMs, lastWrite);
+    }
+
+    /// <summary>The lowercase hex SHA-256 of a file's bytes, and how many bytes were read.</summary>
+    public static async Task<(string Sha256, long SizeBytes)> HashAsync(string path, CancellationToken ct)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return (Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)), stream.Length);
     }
 
     /// <summary>
