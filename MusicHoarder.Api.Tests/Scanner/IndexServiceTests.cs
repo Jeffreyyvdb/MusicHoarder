@@ -695,12 +695,16 @@ public class IndexServiceTests : IDisposable
 
         await using var db = NewContext(new FailingSave());
         using var cts = new CancellationTokenSource();
-        var index = CreateService(db, dbBatchSize: 2).IndexAsync(Guid.NewGuid(), tempDir, cancellationToken: cts.Token);
+        var tracker = new ScanProgressTracker();
+        var index = CreateService(db, dbBatchSize: 2, progressTracker: tracker)
+            .IndexAsync(Guid.NewGuid(), tempDir, cancellationToken: cts.Token);
 
         try
         {
             var error = await Assert.ThrowsAsync<DbUpdateException>(() => index.WaitAsync(TimeSpan.FromSeconds(10)));
             Assert.Equal(FailingSave.Message, error.Message);
+            // The dashboard reads an incomplete tracker as a scan still running.
+            Assert.True(tracker.GetCurrent()?.IsComplete);
         }
         finally
         {
@@ -735,10 +739,11 @@ public class IndexServiceTests : IDisposable
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
         string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null,
-        StorageMode storageMode = StorageMode.Folders, int dbBatchSize = 100) => new(
+        StorageMode storageMode = StorageMode.Folders, int dbBatchSize = 100,
+        ScanProgressTracker? progressTracker = null) => new(
         scanner ?? new StubFileScanner(),
         db,
-        new ScanProgressTracker(),
+        progressTracker ?? new ScanProgressTracker(),
         new StubOwnerLookup(),
         new CoverArtResolver(new FileSystem(), new NoPictureReader()),
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions

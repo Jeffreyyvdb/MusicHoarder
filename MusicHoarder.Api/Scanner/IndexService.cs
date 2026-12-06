@@ -340,19 +340,26 @@ public class IndexService(
 
         try
         {
-            await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, cancellationToken);
+            try
+            {
+                await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, cancellationToken);
+            }
+            catch
+            {
+                // Report the writer's error, not the cancellation it causes in the producers.
+                await producersCts.CancelAsync();
+                await processingTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
+            await processingTask;
         }
-        catch
+        finally
         {
-            // Report the writer's error, not the cancellation it causes in the producers.
-            await producersCts.CancelAsync();
-            await processingTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            throw;
+            // Also when the scan failed or was cancelled: the dashboard reads an incomplete
+            // tracker as a scan still running.
+            if (reportProgress) progressTracker.Complete(scanId);
         }
-
-        await processingTask;
-
-        if (reportProgress) progressTracker.Complete(scanId);
 
         var duration = DateTime.UtcNow - startTime;
         logger.LogInformation(
