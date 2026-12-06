@@ -377,7 +377,7 @@ internal static class ComposeFileExtensions
         // their public origin (PUBLIC_BASE_URL) — no shared relay, so drop the relay env and the
         // frontend's relay-only vars.
         api.Environment.Remove("Spotify__OAuthRelayUrl");
-        api.Environment.Remove("Spotify__OAuthStateSigningKey"); // relay-only; direct redirect doesn't sign state
+        api.Environment.Remove("Spotify__OAuthStateSigningKey"); // relay-only; the API signs the state with a per-process key
         api.Environment["Spotify__OAuthRedirectBaseUrl"] = "${PUBLIC_BASE_URL:-http://localhost:3000}";
         frontend.Environment.Remove("SPOTIFY_OAUTH_STATE_SIGNING_KEY");
         frontend.Environment.Remove("SPOTIFY_RETURN_ORIGIN_ALLOWLIST");

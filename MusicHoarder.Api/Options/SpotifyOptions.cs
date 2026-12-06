@@ -59,15 +59,16 @@ public class SpotifyOptions
     /// HMAC-SHA256 key that signs the OAuth <c>state</c> so the relay can verify it is one we issued (the state
     /// carries the originating environment's origin, which the relay bounces the browser back to — an unsigned value
     /// would be an open redirect of the auth code). Must be identical in the relay (frontend) and every API that
-    /// completes an exchange. When empty, an opaque random state is used and no relay-origin validation occurs
-    /// (offline/standalone dev only).
+    /// completes an exchange. When empty, the API signs with a random per-process key instead: the callback still
+    /// rejects any state it did not issue, but the relay cannot verify it, and a state does not survive an API restart
+    /// or validate on another replica. That suits a self-hosted instance with a direct redirect and offline dev.
     /// </summary>
     public string OAuthStateSigningKey { get; set; } = string.Empty;
 
     /// <summary>
     /// Maximum age (minutes) of a signed OAuth <c>state</c> accepted on the callback. Guards against replay of a stale
-    /// authorization. The default of 10 minutes is the effective TTL in every environment (prod, preview, local) once
-    /// the signing key is set. Ignored when <see cref="OAuthStateSigningKey"/> is empty.
+    /// authorization. The default of 10 minutes is the effective TTL in every environment (prod, preview, local,
+    /// self-hosted), with or without <see cref="OAuthStateSigningKey"/>.
     /// </summary>
     public int OAuthStateTtlMinutes { get; set; } = 10;
 

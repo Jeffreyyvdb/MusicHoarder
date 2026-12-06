@@ -14,17 +14,21 @@ namespace MusicHoarder.Api.Tests.Spotify;
 /// <summary>
 /// GET /api/spotify/callback rewrites the owner-global Spotify tokens, so it must be
 /// admin-only like /connect, /disconnect and PUT /credentials. A member or the demo account must
-/// never reach the code exchange.
+/// never reach the code exchange, and neither may a code that arrives without a state /connect
+/// issued for this environment: otherwise a crafted link opened by the owner would connect the
+/// instance to someone else's Spotify account.
 /// </summary>
 public class SpotifyCallbackAuthorizationTests
 {
+    private const string PublicBaseUrl = "https://music.example";
+
     [Fact]
     public async Task Callback_rejects_member_and_demo_without_exchanging_the_code()
     {
         foreach (var user in new[] { TestCurrentUserAccessor.FriendUser, TestCurrentUserAccessor.DemoUser })
         {
             var oauth = new RecordingOAuth();
-            var (status, body) = await InvokeCallbackAsync(user, oauth);
+            var (status, body) = await InvokeCallbackAsync(user, oauth, ValidStateQuery(new SpotifyOptions()));
 
             Assert.Equal(StatusCodes.Status403Forbidden, status);
             Assert.Contains("admin_required", body);
@@ -32,17 +36,49 @@ public class SpotifyCallbackAuthorizationTests
         }
     }
 
-    [Fact]
-    public async Task Callback_still_exchanges_the_code_for_an_admin()
+    [Theory]
+    [InlineData("")]
+    [InlineData("configured-signing-key")]
+    public async Task Callback_exchanges_the_code_for_an_admin_with_a_state_it_issued(string configuredKey)
     {
+        var options = new SpotifyOptions { OAuthStateSigningKey = configuredKey };
         var oauth = new RecordingOAuth();
-        var (status, _) = await InvokeCallbackAsync(TestCurrentUserAccessor.OwnerUser, oauth);
+        var (status, body) = await InvokeCallbackAsync(TestCurrentUserAccessor.OwnerUser, oauth, ValidStateQuery(options), options);
 
         Assert.Equal(StatusCodes.Status200OK, status);
+        Assert.Contains("\"connected\":true", body);
         Assert.Equal(["DUMMY_CODE"], oauth.ExchangedCodes);
     }
 
-    private static async Task<(int Status, string Body)> InvokeCallbackAsync(CurrentUser user, RecordingOAuth oauth)
+    public static TheoryData<string, string> UnissuedStates() => new()
+    {
+        { "", "?code=DUMMY_CODE" },
+        { "", "?code=DUMMY_CODE&state=anything" },
+        { "", $"?code=DUMMY_CODE&state={SpotifyOAuthStateProtector.Create(PublicBaseUrl, "attacker-key")}" },
+        { "", $"?code=DUMMY_CODE&state={SpotifyOAuthStateProtector.Create("https://other.example", SpotifyOAuthStateProtector.SigningKeyFor(new SpotifyOptions()))}" },
+        { "configured-signing-key", "?code=DUMMY_CODE" },
+        { "configured-signing-key", $"?code=DUMMY_CODE&state={SpotifyOAuthStateProtector.Create(PublicBaseUrl, SpotifyOAuthStateProtector.SigningKeyFor(new SpotifyOptions()))}" },
+    };
+
+    // Regression: with no signing key configured the callback used to skip the state check and exchange any code.
+    [Theory]
+    [MemberData(nameof(UnissuedStates))]
+    public async Task Callback_rejects_a_state_it_did_not_issue_without_exchanging_the_code(string configuredKey, string query)
+    {
+        var oauth = new RecordingOAuth();
+        var (status, body) = await InvokeCallbackAsync(
+            TestCurrentUserAccessor.OwnerUser, oauth, query, new SpotifyOptions { OAuthStateSigningKey = configuredKey });
+
+        Assert.Equal(StatusCodes.Status200OK, status);
+        Assert.Contains("Invalid or expired OAuth state.", body);
+        Assert.Empty(oauth.ExchangedCodes);
+    }
+
+    private static string ValidStateQuery(SpotifyOptions options)
+        => $"?code=DUMMY_CODE&state={SpotifyOAuthStateProtector.Create(PublicBaseUrl, SpotifyOAuthStateProtector.SigningKeyFor(options))}";
+
+    private static async Task<(int Status, string Body)> InvokeCallbackAsync(
+        CurrentUser user, RecordingOAuth oauth, string query, SpotifyOptions? spotifyOptions = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Services.AddSingleton<ISpotifyOAuthService>(oauth);
@@ -50,8 +86,8 @@ public class SpotifyCallbackAuthorizationTests
         builder.Services.AddSingleton<ISpotifyApiService>(_ => null!);
         builder.Services.AddSingleton<ISpotifyLibraryComparisonService>(_ => null!);
         builder.Services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(user));
-        builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new FrontendOptions()));
-        builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()));
+        builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new FrontendOptions { PublicBaseUrl = PublicBaseUrl }));
+        builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(spotifyOptions ?? new SpotifyOptions()));
         await using var app = builder.Build();
         ((IEndpointRouteBuilder)app).MapSpotifyEndpoints();
 
@@ -62,7 +98,7 @@ public class SpotifyCallbackAuthorizationTests
 
         var ctx = new DefaultHttpContext { RequestServices = app.Services };
         ctx.Request.Method = HttpMethods.Get;
-        ctx.Request.QueryString = new QueryString("?code=DUMMY_CODE");
+        ctx.Request.QueryString = new QueryString(query);
         ctx.Request.Headers["X-Spotify-Callback-Mode"] = "json";
         ctx.SetEndpoint(endpoint);
         ctx.Response.Body = new MemoryStream();
