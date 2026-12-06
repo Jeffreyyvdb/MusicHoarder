@@ -721,6 +721,50 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_request_for_the_same_file_saved_while_a_removal_waits_for_the_claim_is_parked_with_the_rest()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        int songId;
+        string path;
+        await using (var db = database.NewContext())
+        {
+            db.WishlistItems.Add(YouTubeItem(LibraryOwnerId, "wrong", "silence.opus", videoId: "owner-1"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+            (songId, path) = (song.Id, song.SourcePath);
+        }
+
+        var requestsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<SongReportResult> removal;
+        int late;
+        // Held as the download worker holds it from storing a file until the save that records its request.
+        using (await AudioAssetRegistry.ClaimAsync(default))
+        {
+            var reportDb = database.NewContext(null, new OnReading("WishlistItems", requestsRead));
+            removal = ReportService(reportDb, options).ReportAsync(
+                LibraryOwnerId, songId, SongReportReason.WrongSong, null, remove: true, default);
+            await Task.WhenAny(requestsRead.Task, Task.Delay(TimeSpan.FromSeconds(3)));
+
+            await using var worker = database.NewContext();
+            var finished = YouTubeItem(LibraryOwnerId, "wrong", "silence.opus", videoId: "owner-2");
+            finished.Status = WishlistItemStatus.Downloaded;
+            finished.DownloadedFilePath = path;
+            worker.WishlistItems.Add(finished);
+            await worker.SaveChangesAsync();
+            late = finished.Id;
+        }
+
+        Assert.Equal(SongReportOutcome.Reported, (await removal).Outcome);
+        await using var check = database.NewContext();
+        var parked = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == late);
+        Assert.Equal(WishlistItemStatus.Failed, parked.Status);
+        Assert.Null(parked.DownloadedFilePath);
+    }
+
+    [PostgresFact]
     public async Task A_song_the_library_owner_reported_away_stays_removed_when_a_member_stores_the_same_bytes()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -1364,6 +1408,19 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     /// <summary>Runs <paramref name="onSave"/> as the save that records a newly stored file begins.</summary>
+    /// <summary>Completes <paramref name="read"/> once a query naming <paramref name="table"/> has run.</summary>
+    private sealed class OnReading(string table, TaskCompletionSource read) : DbCommandInterceptor
+    {
+        public override ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(
+            System.Data.Common.DbCommand command, CommandExecutedEventData eventData,
+            System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains($"\"{table}\"", StringComparison.Ordinal))
+                read.TrySetResult();
+            return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private sealed class OnStoringSave(Action onSave) : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
