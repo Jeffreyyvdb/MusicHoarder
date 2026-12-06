@@ -101,10 +101,6 @@ function inboxTab(tab: string): (url: ReadonlyURL) => boolean {
 }
 
 /**
- * An artist view: `/library?artist=` with no album. It shares Albums' path but is the Artists
- * list's drill-in, so it lights Artists (an album opened from it, `&album=`, is Albums' again).
- */
-/**
  * The Favourites view: My tracks narrowed to the heart chip alone. It has a sidebar item of its
  * own, so the sidebar can say what a phone's Overview rows say, that Favourites is a part of My
  * tracks. Any other chip mix is still My tracks. The raw `f` value is compared on purpose, and the
@@ -114,6 +110,10 @@ export function isFavouritesView(url: ReadonlyURL): boolean {
   return strip(url.pathname) === '/tracks' && url.searchParams.get('f') === 'mh-liked';
 }
 
+/**
+ * An artist view: `/library?artist=` with no album. It shares Albums' path but is the Artists
+ * list's drill-in, so it lights Artists (an album opened from it, `&album=`, is Albums' again).
+ */
 function isArtistView(url: ReadonlyURL): boolean {
   return (
     strip(url.pathname) === '/library' &&
