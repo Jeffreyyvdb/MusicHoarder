@@ -1169,7 +1169,7 @@ export const playbackSync = {
   get line() {
     return line;
   },
-  /** "iPhone" / "Another tab": the line's place alone, for the wide mini bar; null when local. */
+  /** "iPhone" / "Another tab": the line's place alone, for the wide mini bar; null wherever `line` is. */
   get place() {
     return place;
   },

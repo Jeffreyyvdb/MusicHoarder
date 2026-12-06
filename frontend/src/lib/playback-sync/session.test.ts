@@ -18,7 +18,8 @@ import {
   showsSession,
   snapshotReportFor,
   trimQueue,
-  withLocalClaim
+  withLocalClaim,
+  type PlaybackMode
 } from './session';
 import type { PlaybackSession } from './wire';
 
@@ -328,18 +329,23 @@ describe('labels', () => {
     expect(sessionLine('remembered', session(), true)).toBe('Last played in another tab');
   });
 
-  it('names only the place for the narrow slot', () => {
-    expect(sessionPlace('remote', session(), false)).toBe('iPhone');
-    expect(
-      sessionPlace('remote', session({ activeDeviceName: 'MusicHoarder on Android tablet' }), false)
-    ).toBe('Android tablet');
-    expect(sessionPlace('remembered', session({ activeDeviceName: 'Kitchen' }), false)).toBe(
-      'Kitchen'
-    );
-    expect(sessionPlace('remote', session(), true)).toBe('Another tab');
-    expect(sessionPlace('remote', session({ activeDeviceName: ' ' }), false)).toBe(
-      'Another device'
-    );
+  it('names only the place for the narrow slot, inside the full line', () => {
+    const cases: [PlaybackMode, Partial<PlaybackSession>, boolean, string][] = [
+      ['remote', {}, false, 'iPhone'],
+      ['remote', { activeDeviceName: 'MusicHoarder on Android tablet' }, false, 'Android tablet'],
+      ['remote', { activeDeviceName: 'Samsung Internet on Android' }, false, 'Android'],
+      // Another client's own name stays whole, " on " or not.
+      ['remote', { activeDeviceName: 'Speaker on desk' }, false, 'Speaker on desk'],
+      ['remembered', { activeDeviceName: 'Pixel 9' }, false, 'Pixel 9'],
+      ['remote', {}, true, 'Another tab'],
+      ['remote', { activeDeviceName: ' ' }, false, 'Another device'],
+      ['remembered', { activeDeviceName: null }, false, 'Last played']
+    ];
+    for (const [mode, fields, sameBrowser, place] of cases) {
+      expect(sessionPlace(mode, session(fields), sameBrowser)).toBe(place);
+      const line = sessionLine(mode, session(fields), sameBrowser) ?? '';
+      expect(line.toLowerCase()).toContain(place.toLowerCase());
+    }
     expect(sessionPlace('local', session(), false)).toBeNull();
     expect(sessionPlace('remote', null, false)).toBeNull();
   });
