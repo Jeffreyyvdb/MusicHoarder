@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -485,7 +487,7 @@ public class SpotifyLibraryComparisonServiceTests
     }
 
     [Fact]
-    public async Task SyncLikedSongsMatches_FeedChangesMidSweep_RemovesNothing()
+    public async Task SyncLikedSongsMatches_FeedChangesMidSweep_KeepsTracksStillLiked()
     {
         await using var db = CreateDb();
         var all = Enumerable.Range(0, 60).Select(i => LikedAt($"sp:{i}", "Artist", $"Song {i}", Day(i))).ToArray();
@@ -503,6 +505,98 @@ public class SpotifyLibraryComparisonServiceTests
 
         var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.NotInLibrary);
         Assert.Equal(60, page.Total);
+    }
+
+    [Fact]
+    public async Task SyncLikedSongsMatches_LikeAndUnlikeMidSweepKeepTheTotal_KeepsTheTrackStillLiked()
+    {
+        await using var db = CreateDb();
+        var all = Enumerable.Range(0, 60).Select(i => LikedAt($"sp:{i}", "Artist", $"Song {i}", Day(i))).ToArray();
+        var relikedTrack = LikedAt("sp:x", "Artist", "Song X", Day(100));
+        var api = new StubSpotifyApiService(Feed([relikedTrack, .. all]));
+        var service = CreateService(db, api);
+        await service.SyncLikedSongsMatchesAsync();
+
+        // sp:x is unliked after that sweep. During the next one, after page one is read, sp:10 is
+        // unliked and sp:x liked again: it lands on page one, and the total stays 60.
+        api.LikedSongs = Feed(all);
+        api.AfterPage = offset =>
+        {
+            if (offset == 0)
+                api.LikedSongs = Feed([relikedTrack, .. all.Where(t => t.SpotifyId != "sp:10")]);
+        };
+        await service.SyncLikedSongsMatchesAsync();
+
+        var page = await service.CompareAsync(0, 100, ComparisonMatchStatus.NotInLibrary);
+        Assert.Contains("sp:x", page.Items.Select(i => i.SpotifyId));
+        var saveDates = await SpotifySaveDates.LoadAsync(db, default);
+        Assert.Equal(Day(100), saveDates.SaveDateFor(0, "sp:x", null));
+    }
+
+    [Fact]
+    public async Task SyncLikedSongsMatches_UnavailableTrackInTheFeed_StillRetiresUnlikedTracks()
+    {
+        await using var db = CreateDb();
+        SeedTracks(db, ("sp:kept", "Artist", "Kept"), ("sp:unliked", "Artist", "Unliked"));
+        var api = new StubSpotifyApiService(Feed(
+            LikedAt("sp:kept", "Artist", "Kept", Day(1)),
+            LikedAt("sp:unliked", "Artist", "Unliked", Day(2))));
+        var service = CreateService(db, api);
+        await service.SyncLikedSongsMatchesAsync();
+
+        // sp:unliked is unliked, and a track Spotify no longer offers takes its place in the feed.
+        api.LikedSongs = Feed(
+            LikedAt("sp:kept", "Artist", "Kept", Day(1)),
+            LikedAt(Unavailable, "Artist", "Gone", Day(3)));
+        await service.SyncLikedSongsMatchesAsync();
+
+        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
+        Assert.Equal(["sp:kept"], page.Items.Select(i => i.SpotifyId));
+    }
+
+    [Fact]
+    public async Task UpsertMatchesForTracks_SweepMarksTheTrackLikedMeanwhile_KeepsItLiked()
+    {
+        var databaseName = Guid.NewGuid().ToString("N");
+        var root = new InMemoryDatabaseRoot();
+        await using var sweepDb = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(databaseName, root).Options);
+        SeedTracks(sweepDb, ("sp:track", "Artist", "Track"));
+        var api = new StubSpotifyApiService(Feed(LikedAt("sp:track", "Artist", "Track", Day(2))));
+        var sweep = CreateService(sweepDb, api);
+        await sweep.AttachLibraryMatchesAsync([LikedAt("sp:track", "Artist", "Track", Day(1))]);
+
+        // The export has read the row as a browsed track when the sweep marks it liked.
+        await using var exportDb = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(databaseName, root)
+            .AddInterceptors(new BeforeFirstSave(() => sweep.SyncLikedSongsMatchesAsync()))
+            .Options);
+        await CreateService(exportDb, api).UpsertMatchesForTracksAsync(
+            [LikedAt("sp:track", "Artist", "Track", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport);
+
+        await using var fresh = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(databaseName, root).Options);
+        var row = await fresh.SpotifyTrackLibraryMatches.SingleAsync();
+        Assert.Equal((SpotifyLibraryComparisonService.SourceLikedSync, (DateTime?)Day(2)), (row.Source, row.SpotifyAddedAtUtc));
+    }
+
+    [Fact]
+    public async Task SyncLikedSongsMatches_SpotifyCannotConfirmTheUnlike_RemovesNothing()
+    {
+        await using var db = CreateDb();
+        var api = new StubSpotifyApiService(Feed(
+            LikedAt("sp:kept", "Artist", "Kept", Day(1)),
+            LikedAt("sp:unliked", "Artist", "Unliked", Day(2))));
+        var service = CreateService(db, api);
+        await service.SyncLikedSongsMatchesAsync();
+
+        api.LikedSongs = Feed(LikedAt("sp:kept", "Artist", "Kept", Day(1)));
+        api.ContainsFails = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => service.SyncLikedSongsMatchesAsync());
+
+        Assert.Equal(2, (await service.CompareAsync(0, 50, ComparisonMatchStatus.NotInLibrary)).Total);
+        var saveDates = await SpotifySaveDates.LoadAsync(db, default);
+        Assert.Equal(Day(2), saveDates.SaveDateFor(0, "sp:unliked", null));
     }
 
     [Fact]
@@ -531,6 +625,25 @@ public class SpotifyLibraryComparisonServiceTests
         new(spotifyId, title, artist, "Album", null, 200000, addedAt);
 
     private static SpotifyLikedSongsResponse Feed(params SpotifyTrackItem[] items) => new(items.Length, 0, 50, items);
+
+    /// <summary>The id of a feed entry Spotify no longer offers: it holds a place but has no track.</summary>
+    private const string Unavailable = "";
+
+    private sealed class BeforeFirstSave(Func<Task> action) : SaveChangesInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!_done)
+            {
+                _done = true;
+                await action();
+            }
+            return result;
+        }
+    }
 
     #endregion
 
@@ -646,13 +759,18 @@ public class SpotifyLibraryComparisonServiceTests
         /// <summary>Runs after each page is served, so a test can change the feed mid-sweep.</summary>
         public Action<int>? AfterPage { get; set; }
 
-        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        /// <summary>When set, asking whether tracks are liked throws, as a Spotify outage would.</summary>
+        public bool ContainsFails { get; set; }
+
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) =>
+            Task.FromResult<ISpotifyLibraryWriter>(new LikedFeedLibrary(this));
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
             if (offset == FailAtOffset)
                 throw new HttpRequestException("Spotify is down");
-            var items = LikedSongs.Items.Skip(offset).Take(limit).ToList();
+            // Like the real parser, an unavailable entry keeps its place in the feed but is left out of the page.
+            var items = LikedSongs.Items.Skip(offset).Take(limit).Where(t => t.SpotifyId != Unavailable).ToList();
             var page = new SpotifyLikedSongsResponse(LikedSongs.Total, offset, limit, items);
             AfterPage?.Invoke(offset);
             return Task.FromResult(page);
@@ -666,6 +784,24 @@ public class SpotifyLibraryComparisonServiceTests
 
         public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default) =>
             Task.FromResult(new SpotifyPlaylistLookupResult(false, null, true, "not found"));
+    }
+
+    /// <summary>Answers from the stub's liked feed as it is when asked.</summary>
+    private sealed class LikedFeedLibrary(StubSpotifyApiService api) : ISpotifyLibraryWriter
+    {
+        public string AccountId => "me";
+
+        public Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
+        {
+            if (api.ContainsFails)
+                throw new HttpRequestException("Spotify is down");
+            var liked = api.LikedSongs.Items.Select(t => t.SpotifyId).ToHashSet(StringComparer.Ordinal);
+            return Task.FromResult<IReadOnlyList<bool>>(trackIds.Select(liked.Contains).ToList());
+        }
+
+        public Task SaveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class TestScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
