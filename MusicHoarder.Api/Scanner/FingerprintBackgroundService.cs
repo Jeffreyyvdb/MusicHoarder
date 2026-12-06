@@ -246,12 +246,14 @@ public class FingerprintBackgroundService(
         // An upgrade's provisional row is fingerprinted for the merge sweep only, which then deletes it.
         if (fingerprintedIds.Count > 0)
         {
+            // Not cancellable: the fingerprints above are committed, so these songs are no longer pending,
+            // and if a cancel skipped the enqueue only the startup backfill in auto mode would find them.
             var provisionalIds = await db2.Songs
                 .IgnoreQueryFilters()
                 .Where(s => fingerprintedIds.Contains(s.Id))
                 .OnlyUpgradeProvisionals(db2.UpgradeRequests.IgnoreQueryFilters())
                 .Select(s => s.Id)
-                .ToListAsync(ct);
+                .ToListAsync(CancellationToken.None);
             fingerprintedIds = fingerprintedIds.Except(provisionalIds).ToList();
         }
         if (fingerprintedIds.Count > 0)

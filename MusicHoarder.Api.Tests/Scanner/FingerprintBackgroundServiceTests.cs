@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -82,6 +83,30 @@ public class FingerprintBackgroundServiceTests
         Assert.Equal([fresh.Id, touched.Id], pending.Order());
     }
 
+    [Fact]
+    public async Task Fingerprints_committed_before_a_cancel_still_reach_enrichment()
+    {
+        var cancelAfterSave = new CancelAfterSave();
+        await using var db = CreateDbContext(cancelAfterSave);
+        var song = AddSong(db, "/source/a.mp3");
+        await db.SaveChangesAsync();
+
+        var jobs = new JobManager();
+        var enrichment = new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker());
+        using var run = new CancellationTokenSource();
+        // The run is cancelled the moment the batch's fingerprints are committed.
+        cancelAfterSave.Run = run;
+
+        await CreateService(db, new StubFpcalc { Succeed = true }, enrichment)
+            .ProcessNextBatchAsync(Guid.NewGuid(), run.Token);
+
+        Assert.True(run.IsCancellationRequested);
+        Assert.Equal("AQAA", song.Fingerprint);
+        // A fingerprinted song is only found again by the startup backfill in auto mode, so the batch
+        // that committed it must still hand it to enrichment.
+        Assert.Equal(1, enrichment.Waiting);
+    }
+
     private static SongMetadata AddSong(MusicHoarderDbContext db, string path)
     {
         var song = new SongMetadata
@@ -98,7 +123,8 @@ public class FingerprintBackgroundServiceTests
         return song;
     }
 
-    private static FingerprintBackgroundService CreateService(MusicHoarderDbContext db, IFpcalcService fpcalc)
+    private static FingerprintBackgroundService CreateService(
+        MusicHoarderDbContext db, IFpcalcService fpcalc, EnrichmentPipelineChannel? enrichment = null)
     {
         var jobManager = new JobManager();
         return new FingerprintBackgroundService(
@@ -107,7 +133,7 @@ public class FingerprintBackgroundServiceTests
             new FingerprintProgressTracker(),
             fpcalc,
             null!, // duplicate detection runs after a whole run, not per batch
-            new EnrichmentPipelineChannel(jobManager, new EnrichmentProgressTracker()),
+            enrichment ?? new EnrichmentPipelineChannel(jobManager, new EnrichmentProgressTracker()),
             null!, // availability is checked by the run loop, not per batch
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
@@ -117,10 +143,24 @@ public class FingerprintBackgroundServiceTests
             NullLogger<FingerprintBackgroundService>.Instance);
     }
 
-    private static MusicHoarderDbContext CreateDbContext() =>
+    private static MusicHoarderDbContext CreateDbContext(params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .AddInterceptors(interceptors)
             .Options);
+
+    /// <summary>Cancels <see cref="Run"/>, once it is set, right after a save commits.</summary>
+    private sealed class CancelAfterSave : SaveChangesInterceptor
+    {
+        public CancellationTokenSource? Run { get; set; }
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken ct = default)
+        {
+            Run?.Cancel();
+            return base.SavedChangesAsync(eventData, result, ct);
+        }
+    }
 
     private sealed class StubFpcalc : IFpcalcService
     {
