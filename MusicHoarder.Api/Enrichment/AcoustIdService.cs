@@ -60,7 +60,7 @@ public sealed class AcoustIdService(
             using var responseMessage = await httpClient.GetAsync(url, ct);
             if ((int)responseMessage.StatusCode == 429)
             {
-                var retryAfter = responseMessage.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5);
+                var retryAfter = RetryAfterHeader.Read(responseMessage, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(5);
                 logger.LogWarning(
                     "AcoustID returned 429 Too Many Requests. RetryAfter={RetryAfterSeconds}",
                     retryAfter.TotalSeconds);
@@ -144,7 +144,9 @@ public sealed class AcoustIdService(
         {
             throw;
         }
-        catch (Exception ex)
+        // The 429 above is thrown inside this try; it must reach the provider, which turns it into a
+        // backoff. Swallowed here it came back as null and was recorded as a no-match.
+        catch (Exception ex) when (ex is not ProviderRateLimitedException)
         {
             logger.LogWarning(ex, "AcoustID lookup failed unexpectedly");
             return null;
