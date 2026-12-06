@@ -96,14 +96,14 @@ public class LibraryBuildQueryTests
     }
 
     [Fact]
-    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended()
+    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_or_waited_too_long()
     {
         await using var db = CreateDbContext();
         await AssertHostedBuildOfOtherAccounts(db);
     }
 
     [PostgresFact]
-    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_on_postgres()
+    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_or_waited_too_long_on_postgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
@@ -116,16 +116,18 @@ public class LibraryBuildQueryTests
         db.Songs.AddRange(
             Song(1, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.NeedsReview),
             Song(2, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed),
-            Song(3, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Pending, owner: member),
+            Song(3, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Pending, owner: member, indexedAtUtc: DateTime.UtcNow),
             Song(4, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Matched, owner: member),
             Song(5, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.NeedsReview, owner: member),
             Song(6, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: member),
             Song(7, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: WellKnownUsers.DemoId),
-            Song(8, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: member, isDuplicate: true));
+            Song(8, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: member, isDuplicate: true),
+            Song(9, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Pending, owner: member,
+                indexedAtUtc: DateTime.UtcNow - LibraryBuildQuery.OtherAccountsEnrichmentWait - TimeSpan.FromMinutes(1)));
         await db.SaveChangesAsync();
 
-        Assert.Equal([4, 5, 6], await Candidates(hostedStorage: true, buildNeedsReview: false));
-        Assert.Equal([1, 4, 5, 6], await Candidates(hostedStorage: true, buildNeedsReview: true));
+        Assert.Equal([4, 5, 6, 9], await Candidates(hostedStorage: true, buildNeedsReview: false));
+        Assert.Equal([1, 4, 5, 6, 9], await Candidates(hostedStorage: true, buildNeedsReview: true));
         Assert.Equal([], await Candidates(hostedStorage: false, buildNeedsReview: false));
         Assert.Equal([1], await Candidates(hostedStorage: false, buildNeedsReview: true));
 
@@ -251,7 +253,8 @@ public class LibraryBuildQueryTests
         bool isSynthetic = false,
         bool deleted = false,
         int failedAttempts = 0,
-        Guid? owner = null) => new()
+        Guid? owner = null,
+        DateTime? indexedAtUtc = null) => new()
     {
         Id = id,
         OwnerUserId = owner ?? MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -260,7 +263,7 @@ public class LibraryBuildQueryTests
         Extension = ".flac",
         FileSizeBytes = 1,
         LastModifiedUtc = Now,
-        IndexedAtUtc = Now,
+        IndexedAtUtc = indexedAtUtc ?? Now,
         Title = title,
         Artist = "Artist",
         Album = "Album",
