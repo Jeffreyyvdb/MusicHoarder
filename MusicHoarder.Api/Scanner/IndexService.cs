@@ -104,6 +104,9 @@ public class IndexService(
         // ── Phase 2: Discover files and classify ─────────────────────────────
         var allDiscoveredPaths = new HashSet<string>(StringComparer.Ordinal);
         var newFilePaths = new HashSet<string>(StringComparer.Ordinal);
+        // New files left for a later scan because they are still being written. Not processed now, but
+        // still the owner's files on disk, so the deletion guard counts them as found.
+        var unsettledNewPaths = new HashSet<string>(StringComparer.Ordinal);
         var filesToProcess = new List<string>();
 
         logger.LogInformation("dEnumerating {Directory}…", directoryPath);
@@ -154,6 +157,8 @@ public class IndexService(
             if (settleCutoffUtc is { } cutoff && fileInfo.LastWriteTimeUtc > cutoff)
             {
                 unsettledCount++;
+                if (!existingSongs.ContainsKey(file) && !heldForOthers.Contains(file.Replace('\\', '/')))
+                    unsettledNewPaths.Add(file);
                 continue;
             }
 
@@ -178,7 +183,7 @@ public class IndexService(
         // not count: a download of its bytes revives it in that same save.
         if (ContentStorePrefix(rootPrefix, opts) is { } storePrefix)
         {
-            var stored = newFilePaths
+            var stored = newFilePaths.Concat(unsettledNewPaths)
                 .Select(file => (File: file, StoragePath: file.Replace('\\', '/')))
                 .Where(f => f.StoragePath.StartsWith(storePrefix, StringComparison.Ordinal))
                 .ToList();
@@ -192,6 +197,7 @@ public class IndexService(
                     .ToHashSet(StringComparer.Ordinal);
                 var unrecorded = stored.Where(f => !recorded.Contains(f.StoragePath)).Select(f => f.File).ToHashSet(StringComparer.Ordinal);
                 newFilePaths.ExceptWith(unrecorded);
+                unsettledNewPaths.ExceptWith(unrecorded);
                 filesToProcess.RemoveAll(unrecorded.Contains);
             }
         }
@@ -219,7 +225,7 @@ public class IndexService(
         // become, the owner's songs count as found: another account's files, or unrecorded content-store
         // files, sitting in a readable part of the root must not hide the loss of the owner's songs.
         var knownSongs = existingSongs.Keys.Count(path => IsIndexable(path, rootPrefix, videoDirectoryPrefix));
-        var songsFound = allDiscoveredPaths.Count(existingSongs.ContainsKey) + newCount;
+        var songsFound = allDiscoveredPaths.Count(existingSongs.ContainsKey) + newCount + unsettledNewPaths.Count;
         if (RootShrankTooFar(knownSongs, songsFound, opts.ScanMaxDeletionPercent))
         {
             logger.LogWarning(
@@ -227,6 +233,11 @@ public class IndexService(
                 "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
                 "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 for one scan",
                 scanId, directoryPath, songsFound, knownSongs, opts.ScanMaxDeletionPercent);
+            if (reportProgress)
+            {
+                progressTracker.Start(scanId, totalDiscovered);
+                progressTracker.Complete(scanId);
+            }
             return new IndexResult(totalDiscovered, 0, 0, 0, 0, 0, DateTime.UtcNow - startTime);
         }
 
@@ -442,11 +453,6 @@ public class IndexService(
     internal const int DeletionGuardMinimumFiles = 20;
 
     /// <summary>
-    /// Whether the root holds so many fewer files than it has known songs that the missing ones are more
-    /// likely unreachable than deleted. Compares counts rather than paths, so a reorganised folder,
-    /// whose files are found again under new paths, still reconciles.
-    /// </summary>
-    /// <summary>
     /// Whether a file under the root is one the scan indexes. A row whose path fails this is never
     /// counted as discovered, so reconciliation soft-deletes it.
     /// </summary>
@@ -466,6 +472,11 @@ public class IndexService(
             || !file.Replace('\\', '/').StartsWith(videoDirectoryPrefix, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether the root holds so many fewer files than it has known songs that the missing ones are more
+    /// likely unreachable than deleted. Compares counts rather than paths, so a reorganised folder,
+    /// whose files are found again under new paths, still reconciles.
+    /// </summary>
     internal static bool RootShrankTooFar(int knownSongs, int filesFound, int maxDeletionPercent)
     {
         var shrinkage = knownSongs - filesFound;

@@ -340,6 +340,48 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Index_SoftDeletesTheOldPaths_WhenMovedFilesAreStillSettling()
+    {
+        // Copying files to a new folder gives them a fresh mtime, so the scan leaves them for a later
+        // pass. They are still on disk, so they count as found and do not trip the guard.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        foreach (var file in files) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        await using var db = NewContext();
+        await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        var album = Directory.CreateDirectory(Path.Combine(root, "Album")).FullName;
+        foreach (var file in files.Take(30))
+        {
+            var moved = Path.Combine(album, Path.GetFileName(file));
+            File.Move(file, moved);
+            File.SetLastWriteTimeUtc(moved, DateTime.UtcNow);
+        }
+        var result = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 0, 30), (result.TotalFiles, result.NewFiles, result.DeletedFiles));
+        Assert.Equal(20, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_PublishesCompletedProgress_WhenTheGuardLeavesTheRootUnchanged()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files) File.Delete(file);
+        var tracker = new ScanProgressTracker();
+        var scanId = Guid.NewGuid();
+        await CreateService(db, progressTracker: tracker).IndexAsync(scanId, root);
+
+        var state = tracker.GetCurrent();
+        Assert.NotNull(state);
+        Assert.Equal((scanId, true), (state.ScanId, state.IsComplete));
+    }
+
+    [Fact]
     public async Task Index_SoftDeletesAWholeRoot_WhenTheGuardIsTurnedOff()
     {
         var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
@@ -862,10 +904,11 @@ public class IndexServiceTests : IDisposable
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
         string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null,
-        StorageMode storageMode = StorageMode.Folders, int? maxDeletionPercent = null) => new(
+        StorageMode storageMode = StorageMode.Folders, int? maxDeletionPercent = null,
+        ScanProgressTracker? progressTracker = null) => new(
         scanner ?? new StubFileScanner(),
         db,
-        new ScanProgressTracker(),
+        progressTracker ?? new ScanProgressTracker(),
         new StubOwnerLookup(),
         new CoverArtResolver(new FileSystem(), new NoPictureReader()),
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
