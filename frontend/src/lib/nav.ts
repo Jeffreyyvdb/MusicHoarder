@@ -107,9 +107,10 @@ function inboxTab(tab: string): (url: ReadonlyURL) => boolean {
 /**
  * The Favourites view: My tracks narrowed to the heart chip alone. It has a sidebar item of its
  * own, so the sidebar can say what a phone's Overview rows say, that Favourites is a part of My
- * tracks. Any other chip mix is still My tracks.
+ * tracks. Any other chip mix is still My tracks. The raw `f` value is compared on purpose, and the
+ * Tracks page's title reads this same function, so the two cannot disagree over an odd URL.
  */
-function isFavouritesView(url: ReadonlyURL): boolean {
+export function isFavouritesView(url: ReadonlyURL): boolean {
   return strip(url.pathname) === '/tracks' && url.searchParams.get('f') === 'mh-liked';
 }
 

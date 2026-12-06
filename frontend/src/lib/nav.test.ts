@@ -162,6 +162,9 @@ describe('resolveNav', () => {
     expect(at('/tracks?f=video')?.item?.id).toBe('tracks');
     expect(at('/tracks?f=mh-liked,video')?.item?.id).toBe('tracks');
     expect(at('/tracks?f=mh-liked')?.item?.id).toBe('favourites');
+    // Only the exact value: the Tracks page titles itself by this same test, so an odd spelling
+    // is My tracks on both, never Favourites on one and My tracks on the other.
+    expect(at('/tracks?f=mh-liked,mh-liked')?.item?.id).toBe('tracks');
 
     // A track page belongs to Listen, but no tab represents it — so the sidebar group and the
     // mobile bar stay lit while the strip shows no active pill.
