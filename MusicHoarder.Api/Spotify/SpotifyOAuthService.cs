@@ -42,10 +42,10 @@ public class SpotifyOAuthService(
         // complete the exchange here, and so the callback can reject any state it did not issue.
         var options = spotifyOptions.Value;
         var origin = returnOrigin?.Trim().TrimEnd('/') ?? string.Empty;
-        if (!string.IsNullOrEmpty(options.OAuthRelayUrl) && origin.Length == 0)
+        if (!string.IsNullOrEmpty(options.OAuthStateSigningKey) && origin.Length == 0)
             logger.LogWarning(
-                "Spotify OAuthRelayUrl is set but returnOrigin is empty (Frontend:PublicBaseUrl likely unset), so the " +
-                "relay will reject the state. Check the frontend base URL config.");
+                "Spotify OAuthStateSigningKey is set but returnOrigin is empty (Frontend:PublicBaseUrl likely unset), so " +
+                "the relay and the callback will reject the state. Check the frontend base URL config.");
 
         var state = SpotifyOAuthStateProtector.Create(origin, SpotifyOAuthStateProtector.SigningKeyFor(options));
         var scopeString = string.Join(" ", Scopes);

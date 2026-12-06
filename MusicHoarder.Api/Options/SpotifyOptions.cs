@@ -61,7 +61,8 @@ public class SpotifyOptions
     /// would be an open redirect of the auth code). Must be identical in the relay (frontend) and every API that
     /// completes an exchange. When empty, the API signs with a random per-process key instead: the callback still
     /// rejects any state it did not issue, but the relay cannot verify it, and a state does not survive an API restart
-    /// or validate on another replica. That suits a self-hosted instance with a direct redirect and offline dev.
+    /// or validate on another replica. That suits a self-hosted instance with a direct redirect and offline dev. When
+    /// set, <c>Frontend:PublicBaseUrl</c> must be set too: the state's origin is what ties it to this deployment.
     /// </summary>
     public string OAuthStateSigningKey { get; set; } = string.Empty;
 
