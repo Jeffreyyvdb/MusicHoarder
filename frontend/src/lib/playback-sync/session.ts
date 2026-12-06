@@ -1,4 +1,5 @@
 import { previousAction } from '#lib/player-seek.ts';
+import { devicePlatform } from './device';
 import type { PlaybackCommandName, PlaybackDevice, PlaybackSession } from './wire';
 
 /**
@@ -253,6 +254,25 @@ export function sessionLine(
   const name = session.activeDeviceName?.trim();
   if (name) return `${verb} on ${name}`;
   return mode === 'remembered' ? verb : `${verb} on another device`;
+}
+
+/**
+ * Just the place the shown session is, for a slot too narrow for `sessionLine` (the wide mini
+ * bar's): "iPhone" for "Safari on iPhone" or "MusicHoarder on iPhone", "Another tab", "Another
+ * device", or a name another client chose as it is. The device icon beside it and the tint say
+ * playing-there; the full line stays the label, and every place is a part of it (the visible text
+ * must be in the accessible name). Null wherever `sessionLine` is.
+ */
+export function sessionPlace(
+  mode: PlaybackMode,
+  session: PlaybackSession | null,
+  sameBrowser: boolean
+): string | null {
+  if (mode === 'local' || !session) return null;
+  if (sameBrowser) return 'Another tab';
+  const name = session.activeDeviceName?.trim();
+  if (!name) return mode === 'remembered' ? 'Last played' : 'Another device';
+  return devicePlatform(name) ?? name;
 }
 
 /** The superseded toast's title: "Now playing on iPhone" / "Now playing in another tab". */

@@ -60,6 +60,7 @@ import {
   nowPlayingElsewhere,
   resolveAdoptQueue,
   sessionLine,
+  sessionPlace,
   shouldApplySession,
   showsSession,
   snapshotReportFor,
@@ -258,9 +259,9 @@ const activeDevice = $derived(
   effective ? (devices.find((d) => d.deviceId === effective.activeDeviceId) ?? null) : null
 );
 
-const line = $derived(
-  showing ? sessionLine(mode, view, isSameBrowser(activeDevice, deviceId, installId)) : null
-);
+const sameBrowserActive = $derived(isSameBrowser(activeDevice, deviceId, installId));
+const line = $derived(showing ? sessionLine(mode, view, sameBrowserActive) : null);
+const place = $derived(showing ? sessionPlace(mode, view, sameBrowserActive) : null);
 
 const entries = $derived.by((): DeviceEntry[] => {
   if (!enabled || !deviceId) return [];
@@ -1167,6 +1168,10 @@ export const playbackSync = {
   /** "Playing on iPhone" / "Paused on MacBook" / "Last played on iPhone"; null when local. */
   get line() {
     return line;
+  },
+  /** "iPhone" / "Another tab": the line's place alone, for the wide mini bar; null wherever `line` is. */
+  get place() {
+    return place;
   },
   /** Another reachable device holds the session. */
   get isRemote() {
