@@ -15,22 +15,24 @@ public sealed class DownloadedRequestPathMigrationTests
     public async Task A_request_left_on_a_moved_songs_old_file_names_the_songs_file_after_migrating()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        int moved, inPlace, unlinked;
+        int moved, inPlace, unlinked, tooLong;
         await using (var db = database.NewContext())
         {
             var upgraded = Song("/store/new.flac");
             var untouched = Song("/store/kept.opus");
-            db.Songs.AddRange(upgraded, untouched);
+            var deep = Song("/" + new string('d', 3000) + "/new.flac");
+            db.Songs.AddRange(upgraded, untouched, deep);
             await db.SaveChangesAsync();
             var requests = new[]
             {
                 Request("/store/old.opus", upgraded.Id),
                 Request("/store/kept.opus", untouched.Id),
                 Request("/store/waiting.opus", null),
+                Request("/store/deep.opus", deep.Id),
             };
             db.WishlistItems.AddRange(requests);
             await db.SaveChangesAsync();
-            (moved, inPlace, unlinked) = (requests[0].Id, requests[1].Id, requests[2].Id);
+            (moved, inPlace, unlinked, tooLong) = (requests[0].Id, requests[1].Id, requests[2].Id, requests[3].Id);
 
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync(Before);
@@ -42,6 +44,7 @@ public sealed class DownloadedRequestPathMigrationTests
         Assert.Equal("/store/new.flac", paths[moved]);
         Assert.Equal("/store/kept.opus", paths[inPlace]);
         Assert.Equal("/store/waiting.opus", paths[unlinked]);
+        Assert.Equal("/store/deep.opus", paths[tooLong]);
     }
 
     private static SongMetadata Song(string path) => new()
