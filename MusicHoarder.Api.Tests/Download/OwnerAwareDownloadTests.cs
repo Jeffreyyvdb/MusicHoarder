@@ -738,12 +738,12 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
 
         var requestsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var reportDb = database.NewContext(null, new OnReading("WishlistItems", requestsRead));
         Task<SongReportResult> removal;
         int late;
         // Held as the download worker holds it from storing a file until the save that records its request.
         using (await AudioAssetRegistry.ClaimAsync(default))
         {
-            var reportDb = database.NewContext(null, new OnReading("WishlistItems", requestsRead));
             removal = ReportService(reportDb, options).ReportAsync(
                 LibraryOwnerId, songId, SongReportReason.WrongSong, null, remove: true, default);
             await Task.WhenAny(requestsRead.Task, Task.Delay(TimeSpan.FromSeconds(3)));
@@ -1407,7 +1407,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             Task.FromResult<SongMetadata?>(null);
     }
 
-    /// <summary>Runs <paramref name="onSave"/> as the save that records a newly stored file begins.</summary>
     /// <summary>Completes <paramref name="read"/> once a query naming <paramref name="table"/> has run.</summary>
     private sealed class OnReading(string table, TaskCompletionSource read) : DbCommandInterceptor
     {
@@ -1421,6 +1420,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
     }
 
+    /// <summary>Runs <paramref name="onSave"/> as the save that records a newly stored file begins.</summary>
     private sealed class OnStoringSave(Action onSave) : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
