@@ -450,6 +450,30 @@ public sealed class HostedStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_hosted_build_waits_for_the_scanner_when_a_file_changed_without_changing_size()
+    {
+        // Linking the new bytes' hash to a row still describing the old ones would let the scanner take
+        // the replacement for a touch of the indexed file, and keep the old file's match on it.
+        var path = CopyFixture("silence.flac", Path.Combine(Source, "replaced.flac"));
+        await using (var db = NewContext())
+        {
+            var song = AddSong(db, path);
+            song.LastModifiedUtc = File.GetLastWriteTimeUtc(path).AddMinutes(-5);
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            await db.SaveChangesAsync();
+        }
+
+        var result = await HostedBuilder(Options(StorageMode.Hosted)).ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal((0, 0), (result.Done, result.Failed));
+        await using var check = NewContext();
+        Assert.Empty(await check.AudioAssets.ToListAsync());
+        var row = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Null(row.AudioAssetId);
+        Assert.Equal(LibraryBuildStatus.Pending, row.LibraryBuildStatus);
+    }
+
+    [Fact]
     public async Task A_download_is_kept_when_the_in_place_file_with_its_hash_has_since_changed()
     {
         var options = Options(StorageMode.Hosted);

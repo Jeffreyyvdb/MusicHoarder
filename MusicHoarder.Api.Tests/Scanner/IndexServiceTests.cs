@@ -441,6 +441,253 @@ public class IndexServiceTests : IDisposable
         return files;
     }
 
+    [Fact]
+    public async Task Index_KeepsEnrichment_WhenTheFileOnlyLostItsSubSecondMtime()
+    {
+        // Storage that keeps whole-second modification times (SFTP, some network shares) reads a moved
+        // file back with the fraction of a second cut off. The bytes are the same, so the match stays.
+        var path = Path.Combine(tempDir, "track.mp3");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        var truncated = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(path, truncated);
+        await using var db = NewContext();
+        db.Songs.Add(Enriched(path, lastModifiedUtc: truncated.AddTicks(7_345_670))); // indexed at :09.734567
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var row = await db.Songs.IgnoreQueryFilters().Include(s => s.ProviderAttempts).SingleAsync();
+        AssertStillEnriched(row);
+        Assert.Equal((0, 1), (result.ChangedFiles, result.SkippedFiles));
+        Assert.Equal(truncated, row.LastModifiedUtc);
+    }
+
+    [Fact]
+    public async Task Index_KeepsEnrichment_WhenATouchedFileStillHasItsAssetsBytes()
+    {
+        // A touch, a copy that sets a new mtime, a restore from backup: the mtime moves, the bytes do not.
+        byte[] bytes = [1, 2, 3];
+        var path = Path.Combine(tempDir, "track.mp3");
+        await File.WriteAllBytesAsync(path, bytes);
+        var touched = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(6_789_010);
+        File.SetLastWriteTimeUtc(path, touched);
+        await using var db = NewContext();
+        var asset = AssetOf(path, bytes);
+        var song = Enriched(path, lastModifiedUtc: touched.AddDays(-30));
+        song.AudioAsset = asset;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        var row = await db.Songs.IgnoreQueryFilters().Include(s => s.ProviderAttempts).SingleAsync();
+        AssertStillEnriched(row);
+        Assert.Equal((0, 1), (result.ChangedFiles, result.SkippedFiles));
+        Assert.Equal(asset.Id, row.AudioAssetId);
+        Assert.Equal(touched, row.LastModifiedUtc);
+    }
+
+    public enum ContentChange
+    {
+        // Same size, new bytes, the mtime moved: the asset's hash tells them apart.
+        ReplacedWithSameSize,
+        // A different size is a different file whatever the mtime says.
+        ResizedWithinTheSameSecond,
+        // Rewritten within the second on storage that keeps sub-second mtimes.
+        RewrittenWithinTheSameSecond,
+        // No hash was recorded for the old bytes, so a moved mtime has to count as a change.
+        TouchedWithoutARecordedHash,
+        // New bytes whose mtime looks like the indexed one cut to a whole second: the hash still decides.
+        ReplacedWithAWholeSecondMtime,
+    }
+
+    [Theory]
+    [InlineData(ContentChange.ReplacedWithSameSize)]
+    [InlineData(ContentChange.ResizedWithinTheSameSecond)]
+    [InlineData(ContentChange.RewrittenWithinTheSameSecond)]
+    [InlineData(ContentChange.TouchedWithoutARecordedHash)]
+    [InlineData(ContentChange.ReplacedWithAWholeSecondMtime)]
+    public async Task Index_ResetsEnrichment_WhenTheFileReallyChanged(ContentChange change)
+    {
+        byte[] indexedBytes = [1, 2, 3];
+        var path = Path.Combine(tempDir, "track.mp3");
+        await File.WriteAllBytesAsync(path, change switch
+        {
+            ContentChange.ReplacedWithSameSize or ContentChange.RewrittenWithinTheSameSecond
+                or ContentChange.ReplacedWithAWholeSecondMtime => [4, 5, 6],
+            ContentChange.ResizedWithinTheSameSecond => [1, 2, 3, 4],
+            _ => indexedBytes,
+        });
+        var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        var (indexedAt, fileAt) = change switch
+        {
+            ContentChange.ResizedWithinTheSameSecond or ContentChange.ReplacedWithAWholeSecondMtime
+                => (second.AddTicks(7_345_670), second),
+            ContentChange.RewrittenWithinTheSameSecond => (second.AddTicks(1_000_000), second.AddTicks(7_345_670)),
+            _ => (second.AddDays(-30), second),
+        };
+        File.SetLastWriteTimeUtc(path, fileAt);
+        await using var db = NewContext();
+        var song = Enriched(path, lastModifiedUtc: indexedAt);
+        if (change != ContentChange.TouchedWithoutARecordedHash)
+            song.AudioAsset = AssetOf(path, indexedBytes);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.ChangedFiles);
+        var row = await db.Songs.IgnoreQueryFilters().Include(s => s.ProviderAttempts).SingleAsync();
+        Assert.Equal(EnrichmentStatus.Pending, row.EnrichmentStatus);
+        Assert.Null(row.MusicBrainzReleaseId);
+        Assert.Empty(row.ProviderAttempts);
+        Assert.Equal(LibraryBuildStatus.Pending, row.LibraryBuildStatus);
+        Assert.Null(row.AudioAssetId);
+        Assert.Equal(fileAt, row.LastModifiedUtc);
+    }
+
+    [Fact]
+    public async Task Index_RestampsOneFileAndReindexesAnother_InTheSameScan()
+    {
+        // The restamped row keeps its fingerprint failure with it: the bytes fpcalc failed on are the same,
+        // so the sweep must not retry them as if the file were new.
+        var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        var moved = Path.Combine(tempDir, "moved.mp3");
+        var resized = Path.Combine(tempDir, "resized.mp3");
+        await File.WriteAllBytesAsync(moved, [1, 2, 3]);
+        await File.WriteAllBytesAsync(resized, [1, 2, 3, 4]);
+        File.SetLastWriteTimeUtc(moved, second);
+        File.SetLastWriteTimeUtc(resized, second);
+        await using var db = NewContext();
+        var movedSong = Enriched(moved, lastModifiedUtc: second.AddTicks(7_345_670));
+        movedSong.MarkFingerprintFailed("fpcalc failed");
+        db.Songs.AddRange(movedSong, Enriched(resized, lastModifiedUtc: second.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal((0, 1, 1), (result.NewFiles, result.ChangedFiles, result.SkippedFiles));
+        var rows = await db.Songs.IgnoreQueryFilters().Include(s => s.ProviderAttempts).ToListAsync();
+        var kept = rows.Single(r => r.SourcePath == moved);
+        AssertStillEnriched(kept);
+        Assert.Equal((second, second), (kept.LastModifiedUtc, kept.FingerprintFailedLastModifiedUtc));
+        Assert.Equal(EnrichmentStatus.Pending, rows.Single(r => r.SourcePath == resized).EnrichmentStatus);
+    }
+
+    [Fact]
+    public async Task Index_ResetsEnrichment_WhenATouchedFileCannotBeHashed()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        byte[] bytes = [1, 2, 3];
+        var path = Path.Combine(tempDir, "locked.mp3");
+        await File.WriteAllBytesAsync(path, bytes);
+        File.SetLastWriteTimeUtc(path, new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        try
+        {
+            File.OpenRead(path).Dispose();
+            return; // running as root: the file stays readable, so there is nothing to test
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        await using var db = NewContext();
+        var song = Enriched(path, lastModifiedUtc: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        song.AudioAsset = AssetOf(path, bytes);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.ChangedFiles);
+        Assert.Equal(EnrichmentStatus.Pending, (await db.Songs.IgnoreQueryFilters().SingleAsync()).EnrichmentStatus);
+    }
+
+    [Theory]
+    [InlineData(7_345_670, 0, true)]           // :09.7345670 read back as :09
+    [InlineData(7_345_670, 10_000_000, true)]  // ...or rounded up to :10
+    [InlineData(0, 10_000_000, false)]         // whole seconds a second apart: a real change
+    [InlineData(7_345_670, 20_000_000, false)] // more than a second away
+    [InlineData(1_000_000, 7_345_670, false)]  // the file keeps a fraction: not coarse storage
+    public void LostSubSecondPrecision_OnlyAcceptsTheIndexedTimeCutToAWholeSecond(long indexedTicks, long fileTicks, bool expected)
+    {
+        var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        Assert.Equal(expected, IndexService.LostSubSecondPrecision(second.AddTicks(indexedTicks), second.AddTicks(fileTicks)));
+    }
+
+    /// <summary>A matched, built song indexed from <paramref name="path"/> at <paramref name="lastModifiedUtc"/>.</summary>
+    private static SongMetadata Enriched(string path, DateTime lastModifiedUtc)
+    {
+        var song = SongAt(path, WellKnownUsers.OwnerId);
+        song.LastModifiedUtc = lastModifiedUtc;
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.MatchedBy = "AcoustID";
+        song.MusicBrainzReleaseId = "release-1";
+        song.EnrichedAtUtc = DateTime.UtcNow;
+        song.LibraryBuildStatus = LibraryBuildStatus.Done;
+        song.LibraryBuiltAtUtc = DateTime.UtcNow;
+        song.DestinationPath = "/dest/Artist/Album/01 - Track.mp3";
+        song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            Provider = EnrichmentProvider.AcoustID, Status = ProviderAttemptStatus.Matched, AttemptedAtUtc = DateTime.UtcNow,
+        });
+        return song;
+    }
+
+    private static void AssertStillEnriched(SongMetadata row)
+    {
+        Assert.Equal(EnrichmentStatus.Matched, row.EnrichmentStatus);
+        Assert.Equal("release-1", row.MusicBrainzReleaseId);
+        Assert.Single(row.ProviderAttempts);
+        Assert.Equal(LibraryBuildStatus.Done, row.LibraryBuildStatus);
+        Assert.Equal("/dest/Artist/Album/01 - Track.mp3", row.DestinationPath);
+    }
+
+    private static AudioAsset AssetOf(string path, byte[] bytes) => new()
+    {
+        Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+        StoragePath = path,
+        SizeBytes = bytes.Length,
+        Container = "mp3",
+        CreatedAtUtc = DateTime.UtcNow,
+        LastReferencedAtUtc = DateTime.UtcNow,
+    };
+
+    [PostgresFact]
+    public async Task Index_OnPostgres_KeepsEnrichmentOfTouchedAndTruncatedFiles()
+    {
+        byte[] bytes = [1, 2, 3];
+        var touchedPath = Path.Combine(tempDir, "touched.mp3");
+        var truncatedPath = Path.Combine(tempDir, "truncated.mp3");
+        await File.WriteAllBytesAsync(touchedPath, bytes);
+        await File.WriteAllBytesAsync(truncatedPath, bytes);
+        var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(touchedPath, second.AddTicks(6_789_010));
+        File.SetLastWriteTimeUtc(truncatedPath, second);
+
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = database.NewContext())
+        {
+            var touched = Enriched(touchedPath, lastModifiedUtc: second.AddDays(-30));
+            touched.AudioAsset = AssetOf(touchedPath, bytes);
+            seed.Songs.AddRange(touched, Enriched(truncatedPath, lastModifiedUtc: second.AddTicks(7_345_670)));
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+            Assert.Equal(0, (await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir)).ChangedFiles);
+
+        await using var reader = database.NewContext();
+        var rows = await reader.Songs.IgnoreQueryFilters().Include(s => s.ProviderAttempts).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        foreach (var row in rows)
+        {
+            AssertStillEnriched(row);
+            Assert.Equal(File.GetLastWriteTimeUtc(row.SourcePath), row.LastModifiedUtc);
+        }
+    }
+
     private static SongMetadata Seed(string sourcePath) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,

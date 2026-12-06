@@ -69,7 +69,8 @@ public sealed class HostedLibraryBuilder(
         {
             // Hashing ran outside the claim. A report, an upgrade or a scan may have moved a row on
             // since: build only rows that are still candidates with the same file, and leave the rest
-            // untouched for the next batch.
+            // untouched for the next batch. A file that changed after it was indexed waits for the
+            // scanner too: linking its hash would let the scanner take the new bytes for the indexed ones.
             var ids = songs.Select(s => s.Id).ToList();
             var current = (await LibraryBuildQuery.BuildCandidates(
                         db.Songs.IgnoreQueryFilters().AsNoTracking(),
@@ -90,7 +91,8 @@ public sealed class HostedLibraryBuilder(
                     || now.LastModifiedUtc != song.LastModifiedUtc
                     || now.AudioAssetId != song.AudioAssetId
                     || now.SourceReleasedAtUtc != song.SourceReleasedAtUtc
-                    || (read.GetValueOrDefault(song.Id) is { } hashed && !AudioAssetRegistry.Unchanged(hashed)))
+                    || (read.GetValueOrDefault(song.Id) is { } hashed
+                        && (!AudioAssetRegistry.Unchanged(hashed) || !AudioAssetRegistry.IsIndexedFile(hashed, song))))
                 {
                     continue;
                 }

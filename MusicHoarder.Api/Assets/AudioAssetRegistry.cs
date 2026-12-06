@@ -72,20 +72,31 @@ public sealed class AudioAssetRegistry(
             return null;
 
         var lastWrite = File.GetLastWriteTimeUtc(path);
-        string sha;
-        long size;
-        await using (var stream = new FileStream(
-            path, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize,
-            FileOptions.Asynchronous | FileOptions.SequentialScan))
-        {
-            size = stream.Length;
-            sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
-        }
-
+        var (sha, size) = await HashAsync(path, ct);
         var (codec, bitrate, sampleRate, durationMs) = Probe(path);
         return new AudioFileFacts(
             NormalizePath(path), sha, size, ContainerOf(path), codec, bitrate, sampleRate, durationMs, lastWrite);
     }
+
+    /// <summary>The lowercase hex SHA-256 of a file's bytes, and its size when it was opened.</summary>
+    public static async Task<(string Sha256, long SizeBytes)> HashAsync(string path, CancellationToken ct)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var size = stream.Length;
+        return (Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)), size);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="facts"/> were read from the file <paramref name="song"/> was indexed from: the
+    /// same size and modification time, to the microsecond Postgres keeps. Linkers leave a file that changed
+    /// since for the scanner to re-index first, so an asset's hash always describes the bytes its songs were
+    /// indexed from. The scanner relies on that to tell a touched file from a changed one.
+    /// </summary>
+    public static bool IsIndexedFile(AudioFileFacts facts, SongMetadata song)
+        => facts.SizeBytes == song.FileSizeBytes
+           && Math.Abs((facts.LastWriteUtc - song.LastModifiedUtc).Ticks) < TimeSpan.TicksPerMicrosecond;
 
     /// <summary>
     /// Whether the file is still the one <see cref="ReadAsync"/> hashed: there, with the same size and
