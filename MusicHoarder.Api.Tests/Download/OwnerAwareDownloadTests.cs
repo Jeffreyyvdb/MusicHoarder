@@ -711,9 +711,13 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
 
         await using var check = database.NewContext();
-        Assert.DoesNotContain(
-            await check.Songs.IgnoreQueryFilters().Where(s => s.SourcePath == sharedPath).ToListAsync(),
-            s => s.OwnerUserId == LibraryOwnerId);
+        var onShared = await check.Songs.IgnoreQueryFilters().Where(s => s.SourcePath == sharedPath).ToListAsync();
+        Assert.DoesNotContain(onShared, s => s.OwnerUserId == LibraryOwnerId);
+        Assert.Contains(onShared, s => s.OwnerUserId == Member && s.DeletedAtUtc == null);
+        var upgraded = await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+        var request = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == LibraryOwnerId);
+        Assert.Equal(upgraded.SourcePath, request.DownloadedFilePath);
+        Assert.Equal(upgraded.Id, request.DownloadedSongId);
     }
 
     [PostgresFact]
