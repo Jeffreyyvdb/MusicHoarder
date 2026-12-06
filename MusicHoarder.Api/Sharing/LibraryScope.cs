@@ -76,6 +76,13 @@ public sealed record SongMediaRef(
     bool HasCoverArt = false,
     DateTime? CoverUpdatedAtUtc = null);
 
+/// <summary>
+/// Minimal projection for play reporting (<c>POST /songs/{id}/played</c>): only the scalar tags
+/// snapshotted into <see cref="ListeningEvent"/>, avoiding 100+ columns and multi-KB TOASTed
+/// fingerprint and lyrics blobs on every track start.
+/// </summary>
+public sealed record SongPlayRef(int Id, SongTags Tags);
+
 public interface ILibraryScopeResolver
 {
     /// <summary>
@@ -105,6 +112,20 @@ public interface ILibraryScopeResolver
             : (new SongMediaRef(found.Value.Song.Id, found.Value.Song.IsSynthetic, found.Value.Song.SourcePath, found.Value.Song.DestinationPath,
                     found.Value.Song.LastModifiedUtc, found.Value.Song.LibraryBuiltAtUtc, found.Value.Song.HasCoverArt, found.Value.Song.CoverUpdatedAtUtc),
                 found.Value.Slice);
+    }
+
+    /// <summary>
+    /// Lightweight point lookup for <c>POST /songs/{id}/played</c> — fetches only the scalar tag
+    /// columns snapshotted into <see cref="ListeningEvent"/>, skipping fingerprints, lyrics, and
+    /// other wide columns.
+    /// </summary>
+    async Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var found = await ResolveSongAsync(db, songId, ct);
+        return found is null
+            ? null
+            : (new SongPlayRef(found.Value.Song.Id, SongTags.Of(found.Value.Song)), found.Value.Slice);
     }
 }
 
@@ -195,6 +216,56 @@ public sealed class LibraryScopeResolver(
             new SongMediaRef(row.Id, row.IsSynthetic, row.SourcePath, row.DestinationPath,
                 row.LastModifiedUtc, row.LibraryBuiltAtUtc, row.HasCoverArt, row.CoverUpdatedAtUtc),
             new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: names.GetValueOrDefault(row.OwnerUserId)));
+    }
+
+    public async Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var callerId = currentUser.UserId;
+        if (callerId == Guid.Empty)
+            return null;
+
+        var own = await db.Songs.AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null)
+            .Select(s => new
+            {
+                s.Id, s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album, s.Genre, s.DurationSeconds,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (own is not null)
+        {
+            return (
+                new SongPlayRef(
+                    own.Id,
+                    SongTags.Of(own.Title, own.FileName, own.Artist, own.AlbumArtist, own.Album, own.Genre, own.DurationSeconds)),
+                SelfSlice(callerId));
+        }
+
+        var sets = await grants.ResolveAsync(db, callerId, ct);
+        if (sets.Count == 0)
+            return null;
+
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null && !s.IsDuplicate && !s.IsSynthetic)
+            .Select(s => new
+            {
+                s.Id, s.OwnerUserId, s.LibraryBuildStatus,
+                s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album, s.Genre, s.DurationSeconds,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+
+        var set = sets.FirstOrDefault(x => x.OwnerUserId == row.OwnerUserId);
+        if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
+            return null;
+
+        // ReportPlayed never reads GrantorDisplayName, so skip the extra Users round-trip.
+        return (
+            new SongPlayRef(
+                row.Id,
+                SongTags.Of(row.Title, row.FileName, row.Artist, row.AlbumArtist, row.Album, row.Genre, row.DurationSeconds)),
+            new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
     }
 
     public async Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(
