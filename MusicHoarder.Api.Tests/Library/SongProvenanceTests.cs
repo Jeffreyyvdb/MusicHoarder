@@ -245,6 +245,62 @@ public class SongProvenanceTests
         Assert.Null(fill.Fill);
     }
 
+    [Theory]
+    // Taken off the playlist, still liked: the like is why it stays.
+    [InlineData(false, true, true, "Liked on Spotify")]
+    // Still on the playlist: the playlist brought it and still has it.
+    [InlineData(true, true, true, "From Spotify playlist “Late Night”")]
+    // Taken off the playlist but not liked: nothing else claims it.
+    [InlineData(false, false, true, "From Spotify playlist “Late Night”")]
+    // The playlist was never read in full, so it not listing the track proves nothing.
+    [InlineData(false, true, false, "From Spotify playlist “Late Night”")]
+    public async Task Build_CreditsALikedTrackToTheLikeOnceItsPlaylistDropsIt(
+        bool onPlaylist, bool inLikedSongs, bool playlistRecorded, string expectedLabel)
+    {
+        var likedAt = new DateTime(2026, 11, 26, 15, 0, 0, DateTimeKind.Utc);
+        await using var db = NewContext();
+        var song = Song($"{DownloadDir}/Evil.opus", "Evil");
+        song.SpotifyId = "sp-evil";
+        db.Songs.Add(song);
+        var playlist = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.Playlist, Name = "Late Night" };
+        var liked = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs" };
+        db.WishlistSources.AddRange(playlist, liked);
+        await db.SaveChangesAsync();
+        var item = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, WishlistSource = playlist, Title = "Evil", Artist = "Doov",
+            SpotifyTrackId = "sp-evil", SpotifyAddedAtUtc = likedAt.AddDays(-1),
+            Status = WishlistItemStatus.Downloaded, DownloadedSongId = song.Id,
+        };
+        var other = new WishlistItem { OwnerUserId = WellKnownUsers.OwnerId, WishlistSource = playlist, Title = "Other", Artist = "Doov" };
+        db.WishlistItems.AddRange(item, other);
+        await db.SaveChangesAsync();
+        if (playlistRecorded)
+            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 0, WishlistItemId = other.Id });
+        if (onPlaylist)
+            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 1, WishlistItemId = item.Id });
+        if (inLikedSongs)
+        {
+            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 0, WishlistItemId = item.Id });
+            db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+            {
+                OwnerUserId = WellKnownUsers.OwnerId, SpotifyTrackId = "sp-evil", MatchedSongId = song.Id,
+                Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync, SpotifyAddedAtUtc = likedAt,
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var group = Assert.Single((await Build(db, song.Id)).Groups);
+
+        Assert.Equal(expectedLabel, group.Label);
+        if (expectedLabel == "Liked on Spotify")
+        {
+            var track = Assert.Single(group.Tracks);
+            Assert.Equal(likedAt, track.AtUtc);
+            Assert.Equal("Liked", track.AtLabel);
+        }
+    }
+
     [Fact]
     public async Task Build_IgnoresIdsThatMatchNothing()
     {

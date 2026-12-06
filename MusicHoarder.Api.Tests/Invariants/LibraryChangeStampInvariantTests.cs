@@ -41,11 +41,13 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         return (string)build.Invoke(null, [db])!;
     }
 
-    internal static bool StampCovers(object row, Guid caller, IReadOnlyCollection<Guid> grantors, Func<int, SongMetadata?> song) => row switch
+    internal static bool StampCovers(
+        object row, Guid caller, IReadOnlyCollection<Guid> grantors, Func<int, SongMetadata?> song, Func<int, WishlistSource?> source) => row switch
     {
         SongMetadata s => s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId),
         SongMusicVideo v => song(v.SongId) is { } s && (s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId)),
         WishlistSource w => w.OwnerUserId == caller,
+        WishlistSourceTrack st => source(st.WishlistSourceId)?.OwnerUserId == caller,
         WishlistItem i => i.OwnerUserId == caller && i.DownloadedSongId != null,
         SpotifyTrackLibraryMatch m => m.OwnerUserId == caller && m.Source == SpotifyLibraryComparisonService.SourceLikedSync && m.SpotifyAddedAtUtc != null,
         LibraryShareGrant g => g.GranteeUserId == caller,
@@ -56,7 +58,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
 
     internal static readonly Type[] StampTables =
     [
-        typeof(SongMetadata), typeof(SongMusicVideo), typeof(WishlistSource), typeof(WishlistItem),
+        typeof(SongMetadata), typeof(SongMusicVideo), typeof(WishlistSource), typeof(WishlistSourceTrack), typeof(WishlistItem),
         typeof(SpotifyTrackLibraryMatch), typeof(LibraryShareGrant), typeof(User), typeof(UserSongState),
     ];
 
@@ -70,6 +72,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             "FROM \"Songs\" s WHERE s.\"OwnerUserId\" = ANY (@owners)",
             "FROM \"SongMusicVideos\" v JOIN \"Songs\" s ON s.\"Id\" = v.\"SongId\" WHERE s.\"OwnerUserId\" = ANY (@owners)",
             "FROM \"WishlistSources\" w WHERE w.\"OwnerUserId\" = @caller",
+            "FROM \"WishlistSourceTracks\" st JOIN \"WishlistSources\" ws ON ws.\"Id\" = st.\"WishlistSourceId\" WHERE ws.\"OwnerUserId\" = @caller",
             "FROM \"WishlistItems\" i WHERE i.\"OwnerUserId\" = @caller AND i.\"DownloadedSongId\" IS NOT NULL",
             "FROM \"SpotifyTrackLibraryMatches\" m WHERE m.\"OwnerUserId\" = @caller AND m.\"Source\" = @likedSync AND m.\"SpotifyAddedAtUtc\" IS NOT NULL",
             "FROM \"LibraryShareGrants\" g WHERE g.\"GranteeUserId\" = @caller",
@@ -423,6 +426,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             }
             await using var db = new MusicHoarderDbContext(options);
             var songs = db.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionary(s => s.Id);
+            var sources = db.WishlistSources.IgnoreQueryFilters().AsNoTracking().ToDictionary(s => s.Id);
             var stamped = new HashSet<string>();
             foreach (var clr in StampTables)
             {
@@ -431,7 +435,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
                 var ignored = table?.Version(RowVersions.List).Ignored ?? [];
                 foreach (var row in Rows(db, clr))
                 {
-                    if (!StampCovers(row, caller, grantors, id => songs.GetValueOrDefault(id))) continue;
+                    if (!StampCovers(row, caller, grantors, id => songs.GetValueOrDefault(id), id => sources.GetValueOrDefault(id))) continue;
                     var tracked = entity.GetProperties()
                         .Where(p => !p.IsShadowProperty() && !ignored.Contains(p.Name))
                         .Select(p => $"{p.Name}={Show(p.PropertyInfo?.GetValue(row))}");
@@ -472,6 +476,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     [InlineData("SongMusicVideo[1].Status = Failed")]
     [InlineData("WishlistSource[1].Name = Mixx")]
     [InlineData("WishlistItem[1].WishlistSourceId = null")]
+    [InlineData("delete WishlistSourceTrack[1]")]
     [InlineData("SpotifyTrackLibraryMatch[9c0f1e3d-7b6a-4d2e-9c8f-0a1b2c3d4e5f,sp1].SpotifyAddedAtUtc = null")]
     [InlineData("LibraryShareGrant[1].AlbumKey = sharedx")]
     [InlineData("User[11111111-1111-4111-8111-111111111111].DisplayName = Geex")]

@@ -54,39 +54,67 @@ public sealed class SpotifySaveDates
     /// </param>
     /// <remarks>
     /// Both library lists call this, and both answer <c>304</c> from <see cref="LibraryChangeStamp"/>:
-    /// it covers the caller's wishlist sources, their items that link a song, and their liked-songs
-    /// matches that carry a date — the three reads below, filter for filter. Widen one of them, or
-    /// read another table, and the stamp has to follow.
+    /// it covers the caller's wishlist sources, their items that link a song, the tracks their sources
+    /// list, and their liked-songs matches that carry a date: the reads below, filter for filter.
+    /// Widen one of them, or read another table, and the stamp has to follow.
     /// </remarks>
     public static async Task<SpotifySaveDates> LoadAsync(MusicHoarderDbContext db, CancellationToken ct, bool allTenants = false)
     {
         IQueryable<WishlistSource> sourceRows = db.WishlistSources.AsNoTracking();
         IQueryable<WishlistItem> itemRows = db.WishlistItems.AsNoTracking();
         IQueryable<SpotifyTrackLibraryMatch> matchRows = db.SpotifyTrackLibraryMatches.AsNoTracking();
+        IQueryable<WishlistSourceTrack> listingRows = db.WishlistSourceTracks.AsNoTracking();
         if (allTenants)
         {
             sourceRows = sourceRows.IgnoreQueryFilters();
             itemRows = itemRows.IgnoreQueryFilters().ExcludingDemoTenant();
             matchRows = matchRows.IgnoreQueryFilters();
+            listingRows = listingRows.IgnoreQueryFilters();
         }
 
         var sources = await sourceRows
             .Select(s => new { s.Id, s.SourceType, s.Name })
             .ToDictionaryAsync(s => s.Id, s => (s.SourceType, s.Name), ct);
 
-        var links = (await itemRows
-                .Where(w => w.DownloadedSongId != null)
-                .Select(w => new { SongId = w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album })
-                .ToListAsync(ct))
+        var items = await itemRows
+            .Where(w => w.DownloadedSongId != null)
+            .Select(w => new { w.Id, SongId = w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album })
+            .ToListAsync(ct);
+
+        var itemIds = items.Select(w => w.Id).ToList();
+        var listings = await listingRows
+            .Where(t => itemIds.Contains(t.WishlistItemId))
+            .Select(t => new { t.WishlistItemId, t.WishlistSourceId })
+            .ToListAsync(ct);
+        var listedBy = listings.ToLookup(t => t.WishlistItemId, t => t.WishlistSourceId);
+        var recorded = (await listingRows.Select(t => t.WishlistSourceId).Distinct().ToListAsync(ct)).ToHashSet();
+
+        var links = items
             .GroupBy(w => w.SongId)
             .ToDictionary(
                 g => g.Key,
                 g => SongOriginResolver.Best(g.Select(w =>
                 {
-                    var source = w.WishlistSourceId is { } id && sources.TryGetValue(id, out var s)
-                        ? ((WishlistSourceType?)s.SourceType, s.Name)
+                    var sourceId = w.WishlistSourceId;
+                    var addedAt = w.SpotifyAddedAtUtc;
+                    // The item stays credited to the source that first listed it, even after that
+                    // source drops the track. When Liked Songs lists it instead, the like is what
+                    // keeps it here. The item's date is when it joined the old source, not a save
+                    // date, so it is left out and the like's own date comes from the match cache.
+                    // A source with no recorded tracks has not been read in full yet, so its silence
+                    // says nothing.
+                    var listedIn = listedBy[w.Id];
+                    var likedSourceId = listedIn.FirstOrDefault(l =>
+                        sources.TryGetValue(l, out var s) && s.SourceType == WishlistSourceType.LikedSongs);
+                    if (sourceId is { } id && likedSourceId != 0 && recorded.Contains(id) && !listedIn.Contains(id))
+                    {
+                        sourceId = likedSourceId;
+                        addedAt = null;
+                    }
+                    var source = sourceId is { } sid && sources.TryGetValue(sid, out var found)
+                        ? ((WishlistSourceType?)found.SourceType, found.Name)
                         : (null, null);
-                    return new WishlistLink(source.Item1, source.Item2, w.SourceUrl, w.SpotifyAddedAtUtc, w.Origin, w.Album);
+                    return new WishlistLink(source.Item1, source.Item2, w.SourceUrl, addedAt, w.Origin, w.Album);
                 })));
 
         var likedRows = await matchRows

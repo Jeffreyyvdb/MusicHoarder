@@ -218,6 +218,10 @@ public sealed class LibraryChangeStamp(
               (SELECT {RowVersions.FoldSql("w", Column<WishlistSource>(nameof(WishlistSource.Id)), RowVersions.Kept("w", RowVersions.List))}
                  FROM {Table<WishlistSource>()} w
                 WHERE w.{Column<WishlistSource>(nameof(WishlistSource.OwnerUserId))} = @caller),
+              (SELECT {RowVersions.FoldSql("st", Column<WishlistSourceTrack>(nameof(WishlistSourceTrack.Id)), RowVersions.Physical("st"))}
+                 FROM {Table<WishlistSourceTrack>()} st
+                 JOIN {Table<WishlistSource>()} ws ON ws.{Column<WishlistSource>(nameof(WishlistSource.Id))} = st.{Column<WishlistSourceTrack>(nameof(WishlistSourceTrack.WishlistSourceId))}
+                WHERE ws.{Column<WishlistSource>(nameof(WishlistSource.OwnerUserId))} = @caller),
               (SELECT {RowVersions.FoldSql("i", Column<WishlistItem>(nameof(WishlistItem.Id)), RowVersions.Physical("i"))}
                  FROM {Table<WishlistItem>()} i
                 WHERE i.{Column<WishlistItem>(nameof(WishlistItem.OwnerUserId))} = @caller
