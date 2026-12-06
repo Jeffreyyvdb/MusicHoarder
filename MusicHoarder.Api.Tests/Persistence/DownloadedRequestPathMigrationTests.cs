@@ -44,7 +44,7 @@ public sealed class DownloadedRequestPathMigrationTests
         Assert.Equal("/store/new.flac", paths[moved]);
         Assert.Equal("/store/kept.opus", paths[inPlace]);
         Assert.Equal("/store/waiting.opus", paths[unlinked]);
-        Assert.Equal("/store/deep.opus", paths[tooLong]);
+        Assert.Null(paths[tooLong]);
     }
 
     private static SongMetadata Song(string path) => new()

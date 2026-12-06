@@ -35,6 +35,37 @@ public class UpgradeMergeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Merge_ToAPathTheRequestColumnCannotHold_LeavesTheRequestNamingNoFile()
+    {
+        await using var db = CreateDbContext();
+        var oldSource = WriteStagingFile("old.opus");
+        var longPath = "/" + new string('d', WishlistItem.MaxPathLength) + "/better.flac";
+        db.Songs.AddRange(
+            TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
+            ProvisionalSong(11, longPath, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
+        db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: longPath));
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Owner,
+            Title = "Song",
+            Artist = "Artist",
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedFilePath = oldSource,
+            DownloadedSongId = 10,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await CreateService(db).SweepAsync(default));
+
+        Assert.Equal(longPath, (await db.Songs.IgnoreQueryFilters().SingleAsync()).SourcePath);
+        var request = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Null(request.DownloadedFilePath);
+        Assert.Equal(10, request.DownloadedSongId);
+    }
+
+    [Fact]
     public async Task Merge_SwapsSourcePreservingIdEnrichmentAndLyrics()
     {
         await using var db = CreateDbContext();
