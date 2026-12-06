@@ -56,7 +56,7 @@ var spotifyOAuthRelayUrl = builder.AddParameter("spotify-oauth-relay-url", build
     .WithDescription("Absolute URL of the single registered Spotify OAuth relay (e.g. https://<prod-frontend>/api/spotify/relay). Used verbatim as redirect_uri in local dev. Empty → falls back to request-derived redirect (offline dev).")
     .AsOptional();
 var spotifyOAuthStateKey = builder.AddParameter("spotify-oauth-state-key", builder.Configuration["Parameters:spotify-oauth-state-key"] ?? "", secret: true)
-    .WithDescription("Shared HMAC key that signs the Spotify OAuth state. MUST be identical across local dev, the prod relay, and every PR preview. Empty → opaque unsigned state (offline dev only).")
+    .WithDescription("Shared HMAC key that signs the Spotify OAuth state. MUST be identical across local dev, the prod relay, and every PR preview. Empty → the API signs with a random per-process key, which the relay cannot verify (offline dev only).")
     .AsOptional();
 var spotifyReturnOriginAllowlist = builder.AddParameter("spotify-return-origin-allowlist", builder.Configuration["Parameters:spotify-return-origin-allowlist"] ?? "https://localhost:* http://127.0.0.1:*")
     .WithDescription("Comma/space-separated origins the Spotify relay may bounce back to (prod origin, https://pr-*-<preview-domain> for PR previews, and loopback for local dev). Single '*' matches one host/port segment.")

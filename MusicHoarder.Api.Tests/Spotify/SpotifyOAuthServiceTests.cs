@@ -61,20 +61,20 @@ public class SpotifyOAuthServiceTests
     }
 
     [Fact]
-    public async Task GetAuthorizationUrl_WithoutSigningKey_EmitsOpaqueState()
+    public async Task GetAuthorizationUrl_WithoutSigningKey_SignsStateWithTheProcessKey()
     {
         await using var db = CreateDb();
-        var spotifyOpts = Microsoft.Extensions.Options.Options.Create(new SpotifyOptions
-        {
-            ClientId = "id",
-            ClientSecret = "secret",
-        });
-        var service = CreateService(db, spotifyOptions: spotifyOpts);
+        var options = new SpotifyOptions { ClientId = "id", ClientSecret = "secret" };
+        var service = CreateService(db, spotifyOptions: Microsoft.Extensions.Options.Options.Create(options));
 
-        var result = await service.GetAuthorizationUrlAsync("http://localhost/callback", "https://localhost:65284");
+        var withOrigin = await service.GetAuthorizationUrlAsync("http://localhost/callback", "https://localhost:65284/");
+        var withoutOrigin = await service.GetAuthorizationUrlAsync("http://localhost/callback");
 
-        Assert.NotEmpty(result.State);
-        Assert.DoesNotContain('.', result.State);
+        var key = SpotifyOAuthStateProtector.SigningKeyFor(options);
+        Assert.True(SpotifyOAuthStateProtector.TryValidate(withOrigin.State, key, TimeSpan.FromMinutes(10), out var origin));
+        Assert.Equal("https://localhost:65284", origin);
+        Assert.True(SpotifyOAuthStateProtector.TryValidate(withoutOrigin.State, key, TimeSpan.FromMinutes(10), out var noOrigin));
+        Assert.Equal("", noOrigin);
     }
 
     [Fact]
