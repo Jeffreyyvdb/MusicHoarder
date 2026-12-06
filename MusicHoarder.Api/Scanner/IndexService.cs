@@ -104,6 +104,10 @@ public class IndexService(
         // ── Phase 2: Discover files and classify ─────────────────────────────
         var allDiscoveredPaths = new HashSet<string>(StringComparer.Ordinal);
         var newFilePaths = new HashSet<string>(StringComparer.Ordinal);
+        // New files left for a later scan because they are still being written. They can explain a drop
+        // in the root's count (a folder copied to a new path), but they cannot vouch for it: a copy into
+        // a readable folder must not hide songs that became unreadable elsewhere. See the guard below.
+        var unsettledNewPaths = new HashSet<string>(StringComparer.Ordinal);
         var filesToProcess = new List<string>();
 
         logger.LogInformation("dEnumerating {Directory}…", directoryPath);
@@ -142,18 +146,7 @@ public class IndexService(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!SupportedExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
-                continue;
-
-            // Skip dot-files and anything under a dot-directory within the root: in-flight sync
-            // uploads (.incoming/), Syncthing's .stfolder, .Trash, macOS ._ resource forks — none
-            // are library content, and a half-written upload indexed mid-stream would create a
-            // corrupt-file row that immediately re-scans as changed.
-            if (HasHiddenSegment(file, rootPrefix))
-                continue;
-
-            if (videoDirectoryPrefix is not null
-                && file.Replace('\\', '/').StartsWith(videoDirectoryPrefix, StringComparison.Ordinal))
+            if (!IsIndexable(file, rootPrefix, videoDirectoryPrefix))
                 continue;
 
             // Counted as discovered even when unsettled: this set drives deletion reconciliation, so
@@ -165,6 +158,8 @@ public class IndexService(
             if (settleCutoffUtc is { } cutoff && fileInfo.LastWriteTimeUtc > cutoff)
             {
                 unsettledCount++;
+                if (!existingSongs.ContainsKey(file) && !heldForOthers.Contains(file.Replace('\\', '/')))
+                    unsettledNewPaths.Add(file);
                 continue;
             }
 
@@ -189,7 +184,7 @@ public class IndexService(
         // not count: a download of its bytes revives it in that same save.
         if (ContentStorePrefix(rootPrefix, opts) is { } storePrefix)
         {
-            var stored = newFilePaths
+            var stored = newFilePaths.Concat(unsettledNewPaths)
                 .Select(file => (File: file, StoragePath: file.Replace('\\', '/')))
                 .Where(f => f.StoragePath.StartsWith(storePrefix, StringComparison.Ordinal))
                 .ToList();
@@ -203,6 +198,7 @@ public class IndexService(
                     .ToHashSet(StringComparer.Ordinal);
                 var unrecorded = stored.Where(f => !recorded.Contains(f.StoragePath)).Select(f => f.File).ToHashSet(StringComparer.Ordinal);
                 newFilePaths.ExceptWith(unrecorded);
+                unsettledNewPaths.ExceptWith(unrecorded);
                 filesToProcess.RemoveAll(unrecorded.Contains);
             }
         }
@@ -220,6 +216,39 @@ public class IndexService(
         logger.LogInformation(
             "Discovery complete: {Total} total, {New} new, {Changed} changed, {Skipped} unchanged",
             totalDiscovered, newCount, changedCount, skippedCount);
+
+        // A root holding far fewer files than it has songs is more likely unmounted (an empty mountpoint
+        // still exists) or partly unreadable than emptied on purpose, so this scan leaves it alone, as it
+        // would an offline root. Indexing the files it did find would be wrong too: a file moved while
+        // its old path was unreadable would gain a second row, and those extra rows would keep the root
+        // over the limit after it heals. Rows the scan skips by rule (see IsIndexable) are never found,
+        // so they do not count as songs the root should hold. Only files that are, or are about to
+        // become, the owner's songs count as found: another account's files, or unrecorded content-store
+        // files, sitting in a readable part of the root must not hide the loss of the owner's songs.
+        // Files still being written only postpone the decision until they settle (see unsettledNewPaths).
+        var knownSongs = existingSongs.Keys.Count(path => IsIndexable(path, rootPrefix, videoDirectoryPrefix));
+        var songsFound = allDiscoveredPaths.Count(existingSongs.ContainsKey) + newCount;
+        if (RootShrankTooFar(knownSongs, songsFound, opts.ScanMaxDeletionPercent))
+        {
+            if (RootShrankTooFar(knownSongs, songsFound + unsettledNewPaths.Count, opts.ScanMaxDeletionPercent))
+                logger.LogWarning(
+                    "Index {ScanId} left {Directory} unchanged: it holds {Found} of the owner's file(s) but {Known} song(s) are known there. " +
+                    "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
+                    "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 and restart, let one scan run, then restore it and restart again.",
+                    scanId, directoryPath, songsFound, knownSongs, opts.ScanMaxDeletionPercent);
+            else
+                logger.LogInformation(
+                    "Index {ScanId} left {Directory} unchanged until {Unsettled} new file(s) still being written settle: " +
+                    "it holds {Found} other file(s) of the owner's but {Known} song(s) are known there",
+                    scanId, directoryPath, unsettledNewPaths.Count, songsFound, knownSongs);
+            if (reportProgress)
+            {
+                progressTracker.Start(scanId, totalDiscovered);
+                progressTracker.AddSkipped(totalDiscovered);
+                progressTracker.Complete(scanId);
+            }
+            return new IndexResult(totalDiscovered, 0, 0, 0, 0, 0, DateTime.UtcNow - startTime);
+        }
 
         // ── Phase 3: Soft-delete files no longer on disk ──────────────────────
         var deletedCount = await MarkDeletedAsync(existingSongs.Keys, allDiscoveredPaths, cancellationToken);
@@ -445,6 +474,45 @@ public class IndexService(
         }
 
         return promoted;
+    }
+
+    /// <summary>
+    /// The smallest drop in a root's file count that can trip <see cref="MusicEnricherOptions.ScanMaxDeletionPercent"/>.
+    /// Below this a small root (a handful of staged downloads) reconciles normally even when it empties.
+    /// </summary>
+    internal const int DeletionGuardMinimumFiles = 20;
+
+    /// <summary>
+    /// Whether a file under the root is one the scan indexes. A row whose path fails this is never
+    /// counted as discovered, so reconciliation soft-deletes it.
+    /// </summary>
+    private static bool IsIndexable(string file, string rootPrefix, string? videoDirectoryPrefix)
+    {
+        if (!SupportedExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
+            return false;
+
+        // Skip dot-files and anything under a dot-directory within the root: in-flight sync
+        // uploads (.incoming/), Syncthing's .stfolder, .Trash, macOS ._ resource forks — none
+        // are library content, and a half-written upload indexed mid-stream would create a
+        // corrupt-file row that immediately re-scans as changed.
+        if (HasHiddenSegment(file, rootPrefix))
+            return false;
+
+        return videoDirectoryPrefix is null
+            || !file.Replace('\\', '/').StartsWith(videoDirectoryPrefix, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the root holds so many fewer files than it has known songs that the missing ones are more
+    /// likely unreachable than deleted. Compares counts rather than paths, so a reorganised folder,
+    /// whose files are found again under new paths, still reconciles.
+    /// </summary>
+    internal static bool RootShrankTooFar(int knownSongs, int filesFound, int maxDeletionPercent)
+    {
+        var shrinkage = knownSongs - filesFound;
+        return maxDeletionPercent > 0
+            && shrinkage >= DeletionGuardMinimumFiles
+            && shrinkage * 100L > knownSongs * (long)maxDeletionPercent;
     }
 
     private async Task<int> MarkDeletedAsync(

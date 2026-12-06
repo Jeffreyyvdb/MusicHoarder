@@ -200,6 +200,247 @@ public class IndexServiceTests : IDisposable
         Assert.Equal("/dest/Artist/Album/01 - Back.mp3", reloaded.PreviousDestinationPath);
     }
 
+    [Fact]
+    public async Task Index_KeepsEveryRow_WhenTheRootComesBackEmpty()
+    {
+        // A network share that fails to mount leaves its mountpoint behind as an empty directory: the
+        // root still exists, so the scan runs, finds nothing and must not read that as "every song was
+        // deleted".
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files) File.Delete(file);
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.True(Directory.Exists(root));
+        Assert.Equal((0, 0), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesAFewRemovedFiles()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files.Take(3)) File.Delete(file);
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((47, 3), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(47, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_KeepsEveryRow_WhenMoreThanTheAllowedShareOfARootGoesMissing()
+    {
+        // An unreadable subtree is skipped by the enumeration without an error, so a share that lost
+        // part of its tree looks the same as one whose files were deleted.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files.Take(30)) File.Delete(file);
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((20, 0), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_ReconcilesExactly_OnceAPartlyUnreadableRootHeals_EvenAfterFilesMoved()
+    {
+        // While 20 of 50 files are unreadable, the other 30 move to new paths. The scan must not index
+        // the moved files under their new paths while the old rows stay: those extra rows would keep the
+        // root over the limit once it heals, and the old rows would never be cleared.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        var aside = Directory.CreateDirectory(Path.Combine(tempDir, "unreadable")).FullName;
+        foreach (var file in files.Take(20)) File.Move(file, Path.Combine(aside, Path.GetFileName(file)));
+        var album = Directory.CreateDirectory(Path.Combine(root, "Album")).FullName;
+        foreach (var file in files.Skip(20)) File.Move(file, Path.Combine(album, Path.GetFileName(file)));
+        var guarded = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((30, 0, 0), (guarded.TotalFiles, guarded.NewFiles, guarded.DeletedFiles));
+        Assert.Equal(50, await db.Songs.IgnoreQueryFilters().CountAsync());
+
+        foreach (var file in files.Take(20)) File.Move(Path.Combine(aside, Path.GetFileName(file)), file);
+        var healed = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 30, 30), (healed.TotalFiles, healed.NewFiles, healed.DeletedFiles));
+        var live = await db.Songs.Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
+        Assert.Equal(
+            Directory.EnumerateFiles(root, "*.mp3", SearchOption.AllDirectories).Order(),
+            live.Order());
+    }
+
+    [Fact]
+    public async Task Index_KeepsTheOwnersRows_WhenOnlyAnotherAccountsFilesAreStillReadable()
+    {
+        // Another account's files are found but never become the owner's songs, so they must not stand
+        // in for the owner's 50 files that went missing.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "downloads")).FullName;
+        await using var db = NewContext();
+        foreach (var path in WriteTracks(Directory.CreateDirectory(Path.Combine(root, "theirs")).FullName, 50))
+            db.Songs.Add(SongAt(path, TestUsers.FriendId));
+        foreach (var path in WriteTracks(Directory.CreateDirectory(Path.Combine(root, "mine")).FullName, 50))
+            db.Songs.Add(SongAt(path, WellKnownUsers.OwnerId));
+        await db.SaveChangesAsync();
+        Directory.Delete(Path.Combine(root, "mine"), recursive: true);
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 0), (result.TotalFiles, result.DeletedFiles));
+        Assert.Equal(100, await db.Songs.IgnoreQueryFilters().CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesManyRowsIndexedFromTheMusicVideoDirectory()
+    {
+        // Rows the scan skips by rule are never found; they must not count as songs the root lost.
+        var videos = Directory.CreateDirectory(Path.Combine(tempDir, "videos")).FullName;
+        await using var db = NewContext();
+        foreach (var i in Enumerable.Range(0, 25))
+        {
+            var stream = Path.Combine(videos, $"clip-{i:D2}.f140.m4a");
+            await File.WriteAllBytesAsync(stream, [1, 2, 3]);
+            db.Songs.Add(Seed(stream.Replace('\\', '/')));
+        }
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(25, result.DeletedFiles);
+        Assert.Equal(0, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesTheOldPaths_WhenTheFilesWereMovedWithinTheRoot()
+    {
+        // Every old path is missing, but the files are all still there under their new paths.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        var album = Directory.CreateDirectory(Path.Combine(root, "Artist", "Album")).FullName;
+        foreach (var file in files) File.Move(file, Path.Combine(album, Path.GetFileName(file)));
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 50, 50), (result.TotalFiles, result.NewFiles, result.DeletedFiles));
+        var live = await db.Songs.Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
+        Assert.Equal(50, live.Count);
+        Assert.All(live, path => Assert.StartsWith(album, path));
+    }
+
+    [Fact]
+    public async Task Index_ReconcilesAMoveOnceTheCopiedFilesSettle()
+    {
+        // Copying files to a new folder gives them a fresh mtime, so the scan leaves them for a later
+        // pass. Until then the root keeps its rows; once they settle, the move reconciles normally.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        foreach (var file in files) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        await using var db = NewContext();
+        await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        var album = Directory.CreateDirectory(Path.Combine(root, "Album")).FullName;
+        var moved = files.Take(30).Select(file => Path.Combine(album, Path.GetFileName(file))).ToList();
+        foreach (var (from, to) in files.Zip(moved))
+        {
+            File.Move(from, to);
+            File.SetLastWriteTimeUtc(to, DateTime.UtcNow);
+        }
+        var settling = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 0, 0), (settling.TotalFiles, settling.NewFiles, settling.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+
+        foreach (var file in moved) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        var settled = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 30, 30), (settled.TotalFiles, settled.NewFiles, settled.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_KeepsEveryRow_WhenACopyInProgressElsewhereMatchesTheMissingCount()
+    {
+        // Files still being written could be a moved folder, or unrelated new music copied in while the
+        // owner's songs became unreadable. They must not vouch for the missing songs.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(Directory.CreateDirectory(Path.Combine(root, "share")).FullName, 50);
+        foreach (var file in files) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        await using var db = NewContext();
+        await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Directory.Delete(Path.Combine(root, "share"), recursive: true);
+        WriteTracks(Directory.CreateDirectory(Path.Combine(root, "incoming")).FullName, 50);
+        var result = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_ReportsAGuardedRootsFilesAsSkipped()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files.Take(30)) File.Delete(file);
+        var tracker = new ScanProgressTracker();
+        var scanId = Guid.NewGuid();
+        await CreateService(db, progressTracker: tracker).IndexAsync(scanId, root);
+
+        var state = tracker.GetCurrent();
+        Assert.NotNull(state);
+        Assert.Equal((scanId, true, 20, 20), (state.ScanId, state.IsComplete, state.TotalFiles, state.SkippedFiles));
+    }
+
+    [Fact]
+    public async Task Index_SoftDeletesAWholeRoot_WhenTheGuardIsTurnedOff()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(root, 50);
+        await using var db = NewContext();
+        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
+
+        foreach (var file in files) File.Delete(file);
+        var result = await CreateService(db, maxDeletionPercent: 0).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal(50, result.DeletedFiles);
+        Assert.Equal(0, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Theory]
+    [InlineData(100, 75, 25, false)] // exactly the allowed share
+    [InlineData(100, 74, 25, true)]
+    [InlineData(40, 20, 25, true)] // the floor: a drop of 20 can trip
+    [InlineData(30, 11, 25, false)] // below the floor, even emptied by two thirds
+    [InlineData(19, 0, 25, false)] // a root smaller than the floor reconciles when it empties
+    [InlineData(100, 0, 0, false)] // 0 turns the guard off
+    [InlineData(100, 0, 100, false)] // 100 allows every deletion
+    [InlineData(50, 60, 25, false)] // a root that grew
+    public void RootShrankTooFar_TripsOnlyAboveBothTheFloorAndTheShare(int known, int found, int percent, bool trips)
+        => Assert.Equal(trips, IndexService.RootShrankTooFar(known, found, percent));
+
+    private static List<string> WriteTracks(string root, int count)
+    {
+        var files = Enumerable.Range(0, count).Select(i => Path.Combine(root, $"track-{i:D3}.mp3")).ToList();
+        foreach (var file in files) File.WriteAllBytes(file, [1, 2, 3]);
+        return files;
+    }
+
     private static SongMetadata Seed(string sourcePath) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
@@ -739,7 +980,7 @@ public class IndexServiceTests : IDisposable
     private static IndexService CreateService(
         MusicHoarderDbContext db, int settleSeconds = 0, string sourceDirectory = "/source",
         string downloadDirectory = "", MusicVideoChannel? videoChannel = null, IFileScanner? scanner = null,
-        StorageMode storageMode = StorageMode.Folders, int dbBatchSize = 100,
+        StorageMode storageMode = StorageMode.Folders, int? maxDeletionPercent = null, int dbBatchSize = 100,
         ScanProgressTracker? progressTracker = null) => new(
         scanner ?? new StubFileScanner(),
         db,
@@ -753,6 +994,7 @@ public class IndexServiceTests : IDisposable
             DownloadDirectory = downloadDirectory,
             ScanSettleSeconds = settleSeconds,
             StorageMode = storageMode,
+            ScanMaxDeletionPercent = maxDeletionPercent ?? new MusicEnricherOptions().ScanMaxDeletionPercent,
             DbBatchSize = dbBatchSize,
         }),
         videoChannel ?? new MusicVideoChannel(),

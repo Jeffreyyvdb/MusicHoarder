@@ -63,6 +63,24 @@ public class MusicEnricherOptions
     public int ScanSettleSeconds { get; set; } = 60;
 
     /// <summary>
+    /// The largest share (percent) of a scan root's known songs one scan may treat as deleted. A scan
+    /// root that suddenly holds far fewer files than the database knows of is much more likely a share
+    /// that failed to mount (its mountpoint is still there, empty) or a subtree the scan could not
+    /// read than a real deletion. When a scan finds at least
+    /// <see cref="Scanner.IndexService.DeletionGuardMinimumFiles"/> files fewer than the root's known
+    /// songs, and that is more than this percentage of them, the scan treats the root as unavailable:
+    /// it adds, updates and soft-deletes nothing there and logs a warning. Moving or renaming folders
+    /// does not trip it, because the moved files are still found. Because it compares counts, new files
+    /// that arrive in the same scan offset missing ones: a share that drops out while as many new files
+    /// land elsewhere in the root still reconciles. To let an intended large deletion
+    /// through, set 0 (off) for one scan and then restore the value; 100 allows every deletion too. The
+    /// setting is read at startup, so both changes need a restart. It applies to every root, including
+    /// the scan that runs on startup, so turn it off only while every share is mounted.
+    /// </summary>
+    [Range(0, 100)]
+    public int ScanMaxDeletionPercent { get; set; } = 25;
+
+    /// <summary>
     /// How often (seconds) to probe whether the source/destination directories are
     /// reachable. Pipeline stages that touch the filesystem gate on the cached result,
     /// so an unreachable network share (e.g. laptop away from home) degrades gracefully
