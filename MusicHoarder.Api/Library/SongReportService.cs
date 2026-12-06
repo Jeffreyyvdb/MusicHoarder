@@ -59,8 +59,11 @@ public class SongReportService(
         if (song is null)
             return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
 
+        // A request that fetched the same file but is not linked to the song yet goes too: still naming
+        // the file, it would claim the bytes back for this library once anyone stores them there again.
         var items = await db.WishlistItems
-            .Where(w => w.OwnerUserId == ownerId && w.DownloadedSongId == song.Id)
+            .Where(w => w.OwnerUserId == ownerId
+                && (w.DownloadedSongId == song.Id || w.DownloadedFilePath == song.SourcePath))
             .ToListAsync(ct);
         // The item that fetched this file, when several point at the song (one Downloaded, others
         // SkippedOwned because the track was already here when they synced).
