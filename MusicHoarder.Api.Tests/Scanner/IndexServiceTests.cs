@@ -546,6 +546,76 @@ public class IndexServiceTests : IDisposable
         Assert.Equal(fileAt, row.LastModifiedUtc);
     }
 
+    [Fact]
+    public async Task Index_RestampsOneFileAndReindexesAnother_InTheSameScan()
+    {
+        // The restamped row keeps its fingerprint failure with it: the bytes fpcalc failed on are the same,
+        // so the sweep must not retry them as if the file were new.
+        var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        var moved = Path.Combine(tempDir, "moved.mp3");
+        var resized = Path.Combine(tempDir, "resized.mp3");
+        await File.WriteAllBytesAsync(moved, [1, 2, 3]);
+        await File.WriteAllBytesAsync(resized, [1, 2, 3, 4]);
+        File.SetLastWriteTimeUtc(moved, second);
+        File.SetLastWriteTimeUtc(resized, second);
+        await using var db = NewContext();
+        var movedSong = Enriched(moved, lastModifiedUtc: second.AddTicks(7_345_670));
+        movedSong.MarkFingerprintFailed("fpcalc failed");
+        db.Songs.AddRange(movedSong, Enriched(resized, lastModifiedUtc: second.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal((0, 1, 1), (result.NewFiles, result.ChangedFiles, result.SkippedFiles));
+        var rows = await db.Songs.IgnoreQueryFilters().Include(s => s.ProviderAttempts).ToListAsync();
+        var kept = rows.Single(r => r.SourcePath == moved);
+        AssertStillEnriched(kept);
+        Assert.Equal((second, second), (kept.LastModifiedUtc, kept.FingerprintFailedLastModifiedUtc));
+        Assert.Equal(EnrichmentStatus.Pending, rows.Single(r => r.SourcePath == resized).EnrichmentStatus);
+    }
+
+    [Fact]
+    public async Task Index_ResetsEnrichment_WhenATouchedFileCannotBeHashed()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        byte[] bytes = [1, 2, 3];
+        var path = Path.Combine(tempDir, "locked.mp3");
+        await File.WriteAllBytesAsync(path, bytes);
+        File.SetLastWriteTimeUtc(path, new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        try
+        {
+            File.OpenRead(path).Dispose();
+            return; // running as root: the file stays readable, so there is nothing to test
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        await using var db = NewContext();
+        var song = Enriched(path, lastModifiedUtc: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        song.AudioAsset = AssetOf(path, bytes);
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), tempDir);
+
+        Assert.Equal(1, result.ChangedFiles);
+        Assert.Equal(EnrichmentStatus.Pending, (await db.Songs.IgnoreQueryFilters().SingleAsync()).EnrichmentStatus);
+    }
+
+    [Theory]
+    [InlineData(7_345_670, 0, true)]           // :09.7345670 read back as :09
+    [InlineData(7_345_670, 10_000_000, true)]  // ...or rounded up to :10
+    [InlineData(0, 10_000_000, false)]         // whole seconds a second apart: a real change
+    [InlineData(7_345_670, 20_000_000, false)] // more than a second away
+    [InlineData(1_000_000, 7_345_670, false)]  // the file keeps a fraction: not coarse storage
+    public void LostSubSecondPrecision_OnlyAcceptsTheIndexedTimeCutToAWholeSecond(long indexedTicks, long fileTicks, bool expected)
+    {
+        var second = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        Assert.Equal(expected, IndexService.LostSubSecondPrecision(second.AddTicks(indexedTicks), second.AddTicks(fileTicks)));
+    }
+
     /// <summary>A matched, built song indexed from <paramref name="path"/> at <paramref name="lastModifiedUtc"/>.</summary>
     private static SongMetadata Enriched(string path, DateTime lastModifiedUtc)
     {

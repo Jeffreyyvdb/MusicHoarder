@@ -790,7 +790,8 @@ public class IndexService(
     /// <summary>
     /// True when <paramref name="fileUtc"/> is <paramref name="indexedUtc"/> cut or rounded to a whole
     /// second: the file was copied to storage that keeps whole-second modification times (SFTP, some
-    /// network shares) and read back with the fraction gone. Used only for rows with no recorded hash. A
+    /// network shares) and read back with the fraction gone. Storage coarser than a second (FAT and zip keep
+    /// two) moves the mtime further and is not covered. Used only for rows with no recorded hash. A
     /// same-size replacement whose mtime lands on that same whole second goes unnoticed: the price of not
     /// re-enriching a whole library that moved.
     /// </summary>
@@ -823,17 +824,22 @@ public class IndexService(
     /// </summary>
     private async Task ApplyRestampsAsync(ConcurrentQueue<Restamp> restamps, CancellationToken ct)
     {
+        var drained = new List<Restamp>();
+        while (restamps.TryDequeue(out var restamp))
+            drained.Add(restamp);
+
         var ownerId = ownerLookup.OwnerUserId;
-        while (!restamps.IsEmpty)
+        foreach (var chunk in drained.Chunk(options.Value.DbBatchSize))
         {
-            var batch = new Dictionary<string, Restamp>(StringComparer.Ordinal);
-            while (batch.Count < options.Value.DbBatchSize && restamps.TryDequeue(out var restamp))
-                batch[restamp.Path] = restamp;
+            var batch = chunk.ToDictionary(r => r.Path, StringComparer.Ordinal);
             var paths = batch.Keys.ToList();
+            // Under the claim, as the other writers of a row's file facts (upgrade merges, downloads, the
+            // hosted build and adoption) hold it, so none saves between this read and this save.
+            using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
             var songs = await dbContext.Songs
                 .IgnoreQueryFilters()
                 .Where(s => s.OwnerUserId == ownerId && !s.IsSynthetic && s.DeletedAtUtc == null
-                    && paths.Contains(s.SourcePath))
+                    && !s.SourceReleasedAtUtc.HasValue && paths.Contains(s.SourcePath))
                 .ToListAsync(ct);
             foreach (var song in songs)
             {
@@ -845,6 +851,10 @@ public class IndexService(
                 song.LastModifiedUtc = restamp.FileUtc;
             }
             await dbContext.SaveChangesAsync(ct);
+            // A library that moved restamps every row in it; the scan's context outlives this pass and
+            // must not keep them all.
+            foreach (var song in songs)
+                dbContext.Entry(song).State = EntityState.Detached;
         }
     }
 }

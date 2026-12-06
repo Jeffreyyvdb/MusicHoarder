@@ -78,13 +78,14 @@ public sealed class AudioAssetRegistry(
             NormalizePath(path), sha, size, ContainerOf(path), codec, bitrate, sampleRate, durationMs, lastWrite);
     }
 
-    /// <summary>The lowercase hex SHA-256 of a file's bytes, and how many bytes were read.</summary>
+    /// <summary>The lowercase hex SHA-256 of a file's bytes, and its size when it was opened.</summary>
     public static async Task<(string Sha256, long SizeBytes)> HashAsync(string path, CancellationToken ct)
     {
         await using var stream = new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return (Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)), stream.Length);
+        var size = stream.Length;
+        return (Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)), size);
     }
 
     /// <summary>
