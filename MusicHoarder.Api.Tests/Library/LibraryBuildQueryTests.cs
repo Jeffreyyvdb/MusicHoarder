@@ -123,6 +123,8 @@ public class LibraryBuildQueryTests
             Song(7, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: WellKnownUsers.DemoId),
             Song(8, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Failed, owner: member, isDuplicate: true),
             Song(9, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Pending, owner: member,
+                indexedAtUtc: DateTime.UtcNow - LibraryBuildQuery.OtherAccountsEnrichmentWait - TimeSpan.FromMinutes(1)),
+            Song(10, LyricsStatus.Fetched, Now, enrichment: EnrichmentStatus.Pending,
                 indexedAtUtc: DateTime.UtcNow - LibraryBuildQuery.OtherAccountsEnrichmentWait - TimeSpan.FromMinutes(1)));
         await db.SaveChangesAsync();
 

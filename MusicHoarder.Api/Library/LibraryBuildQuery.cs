@@ -15,10 +15,12 @@ public static class LibraryBuildQuery
     /// <summary>
     /// How long another account's song waits in hosted storage for its enrichment to end before it is
     /// built with the tags it has. Enrichment can stay Pending for good: with every provider off the
-    /// orchestrator skips the song, and a song nothing can search is never picked up. Enrichment usually
-    /// ends within minutes, and a throttled provider holds a song for <c>RateLimitDeferralMinutes</c>
-    /// (30 by default) before consensus goes on without it. A song built early is still enriched, and
-    /// the app shows the tags enrichment writes later: hosted storage writes none into the file.
+    /// orchestrator skips the song, and a song nothing can search is never picked up. One song's
+    /// enrichment usually ends within minutes, and a throttled provider holds a song for
+    /// <c>RateLimitDeferralMinutes</c> (30 by default) before consensus goes on without it. A long
+    /// backlog can outlast the wait, and its songs then show their download tags until enrichment
+    /// reaches them. A song built early is still enriched, and the app shows the tags enrichment writes
+    /// later: hosted storage writes none into the file.
     /// </summary>
     public static readonly TimeSpan OtherAccountsEnrichmentWait = TimeSpan.FromHours(1);
 
