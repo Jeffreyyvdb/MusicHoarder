@@ -156,7 +156,8 @@ describe('shared cuts', () => {
     fetchSongs.mockResolvedValue([
       // A duo credited as one album artist: the Artists grid lists its members, not "A & B".
       song(1, { ...local, artist: 'A & B', albumArtist: 'A & B', artists: 'A;B' }),
-      song(2, { ...local, artist: 'A' }),
+      // Hearted: the Favourites figure counts it.
+      song(2, { ...local, artist: 'A', likedAtUtc: '2026-01-01T00:00:00Z' }),
       // A featured-only guest never leads a release, so the grid leaves them out.
       song(3, { ...local, artist: 'Nina', artists: 'Nina;Guest' }),
       // The same lead in other capitals is one artist.
@@ -182,10 +183,11 @@ describe('shared cuts', () => {
     expect(store.leadArtistGroups.map((g) => g.label)).toEqual(['A', 'Nina', 'Zed']);
     expect(store.libraryCounts).toEqual({
       tracks: store.trackListSongs.length,
+      favourites: store.trackListSongs.filter((s) => s.likedAtUtc).length,
       albums: store.albums.length,
       artists: store.leadArtistGroups.length
     });
-    expect(store.libraryCounts).toEqual({ tracks: 4, albums: 2, artists: 3 });
+    expect(store.libraryCounts).toEqual({ tracks: 4, favourites: 1, albums: 2, artists: 3 });
 
     // The rule the sidebar used to apply on its own (distinct album-artist strings over built
     // songs) said 4 here — "A & B" counted as an artist the grid does not list.

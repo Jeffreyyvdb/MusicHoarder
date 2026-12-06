@@ -17,6 +17,7 @@ import FlaskConical from '@lucide/svelte/icons/flask-conical';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
 import Gauge from '@lucide/svelte/icons/gauge';
 import Gift from '@lucide/svelte/icons/gift';
+import Heart from '@lucide/svelte/icons/heart';
 import History from '@lucide/svelte/icons/history';
 import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
@@ -97,6 +98,16 @@ function inboxTab(tab: string): (url: ReadonlyURL) => boolean {
     const raw = url.searchParams.get('tab');
     return (raw && INBOX_TABS.includes(raw) ? raw : 'review') === tab;
   };
+}
+
+/**
+ * The Favourites view: My tracks narrowed to the heart chip alone. It has a sidebar item of its
+ * own, so the sidebar can say what a phone's Overview rows say, that Favourites is a part of My
+ * tracks. Any other chip mix is still My tracks. The raw `f` value is compared on purpose, and the
+ * Tracks page's title reads this same function, so the two cannot disagree over an odd URL.
+ */
+export function isFavouritesView(url: ReadonlyURL): boolean {
+  return strip(url.pathname) === '/tracks' && url.searchParams.get('f') === 'mh-liked';
 }
 
 /**
@@ -197,8 +208,19 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'My tracks',
         href: '/tracks',
         icon: ListMusic,
-        keywords:
-          'tracks songs liked favourites favorites hearts loved my music mine local files spotify video lyrics unreleased'
+        keywords: 'tracks songs liked my music mine local files spotify video lyrics unreleased',
+        match: (url) => under('/tracks')(url) && !isFavouritesView(url)
+      },
+      {
+        // My tracks' heart chip, named in the sidebar because a desktop otherwise met Favourites
+        // only as the Overview's "Favourite tracks" shelf and could not tell it from My tracks.
+        // A phone gets the same pair as Overview rows, so it is not a member's tab.
+        id: 'favourites',
+        label: 'Favourites',
+        href: '/tracks?f=mh-liked',
+        icon: Heart,
+        keywords: 'favourites favorites hearts hearted loved liked',
+        match: isFavouritesView
       },
       {
         // Playlists made here, and one per Spotify / Deezer / YouTube playlist collected under Add —
@@ -688,13 +710,14 @@ const LISTEN = (() => {
 
 /** Listen's own pages as tabs, for an audience whose whole nav is Listen. */
 /**
- * The Listen pages that are a member's tabs: all but Playlists and Listening. A phone tab bar
- * holds five (the HIG's limit, and all the width the search circle beside it leaves), and a
- * member's five are Overview · Albums · Artists · Tracks · Chats. Those two are rows on the
- * Overview instead, as Albums, Artists and Tracks are for an admin; the sidebar lists them at md+.
+ * The Listen pages that are a member's tabs: all but Favourites, Playlists and Listening. A phone
+ * tab bar holds five (the HIG's limit, and all the width the search circle beside it leaves), and
+ * a member's five are Overview · Albums · Artists · Tracks · Chats. Playlists and Listening are
+ * rows on the Overview instead, as Albums, Artists and Tracks are for an admin, and Favourites is
+ * a chip on the Tracks tab; the sidebar lists all three at md+.
  */
 const MEMBER_LISTEN_TABS = LISTEN.items.filter(
-  (item) => item.id !== 'playlists' && item.id !== 'listening'
+  (item) => item.id !== 'favourites' && item.id !== 'playlists' && item.id !== 'listening'
 );
 
 const ITEM_TABS: NavTab[] = MEMBER_LISTEN_TABS.map((item) => ({

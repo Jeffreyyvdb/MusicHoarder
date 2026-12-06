@@ -86,13 +86,16 @@ describe('NAV_GROUPS', () => {
   // Listen used to carry three flat track lists — /my-music, /tracks and /liked — that differed only
   // by a predicate. They are one route sliced by chips now, so an item appearing here should be a
   // deliberate act, not a filter that grew a URL. Playlists was one: a thing of its own, not a slice.
-  it('is Overview / Albums / Artists / Tracks / Playlists / Listening, in that order', () => {
+  // Favourites was another: a desktop met it only as an Overview shelf and could not tell it from
+  // My tracks, so it sits right under My tracks as the phone's Overview rows have it.
+  it('is Overview / Albums / Artists / Tracks / Favourites / Playlists / Listening, in that order', () => {
     const listen = NAV_GROUPS.find((g) => g.id === 'listen');
     expect(listen?.items.map((i) => i.id)).toEqual([
       'overview',
       'albums',
       'artists',
       'tracks',
+      'favourites',
       'playlists',
       'listening'
     ]);
@@ -154,8 +157,14 @@ describe('resolveNav', () => {
   // '/track/[id]' detail route were one prefix away from claiming each other.
   it('keeps /track/[id] and /tracks apart', () => {
     expect(at('/tracks')?.item?.id).toBe('tracks');
-    // The chip filters live in the query string, so a filtered list is still the Tracks tab.
-    expect(at('/tracks?f=mh-liked')?.item?.id).toBe('tracks');
+    // The chip filters live in the query string, so a filtered list is still the Tracks tab,
+    // except the heart chip alone, which is the Favourites item.
+    expect(at('/tracks?f=video')?.item?.id).toBe('tracks');
+    expect(at('/tracks?f=mh-liked,video')?.item?.id).toBe('tracks');
+    expect(at('/tracks?f=mh-liked')?.item?.id).toBe('favourites');
+    // Only the exact value: the Tracks page titles itself by this same test, so an odd spelling
+    // is My tracks on both, never Favourites on one and My tracks on the other.
+    expect(at('/tracks?f=mh-liked,mh-liked')?.item?.id).toBe('tracks');
 
     // A track page belongs to Listen, but no tab represents it — so the sidebar group and the
     // mobile bar stay lit while the strip shows no active pill.

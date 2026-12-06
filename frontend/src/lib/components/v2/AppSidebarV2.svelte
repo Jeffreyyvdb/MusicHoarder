@@ -71,6 +71,7 @@
     albums: () => libraryCounts?.albums ?? null,
     artists: () => libraryCounts?.artists ?? null,
     tracks: () => libraryCounts?.tracks ?? null,
+    favourites: () => libraryCounts?.favourites ?? null,
     review: () => inbox.review,
     dupes: () => inbox.dupes,
     aiflag: () => inbox.ai,

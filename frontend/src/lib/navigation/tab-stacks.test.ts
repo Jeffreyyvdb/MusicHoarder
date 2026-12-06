@@ -468,6 +468,13 @@ describe('labelFor', () => {
     expect(labelFor('/inbox?tab=dupes', admin)).toBe('Duplicate tracks');
     expect(labelFor('/pipeline', admin)).toBe('Pipeline');
   });
+
+  // A member's Tracks tab root, narrowed to the heart chip, is the Favourites page they left.
+  it('names the Favourites view Favourites, tab root or not', () => {
+    expect(labelFor('/tracks?f=mh-liked', member)).toBe('Favourites');
+    expect(labelFor('/tracks?f=mh-liked', admin)).toBe('Favourites');
+    expect(labelFor('/tracks?f=mh-liked%2Clyrics', member)).toBe('My tracks');
+  });
 });
 
 describe('persistence', () => {

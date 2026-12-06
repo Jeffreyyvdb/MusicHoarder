@@ -163,7 +163,7 @@
       href: '/tracks?f=mh-liked',
       label: 'Favourites',
       icon: Heart,
-      count: trackListSongs.filter((s) => Boolean(s.likedAtUtc)).length
+      count: songsStore.libraryCounts?.favourites ?? 0
     },
     ...(admin
       ? [

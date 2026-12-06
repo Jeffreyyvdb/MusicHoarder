@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
+  import { isFavouritesView } from '#lib/nav.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
     ArrowUpDown,
@@ -162,6 +163,9 @@
   // the same state inside an $effect is the read-modify-write loop that froze the song-detail
   // panel, and it is just as easy to reintroduce with a URL as with a store.
   const chips = $derived(parseChips(page.url.searchParams.get('f')));
+  // The sidebar's Favourites item, so the page carries that name too.
+  const favouritesView = $derived(isFavouritesView(page.url));
+  const tracksTitle = $derived(favouritesView ? CHIP_LABELS['mh-liked'] : 'My tracks');
 
   function setChips(next: ChipKey[]) {
     const url = new URL(page.url.href);
@@ -1070,7 +1074,7 @@
      title, search, filter tokens and Play/Shuffle scroll away with the rows. -->
 {#snippet tracksHeader()}
   <PageToolbarV2
-    title="My tracks"
+    title={tracksTitle}
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
@@ -1138,7 +1142,15 @@
 
 {#snippet tracksEmpty()}
   {#if query.trim()}
-    {@render searchMiss(listView.hasFilters, () => listView.clearFilters())}
+    <!-- In Favourites, clearing the filters would leave Favourites for My tracks: offer the search. -->
+    {@render searchMiss(listView.hasFilters && !favouritesView, () => listView.clearFilters())}
+  {:else if favouritesView}
+    <EmptyState
+      icon={Heart}
+      title="No favourites yet"
+      hint="Heart a track to add it here. My tracks holds everything you chose, hearted or not."
+      action={{ label: 'Show My tracks', onclick: () => listView.clearFilters() }}
+    />
   {:else if listView.hasFilters}
     <EmptyState
       icon={ListMusic}
@@ -1279,7 +1291,9 @@
        not read "Album not found" when the library simply failed to load). -->
   <ScrollArea class="min-h-0 flex-1">
     <PageToolbarV2
-      title={tab === 'albums' && albumKey ? 'Album' : (artistName ?? TOOLBAR_TITLE[tab])}
+      title={tab === 'albums' && albumKey
+        ? 'Album'
+        : (artistName ?? (tab === 'tracks' ? tracksTitle : TOOLBAR_TITLE[tab]))}
       back={albumKey || isArtistView ? desktopBack : undefined}
     />
     <div class="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">

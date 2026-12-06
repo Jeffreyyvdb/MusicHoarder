@@ -490,6 +490,7 @@ const libraryCounts = $derived(
     ? null
     : {
         tracks: trackListSongs.length,
+        favourites: trackListSongs.filter((s) => Boolean(s.likedAtUtc)).length,
         albums: albums.length,
         artists: leadArtistGroups.length
       }
