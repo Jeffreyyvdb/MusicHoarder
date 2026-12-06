@@ -20,6 +20,7 @@ using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Artists;
@@ -628,6 +629,94 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task The_library_owners_removed_song_comes_back_from_the_scan_though_a_member_holds_the_bytes()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        int ownerSongId;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(LibraryOwnerId, "shared", "silence.opus"),
+                YouTubeItem(Member, "shared", "silence.opus"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+
+            // A bare soft delete, or a scan that missed the file, is undone by the next scan that finds
+            // the file. A member holding the same bytes must not make it stick.
+            var ownerSong = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+            ownerSongId = ownerSong.Id;
+            ownerSong.SoftDelete();
+            await db.SaveChangesAsync();
+
+            await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+        }
+
+        await using var check = database.NewContext();
+        var revived = await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+        Assert.Equal(ownerSongId, revived.Id);
+        Assert.Null(revived.DeletedAtUtc);
+        var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == LibraryOwnerId);
+        Assert.Equal(ownerSongId, item.DownloadedSongId);
+    }
+
+    [PostgresFact]
+    public async Task An_upgraded_song_removed_later_never_gives_the_library_owner_the_old_file_a_member_still_holds()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        string sharedPath;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.AddRange(
+                YouTubeItem(LibraryOwnerId, "shared", "silence.opus"),
+                YouTubeItem(Member, "shared", "silence.opus"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+
+            var target = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId);
+            sharedPath = target.SourcePath;
+            var better = Path.Combine(Downloads, "upgrades", "silence.flac");
+            Directory.CreateDirectory(Path.GetDirectoryName(better)!);
+            File.Copy(Path.Combine(FixtureDir, "silence.flac"), better);
+            db.UpgradeRequests.Add(new UpgradeRequest
+            {
+                SongId = target.Id,
+                OwnerUserId = LibraryOwnerId,
+                Status = UpgradeRequestStatus.AwaitingIngest,
+                DownloadedFilePath = better.Replace('\\', '/'),
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+            var provisional = await db.Songs.IgnoreQueryFilters()
+                .SingleAsync(s => s.OwnerUserId == LibraryOwnerId && s.Extension == ".flac");
+            provisional.Fingerprint = "fingerprinted";
+            await db.SaveChangesAsync();
+
+            Assert.Equal(1, await UpgradeMerge(db, options).SweepAsync(default));
+            Assert.Equal(UpgradeRequestStatus.Completed, (await db.UpgradeRequests.SingleAsync()).Status);
+            Assert.True(File.Exists(sharedPath), "the member still plays the old file");
+
+            target.SoftDelete();
+            await db.SaveChangesAsync();
+            await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+        }
+
+        await using var check = database.NewContext();
+        Assert.DoesNotContain(
+            await check.Songs.IgnoreQueryFilters().Where(s => s.SourcePath == sharedPath).ToListAsync(),
+            s => s.OwnerUserId == LibraryOwnerId);
+    }
+
+    [PostgresFact]
     public async Task A_scan_skips_a_members_published_file_before_their_song_row_is_written()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -1143,6 +1232,13 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             options,
             new MusicVideoChannel(),
             NullLogger<IndexService>.Instance);
+
+    private static UpgradeMergeService UpgradeMerge(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+        => new(
+            db, new JobManager(), new TestOwnerLookupService(), new MusicVideoChannel(),
+            new LibraryDestinationCleaner(new FileSystem()),
+            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
+            NullLogger<UpgradeMergeService>.Instance);
 
     private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
     {
