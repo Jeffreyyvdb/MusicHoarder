@@ -717,6 +717,46 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_song_the_library_owner_reported_away_stays_removed_when_a_member_stores_the_same_bytes()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        int removedId;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(LibraryOwnerId, "wrong", "silence.opus", videoId: "owner-1"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+
+            // A second request lands on the same stored file before the worker links it to the song.
+            db.WishlistItems.Add(YouTubeItem(LibraryOwnerId, "wrong", "silence.opus", videoId: "owner-2"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters()
+                .CountAsync(w => w.OwnerUserId == LibraryOwnerId && w.Status == WishlistItemStatus.Downloaded));
+
+            removedId = (await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == LibraryOwnerId)).Id;
+            var report = await ReportService(db, options).ReportAsync(
+                LibraryOwnerId, removedId, SongReportReason.WrongSong, null, remove: true, default);
+            Assert.Equal(SongReportOutcome.Reported, report.Outcome);
+
+            db.WishlistItems.Add(YouTubeItem(Member, "wrong", "silence.opus", videoId: "member-1"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await Processor(options).LinkDownloadedItemsAsync(db, LibraryOwnerId, default);
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+        }
+
+        await using var check = database.NewContext();
+        Assert.NotNull((await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == removedId)).DeletedAtUtc);
+        Assert.DoesNotContain(
+            await check.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).ToListAsync(),
+            s => s.OwnerUserId == LibraryOwnerId);
+    }
+
+    [PostgresFact]
     public async Task A_scan_skips_a_members_published_file_before_their_song_row_is_written()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -1239,6 +1279,12 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             new LibraryDestinationCleaner(new FileSystem()),
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
             NullLogger<UpgradeMergeService>.Instance);
+
+    private static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+        => new(
+            db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
+            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
+            NullLogger<SongReportService>.Instance);
 
     private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
     {
