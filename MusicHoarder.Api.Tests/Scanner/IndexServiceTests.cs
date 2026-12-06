@@ -340,10 +340,10 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_SoftDeletesTheOldPaths_WhenMovedFilesAreStillSettling()
+    public async Task Index_ReconcilesAMoveOnceTheCopiedFilesSettle()
     {
         // Copying files to a new folder gives them a fresh mtime, so the scan leaves them for a later
-        // pass. They are still on disk, so they count as found and do not trip the guard.
+        // pass. Until then the root keeps its rows; once they settle, the move reconciles normally.
         var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
         var files = WriteTracks(root, 50);
         foreach (var file in files) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
@@ -351,34 +351,59 @@ public class IndexServiceTests : IDisposable
         await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
 
         var album = Directory.CreateDirectory(Path.Combine(root, "Album")).FullName;
-        foreach (var file in files.Take(30))
+        var moved = files.Take(30).Select(file => Path.Combine(album, Path.GetFileName(file))).ToList();
+        foreach (var (from, to) in files.Zip(moved))
         {
-            var moved = Path.Combine(album, Path.GetFileName(file));
-            File.Move(file, moved);
-            File.SetLastWriteTimeUtc(moved, DateTime.UtcNow);
+            File.Move(from, to);
+            File.SetLastWriteTimeUtc(to, DateTime.UtcNow);
         }
-        var result = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+        var settling = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
 
-        Assert.Equal((50, 0, 30), (result.TotalFiles, result.NewFiles, result.DeletedFiles));
-        Assert.Equal(20, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+        Assert.Equal((50, 0, 0), (settling.TotalFiles, settling.NewFiles, settling.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+
+        foreach (var file in moved) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        var settled = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal((50, 30, 30), (settled.TotalFiles, settled.NewFiles, settled.DeletedFiles));
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
     }
 
     [Fact]
-    public async Task Index_PublishesCompletedProgress_WhenTheGuardLeavesTheRootUnchanged()
+    public async Task Index_KeepsEveryRow_WhenACopyInProgressElsewhereMatchesTheMissingCount()
+    {
+        // Files still being written could be a moved folder, or unrelated new music copied in while the
+        // owner's songs became unreadable. They must not vouch for the missing songs.
+        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
+        var files = WriteTracks(Directory.CreateDirectory(Path.Combine(root, "share")).FullName, 50);
+        foreach (var file in files) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        await using var db = NewContext();
+        await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Directory.Delete(Path.Combine(root, "share"), recursive: true);
+        WriteTracks(Directory.CreateDirectory(Path.Combine(root, "incoming")).FullName, 50);
+        var result = await CreateService(db, settleSeconds: 300, sourceDirectory: root).IndexAsync(Guid.NewGuid(), root);
+
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
+    }
+
+    [Fact]
+    public async Task Index_ReportsAGuardedRootsFilesAsSkipped()
     {
         var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
         var files = WriteTracks(root, 50);
         await using var db = NewContext();
         await CreateService(db).IndexAsync(Guid.NewGuid(), root);
 
-        foreach (var file in files) File.Delete(file);
+        foreach (var file in files.Take(30)) File.Delete(file);
         var tracker = new ScanProgressTracker();
         var scanId = Guid.NewGuid();
         await CreateService(db, progressTracker: tracker).IndexAsync(scanId, root);
 
         var state = tracker.GetCurrent();
         Assert.NotNull(state);
-        Assert.Equal((scanId, true), (state.ScanId, state.IsComplete));
+        Assert.Equal((scanId, true, 20, 20), (state.ScanId, state.IsComplete, state.TotalFiles, state.SkippedFiles));
     }
 
     [Fact]

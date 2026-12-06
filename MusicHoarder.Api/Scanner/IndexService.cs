@@ -104,8 +104,9 @@ public class IndexService(
         // ── Phase 2: Discover files and classify ─────────────────────────────
         var allDiscoveredPaths = new HashSet<string>(StringComparer.Ordinal);
         var newFilePaths = new HashSet<string>(StringComparer.Ordinal);
-        // New files left for a later scan because they are still being written. Not processed now, but
-        // still the owner's files on disk, so the deletion guard counts them as found.
+        // New files left for a later scan because they are still being written. They can explain a drop
+        // in the root's count (a folder copied to a new path), but they cannot vouch for it: a copy into
+        // a readable folder must not hide songs that became unreadable elsewhere. See the guard below.
         var unsettledNewPaths = new HashSet<string>(StringComparer.Ordinal);
         var filesToProcess = new List<string>();
 
@@ -224,18 +225,26 @@ public class IndexService(
         // so they do not count as songs the root should hold. Only files that are, or are about to
         // become, the owner's songs count as found: another account's files, or unrecorded content-store
         // files, sitting in a readable part of the root must not hide the loss of the owner's songs.
+        // Files still being written only postpone the decision until they settle (see unsettledNewPaths).
         var knownSongs = existingSongs.Keys.Count(path => IsIndexable(path, rootPrefix, videoDirectoryPrefix));
-        var songsFound = allDiscoveredPaths.Count(existingSongs.ContainsKey) + newCount + unsettledNewPaths.Count;
+        var songsFound = allDiscoveredPaths.Count(existingSongs.ContainsKey) + newCount;
         if (RootShrankTooFar(knownSongs, songsFound, opts.ScanMaxDeletionPercent))
         {
-            logger.LogWarning(
-                "Index {ScanId} left {Directory} unchanged: it holds {Found} of the owner's file(s) but {Known} song(s) are known there. " +
-                "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
-                "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 for one scan",
-                scanId, directoryPath, songsFound, knownSongs, opts.ScanMaxDeletionPercent);
+            if (RootShrankTooFar(knownSongs, songsFound + unsettledNewPaths.Count, opts.ScanMaxDeletionPercent))
+                logger.LogWarning(
+                    "Index {ScanId} left {Directory} unchanged: it holds {Found} of the owner's file(s) but {Known} song(s) are known there. " +
+                    "A drop of more than {Percent}% looks like an unmounted or unreadable share, not deleted files. " +
+                    "If the files really are gone, set MusicEnricher:ScanMaxDeletionPercent to 0 for one scan",
+                    scanId, directoryPath, songsFound, knownSongs, opts.ScanMaxDeletionPercent);
+            else
+                logger.LogInformation(
+                    "Index {ScanId} left {Directory} unchanged until {Unsettled} new file(s) still being written settle: " +
+                    "it holds {Found} other file(s) of the owner's but {Known} song(s) are known there",
+                    scanId, directoryPath, unsettledNewPaths.Count, songsFound, knownSongs);
             if (reportProgress)
             {
                 progressTracker.Start(scanId, totalDiscovered);
+                progressTracker.AddSkipped(totalDiscovered);
                 progressTracker.Complete(scanId);
             }
             return new IndexResult(totalDiscovered, 0, 0, 0, 0, 0, DateTime.UtcNow - startTime);
