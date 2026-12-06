@@ -421,6 +421,18 @@ public class IndexServiceTests : IDisposable
         Assert.Equal(0, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
     }
 
+    [Theory]
+    [InlineData(100, 75, 25, false)] // exactly the allowed share
+    [InlineData(100, 74, 25, true)]
+    [InlineData(40, 20, 25, true)] // the floor: a drop of 20 can trip
+    [InlineData(30, 11, 25, false)] // below the floor, even emptied by two thirds
+    [InlineData(19, 0, 25, false)] // a root smaller than the floor reconciles when it empties
+    [InlineData(100, 0, 0, false)] // 0 turns the guard off
+    [InlineData(100, 0, 100, false)] // 100 allows every deletion
+    [InlineData(50, 60, 25, false)] // a root that grew
+    public void RootShrankTooFar_TripsOnlyAboveBothTheFloorAndTheShare(int known, int found, int percent, bool trips)
+        => Assert.Equal(trips, IndexService.RootShrankTooFar(known, found, percent));
+
     private static List<string> WriteTracks(string root, int count)
     {
         var files = Enumerable.Range(0, count).Select(i => Path.Combine(root, $"track-{i:D3}.mp3")).ToList();

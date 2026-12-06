@@ -71,9 +71,9 @@ public class MusicEnricherOptions
     /// songs, and that is more than this percentage of them, the scan treats the root as unavailable:
     /// it adds, updates and soft-deletes nothing there and logs a warning. Moving or renaming folders
     /// does not trip it, because the moved files are still found. To let an intended large deletion
-    /// through, set 0 (off) for one scan and then restore the value. The setting is read at startup and
-    /// applies to every root, including the scan that runs on startup, so turn it off only while every
-    /// share is mounted.
+    /// through, set 0 (off) for one scan and then restore the value; 100 allows every deletion too. The
+    /// setting is read at startup and applies to every root, including the scan that runs on startup, so
+    /// turn it off only while every share is mounted.
     /// </summary>
     [Range(0, 100)]
     public int ScanMaxDeletionPercent { get; set; } = 25;
