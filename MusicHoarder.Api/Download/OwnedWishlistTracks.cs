@@ -19,12 +19,14 @@ namespace MusicHoarder.Api.Download;
 /// <item>A Spotify-keyed request: the match sweep's own <see cref="ComparisonMatchStatus.InLibrary"/> rule
 /// (<see cref="SpotifyTrackLibraryMatcher.FindExactMatch"/>), so the downloader never skips anything the
 /// sweep would have called only a possible match.</item>
-/// <item>Any request with an ISRC: a song with the same ISRC and the same normalized title. The ISRC names
-/// the recording, and a clean edit has its own, so the clean and explicit editions never share one. The
-/// title guards against an ISRC that enrichment put on the wrong song. A song whose file was found to be a
-/// clean master or to have words muted (<see cref="CleanEditCheck"/>) does not count, since the owner does
-/// not have the recording as released then.</item>
+/// <item>Any request with an ISRC: a song with the same ISRC, the same normalized title and the same version
+/// qualifiers. The ISRC names the recording, and a clean edit has its own, so the clean and explicit
+/// editions never share one. The title guards against an ISRC that enrichment put on the wrong song.</item>
 /// </list>
+/// <para>
+/// Under either rule a song whose file was found to be a clean master or to have words muted
+/// (<see cref="CleanEditCheck"/>) does not count: the owner does not have the recording as released.
+/// </para>
 /// </summary>
 internal static class OwnedWishlistTracks
 {
@@ -39,13 +41,21 @@ internal static class OwnedWishlistTracks
         if (checkable.Count == 0)
             return owned;
 
+        var censored = (await db.CleanEditChecks
+            .IgnoreQueryFilters()
+            .Where(c => c.OwnerUserId == ownerId
+                && (c.Verdict == CleanEditVerdict.CleanMaster || c.Verdict == CleanEditVerdict.MutedWords))
+            .Select(c => c.SongId)
+            .ToListAsync(ct)).ToHashSet();
+
         if (checkable.Any(w => w.SpotifyTrackId != null))
         {
             var index = await TrackIndex.LoadAsync(db, ownerId, ct);
             foreach (var item in checkable)
             {
                 if (item.SpotifyTrackId is { } spotifyId
-                    && SpotifyTrackLibraryMatcher.FindExactMatch(spotifyId, item.Artist, item.Title, index) is { } match)
+                    && SpotifyTrackLibraryMatcher.FindExactMatch(
+                        spotifyId, item.Artist, item.Title, index, e => !censored.Contains(e.Id)) is { } match)
                     owned[item.Id] = match.Entry.Id;
             }
         }
@@ -58,34 +68,48 @@ internal static class OwnedWishlistTracks
         if (byIsrc.Count == 0)
             return owned;
 
+        // Normalized in the query the way ProviderIdentity.NormalizeIsrc does it, so a stored " usa-aa0600002 "
+        // still finds USAAA0600002.
         var isrcs = byIsrc.Select(x => x.Isrc).Distinct().ToList();
-        var censored = db.CleanEditChecks
-            .IgnoreQueryFilters()
-            .Where(c => c.Verdict == CleanEditVerdict.CleanMaster || c.Verdict == CleanEditVerdict.MutedWords)
-            .Select(c => c.SongId);
         var songs = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.OwnerUserId == ownerId
                 && s.DeletedAtUtc == null
                 && s.Isrc != null
-                && isrcs.Contains(s.Isrc.ToUpper().Replace("-", ""))
-                && !censored.Contains(s.Id))
-            .OrderBy(s => s.Id)
+                && isrcs.Contains(s.Isrc.Trim().ToUpper().Replace("-", "")))
+            // A duplicate detection hid is never the copy to link: its keeper is the song the owner sees.
+            .OrderBy(s => s.IsDuplicate)
+            .ThenBy(s => s.Id)
             .Select(s => new { s.Id, s.Isrc, s.Title })
             .ToListAsync(ct);
         foreach (var (item, isrc) in byIsrc)
         {
-            var title = TitleNormalizer.NormalizeForSearch(item.Title);
+            var title = SameRecordingTitle(item.Title);
             if (title.Length == 0)
                 continue;
+            var qualifiers = VersionQualifier.Detect(item.Title);
             var song = songs.FirstOrDefault(s =>
-                ProviderIdentity.NormalizeIsrc(s.Isrc) == isrc
-                && TitleNormalizer.NormalizeForSearch(s.Title) == title);
+                !censored.Contains(s.Id)
+                && ProviderIdentity.NormalizeIsrc(s.Isrc) == isrc
+                && SameRecordingTitle(s.Title) == title
+                && VersionQualifier.Compare(qualifiers, VersionQualifier.Detect(s.Title)));
             if (song is not null)
                 owned[item.Id] = song.Id;
         }
 
         return owned;
+    }
+
+    /// <summary>
+    /// A title as compared once the ISRC already says the recording is the same: normalized, without the
+    /// trailing " - 2004 Remaster" Spotify writes where tags write "(2004 Remaster)", which the normalizer
+    /// already drops. An identity-changing suffix such as " - Live" still has to match through
+    /// <see cref="VersionQualifier"/>.
+    /// </summary>
+    private static string SameRecordingTitle(string? title)
+    {
+        var dash = title?.LastIndexOf(" - ", StringComparison.Ordinal) ?? -1;
+        return TitleNormalizer.NormalizeForSearch(dash > 0 ? title![..dash] : title);
     }
 }

@@ -69,7 +69,7 @@ public class SpotifyTrackLibraryMatcherTests
     [Fact]
     public void FindBestMatch_NormalizedArtistAndTitleMatch_ReturnsInLibrary()
     {
-        var likedSong = MakeLikedSong("no-match-id", "Artist (feat. Someone)", "Song Title (Remix)");
+        var likedSong = MakeLikedSong("no-match-id", "Artist (feat. Someone)", "Song Title (2019 Remaster)");
         var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", "Song Title", EnrichmentStatus.Matched));
 
         var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
@@ -89,6 +89,34 @@ public class SpotifyTrackLibraryMatcherTests
         var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
 
         Assert.Equal(ComparisonMatchStatus.InLibrary, status);
+    }
+
+    [Theory]
+    [InlineData("Song Title (Remix)", "Song Title")]
+    [InlineData("Song Title", "Song Title (Live)")]
+    [InlineData("Song Title - Acoustic", "Song Title")]
+    public void FindBestMatch_SameNameButAnotherVersion_IsNotInLibrary(string liked, string owned)
+    {
+        // The normalizer drops the qualifier, so only VersionQualifier tells the recordings apart.
+        var likedSong = MakeLikedSong("no-match-id", "Artist", liked);
+        var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", owned, EnrichmentStatus.Matched));
+
+        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.NotEqual(ComparisonMatchStatus.InLibrary, status);
+    }
+
+    [Fact]
+    public void FindBestMatch_AnotherVersionFirst_StillFindsTheSameVersion()
+    {
+        var likedSong = MakeLikedSong("no-match-id", "Artist", "Song Title");
+        var index = BuildIndex(
+            new TrackIndexEntry(1, null, "Artist", "Song Title (Live)", EnrichmentStatus.Matched),
+            new TrackIndexEntry(2, null, "Artist", "Song Title", EnrichmentStatus.Matched));
+
+        var (status, matched, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.Equal((ComparisonMatchStatus.InLibrary, 2), (status, matched?.Id));
     }
 
     #endregion

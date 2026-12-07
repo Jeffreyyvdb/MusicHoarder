@@ -138,6 +138,129 @@ public partial class WishlistDownloadProcessorTests
         Assert.Single(requests);
     }
 
+    [Fact]
+    public async Task ProcessBatch_OnlyALiveTakeOfTheTitle_StillDownloadsTheStudioRecording()
+    {
+        // The normalizer drops "(Live)", so the name alone would call the live take the studio song.
+        await using var db = CreateDbContext();
+        AddLibrarySong(db, "Travis Scott", "Antidote (Live)", spotifyId: "4LIVEtakeAntidoteXXXXX", isrc: "USSM11999999");
+        db.WishlistItems.Add(Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", "USSM11506105"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Single(requests);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_TitleMatchesOnlyACensoredCopy_StillDownloads()
+    {
+        await using var db = CreateDbContext();
+        var censored = AddLibrarySong(db, "Travis Scott", "Antidote", spotifyId: "1wHZx0LgzFHyeIZkUydNXq");
+        AddCleanEditCheck(db, censored, CleanEditVerdict.MutedWords);
+        db.WishlistItems.Add(Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", "USSM11506105"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Single(requests);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_TitleMatchesACensoredAndAnUncensoredCopy_SkipsToTheUncensoredOne()
+    {
+        await using var db = CreateDbContext();
+        var censored = AddLibrarySong(db, "Travis Scott", "Antidote");
+        AddCleanEditCheck(db, censored, CleanEditVerdict.CleanMaster);
+        var explicitCopy = AddLibrarySong(db, "Travis Scott", "Antidote");
+        db.WishlistItems.Add(Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", isrc: null));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Empty(requests);
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(explicitCopy.Id, item.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_StoredIsrcWithSpacesAndDashes_StillMatches()
+    {
+        await using var db = CreateDbContext();
+        var song = AddLibrarySong(db, "The Game", "My Life", isrc: " usum7-0827154 ");
+        db.WishlistItems.Add(Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Empty(requests);
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [Theory]
+    [InlineData("Dreams - 2004 Remaster", "Dreams (2004 Remaster)")]
+    [InlineData("Home - 2019 Remaster", "Home")]
+    public async Task ProcessBatch_SameIsrcWithASpotifyDashSuffix_IsSkipped(string requested, string owned)
+    {
+        await using var db = CreateDbContext();
+        var song = AddLibrarySong(db, "Fleetwood Mac", owned, isrc: "USRE10400001");
+        db.WishlistItems.Add(Requested("5new0SpotifyIdForDreams", "Fleetwood Mac, Someone", requested, "USRE10400001"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Empty(requests);
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(song.Id, item.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_SameIsrcButAnInstrumentalSuffix_StillDownloads()
+    {
+        await using var db = CreateDbContext();
+        AddLibrarySong(db, "Outkast", "Jazzy Belle", isrc: "USLF29600123");
+        db.WishlistItems.Add(Requested("6new0SpotifyIdJazzyBelle", "Outkast, Someone", "Jazzy Belle - Instrumental", "USLF29600123"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Single(requests);
+    }
+
+    [Theory]
+    [InlineData("Travis Scott", "USSM11506105")]
+    [InlineData("Travis Scott, Someone Else", "USSM11506105")]
+    public async Task ProcessBatch_OwnedTwiceWithAHiddenDuplicate_LinksTheKeeper(string requestedArtist, string isrc)
+    {
+        // By name (first case) or by ISRC (second), the link goes to the copy duplicate detection kept, which
+        // is then promoted out of album fill.
+        await using var db = CreateDbContext();
+        var hidden = AddLibrarySong(db, "Travis Scott", "Antidote", isrc: isrc);
+        hidden.IsDuplicate = true;
+        var keeper = AddLibrarySong(db, "Travis Scott", "Antidote", isrc: isrc);
+        keeper.AcquisitionIntent = SongAcquisitionIntent.AlbumFill;
+        var fill = MakeLinkable(keeper.SourcePath, WishlistItemOrigin.AlbumCompletion);
+        fill.DownloadedSongId = keeper.Id;
+        db.WishlistItems.Add(fill);
+        var liked = Requested("3iqRfEJtelj2MXJe4TuTEB", requestedArtist, "Antidote", isrc);
+        db.WishlistItems.Add(liked);
+        await db.SaveChangesAsync();
+
+        await CreateProcessor(Recording([])).ProcessBatchAsync(db, Owner, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == liked.Id);
+        Assert.Equal((WishlistItemStatus.SkippedOwned, keeper.Id), (item.Status, item.DownloadedSongId));
+        var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == keeper.Id);
+        Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);
+    }
+
     [Theory]
     [InlineData(WishlistItemOrigin.AlbumCompletion, null)]
     [InlineData(WishlistItemOrigin.ArtistRequest, null)]
@@ -166,7 +289,7 @@ public partial class WishlistDownloadProcessorTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         var byTitle = AddLibrarySong(db, "Travis Scott", "Antidote", spotifyId: "1wHZx0LgzFHyeIZkUydNXq", isrc: "USSM11506105");
-        var byIsrc = AddLibrarySong(db, "The Game", "My Life", isrc: "usum7-0827154");
+        var byIsrc = AddLibrarySong(db, "The Game", "My Life", isrc: " usum7-0827154 ");
         var censored = AddLibrarySong(db, "Drake", "Rich Flex", isrc: "USUG12208614");
         AddCleanEditCheck(db, censored, CleanEditVerdict.CleanMaster);
         var antidote = Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", "USSM11506105");

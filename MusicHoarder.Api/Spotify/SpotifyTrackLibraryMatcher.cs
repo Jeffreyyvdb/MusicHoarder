@@ -62,18 +62,26 @@ public static class SpotifyTrackLibraryMatcher
     }
 
     /// <summary>
-    /// The <see cref="ComparisonMatchStatus.InLibrary"/> half of <see cref="FindBestMatch"/>: the library
-    /// song with this Spotify id, else one with the same normalized artist and title. Null when at best a
-    /// fuzzy match is left, which never counts as owning the track.
+    /// The <see cref="ComparisonMatchStatus.InLibrary"/> half of <see cref="FindBestMatch"/>: a library song
+    /// with this Spotify id, else one with the same normalized artist and title and the same identity-changing
+    /// version qualifiers (<see cref="VersionQualifier"/>). The normalizer drops a title's parentheses, so
+    /// without that check "Song (Live)" would satisfy a request for the studio "Song". Null when at best a
+    /// fuzzy match is left, which never counts as owning the track. <paramref name="eligible"/> leaves songs
+    /// out, such as a censored copy.
     /// </summary>
     internal static (TrackIndexEntry Entry, double Confidence)? FindExactMatch(
-        string spotifyId, string? artist, string? title, TrackIndex index)
+        string spotifyId, string? artist, string? title, TrackIndex index, Func<TrackIndexEntry, bool>? eligible = null)
     {
-        if (index.BySpotifyId.TryGetValue(spotifyId, out var byId))
-            return (byId, 1.0);
+        eligible ??= _ => true;
+        if (index.BySpotifyId.TryGetValue(spotifyId, out var byId) && byId.FirstOrDefault(eligible) is { } idMatch)
+            return (idMatch, 1.0);
 
         var key = $"{Normalize(artist)}\0{Normalize(title)}";
-        return index.ByNormalizedArtistTitle.TryGetValue(key, out var byName) ? (byName, 0.95) : null;
+        if (!index.ByNormalizedArtistTitle.TryGetValue(key, out var byName))
+            return null;
+        var qualifiers = VersionQualifier.Detect(title);
+        var nameMatch = byName.FirstOrDefault(e => VersionQualifier.Compare(qualifiers, e.Qualifiers) && eligible(e));
+        return nameMatch is null ? null : (nameMatch, 0.95);
     }
 
     private static ComparisonMatchedTrack ToMatchedTrack(TrackIndexEntry entry) =>
@@ -93,6 +101,7 @@ internal sealed class TrackIndexEntry
     public EnrichmentStatus EnrichmentStatus { get; }
     public string NormalizedArtist { get; }
     public string NormalizedTitle { get; }
+    public VersionQualifiers Qualifiers { get; }
 
     public TrackIndexEntry(int id, string? spotifyId, string? artist, string? title, EnrichmentStatus enrichmentStatus)
     {
@@ -103,6 +112,7 @@ internal sealed class TrackIndexEntry
         EnrichmentStatus = enrichmentStatus;
         NormalizedArtist = SpotifyTrackLibraryMatcher.Normalize(artist);
         NormalizedTitle = SpotifyTrackLibraryMatcher.Normalize(title);
+        Qualifiers = VersionQualifier.Detect(title);
     }
 }
 
@@ -119,6 +129,9 @@ internal sealed class TrackIndex
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
+            // Keepers before the copies duplicate detection hid, so a match lands on the song the owner sees.
+            .OrderBy(s => s.IsDuplicate)
+            .ThenBy(s => s.Id)
             .Select(s => new TrackIndexEntry(
                 s.Id,
                 s.SpotifyId,
@@ -130,26 +143,34 @@ internal sealed class TrackIndex
     }
 
     public IReadOnlyList<TrackIndexEntry> Entries { get; }
-    public Dictionary<string, TrackIndexEntry> BySpotifyId { get; }
-    public Dictionary<string, TrackIndexEntry> ByNormalizedArtistTitle { get; }
+    public Dictionary<string, List<TrackIndexEntry>> BySpotifyId { get; }
+    public Dictionary<string, List<TrackIndexEntry>> ByNormalizedArtistTitle { get; }
 
     public TrackIndex(IReadOnlyList<TrackIndexEntry> entries)
     {
         Entries = entries;
 
-        BySpotifyId = new Dictionary<string, TrackIndexEntry>(StringComparer.OrdinalIgnoreCase);
-        ByNormalizedArtistTitle = new Dictionary<string, TrackIndexEntry>(StringComparer.Ordinal);
+        BySpotifyId = new Dictionary<string, List<TrackIndexEntry>>(StringComparer.OrdinalIgnoreCase);
+        ByNormalizedArtistTitle = new Dictionary<string, List<TrackIndexEntry>>(StringComparer.Ordinal);
 
         foreach (var entry in entries)
         {
             if (!string.IsNullOrWhiteSpace(entry.SpotifyId))
-                BySpotifyId.TryAdd(entry.SpotifyId, entry);
+                Add(BySpotifyId, entry.SpotifyId, entry);
 
             if (!string.IsNullOrWhiteSpace(entry.NormalizedArtist) && !string.IsNullOrWhiteSpace(entry.NormalizedTitle))
             {
                 var key = $"{entry.NormalizedArtist}\0{entry.NormalizedTitle}";
-                ByNormalizedArtistTitle.TryAdd(key, entry);
+                Add(ByNormalizedArtistTitle, key, entry);
             }
         }
+    }
+
+    private static void Add(Dictionary<string, List<TrackIndexEntry>> map, string key, TrackIndexEntry entry)
+    {
+        if (map.TryGetValue(key, out var list))
+            list.Add(entry);
+        else
+            map[key] = [entry];
     }
 }
