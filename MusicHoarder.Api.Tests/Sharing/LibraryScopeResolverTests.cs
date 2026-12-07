@@ -426,6 +426,73 @@ public class LibraryScopeResolverTests
         }
     }
 
+    [Fact]
+    public async Task ResolveSongForPlayAsync_matches_ResolveSongAsync_across_self_grants_revocation_duplicates_and_tenants()
+    {
+        var options = NewDb();
+        var builtGranted = Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time");
+        builtGranted.Genre = "House";
+        builtGranted.DurationSeconds = 320;
+        builtGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
+        builtGranted.DestinationPath = "/dest/1.flac";
+
+        var unbuiltGranted = Song(2, TestUsers.OwnerId, "Daft Punk", "Homework", "Around the World");
+
+        var duplicateGranted = Song(3, TestUsers.OwnerId, "Daft Punk", "Discovery", "Duplicate Copy");
+        duplicateGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
+        duplicateGranted.DestinationPath = "/dest/3.flac";
+        duplicateGranted.IsDuplicate = true;
+
+        var otherTenantLookalike = Song(4, SecondAdminId, "Daft Punk", "Discovery", "One More Time");
+        otherTenantLookalike.LibraryBuildStatus = LibraryBuildStatus.Done;
+        otherTenantLookalike.DestinationPath = "/dest/4.flac";
+
+        await Seed(options, builtGranted, unbuiltGranted, duplicateGranted, otherTenantLookalike);
+        await Grant(options, ShareGrantScope.Library, granteeId: TestUsers.FriendId, built: false);
+
+        await using (var ownerDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        {
+            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new SharedLibraryGrantResolver());
+            foreach (var id in new[] { 1, 2, 3, 4 })
+            {
+                var full = await resolver.ResolveSongAsync(ownerDb, id, CancellationToken.None);
+                var play = await resolver.ResolveSongForPlayAsync(ownerDb, id, CancellationToken.None);
+                Assert.Equal(full?.Song.Id, play?.Song.Id);
+                Assert.Equal(full?.Slice.IsSelf, play?.Slice.IsSelf);
+                if (full is not null)
+                    Assert.Equal(SongTags.Of(full.Value.Song), play!.Value.Song.Tags);
+            }
+        }
+
+        await using (var friendDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
+        {
+            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
+            var granted = await resolver.ResolveSongForPlayAsync(friendDb, 1, CancellationToken.None);
+            Assert.NotNull(granted);
+            Assert.False(granted.Value.Slice.IsSelf);
+            Assert.Equal(new SongTags("One More Time", "Daft Punk", null, "Discovery", "House", 320), granted.Value.Song.Tags);
+            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb, 2, CancellationToken.None));
+            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb, 3, CancellationToken.None));
+            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb, 4, CancellationToken.None));
+        }
+
+        await using (var adminDb = new MusicHoarderDbContext(options))
+        {
+            var grant = await adminDb.LibraryShareGrants.SingleAsync();
+            grant.RevokedAtUtc = DateTime.UtcNow;
+            await adminDb.SaveChangesAsync();
+        }
+        await Grant(options, ShareGrantScope.Album, artistKey: "daft punk", albumKey: "homework", granteeId: TestUsers.FriendId);
+
+        await using (var friendDb2 = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
+        {
+            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
+            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb2, 1, CancellationToken.None));
+            Assert.Equal(2, (await resolver.ResolveSongForPlayAsync(friendDb2, 2, CancellationToken.None))?.Song.Id);
+            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb2, 4, CancellationToken.None));
+        }
+    }
+
     private static SongMetadata Song(
         int id, Guid ownerId, string artist, string album, string title) => new()
     {
