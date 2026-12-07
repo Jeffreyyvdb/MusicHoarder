@@ -31,7 +31,7 @@ public class SpotifyLibraryComparisonServiceTests
         var likedSongs = new SpotifyLikedSongsResponse(3, 0, 50, new[]
         {
             MakeLikedSong("spotify:1", "Matched Artist", "Matched Title"),
-            MakeLikedSong("no-match", "Normalized Artist (feat. X)", "Normalized Title (Remix)"),
+            MakeLikedSong("no-match", "Normalized Artist (feat. X)", "Normalized Title (2019 Remaster)"),
             MakeLikedSong("no-match-2", "Unknown", "Unknown Song"),
         });
 
