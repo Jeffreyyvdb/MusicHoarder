@@ -295,6 +295,101 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task Duplicates_liked_in_one_sweep_with_none_on_spotify_save_one_track()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
+        h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
+
+        await h.SweepAsync();
+
+        var saved = Assert.Single(h.Spotify.Saved);
+        foreach (var song in new[] { 1, 2, 3 })
+            Assert.Equal(saved, (await h.MirrorAsync(song)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task A_recording_reaches_every_song_joined_to_it_through_isrcs_and_duplicates()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USRC17607839");
+        h.AddSong(2, liked: false, isrc: "USRC17607839");
+        h.AddSong(3, liked: false, spotifyId: TrackId(3), duplicateOf: 2);
+        h.Isrc.Map["USRC17607839"] = TrackId(9);
+        h.Spotify.Saved.Add(TrackId(3));
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        Assert.Equal(TrackId(3), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task A_duplicate_of_a_duplicate_reaches_the_song_it_points_at()
+    {
+        var h = new Harness();
+        h.AddSong(3, liked: false);
+        h.AddSong(2, liked: false, spotifyId: TrackId(2), duplicateOf: 3);
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), duplicateOf: 2);
+        h.Spotify.Saved.Add(TrackId(2));
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(2)], h.Spotify.Saved.ToList());
+        Assert.Equal(TrackId(2), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task Isrcs_join_a_recording_whatever_their_case()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: false, spotifyId: TrackId(1), isrc: "ussm11506105");
+        h.AddSong(2, liked: true, isrc: "USSM11506105");
+        h.Isrc.Map["USSM11506105"] = TrackId(2);
+        h.Spotify.Saved.Add(TrackId(1));
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(1)], h.Spotify.Saved.ToList());
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(2)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task A_rate_limit_on_a_later_question_keeps_the_adoptions_spotify_already_confirmed()
+    {
+        var h = new Harness();
+        for (var i = 1; i <= 41; i++)
+        {
+            h.AddSong(i, liked: true, spotifyId: TrackId(i));
+            h.Spotify.Saved.Add(TrackId(i));
+        }
+        h.Spotify.ContainsCallsPerSweep = 1;
+
+        Assert.True((await h.SweepAsync()).RateLimited);
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        for (var i = 1; i <= 41; i++)
+            Assert.True((await h.MirrorAsync(i)).LastSyncedLiked);
+    }
+
+    [Fact]
+    public async Task A_duplicate_the_library_builder_flagged_by_path_or_position_is_no_link()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1, flaggedBy: DuplicateFlagOwner.LibraryBuilder);
+        h.AddMirror(1, baseLiked: true, trackId: TrackId(1));
+        h.Spotify.Saved.Add(TrackId(1));
+
+        await h.SweepAsync();
+
+        Assert.Contains(TrackId(2), h.Spotify.Saved);
+        Assert.Equal(TrackId(2), (await h.MirrorAsync(2)).SpotifyTrackId);
+    }
+
+    [Fact]
     public async Task A_song_with_no_id_of_its_own_saves_its_linked_track_rather_than_another_release()
     {
         var h = new Harness();
@@ -349,7 +444,7 @@ public class SpotifyLikeMirrorReconcilerTests
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var h = new Harness(() => database.NewContext());
-        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "ussm11506105");
         h.AddSong(2, liked: true, isrc: "USSM11506105");
         h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
         h.AddSong(4, liked: true, spotifyId: TrackId(5));
@@ -551,7 +646,7 @@ public class SpotifyLikeMirrorReconcilerTests
 
         public void AddSong(
             int id, bool liked, string? spotifyId = null, string? isrc = null, Guid? owner = null, bool deleted = false,
-            int? duplicateOf = null)
+            int? duplicateOf = null, DuplicateFlagOwner flaggedBy = DuplicateFlagOwner.Detection)
         {
             using var db = Db();
             db.Songs.Add(new SongMetadata
@@ -570,6 +665,7 @@ public class SpotifyLikeMirrorReconcilerTests
                 DeletedAtUtc = deleted ? DateTime.UtcNow : null,
                 IsDuplicate = duplicateOf is not null,
                 DuplicateOfId = duplicateOf,
+                DuplicateFlaggedBy = flaggedBy,
             });
             db.SaveChanges();
         }
@@ -663,6 +759,8 @@ public class SpotifyLikeMirrorReconcilerTests
         public HashSet<string> Saved { get; } = [];
         public List<(string Op, IReadOnlyList<string> Ids)> Calls { get; } = [];
         public Exception? SaveFailure { get; set; }
+        public int? ContainsCallsPerSweep { get; set; }
+        private int _containsCalls;
         public string? Poison { get; set; }
 
         public string AccountId => Account;
@@ -670,12 +768,15 @@ public class SpotifyLikeMirrorReconcilerTests
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default)
         {
             Calls.Add(("me", []));
+            _containsCalls = 0;
             return Task.FromResult<ISpotifyLibraryWriter>(this);
         }
 
         public Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
         {
             Calls.Add(("contains", trackIds));
+            if (++_containsCalls > ContainsCallsPerSweep)
+                throw new SpotifyRateLimitException("slow down", TimeSpan.FromMinutes(1));
             return Task.FromResult<IReadOnlyList<bool>>(trackIds.Select(Saved.Contains).ToList());
         }
 
