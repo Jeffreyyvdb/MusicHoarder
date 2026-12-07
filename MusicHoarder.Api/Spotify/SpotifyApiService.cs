@@ -37,9 +37,10 @@ public class SpotifyApiService(
         var root = doc.RootElement;
 
         var total = root.GetProperty("total").GetInt32();
-        var items = ParseSavedTracks(root.GetProperty("items"));
+        var entries = root.GetProperty("items");
+        var items = ParseSavedTracks(entries);
 
-        return new SpotifyLikedSongsResponse(total, offset, limit, items);
+        return new SpotifyLikedSongsResponse(total, offset, limit, items, entries.GetArrayLength());
     }
 
     public async Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default)
@@ -83,9 +84,10 @@ public class SpotifyApiService(
         var root = doc.RootElement;
 
         var total = root.GetProperty("total").GetInt32();
-        var items = ParsePlaylistTracks(root.GetProperty("items"));
+        var entries = root.GetProperty("items");
+        var items = ParsePlaylistTracks(entries);
 
-        return new SpotifyPlaylistTracksResponse(total, offset, limit, items);
+        return new SpotifyPlaylistTracksResponse(total, offset, limit, items, entries.GetArrayLength());
     }
 
     public async Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default)

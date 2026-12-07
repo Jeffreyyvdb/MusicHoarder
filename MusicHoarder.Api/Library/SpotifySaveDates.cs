@@ -73,21 +73,39 @@ public sealed class SpotifySaveDates
         }
 
         var sources = await sourceRows
-            .Select(s => new { s.Id, s.SourceType, s.Name })
-            .ToDictionaryAsync(s => s.Id, s => (s.SourceType, s.Name), ct);
+            .Select(s => new { s.Id, s.OwnerUserId, s.SourceType, s.Name, Recorded = s.TracksRecordedAtUtc != null })
+            .ToDictionaryAsync(s => s.Id, ct);
 
         var items = await itemRows
             .Where(w => w.DownloadedSongId != null)
-            .Select(w => new { w.Id, SongId = w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album })
+            .Select(w => new { w.Id, w.OwnerUserId, SongId = w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyTrackId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album })
             .ToListAsync(ct);
 
-        var itemIds = items.Select(w => w.Id).ToList();
-        var listings = await listingRows
-            .Where(t => itemIds.Contains(t.WishlistItemId))
-            .Select(t => new { t.WishlistItemId, t.WishlistSourceId })
+        // An item can move to Liked Songs only from a source that was read in full and is not Liked
+        // Songs itself, or from one since deleted (a requested item left with no source and no link).
+        // Only those items' listings are read, and none when no Liked Songs is synced at all.
+        bool MayMove(int? sourceId, WishlistItemOrigin origin, string? sourceUrl) => sourceId is { } id
+            ? sources.TryGetValue(id, out var s) && s.Recorded && s.SourceType != WishlistSourceType.LikedSongs
+            : origin == WishlistItemOrigin.UserRequested && sourceUrl is null;
+        var candidateIds = sources.Values.Any(s => s.SourceType == WishlistSourceType.LikedSongs)
+            ? items.Where(w => MayMove(w.WishlistSourceId, w.Origin, w.SourceUrl)).Select(w => w.Id).ToList()
+            : [];
+        var listings = candidateIds.Count == 0
+            ? []
+            : await listingRows
+                .Where(t => candidateIds.Contains(t.WishlistItemId))
+                .Select(t => new ItemListing(t.WishlistItemId, t.WishlistSourceId))
+                .ToListAsync(ct);
+        var listedBy = listings.ToLookup(t => t.ItemId, t => t.SourceId);
+
+        var likedRows = await matchRows
+            .Where(m => m.Source == SpotifyLibraryComparisonService.SourceLikedSync
+                && m.SpotifyAddedAtUtc != null)
+            .Select(m => new { m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, AddedAt = m.SpotifyAddedAtUtc!.Value })
             .ToListAsync(ct);
-        var listedBy = listings.ToLookup(t => t.WishlistItemId, t => t.WishlistSourceId);
-        var recorded = (await listingRows.Select(t => t.WishlistSourceId).Distinct().ToListAsync(ct)).ToHashSet();
+        var byOwnerAndSpotifyId = likedRows
+            .GroupBy(m => (m.OwnerUserId, m.SpotifyTrackId), OwnerSpotifyKeyComparer.Instance)
+            .ToDictionary(g => g.Key, g => g.Min(m => m.AddedAt), OwnerSpotifyKeyComparer.Instance);
 
         var links = items
             .GroupBy(w => w.SongId)
@@ -98,30 +116,33 @@ public sealed class SpotifySaveDates
                     var sourceId = w.WishlistSourceId;
                     var addedAt = w.SpotifyAddedAtUtc;
                     // The item stays credited to the source that first listed it, even after that
-                    // source drops the track. When Liked Songs lists it instead, the like is what
-                    // keeps it here. The item's date is when it joined the old source, not a save
-                    // date, so it is left out and the like's own date comes from the match cache.
-                    // A source with no recorded tracks has not been read in full yet, so its silence
-                    // says nothing.
-                    var listedIn = listedBy[w.Id];
-                    var likedSourceId = listedIn.FirstOrDefault(l =>
-                        sources.TryGetValue(l, out var s) && s.SourceType == WishlistSourceType.LikedSongs);
-                    if (sourceId is { } id && likedSourceId != 0 && recorded.Contains(id) && !listedIn.Contains(id))
+                    // source drops the track. When the owner's Liked Songs lists it instead, the like
+                    // is what keeps it here. The item's date is when it joined the old source, not a
+                    // save date, so it is left out and the like's own date comes from the match cache.
+                    // Three things must hold. The old source was read in full at least once, or its
+                    // silence says nothing (MayMove). The liked sweep still has the like, because the
+                    // Liked Songs listing is only as fresh as that source's last sync and an unlike the
+                    // sweep confirmed must win. And the Liked Songs source is the item's owner's.
+                    if (MayMove(sourceId, w.Origin, w.SourceUrl)
+                        && !(sourceId is { } id && listedBy[w.Id].Contains(id))
+                        && w.SpotifyTrackId is { } trackId
+                        && byOwnerAndSpotifyId.ContainsKey((w.OwnerUserId, trackId)))
                     {
-                        sourceId = likedSourceId;
-                        addedAt = null;
+                        var likedSourceId = listedBy[w.Id].FirstOrDefault(l =>
+                            sources.TryGetValue(l, out var s)
+                            && s.SourceType == WishlistSourceType.LikedSongs
+                            && s.OwnerUserId == w.OwnerUserId);
+                        if (likedSourceId != 0)
+                        {
+                            sourceId = likedSourceId;
+                            addedAt = null;
+                        }
                     }
                     var source = sourceId is { } sid && sources.TryGetValue(sid, out var found)
                         ? ((WishlistSourceType?)found.SourceType, found.Name)
                         : (null, null);
                     return new WishlistLink(source.Item1, source.Item2, w.SourceUrl, addedAt, w.Origin, w.Album);
                 })));
-
-        var likedRows = await matchRows
-            .Where(m => m.Source == SpotifyLibraryComparisonService.SourceLikedSync
-                && m.SpotifyAddedAtUtc != null)
-            .Select(m => new { m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, AddedAt = m.SpotifyAddedAtUtc!.Value })
-            .ToListAsync(ct);
 
         var bySongId = likedRows
             .Where(m => m.MatchedSongId != null)
@@ -130,9 +151,6 @@ public sealed class SpotifySaveDates
         var bySpotifyId = likedRows
             .GroupBy(m => m.SpotifyTrackId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Min(m => m.AddedAt), StringComparer.OrdinalIgnoreCase);
-        var byOwnerAndSpotifyId = likedRows
-            .GroupBy(m => (m.OwnerUserId, m.SpotifyTrackId), OwnerSpotifyKeyComparer.Instance)
-            .ToDictionary(g => g.Key, g => g.Min(m => m.AddedAt), OwnerSpotifyKeyComparer.Instance);
 
         return new SpotifySaveDates(links, bySongId, bySpotifyId, byOwnerAndSpotifyId);
     }
@@ -178,6 +196,8 @@ public sealed class SpotifySaveDates
 
     private static DateTime? Earliest(DateTime? a, DateTime? b) =>
         a is null ? b : b is null ? a : a < b ? a : b;
+
+    private readonly record struct ItemListing(int ItemId, int SourceId);
 
     private sealed class OwnerSpotifyKeyComparer : IEqualityComparer<(Guid OwnerId, string SpotifyTrackId)>
     {

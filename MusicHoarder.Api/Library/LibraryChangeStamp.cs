@@ -44,8 +44,9 @@ public interface ILibraryChangeStamp
 /// duplicate and unbuilt ones included, since <c>includeDeleted</c> and the grant scopes pick among
 /// them.</item>
 /// <item><c>SongMusicVideos</c> of those songs.</item>
-/// <item>The caller's <c>WishlistSources</c>, their <c>WishlistItems</c> that link a song, and their
-/// liked-songs rows in <c>SpotifyTrackLibraryMatches</c> that carry a save date.</item>
+/// <item>The caller's <c>WishlistSources</c>, the <c>WishlistSourceTracks</c> they list, their
+/// <c>WishlistItems</c> that link a song, and their liked-songs rows in
+/// <c>SpotifyTrackLibraryMatches</c> that carry a save date.</item>
 /// <item>Every <c>LibraryShareGrants</c> row naming the caller as grantee, the granting accounts'
 /// <c>Users</c> rows (the "Shared by" name), and the caller's <c>UserSongStates</c>.</item>
 /// <item>The two directory options a song's origin is derived from, and who is asking.</item>

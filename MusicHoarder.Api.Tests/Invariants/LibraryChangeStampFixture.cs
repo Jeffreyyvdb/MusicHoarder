@@ -66,7 +66,7 @@ internal static class LibraryChangeStampFixture
         db.SongMusicVideos.AddRange(Video(1, 1), Video(2, 4), Video(3, 7), Video(4, 8));
 
         db.WishlistSources.AddRange(
-            new WishlistSource { Id = 1, OwnerUserId = A, SourceType = WishlistSourceType.Playlist, Name = "Mix", CreatedAtUtc = T },
+            new WishlistSource { Id = 1, OwnerUserId = A, SourceType = WishlistSourceType.Playlist, Name = "Mix", CreatedAtUtc = T, TracksRecordedAtUtc = T },
             new WishlistSource { Id = 2, OwnerUserId = X, SourceType = WishlistSourceType.LikedSongs, Name = "Ex likes", CreatedAtUtc = T },
             new WishlistSource { Id = 3, OwnerUserId = A, SourceType = WishlistSourceType.LikedSongs, Name = "Ay likes", CreatedAtUtc = T });
 

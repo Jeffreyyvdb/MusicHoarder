@@ -246,24 +246,41 @@ public class SongProvenanceTests
     }
 
     [Theory]
-    // Taken off the playlist, still liked: the like is why it stays.
-    [InlineData(false, true, true, "Liked on Spotify")]
+    // Taken off the playlist, still liked: the like is why it stays. The playlist is left empty, so
+    // only its recorded flag says it was read.
+    [InlineData(false, true, true, true, false, false, "Liked on Spotify")]
     // Still on the playlist: the playlist brought it and still has it.
-    [InlineData(true, true, true, "From Spotify playlist “Late Night”")]
+    [InlineData(true, true, true, true, false, false, "From Spotify playlist “Late Night”")]
     // Taken off the playlist but not liked: nothing else claims it.
-    [InlineData(false, false, true, "From Spotify playlist “Late Night”")]
+    [InlineData(false, false, false, true, false, false, "From Spotify playlist “Late Night”")]
     // The playlist was never read in full, so it not listing the track proves nothing.
-    [InlineData(false, true, false, "From Spotify playlist “Late Night”")]
+    [InlineData(false, true, true, false, false, false, "From Spotify playlist “Late Night”")]
+    // Liked Songs still lists it from an old sync, but the liked sweep confirmed the unlike since.
+    [InlineData(false, true, false, true, false, false, "From Spotify playlist “Late Night”")]
+    // Another account's Liked Songs lists this owner's item: that like is not this owner's.
+    [InlineData(false, true, true, true, true, false, "From Spotify playlist “Late Night”")]
+    // The playlist source was deleted, which leaves the item with no source at all: the like keeps it.
+    [InlineData(false, true, true, true, false, true, "Liked on Spotify")]
     public async Task Build_CreditsALikedTrackToTheLikeOnceItsPlaylistDropsIt(
-        bool onPlaylist, bool inLikedSongs, bool playlistRecorded, string expectedLabel)
+        bool onPlaylist, bool inLikedSongs, bool likeConfirmed, bool playlistRecorded, bool likedSongsIsAnotherOwners,
+        bool playlistDeleted, string expectedLabel)
     {
         var likedAt = new DateTime(2026, 11, 26, 15, 0, 0, DateTimeKind.Utc);
+        var other = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
         await using var db = NewContext();
         var song = Song($"{DownloadDir}/Evil.opus", "Evil");
         song.SpotifyId = "sp-evil";
         db.Songs.Add(song);
-        var playlist = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.Playlist, Name = "Late Night" };
-        var liked = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs" };
+        var playlist = new WishlistSource
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.Playlist, Name = "Late Night",
+            TracksRecordedAtUtc = playlistRecorded ? likedAt : null,
+        };
+        var liked = new WishlistSource
+        {
+            OwnerUserId = likedSongsIsAnotherOwners ? other : WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs",
+        };
         db.WishlistSources.AddRange(playlist, liked);
         await db.SaveChangesAsync();
         var item = new WishlistItem
@@ -272,22 +289,26 @@ public class SongProvenanceTests
             SpotifyTrackId = "sp-evil", SpotifyAddedAtUtc = likedAt.AddDays(-1),
             Status = WishlistItemStatus.Downloaded, DownloadedSongId = song.Id,
         };
-        var other = new WishlistItem { OwnerUserId = WellKnownUsers.OwnerId, WishlistSource = playlist, Title = "Other", Artist = "Doov" };
-        db.WishlistItems.AddRange(item, other);
+        db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
-        if (playlistRecorded)
-            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 0, WishlistItemId = other.Id });
         if (onPlaylist)
-            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 1, WishlistItemId = item.Id });
+            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 0, WishlistItemId = item.Id });
         if (inLikedSongs)
-        {
             db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 0, WishlistItemId = item.Id });
-            db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
-            {
-                OwnerUserId = WellKnownUsers.OwnerId, SpotifyTrackId = "sp-evil", MatchedSongId = song.Id,
-                Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync, SpotifyAddedAtUtc = likedAt,
-            });
+        if (playlistDeleted)
+        {
+            item.WishlistSource = null; // what deleting the source does to its items
+            item.WishlistSourceId = null;
         }
+        // A confirmed unlike leaves the match behind as a plain page match with no date.
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, SpotifyTrackId = "sp-evil", MatchedSongId = song.Id,
+            Source = likeConfirmed
+                ? MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync
+                : MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceApiPage,
+            SpotifyAddedAtUtc = likeConfirmed ? likedAt : null,
+        });
         await db.SaveChangesAsync();
 
         var group = Assert.Single((await Build(db, song.Id)).Groups);
@@ -299,6 +320,12 @@ public class SongProvenanceTests
             Assert.Equal(likedAt, track.AtUtc);
             Assert.Equal("Liked", track.AtLabel);
         }
+        // Hosted services read every tenant at once, past the owner filter that hides the other
+        // account's source above; they must credit the same source.
+        var hosted = await SpotifySaveDates.LoadAsync(db, CancellationToken.None, allTenants: true);
+        Assert.Equal(
+            expectedLabel == "Liked on Spotify" ? WishlistSourceType.LikedSongs : WishlistSourceType.Playlist,
+            hosted.LinkFor(song.Id)!.Value.SourceType);
     }
 
     [Fact]

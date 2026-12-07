@@ -82,9 +82,11 @@ public class WishlistSource
     public DateTime? LastSyncedAtUtc { get; set; }
 
     /// <summary>
-    /// When the sync last recorded the remote list's full tracklist as <see cref="WishlistSourceTrack"/>
+    /// When the sync first recorded the remote list's full tracklist as <see cref="WishlistSourceTrack"/>
     /// rows. Null for a source not completely read since those rows existed — its playlist then falls
     /// back to the items this source introduced, and a Deezer sync does not skip an unchanged checksum.
+    /// Written once, not on every read: the library lists read it (a song can leave a recorded source
+    /// for Liked Songs), so a write here invalidates them.
     /// </summary>
     public DateTime? TracksRecordedAtUtc { get; set; }
 
