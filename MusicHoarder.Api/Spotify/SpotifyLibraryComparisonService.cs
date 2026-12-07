@@ -348,6 +348,12 @@ public partial class SpotifyLibraryComparisonService(
         if (toLike.Count == 0)
             return 0;
 
+        // Pages are read with whatever token is stored then, so a reconnect to another account during the
+        // sweep would weigh this page against the wrong account's rows. Asked after the page was read, the
+        // account is the page's own when it still matches the one the sweep began with.
+        if ((await spotifyApi.BindLibraryAsync(ct)).AccountId != accountId)
+            return 0;
+
         foreach (var song in toLike)
             song.LikedAtUtc = now;
 
