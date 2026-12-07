@@ -88,7 +88,7 @@ public sealed class SpotifySaveDates
         bool MayMove(int? sourceId) => sourceId is { } id
             && sources.TryGetValue(id, out var s) && s.Recorded && s.SourceType != WishlistSourceType.LikedSongs;
         var candidateIds = sources.Values.Any(s => s.SourceType == WishlistSourceType.LikedSongs)
-            ? items.Where(w => MayMove(w.WishlistSourceId)).Select(w => w.Id).ToList()
+            ? items.Where(w => w.SpotifyTrackId != null && MayMove(w.WishlistSourceId)).Select(w => w.Id).ToList()
             : [];
         var listings = candidateIds.Count == 0
             ? []
