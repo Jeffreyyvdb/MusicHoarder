@@ -167,7 +167,9 @@ public partial class SpotifyLibraryComparisonService(
         var spotifyOffset = 0;
         var autoLikeEnabled = spotifyOptions.Value.AutoLikeMatchedSongs;
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        string? accountId = null;
+        // The account the pages come from, read before any page is written: a lookup that fails then ends
+        // the sweep before it changed anything, not halfway through.
+        var accountId = autoLikeEnabled ? (await spotifyApi.BindLibraryAsync(ct)).AccountId : null;
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -224,11 +226,8 @@ public partial class SpotifyLibraryComparisonService(
 
             await db.SaveChangesAsync(ct);
 
-            if (pageAutoLikes.Count > 0)
-            {
-                accountId ??= (await spotifyApi.BindLibraryAsync(ct)).AccountId;
+            if (pageAutoLikes.Count > 0 && accountId is not null)
                 autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, accountId, pageAutoLikes, pageReadAtUtc, now, ct);
-            }
 
             // By position, not by tracks parsed: an unavailable track takes a place in the feed
             // but is left out of the page.

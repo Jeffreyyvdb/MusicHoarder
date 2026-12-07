@@ -430,6 +430,20 @@ public class SpotifyLibraryComparisonServiceTests
     }
 
     [Fact]
+    public async Task SyncLikedSongsMatches_AccountLookupFails_StopsBeforeWritingAnyPage()
+    {
+        await using var db = CreateDb();
+        SeedTracks(db, ("spotify:1", "Artist", "Title"));
+        var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
+        var service = CreateService(db, new StubSpotifyApiService(liked) { BindFails = true });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => service.SyncLikedSongsMatchesAsync());
+
+        Assert.Empty(db.SpotifyTrackLibraryMatches);
+        Assert.Null(db.Songs.Single().LikedAtUtc);
+    }
+
+    [Fact]
     public async Task SyncLikedSongsMatches_UnlikeTheLikeMirrorAlreadySent_AutoLikesWhenLikedOnSpotifyAgain()
     {
         await using var db = CreateDb();
@@ -808,8 +822,13 @@ public class SpotifyLibraryComparisonServiceTests
         /// <summary>When set, asking whether tracks are liked throws, as a Spotify outage would.</summary>
         public bool ContainsFails { get; set; }
 
+        /// <summary>When set, reading the account the token belongs to throws, as a Spotify outage would.</summary>
+        public bool BindFails { get; set; }
+
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) =>
-            Task.FromResult<ISpotifyLibraryWriter>(new LikedFeedLibrary(this));
+            BindFails
+                ? throw new HttpRequestException("Spotify is down")
+                : Task.FromResult<ISpotifyLibraryWriter>(new LikedFeedLibrary(this));
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
