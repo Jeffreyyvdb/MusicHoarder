@@ -257,8 +257,8 @@ public class WishlistService(
         // and survive a cancellation mid-snapshot instead of rolling the whole batch back.
         while (true)
         {
-            var (items, total) = await FetchSpotifyPageAsync(source, offset, ct);
-            if (items.Count == 0)
+            var (items, entries, total) = await FetchSpotifyPageAsync(source, offset, ct);
+            if (entries == 0)
             {
                 complete = true;
                 break;
@@ -300,7 +300,7 @@ public class WishlistService(
                 await db.SaveChangesAsync(ct);
             }
 
-            offset += items.Count;
+            offset += entries;
             if (offset >= total)
             {
                 complete = true;
@@ -884,7 +884,7 @@ public class WishlistService(
         if (rows.Count > ordered.Count)
             db.WishlistSourceTracks.RemoveRange(rows.Skip(ordered.Count));
 
-        source.TracksRecordedAtUtc = DateTime.UtcNow;
+        source.TracksRecordedAtUtc ??= DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
     }
 
@@ -930,22 +930,22 @@ public class WishlistService(
     }
 
 
-    private async Task<(IReadOnlyList<SpotifyTrackItem> Items, int Total)> FetchSpotifyPageAsync(
+    private async Task<(IReadOnlyList<SpotifyTrackItem> Items, int Entries, int Total)> FetchSpotifyPageAsync(
         WishlistSource source, int offset, CancellationToken ct)
     {
         if (source.SourceType == WishlistSourceType.LikedSongs)
         {
             var page = await spotifyApi.GetLikedSongsAsync(offset, Page, ct);
-            return (page.Items, page.Total);
+            return (page.Items, page.Entries, page.Total);
         }
 
         if (!string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
         {
             var page = await spotifyApi.GetPlaylistTracksAsync(source.SpotifyPlaylistId, offset, Page, ct);
-            return (page.Items, page.Total);
+            return (page.Items, page.Entries, page.Total);
         }
 
-        return (Array.Empty<SpotifyTrackItem>(), 0);
+        return (Array.Empty<SpotifyTrackItem>(), 0, 0);
     }
 
     private async Task<(string Name, string? ImageUrl)> ResolveSourceMetadataAsync(
