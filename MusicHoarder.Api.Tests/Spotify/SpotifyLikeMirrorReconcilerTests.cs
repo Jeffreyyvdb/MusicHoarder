@@ -310,6 +310,25 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task Copies_sharing_a_track_spotify_refuses_save_their_next_one_in_the_same_sweep()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
+        h.Spotify.Poison = TrackId(1);
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(2)], h.Spotify.Saved.ToList());
+        foreach (var song in new[] { 1, 2 })
+        {
+            var row = await h.MirrorAsync(song);
+            Assert.Equal(TrackId(2), row.SpotifyTrackId);
+            Assert.True(row.LastSyncedLiked);
+        }
+    }
+
+    [Fact]
     public async Task A_recording_reaches_every_song_joined_to_it_through_isrcs_and_duplicates()
     {
         var h = new Harness();
