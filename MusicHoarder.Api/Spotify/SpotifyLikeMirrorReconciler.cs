@@ -295,7 +295,9 @@ public sealed class SpotifyLikeMirrorReconciler(
         var tracksByRecording = members.Values
             .OrderBy(m => m.Id)
             .GroupBy(m => recordings.Of(m.Id))
-            .ToDictionary(g => g.Key, g => g.SelectMany(m => direct[m.Id]).ToList());
+            .ToDictionary(
+                g => g.Key,
+                g => g.SelectMany(m => direct[m.Id]).Select(ValidTrackId).OfType<string>().Distinct(StringComparer.Ordinal).ToList());
 
         var linked = new Dictionary<int, List<string>>();
         foreach (var song in songs)
