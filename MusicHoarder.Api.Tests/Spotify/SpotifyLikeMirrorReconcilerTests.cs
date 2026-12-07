@@ -464,6 +464,68 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task An_audio_confirmed_link_joins_a_song_the_library_builder_flagged()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.AddSong(2, liked: false, spotifyId: TrackId(2), isrc: "USSM11506105");
+        h.AddSong(3, liked: false, spotifyId: TrackId(3), duplicateOf: 2, flaggedBy: DuplicateFlagOwner.LibraryBuilder);
+        h.AddDuplicateLink(2, 3, DuplicateConfidence.Confirmed);
+        h.Spotify.Saved.Add(TrackId(3));
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        Assert.Equal(TrackId(3), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
+    [Theory]
+    [InlineData(DuplicateConfidence.Suspected, DuplicateLinkStatus.Active)]
+    [InlineData(DuplicateConfidence.Confirmed, DuplicateLinkStatus.Dismissed)]
+    public async Task A_suspected_or_dismissed_duplicate_link_is_no_link(DuplicateConfidence confidence, DuplicateLinkStatus status)
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.AddSong(2, liked: false, spotifyId: TrackId(2));
+        h.AddDuplicateLink(1, 2, confidence, status);
+        h.Spotify.Saved.Add(TrackId(2));
+
+        await h.SweepAsync();
+
+        Assert.Contains(TrackId(1), h.Spotify.Saved);
+    }
+
+    [Fact]
+    public async Task A_save_spotify_refused_does_not_pin_the_song_to_that_track()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.Isrc.Map["USSM11506105"] = TrackId(1);
+        h.Spotify.Poison = TrackId(1);
+        await h.SweepAsync();
+        Assert.Empty(h.Spotify.Saved);
+
+        h.Isrc.Map["USSM11506105"] = TrackId(2);
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(2)], h.Spotify.Saved.ToList());
+    }
+
+    [Fact]
+    public async Task A_track_recorded_for_another_account_is_no_link()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.AddSong(2, liked: false, isrc: "USSM11506105");
+        h.AddMirror(2, baseLiked: true, trackId: TrackId(9), account: "old");
+        h.Isrc.Map["USSM11506105"] = TrackId(5);
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(5)], h.Spotify.Saved.ToList());
+    }
+
+    [Fact]
     public async Task A_duplicate_the_library_builder_flagged_by_path_or_position_is_no_link()
     {
         var h = new Harness();
@@ -538,6 +600,8 @@ public class SpotifyLikeMirrorReconcilerTests
         h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
         h.AddSong(4, liked: true, spotifyId: TrackId(5));
         h.AddWishlistItem(TrackId(4), songId: 4, WishlistItemStatus.Downloaded);
+        h.AddSong(5, liked: true);
+        h.AddDuplicateLink(4, 5, DuplicateConfidence.Confirmed);
         h.Isrc.Map["USSM11506105"] = TrackId(2);
         h.Spotify.Saved.UnionWith([TrackId(1), TrackId(4)]);
 
@@ -547,6 +611,7 @@ public class SpotifyLikeMirrorReconcilerTests
         Assert.Equal(TrackId(1), (await h.MirrorAsync(2)).SpotifyTrackId);
         Assert.Equal(TrackId(1), (await h.MirrorAsync(3)).SpotifyTrackId);
         Assert.Equal(TrackId(4), (await h.MirrorAsync(4)).SpotifyTrackId);
+        Assert.Equal(TrackId(4), (await h.MirrorAsync(5)).SpotifyTrackId);
 
         await h.SetLikedAsync(1, false);
         await h.SetLikedAsync(2, false);
@@ -804,6 +869,23 @@ public class SpotifyLikeMirrorReconcilerTests
                 SpotifyTrackId = trackId,
                 Status = status,
                 DownloadedSongId = songId,
+            });
+            db.SaveChanges();
+        }
+
+        public void AddDuplicateLink(
+            int songId, int otherSongId, DuplicateConfidence confidence,
+            DuplicateLinkStatus status = DuplicateLinkStatus.Active)
+        {
+            using var db = Db();
+            db.SongDuplicateLinks.Add(new SongDuplicateLink
+            {
+                OwnerUserId = Owner,
+                SongIdLow = Math.Min(songId, otherSongId),
+                SongIdHigh = Math.Max(songId, otherSongId),
+                Confidence = confidence,
+                Status = status,
+                DetectedAtUtc = DateTime.UtcNow,
             });
             db.SaveChanges();
         }
