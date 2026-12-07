@@ -28,10 +28,10 @@ public readonly record struct SpotifyLikeMirrorSweepResult(bool RateLimited, Tim
 /// entirely, so deleting a liked song never unsaves it on Spotify.
 /// </para>
 /// <para>
-/// A song is already in Liked Songs when any track linked to its recording is: the Spotify id or the track
-/// a wishlist item downloaded into any song of the recording, which is every song reached through a shared
-/// ISRC or an audio-confirmed duplicate (<see cref="LinkedTracksAsync"/>). That track becomes the base, and
-/// an unlike removes it. Otherwise the recording saves one linked track, and a song with no link takes what
+/// A song is already in Liked Songs when any track linked to its recording is: the Spotify id, the track a
+/// wishlist item downloaded, or the track this mirror recorded, of any song of the recording, which is every
+/// song reached through a shared ISRC or an audio-confirmed duplicate (<see cref="LinkRecordingsAsync"/>).
+/// That track becomes the base, and an unlike removes it once no song of the recording is liked. Otherwise the recording saves one linked track, and a song with no link takes what
 /// the catalog holds for its ISRC, which may be another release. Copies of one recording each resolving on
 /// their own once saved one release per copy, and the liked songs import downloaded each again. The
 /// liked-songs match cache, a wishlist item skipped because the match cache said the song was owned, and
@@ -191,7 +191,7 @@ public sealed class SpotifyLikeMirrorReconciler(
         Guid ownerId, List<Candidate> toSave, Dictionary<int, SpotifyLikeMirror> rowBySong,
         Func<int, SpotifyLikeMirror> rowFor, DateTime now, CancellationToken ct)
     {
-        var resolved = await LinkedTracksAsync(ownerId, toSave, ct);
+        var resolved = (await LinkRecordingsAsync(ownerId, toSave, rowBySong, ct)).Tracks;
         var lookupsLeft = MaxIsrcLookupsPerSweep;
         foreach (var candidate in toSave)
         {
@@ -232,13 +232,17 @@ public sealed class SpotifyLikeMirrorReconciler(
             s.Id, s.LikedAtUtc != null, s.SpotifyId, s.Isrc,
             s.DuplicateOfId != null && s.DuplicateFlaggedBy == DuplicateFlagOwner.Detection ? s.DuplicateOfId.Value : s.Id);
 
-    /// <summary>
+    /// <param name="Tracks">
     /// Every valid track linked to each song's recording: its own Spotify id first, then the tracks wishlist
-    /// items downloaded into it, then the same for the rest of the recording, in song order. Songs of one
-    /// recording get the same tracks after their own. Songs with no link are left out.
-    /// </summary>
-    private async Task<Dictionary<int, List<string>>> LinkedTracksAsync(
-        Guid ownerId, IReadOnlyCollection<Candidate> songs, CancellationToken ct)
+    /// items downloaded into it, then the track its mirror row names, then the same for the rest of the
+    /// recording, in song order. Songs with no link are left out.
+    /// </param>
+    /// <param name="RecordingOf">The recording a song belongs to; equal for songs of one recording.</param>
+    private sealed record LinkedRecordings(Dictionary<int, List<string>> Tracks, Func<int, string> RecordingOf);
+
+    private async Task<LinkedRecordings> LinkRecordingsAsync(
+        Guid ownerId, IReadOnlyCollection<Candidate> songs, Dictionary<int, SpotifyLikeMirror> rowBySong,
+        CancellationToken ct)
     {
         // A recording is everything reachable through shared ISRCs and duplicate keepers, so the songs
         // are fetched until a round finds none it has not seen.
@@ -282,6 +286,8 @@ public sealed class SpotifyLikeMirrorReconciler(
         var direct = members.Values.ToDictionary(m => m.Id, m => new List<string?> { m.SpotifyId });
         foreach (var link in downloaded)
             direct[link.SongId].Add(link.TrackId);
+        foreach (var member in members.Values)
+            direct[member.Id].Add(rowBySong.GetValueOrDefault(member.Id)?.SpotifyTrackId);
 
         var recordings = new RecordingSets();
         foreach (var member in members.Values)
@@ -304,7 +310,7 @@ public sealed class SpotifyLikeMirrorReconciler(
                 linked[song.Id] = tracks;
         }
 
-        return linked;
+        return new LinkedRecordings(linked, recordings.Of);
     }
 
     /// <summary>Songs joined into recordings by shared ISRC and duplicate keeper (a union-find).</summary>
@@ -408,12 +414,12 @@ public sealed class SpotifyLikeMirrorReconciler(
         if (toRemove.Count == 0)
             return;
 
-        // Every way a liked song can name a track: a copy whose own lookup failed this sweep still
-        // stands for the track through the id or ISRC it shares with the song being unliked, and a
-        // duplicate stands for every track linked to its group.
-        var linked = await LinkedTracksAsync(ownerId, liked, ct);
+        // Every way a liked song can name a track: a copy whose own lookup failed this sweep still stands
+        // for the track through its recording, which the song being unliked may share.
+        var linked = await LinkRecordingsAsync(ownerId, [.. liked, .. toRemove], rowBySong, ct);
+        var likedRecordings = liked.Select(c => linked.RecordingOf(c.Id)).ToHashSet(StringComparer.Ordinal);
         var likedTracks = liked
-            .SelectMany(c => linked.GetValueOrDefault(c.Id, []).Concat(
+            .SelectMany(c => linked.Tracks.GetValueOrDefault(c.Id, []).Concat(
             [
                 resolved.GetValueOrDefault(c.Id),
                 rowBySong.GetValueOrDefault(c.Id)?.SpotifyTrackId,
@@ -421,7 +427,6 @@ public sealed class SpotifyLikeMirrorReconciler(
             .Select(ValidTrackId)
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
-        var likedIsrcs = liked.Select(c => NormalizedIsrc(c.Isrc)).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
         var rowsByTrack = new Dictionary<string, List<SpotifyLikeMirror>>(StringComparer.Ordinal);
         foreach (var candidate in toRemove)
@@ -438,7 +443,7 @@ public sealed class SpotifyLikeMirrorReconciler(
             // the last copy standing for the track is unliked too.
             var stillLiked = likedTracks.Contains(trackId)
                 || (ValidTrackId(candidate.SpotifyId) is { } own && likedTracks.Contains(own))
-                || (NormalizedIsrc(candidate.Isrc) is { } isrc && likedIsrcs.Contains(isrc));
+                || likedRecordings.Contains(linked.RecordingOf(candidate.Id));
             if (stillLiked)
                 continue;
 

@@ -375,6 +375,51 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task A_liked_duplicate_with_no_id_keeps_the_track_its_unliked_copy_was_saved_as()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: false, isrc: "USSM11506105");
+        h.AddSong(2, liked: true, duplicateOf: 1);
+        h.AddMirror(1, baseLiked: true, trackId: TrackId(9));
+        h.Spotify.Saved.Add(TrackId(9));
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(9)], h.Spotify.Saved.ToList());
+    }
+
+    [Fact]
+    public async Task A_liked_song_anywhere_in_the_recording_keeps_an_unliked_copys_track()
+    {
+        var h = new Harness();
+        h.AddSong(2, liked: false, isrc: "USSM11506105");
+        h.AddSong(1, liked: false, spotifyId: TrackId(1), duplicateOf: 2);
+        h.AddSong(3, liked: true, spotifyId: TrackId(3), isrc: "USSM11506105");
+        h.AddMirror(1, baseLiked: true, trackId: TrackId(1));
+        h.AddMirror(3, baseLiked: true, trackId: TrackId(3));
+        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(3)]);
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "remove");
+    }
+
+    [Fact]
+    public async Task A_twin_liked_later_takes_the_track_the_mirror_saved_for_its_copy()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.Isrc.Map["USSM11506105"] = TrackId(9);
+        await h.SweepAsync();
+
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), isrc: "USSM11506105");
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(9)], h.Spotify.Saved.ToList());
+        Assert.Equal(TrackId(9), (await h.MirrorAsync(2)).SpotifyTrackId);
+    }
+
+    [Fact]
     public async Task A_duplicate_the_library_builder_flagged_by_path_or_position_is_no_link()
     {
         var h = new Harness();
