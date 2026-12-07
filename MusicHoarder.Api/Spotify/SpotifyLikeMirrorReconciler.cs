@@ -146,7 +146,7 @@ public sealed class SpotifyLikeMirrorReconciler(
             }
 
             var tracks = await ResolveAsync(ownerId, account, toSave, rowBySong, RowFor, now, ct);
-            counts.Unresolved = toSave.Count - tracks.Count;
+            counts.Unresolved = toSave.Count - tracks.Tracks.Count;
             var resolved = await SaveAsync(library, tracks, RowFor, now, counts, ct);
             await RemoveAsync(ownerId, library, toRemove, candidates.Where(c => c.Liked).ToList(), resolved, rowBySong, now, counts, ct);
         }
@@ -189,11 +189,12 @@ public sealed class SpotifyLikeMirrorReconciler(
     }
 
     /// <summary>The tracks each song may be liked as, the one to save first. Songs with none are left out.</summary>
-    private async Task<Dictionary<int, List<string>>> ResolveAsync(
+    private async Task<LinkedRecordings> ResolveAsync(
         Guid ownerId, string account, List<Candidate> toSave, Dictionary<int, SpotifyLikeMirror> rowBySong,
         Func<int, SpotifyLikeMirror> rowFor, DateTime now, CancellationToken ct)
     {
-        var resolved = (await LinkRecordingsAsync(ownerId, account, toSave, rowBySong, ct)).Tracks;
+        var linked = await LinkRecordingsAsync(ownerId, account, toSave, rowBySong, ct);
+        var resolved = linked.Tracks;
         var lookupsLeft = MaxIsrcLookupsPerSweep;
         foreach (var candidate in toSave)
         {
@@ -226,7 +227,7 @@ public sealed class SpotifyLikeMirrorReconciler(
             row.UpdatedAtUtc = now;
         }
 
-        return resolved;
+        return linked;
     }
 
     private static readonly System.Linq.Expressions.Expression<Func<SongMetadata, Candidate>> AsCandidate =
@@ -377,9 +378,10 @@ public sealed class SpotifyLikeMirrorReconciler(
     /// first track of each song that has none there. Returns the track each song now stands for.
     /// </summary>
     private async Task<Dictionary<int, string>> SaveAsync(
-        ISpotifyLibraryWriter library, Dictionary<int, List<string>> tracks, Func<int, SpotifyLikeMirror> rowFor,
+        ISpotifyLibraryWriter library, LinkedRecordings linked, Func<int, SpotifyLikeMirror> rowFor,
         DateTime now, Counts counts, CancellationToken ct)
     {
+        var tracks = linked.Tracks;
         var saved = new HashSet<string>(StringComparer.Ordinal);
         var asked = new HashSet<string>(StringComparer.Ordinal);
         var resolved = new Dictionary<int, string>();
@@ -416,9 +418,12 @@ public sealed class SpotifyLikeMirrorReconciler(
         var toWrite = tracks
             .Where(kv => !resolved.ContainsKey(kv.Key) && kv.Value.All(asked.Contains))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
-        // A track Spotify refuses to save is passed over for the song's next one in the same sweep, so one
-        // refused release cannot hold back the copies sharing it.
+        // Copies of one recording save one track between them, picked once per recording. A track Spotify
+        // refuses to save is passed over for the next in the same sweep, so one refused release cannot hold
+        // back the copies sharing it, and a song takes a track already saved this sweep before another.
         var refused = new HashSet<string>(StringComparer.Ordinal);
+        var accepted = new HashSet<string>(StringComparer.Ordinal);
+        var targetOfRecording = new Dictionary<string, string>(StringComparer.Ordinal);
         while (toWrite.Count > 0)
         {
             var rowsByTrack = new Dictionary<string, List<SpotifyLikeMirror>>(StringComparer.Ordinal);
@@ -429,8 +434,17 @@ public sealed class SpotifyLikeMirrorReconciler(
                 if (usable.Count == 0)
                     continue;
 
-                // Copies of one recording liked in the same sweep share their tracks, so they save one of them.
-                var target = usable.FirstOrDefault(rowsByTrack.ContainsKey) ?? usable[0];
+                if (usable.FirstOrDefault(accepted.Contains) is { } savedThisSweep)
+                {
+                    rowFor(songId).Agree(library.AccountId, savedThisSweep, liked: true, DateTime.UtcNow);
+                    resolved[songId] = savedThisSweep;
+                    counts.Saved++;
+                    continue;
+                }
+
+                var recording = linked.RecordingOf(songId);
+                if (!targetOfRecording.TryGetValue(recording, out var target) || refused.Contains(target))
+                    targetOfRecording[recording] = target = usable[0];
                 resolved[songId] = targetOf[songId] = target;
                 if (!rowsByTrack.TryGetValue(target, out var sameTrack))
                     rowsByTrack[target] = sameTrack = [];
@@ -441,6 +455,7 @@ public sealed class SpotifyLikeMirrorReconciler(
             counts.Saved += await WriteAsync(
                 library, liked: true, rowsByTrack.Keys.ToList(), rowsByTrack, now, ct, refused: t => refusedNow.Add(t));
             refused.UnionWith(refusedNow);
+            accepted.UnionWith(rowsByTrack.Keys.Where(t => !refusedNow.Contains(t)));
             toWrite = toWrite
                 .Where(kv => targetOf.TryGetValue(kv.Key, out var target) && refusedNow.Contains(target))
                 .ToDictionary(kv => kv.Key, kv => kv.Value);

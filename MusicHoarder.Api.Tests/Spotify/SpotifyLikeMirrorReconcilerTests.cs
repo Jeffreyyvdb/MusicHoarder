@@ -329,6 +329,39 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task After_a_refusal_a_copy_takes_a_track_saved_earlier_in_the_sweep_before_another()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(24), isrc: "USSM11506105");
+        h.AddSong(2, liked: true, spotifyId: TrackId(25));
+        h.AddSong(3, liked: false, spotifyId: TrackId(26), isrc: "USSM11506105");
+        h.AddSong(4, liked: true, spotifyId: TrackId(25), isrc: "USSM11506105");
+        h.Spotify.Poison = TrackId(24);
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(25)], h.Spotify.Saved.ToList());
+        foreach (var song in new[] { 1, 4 })
+            Assert.Equal(TrackId(25), (await h.MirrorAsync(song)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task Copies_of_one_recording_save_one_track_whatever_other_recordings_picked()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(2));
+        h.AddSong(2, liked: true, spotifyId: TrackId(4));
+        h.AddSong(3, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(4, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddWishlistItem(TrackId(2), songId: 3, WishlistItemStatus.Downloaded);
+        h.AddWishlistItem(TrackId(4), songId: 4, WishlistItemStatus.Downloaded);
+
+        await h.SweepAsync();
+
+        Assert.Equal((await h.MirrorAsync(3)).SpotifyTrackId, (await h.MirrorAsync(4)).SpotifyTrackId);
+    }
+
+    [Fact]
     public async Task A_recording_reaches_every_song_joined_to_it_through_isrcs_and_duplicates()
     {
         var h = new Harness();
