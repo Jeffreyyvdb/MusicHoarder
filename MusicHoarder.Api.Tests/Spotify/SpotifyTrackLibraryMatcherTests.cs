@@ -130,6 +130,10 @@ public class SpotifyTrackLibraryMatcherTests
     [InlineData("Home (Part Twelve)", "Home (Part XII)", true)]
     [InlineData("Mixtape (Vol. XL)", "Mixtape (Vol. 40)", true)]
     [InlineData("Song (Parti Remake)", "Song", true)]
+    [InlineData("Home (Part2)", "Home (Part1)", false)]
+    [InlineData("Home (Part2)", "Home (Part 2)", true)]
+    [InlineData("Home (Part \u0662)", "Home (Part \u0661)", false)]
+    [InlineData("Home (Part \u0662)", "Home (Part 2)", true)]
     [InlineData("Song (Part Two)", "Song", false)]
     [InlineData("Song (Bonus Track)", "Song", true)]
     public void FindBestMatch_PartNumberInBrackets_IsInLibraryOnlyAsThatPart(string liked, string owned, bool inLibrary)

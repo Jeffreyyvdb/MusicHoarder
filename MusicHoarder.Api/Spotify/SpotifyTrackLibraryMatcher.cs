@@ -138,7 +138,8 @@ public static partial class SpotifyTrackLibraryMatcher
 
     /// <summary>
     /// The part, volume and chapter numbers a title's brackets name, folded so "(Pt. 2)", "(Part Two)" and
-    /// "(Part II)" agree: empty for a title that names none. The search normalizer drops brackets, so without
+    /// "(Part II)" agree: empty for a title that names none. The word needs a space or dot before a numeral
+    /// or word, so "(Parti …)" names no part, but digits may follow it directly: "(Part2)" is part 2. The search normalizer drops brackets, so without
     /// this "Home (Part One)" and "Home (Part Two)" share a name.
     /// </summary>
     internal static string PartNumbers(string? title)
@@ -164,12 +165,16 @@ public static partial class SpotifyTrackLibraryMatcher
         "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
     ];
 
-    // A number as digits, spelled out or in Roman numerals (up to 99, all PartNumberPattern accepts) → digits.
+    // A number in any script's digits, spelled out or in Roman numerals (up to 99, all PartNumberPattern
+    // accepts) → ASCII digits.
     private static string FoldNumber(string n)
     {
         n = n.ToLowerInvariant();
-        if (char.IsAsciiDigit(n[0]))
-            return n.TrimStart('0') is { Length: > 0 } digits ? digits : "0";
+        if (char.IsDigit(n[0]))
+        {
+            var ascii = string.Concat(n.Select(c => (char)('0' + (int)char.GetNumericValue(c))));
+            return ascii.TrimStart('0') is { Length: > 0 } digits ? digits : "0";
+        }
         if (Array.IndexOf(NumberWords, n) is >= 0 and var word)
             return word.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var value = 0;
@@ -206,7 +211,7 @@ public static partial class SpotifyTrackLibraryMatcher
     private static partial Regex FeaturingPartPattern();
 
     [GeneratedRegex(
-        @"\b(?<kind>part|pt|vol|volume|chapter)(?:\.\s*|\s+)(?<n>\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})(?<=[ivxlc]))\b",
+        @"\b(?<kind>part|pt|vol|volume|chapter)(?:\.\s*|\s+|(?=\d))(?<n>\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})(?<=[ivxlc]))\b",
         RegexOptions.IgnoreCase)]
     private static partial Regex PartNumberPattern();
 

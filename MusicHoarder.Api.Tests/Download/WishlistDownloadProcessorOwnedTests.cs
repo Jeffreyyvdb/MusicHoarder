@@ -423,6 +423,7 @@ public partial class WishlistDownloadProcessorTests
     [InlineData("Home (Part Two)", "Home (Part One)", false)]
     [InlineData("Home (Part Two)", "Home (Pt. 2)", true)]
     [InlineData("Home (Part XII)", "Home (Part XI)", false)]
+    [InlineData("Home (Part2)", "Home (Part1)", false)]
     public async Task ProcessBatch_PartNumberInBrackets_IsOwnedOnlyAsThatPart(string requested, string owned, bool skipped)
     {
         await using var db = CreateDbContext();
