@@ -259,8 +259,9 @@ public class SongProvenanceTests
     [InlineData(false, true, false, true, false, false, "From Spotify playlist “Late Night”")]
     // Another account's Liked Songs lists this owner's item: that like is not this owner's.
     [InlineData(false, true, true, true, true, false, "From Spotify playlist “Late Night”")]
-    // The playlist source was deleted, which leaves the item with no source at all: the like keeps it.
-    [InlineData(false, true, true, true, false, true, "Liked on Spotify")]
+    // The playlist source was deleted. That leaves the same row as a pasted Spotify link, so the item
+    // keeps reading as added by hand.
+    [InlineData(false, true, true, true, false, true, "Added from a link")]
     public async Task Build_CreditsALikedTrackToTheLikeOnceItsPlaylistDropsIt(
         bool onPlaylist, bool inLikedSongs, bool likeConfirmed, bool playlistRecorded, bool likedSongsIsAnotherOwners,
         bool playlistDeleted, string expectedLabel)
@@ -269,7 +270,9 @@ public class SongProvenanceTests
         var other = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
         await using var db = NewContext();
         var song = Song($"{DownloadDir}/Evil.opus", "Evil");
-        song.SpotifyId = "sp-evil";
+        // Enriched to another release's id, and the liked sweep matched another copy: only the
+        // wishlist item's own track id leads to the like.
+        song.SpotifyId = "sp-evil-single";
         db.Songs.Add(song);
         var playlist = new WishlistSource
         {
@@ -303,7 +306,7 @@ public class SongProvenanceTests
         // A confirmed unlike leaves the match behind as a plain page match with no date.
         db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
         {
-            OwnerUserId = WellKnownUsers.OwnerId, SpotifyTrackId = "sp-evil", MatchedSongId = song.Id,
+            OwnerUserId = WellKnownUsers.OwnerId, SpotifyTrackId = "sp-evil", MatchedSongId = null,
             Source = likeConfirmed
                 ? MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync
                 : MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceApiPage,
@@ -324,7 +327,8 @@ public class SongProvenanceTests
         // account's source above; they must credit the same source.
         var hosted = await SpotifySaveDates.LoadAsync(db, CancellationToken.None, allTenants: true);
         Assert.Equal(
-            expectedLabel == "Liked on Spotify" ? WishlistSourceType.LikedSongs : WishlistSourceType.Playlist,
+            playlistDeleted ? null
+                : expectedLabel == "Liked on Spotify" ? WishlistSourceType.LikedSongs : WishlistSourceType.Playlist,
             hosted.LinkFor(song.Id)!.Value.SourceType);
     }
 

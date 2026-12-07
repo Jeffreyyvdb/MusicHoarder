@@ -82,13 +82,13 @@ public sealed class SpotifySaveDates
             .ToListAsync(ct);
 
         // An item can move to Liked Songs only from a source that was read in full and is not Liked
-        // Songs itself, or from one since deleted (a requested item left with no source and no link).
-        // Only those items' listings are read, and none when no Liked Songs is synced at all.
-        bool MayMove(int? sourceId, WishlistItemOrigin origin, string? sourceUrl) => sourceId is { } id
-            ? sources.TryGetValue(id, out var s) && s.Recorded && s.SourceType != WishlistSourceType.LikedSongs
-            : origin == WishlistItemOrigin.UserRequested && sourceUrl is null;
+        // Songs itself. An item with no source stays put: a deleted source and a pasted Spotify link
+        // leave the same row behind. Only movable items' listings are read, and none when no Liked
+        // Songs is synced at all.
+        bool MayMove(int? sourceId) => sourceId is { } id
+            && sources.TryGetValue(id, out var s) && s.Recorded && s.SourceType != WishlistSourceType.LikedSongs;
         var candidateIds = sources.Values.Any(s => s.SourceType == WishlistSourceType.LikedSongs)
-            ? items.Where(w => MayMove(w.WishlistSourceId, w.Origin, w.SourceUrl)).Select(w => w.Id).ToList()
+            ? items.Where(w => MayMove(w.WishlistSourceId)).Select(w => w.Id).ToList()
             : [];
         var listings = candidateIds.Count == 0
             ? []
@@ -118,15 +118,16 @@ public sealed class SpotifySaveDates
                     // The item stays credited to the source that first listed it, even after that
                     // source drops the track. When the owner's Liked Songs lists it instead, the like
                     // is what keeps it here. The item's date is when it joined the old source, not a
-                    // save date, so it is left out and the like's own date comes from the match cache.
+                    // save date, so the like's date from the match cache replaces it: the one keyed by
+                    // this item's track, since the song's own id may differ from it.
                     // Three things must hold. The old source was read in full at least once, or its
                     // silence says nothing (MayMove). The liked sweep still has the like, because the
                     // Liked Songs listing is only as fresh as that source's last sync and an unlike the
                     // sweep confirmed must win. And the Liked Songs source is the item's owner's.
-                    if (MayMove(sourceId, w.Origin, w.SourceUrl)
-                        && !(sourceId is { } id && listedBy[w.Id].Contains(id))
+                    if (MayMove(sourceId)
+                        && !listedBy[w.Id].Contains(sourceId!.Value)
                         && w.SpotifyTrackId is { } trackId
-                        && byOwnerAndSpotifyId.ContainsKey((w.OwnerUserId, trackId)))
+                        && byOwnerAndSpotifyId.TryGetValue((w.OwnerUserId, trackId), out var likedAt))
                     {
                         var likedSourceId = listedBy[w.Id].FirstOrDefault(l =>
                             sources.TryGetValue(l, out var s)
@@ -135,7 +136,7 @@ public sealed class SpotifySaveDates
                         if (likedSourceId != 0)
                         {
                             sourceId = likedSourceId;
-                            addedAt = null;
+                            addedAt = likedAt;
                         }
                     }
                     var source = sourceId is { } sid && sources.TryGetValue(sid, out var found)
