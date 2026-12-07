@@ -374,30 +374,6 @@ public class SpotifyLikeMirrorReconcilerTests
         Assert.DoesNotContain(TrackId(1), h.Spotify.Saved);
     }
 
-    [Fact]
-    public async Task ZZScratch_same_sweep_duplicates_none_held()
-    {
-        var h = new Harness();
-        h.AddSong(1, liked: true, spotifyId: TrackId(1));
-        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
-        h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
-        await h.SweepAsync();
-        Assert.Equal(1, h.Spotify.Saved.Count);
-    }
-
-    [Fact]
-    public async Task ZZScratch_non_transitive_group()
-    {
-        var h = new Harness();
-        h.AddSong(1, liked: true, isrc: "USSM11506105");
-        h.AddSong(2, liked: false, isrc: "USSM11506105");
-        h.AddSong(3, liked: false, spotifyId: TrackId(3), duplicateOf: 2);
-        h.Isrc.Map["USSM11506105"] = TrackId(9);
-        h.Spotify.Saved.Add(TrackId(3));
-        await h.SweepAsync();
-        Assert.Equal(TrackId(3), (await h.MirrorAsync(1)).SpotifyTrackId);
-    }
-
     // ── Failures and batching ────────────────────────────────────────────────
 
     [Fact]
