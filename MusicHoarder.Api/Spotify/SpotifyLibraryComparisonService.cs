@@ -306,7 +306,7 @@ public partial class SpotifyLibraryComparisonService(
         CancellationToken ct)
     {
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
-        // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see LoadTrackIndexAsync).
+        // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see TrackIndex.LoadAsync).
         // A song unliked here stays in Liked Songs until the like mirror has sent the unlike. Liking it
         // again from that list would undo the unlike before it ever reached Spotify. A write still
         // pending may be a save that landed, which the mirror has yet to learn and undo. And a row that
@@ -536,26 +536,8 @@ public partial class SpotifyLibraryComparisonService(
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-
-        // Filter by the owner explicitly (like every other query in this service) and bypass the
-        // ambient query filter: this runs from background sweeps and HTTP-triggered Task.Run
-        // continuations where the request's HttpContext is gone, so the global filter's user id
-        // falls back to Guid.Empty and would otherwise exclude every owned song — yielding an empty
-        // index and matching nothing.
-        var ownerId = ownerLookup.OwnerUserId;
-        var tracks = await db.Songs
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
-            .Select(s => new TrackIndexEntry(
-                s.Id,
-                s.SpotifyId,
-                s.Artist,
-                s.Title,
-                s.EnrichmentStatus))
-            .ToListAsync(ct);
-
-        logger.LogDebug("Loaded {Count} library tracks for comparison", tracks.Count);
-        return new TrackIndex(tracks);
+        var index = await TrackIndex.LoadAsync(db, ownerLookup.OwnerUserId, ct);
+        logger.LogDebug("Loaded {Count} library tracks for comparison", index.Entries.Count);
+        return index;
     }
 }

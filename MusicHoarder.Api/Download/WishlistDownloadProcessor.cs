@@ -109,16 +109,19 @@ public class WishlistDownloadProcessor(
 
         if (batch.Count == 0) return (0, 0);
 
-        // Only Spotify-keyed items participate in the in-library match cache; Deezer-sourced items with a
-        // null Spotify id simply have no cache row and go straight to download.
+        // A Spotify-keyed item the match cache already calls InLibrary is owned. The cache has no row for a
+        // track that just arrived, and a row may predate the song, so everything else is checked against
+        // the library itself before it may download (OwnedWishlistTracks).
         var trackIds = batch.Where(w => w.SpotifyTrackId != null).Select(w => w.SpotifyTrackId!).ToList();
-        var matches = await db.SpotifyTrackLibraryMatches
+        var inLibrary = (int)ComparisonMatchStatus.InLibrary;
+        var cachedOwned = await db.SpotifyTrackLibraryMatches
             .IgnoreQueryFilters()
-            .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId))
-            .ToDictionaryAsync(m => m.SpotifyTrackId, ct);
+            .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId) && m.MatchStatus == inLibrary)
+            .ToDictionaryAsync(m => m.SpotifyTrackId, m => m.MatchedSongId, ct);
+        var foundOwned = await OwnedWishlistTracks.FindAsync(
+            db, ownerId, [.. batch.Where(w => w.SpotifyTrackId is not { } sid || !cachedOwned.ContainsKey(sid))], ct);
 
         var providers = await ResolveProvidersAsync(ct);
-        var inLibrary = (int)ComparisonMatchStatus.InLibrary;
         var now = DateTime.UtcNow;
 
         // Partition: tracks with an exact in-library match are skipped (no download); the rest go out.
@@ -126,8 +129,10 @@ public class WishlistDownloadProcessor(
         var toDownload = new List<WishlistItem>();
         foreach (var item in batch)
         {
-            if (item.SpotifyTrackId is { } sid && matches.TryGetValue(sid, out var match) && match.MatchStatus == inLibrary)
-                owned.Add((item, match.MatchedSongId));
+            if (item.SpotifyTrackId is { } sid && cachedOwned.TryGetValue(sid, out var cachedSongId))
+                owned.Add((item, cachedSongId));
+            else if (foundOwned.TryGetValue(item.Id, out var songId))
+                owned.Add((item, songId));
             else
                 toDownload.Add(item);
         }

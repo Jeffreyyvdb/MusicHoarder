@@ -1,4 +1,5 @@
 using FuzzySharp;
+using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Persistence;
 
@@ -25,20 +26,11 @@ public static class SpotifyTrackLibraryMatcher
     internal static (ComparisonMatchStatus Status, ComparisonMatchedTrack? Track, double? Confidence)
         FindBestMatch(SpotifyTrackItem likedSong, TrackIndex index)
     {
-        if (index.BySpotifyId.TryGetValue(likedSong.SpotifyId, out var exactMatch))
-        {
-            return (ComparisonMatchStatus.InLibrary, ToMatchedTrack(exactMatch), 1.0);
-        }
+        if (FindExactMatch(likedSong.SpotifyId, likedSong.Artist, likedSong.Title, index) is { } exact)
+            return (ComparisonMatchStatus.InLibrary, ToMatchedTrack(exact.Entry), exact.Confidence);
 
         var normalizedArtist = Normalize(likedSong.Artist);
         var normalizedTitle = Normalize(likedSong.Title);
-        var key = $"{normalizedArtist}\0{normalizedTitle}";
-
-        if (index.ByNormalizedArtistTitle.TryGetValue(key, out var normalizedMatch))
-        {
-            return (ComparisonMatchStatus.InLibrary, ToMatchedTrack(normalizedMatch), 0.95);
-        }
-
         TrackIndexEntry? bestFuzzy = null;
         double bestScore = 0;
 
@@ -67,6 +59,21 @@ public static class SpotifyTrackLibraryMatcher
         }
 
         return (ComparisonMatchStatus.NotInLibrary, null, null);
+    }
+
+    /// <summary>
+    /// The <see cref="ComparisonMatchStatus.InLibrary"/> half of <see cref="FindBestMatch"/>: the library
+    /// song with this Spotify id, else one with the same normalized artist and title. Null when at best a
+    /// fuzzy match is left, which never counts as owning the track.
+    /// </summary>
+    internal static (TrackIndexEntry Entry, double Confidence)? FindExactMatch(
+        string spotifyId, string? artist, string? title, TrackIndex index)
+    {
+        if (index.BySpotifyId.TryGetValue(spotifyId, out var byId))
+            return (byId, 1.0);
+
+        var key = $"{Normalize(artist)}\0{Normalize(title)}";
+        return index.ByNormalizedArtistTitle.TryGetValue(key, out var byName) ? (byName, 0.95) : null;
     }
 
     private static ComparisonMatchedTrack ToMatchedTrack(TrackIndexEntry entry) =>
@@ -101,6 +108,27 @@ internal sealed class TrackIndexEntry
 
 internal sealed class TrackIndex
 {
+    /// <summary>
+    /// The index of <paramref name="ownerId"/>'s live songs. Filters by owner explicitly and bypasses the
+    /// ambient query filter: its callers run in background work, where the request's user is gone and the
+    /// filter would fall back to <see cref="Guid.Empty"/>, match no song and so match nothing.
+    /// </summary>
+    public static async Task<TrackIndex> LoadAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+    {
+        var tracks = await db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
+            .Select(s => new TrackIndexEntry(
+                s.Id,
+                s.SpotifyId,
+                s.Artist,
+                s.Title,
+                s.EnrichmentStatus))
+            .ToListAsync(ct);
+        return new TrackIndex(tracks);
+    }
+
     public IReadOnlyList<TrackIndexEntry> Entries { get; }
     public Dictionary<string, TrackIndexEntry> BySpotifyId { get; }
     public Dictionary<string, TrackIndexEntry> ByNormalizedArtistTitle { get; }
