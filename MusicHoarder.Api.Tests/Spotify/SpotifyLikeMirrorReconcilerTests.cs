@@ -548,6 +548,36 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task A_song_takes_no_track_from_one_the_owner_dismissed_as_its_duplicate_though_they_share_an_isrc()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(2, liked: false, spotifyId: TrackId(2), isrc: "USSM11506105");
+        h.AddDuplicateLink(1, 2, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.Spotify.Saved.Add(TrackId(2));
+
+        await h.SweepAsync();
+
+        Assert.Contains(TrackId(1), h.Spotify.Saved);
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task Songs_the_owner_dismissed_as_duplicates_each_save_their_own_track_in_one_sweep()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), isrc: "USSM11506105");
+        h.AddDuplicateLink(1, 2, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+
+        await h.SweepAsync();
+
+        Assert.Equal(new[] { TrackId(1), TrackId(2) }, h.Spotify.Saved.OrderBy(x => x));
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(1)).SpotifyTrackId);
+        Assert.Equal(TrackId(2), (await h.MirrorAsync(2)).SpotifyTrackId);
+    }
+
+    [Fact]
     public async Task A_save_spotify_refused_does_not_pin_the_song_to_that_track()
     {
         var h = new Harness();
