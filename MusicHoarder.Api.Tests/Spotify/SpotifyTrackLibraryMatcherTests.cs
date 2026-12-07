@@ -125,6 +125,11 @@ public class SpotifyTrackLibraryMatcherTests
     [InlineData("Home (Part Two)", "Home [Pt. 2]", true)]
     [InlineData("Home (Part II)", "Home (Part 2)", true)]
     [InlineData("Mixtape (Vol. 1)", "Mixtape (Vol. 2)", false)]
+    [InlineData("Home (Part XII)", "Home (Part XI)", false)]
+    [InlineData("Home (Part XII)", "Home (Pt. 12)", true)]
+    [InlineData("Home (Part Twelve)", "Home (Part XII)", true)]
+    [InlineData("Mixtape (Vol. XL)", "Mixtape (Vol. 40)", true)]
+    [InlineData("Song (Parti Remake)", "Song", true)]
     [InlineData("Song (Part Two)", "Song", false)]
     [InlineData("Song (Bonus Track)", "Song", true)]
     public void FindBestMatch_PartNumberInBrackets_IsInLibraryOnlyAsThatPart(string liked, string owned, bool inLibrary)
@@ -150,6 +155,8 @@ public class SpotifyTrackLibraryMatcherTests
     [InlineData("Song (Live) - 2004 Remaster", "song live")]
     [InlineData("Song (feat. Guest - Live)", "song live")]
     [InlineData("Song (feat. A, B & C)", "song")]
+    [InlineData("Song - Live, 2004 Remaster (Paris)", "song live paris")]
+    [InlineData("Home - 2004 Remaster (Part Two)", "home part two")]
     public void VersionedTitle_KeepsWhatTellsRecordingsApart(string title, string expected) =>
         Assert.Equal(expected, SpotifyTrackLibraryMatcher.VersionedTitle(title));
 

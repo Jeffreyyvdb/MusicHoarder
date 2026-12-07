@@ -343,6 +343,55 @@ public partial class WishlistDownloadProcessorTests
     }
 
     [Fact]
+    public async Task ProcessBatch_SpotifyIdOnAHiddenCopyUnderACensoredKeeper_StillTriesTheIsrcRule()
+    {
+        // The copy carrying the liked Spotify id is no match, but a visible song with the same ISRC and title is.
+        await using var db = CreateDbContext();
+        var censoredKeeper = AddLibrarySong(db, "Travis Scott", "Antidote (Clean)");
+        AddCleanEditCheck(db, censoredKeeper, CleanEditVerdict.CleanMaster);
+        var hidden = AddLibrarySong(db, "Travis Scott", "Antidote", spotifyId: "3iqRfEJtelj2MXJe4TuTEB");
+        hidden.IsDuplicate = true;
+        hidden.DuplicateOfId = censoredKeeper.Id;
+        var visible = AddLibrarySong(db, "Travis Scott", "Antidote", isrc: "USSM11506105");
+        var liked = Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott, Someone Else", "Antidote", "USSM11506105");
+        db.WishlistItems.Add(liked);
+        await db.SaveChangesAsync();
+
+        await CreateProcessor(Recording([])).ProcessBatchAsync(db, Owner, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == liked.Id);
+        Assert.Equal((WishlistItemStatus.SkippedOwned, visible.Id), (item.Status, item.DownloadedSongId));
+    }
+
+    [Theory]
+    [InlineData("Travis Scott")]
+    [InlineData("Travis Scott, Someone Else")]
+    public async Task ProcessBatch_FirstHiddenCopyUnderACensoredKeeper_TheNextCopyStillLinksItsKeeper(string requestedArtist)
+    {
+        // By name (first case) or by ISRC (second): the lowest-id copy hides under a censored keeper, the next
+        // under an uncensored one, which is the song to link.
+        await using var db = CreateDbContext();
+        var censoredKeeper = AddLibrarySong(db, "Travis Scott", "Antidote (Clean)");
+        AddCleanEditCheck(db, censoredKeeper, CleanEditVerdict.MutedWords);
+        // Named so that it is no name match itself: only the second copy leads to it.
+        var keeper = AddLibrarySong(db, "Travis Scott", "Antidote - Rodeo Version");
+        var first = AddLibrarySong(db, "Travis Scott", "Antidote", isrc: "USSM11506105");
+        first.IsDuplicate = true;
+        first.DuplicateOfId = censoredKeeper.Id;
+        var second = AddLibrarySong(db, "Travis Scott", "Antidote", isrc: "USSM11506105");
+        second.IsDuplicate = true;
+        second.DuplicateOfId = keeper.Id;
+        var liked = Requested("3iqRfEJtelj2MXJe4TuTEB", requestedArtist, "Antidote", "USSM11506105");
+        db.WishlistItems.Add(liked);
+        await db.SaveChangesAsync();
+
+        await CreateProcessor(Recording([])).ProcessBatchAsync(db, Owner, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == liked.Id);
+        Assert.Equal((WishlistItemStatus.SkippedOwned, keeper.Id), (item.Status, item.DownloadedSongId));
+    }
+
+    [Fact]
     public async Task ProcessBatch_CachedMatchOnAHiddenCopyUnderACensoredKeeper_LinksTheCopyItself()
     {
         // The match cache already calls it owned; a censored keeper is no better a link than the copy it hides.
@@ -373,6 +422,7 @@ public partial class WishlistDownloadProcessorTests
     [Theory]
     [InlineData("Home (Part Two)", "Home (Part One)", false)]
     [InlineData("Home (Part Two)", "Home (Pt. 2)", true)]
+    [InlineData("Home (Part XII)", "Home (Part XI)", false)]
     public async Task ProcessBatch_PartNumberInBrackets_IsOwnedOnlyAsThatPart(string requested, string owned, bool skipped)
     {
         await using var db = CreateDbContext();
@@ -434,10 +484,27 @@ public partial class WishlistDownloadProcessorTests
         var byIsrc = AddLibrarySong(db, "The Game", "My Life", isrc: " usum7-0827154 ");
         var censored = AddLibrarySong(db, "Drake", "Rich Flex", isrc: "USUG12208614");
         AddCleanEditCheck(db, censored, CleanEditVerdict.CleanMaster);
+        // A found and a cached match on hidden copies, each linked to its keeper.
+        var sickoKeeper = AddLibrarySong(db, "Travis Scott", "SICKO MODE (Astroworld)");
+        var sickoCopy = AddLibrarySong(db, "Travis Scott", "SICKO MODE", spotifyId: "2xLMifQCjDGFmkHkpNLD9h");
+        var goosebumpsKeeper = AddLibrarySong(db, "Travis Scott", "goosebumps");
+        var goosebumpsCopy = AddLibrarySong(db, "Travis Scott", "goosebumps");
+        (sickoCopy.IsDuplicate, sickoCopy.DuplicateOfId) = (true, sickoKeeper.Id);
+        (goosebumpsCopy.IsDuplicate, goosebumpsCopy.DuplicateOfId) = (true, goosebumpsKeeper.Id);
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = Owner,
+            SpotifyTrackId = "6gBFPUFcJLzWGx4lenP6h2",
+            MatchStatus = (int)ComparisonMatchStatus.InLibrary,
+            MatchedSongId = goosebumpsCopy.Id,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
         var antidote = Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", "USSM11506105");
         var myLife = Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154");
         var richFlex = Requested("7uWIJXsugQIMaxcYXMxeZV", "Drake, 21 Savage", "Rich Flex", "USUG12208614");
-        db.WishlistItems.AddRange(antidote, myLife, richFlex);
+        var sicko = Requested("2xLMifQCjDGFmkHkpNLD9h", "Travis Scott, Drake", "SICKO MODE", isrc: null);
+        var goosebumps = Requested("6gBFPUFcJLzWGx4lenP6h2", "Travis Scott", "goosebumps", isrc: null);
+        db.WishlistItems.AddRange(antidote, myLife, richFlex, sicko, goosebumps);
         await db.SaveChangesAsync();
 
         var requests = new ConcurrentBag<DownloadRequest>();
@@ -447,6 +514,10 @@ public partial class WishlistDownloadProcessorTests
         Assert.Equal((WishlistItemStatus.SkippedOwned, byTitle.Id), (items[antidote.Id].Status, items[antidote.Id].DownloadedSongId));
         Assert.Equal((WishlistItemStatus.SkippedOwned, byIsrc.Id), (items[myLife.Id].Status, items[myLife.Id].DownloadedSongId));
         Assert.Equal(WishlistItemStatus.NotFound, items[richFlex.Id].Status);
+        Assert.Equal((WishlistItemStatus.SkippedOwned, sickoKeeper.Id), (items[sicko.Id].Status, items[sicko.Id].DownloadedSongId));
+        Assert.Equal(
+            (WishlistItemStatus.SkippedOwned, goosebumpsKeeper.Id),
+            (items[goosebumps.Id].Status, items[goosebumps.Id].DownloadedSongId));
         Assert.Equal(["7uWIJXsugQIMaxcYXMxeZV"], requests.Select(r => r.SpotifyTrackId));
     }
 

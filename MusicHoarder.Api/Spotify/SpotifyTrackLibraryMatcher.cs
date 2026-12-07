@@ -108,8 +108,11 @@ public static partial class SpotifyTrackLibraryMatcher
         if (string.IsNullOrWhiteSpace(title))
             return string.Empty;
         var kept = BareFeaturingPattern().Replace(title, "");
-        // Brackets first, so a trailing " - " part never swallows a bracketed edition label after it.
-        kept = BracketedPartPattern().Replace(kept, m => $" {VersionWords(m.Groups["part"].Value)} ");
+        // Brackets first, so a trailing " - " part never swallows a bracketed edition label after it. What a
+        // group keeps stays its own piece of that part, so "Song - 2004 Remaster (Paris)" keeps "Paris".
+        kept = BracketedPartPattern().Replace(kept, m => VersionWords(m.Groups["part"].Value) is { Length: > 0 } words
+            ? $" ; {words} ; "
+            : " ");
         kept = DashPartPattern().Replace(kept, m => $" {VersionWords(m.Groups["part"].Value)} ");
         return TitleNormalizer.NormalizeArtistKey(kept);
     }
@@ -155,19 +158,36 @@ public static partial class SpotifyTrackLibraryMatcher
         _ => "part",
     };
 
-    private static string FoldNumber(string n) => n.ToLowerInvariant() switch
+    private static readonly string[] NumberWords =
+    [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    ];
+
+    // A number as digits, spelled out or in Roman numerals (up to 99, all PartNumberPattern accepts) → digits.
+    private static string FoldNumber(string n)
     {
-        "one" or "i" => "1",
-        "two" or "ii" => "2",
-        "three" or "iii" => "3",
-        "four" or "iv" => "4",
-        "five" or "v" => "5",
-        "six" or "vi" => "6",
-        "seven" or "vii" => "7",
-        "eight" or "viii" => "8",
-        "nine" or "ix" => "9",
-        "ten" or "x" => "10",
-        var other => other.TrimStart('0') is { Length: > 0 } digits ? digits : "0",
+        n = n.ToLowerInvariant();
+        if (char.IsAsciiDigit(n[0]))
+            return n.TrimStart('0') is { Length: > 0 } digits ? digits : "0";
+        if (Array.IndexOf(NumberWords, n) is >= 0 and var word)
+            return word.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var value = 0;
+        for (var i = 0; i < n.Length; i++)
+        {
+            var digit = RomanDigit(n[i]);
+            value += i + 1 < n.Length && digit < RomanDigit(n[i + 1]) ? -digit : digit;
+        }
+        return value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static int RomanDigit(char c) => c switch
+    {
+        'i' => 1,
+        'v' => 5,
+        'x' => 10,
+        'l' => 50,
+        _ => 100,
     };
 
     [GeneratedRegex(@"\((?<part>[^)]*)\)|\[(?<part>[^\]]*)\]")]
@@ -186,7 +206,7 @@ public static partial class SpotifyTrackLibraryMatcher
     private static partial Regex FeaturingPartPattern();
 
     [GeneratedRegex(
-        @"\b(?<kind>part|pt|vol|volume|chapter)\.?\s*(?<n>\d+|one|two|three|four|five|six|seven|eight|nine|ten|i{1,3}|iv|vi{0,3}|ix|x)\b",
+        @"\b(?<kind>part|pt|vol|volume|chapter)(?:\.\s*|\s+)(?<n>\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})(?<=[ivxlc]))\b",
         RegexOptions.IgnoreCase)]
     private static partial Regex PartNumberPattern();
 

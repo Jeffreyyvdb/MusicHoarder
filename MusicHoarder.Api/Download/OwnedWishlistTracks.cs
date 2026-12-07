@@ -28,8 +28,8 @@ namespace MusicHoarder.Api.Download;
 /// <para>
 /// Under either rule a song whose file was found to be a clean master or to have words muted
 /// (<see cref="CleanEditCheck"/>) does not count: the owner does not have the recording as released. A match
-/// on a copy that duplicate detection hid is linked to its keeper instead, the song the owner sees; when
-/// that keeper is the censored one, the request is not owned and downloads.
+/// on a copy that duplicate detection hid is linked to its keeper instead, the song the owner sees, and a
+/// copy whose keeper is censored does not count either.
 /// </para>
 /// </summary>
 internal static class OwnedWishlistTracks
@@ -49,6 +49,12 @@ internal static class OwnedWishlistTracks
             return owned;
 
         var censored = await CensoredAsync(db, ownerId, ct);
+        var keepers = await HiddenCopyKeepers(db, ownerId).ToDictionaryAsync(k => k.Copy, k => k.Keeper, ct);
+        // A match links the song the owner sees, so a copy whose keeper is censored is no match at all, and
+        // the search goes on to the next candidate and the next rule.
+        bool Eligible(int songId) =>
+            !censored.Contains(songId) && !(keepers.TryGetValue(songId, out var keeper) && censored.Contains(keeper));
+        int Linked(int songId) => keepers.TryGetValue(songId, out var keeper) ? keeper : songId;
 
         if (checkable.Any(w => w.SpotifyTrackId != null))
         {
@@ -57,8 +63,8 @@ internal static class OwnedWishlistTracks
             {
                 if (item.SpotifyTrackId is { } spotifyId
                     && SpotifyTrackLibraryMatcher.FindExactMatch(
-                        spotifyId, item.Artist, item.Title, index, e => !censored.Contains(e.Id)) is { } match)
-                    owned[item.Id] = match.Entry.Id;
+                        spotifyId, item.Artist, item.Title, index, e => Eligible(e.Id)) is { } match)
+                    owned[item.Id] = Linked(match.Entry.Id);
             }
         }
 
@@ -68,7 +74,7 @@ internal static class OwnedWishlistTracks
             .Where(x => x.Isrc.Length > 0)
             .ToList();
         if (byIsrc.Count == 0)
-            return await WithKeepersAsync(db, ownerId, owned, censored, ct);
+            return owned;
 
         // Normalized in the query the way ProviderIdentity.NormalizeIsrc does it, so a stored " usa-aa0600002 "
         // still finds USAAA0600002.
@@ -91,30 +97,13 @@ internal static class OwnedWishlistTracks
             if (title.Length == 0)
                 continue;
             var song = songs.FirstOrDefault(s =>
-                !censored.Contains(s.Id)
+                Eligible(s.Id)
                 && ProviderIdentity.NormalizeIsrc(s.Isrc) == isrc
                 && SpotifyTrackLibraryMatcher.VersionedTitle(s.Title) == title);
             if (song is not null)
-                owned[item.Id] = song.Id;
+                owned[item.Id] = Linked(song.Id);
         }
 
-        return await WithKeepersAsync(db, ownerId, owned, censored, ct);
-    }
-
-    // A match on a hidden copy moves to its keeper, or is dropped when the keeper the owner sees is censored.
-    private static async Task<Dictionary<int, int>> WithKeepersAsync(
-        MusicHoarderDbContext db, Guid ownerId, Dictionary<int, int> owned, HashSet<int> censored, CancellationToken ct)
-    {
-        var keepers = await HiddenCopyKeepersAsync(db, ownerId, owned.Values, ct);
-        foreach (var (itemId, songId) in owned.ToList())
-        {
-            if (!keepers.TryGetValue(songId, out var keeper))
-                continue;
-            if (censored.Contains(keeper))
-                owned.Remove(itemId);
-            else
-                owned[itemId] = keeper;
-        }
         return owned;
     }
 
@@ -149,14 +138,25 @@ internal static class OwnedWishlistTracks
         var ids = songIds.Distinct().ToList();
         if (ids.Count == 0)
             return [];
-        return await db.Songs
+        return await HiddenCopyKeepers(db, ownerId)
+            .Where(k => ids.Contains(k.Copy))
+            .ToDictionaryAsync(k => k.Copy, k => k.Keeper, ct);
+    }
+
+    // Each of the owner's songs that duplicate detection hid, with its keeper when that is a live song of theirs.
+    private static IQueryable<HiddenCopy> HiddenCopyKeepers(MusicHoarderDbContext db, Guid ownerId) =>
+        db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.OwnerUserId == ownerId
-                && ids.Contains(s.Id)
                 && s.IsDuplicate
                 && s.DuplicateOf != null
                 && s.DuplicateOf.OwnerUserId == ownerId
                 && s.DuplicateOf.DeletedAtUtc == null)
-            .ToDictionaryAsync(s => s.Id, s => s.DuplicateOfId!.Value, ct);
+            .Select(s => new HiddenCopy { Copy = s.Id, Keeper = s.DuplicateOfId!.Value });
+
+    private sealed class HiddenCopy
+    {
+        public int Copy { get; init; }
+        public int Keeper { get; init; }
     }
 }
