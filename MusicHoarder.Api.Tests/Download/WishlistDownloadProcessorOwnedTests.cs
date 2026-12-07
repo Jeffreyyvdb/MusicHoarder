@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Download;
@@ -315,6 +316,91 @@ public partial class WishlistDownloadProcessorTests
         Assert.Equal((WishlistItemStatus.SkippedOwned, keeper.Id), (item.Status, item.DownloadedSongId));
         var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == keeper.Id);
         Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);
+    }
+
+    [Theory]
+    [InlineData("3iqRfEJtelj2MXJe4TuTEB", null)]
+    [InlineData(null, "USSM11506105")]
+    public async Task ProcessBatch_OnlyAnUncensoredHiddenCopyUnderACensoredKeeper_StillDownloads(
+        string? hiddenSpotifyId, string? isrc)
+    {
+        // The song the owner sees is the clean master; the explicit file is hidden as its duplicate. Linking
+        // the keeper would claim the explicit track is in the library, so the request downloads, as it did
+        // before the owned check.
+        await using var db = CreateDbContext();
+        var keeper = AddLibrarySong(db, "Travis Scott", "Antidote (Rodeo)", isrc: isrc);
+        AddCleanEditCheck(db, keeper, CleanEditVerdict.CleanMaster);
+        var hidden = AddLibrarySong(db, "Travis Scott", "Antidote", spotifyId: hiddenSpotifyId, isrc: isrc);
+        hidden.IsDuplicate = true;
+        hidden.DuplicateOfId = keeper.Id;
+        db.WishlistItems.Add(Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott, Someone Else", "Antidote", isrc));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Single(requests);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_CachedMatchOnAHiddenCopyUnderACensoredKeeper_LinksTheCopyItself()
+    {
+        // The match cache already calls it owned; a censored keeper is no better a link than the copy it hides.
+        await using var db = CreateDbContext();
+        var keeper = AddLibrarySong(db, "Travis Scott", "Antidote");
+        AddCleanEditCheck(db, keeper, CleanEditVerdict.MutedWords);
+        var hidden = AddLibrarySong(db, "Travis Scott", "Antidote");
+        hidden.IsDuplicate = true;
+        hidden.DuplicateOfId = keeper.Id;
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = Owner,
+            SpotifyTrackId = "3iqRfEJtelj2MXJe4TuTEB",
+            MatchStatus = (int)ComparisonMatchStatus.InLibrary,
+            MatchedSongId = hidden.Id,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        var liked = Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", isrc: null);
+        db.WishlistItems.Add(liked);
+        await db.SaveChangesAsync();
+
+        await CreateProcessor(Recording([])).ProcessBatchAsync(db, Owner, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == liked.Id);
+        Assert.Equal((WishlistItemStatus.SkippedOwned, hidden.Id), (item.Status, item.DownloadedSongId));
+    }
+
+    [Theory]
+    [InlineData("Home (Part Two)", "Home (Part One)", false)]
+    [InlineData("Home (Part Two)", "Home (Pt. 2)", true)]
+    public async Task ProcessBatch_PartNumberInBrackets_IsOwnedOnlyAsThatPart(string requested, string owned, bool skipped)
+    {
+        await using var db = CreateDbContext();
+        AddLibrarySong(db, "Edward Sharpe & The Magnetic Zeros", owned);
+        db.WishlistItems.Add(Requested("7new0SpotifyIdHomePartTwo", "Edward Sharpe & The Magnetic Zeros", requested, isrc: null));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal(skipped ? 0 : 1, requests.Count);
+    }
+
+    [Theory]
+    [InlineData("Song (Live at Wembley, 2004 Remaster)", "Song (Live at Wembley)")]
+    [InlineData("Song - Live (2004 Remaster)", "Song (Live) - 2004 Remaster")]
+    [InlineData("Song (feat. Guest - Live)", "Song - Live")]
+    public async Task ProcessBatch_SameIsrcAndVersionUnderAnEditionLabel_IsSkipped(string requested, string owned)
+    {
+        await using var db = CreateDbContext();
+        AddLibrarySong(db, "Artist", owned, isrc: "GBAAA0400001");
+        db.WishlistItems.Add(Requested("4new0SpotifyIdLiveTake", "Artist, Guest", requested, "GBAAA0400001"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Empty(requests);
     }
 
     [Theory]

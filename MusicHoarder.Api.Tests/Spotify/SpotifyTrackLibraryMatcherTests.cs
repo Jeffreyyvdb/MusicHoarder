@@ -121,6 +121,23 @@ public class SpotifyTrackLibraryMatcherTests
     }
 
     [Theory]
+    [InlineData("Home (Part Two)", "Home (Part One)", false)]
+    [InlineData("Home (Part Two)", "Home [Pt. 2]", true)]
+    [InlineData("Home (Part II)", "Home (Part 2)", true)]
+    [InlineData("Mixtape (Vol. 1)", "Mixtape (Vol. 2)", false)]
+    [InlineData("Song (Part Two)", "Song", false)]
+    [InlineData("Song (Bonus Track)", "Song", true)]
+    public void FindBestMatch_PartNumberInBrackets_IsInLibraryOnlyAsThatPart(string liked, string owned, bool inLibrary)
+    {
+        var likedSong = MakeLikedSong("no-match-id", "Artist", liked);
+        var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", owned, EnrichmentStatus.Matched));
+
+        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.Equal(inLibrary, status == ComparisonMatchStatus.InLibrary);
+    }
+
+    [Theory]
     [InlineData("Dreams - 2004 Remaster", "dreams")]
     [InlineData("Dreams (2004 Remaster)", "dreams")]
     [InlineData("My Life (feat. Lil Wayne)", "my life")]
@@ -128,6 +145,11 @@ public class SpotifyTrackLibraryMatcherTests
     [InlineData("Home - Part Two", "home part two")]
     [InlineData("Antidote (Alice Remix)", "antidote alice remix")]
     [InlineData("Notorious B.I.G. (feat. Lil' Kim & Puff Daddy) - 2005 Remaster", "notorious big")]
+    [InlineData("Song (Live at Wembley, 2004 Remaster)", "song live at wembley")]
+    [InlineData("Song - Live (2004 Remaster)", "song live")]
+    [InlineData("Song (Live) - 2004 Remaster", "song live")]
+    [InlineData("Song (feat. Guest - Live)", "song live")]
+    [InlineData("Song (feat. A, B & C)", "song")]
     public void VersionedTitle_KeepsWhatTellsRecordingsApart(string title, string expected) =>
         Assert.Equal(expected, SpotifyTrackLibraryMatcher.VersionedTitle(title));
 

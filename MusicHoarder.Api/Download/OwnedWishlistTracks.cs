@@ -28,12 +28,16 @@ namespace MusicHoarder.Api.Download;
 /// <para>
 /// Under either rule a song whose file was found to be a clean master or to have words muted
 /// (<see cref="CleanEditCheck"/>) does not count: the owner does not have the recording as released. A match
-/// on a copy that duplicate detection hid is linked to its keeper instead (<see cref="KeepersAsync"/>).
+/// on a copy that duplicate detection hid is linked to its keeper instead, the song the owner sees; when
+/// that keeper is the censored one, the request is not owned and downloads.
 /// </para>
 /// </summary>
 internal static class OwnedWishlistTracks
 {
-    /// <summary>Item id → the owner's song for each item of <paramref name="items"/> the library already has.</summary>
+    /// <summary>
+    /// Item id → the owner's song for each item of <paramref name="items"/> the library already has, as the
+    /// keeper when the match is a copy duplicate detection hid.
+    /// </summary>
     public static async Task<Dictionary<int, int>> FindAsync(
         MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<WishlistItem> items, CancellationToken ct)
     {
@@ -44,12 +48,7 @@ internal static class OwnedWishlistTracks
         if (checkable.Count == 0)
             return owned;
 
-        var censored = (await db.CleanEditChecks
-            .IgnoreQueryFilters()
-            .Where(c => c.OwnerUserId == ownerId
-                && (c.Verdict == CleanEditVerdict.CleanMaster || c.Verdict == CleanEditVerdict.MutedWords))
-            .Select(c => c.SongId)
-            .ToListAsync(ct)).ToHashSet();
+        var censored = await CensoredAsync(db, ownerId, ct);
 
         if (checkable.Any(w => w.SpotifyTrackId != null))
         {
@@ -69,7 +68,7 @@ internal static class OwnedWishlistTracks
             .Where(x => x.Isrc.Length > 0)
             .ToList();
         if (byIsrc.Count == 0)
-            return owned;
+            return await WithKeepersAsync(db, ownerId, owned, censored, ct);
 
         // Normalized in the query the way ProviderIdentity.NormalizeIsrc does it, so a stored " usa-aa0600002 "
         // still finds USAAA0600002.
@@ -99,15 +98,52 @@ internal static class OwnedWishlistTracks
                 owned[item.Id] = song.Id;
         }
 
+        return await WithKeepersAsync(db, ownerId, owned, censored, ct);
+    }
+
+    // A match on a hidden copy moves to its keeper, or is dropped when the keeper the owner sees is censored.
+    private static async Task<Dictionary<int, int>> WithKeepersAsync(
+        MusicHoarderDbContext db, Guid ownerId, Dictionary<int, int> owned, HashSet<int> censored, CancellationToken ct)
+    {
+        var keepers = await HiddenCopyKeepersAsync(db, ownerId, owned.Values, ct);
+        foreach (var (itemId, songId) in owned.ToList())
+        {
+            if (!keepers.TryGetValue(songId, out var keeper))
+                continue;
+            if (censored.Contains(keeper))
+                owned.Remove(itemId);
+            else
+                owned[itemId] = keeper;
+        }
         return owned;
     }
 
     /// <summary>
     /// The visible keeper of each of <paramref name="songIds"/> that duplicate detection hid, when that keeper
-    /// is one of <paramref name="ownerId"/>'s live songs. A skipped request linked to the hidden copy would
-    /// promote it out of album fill and leave the keeper, the song the owner actually sees, where it was.
+    /// is one of <paramref name="ownerId"/>'s live songs and not a censored copy. A skipped request linked to
+    /// the hidden copy would promote it out of album fill and leave the keeper, the song the owner actually
+    /// sees, where it was; a censored keeper is no better a link than the uncensored copy it hides.
     /// </summary>
     public static async Task<Dictionary<int, int>> KeepersAsync(
+        MusicHoarderDbContext db, Guid ownerId, IEnumerable<int> songIds, CancellationToken ct)
+    {
+        var keepers = await HiddenCopyKeepersAsync(db, ownerId, songIds, ct);
+        if (keepers.Count == 0)
+            return keepers;
+        var censored = await CensoredAsync(db, ownerId, ct);
+        return keepers.Where(k => !censored.Contains(k.Value)).ToDictionary();
+    }
+
+    // Songs whose file was found to be a clean master or to have words muted.
+    private static async Task<HashSet<int>> CensoredAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct) =>
+        (await db.CleanEditChecks
+            .IgnoreQueryFilters()
+            .Where(c => c.OwnerUserId == ownerId
+                && (c.Verdict == CleanEditVerdict.CleanMaster || c.Verdict == CleanEditVerdict.MutedWords))
+            .Select(c => c.SongId)
+            .ToListAsync(ct)).ToHashSet();
+
+    private static async Task<Dictionary<int, int>> HiddenCopyKeepersAsync(
         MusicHoarderDbContext db, Guid ownerId, IEnumerable<int> songIds, CancellationToken ct)
     {
         var ids = songIds.Distinct().ToList();

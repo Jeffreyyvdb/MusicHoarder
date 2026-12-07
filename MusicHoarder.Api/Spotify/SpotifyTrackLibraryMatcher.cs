@@ -68,8 +68,10 @@ public static partial class SpotifyTrackLibraryMatcher
     /// version qualifiers (<see cref="VersionQualifier"/>). The normalizer drops a title's parentheses, so
     /// without that check "Song (Live)" would satisfy a request for the studio "Song"; and when the title
     /// carries such a qualifier, the words naming it must match too (<see cref="VersionedTitle"/>), so "Song
-    /// (Alice Remix)" is not "Song (Bob Remix)". Null when at best a fuzzy match is left, which never counts
-    /// as owning the track. <paramref name="eligible"/> leaves songs out, such as a censored copy.
+    /// (Alice Remix)" is not "Song (Bob Remix)". A part or volume number in brackets is kept apart the same
+    /// way (<see cref="PartNumbers"/>): "Home (Part One)" is not "Home (Part Two)". Null when at best a fuzzy
+    /// match is left, which never counts as owning the track. <paramref name="eligible"/> leaves songs out,
+    /// such as a censored copy.
     /// </summary>
     internal static (TrackIndexEntry Entry, double Confidence)? FindExactMatch(
         string spotifyId, string? artist, string? title, TrackIndex index, Func<TrackIndexEntry, bool>? eligible = null)
@@ -83,47 +85,110 @@ public static partial class SpotifyTrackLibraryMatcher
             return null;
         var qualifiers = VersionQualifier.Detect(title);
         var version = (qualifiers & VersionQualifier.StrongMask) != 0 ? VersionedTitle(title) : null;
+        var parts = PartNumbers(title);
         var nameMatch = byName.FirstOrDefault(e =>
             VersionQualifier.Compare(qualifiers, e.Qualifiers)
             && (version is null || VersionedTitle(e.Title) == version)
+            && PartNumbers(e.Title) == parts
             && eligible(e));
         return nameMatch is null ? null : (nameMatch, 0.95);
     }
 
     /// <summary>
     /// A title with the words that tell recordings apart kept: case, diacritics and punctuation folded as
-    /// <see cref="TitleNormalizer.NormalizeArtistKey"/> does, featuring credits dropped, and a bracketed group
-    /// or trailing " - " part dropped only when all it names is an edition (<c>2004 Remaster</c>,
-    /// <c>Deluxe</c>, <c>Radio Edit</c>). Anything else stays: "Song (Alice Remix)", "Song - Live" and
-    /// "Home - Part Two" keep their names, while "Dreams - 2004 Remaster" and "Dreams (2004 Remaster)" both
-    /// come out as "dreams".
+    /// <see cref="TitleNormalizer.NormalizeArtistKey"/> does, featuring credits dropped, and edition labels
+    /// (<c>2004 Remaster</c>, <c>Deluxe</c>, <c>Radio Edit</c>) dropped from each bracketed group and trailing
+    /// " - " part, down to the comma- or dash-separated piece. Anything else stays: "Song (Alice Remix)",
+    /// "Song - Live" and "Home - Part Two" keep their names, while "Dreams - 2004 Remaster" and "Dreams (2004
+    /// Remaster)" both come out as "dreams", and "Song (Live) - 2004 Remaster", "Song - Live (2004 Remaster)"
+    /// and "Song (feat. X - Live)" all as "song live".
     /// </summary>
     internal static string VersionedTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title))
             return string.Empty;
         var kept = BareFeaturingPattern().Replace(title, "");
-        kept = TitlePartPattern().Replace(kept, m =>
-        {
-            var part = m.Groups["part"].Value;
-            return NamesOnlyAnEdition(part) ? " " : $" {part} ";
-        });
+        // Brackets first, so a trailing " - " part never swallows a bracketed edition label after it.
+        kept = BracketedPartPattern().Replace(kept, m => $" {VersionWords(m.Groups["part"].Value)} ");
+        kept = DashPartPattern().Replace(kept, m => $" {VersionWords(m.Groups["part"].Value)} ");
         return TitleNormalizer.NormalizeArtistKey(kept);
     }
 
-    private static bool NamesOnlyAnEdition(string part)
+    // The pieces of a title part that name a version: "Live at Wembley, 2004 Remaster" → "Live at Wembley".
+    private static string VersionWords(string part)
     {
-        if (FeaturingPartPattern().IsMatch(part))
-            return true;
-        var qualifiers = VersionQualifier.Detect(part);
+        // A featuring credit runs to the next " - ", commas and all: "feat. A, B & C - Live" → "Live".
+        if (FeaturingPartPattern().Match(part) is { Success: true } credit)
+        {
+            var dash = DashSeparatorPattern().Match(part, credit.Length);
+            part = dash.Success ? part[(dash.Index + dash.Length)..] : "";
+        }
+        var pieces = PieceSeparatorPattern().Split(part).Where(p => !string.IsNullOrWhiteSpace(p) && !NamesOnlyAnEdition(p));
+        return string.Join(' ', pieces);
+    }
+
+    private static bool NamesOnlyAnEdition(string piece)
+    {
+        var qualifiers = VersionQualifier.Detect(piece);
         return qualifiers != VersionQualifiers.None && (qualifiers & VersionQualifier.StrongMask) == 0;
     }
 
-    [GeneratedRegex(@"\((?<part>[^)]*)\)|\[(?<part>[^\]]*)\]|\s-\s(?<part>.+)$")]
-    private static partial Regex TitlePartPattern();
+    /// <summary>
+    /// The part, volume and chapter numbers a title's brackets name, folded so "(Pt. 2)", "(Part Two)" and
+    /// "(Part II)" agree: empty for a title that names none. The search normalizer drops brackets, so without
+    /// this "Home (Part One)" and "Home (Part Two)" share a name.
+    /// </summary>
+    internal static string PartNumbers(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return string.Empty;
+        var numbers = BracketedPartPattern().Matches(title)
+            .SelectMany(m => PartNumberPattern().Matches(m.Groups["part"].Value))
+            .Select(m => $"{FoldKind(m.Groups["kind"].Value)} {FoldNumber(m.Groups["n"].Value)}");
+        return string.Join(' ', numbers);
+    }
+
+    private static string FoldKind(string kind) => kind.ToLowerInvariant() switch
+    {
+        "vol" or "volume" => "vol",
+        "chapter" => "chapter",
+        _ => "part",
+    };
+
+    private static string FoldNumber(string n) => n.ToLowerInvariant() switch
+    {
+        "one" or "i" => "1",
+        "two" or "ii" => "2",
+        "three" or "iii" => "3",
+        "four" or "iv" => "4",
+        "five" or "v" => "5",
+        "six" or "vi" => "6",
+        "seven" or "vii" => "7",
+        "eight" or "viii" => "8",
+        "nine" or "ix" => "9",
+        "ten" or "x" => "10",
+        var other => other.TrimStart('0') is { Length: > 0 } digits ? digits : "0",
+    };
+
+    [GeneratedRegex(@"\((?<part>[^)]*)\)|\[(?<part>[^\]]*)\]")]
+    private static partial Regex BracketedPartPattern();
+
+    [GeneratedRegex(@"\s-\s(?<part>.+)$")]
+    private static partial Regex DashPartPattern();
+
+    [GeneratedRegex(@"\s-\s")]
+    private static partial Regex DashSeparatorPattern();
+
+    [GeneratedRegex(@",|;|/|\s-\s")]
+    private static partial Regex PieceSeparatorPattern();
 
     [GeneratedRegex(@"^\s*(feat\.?|ft\.?|featuring|with)\s", RegexOptions.IgnoreCase)]
     private static partial Regex FeaturingPartPattern();
+
+    [GeneratedRegex(
+        @"\b(?<kind>part|pt|vol|volume|chapter)\.?\s*(?<n>\d+|one|two|three|four|five|six|seven|eight|nine|ten|i{1,3}|iv|vi{0,3}|ix|x)\b",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex PartNumberPattern();
 
     // A featuring credit outside brackets, up to the next bracket or " - " part.
     [GeneratedRegex(@"\s(feat\.?|ft\.?|featuring)\s[^()\[\]]*?(?=\s*[(\[]|\s-\s|$)", RegexOptions.IgnoreCase)]
