@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MusicHoarder.Api.Spotify;
 
 public interface ISpotifyApiService
@@ -56,7 +58,17 @@ public record SpotifyLikedSongsResponse(
     int Total,
     int Offset,
     int Limit,
-    IReadOnlyList<SpotifyTrackItem> Items);
+    IReadOnlyList<SpotifyTrackItem> Items,
+    [property: JsonIgnore] int? EntryCount = null)
+{
+    /// <summary>
+    /// How many entries Spotify sent on this page, counting the ones <see cref="Items"/> leaves out
+    /// (a track no longer available, a local file: no id). Paging advances by this; a page whose
+    /// every entry was left out is not the end of the list.
+    /// </summary>
+    [JsonIgnore]
+    public int Entries => EntryCount ?? Items.Count;
+}
 
 public record SpotifyPlaylistItem(
     string SpotifyId,
@@ -73,7 +85,17 @@ public record SpotifyPlaylistTracksResponse(
     int Total,
     int Offset,
     int Limit,
-    IReadOnlyList<SpotifyTrackItem> Items);
+    IReadOnlyList<SpotifyTrackItem> Items,
+    [property: JsonIgnore] int? EntryCount = null)
+{
+    /// <summary>
+    /// How many entries Spotify sent on this page, counting the ones <see cref="Items"/> leaves out
+    /// (a track no longer available, a local file: no id). Paging advances by this; a page whose
+    /// every entry was left out is not the end of the list.
+    /// </summary>
+    [JsonIgnore]
+    public int Entries => EntryCount ?? Items.Count;
+}
 
 /// <summary>
 /// One Spotify account's Liked Songs, reached with the token that named the account. It never refreshes

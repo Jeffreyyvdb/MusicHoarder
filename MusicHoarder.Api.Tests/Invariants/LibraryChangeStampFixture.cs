@@ -66,14 +66,22 @@ internal static class LibraryChangeStampFixture
         db.SongMusicVideos.AddRange(Video(1, 1), Video(2, 4), Video(3, 7), Video(4, 8));
 
         db.WishlistSources.AddRange(
-            new WishlistSource { Id = 1, OwnerUserId = A, SourceType = WishlistSourceType.Playlist, Name = "Mix", CreatedAtUtc = T },
-            new WishlistSource { Id = 2, OwnerUserId = X, SourceType = WishlistSourceType.LikedSongs, Name = "Ex likes", CreatedAtUtc = T });
+            new WishlistSource { Id = 1, OwnerUserId = A, SourceType = WishlistSourceType.Playlist, Name = "Mix", CreatedAtUtc = T, TracksRecordedAtUtc = T },
+            new WishlistSource { Id = 2, OwnerUserId = X, SourceType = WishlistSourceType.LikedSongs, Name = "Ex likes", CreatedAtUtc = T },
+            new WishlistSource { Id = 3, OwnerUserId = A, SourceType = WishlistSourceType.LikedSongs, Name = "Ay likes", CreatedAtUtc = T });
 
         db.WishlistItems.AddRange(
             Item(1, A, source: 1, song: 1),
             Item(2, A, source: 1, song: null),
             Item(3, X, source: 2, song: 7),
             Item(4, X, source: 2, song: 1));
+
+        // Song 1 is on its playlist and in Liked Songs; leaving the playlist credits it to the like.
+        db.WishlistSourceTracks.AddRange(
+            new WishlistSourceTrack { Id = 1, WishlistSourceId = 1, Position = 0, WishlistItemId = 1 },
+            new WishlistSourceTrack { Id = 2, WishlistSourceId = 1, Position = 1, WishlistItemId = 2 },
+            new WishlistSourceTrack { Id = 3, WishlistSourceId = 3, Position = 0, WishlistItemId = 1 },
+            new WishlistSourceTrack { Id = 4, WishlistSourceId = 2, Position = 0, WishlistItemId = 3 });
 
         db.SpotifyTrackLibraryMatches.AddRange(
             Match(A, "sp1", SpotifyLibraryComparisonService.SourceLikedSync, matched: 1, added: T.AddDays(-3)),

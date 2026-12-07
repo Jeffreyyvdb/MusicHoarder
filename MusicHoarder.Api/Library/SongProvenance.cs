@@ -202,7 +202,7 @@ public static class SongProvenanceService
             "Already in your music folder when a scan found it — nothing was downloaded."),
         ProvenanceReason.SpotifyLiked => (
             "Liked on Spotify",
-            "In your Spotify Liked Songs, so the wishlist downloaded it."),
+            "In your Spotify Liked Songs, which you sync to the wishlist."),
         ProvenanceReason.SpotifyPlaylist => (
             detail is null ? "From a Spotify playlist" : $"From Spotify playlist {Quote(detail)}",
             "On a Spotify playlist you sync to the wishlist, so the wishlist downloaded it."),

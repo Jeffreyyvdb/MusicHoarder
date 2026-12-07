@@ -54,46 +54,96 @@ public sealed class SpotifySaveDates
     /// </param>
     /// <remarks>
     /// Both library lists call this, and both answer <c>304</c> from <see cref="LibraryChangeStamp"/>:
-    /// it covers the caller's wishlist sources, their items that link a song, and their liked-songs
-    /// matches that carry a date — the three reads below, filter for filter. Widen one of them, or
-    /// read another table, and the stamp has to follow.
+    /// it covers the caller's wishlist sources, their items that link a song, the tracks their sources
+    /// list, and their liked-songs matches that carry a date: the reads below, filter for filter.
+    /// Widen one of them, or read another table, and the stamp has to follow.
     /// </remarks>
     public static async Task<SpotifySaveDates> LoadAsync(MusicHoarderDbContext db, CancellationToken ct, bool allTenants = false)
     {
         IQueryable<WishlistSource> sourceRows = db.WishlistSources.AsNoTracking();
         IQueryable<WishlistItem> itemRows = db.WishlistItems.AsNoTracking();
         IQueryable<SpotifyTrackLibraryMatch> matchRows = db.SpotifyTrackLibraryMatches.AsNoTracking();
+        IQueryable<WishlistSourceTrack> listingRows = db.WishlistSourceTracks.AsNoTracking();
         if (allTenants)
         {
             sourceRows = sourceRows.IgnoreQueryFilters();
             itemRows = itemRows.IgnoreQueryFilters().ExcludingDemoTenant();
             matchRows = matchRows.IgnoreQueryFilters();
+            listingRows = listingRows.IgnoreQueryFilters();
         }
 
         var sources = await sourceRows
-            .Select(s => new { s.Id, s.SourceType, s.Name })
-            .ToDictionaryAsync(s => s.Id, s => (s.SourceType, s.Name), ct);
+            .Select(s => new { s.Id, s.OwnerUserId, s.SourceType, s.Name, Recorded = s.TracksRecordedAtUtc != null })
+            .ToDictionaryAsync(s => s.Id, ct);
 
-        var links = (await itemRows
-                .Where(w => w.DownloadedSongId != null)
-                .Select(w => new { SongId = w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album })
-                .ToListAsync(ct))
-            .GroupBy(w => w.SongId)
-            .ToDictionary(
-                g => g.Key,
-                g => SongOriginResolver.Best(g.Select(w =>
-                {
-                    var source = w.WishlistSourceId is { } id && sources.TryGetValue(id, out var s)
-                        ? ((WishlistSourceType?)s.SourceType, s.Name)
-                        : (null, null);
-                    return new WishlistLink(source.Item1, source.Item2, w.SourceUrl, w.SpotifyAddedAtUtc, w.Origin, w.Album);
-                })));
+        var items = await itemRows
+            .Where(w => w.DownloadedSongId != null)
+            .Select(w => new { w.Id, w.OwnerUserId, SongId = w.DownloadedSongId!.Value, w.WishlistSourceId, w.SpotifyTrackId, w.SpotifyAddedAtUtc, w.SourceUrl, w.Origin, w.Album })
+            .ToListAsync(ct);
+
+        // An item can move to Liked Songs only from a source that was read in full and is not Liked
+        // Songs itself. An item with no source stays put: a deleted source and a pasted Spotify link
+        // leave the same row behind. Only movable items' listings are read, and none when no Liked
+        // Songs is synced at all.
+        bool MayMove(int? sourceId) => sourceId is { } id
+            && sources.TryGetValue(id, out var s) && s.Recorded && s.SourceType != WishlistSourceType.LikedSongs;
+        var candidateIds = sources.Values.Any(s => s.SourceType == WishlistSourceType.LikedSongs)
+            ? items.Where(w => w.SpotifyTrackId != null && MayMove(w.WishlistSourceId)).Select(w => w.Id).ToList()
+            : [];
+        var listings = candidateIds.Count == 0
+            ? []
+            : await listingRows
+                .Where(t => candidateIds.Contains(t.WishlistItemId))
+                .Select(t => new ItemListing(t.WishlistItemId, t.WishlistSourceId))
+                .ToListAsync(ct);
+        var listedBy = listings.ToLookup(t => t.ItemId, t => t.SourceId);
 
         var likedRows = await matchRows
             .Where(m => m.Source == SpotifyLibraryComparisonService.SourceLikedSync
                 && m.SpotifyAddedAtUtc != null)
             .Select(m => new { m.OwnerUserId, m.SpotifyTrackId, m.MatchedSongId, AddedAt = m.SpotifyAddedAtUtc!.Value })
             .ToListAsync(ct);
+        var byOwnerAndSpotifyId = likedRows
+            .GroupBy(m => (m.OwnerUserId, m.SpotifyTrackId), OwnerSpotifyKeyComparer.Instance)
+            .ToDictionary(g => g.Key, g => g.Min(m => m.AddedAt), OwnerSpotifyKeyComparer.Instance);
+
+        var links = items
+            .GroupBy(w => w.SongId)
+            .ToDictionary(
+                g => g.Key,
+                g => SongOriginResolver.Best(g.Select(w =>
+                {
+                    var sourceId = w.WishlistSourceId;
+                    var addedAt = w.SpotifyAddedAtUtc;
+                    // The item stays credited to the source that first listed it, even after that
+                    // source drops the track. When the owner's Liked Songs lists it instead, the like
+                    // is what keeps it here. The item's date is when it joined the old source, not a
+                    // save date, so the like's date from the match cache replaces it: the one keyed by
+                    // this item's track, since the song's own id may differ from it.
+                    // Three things must hold. The old source was read in full at least once, or its
+                    // silence says nothing (MayMove). The liked sweep still has the like, because the
+                    // Liked Songs listing is only as fresh as that source's last sync and an unlike the
+                    // sweep confirmed must win. And the Liked Songs source is the item's owner's.
+                    if (MayMove(sourceId)
+                        && !listedBy[w.Id].Contains(sourceId!.Value)
+                        && w.SpotifyTrackId is { } trackId
+                        && byOwnerAndSpotifyId.TryGetValue((w.OwnerUserId, trackId), out var likedAt))
+                    {
+                        var likedSourceId = listedBy[w.Id].FirstOrDefault(l =>
+                            sources.TryGetValue(l, out var s)
+                            && s.SourceType == WishlistSourceType.LikedSongs
+                            && s.OwnerUserId == w.OwnerUserId);
+                        if (likedSourceId != 0)
+                        {
+                            sourceId = likedSourceId;
+                            addedAt = likedAt;
+                        }
+                    }
+                    var source = sourceId is { } sid && sources.TryGetValue(sid, out var found)
+                        ? ((WishlistSourceType?)found.SourceType, found.Name)
+                        : (null, null);
+                    return new WishlistLink(source.Item1, source.Item2, w.SourceUrl, addedAt, w.Origin, w.Album);
+                })));
 
         var bySongId = likedRows
             .Where(m => m.MatchedSongId != null)
@@ -102,9 +152,6 @@ public sealed class SpotifySaveDates
         var bySpotifyId = likedRows
             .GroupBy(m => m.SpotifyTrackId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Min(m => m.AddedAt), StringComparer.OrdinalIgnoreCase);
-        var byOwnerAndSpotifyId = likedRows
-            .GroupBy(m => (m.OwnerUserId, m.SpotifyTrackId), OwnerSpotifyKeyComparer.Instance)
-            .ToDictionary(g => g.Key, g => g.Min(m => m.AddedAt), OwnerSpotifyKeyComparer.Instance);
 
         return new SpotifySaveDates(links, bySongId, bySpotifyId, byOwnerAndSpotifyId);
     }
@@ -150,6 +197,8 @@ public sealed class SpotifySaveDates
 
     private static DateTime? Earliest(DateTime? a, DateTime? b) =>
         a is null ? b : b is null ? a : a < b ? a : b;
+
+    private readonly record struct ItemListing(int ItemId, int SourceId);
 
     private sealed class OwnerSpotifyKeyComparer : IEqualityComparer<(Guid OwnerId, string SpotifyTrackId)>
     {

@@ -766,13 +766,40 @@ public class WishlistServiceTests
         var api = new FakeSpotifyApi { PlaylistTracks = [Track("a", "A"), Track("b", "B"), Track("c", "C")] };
         var service = CreateService(db, api);
         await service.SyncSourceAsync(Owner, source, default);
+        var firstRecorded = source.TracksRecordedAtUtc;
 
         api.PlaylistTracks = [Track("c", "C"), Track("a", "A")];
         await service.SyncSourceAsync(Owner, source, default);
 
         Assert.Equal(["c", "a"], await RecordedSpotifyIdsAsync(db, source.Id));
+        // Written once: the library lists read it, so a write on every read would invalidate them.
+        Assert.Equal(firstRecorded, source.TracksRecordedAtUtc);
         // The wishlist itself stays append-only: "b" left the playlist, not the wishlist.
         Assert.Equal(3, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
+    }
+
+    [Fact]
+    public async Task SyncSource_Playlist_ReadsPastAPageOfUnavailableTracks()
+    {
+        // A full page of entries with no id parses to nothing, but the list goes on after it. Stopping
+        // there would record a prefix as the whole playlist, and "b" would read as removed from it.
+        await using var db = CreateDbContext();
+        var source = new WishlistSource
+        {
+            OwnerUserId = Owner,
+            SourceType = WishlistSourceType.Playlist,
+            SpotifyPlaylistId = "pl",
+            Name = "Road trip",
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.WishlistSources.Add(source);
+        await db.SaveChangesAsync();
+        var unavailable = Enumerable.Range(0, 50).Select(i => Track("", $"Gone {i}"));
+        var api = new FakeSpotifyApi { PlaylistTracks = [Track("a", "A"), .. unavailable, Track("b", "B")] };
+
+        await CreateService(db, api).SyncSourceAsync(Owner, source, default);
+
+        Assert.Equal(["a", "b"], await RecordedSpotifyIdsAsync(db, source.Id));
     }
 
     [Fact]
@@ -1492,8 +1519,10 @@ public class WishlistServiceTests
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
-            var page = LikedSongs.Skip(offset).Take(limit).ToList();
-            return Task.FromResult(new SpotifyLikedSongsResponse(LikedSongs.Count, offset, limit, page));
+            // Like the real parser: an entry with no id (an unavailable track) is sent but not listed.
+            var entries = LikedSongs.Skip(offset).Take(limit).ToList();
+            var page = entries.Where(t => !string.IsNullOrEmpty(t.SpotifyId)).ToList();
+            return Task.FromResult(new SpotifyLikedSongsResponse(LikedSongs.Count, offset, limit, page, entries.Count));
         }
 
         public Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default) =>
@@ -1501,8 +1530,9 @@ public class WishlistServiceTests
 
         public Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default)
         {
-            var page = PlaylistTracks.Skip(offset).Take(limit).ToList();
-            return Task.FromResult(new SpotifyPlaylistTracksResponse(PlaylistTracks.Count, offset, limit, page));
+            var entries = PlaylistTracks.Skip(offset).Take(limit).ToList();
+            var page = entries.Where(t => !string.IsNullOrEmpty(t.SpotifyId)).ToList();
+            return Task.FromResult(new SpotifyPlaylistTracksResponse(PlaylistTracks.Count, offset, limit, page, entries.Count));
         }
 
         public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default)
