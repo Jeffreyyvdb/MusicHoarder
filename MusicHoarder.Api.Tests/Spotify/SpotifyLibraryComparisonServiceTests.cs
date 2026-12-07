@@ -392,6 +392,41 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.Empty(navidrome.Enqueued);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SyncLikedSongsMatches_TrackTheLikeMirrorHoldsForAnotherSongsUnlike_DoesNotAutoLikeTheMatch(
+        bool otherSongLiked, bool expectAutoLike)
+    {
+        await using var db = CreateDb();
+        Assert.Equal(expectAutoLike, await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked));
+    }
+
+    [PostgresFact]
+    public async Task SyncLikedSongsMatches_TrackTheLikeMirrorHoldsForAnotherSongsUnlike_DoesNotAutoLikeTheMatch_OnPostgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        Assert.False(await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked: false));
+    }
+
+    private static async Task<bool> AutoLikesWhileAnotherSongHoldsTheTrackAsync(MusicHoarderDbContext db, bool otherSongLiked)
+    {
+        SeedTracks(db, ("spotify:1", "Artist", "Title"), (null, "Artist", "Copy"));
+        var copy = db.Songs.Single(s => s.Title == "Copy");
+        copy.LikedAtUtc = otherSongLiked ? DateTime.UtcNow : null;
+        db.SaveChanges();
+        SeedLikeMirror(db, copy.Id, lastSyncedLiked: true, pendingLiked: null);
+        await BackdateLikeMirrorsAsync(db);
+
+        var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
+        var service = CreateService(db, new StubSpotifyApiService(liked));
+
+        await service.SyncLikedSongsMatchesAsync();
+
+        return await db.Songs.AsNoTracking().Where(s => s.Title == "Title").Select(s => s.LikedAtUtc).SingleAsync() is not null;
+    }
+
     [Fact]
     public async Task SyncLikedSongsMatches_UnlikeTheLikeMirrorAlreadySent_AutoLikesWhenLikedOnSpotifyAgain()
     {
@@ -662,6 +697,14 @@ public class SpotifyLibraryComparisonServiceTests
             UpdatedAtUtc = DateTime.UtcNow,
         });
         db.SaveChanges();
+    }
+
+    /// <summary>Rows written before the page is read, as a mirror sweep before the import would leave them.</summary>
+    private static async Task BackdateLikeMirrorsAsync(MusicHoarderDbContext db)
+    {
+        foreach (var row in db.SpotifyLikeMirrors)
+            row.UpdatedAtUtc = DateTime.UtcNow.AddMinutes(-5);
+        await db.SaveChangesAsync();
     }
 
     private static SpotifyTrackItem MakeLikedSong(string spotifyId, string artist, string title) =>

@@ -192,7 +192,7 @@ public partial class SpotifyLibraryComparisonService(
 
             // Song ids to auto-like from this page: only exact ("InLibrary") matches, never fuzzy
             // "possible" matches, so an uncertain match can't like the wrong track.
-            var pageAutoLikeSongIds = new HashSet<int>();
+            var pageAutoLikes = new List<(int SongId, string TrackId)>();
 
             foreach (var song in page.Items)
             {
@@ -209,7 +209,7 @@ public partial class SpotifyLibraryComparisonService(
                 }
 
                 if (autoLikeEnabled && status == ComparisonMatchStatus.InLibrary && matched is not null)
-                    pageAutoLikeSongIds.Add(matched.Id);
+                    pageAutoLikes.Add((matched.Id, song.SpotifyId));
 
                 var row = ToPersistedRow(song, status, matched, confidence, SourceLikedSync, now);
                 if (existingById.TryGetValue(song.SpotifyId, out var existing))
@@ -223,8 +223,8 @@ public partial class SpotifyLibraryComparisonService(
 
             await db.SaveChangesAsync(ct);
 
-            if (pageAutoLikeSongIds.Count > 0)
-                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, pageAutoLikeSongIds, pageReadAtUtc, now, ct);
+            if (pageAutoLikes.Count > 0)
+                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, pageAutoLikes, pageReadAtUtc, now, ct);
 
             // By position, not by tracks parsed: an unavailable track takes a place in the feed
             // but is left out of the page.
@@ -302,8 +302,8 @@ public partial class SpotifyLibraryComparisonService(
     /// re-enqueues them, and it never removes a like. Returns the number of songs newly liked.
     /// </summary>
     private async Task<int> AutoLikeMatchedSongsAsync(
-        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<int> songIds, DateTime pageReadAtUtc, DateTime now,
-        CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<(int SongId, string TrackId)> matches,
+        DateTime pageReadAtUtc, DateTime now, CancellationToken ct)
     {
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
         // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see TrackIndex.LoadAsync).
@@ -316,6 +316,21 @@ public partial class SpotifyLibraryComparisonService(
             .Where(m => m.OwnerUserId == ownerId
                 && (m.LastSyncedLiked == true || m.PendingLiked != null || m.UpdatedAtUtc >= pageReadAtUtc))
             .Select(m => m.SongId);
+
+        // The like mirror keeps an unliked song's track saved while a copy of its recording is liked. That
+        // track matching another copy is the unlike still waiting, not a new like, and liking that copy would
+        // keep the track saved after the last liked copy goes.
+        var pageTrackIds = matches.Select(m => m.TrackId).Distinct(StringComparer.Ordinal).ToList();
+        var unlikeWaiting = (await db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId
+                && m.SpotifyTrackId != null && pageTrackIds.Contains(m.SpotifyTrackId)
+                && (m.PendingLiked != null || m.UpdatedAtUtc >= pageReadAtUtc
+                    || (m.LastSyncedLiked == true && m.Song!.LikedAtUtc == null)))
+            .Select(m => m.SpotifyTrackId!)
+            .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        var songIds = matches.Where(m => !unlikeWaiting.Contains(m.TrackId)).Select(m => m.SongId).Distinct().ToList();
 
         var toLike = await db.Songs
             .IgnoreQueryFilters()
