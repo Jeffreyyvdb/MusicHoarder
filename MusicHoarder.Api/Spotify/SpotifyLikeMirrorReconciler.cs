@@ -39,7 +39,8 @@ public readonly record struct SpotifyLikeMirrorSweepResult(bool RateLimited, Tim
 /// liked-songs match cache, a wishlist item skipped because the match cache said the song was owned, and
 /// the library builder's path and track-position duplicates are never links: those match by artist and
 /// title, and a text match could save or remove another recording. Nor does a song take a track from one
-/// the owner dismissed as its duplicate, even when they share an ISRC or another song was liked as it.
+/// the owner dismissed as its duplicate, or from that song's copies proven by audio, even when they share an
+/// ISRC or another song was liked as it.
 /// </para>
 /// </remarks>
 public sealed class SpotifyLikeMirrorReconciler(
@@ -338,30 +339,35 @@ public sealed class SpotifyLikeMirrorReconciler(
         var tracksByRecording = membersByRecording.ToDictionary(kv => kv.Key, kv => TracksOf(kv.Value));
 
         // The owner said these two songs are not duplicates, so neither lends the other a track, whatever
-        // else joins them: a shared ISRC can be a bad tag. Nor does a third song pass one on, as it does once
-        // it has been liked as that song's track.
-        var songIds = songs.Select(s => s.Id).ToList();
+        // else joins them: a shared ISRC can be a bad tag. That holds for each one's copies proven by audio
+        // too, and a third song does not pass such a track on once it has been liked as it.
         var dismissed = await db.SongDuplicateLinks.IgnoreQueryFilters().AsNoTracking()
             .Where(l => l.OwnerUserId == ownerId
                 && l.Status == DuplicateLinkStatus.Dismissed
-                && (songIds.Contains(l.SongIdLow) || songIds.Contains(l.SongIdHigh)))
+                && memberIds.Contains(l.SongIdLow) && memberIds.Contains(l.SongIdHigh))
             .Select(l => new { l.SongIdLow, l.SongIdHigh })
             .ToListAsync(ct);
         var apart = dismissed
-            .SelectMany(l => new[] { (Song: l.SongIdLow, Other: l.SongIdHigh), (Song: l.SongIdHigh, Other: l.SongIdLow) })
-            .ToLookup(p => p.Song, p => p.Other);
+            .SelectMany(l => new[]
+            {
+                (Copies: copies.Of(l.SongIdLow), Other: copies.Of(l.SongIdHigh)),
+                (Copies: copies.Of(l.SongIdHigh), Other: copies.Of(l.SongIdLow)),
+            })
+            .ToLookup(p => p.Copies, p => p.Other, StringComparer.Ordinal);
 
         var linked = new Dictionary<int, List<string>>();
         foreach (var song in songs)
         {
             var recording = recordings.Of(song.Id);
-            var notDuplicates = apart[song.Id].ToHashSet();
-            var theirs = notDuplicates.Where(named.ContainsKey).SelectMany(id => named[id])
-                .Select(ValidTrackId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            var recordingTracks = notDuplicates.Count == 0
-                ? tracksByRecording[recording]
-                : TracksOf(membersByRecording[recording].Where(m => !notDuplicates.Contains(m.Id)))
-                    .Where(t => !theirs.Contains(t)).ToList();
+            var notDuplicates = apart[copies.Of(song.Id)].ToHashSet(StringComparer.Ordinal);
+            var recordingTracks = tracksByRecording[recording];
+            if (notDuplicates.Count > 0)
+            {
+                var isDismissed = membersByRecording[recording].ToLookup(m => notDuplicates.Contains(copies.Of(m.Id)));
+                var theirs = isDismissed[true].SelectMany(m => named[m.Id])
+                    .Select(ValidTrackId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                recordingTracks = TracksOf(isDismissed[false]).Where(t => !theirs.Contains(t)).ToList();
+            }
             var tracks = direct[song.Id]
                 .Concat(recordingTracks)
                 .Select(ValidTrackId)
