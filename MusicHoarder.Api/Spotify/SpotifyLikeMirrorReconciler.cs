@@ -439,16 +439,16 @@ public sealed class SpotifyLikeMirrorReconciler(
         var toWrite = tracks
             .Where(kv => !resolved.ContainsKey(kv.Key) && kv.Value.All(asked.Contains))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
-        // Copies of one recording save one track between them, picked once per recording. A track Spotify
-        // refuses to save is passed over for the next in the same sweep, so one refused release cannot hold
-        // back the copies sharing it, and a song takes a track already saved this sweep before another.
+        // A song takes a track already saved this sweep before another. A track Spotify refuses to save is
+        // passed over for the next in the same sweep, so one refused release cannot hold back the copies
+        // sharing it.
         var refused = new HashSet<string>(StringComparer.Ordinal);
         var accepted = new HashSet<string>(StringComparer.Ordinal);
-        var targetOfRecording = new Dictionary<string, string>(StringComparer.Ordinal);
         while (toWrite.Count > 0)
         {
             var rowsByTrack = new Dictionary<string, List<SpotifyLikeMirror>>(StringComparer.Ordinal);
             var targetOf = new Dictionary<int, string>();
+            var unsaved = new Dictionary<int, List<string>>();
             foreach (var (songId, songTracks) in toWrite)
             {
                 var usable = songTracks.Where(t => !refused.Contains(t)).ToList();
@@ -463,15 +463,17 @@ public sealed class SpotifyLikeMirrorReconciler(
                     continue;
                 }
 
-                var recording = linked.RecordingOf(songId);
-                // Usable leaves out refused tracks, and a song dismissed as a duplicate lends none.
-                if (!targetOfRecording.TryGetValue(recording, out var target) || !usable.Contains(target))
-                    targetOfRecording[recording] = target = usable[0];
-                resolved[songId] = targetOf[songId] = target;
-                if (!rowsByTrack.TryGetValue(target, out var sameTrack))
-                    rowsByTrack[target] = sameTrack = [];
-                sameTrack.Add(rowFor(songId));
+                unsaved[songId] = usable;
             }
+
+            foreach (var copies in unsaved.GroupBy(kv => linked.RecordingOf(kv.Key)))
+                foreach (var (songId, target) in PickTargets(copies.ToDictionary(kv => kv.Key, kv => kv.Value)))
+                {
+                    resolved[songId] = targetOf[songId] = target;
+                    if (!rowsByTrack.TryGetValue(target, out var sameTrack))
+                        rowsByTrack[target] = sameTrack = [];
+                    sameTrack.Add(rowFor(songId));
+                }
 
             var refusedNow = new HashSet<string>(StringComparer.Ordinal);
             counts.Saved += await WriteAsync(
@@ -484,6 +486,26 @@ public sealed class SpotifyLikeMirrorReconciler(
         }
 
         return resolved;
+    }
+
+    /// <summary>
+    /// The track each copy of one recording saves: the track most of the copies left can take, the earliest
+    /// on a tie, until every copy has one. Copies can all take every track of their recording, so they save
+    /// one track between them. Only a dismissal, which keeps a song from taking the other song's tracks, can
+    /// leave copies with no track in common, and then each part saves its own.
+    /// </summary>
+    private static IEnumerable<(int SongId, string Target)> PickTargets(Dictionary<int, List<string>> usableBySong)
+    {
+        while (usableBySong.Count > 0)
+        {
+            var target = usableBySong.Values.SelectMany(t => t).Distinct(StringComparer.Ordinal)
+                .MaxBy(t => usableBySong.Values.Count(usable => usable.Contains(t)))!;
+            foreach (var songId in usableBySong.Where(kv => kv.Value.Contains(target)).Select(kv => kv.Key).ToList())
+            {
+                usableBySong.Remove(songId);
+                yield return (songId, target);
+            }
+        }
     }
 
     private async Task RemoveAsync(
