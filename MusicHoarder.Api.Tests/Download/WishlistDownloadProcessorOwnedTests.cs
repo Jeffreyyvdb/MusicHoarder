@@ -262,6 +262,62 @@ public partial class WishlistDownloadProcessorTests
     }
 
     [Theory]
+    [InlineData("Antidote (Alice Remix)", "Antidote (Bob Remix)", false)]
+    [InlineData("Antidote [Bob Remix]", "Antidote (Bob Remix)", true)]
+    public async Task ProcessBatch_NamedRemix_IsOwnedOnlyAsThatRemix(string requested, string owned, bool skipped)
+    {
+        await using var db = CreateDbContext();
+        AddLibrarySong(db, "Travis Scott", owned);
+        db.WishlistItems.Add(Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", requested, isrc: null));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal(skipped ? 0 : 1, requests.Count);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_SameIsrcOnAnotherPart_StillDownloads()
+    {
+        // A shared ISRC is a tagging mistake here; the part names say the recordings differ.
+        await using var db = CreateDbContext();
+        AddLibrarySong(db, "Edward Sharpe & The Magnetic Zeros", "Home - Part One", isrc: "USRC10900001");
+        db.WishlistItems.Add(Requested("7new0SpotifyIdHomePartTwo", "Edward Sharpe, Someone", "Home - Part Two", "USRC10900001"));
+        await db.SaveChangesAsync();
+
+        var requests = new ConcurrentBag<DownloadRequest>();
+        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Single(requests);
+    }
+
+    [Fact]
+    public async Task ProcessBatch_SpotifyIdOnlyOnAHiddenDuplicate_LinksItsKeeper()
+    {
+        // Only the hidden copy carries the liked Spotify id; the keeper is the song the owner sees.
+        await using var db = CreateDbContext();
+        var keeper = AddLibrarySong(db, "Travis Scott", "Antidote (Rodeo)");
+        keeper.AcquisitionIntent = SongAcquisitionIntent.AlbumFill;
+        var hidden = AddLibrarySong(db, "Travis Scott", "Antidote", spotifyId: "3iqRfEJtelj2MXJe4TuTEB");
+        hidden.IsDuplicate = true;
+        hidden.DuplicateOfId = keeper.Id;
+        var fill = MakeLinkable(keeper.SourcePath, WishlistItemOrigin.AlbumCompletion);
+        fill.DownloadedSongId = keeper.Id;
+        db.WishlistItems.Add(fill);
+        var liked = Requested("3iqRfEJtelj2MXJe4TuTEB", "Travis Scott", "Antidote", isrc: null);
+        db.WishlistItems.Add(liked);
+        await db.SaveChangesAsync();
+
+        await CreateProcessor(Recording([])).ProcessBatchAsync(db, Owner, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == liked.Id);
+        Assert.Equal((WishlistItemStatus.SkippedOwned, keeper.Id), (item.Status, item.DownloadedSongId));
+        var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == keeper.Id);
+        Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);
+    }
+
+    [Theory]
     [InlineData(WishlistItemOrigin.AlbumCompletion, null)]
     [InlineData(WishlistItemOrigin.ArtistRequest, null)]
     [InlineData(WishlistItemOrigin.UserRequested, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]

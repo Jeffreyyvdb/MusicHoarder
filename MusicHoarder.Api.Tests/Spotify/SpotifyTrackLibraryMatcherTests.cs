@@ -106,6 +106,31 @@ public class SpotifyTrackLibraryMatcherTests
         Assert.NotEqual(ComparisonMatchStatus.InLibrary, status);
     }
 
+    [Theory]
+    [InlineData("Song (Alice Remix)", "Song (Bob Remix)", false)]
+    [InlineData("Song [Bob Remix]", "Song (Bob Remix)", true)]
+    [InlineData("Song (feat. X) [Bob Remix]", "Song [Bob Remix]", true)]
+    public void FindBestMatch_NamedRemix_IsInLibraryOnlyAsThatRemix(string liked, string owned, bool inLibrary)
+    {
+        var likedSong = MakeLikedSong("no-match-id", "Artist", liked);
+        var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", owned, EnrichmentStatus.Matched));
+
+        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.Equal(inLibrary, status == ComparisonMatchStatus.InLibrary);
+    }
+
+    [Theory]
+    [InlineData("Dreams - 2004 Remaster", "dreams")]
+    [InlineData("Dreams (2004 Remaster)", "dreams")]
+    [InlineData("My Life (feat. Lil Wayne)", "my life")]
+    [InlineData("Rich MF feat. Lil Durk", "rich mf")]
+    [InlineData("Home - Part Two", "home part two")]
+    [InlineData("Antidote (Alice Remix)", "antidote alice remix")]
+    [InlineData("Notorious B.I.G. (feat. Lil' Kim & Puff Daddy) - 2005 Remaster", "notorious big")]
+    public void VersionedTitle_KeepsWhatTellsRecordingsApart(string title, string expected) =>
+        Assert.Equal(expected, SpotifyTrackLibraryMatcher.VersionedTitle(title));
+
     [Fact]
     public void FindBestMatch_AnotherVersionFirst_StillFindsTheSameVersion()
     {

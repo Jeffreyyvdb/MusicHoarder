@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FuzzySharp;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Matching;
@@ -19,7 +20,7 @@ namespace MusicHoarder.Api.Spotify;
 /// full comparison service.
 /// </para>
 /// </summary>
-public static class SpotifyTrackLibraryMatcher
+public static partial class SpotifyTrackLibraryMatcher
 {
     private const double FuzzyThreshold = 85.0;
 
@@ -65,9 +66,10 @@ public static class SpotifyTrackLibraryMatcher
     /// The <see cref="ComparisonMatchStatus.InLibrary"/> half of <see cref="FindBestMatch"/>: a library song
     /// with this Spotify id, else one with the same normalized artist and title and the same identity-changing
     /// version qualifiers (<see cref="VersionQualifier"/>). The normalizer drops a title's parentheses, so
-    /// without that check "Song (Live)" would satisfy a request for the studio "Song". Null when at best a
-    /// fuzzy match is left, which never counts as owning the track. <paramref name="eligible"/> leaves songs
-    /// out, such as a censored copy.
+    /// without that check "Song (Live)" would satisfy a request for the studio "Song"; and when the title
+    /// carries such a qualifier, the words naming it must match too (<see cref="VersionedTitle"/>), so "Song
+    /// (Alice Remix)" is not "Song (Bob Remix)". Null when at best a fuzzy match is left, which never counts
+    /// as owning the track. <paramref name="eligible"/> leaves songs out, such as a censored copy.
     /// </summary>
     internal static (TrackIndexEntry Entry, double Confidence)? FindExactMatch(
         string spotifyId, string? artist, string? title, TrackIndex index, Func<TrackIndexEntry, bool>? eligible = null)
@@ -80,9 +82,52 @@ public static class SpotifyTrackLibraryMatcher
         if (!index.ByNormalizedArtistTitle.TryGetValue(key, out var byName))
             return null;
         var qualifiers = VersionQualifier.Detect(title);
-        var nameMatch = byName.FirstOrDefault(e => VersionQualifier.Compare(qualifiers, e.Qualifiers) && eligible(e));
+        var version = (qualifiers & VersionQualifier.StrongMask) != 0 ? VersionedTitle(title) : null;
+        var nameMatch = byName.FirstOrDefault(e =>
+            VersionQualifier.Compare(qualifiers, e.Qualifiers)
+            && (version is null || VersionedTitle(e.Title) == version)
+            && eligible(e));
         return nameMatch is null ? null : (nameMatch, 0.95);
     }
+
+    /// <summary>
+    /// A title with the words that tell recordings apart kept: case, diacritics and punctuation folded as
+    /// <see cref="TitleNormalizer.NormalizeArtistKey"/> does, featuring credits dropped, and a bracketed group
+    /// or trailing " - " part dropped only when all it names is an edition (<c>2004 Remaster</c>,
+    /// <c>Deluxe</c>, <c>Radio Edit</c>). Anything else stays: "Song (Alice Remix)", "Song - Live" and
+    /// "Home - Part Two" keep their names, while "Dreams - 2004 Remaster" and "Dreams (2004 Remaster)" both
+    /// come out as "dreams".
+    /// </summary>
+    internal static string VersionedTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return string.Empty;
+        var kept = BareFeaturingPattern().Replace(title, "");
+        kept = TitlePartPattern().Replace(kept, m =>
+        {
+            var part = m.Groups["part"].Value;
+            return NamesOnlyAnEdition(part) ? " " : $" {part} ";
+        });
+        return TitleNormalizer.NormalizeArtistKey(kept);
+    }
+
+    private static bool NamesOnlyAnEdition(string part)
+    {
+        if (FeaturingPartPattern().IsMatch(part))
+            return true;
+        var qualifiers = VersionQualifier.Detect(part);
+        return qualifiers != VersionQualifiers.None && (qualifiers & VersionQualifier.StrongMask) == 0;
+    }
+
+    [GeneratedRegex(@"\((?<part>[^)]*)\)|\[(?<part>[^\]]*)\]|\s-\s(?<part>.+)$")]
+    private static partial Regex TitlePartPattern();
+
+    [GeneratedRegex(@"^\s*(feat\.?|ft\.?|featuring|with)\s", RegexOptions.IgnoreCase)]
+    private static partial Regex FeaturingPartPattern();
+
+    // A featuring credit outside brackets, up to the next bracket or " - " part.
+    [GeneratedRegex(@"\s(feat\.?|ft\.?|featuring)\s[^()\[\]]*?(?=\s*[(\[]|\s-\s|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex BareFeaturingPattern();
 
     private static ComparisonMatchedTrack ToMatchedTrack(TrackIndexEntry entry) =>
         new(entry.Id, entry.Title, entry.Artist, entry.EnrichmentStatus.ToString());

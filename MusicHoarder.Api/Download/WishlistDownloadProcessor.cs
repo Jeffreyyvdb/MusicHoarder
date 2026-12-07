@@ -120,6 +120,9 @@ public class WishlistDownloadProcessor(
             .ToDictionaryAsync(m => m.SpotifyTrackId, m => m.MatchedSongId, ct);
         var foundOwned = await OwnedWishlistTracks.FindAsync(
             db, ownerId, [.. batch.Where(w => w.SpotifyTrackId is not { } sid || !cachedOwned.ContainsKey(sid))], ct);
+        var keepers = await OwnedWishlistTracks.KeepersAsync(
+            db, ownerId, [.. cachedOwned.Values.OfType<int>(), .. foundOwned.Values], ct);
+        int? Keeper(int? songId) => songId is { } id && keepers.TryGetValue(id, out var keeper) ? keeper : songId;
 
         var providers = await ResolveProvidersAsync(ct);
         var now = DateTime.UtcNow;
@@ -130,9 +133,9 @@ public class WishlistDownloadProcessor(
         foreach (var item in batch)
         {
             if (item.SpotifyTrackId is { } sid && cachedOwned.TryGetValue(sid, out var cachedSongId))
-                owned.Add((item, cachedSongId));
+                owned.Add((item, Keeper(cachedSongId)));
             else if (foundOwned.TryGetValue(item.Id, out var songId))
-                owned.Add((item, songId));
+                owned.Add((item, Keeper(songId)));
             else
                 toDownload.Add(item);
         }

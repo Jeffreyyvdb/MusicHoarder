@@ -19,13 +19,16 @@ namespace MusicHoarder.Api.Download;
 /// <item>A Spotify-keyed request: the match sweep's own <see cref="ComparisonMatchStatus.InLibrary"/> rule
 /// (<see cref="SpotifyTrackLibraryMatcher.FindExactMatch"/>), so the downloader never skips anything the
 /// sweep would have called only a possible match.</item>
-/// <item>Any request with an ISRC: a song with the same ISRC, the same normalized title and the same version
-/// qualifiers. The ISRC names the recording, and a clean edit has its own, so the clean and explicit
-/// editions never share one. The title guards against an ISRC that enrichment put on the wrong song.</item>
+/// <item>Any request with an ISRC: a song with the same ISRC and the same title as
+/// <see cref="SpotifyTrackLibraryMatcher.VersionedTitle"/> reads it. The ISRC names the recording, and a
+/// clean edit has its own, so the clean and explicit editions never share one. The title guards against an
+/// ISRC that enrichment put on the wrong song, so it keeps every word but featuring credits and edition
+/// labels: "Home - Part One" is not "Home - Part Two" even under one ISRC.</item>
 /// </list>
 /// <para>
 /// Under either rule a song whose file was found to be a clean master or to have words muted
-/// (<see cref="CleanEditCheck"/>) does not count: the owner does not have the recording as released.
+/// (<see cref="CleanEditCheck"/>) does not count: the owner does not have the recording as released. A match
+/// on a copy that duplicate detection hid is linked to its keeper instead (<see cref="KeepersAsync"/>).
 /// </para>
 /// </summary>
 internal static class OwnedWishlistTracks
@@ -85,15 +88,13 @@ internal static class OwnedWishlistTracks
             .ToListAsync(ct);
         foreach (var (item, isrc) in byIsrc)
         {
-            var title = SameRecordingTitle(item.Title);
+            var title = SpotifyTrackLibraryMatcher.VersionedTitle(item.Title);
             if (title.Length == 0)
                 continue;
-            var qualifiers = VersionQualifier.Detect(item.Title);
             var song = songs.FirstOrDefault(s =>
                 !censored.Contains(s.Id)
                 && ProviderIdentity.NormalizeIsrc(s.Isrc) == isrc
-                && SameRecordingTitle(s.Title) == title
-                && VersionQualifier.Compare(qualifiers, VersionQualifier.Detect(s.Title)));
+                && SpotifyTrackLibraryMatcher.VersionedTitle(s.Title) == title);
             if (song is not null)
                 owned[item.Id] = song.Id;
         }
@@ -102,14 +103,24 @@ internal static class OwnedWishlistTracks
     }
 
     /// <summary>
-    /// A title as compared once the ISRC already says the recording is the same: normalized, without the
-    /// trailing " - 2004 Remaster" Spotify writes where tags write "(2004 Remaster)", which the normalizer
-    /// already drops. An identity-changing suffix such as " - Live" still has to match through
-    /// <see cref="VersionQualifier"/>.
+    /// The visible keeper of each of <paramref name="songIds"/> that duplicate detection hid, when that keeper
+    /// is one of <paramref name="ownerId"/>'s live songs. A skipped request linked to the hidden copy would
+    /// promote it out of album fill and leave the keeper, the song the owner actually sees, where it was.
     /// </summary>
-    private static string SameRecordingTitle(string? title)
+    public static async Task<Dictionary<int, int>> KeepersAsync(
+        MusicHoarderDbContext db, Guid ownerId, IEnumerable<int> songIds, CancellationToken ct)
     {
-        var dash = title?.LastIndexOf(" - ", StringComparison.Ordinal) ?? -1;
-        return TitleNormalizer.NormalizeForSearch(dash > 0 ? title![..dash] : title);
+        var ids = songIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+        return await db.Songs
+            .IgnoreQueryFilters()
+            .Where(s => s.OwnerUserId == ownerId
+                && ids.Contains(s.Id)
+                && s.IsDuplicate
+                && s.DuplicateOf != null
+                && s.DuplicateOf.OwnerUserId == ownerId
+                && s.DuplicateOf.DeletedAtUtc == null)
+            .ToDictionaryAsync(s => s.Id, s => s.DuplicateOfId!.Value, ct);
     }
 }
