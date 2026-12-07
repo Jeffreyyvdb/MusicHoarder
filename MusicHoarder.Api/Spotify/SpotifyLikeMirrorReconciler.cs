@@ -457,28 +457,23 @@ public sealed class SpotifyLikeMirrorReconciler(
         {
             var rowsByTrack = new Dictionary<string, List<SpotifyLikeMirror>>(StringComparer.Ordinal);
             var targetOf = new Dictionary<int, string>();
-            var unsaved = new Dictionary<int, List<string>>();
-            foreach (var (songId, songTracks) in toWrite)
-            {
-                var usable = songTracks.Where(t => !refused.Contains(t)).ToList();
-                if (usable.Count == 0)
-                    continue;
-
-                if (usable.FirstOrDefault(accepted.Contains) is { } savedThisSweep)
+            var unsaved = toWrite
+                .Select(kv => (SongId: kv.Key, Usable: kv.Value.Where(t => !refused.Contains(t)).ToList()))
+                .Where(song => song.Usable.Count > 0)
+                .GroupBy(song => linked.RecordingOf(song.SongId));
+            foreach (var recording in unsaved)
+                foreach (var (songId, target) in PickTargets(
+                    recording.ToDictionary(song => song.SongId, song => song.Usable), linked.CopiesOf, accepted))
                 {
-                    rowFor(songId).Agree(library.AccountId, savedThisSweep, liked: true, DateTime.UtcNow);
-                    resolved[songId] = savedThisSweep;
-                    counts.Saved++;
-                    continue;
-                }
+                    resolved[songId] = target;
+                    if (accepted.Contains(target))
+                    {
+                        rowFor(songId).Agree(library.AccountId, target, liked: true, DateTime.UtcNow);
+                        counts.Saved++;
+                        continue;
+                    }
 
-                unsaved[songId] = usable;
-            }
-
-            foreach (var recording in unsaved.GroupBy(kv => linked.RecordingOf(kv.Key)))
-                foreach (var (songId, target) in PickTargets(recording.ToDictionary(kv => kv.Key, kv => kv.Value), linked.CopiesOf))
-                {
-                    resolved[songId] = targetOf[songId] = target;
+                    targetOf[songId] = target;
                     if (!rowsByTrack.TryGetValue(target, out var sameTrack))
                         rowsByTrack[target] = sameTrack = [];
                     sameTrack.Add(rowFor(songId));
@@ -503,9 +498,10 @@ public sealed class SpotifyLikeMirrorReconciler(
     /// one track between them. Only a dismissal, which keeps a song from taking the other song's tracks, can
     /// leave them with no track in common, and then each part saves its own. Copies proven by audio pick as
     /// one, from the tracks all of them can take, so a dismissal splits them only when they share none.
+    /// A track already saved this sweep comes first, for copies that can all take it.
     /// </summary>
     private static IEnumerable<(int SongId, string Target)> PickTargets(
-        Dictionary<int, List<string>> usableBySong, Func<int, string> copiesOf)
+        Dictionary<int, List<string>> usableBySong, Func<int, string> copiesOf, IReadOnlySet<string> saved)
     {
         var units = new List<(int[] Songs, List<string> Usable)>();
         foreach (var copies in usableBySong.GroupBy(kv => copiesOf(kv.Key)))
@@ -517,6 +513,15 @@ public sealed class SpotifyLikeMirrorReconciler(
                 units.Add(([.. copies.Select(kv => kv.Key)], shared));
             else
                 units.AddRange(copies.Select(kv => (new[] { kv.Key }, kv.Value)));
+        }
+
+        foreach (var unit in units.ToList())
+        {
+            if (unit.Usable.FirstOrDefault(saved.Contains) is not { } savedThisSweep)
+                continue;
+            units.Remove(unit);
+            foreach (var songId in unit.Songs)
+                yield return (songId, savedThisSweep);
         }
 
         while (units.Count > 0)

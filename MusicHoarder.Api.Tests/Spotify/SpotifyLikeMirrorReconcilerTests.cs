@@ -616,6 +616,30 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task After_a_refusal_confirmed_copies_take_a_track_both_can_before_one_saved_for_another_song()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.AddSong(2, liked: true, isrc: "USSM11506105");
+        h.AddSong(3, liked: true, isrc: "USSM11506105");
+        h.AddSong(4, liked: false, spotifyId: TrackId(4), isrc: "USSM11506105");
+        h.AddSong(5, liked: false, spotifyId: TrackId(5), isrc: "USSM11506105");
+        h.AddSong(6, liked: false, spotifyId: TrackId(6), isrc: "USSM11506105");
+        h.AddDuplicateLink(1, 2, DuplicateConfidence.Confirmed);
+        h.AddDuplicateLink(2, 6, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.AddDuplicateLink(3, 4, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.AddDuplicateLink(3, 5, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.Spotify.Poison = TrackId(4);
+
+        await h.SweepAsync();
+
+        Assert.Equal(TrackId(5), (await h.MirrorAsync(1)).SpotifyTrackId);
+        Assert.Equal(TrackId(5), (await h.MirrorAsync(2)).SpotifyTrackId);
+        Assert.Equal(TrackId(6), (await h.MirrorAsync(3)).SpotifyTrackId);
+        Assert.Equal(new[] { TrackId(5), TrackId(6) }, h.Spotify.Saved.OrderBy(x => x));
+    }
+
+    [Fact]
     public async Task Confirmed_copies_take_a_track_they_share_before_one_a_third_song_could_take_with_either()
     {
         var h = new Harness();
@@ -745,11 +769,14 @@ public class SpotifyLikeMirrorReconcilerTests
         h.AddSong(5, liked: true);
         h.AddDuplicateLink(4, 5, DuplicateConfidence.Confirmed);
         h.Isrc.Map["USSM11506105"] = TrackId(2);
-        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(4)]);
+        h.AddSong(6, liked: false, spotifyId: TrackId(6), isrc: "\tgbaym0000001\r\n");
+        h.AddSong(7, liked: true, isrc: " GBAYM0000001");
+        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(4), TrackId(6)]);
 
         await h.SweepAsync();
 
         Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        Assert.Equal(TrackId(6), (await h.MirrorAsync(7)).SpotifyTrackId);
         Assert.Equal(TrackId(1), (await h.MirrorAsync(2)).SpotifyTrackId);
         Assert.Equal(TrackId(1), (await h.MirrorAsync(3)).SpotifyTrackId);
         Assert.Equal(TrackId(4), (await h.MirrorAsync(4)).SpotifyTrackId);
