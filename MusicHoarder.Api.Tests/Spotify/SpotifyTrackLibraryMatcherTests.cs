@@ -69,7 +69,7 @@ public class SpotifyTrackLibraryMatcherTests
     [Fact]
     public void FindBestMatch_NormalizedArtistAndTitleMatch_ReturnsInLibrary()
     {
-        var likedSong = MakeLikedSong("no-match-id", "Artist (feat. Someone)", "Song Title (Remix)");
+        var likedSong = MakeLikedSong("no-match-id", "Artist (feat. Someone)", "Song Title (2019 Remaster)");
         var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", "Song Title", EnrichmentStatus.Matched));
 
         var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
@@ -89,6 +89,92 @@ public class SpotifyTrackLibraryMatcherTests
         var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
 
         Assert.Equal(ComparisonMatchStatus.InLibrary, status);
+    }
+
+    [Theory]
+    [InlineData("Song Title (Remix)", "Song Title")]
+    [InlineData("Song Title", "Song Title (Live)")]
+    [InlineData("Song Title - Acoustic", "Song Title")]
+    public void FindBestMatch_SameNameButAnotherVersion_IsNotInLibrary(string liked, string owned)
+    {
+        // The normalizer drops the qualifier, so only VersionQualifier tells the recordings apart.
+        var likedSong = MakeLikedSong("no-match-id", "Artist", liked);
+        var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", owned, EnrichmentStatus.Matched));
+
+        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.NotEqual(ComparisonMatchStatus.InLibrary, status);
+    }
+
+    [Theory]
+    [InlineData("Song (Alice Remix)", "Song (Bob Remix)", false)]
+    [InlineData("Song [Bob Remix]", "Song (Bob Remix)", true)]
+    [InlineData("Song (feat. X) [Bob Remix]", "Song [Bob Remix]", true)]
+    public void FindBestMatch_NamedRemix_IsInLibraryOnlyAsThatRemix(string liked, string owned, bool inLibrary)
+    {
+        var likedSong = MakeLikedSong("no-match-id", "Artist", liked);
+        var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", owned, EnrichmentStatus.Matched));
+
+        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.Equal(inLibrary, status == ComparisonMatchStatus.InLibrary);
+    }
+
+    [Theory]
+    [InlineData("Home (Part Two)", "Home (Part One)", false)]
+    [InlineData("Home (Part Two)", "Home [Pt. 2]", true)]
+    [InlineData("Home (Part II)", "Home (Part 2)", true)]
+    [InlineData("Mixtape (Vol. 1)", "Mixtape (Vol. 2)", false)]
+    [InlineData("Home (Part XII)", "Home (Part XI)", false)]
+    [InlineData("Home (Part XII)", "Home (Pt. 12)", true)]
+    [InlineData("Home (Part Twelve)", "Home (Part XII)", true)]
+    [InlineData("Mixtape (Vol. XL)", "Mixtape (Vol. 40)", true)]
+    [InlineData("Song (Parti Remake)", "Song", true)]
+    [InlineData("Home (Part2)", "Home (Part1)", false)]
+    [InlineData("Home (Part2)", "Home (Part 2)", true)]
+    [InlineData("Home (Part \u0662)", "Home (Part \u0661)", false)]
+    [InlineData("Home (Part \u0662)", "Home (Part 2)", true)]
+    [InlineData("Song (Part Two)", "Song", false)]
+    [InlineData("Song (Bonus Track)", "Song", true)]
+    public void FindBestMatch_PartNumberInBrackets_IsInLibraryOnlyAsThatPart(string liked, string owned, bool inLibrary)
+    {
+        var likedSong = MakeLikedSong("no-match-id", "Artist", liked);
+        var index = BuildIndex(new TrackIndexEntry(42, null, "Artist", owned, EnrichmentStatus.Matched));
+
+        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.Equal(inLibrary, status == ComparisonMatchStatus.InLibrary);
+    }
+
+    [Theory]
+    [InlineData("Dreams - 2004 Remaster", "dreams")]
+    [InlineData("Dreams (2004 Remaster)", "dreams")]
+    [InlineData("My Life (feat. Lil Wayne)", "my life")]
+    [InlineData("Rich MF feat. Lil Durk", "rich mf")]
+    [InlineData("Home - Part Two", "home part two")]
+    [InlineData("Antidote (Alice Remix)", "antidote alice remix")]
+    [InlineData("Notorious B.I.G. (feat. Lil' Kim & Puff Daddy) - 2005 Remaster", "notorious big")]
+    [InlineData("Song (Live at Wembley, 2004 Remaster)", "song live at wembley")]
+    [InlineData("Song - Live (2004 Remaster)", "song live")]
+    [InlineData("Song (Live) - 2004 Remaster", "song live")]
+    [InlineData("Song (feat. Guest - Live)", "song live")]
+    [InlineData("Song (feat. A, B & C)", "song")]
+    [InlineData("Song - Live, 2004 Remaster (Paris)", "song live paris")]
+    [InlineData("Home - 2004 Remaster (Part Two)", "home part two")]
+    public void VersionedTitle_KeepsWhatTellsRecordingsApart(string title, string expected) =>
+        Assert.Equal(expected, SpotifyTrackLibraryMatcher.VersionedTitle(title));
+
+    [Fact]
+    public void FindBestMatch_AnotherVersionFirst_StillFindsTheSameVersion()
+    {
+        var likedSong = MakeLikedSong("no-match-id", "Artist", "Song Title");
+        var index = BuildIndex(
+            new TrackIndexEntry(1, null, "Artist", "Song Title (Live)", EnrichmentStatus.Matched),
+            new TrackIndexEntry(2, null, "Artist", "Song Title", EnrichmentStatus.Matched));
+
+        var (status, matched, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
+
+        Assert.Equal((ComparisonMatchStatus.InLibrary, 2), (status, matched?.Id));
     }
 
     #endregion
