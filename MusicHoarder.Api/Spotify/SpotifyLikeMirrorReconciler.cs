@@ -243,7 +243,11 @@ public sealed class SpotifyLikeMirrorReconciler(
     /// recording, in song order. Songs with no link are left out.
     /// </param>
     /// <param name="RecordingOf">The recording a song belongs to; equal for songs of one recording.</param>
-    private sealed record LinkedRecordings(Dictionary<int, List<string>> Tracks, Func<int, string> RecordingOf);
+    /// <param name="CopiesOf">
+    /// The songs audio proved to be copies of one another, leaving shared ISRCs out; equal for such songs.
+    /// </param>
+    private sealed record LinkedRecordings(
+        Dictionary<int, List<string>> Tracks, Func<int, string> RecordingOf, Func<int, string> CopiesOf);
 
     private async Task<LinkedRecordings> LinkRecordingsAsync(
         Guid ownerId, string accountId, IReadOnlyCollection<Candidate> songs,
@@ -254,6 +258,7 @@ public sealed class SpotifyLikeMirrorReconciler(
         // keeps a confirmed link when the library builder holds the song's duplicate flag, so the links
         // are read as well as the flags.
         var recordings = new RecordingSets();
+        var copies = new RecordingSets();
         var members = songs.ToDictionary(c => c.Id);
         var isrcs = new HashSet<string>(StringComparer.Ordinal);
         var keepers = new HashSet<int>();
@@ -264,6 +269,7 @@ public sealed class SpotifyLikeMirrorReconciler(
             {
                 members[song.Id] = song;
                 recordings.Join(song);
+                copies.Join(song, byIsrc: false);
                 if (NormalizedIsrc(song.Isrc) is { } isrc)
                     isrcs.Add(isrc);
                 keepers.Add(song.Id);
@@ -279,7 +285,10 @@ public sealed class SpotifyLikeMirrorReconciler(
                 .Select(l => new { l.SongIdLow, l.SongIdHigh })
                 .ToListAsync(ct);
             foreach (var link in confirmed)
+            {
                 recordings.Link(link.SongIdLow, link.SongIdHigh);
+                copies.Link(link.SongIdLow, link.SongIdHigh);
+            }
             var linkedIds = confirmed.SelectMany(l => new[] { l.SongIdLow, l.SongIdHigh }).Distinct().ToList();
 
             var isrcList = isrcs.ToList();
@@ -358,7 +367,7 @@ public sealed class SpotifyLikeMirrorReconciler(
                 linked[song.Id] = tracks;
         }
 
-        return new LinkedRecordings(linked, recordings.Of);
+        return new LinkedRecordings(linked, recordings.Of, copies.Of);
     }
 
     /// <summary>Songs joined into recordings by shared ISRC and duplicate keeper (a union-find).</summary>
@@ -366,12 +375,12 @@ public sealed class SpotifyLikeMirrorReconciler(
     {
         private readonly Dictionary<string, string> _parent = new(StringComparer.Ordinal);
 
-        public void Join(Candidate song)
+        public void Join(Candidate song, bool byIsrc = true)
         {
             var key = $"song:{song.Id}";
             Union(key, $"keeper:{song.Id}");
             Union(key, $"keeper:{song.Keeper}");
-            if (NormalizedIsrc(song.Isrc) is { } isrc)
+            if (byIsrc && NormalizedIsrc(song.Isrc) is { } isrc)
                 Union(key, $"isrc:{isrc}");
         }
 
@@ -466,8 +475,8 @@ public sealed class SpotifyLikeMirrorReconciler(
                 unsaved[songId] = usable;
             }
 
-            foreach (var copies in unsaved.GroupBy(kv => linked.RecordingOf(kv.Key)))
-                foreach (var (songId, target) in PickTargets(copies.ToDictionary(kv => kv.Key, kv => kv.Value)))
+            foreach (var recording in unsaved.GroupBy(kv => linked.RecordingOf(kv.Key)))
+                foreach (var (songId, target) in PickTargets(recording.ToDictionary(kv => kv.Key, kv => kv.Value), linked.CopiesOf))
                 {
                     resolved[songId] = targetOf[songId] = target;
                     if (!rowsByTrack.TryGetValue(target, out var sameTrack))
@@ -489,21 +498,36 @@ public sealed class SpotifyLikeMirrorReconciler(
     }
 
     /// <summary>
-    /// The track each copy of one recording saves: the track most of the copies left can take, the earliest
-    /// on a tie, until every copy has one. Copies can all take every track of their recording, so they save
+    /// The track each song of one recording saves: the track most of the songs left can take, the earliest
+    /// on a tie, until every song has one. Songs of a recording can all take every track of it, so they save
     /// one track between them. Only a dismissal, which keeps a song from taking the other song's tracks, can
-    /// leave copies with no track in common, and then each part saves its own.
+    /// leave them with no track in common, and then each part saves its own. Copies proven by audio pick as
+    /// one, from the tracks all of them can take, so a dismissal splits them only when they share none.
     /// </summary>
-    private static IEnumerable<(int SongId, string Target)> PickTargets(Dictionary<int, List<string>> usableBySong)
+    private static IEnumerable<(int SongId, string Target)> PickTargets(
+        Dictionary<int, List<string>> usableBySong, Func<int, string> copiesOf)
     {
-        while (usableBySong.Count > 0)
+        var units = new List<(int[] Songs, List<string> Usable)>();
+        foreach (var copies in usableBySong.GroupBy(kv => copiesOf(kv.Key)))
         {
-            var target = usableBySong.Values.SelectMany(t => t).Distinct(StringComparer.Ordinal)
-                .MaxBy(t => usableBySong.Values.Count(usable => usable.Contains(t)))!;
-            foreach (var songId in usableBySong.Where(kv => kv.Value.Contains(target)).Select(kv => kv.Key).ToList())
+            var shared = copies.Skip(1).Aggregate(
+                copies.First().Value.AsEnumerable(), (common, song) => common.Intersect(song.Value, StringComparer.Ordinal))
+                .ToList();
+            if (shared.Count > 0)
+                units.Add(([.. copies.Select(kv => kv.Key)], shared));
+            else
+                units.AddRange(copies.Select(kv => (new[] { kv.Key }, kv.Value)));
+        }
+
+        while (units.Count > 0)
+        {
+            var target = units.SelectMany(u => u.Usable).Distinct(StringComparer.Ordinal)
+                .MaxBy(t => units.Where(u => u.Usable.Contains(t)).Sum(u => u.Songs.Length))!;
+            foreach (var unit in units.Where(u => u.Usable.Contains(target)).ToList())
             {
-                usableBySong.Remove(songId);
-                yield return (songId, target);
+                units.Remove(unit);
+                foreach (var songId in unit.Songs)
+                    yield return (songId, target);
             }
         }
     }

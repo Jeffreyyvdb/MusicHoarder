@@ -616,6 +616,28 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task Confirmed_copies_take_a_track_they_share_before_one_a_third_song_could_take_with_either()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.AddSong(2, liked: true, isrc: "USSM11506105");
+        h.AddSong(3, liked: true, spotifyId: TrackId(3), isrc: "USSM11506105");
+        h.AddSong(4, liked: false, spotifyId: TrackId(4), isrc: "USSM11506105");
+        h.AddSong(5, liked: false, spotifyId: TrackId(5), isrc: "USSM11506105");
+        h.AddDuplicateLink(1, 2, DuplicateConfidence.Confirmed);
+        h.AddDuplicateLink(1, 4, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.AddDuplicateLink(2, 3, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.AddDuplicateLink(3, 5, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+
+        await h.SweepAsync();
+
+        Assert.Equal(TrackId(5), (await h.MirrorAsync(1)).SpotifyTrackId);
+        Assert.Equal(TrackId(5), (await h.MirrorAsync(2)).SpotifyTrackId);
+        Assert.Equal(TrackId(3), (await h.MirrorAsync(3)).SpotifyTrackId);
+        Assert.Equal(new[] { TrackId(3), TrackId(5) }, h.Spotify.Saved.OrderBy(x => x));
+    }
+
+    [Fact]
     public async Task A_save_spotify_refused_does_not_pin_the_song_to_that_track()
     {
         var h = new Harness();
