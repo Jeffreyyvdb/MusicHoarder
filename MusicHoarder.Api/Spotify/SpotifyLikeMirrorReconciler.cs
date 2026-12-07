@@ -25,9 +25,17 @@ public readonly record struct SpotifyLikeMirrorSweepResult(bool RateLimited, Tim
 /// <para>
 /// Songs come from <see cref="LibraryOwner.OnlyLibraryOwner(IQueryable{SongMetadata})"/>: a member's or the
 /// demo account's likes are theirs alone and never leave the instance. A soft-deleted song is skipped
-/// entirely, so deleting a liked song never unsaves it on Spotify. A track is the song's own Spotify id,
-/// else what the catalog holds for its ISRC. The liked-songs match cache is not consulted, because it
-/// also matches by artist and title, and a text match could save or remove another recording.
+/// entirely, so deleting a liked song never unsaves it on Spotify.
+/// </para>
+/// <para>
+/// A song is already in Liked Songs when any track linked to its recording is: its own Spotify id or the
+/// track a wishlist item downloaded into it, or those of any song sharing its ISRC or its duplicate group
+/// (<see cref="LinkedTracksAsync"/>). That track becomes the base, and an unlike removes it. Otherwise the
+/// first linked track is saved, and a song with no link takes what the catalog holds for its ISRC, which
+/// may be another release. Copies of one recording each resolving on their own once saved one release per
+/// copy, and the liked songs import downloaded each again. The liked-songs match cache, and a wishlist item
+/// skipped because the match cache said the song was owned, are never links: those match by artist and
+/// title too, and a text match could save or remove another recording.
 /// </para>
 /// </remarks>
 public sealed class SpotifyLikeMirrorReconciler(
@@ -43,7 +51,10 @@ public sealed class SpotifyLikeMirrorReconciler(
     // A first sweep over a large library would otherwise make one catalog call per song with an ISRC.
     private const int MaxIsrcLookupsPerSweep = 200;
 
-    private sealed record Candidate(int Id, bool Liked, string? SpotifyId, string? Isrc);
+    private sealed record Candidate(int Id, bool Liked, string? SpotifyId, string? Isrc, int? DuplicateOfId)
+    {
+        public int Keeper => DuplicateOfId ?? Id;
+    }
 
     public async Task<SpotifyLikeMirrorSweepResult> ReconcileAsync(CancellationToken ct)
     {
@@ -115,7 +126,7 @@ public sealed class SpotifyLikeMirrorReconciler(
             var candidates = await db.Songs.IgnoreQueryFilters().AsNoTracking()
                 .OnlyLibraryOwner()
                 .Where(s => s.DeletedAtUtc == null && (s.LikedAtUtc != null || agreedLiked.Contains(s.Id)))
-                .Select(s => new Candidate(s.Id, s.LikedAtUtc != null, s.SpotifyId, s.Isrc))
+                .Select(s => new Candidate(s.Id, s.LikedAtUtc != null, s.SpotifyId, s.Isrc, s.DuplicateOfId))
                 .ToListAsync(ct);
 
             var toSave = new List<Candidate>();
@@ -133,10 +144,10 @@ public sealed class SpotifyLikeMirrorReconciler(
                 }
             }
 
-            var resolved = await ResolveAsync(toSave, rowBySong, RowFor, now, ct);
-            counts.Unresolved = toSave.Count - resolved.Count;
-            await SaveAsync(library, resolved, RowFor, now, counts, ct);
-            await RemoveAsync(library, toRemove, candidates.Where(c => c.Liked).ToList(), resolved, rowBySong, now, counts, ct);
+            var tracks = await ResolveAsync(ownerId, toSave, rowBySong, RowFor, now, ct);
+            counts.Unresolved = toSave.Count - tracks.Count;
+            var resolved = await SaveAsync(library, tracks, RowFor, now, counts, ct);
+            await RemoveAsync(ownerId, library, toRemove, candidates.Where(c => c.Liked).ToList(), resolved, rowBySong, now, counts, ct);
         }
         finally
         {
@@ -176,19 +187,17 @@ public sealed class SpotifyLikeMirrorReconciler(
             ct);
     }
 
-    private async Task<Dictionary<int, string>> ResolveAsync(
-        List<Candidate> toSave, Dictionary<int, SpotifyLikeMirror> rowBySong, Func<int, SpotifyLikeMirror> rowFor,
-        DateTime now, CancellationToken ct)
+    /// <summary>The tracks each song may be liked as, the one to save first. Songs with none are left out.</summary>
+    private async Task<Dictionary<int, List<string>>> ResolveAsync(
+        Guid ownerId, List<Candidate> toSave, Dictionary<int, SpotifyLikeMirror> rowBySong,
+        Func<int, SpotifyLikeMirror> rowFor, DateTime now, CancellationToken ct)
     {
-        var resolved = new Dictionary<int, string>();
+        var resolved = await LinkedTracksAsync(ownerId, toSave, ct);
         var lookupsLeft = MaxIsrcLookupsPerSweep;
         foreach (var candidate in toSave)
         {
-            if (ValidTrackId(candidate.SpotifyId) is { } own)
-            {
-                resolved[candidate.Id] = own;
+            if (resolved.ContainsKey(candidate.Id))
                 continue;
-            }
 
             if (lookupsLeft == 0 || string.IsNullOrWhiteSpace(candidate.Isrc))
                 continue;
@@ -207,7 +216,7 @@ public sealed class SpotifyLikeMirrorReconciler(
 
             if (ValidTrackId(lookup.TrackId) is { } found)
             {
-                resolved[candidate.Id] = found;
+                resolved[candidate.Id] = [found];
                 continue;
             }
 
@@ -219,52 +228,131 @@ public sealed class SpotifyLikeMirrorReconciler(
         return resolved;
     }
 
-    private async Task SaveAsync(
-        ISpotifyLibraryWriter library, Dictionary<int, string> resolved, Func<int, SpotifyLikeMirror> rowFor,
+    /// <summary>
+    /// Every valid track linked to each song's recording: its own Spotify id first, then the tracks wishlist
+    /// items downloaded into it, then the same for the rest of its ISRC and duplicate group. Songs with no
+    /// link are left out.
+    /// </summary>
+    private async Task<Dictionary<int, List<string>>> LinkedTracksAsync(
+        Guid ownerId, IReadOnlyCollection<Candidate> songs, CancellationToken ct)
+    {
+        if (songs.Count == 0)
+            return [];
+
+        var isrcs = songs.Select(c => c.Isrc).OfType<string>().Distinct().ToList();
+        var keepers = songs.Select(c => c.Keeper).Distinct().ToList();
+        var members = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .OnlyLibraryOwner()
+            .Where(s => (s.Isrc != null && isrcs.Contains(s.Isrc))
+                || keepers.Contains(s.Id)
+                || (s.DuplicateOfId != null && keepers.Contains(s.DuplicateOfId.Value)))
+            .Select(s => new Candidate(s.Id, s.LikedAtUtc != null, s.SpotifyId, s.Isrc, s.DuplicateOfId))
+            .ToListAsync(ct);
+        var memberIds = members.Select(m => m.Id).ToList();
+
+        var downloaded = await db.WishlistItems.IgnoreQueryFilters().AsNoTracking()
+            .Where(w => w.OwnerUserId == ownerId
+                && w.Status == WishlistItemStatus.Downloaded
+                && w.DownloadedSongId != null && memberIds.Contains(w.DownloadedSongId.Value)
+                && w.SpotifyTrackId != null)
+            .Select(w => new { SongId = w.DownloadedSongId!.Value, TrackId = w.SpotifyTrackId! })
+            .ToListAsync(ct);
+
+        var direct = members.ToDictionary(m => m.Id, m => new List<string?> { m.SpotifyId });
+        foreach (var link in downloaded)
+            direct[link.SongId].Add(link.TrackId);
+        var byIsrc = members.Where(m => NormalizedIsrc(m.Isrc) is not null).ToLookup(m => NormalizedIsrc(m.Isrc)!, StringComparer.Ordinal);
+        var byKeeper = members.ToLookup(m => m.Keeper);
+
+        var linked = new Dictionary<int, List<string>>();
+        foreach (var song in songs)
+        {
+            var group = (NormalizedIsrc(song.Isrc) is { } isrc ? byIsrc[isrc] : [])
+                .Concat(byKeeper[song.Keeper])
+                .Where(m => m.Id != song.Id);
+            var tracks = direct.GetValueOrDefault(song.Id, [song.SpotifyId])
+                .Concat(group.SelectMany(m => direct[m.Id]))
+                .Select(ValidTrackId)
+                .OfType<string>()
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (tracks.Count > 0)
+                linked[song.Id] = tracks;
+        }
+
+        return linked;
+    }
+
+    /// <summary>
+    /// Records each song already in Liked Songs as the first of its tracks Spotify holds, and saves the
+    /// first track of each song that has none there. Returns the track each song now stands for.
+    /// </summary>
+    private async Task<Dictionary<int, string>> SaveAsync(
+        ISpotifyLibraryWriter library, Dictionary<int, List<string>> tracks, Func<int, SpotifyLikeMirror> rowFor,
         DateTime now, Counts counts, CancellationToken ct)
     {
-        var rowsByTrack = resolved
-            .GroupBy(kv => kv.Value, kv => rowFor(kv.Key), StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-
-        var notSaved = new List<string>();
+        var saved = new HashSet<string>(StringComparer.Ordinal);
+        var asked = new HashSet<string>(StringComparer.Ordinal);
         await InBatchesAsync(
-            rowsByTrack.Keys.ToList(),
+            tracks.Values.SelectMany(t => t).Distinct(StringComparer.Ordinal).ToList(),
             async trackIds =>
             {
-                var saved = await library.ContainsAsync(trackIds, ct);
+                var answers = await library.ContainsAsync(trackIds, ct);
                 for (var i = 0; i < trackIds.Length; i++)
                 {
-                    if (!saved[i])
-                    {
-                        notSaved.Add(trackIds[i]);
-                        continue;
-                    }
-                    foreach (var row in rowsByTrack[trackIds[i]])
-                    {
-                        row.Agree(library.AccountId, trackIds[i], liked: true, DateTime.UtcNow);
-                        counts.Adopted++;
-                    }
+                    asked.Add(trackIds[i]);
+                    if (answers[i])
+                        saved.Add(trackIds[i]);
                 }
             },
             ct);
 
-        counts.Saved += await WriteAsync(library, liked: true, notSaved, rowsByTrack, now, ct);
+        var resolved = new Dictionary<int, string>();
+        var rowsByTrack = new Dictionary<string, List<SpotifyLikeMirror>>(StringComparer.Ordinal);
+        foreach (var (songId, songTracks) in tracks)
+        {
+            if (songTracks.FirstOrDefault(saved.Contains) is { } held)
+            {
+                rowFor(songId).Agree(library.AccountId, held, liked: true, DateTime.UtcNow);
+                resolved[songId] = held;
+                counts.Adopted++;
+                continue;
+            }
+
+            // Spotify rejected the question about one of its tracks, so the song might be held as it.
+            if (!songTracks.All(asked.Contains))
+                continue;
+
+            var target = songTracks[0];
+            resolved[songId] = target;
+            if (!rowsByTrack.TryGetValue(target, out var sameTrack))
+                rowsByTrack[target] = sameTrack = [];
+            sameTrack.Add(rowFor(songId));
+        }
+
+        counts.Saved += await WriteAsync(library, liked: true, rowsByTrack.Keys.ToList(), rowsByTrack, now, ct);
+        return resolved;
     }
 
     private async Task RemoveAsync(
-        ISpotifyLibraryWriter library, List<Candidate> toRemove, List<Candidate> liked, Dictionary<int, string> resolved,
-        Dictionary<int, SpotifyLikeMirror> rowBySong, DateTime now, Counts counts, CancellationToken ct)
+        Guid ownerId, ISpotifyLibraryWriter library, List<Candidate> toRemove, List<Candidate> liked,
+        Dictionary<int, string> resolved, Dictionary<int, SpotifyLikeMirror> rowBySong, DateTime now, Counts counts,
+        CancellationToken ct)
     {
+        if (toRemove.Count == 0)
+            return;
+
         // Every way a liked song can name a track: a copy whose own lookup failed this sweep still
-        // stands for the track through the id or ISRC it shares with the song being unliked.
+        // stands for the track through the id or ISRC it shares with the song being unliked, and a
+        // duplicate stands for every track linked to its group.
+        var linked = await LinkedTracksAsync(ownerId, liked, ct);
         var likedTracks = liked
-            .SelectMany(c => new[]
-            {
-                ValidTrackId(c.SpotifyId),
+            .SelectMany(c => linked.GetValueOrDefault(c.Id, []).Concat(
+            [
                 resolved.GetValueOrDefault(c.Id),
                 rowBySong.GetValueOrDefault(c.Id)?.SpotifyTrackId,
-            })
+            ]))
+            .Select(ValidTrackId)
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
         var likedIsrcs = liked.Select(c => NormalizedIsrc(c.Isrc)).OfType<string>().ToHashSet(StringComparer.Ordinal);
