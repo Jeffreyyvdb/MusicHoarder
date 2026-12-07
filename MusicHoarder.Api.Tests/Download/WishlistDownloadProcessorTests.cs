@@ -10,7 +10,7 @@ using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Download;
 
-public class WishlistDownloadProcessorTests : IDisposable
+public partial class WishlistDownloadProcessorTests : IDisposable
 {
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
     private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");

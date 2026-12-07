@@ -139,6 +139,43 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    [Trait("Regression", "#851")]
+    public async Task A_members_song_whose_enrichment_never_ends_still_reaches_their_library()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "unidentified", "silence.opus"));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        var fresh = await HostedBuilder(database, options).ProcessNextBatchAsync(Guid.NewGuid());
+        Assert.Equal(0, fresh.TotalTracks);
+
+        // Every enrichment provider off, or one throttled for good, leaves the song Pending indefinitely.
+        await using (var db = database.NewContext())
+        {
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            Assert.Equal(EnrichmentStatus.Pending, song.EnrichmentStatus);
+            song.IndexedAtUtc = DateTime.UtcNow.AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+
+        var built = await HostedBuilder(database, options).ProcessNextBatchAsync(Guid.NewGuid());
+        Assert.Equal((1, 0), (built.Done, built.Failed));
+
+        await using var check = database.NewContext();
+        var member = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(Member, member.OwnerUserId);
+        Assert.True(member.IsBuilt);
+        Assert.NotNull(member.AudioAssetId);
+        Assert.Equal(EnrichmentStatus.Pending, member.EnrichmentStatus);
+    }
+
+    [PostgresFact]
     public async Task A_member_subscribes_to_a_youtube_playlist_through_the_route_and_plays_what_it_downloads()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

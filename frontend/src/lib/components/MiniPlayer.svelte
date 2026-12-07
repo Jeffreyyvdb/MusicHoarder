@@ -608,7 +608,9 @@
                arriving, never slides Favourite and Lyrics sideways under the pointer. -->
           <div class="flex min-w-0 items-center justify-end gap-1 pointer-fine:w-[138px]">
             <!-- Where the music is when it is not here, or — quietly, as a glyph — the way to send
-               it somewhere else when another device is open. -->
+               it somewhere else when another device is open. The slot is too narrow for the whole
+               line ("Playing on MusicHoarder on Android"), so it names only the place; the tinted
+               icon says it plays there, and the line is the label and the tooltip. -->
             {#if deviceLine}
               <DevicePicker side="top" align="end">
                 {#snippet trigger(props)}
@@ -616,13 +618,14 @@
                     {...props}
                     type="button"
                     aria-label={`${deviceLine}. Choose a device`}
+                    title={deviceLine}
                     class={cn(
                       'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
                       deviceTone
                     )}
                   >
                     <DeviceIcon class="size-4 shrink-0" />
-                    <span class="truncate">{deviceLine}</span>
+                    <span class="truncate">{playbackSync.place}</span>
                   </button>
                 {/snippet}
               </DevicePicker>

@@ -31,7 +31,7 @@ public class SpotifyLibraryComparisonServiceTests
         var likedSongs = new SpotifyLikedSongsResponse(3, 0, 50, new[]
         {
             MakeLikedSong("spotify:1", "Matched Artist", "Matched Title"),
-            MakeLikedSong("no-match", "Normalized Artist (feat. X)", "Normalized Title (Remix)"),
+            MakeLikedSong("no-match", "Normalized Artist (feat. X)", "Normalized Title (2019 Remaster)"),
             MakeLikedSong("no-match-2", "Unknown", "Unknown Song"),
         });
 
@@ -392,6 +392,72 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.Empty(navidrome.Enqueued);
     }
 
+    [Theory]
+    [InlineData(false, "me", false)]
+    [InlineData(true, "me", true)]
+    [InlineData(false, "an-earlier-account", true)]
+    public async Task SyncLikedSongsMatches_TrackTheLikeMirrorHoldsForAnotherSongsUnlike_DoesNotAutoLikeTheMatch(
+        bool otherSongLiked, string mirrorAccount, bool expectAutoLike)
+    {
+        await using var db = CreateDb();
+        Assert.Equal(expectAutoLike, await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked, mirrorAccount));
+    }
+
+    [PostgresFact]
+    public async Task SyncLikedSongsMatches_TrackTheLikeMirrorHoldsForAnotherSongsUnlike_DoesNotAutoLikeTheMatch_OnPostgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        Assert.False(await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked: false));
+    }
+
+    private static async Task<bool> AutoLikesWhileAnotherSongHoldsTheTrackAsync(
+        MusicHoarderDbContext db, bool otherSongLiked, string mirrorAccount = "me")
+    {
+        SeedTracks(db, ("spotify:1", "Artist", "Title"), (null, "Artist", "Copy"));
+        var copy = db.Songs.Single(s => s.Title == "Copy");
+        copy.LikedAtUtc = otherSongLiked ? DateTime.UtcNow : null;
+        db.SaveChanges();
+        SeedLikeMirror(db, copy.Id, lastSyncedLiked: true, pendingLiked: null, mirrorAccount);
+        await BackdateLikeMirrorsAsync(db);
+
+        var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
+        var service = CreateService(db, new StubSpotifyApiService(liked));
+
+        await service.SyncLikedSongsMatchesAsync();
+
+        return await db.Songs.AsNoTracking().Where(s => s.Title == "Title").Select(s => s.LikedAtUtc).SingleAsync() is not null;
+    }
+
+    [Fact]
+    public async Task SyncLikedSongsMatches_AnotherAccountConnectedDuringTheSweep_DoesNotAutoLikeItsPage()
+    {
+        await using var db = CreateDb();
+        SeedTracks(db, ("spotify:1", "Artist", "Title"));
+        var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
+        var api = new StubSpotifyApiService(liked);
+        api.AfterPage = _ => api.Account = "another-account";
+        var service = CreateService(db, api);
+
+        await service.SyncLikedSongsMatchesAsync();
+
+        Assert.Null(db.Songs.Single().LikedAtUtc);
+    }
+
+    [Fact]
+    public async Task SyncLikedSongsMatches_AccountLookupFails_StopsBeforeWritingAnyPage()
+    {
+        await using var db = CreateDb();
+        SeedTracks(db, ("spotify:1", "Artist", "Title"));
+        var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
+        var service = CreateService(db, new StubSpotifyApiService(liked) { BindFails = true });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => service.SyncLikedSongsMatchesAsync());
+
+        Assert.Empty(db.SpotifyTrackLibraryMatches);
+        Assert.Null(db.Songs.Single().LikedAtUtc);
+    }
+
     [Fact]
     public async Task SyncLikedSongsMatches_UnlikeTheLikeMirrorAlreadySent_AutoLikesWhenLikedOnSpotifyAgain()
     {
@@ -649,19 +715,28 @@ public class SpotifyLibraryComparisonServiceTests
 
     #region Helpers
 
-    private static void SeedLikeMirror(MusicHoarderDbContext db, int songId, bool lastSyncedLiked, bool? pendingLiked)
+    private static void SeedLikeMirror(
+        MusicHoarderDbContext db, int songId, bool lastSyncedLiked, bool? pendingLiked, string account = "me")
     {
         db.SpotifyLikeMirrors.Add(new SpotifyLikeMirror
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
             SongId = songId,
-            SpotifyAccountId = "me",
+            SpotifyAccountId = account,
             SpotifyTrackId = "spotify:1",
             LastSyncedLiked = lastSyncedLiked,
             PendingLiked = pendingLiked,
             UpdatedAtUtc = DateTime.UtcNow,
         });
         db.SaveChanges();
+    }
+
+    /// <summary>Rows written before the page is read, as a mirror sweep before the import would leave them.</summary>
+    private static async Task BackdateLikeMirrorsAsync(MusicHoarderDbContext db)
+    {
+        foreach (var row in db.SpotifyLikeMirrors)
+            row.UpdatedAtUtc = DateTime.UtcNow.AddMinutes(-5);
+        await db.SaveChangesAsync();
     }
 
     private static SpotifyTrackItem MakeLikedSong(string spotifyId, string artist, string title) =>
@@ -762,8 +837,16 @@ public class SpotifyLibraryComparisonServiceTests
         /// <summary>When set, asking whether tracks are liked throws, as a Spotify outage would.</summary>
         public bool ContainsFails { get; set; }
 
+        /// <summary>The account the stored token belongs to. Tests swap it to reconnect another account.</summary>
+        public string Account { get; set; } = "me";
+
+        /// <summary>When set, reading the account the token belongs to throws, as a Spotify outage would.</summary>
+        public bool BindFails { get; set; }
+
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) =>
-            Task.FromResult<ISpotifyLibraryWriter>(new LikedFeedLibrary(this));
+            BindFails
+                ? throw new HttpRequestException("Spotify is down")
+                : Task.FromResult<ISpotifyLibraryWriter>(new LikedFeedLibrary(this));
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
@@ -789,7 +872,7 @@ public class SpotifyLibraryComparisonServiceTests
     /// <summary>Answers from the stub's liked feed as it is when asked.</summary>
     private sealed class LikedFeedLibrary(StubSpotifyApiService api) : ISpotifyLibraryWriter
     {
-        public string AccountId => "me";
+        public string AccountId { get; } = api.Account;
 
         public Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
         {

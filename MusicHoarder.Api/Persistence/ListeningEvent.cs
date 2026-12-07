@@ -30,20 +30,16 @@ public class ListeningEvent
     public string? Genre { get; set; }
     public int? DurationSeconds { get; set; }
 
-    public static ListeningEvent From(Guid userId, SongMetadata song, DateTime playedAtUtc)
+    public static ListeningEvent From(Guid userId, int songId, SongTags tags, DateTime playedAtUtc) => new()
     {
-        var tags = SongTags.Of(song);
-        return new()
-        {
-            UserId = userId,
-            SongId = song.Id,
-            PlayedAtUtc = playedAtUtc,
-            Title = tags.Title,
-            Artist = tags.Artist,
-            AlbumArtist = tags.AlbumArtist,
-            Album = tags.Album,
-            Genre = tags.Genre,
-            DurationSeconds = tags.DurationSeconds,
-        };
-    }
+        UserId = userId,
+        SongId = songId,
+        PlayedAtUtc = playedAtUtc,
+        Title = tags.Title,
+        Artist = tags.Artist,
+        AlbumArtist = tags.AlbumArtist,
+        Album = tags.Album,
+        Genre = tags.Genre,
+        DurationSeconds = tags.DurationSeconds,
+    };
 }

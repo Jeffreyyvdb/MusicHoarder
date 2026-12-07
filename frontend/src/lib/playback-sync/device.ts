@@ -178,9 +178,24 @@ export function describeDevice(
   options: { installed?: boolean; maxTouchPoints?: number } = {}
 ): DeviceDescription {
   const platform = detectPlatform(userAgent, options.maxTouchPoints ?? 0);
-  const app = options.installed ? 'MusicHoarder' : detectBrowser(userAgent);
+  const app = options.installed ? INSTALLED_APP : detectBrowser(userAgent);
   const name = platform.label ? `${app} on ${platform.label}` : app;
   return { name: name.slice(0, DEVICE_NAME_MAX), kind: platform.kind };
+}
+
+/**
+ * The platform in a name `describeDevice` made: "iPhone" for "Safari on iPhone" or "MusicHoarder
+ * on iPhone". Null for any other name, such as one the Android app or a later client reports
+ * ("Speaker on desk" stays whole).
+ */
+export function devicePlatform(name: string): string | null {
+  const at = name.indexOf(' on ');
+  if (at < 0) return null;
+  const app = name.slice(0, at);
+  const platform = name.slice(at + 4).trim();
+  return platform && (app === INSTALLED_APP || (BROWSERS as readonly string[]).includes(app))
+    ? platform
+    : null;
 }
 
 function detectPlatform(ua: string, maxTouchPoints: number): Platform {
@@ -200,9 +215,21 @@ function detectPlatform(ua: string, maxTouchPoints: number): Platform {
   return { label: null, kind: 'unknown' };
 }
 
+const INSTALLED_APP = 'MusicHoarder';
+// Every name detectBrowser gives; devicePlatform reads them back.
+const BROWSERS = [
+  'Edge',
+  'Opera',
+  'Samsung Internet',
+  'Firefox',
+  'Chrome',
+  'Safari',
+  'Browser'
+] as const;
+
 // Most specific first: Edge, Opera and Samsung Internet all carry "Chrome/" too, and every iOS
 // browser carries "Safari/".
-function detectBrowser(ua: string): string {
+function detectBrowser(ua: string): (typeof BROWSERS)[number] {
   if (/\bEdg(?:e|A|iOS)?\//.test(ua)) return 'Edge';
   if (/\bOPR\/|\bOPT\/|\bOpera\b/.test(ua)) return 'Opera';
   if (/\bSamsungBrowser\//.test(ua)) return 'Samsung Internet';
