@@ -6,6 +6,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Spotify;
 
@@ -229,6 +230,174 @@ public class SpotifyLikeMirrorReconcilerTests
         Assert.Empty(h.Spotify.Saved);
     }
 
+    // ── Already liked through a linked track ─────────────────────────────────
+
+    [Fact]
+    public async Task A_copy_whose_isrc_names_another_release_takes_the_track_its_twin_is_liked_as()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(2, liked: true, isrc: "USSM11506105");
+        h.Isrc.Map["USSM11506105"] = TrackId(2);
+        h.Spotify.Saved.Add(TrackId(1));
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(2)).SpotifyTrackId);
+        Assert.True((await h.MirrorAsync(2)).LastSyncedLiked);
+        Assert.Equal(0, h.Isrc.Calls);
+    }
+
+    [Fact]
+    public async Task A_song_is_already_liked_as_the_track_its_wishlist_item_downloaded()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(2));
+        h.AddWishlistItem(TrackId(1), songId: 1, WishlistItemStatus.Downloaded);
+        h.Spotify.Saved.Add(TrackId(1));
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task A_track_matched_to_the_song_only_by_name_is_no_link_even_when_spotify_holds_it()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(3));
+        h.AddMatch(TrackId(1), songId: 1, addedToLiked: true, confidence: 1, source: SpotifyLibraryComparisonService.SourceLikedSync);
+        h.AddWishlistItem(TrackId(2), songId: 1, WishlistItemStatus.SkippedOwned);
+        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(2)]);
+
+        await h.SweepAsync();
+
+        Assert.Contains(TrackId(3), h.Spotify.Saved);
+        Assert.Equal(TrackId(3), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task Duplicates_of_one_recording_are_liked_as_whichever_track_spotify_holds()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
+        h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
+        h.Spotify.Saved.Add(TrackId(3));
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        foreach (var song in new[] { 1, 2, 3 })
+            Assert.Equal(TrackId(3), (await h.MirrorAsync(song)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task A_song_with_no_id_of_its_own_saves_its_linked_track_rather_than_another_release()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USRC17607839");
+        h.AddWishlistItem(TrackId(1), songId: 1, WishlistItemStatus.Downloaded);
+        h.Isrc.Map["USRC17607839"] = TrackId(2);
+
+        await h.SweepAsync();
+
+        Assert.Equal([TrackId(1)], h.Spotify.Saved.ToList());
+        Assert.Equal(0, h.Isrc.Calls);
+    }
+
+    [Fact]
+    public async Task Unliking_one_copy_keeps_the_track_its_twin_is_liked_as_and_unliking_both_removes_it()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(2, liked: true, isrc: "USSM11506105");
+        h.Spotify.Saved.Add(TrackId(1));
+        await h.SweepAsync();
+
+        await h.SetLikedAsync(2, false);
+        await h.SweepAsync();
+        Assert.Contains(TrackId(1), h.Spotify.Saved);
+
+        await h.SetLikedAsync(1, false);
+        await h.SweepAsync();
+        Assert.DoesNotContain(TrackId(1), h.Spotify.Saved);
+        Assert.False((await h.MirrorAsync(1)).LastSyncedLiked);
+        Assert.False((await h.MirrorAsync(2)).LastSyncedLiked);
+    }
+
+    [Fact]
+    public async Task A_liked_duplicate_keeps_the_track_of_an_unliked_copy()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: false, spotifyId: TrackId(1));
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
+        h.AddMirror(1, baseLiked: true, trackId: TrackId(1));
+        h.AddMirror(2, baseLiked: true, trackId: TrackId(2));
+        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(2)]);
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "remove");
+        Assert.True((await h.MirrorAsync(1)).LastSyncedLiked);
+    }
+
+    [PostgresFact]
+    public async Task Linked_tracks_are_found_and_kept_on_postgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var h = new Harness(() => database.NewContext());
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(2, liked: true, isrc: "USSM11506105");
+        h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
+        h.AddSong(4, liked: true, spotifyId: TrackId(5));
+        h.AddWishlistItem(TrackId(4), songId: 4, WishlistItemStatus.Downloaded);
+        h.Isrc.Map["USSM11506105"] = TrackId(2);
+        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(4)]);
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(2)).SpotifyTrackId);
+        Assert.Equal(TrackId(1), (await h.MirrorAsync(3)).SpotifyTrackId);
+        Assert.Equal(TrackId(4), (await h.MirrorAsync(4)).SpotifyTrackId);
+
+        await h.SetLikedAsync(1, false);
+        await h.SetLikedAsync(2, false);
+        await h.SweepAsync();
+        Assert.Contains(TrackId(1), h.Spotify.Saved);
+
+        await h.SetLikedAsync(3, false);
+        await h.SweepAsync();
+        Assert.DoesNotContain(TrackId(1), h.Spotify.Saved);
+    }
+
+    [Fact]
+    public async Task ZZScratch_same_sweep_duplicates_none_held()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1));
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
+        h.AddSong(3, liked: true, spotifyId: TrackId(3), duplicateOf: 1);
+        await h.SweepAsync();
+        Assert.Equal(1, h.Spotify.Saved.Count);
+    }
+
+    [Fact]
+    public async Task ZZScratch_non_transitive_group()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.AddSong(2, liked: false, isrc: "USSM11506105");
+        h.AddSong(3, liked: false, spotifyId: TrackId(3), duplicateOf: 2);
+        h.Isrc.Map["USSM11506105"] = TrackId(9);
+        h.Spotify.Saved.Add(TrackId(3));
+        await h.SweepAsync();
+        Assert.Equal(TrackId(3), (await h.MirrorAsync(1)).SpotifyTrackId);
+    }
+
     // ── Failures and batching ────────────────────────────────────────────────
 
     [Fact]
@@ -370,30 +539,43 @@ public class SpotifyLikeMirrorReconcilerTests
 
     private sealed class Harness
     {
-        private readonly DbContextOptions<MusicHoarderDbContext> _options =
-            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        private readonly Func<MusicHoarderDbContext> _db;
 
         public FakeSpotify Spotify { get; } = new();
         public FakeIsrc Isrc { get; } = new();
         public bool ModuleEnabled { get; set; } = true;
 
         public Harness(string? scopes = "user-library-read user-library-modify")
+            : this(InMemory(), scopes)
         {
-            using var db = Db();
-            db.SpotifySettings.Add(new SpotifySettings
+        }
+
+        public Harness(Func<MusicHoarderDbContext> db, string? scopes = "user-library-read user-library-modify")
+        {
+            _db = db;
+            using var context = Db();
+            context.SpotifySettings.Add(new SpotifySettings
             {
                 OwnerUserId = Owner,
                 AccessToken = "a",
                 RefreshToken = "r",
                 GrantedScopes = scopes,
             });
-            db.SaveChanges();
+            context.SaveChanges();
         }
 
-        private MusicHoarderDbContext Db() => new(_options);
+        private static Func<MusicHoarderDbContext> InMemory()
+        {
+            var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+            return () => new MusicHoarderDbContext(options);
+        }
+
+        private MusicHoarderDbContext Db() => _db();
 
         public void AddSong(
-            int id, bool liked, string? spotifyId = null, string? isrc = null, Guid? owner = null, bool deleted = false)
+            int id, bool liked, string? spotifyId = null, string? isrc = null, Guid? owner = null, bool deleted = false,
+            int? duplicateOf = null)
         {
             using var db = Db();
             db.Songs.Add(new SongMetadata
@@ -410,6 +592,8 @@ public class SpotifyLikeMirrorReconcilerTests
                 Isrc = isrc,
                 LikedAtUtc = liked ? DateTime.UtcNow : null,
                 DeletedAtUtc = deleted ? DateTime.UtcNow : null,
+                IsDuplicate = duplicateOf is not null,
+                DuplicateOfId = duplicateOf,
             });
             db.SaveChanges();
         }
@@ -431,7 +615,9 @@ public class SpotifyLikeMirrorReconcilerTests
             db.SaveChanges();
         }
 
-        public void AddMatch(string trackId, int songId, bool addedToLiked, double confidence)
+        public void AddMatch(
+            string trackId, int songId, bool addedToLiked, double confidence,
+            string source = SpotifyLibraryComparisonService.SourceApiPage)
         {
             using var db = Db();
             db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
@@ -439,12 +625,34 @@ public class SpotifyLikeMirrorReconcilerTests
                 OwnerUserId = Owner,
                 SpotifyTrackId = trackId,
                 MatchStatus = (int)ComparisonMatchStatus.InLibrary,
+                Source = source,
                 MatchedSongId = songId,
                 MatchConfidence = confidence,
                 SpotifyAddedAtUtc = addedToLiked ? DateTime.UtcNow : null,
                 UpdatedAtUtc = DateTime.UtcNow,
             });
             db.SaveChanges();
+        }
+
+        public void AddWishlistItem(string trackId, int songId, WishlistItemStatus status)
+        {
+            using var db = Db();
+            db.WishlistItems.Add(new WishlistItem
+            {
+                OwnerUserId = Owner,
+                SpotifyTrackId = trackId,
+                Status = status,
+                DownloadedSongId = songId,
+            });
+            db.SaveChanges();
+        }
+
+        public async Task SetLikedAsync(int songId, bool liked)
+        {
+            await using var db = Db();
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == songId);
+            song.LikedAtUtc = liked ? DateTime.UtcNow : null;
+            await db.SaveChangesAsync();
         }
 
         public async Task<SpotifyLikeMirrorSweepResult> SweepAsync()
