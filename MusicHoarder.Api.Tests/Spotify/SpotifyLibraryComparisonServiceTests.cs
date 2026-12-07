@@ -393,13 +393,14 @@ public class SpotifyLibraryComparisonServiceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
+    [InlineData(false, "me", false)]
+    [InlineData(true, "me", true)]
+    [InlineData(false, "an-earlier-account", true)]
     public async Task SyncLikedSongsMatches_TrackTheLikeMirrorHoldsForAnotherSongsUnlike_DoesNotAutoLikeTheMatch(
-        bool otherSongLiked, bool expectAutoLike)
+        bool otherSongLiked, string mirrorAccount, bool expectAutoLike)
     {
         await using var db = CreateDb();
-        Assert.Equal(expectAutoLike, await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked));
+        Assert.Equal(expectAutoLike, await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked, mirrorAccount));
     }
 
     [PostgresFact]
@@ -410,13 +411,14 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.False(await AutoLikesWhileAnotherSongHoldsTheTrackAsync(db, otherSongLiked: false));
     }
 
-    private static async Task<bool> AutoLikesWhileAnotherSongHoldsTheTrackAsync(MusicHoarderDbContext db, bool otherSongLiked)
+    private static async Task<bool> AutoLikesWhileAnotherSongHoldsTheTrackAsync(
+        MusicHoarderDbContext db, bool otherSongLiked, string mirrorAccount = "me")
     {
         SeedTracks(db, ("spotify:1", "Artist", "Title"), (null, "Artist", "Copy"));
         var copy = db.Songs.Single(s => s.Title == "Copy");
         copy.LikedAtUtc = otherSongLiked ? DateTime.UtcNow : null;
         db.SaveChanges();
-        SeedLikeMirror(db, copy.Id, lastSyncedLiked: true, pendingLiked: null);
+        SeedLikeMirror(db, copy.Id, lastSyncedLiked: true, pendingLiked: null, mirrorAccount);
         await BackdateLikeMirrorsAsync(db);
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Artist", "Title") });
@@ -684,13 +686,14 @@ public class SpotifyLibraryComparisonServiceTests
 
     #region Helpers
 
-    private static void SeedLikeMirror(MusicHoarderDbContext db, int songId, bool lastSyncedLiked, bool? pendingLiked)
+    private static void SeedLikeMirror(
+        MusicHoarderDbContext db, int songId, bool lastSyncedLiked, bool? pendingLiked, string account = "me")
     {
         db.SpotifyLikeMirrors.Add(new SpotifyLikeMirror
         {
             OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
             SongId = songId,
-            SpotifyAccountId = "me",
+            SpotifyAccountId = account,
             SpotifyTrackId = "spotify:1",
             LastSyncedLiked = lastSyncedLiked,
             PendingLiked = pendingLiked,

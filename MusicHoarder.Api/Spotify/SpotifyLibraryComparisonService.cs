@@ -167,6 +167,7 @@ public partial class SpotifyLibraryComparisonService(
         var spotifyOffset = 0;
         var autoLikeEnabled = spotifyOptions.Value.AutoLikeMatchedSongs;
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        string? accountId = null;
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -224,7 +225,10 @@ public partial class SpotifyLibraryComparisonService(
             await db.SaveChangesAsync(ct);
 
             if (pageAutoLikes.Count > 0)
-                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, pageAutoLikes, pageReadAtUtc, now, ct);
+            {
+                accountId ??= (await spotifyApi.BindLibraryAsync(ct)).AccountId;
+                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, accountId, pageAutoLikes, pageReadAtUtc, now, ct);
+            }
 
             // By position, not by tracks parsed: an unavailable track takes a place in the feed
             // but is left out of the page.
@@ -302,7 +306,7 @@ public partial class SpotifyLibraryComparisonService(
     /// re-enqueues them, and it never removes a like. Returns the number of songs newly liked.
     /// </summary>
     private async Task<int> AutoLikeMatchedSongsAsync(
-        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<(int SongId, string TrackId)> matches,
+        MusicHoarderDbContext db, Guid ownerId, string accountId, IReadOnlyCollection<(int SongId, string TrackId)> matches,
         DateTime pageReadAtUtc, DateTime now, CancellationToken ct)
     {
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
@@ -319,11 +323,12 @@ public partial class SpotifyLibraryComparisonService(
 
         // The like mirror keeps an unliked song's track saved while a copy of its recording is liked. That
         // track matching another copy is the unlike still waiting, not a new like, and liking that copy would
-        // keep the track saved after the last liked copy goes.
+        // keep the track saved after the last liked copy goes. A row about another account holds nothing in
+        // the one this page came from.
         var pageTrackIds = matches.Select(m => m.TrackId).Distinct(StringComparer.Ordinal).ToList();
         var unlikeWaiting = (await db.SpotifyLikeMirrors
             .IgnoreQueryFilters()
-            .Where(m => m.OwnerUserId == ownerId
+            .Where(m => m.OwnerUserId == ownerId && m.SpotifyAccountId == accountId
                 && m.SpotifyTrackId != null && pageTrackIds.Contains(m.SpotifyTrackId)
                 && (m.PendingLiked != null || m.UpdatedAtUtc >= pageReadAtUtc
                     || (m.LastSyncedLiked == true && m.Song!.LikedAtUtc == null)))
