@@ -24,8 +24,9 @@ public readonly record struct SpotifyLikeMirrorSweepResult(bool RateLimited, Tim
 /// </para>
 /// <para>
 /// Songs come from <see cref="LibraryOwner.OnlyLibraryOwner(IQueryable{SongMetadata})"/>: a member's or the
-/// demo account's likes are theirs alone and never leave the instance. A soft-deleted song is skipped
-/// entirely, so deleting a liked song never unsaves it on Spotify.
+/// demo account's likes are theirs alone and never leave the instance. A soft-deleted song is never saved,
+/// removed or a source of tracks, so deleting a liked song never unsaves it on Spotify. It still joins
+/// the songs of its recording, so a removal waits for the copies on either side of it.
 /// </para>
 /// <para>
 /// A song is already in Liked Songs when any track linked to its recording is: the Spotify id, the track a
@@ -53,7 +54,7 @@ public sealed class SpotifyLikeMirrorReconciler(
     private const int MaxIsrcLookupsPerSweep = 200;
 
     /// <param name="Keeper">The song this one is an audio-confirmed duplicate of, else itself.</param>
-    private sealed record Candidate(int Id, bool Liked, string? SpotifyId, string? Isrc, int Keeper);
+    private sealed record Candidate(int Id, bool Liked, string? SpotifyId, string? Isrc, int Keeper, bool Deleted);
 
     public async Task<SpotifyLikeMirrorSweepResult> ReconcileAsync(CancellationToken ct)
     {
@@ -230,7 +231,8 @@ public sealed class SpotifyLikeMirrorReconciler(
     private static readonly System.Linq.Expressions.Expression<Func<SongMetadata, Candidate>> AsCandidate =
         s => new Candidate(
             s.Id, s.LikedAtUtc != null, s.SpotifyId, s.Isrc,
-            s.DuplicateOfId != null && s.DuplicateFlaggedBy == DuplicateFlagOwner.Detection ? s.DuplicateOfId.Value : s.Id);
+            s.DuplicateOfId != null && s.DuplicateFlaggedBy == DuplicateFlagOwner.Detection ? s.DuplicateOfId.Value : s.Id,
+            s.DeletedAtUtc != null);
 
     /// <param name="Tracks">
     /// Every valid track linked to each song's recording: its own Spotify id first, then the tracks wishlist
@@ -257,6 +259,7 @@ public sealed class SpotifyLikeMirrorReconciler(
                 members[song.Id] = song;
                 if (NormalizedIsrc(song.Isrc) is { } isrc)
                     isrcs.Add(isrc);
+                keepers.Add(song.Id);
                 keepers.Add(song.Keeper);
             }
 
@@ -287,7 +290,11 @@ public sealed class SpotifyLikeMirrorReconciler(
         foreach (var link in downloaded)
             direct[link.SongId].Add(link.TrackId);
         foreach (var member in members.Values)
+        {
             direct[member.Id].Add(rowBySong.GetValueOrDefault(member.Id)?.SpotifyTrackId);
+            if (member.Deleted)
+                direct[member.Id].Clear();
+        }
 
         var recordings = new RecordingSets();
         foreach (var member in members.Values)

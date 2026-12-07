@@ -420,6 +420,50 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task A_song_reaches_the_duplicates_further_down_its_chain()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true);
+        h.AddSong(2, liked: false, duplicateOf: 1);
+        h.AddSong(3, liked: false, spotifyId: TrackId(3), duplicateOf: 2);
+        h.Spotify.Saved.Add(TrackId(3));
+
+        await h.SweepAsync();
+
+        Assert.Equal(TrackId(3), (await h.MirrorAsync(1)).SpotifyTrackId);
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "save");
+    }
+
+    [Fact]
+    public async Task A_deleted_copy_lends_no_track()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105", deleted: true);
+        h.AddSong(2, liked: true, spotifyId: TrackId(2), isrc: "USSM11506105");
+        h.Spotify.Saved.Add(TrackId(1));
+
+        await h.SweepAsync();
+
+        Assert.Equal(TrackId(2), (await h.MirrorAsync(2)).SpotifyTrackId);
+    }
+
+    [Fact]
+    public async Task A_deleted_copy_still_joins_the_live_copies_on_either_side_of_it()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, spotifyId: TrackId(1), isrc: "USSM11506105");
+        h.AddSong(2, liked: false, isrc: "USSM11506105", deleted: true);
+        h.AddSong(3, liked: false, spotifyId: TrackId(3), duplicateOf: 2);
+        h.AddMirror(1, baseLiked: true, trackId: TrackId(1));
+        h.AddMirror(3, baseLiked: true, trackId: TrackId(3));
+        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(3)]);
+
+        await h.SweepAsync();
+
+        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "remove");
+    }
+
+    [Fact]
     public async Task A_duplicate_the_library_builder_flagged_by_path_or_position_is_no_link()
     {
         var h = new Harness();
