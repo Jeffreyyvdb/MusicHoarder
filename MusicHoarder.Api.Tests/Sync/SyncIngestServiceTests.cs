@@ -423,6 +423,33 @@ public class SyncIngestServiceTests : IDisposable
         Assert.True(File.Exists(song.SourcePath));
     }
 
+    [Fact]
+    public async Task Ingest_Replace_MovesTheRequestThatFetchedTheOldFileToTheNewOne()
+    {
+        await using var db = CreateDbContext();
+        db.Songs.Add(Song(7, "/lib/a.opus", extension: ".opus", bitrate: 128,
+            fingerprint: "FP-old", acoustId: "AC1", durationMs: 200_000));
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Owner,
+            Title = "Song",
+            Artist = "Artist",
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedFilePath = "/lib/a.opus",
+            DownloadedSongId = 7,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var response = await CreateService(db).IngestAsync(
+            Payload(fingerprint: "FP-new", acoustId: "AC1", extension: ".flac", bitrate: 900), Bytes(128), default);
+
+        Assert.Equal(SyncUploadOutcome.Replaced, response.Outcome);
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(song.SourcePath, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadedFilePath);
+    }
+
     /// <summary>
     /// The enrichment refresh sweep flips the matched song to Pending after the upload loaded it and
     /// before it saves. The upload's approval must still leave the song Matched: a locked song left in

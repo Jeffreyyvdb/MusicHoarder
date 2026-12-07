@@ -54,25 +54,33 @@ public class SongReportService(
     public async Task<SongReportResult> ReportAsync(
         Guid ownerId, int songId, SongReportReason reason, string? note, bool remove, CancellationToken ct)
     {
+        // Removal may delete a file an asset stores. The claim is held from before the requests are read
+        // until the purge mark is saved, so a download of the same bytes cannot save a request for the
+        // file in between and outlive the removal.
+        using var assetClaim = remove ? await Assets.AudioAssetRegistry.ClaimAsync(ct) : null;
+
         var song = await db.Songs
             .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
         if (song is null)
             return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
 
+        // A request that fetched the same file but is not linked to a song yet goes too: still naming
+        // the file, it would claim the bytes back for this library once anyone stores them there again.
         var items = await db.WishlistItems
-            .Where(w => w.OwnerUserId == ownerId && w.DownloadedSongId == song.Id)
+            .Where(w => w.OwnerUserId == ownerId
+                && (w.DownloadedSongId == song.Id
+                    || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
             .ToListAsync(ct);
         // The item that fetched this file, when several point at the song (one Downloaded, others
         // SkippedOwned because the track was already here when they synced).
-        var fetcher = items.FirstOrDefault(w => w.DownloadedFilePath == song.SourcePath)
+        var fetcher = items.FirstOrDefault(w => w.DownloadedSongId == song.Id && w.DownloadedFilePath == song.SourcePath)
+            ?? items.FirstOrDefault(w => w.DownloadedFilePath == song.SourcePath)
             ?? items.FirstOrDefault(w => w.Status == WishlistItemStatus.Downloaded)
             ?? items.OrderBy(w => w.Id).FirstOrDefault();
 
         var now = DateTime.UtcNow;
         var report = Snapshot(ownerId, song, fetcher, reason, note, now);
 
-        // Removal may delete a file an asset stores; hold the claim until the purge mark is saved.
-        using var assetClaim = remove ? await Assets.AudioAssetRegistry.ClaimAsync(ct) : null;
         if (remove)
         {
             var sourceIsManaged = IsManaged(song.SourcePath);
