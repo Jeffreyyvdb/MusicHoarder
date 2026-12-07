@@ -563,6 +563,24 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
+    public async Task A_song_takes_no_track_of_one_the_owner_dismissed_through_a_third_song_liked_as_it()
+    {
+        var h = new Harness();
+        h.AddSong(1, liked: true, isrc: "USSM11506105");
+        h.AddSong(2, liked: false, spotifyId: TrackId(2), isrc: "USSM11506105");
+        h.AddSong(3, liked: true, isrc: "USSM11506105");
+        h.AddMirror(3, baseLiked: true, trackId: TrackId(2));
+        h.AddDuplicateLink(1, 2, DuplicateConfidence.Suspected, DuplicateLinkStatus.Dismissed);
+        h.Isrc.Map["USSM11506105"] = TrackId(9);
+        h.Spotify.Saved.Add(TrackId(2));
+
+        await h.SweepAsync();
+
+        Assert.Equal(TrackId(9), (await h.MirrorAsync(1)).SpotifyTrackId);
+        Assert.Contains(TrackId(9), h.Spotify.Saved);
+    }
+
+    [Fact]
     public async Task Songs_the_owner_dismissed_as_duplicates_each_save_their_own_track_in_one_sweep()
     {
         var h = new Harness();

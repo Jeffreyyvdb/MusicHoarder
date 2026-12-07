@@ -39,7 +39,7 @@ public readonly record struct SpotifyLikeMirrorSweepResult(bool RateLimited, Tim
 /// liked-songs match cache, a wishlist item skipped because the match cache said the song was owned, and
 /// the library builder's path and track-position duplicates are never links: those match by artist and
 /// title, and a text match could save or remove another recording. Nor does a song take a track from one
-/// the owner dismissed as its duplicate, even when they share an ISRC.
+/// the owner dismissed as its duplicate, even when they share an ISRC or another song was liked as it.
 /// </para>
 /// </remarks>
 public sealed class SpotifyLikeMirrorReconciler(
@@ -324,9 +324,10 @@ public sealed class SpotifyLikeMirrorReconciler(
             // the row, and a row about another account names a track picked for that account.
             if (rowBySong.GetValueOrDefault(member.Id) is { } row && row.BaseFor(accountId) == true)
                 direct[member.Id].Add(row.SpotifyTrackId);
-            if (member.Deleted)
-                direct[member.Id].Clear();
         }
+        var named = direct.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
+        foreach (var member in members.Values.Where(m => m.Deleted))
+            direct[member.Id].Clear();
         var membersByRecording = members.Values
             .OrderBy(m => m.Id)
             .GroupBy(m => recordings.Of(m.Id))
@@ -337,7 +338,8 @@ public sealed class SpotifyLikeMirrorReconciler(
         var tracksByRecording = membersByRecording.ToDictionary(kv => kv.Key, kv => TracksOf(kv.Value));
 
         // The owner said these two songs are not duplicates, so neither lends the other a track, whatever
-        // else joins them: a shared ISRC can be a bad tag.
+        // else joins them: a shared ISRC can be a bad tag. Nor does a third song pass one on, as it does once
+        // it has been liked as that song's track.
         var songIds = songs.Select(s => s.Id).ToList();
         var dismissed = await db.SongDuplicateLinks.IgnoreQueryFilters().AsNoTracking()
             .Where(l => l.OwnerUserId == ownerId
@@ -354,9 +356,12 @@ public sealed class SpotifyLikeMirrorReconciler(
         {
             var recording = recordings.Of(song.Id);
             var notDuplicates = apart[song.Id].ToHashSet();
+            var theirs = notDuplicates.Where(named.ContainsKey).SelectMany(id => named[id])
+                .Select(ValidTrackId).OfType<string>().ToHashSet(StringComparer.Ordinal);
             var recordingTracks = notDuplicates.Count == 0
                 ? tracksByRecording[recording]
-                : TracksOf(membersByRecording[recording].Where(m => !notDuplicates.Contains(m.Id)));
+                : TracksOf(membersByRecording[recording].Where(m => !notDuplicates.Contains(m.Id)))
+                    .Where(t => !theirs.Contains(t)).ToList();
             var tracks = direct[song.Id]
                 .Concat(recordingTracks)
                 .Select(ValidTrackId)
