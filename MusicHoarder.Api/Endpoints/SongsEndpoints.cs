@@ -232,18 +232,77 @@ public static class SongsEndpoints
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
+        var found = await scopeResolver.ResolveSongForPlayAsync(db, id, ct);
         if (found is null)
             return SongNotFound();
 
         var now = DateTime.UtcNow;
+        var callerId = currentUser.UserId;
+        var (songRef, slice) = found.Value;
 
-        if (!found.Value.Slice.IsSelf)
+        if (db.Database.IsRelational())
+        {
+            // Play counts and listening history are fire-and-forget playback telemetry: running this
+            // transaction with SET LOCAL synchronous_commit = off lets PostgreSQL return from WAL
+            // buffers instead of blocking the HTTP response (and tripping the 10 s proxy timeout)
+            // during host disk / checkpoint fdatasync stalls. SET LOCAL scopes strictly to this
+            // transaction and never leaks onto pooled connections. Updating the counter atomically
+            // in SQL also avoids a second full-row SELECT * of TOASTed columns and prevents lost
+            // increments under concurrent plays (like EF's prior SaveChanges retry, a lost commit
+            // ack under EnableRetryOnFailure is at-least-once, which is fine for play telemetry).
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                await db.Database.ExecuteSqlRawAsync("SET LOCAL synchronous_commit = off", ct);
+
+                int playCount;
+                if (!slice.IsSelf)
+                {
+                    playCount = (await db.Database
+                        .SqlQuery<int>($"""
+                            INSERT INTO "UserSongStates" ("UserId", "SongId", "PlayCount", "LastPlayedAtUtc")
+                            VALUES ({callerId}, {id}, 1, {now})
+                            ON CONFLICT ("UserId", "SongId") DO UPDATE
+                            SET "PlayCount" = "UserSongStates"."PlayCount" + 1,
+                                "LastPlayedAtUtc" = EXCLUDED."LastPlayedAtUtc"
+                            RETURNING "PlayCount" AS "Value"
+                            """)
+                        .ToListAsync(ct))
+                        .Single();
+                }
+                else
+                {
+                    var updated = await db.Database
+                        .SqlQuery<int>($"""
+                            UPDATE "Songs"
+                            SET "PlayCount" = "PlayCount" + 1,
+                                "LastPlayedAtUtc" = {now}
+                            WHERE "Id" = {id}
+                              AND "OwnerUserId" = {callerId}
+                              AND "DeletedAtUtc" IS NULL
+                            RETURNING "PlayCount" AS "Value"
+                            """)
+                        .ToListAsync(ct);
+                    if (updated.Count == 0)
+                        return SongNotFound();
+
+                    playCount = updated[0];
+                }
+
+                db.ListeningEvents.Add(ListeningEvent.From(callerId, id, songRef.Tags, now));
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(new { Id = id, PlayCount = playCount, LastPlayedAtUtc = (DateTime?)now });
+            });
+        }
+
+        if (!slice.IsSelf)
         {
             // Added before the upsert so the event is saved by the same SaveChanges as the counter,
             // and not twice when the upsert retries after losing an insert race.
-            db.ListeningEvents.Add(ListeningEvent.From(currentUser.UserId, found.Value.Song, now));
-            var state = await UserSongStateWriter.UpsertAsync(db, currentUser.UserId, id, s =>
+            db.ListeningEvents.Add(ListeningEvent.From(callerId, id, songRef.Tags, now));
+            var state = await UserSongStateWriter.UpsertAsync(db, callerId, id, s =>
             {
                 s.PlayCount++;
                 s.LastPlayedAtUtc = now;
@@ -257,7 +316,7 @@ public static class SongsEndpoints
 
         song.PlayCount++;
         song.LastPlayedAtUtc = now;
-        db.ListeningEvents.Add(ListeningEvent.From(currentUser.UserId, song, now));
+        db.ListeningEvents.Add(ListeningEvent.From(callerId, id, songRef.Tags, now));
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { song.Id, song.PlayCount, song.LastPlayedAtUtc });
     }
