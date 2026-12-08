@@ -49,8 +49,48 @@ public static class FriendsEndpoints
             .WithName("RevokeFriendGrant")
             .WithSummary("Revoke a grant; the member's view updates on their next fetch.");
 
+        MapLegacyFriendsRedirects(app);
+
         return app;
     }
+
+    /// <summary>
+    /// Backward-compatibility redirects from the legacy <c>/api/friends/*</c> route group to the
+    /// canonical <c>/api/people/*</c> endpoints using HTTP 307 (Temporary Redirect) so callers keep
+    /// their HTTP method and request body intact. Kept for external API consumers after the rename
+    /// and can be removed after a deprecation window.
+    /// </summary>
+    private static void MapLegacyFriendsRedirects(IEndpointRouteBuilder app)
+    {
+        var legacy = app.MapGroup("/api/friends")
+            .WithTags("People")
+            .RequireAdmin()
+            .ExcludeFromDescription();
+
+        legacy.MapPatch("/{userId:guid}/capabilities",
+            (Guid userId, HttpContext ctx) => RedirectToPeople(ctx, FormattableString.Invariant($"/{userId}/capabilities")));
+
+        legacy.MapPost("/invites", (HttpContext ctx) => RedirectToPeople(ctx, "/invites"));
+        legacy.MapGet("/invites", (HttpContext ctx) => RedirectToPeople(ctx, "/invites"));
+        legacy.MapDelete("/invites/{id:guid}",
+            (Guid id, HttpContext ctx) => RedirectToPeople(ctx, FormattableString.Invariant($"/invites/{id}")));
+
+        legacy.MapGet("", (HttpContext ctx) => RedirectToPeople(ctx, ""));
+        legacy.MapDelete("/{userId:guid}",
+            (Guid userId, HttpContext ctx) => RedirectToPeople(ctx, FormattableString.Invariant($"/{userId}")));
+
+        legacy.MapPost("/{userId:guid}/grants",
+            (Guid userId, HttpContext ctx) => RedirectToPeople(ctx, FormattableString.Invariant($"/{userId}/grants")));
+        legacy.MapDelete("/{userId:guid}/grants/{grantId:int}",
+            (Guid userId, int grantId, HttpContext ctx) =>
+                RedirectToPeople(ctx, FormattableString.Invariant($"/{userId}/grants/{grantId}")));
+    }
+
+    private static IResult RedirectToPeople(HttpContext ctx, string relativePath) =>
+        Results.Redirect(
+            $"{ctx.Request.PathBase}/api/people{relativePath}{ctx.Request.QueryString}",
+            permanent: false,
+            preserveMethod: true);
 
     public sealed record CreateInviteRequest(string Email, bool? SendEmail);
     public sealed record CreateGrantRequest(string Scope, string? Artist, string? Album);
