@@ -299,8 +299,7 @@
       {:else if doc.status === 'Failed'}
         Lyrics fetch encountered an error.
       {:else}
-        Lyrics have not been fetched yet — they are enriched automatically after a successful
-        metadata match.
+        Lyrics have not been found yet — they are added automatically once this track is matched.
       {/if}
     </p>
     <LyricsStatusBadge status={doc.status} />
@@ -314,12 +313,7 @@
           <LyricsStatusBadge status={doc.status} />
           <AiLyricsBadge provenance={doc.provenance} />
           {#if doc.hasSynced}
-            <span
-              title="Synced lyrics (LRC)"
-              aria-label="Synced lyrics (LRC)"
-              role="img"
-              class="inline-flex"
-            >
+            <span title="Synced lyrics" aria-label="Synced lyrics" role="img" class="inline-flex">
               <CircleCheck class="text-primary size-4 shrink-0" aria-hidden="true" />
             </span>
           {/if}

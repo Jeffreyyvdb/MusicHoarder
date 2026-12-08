@@ -314,7 +314,9 @@
       <Button
         onclick={() => (confirmGradeAll = true)}
         disabled={busy || polling || !gradingConfigured}
-        title={gradingConfigured ? undefined : 'AI grading is not configured on the server'}
+        title={gradingConfigured
+          ? undefined
+          : 'AI quality grading is not turned on for this server'}
         class="rounded-full"
       >
         {#if busy || polling}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
@@ -348,10 +350,8 @@
     <GroupedList.Section>
       <GroupedList.Row icon={TriangleAlert} iconClass="bg-warning/15 text-warning-text">
         <span class="text-subheadline md:text-[12.5px]">
-          AI grading is not configured on the server, so grading does nothing. Set
-          <code class="font-mono text-[0.92em]">QUALITY_GRADING_API_KEY</code> (and optionally
-          <code class="font-mono text-[0.92em]">QUALITY_GRADING_MODEL</code>) in the deployment
-          environment and redeploy.
+          AI quality grading is not turned on for this server. Ask your server administrator to
+          enable it.
         </span>
       </GroupedList.Row>
     </GroupedList.Section>

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
+  import { mapSpotifyCallbackError } from '#lib/spotify-errors.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -205,7 +206,7 @@
     if (connected === '1') {
       oauthBanner = { type: 'success', message: 'Spotify connected successfully.' };
     } else if (oauthErr != null) {
-      oauthBanner = { type: 'error', message: oauthErr };
+      oauthBanner = { type: 'error', message: mapSpotifyCallbackError(oauthErr) };
     }
     void replaceUrl('/spotify', { reset: true });
     void loadStatus();
