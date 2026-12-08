@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Endpoints;
@@ -430,6 +431,129 @@ public class SharesEndpointsTests
     }
 
     [Fact]
+    public async Task GetSharedSongCover_CachesResolutionAcrossRequests_AndInvalidatesOnVersionChange()
+    {
+        var tmpDir = Directory.CreateTempSubdirectory("mh-share-cover-");
+        try
+        {
+            var audioPath = Path.Combine(tmpDir.FullName, "track.mp3");
+            var cover1 = Path.Combine(tmpDir.FullName, "cover1.jpg");
+            var cover2 = Path.Combine(tmpDir.FullName, "cover2.jpg");
+            await File.WriteAllBytesAsync(audioPath, [0x00]);
+            await File.WriteAllBytesAsync(cover1, [0xFF, 0xD8, 0xFF]);
+            await File.WriteAllBytesAsync(cover2, [0xFF, 0xD8, 0xFF]);
+
+            var options = NewOptions();
+            await using (var seed = new MusicHoarderDbContext(options))
+            {
+                var song = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: audioPath);
+                song.HasCoverArt = true;
+                seed.Songs.Add(song);
+                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
+                await seed.SaveChangesAsync();
+            }
+
+            var resolver = new CountingCoverResolver(new ResolvedCover { FilePath = cover1, ContentType = "image/jpeg" });
+            var thumbs = new StubShareThumbnails();
+            var cache = new CoverResolutionCache();
+
+            // Cold request resolves and populates the cache.
+            await using (var db1 = AnonymousContext(options))
+            {
+                var http1 = new DefaultHttpContext();
+                var res1 = await SharesEndpoints.GetSharedSongCover("tok", 1, db1, resolver, thumbs, cache, http1, null, CancellationToken.None);
+                var file1 = Assert.IsType<PhysicalFileHttpResult>(res1);
+                Assert.Equal(cover1, file1.FileName);
+                Assert.Equal("private, max-age=86400", http1.Response.Headers.CacheControl.ToString());
+                Assert.Equal(1, resolver.ResolveCalls);
+            }
+
+            // Second request hits the warm cache without touching the resolver.
+            await using (var db2 = AnonymousContext(options))
+            {
+                var http2 = new DefaultHttpContext();
+                var res2 = await SharesEndpoints.GetSharedSongCover("tok", 1, db2, resolver, thumbs, cache, http2, null, CancellationToken.None);
+                var file2 = Assert.IsType<PhysicalFileHttpResult>(res2);
+                Assert.Equal(cover1, file2.FileName);
+                Assert.Equal("private, max-age=86400", http2.Response.Headers.CacheControl.ToString());
+                Assert.Equal(1, resolver.ResolveCalls);
+            }
+
+            // Updating CoverUpdatedAtUtc changes CoverVersionStamp.ForMedia(song) and invalidates the entry.
+            await using (var updateDb = new MusicHoarderDbContext(options))
+            {
+                var row = await updateDb.Songs.FirstAsync(s => s.Id == 1);
+                row.CoverUpdatedAtUtc = DateTime.UtcNow.AddSeconds(5);
+                await updateDb.SaveChangesAsync();
+            }
+
+            resolver.Cover = new ResolvedCover { FilePath = cover2, ContentType = "image/jpeg" };
+            await using (var db3 = AnonymousContext(options))
+            {
+                var res3 = await SharesEndpoints.GetSharedSongCover("tok", 1, db3, resolver, thumbs, cache, new DefaultHttpContext(), null, CancellationToken.None);
+                var file3 = Assert.IsType<PhysicalFileHttpResult>(res3);
+                Assert.Equal(cover2, file3.FileName);
+                Assert.Equal(2, resolver.ResolveCalls);
+            }
+        }
+        finally
+        {
+            try { tmpDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task GetSharedSongCover_SkipsCachedMusicVideoFallback_WithoutInvalidatingIt()
+    {
+        var tmpDir = Directory.CreateTempSubdirectory("mh-share-vid-cover-");
+        try
+        {
+            var audioPath = Path.Combine(tmpDir.FullName, "track.mp3");
+            var videoThumb = Path.Combine(tmpDir.FullName, "clip.jpg");
+            await File.WriteAllBytesAsync(audioPath, [0x00]);
+            await File.WriteAllBytesAsync(videoThumb, [0xFF, 0xD8, 0xFF]);
+
+            var options = NewOptions();
+            string version;
+            await using (var seed = new MusicHoarderDbContext(options))
+            {
+                var song = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: audioPath);
+                seed.Songs.Add(song);
+                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
+                await seed.SaveChangesAsync();
+                version = CoverVersionStamp.ForSong(song);
+            }
+
+            var cache = new CoverResolutionCache();
+            cache.Store(1, new CoverResolutionEntry(
+                AudioFilePath: audioPath,
+                CoverFilePath: videoThumb,
+                CoverContentType: "image/jpeg",
+                IdentityPath: videoThumb,
+                IdentityStamp: File.GetLastWriteTimeUtc(videoThumb).Ticks,
+                VideoThumbnailPath: videoThumb,
+                Version: version,
+                ResolvedAtUtc: DateTime.UtcNow,
+                LastStatAtUtc: DateTime.UtcNow));
+
+            var resolver = new CountingCoverResolver(null);
+            await using var db = AnonymousContext(options);
+
+            var result = await SharesEndpoints.GetSharedSongCover(
+                "tok", 1, db, resolver, new StubShareThumbnails(), cache, new DefaultHttpContext(), null, CancellationToken.None);
+
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+            // The authenticated cover cache entry must remain intact for GetSongCover.
+            Assert.True(cache.TryGet(1, out var stillCached));
+            Assert.Equal(videoThumb, stillCached?.VideoThumbnailPath);
+        }
+        finally
+        {
+            try { tmpDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task ResolveSongMediaInScopeAsync_MatchesAlbumScopeAndRejectsOutOfScopeAndDuplicates()
     {
         var options = NewOptions();
@@ -801,5 +925,30 @@ public class SharesEndpointsTests
         var prop = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
             ?? throw new InvalidOperationException($"Property '{name}' not found on {obj.GetType()}");
         return (T)prop.GetValue(obj)!;
+    }
+
+    private sealed class CountingCoverResolver(ResolvedCover? cover) : ICoverArtResolver
+    {
+        public ResolvedCover? Cover { get; set; } = cover;
+        public int ResolveCalls { get; private set; }
+
+        public ResolvedCover? Resolve(string audioFilePath)
+        {
+            ResolveCalls++;
+            return Cover;
+        }
+
+        public bool DirectoryHasCoverImage(string? directory) => false;
+    }
+
+    private sealed class StubShareThumbnails : ICoverThumbnailService
+    {
+        public string CacheDirectory => "/cache";
+        public int ClampToBucket(int requestedSize) => requestedSize;
+        public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
+        public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
+        public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default) =>
+            Task.FromResult<ResolvedCover?>(null);
+        public void Prewarm(ResolvedCover source, string identityPath) { }
     }
 }

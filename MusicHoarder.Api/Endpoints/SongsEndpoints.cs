@@ -1323,6 +1323,31 @@ public static class SongsEndpoints
         return Results.Stream(stream, contentType: mimeType, enableRangeProcessing: true);
     }
 
+    // Bounds concurrent blocking cover I/O (directory scans, file stats, TagLib reads) so album-grid
+    // scroll bursts on slow storage cannot saturate the thread pool. Aborted requests exit at the
+    // semaphore wait before touching disk.
+    internal static readonly int MaxCoverIoConcurrency = Math.Clamp(Environment.ProcessorCount, 4, 16);
+    internal static readonly SemaphoreSlim CoverIoGate = new(MaxCoverIoConcurrency, MaxCoverIoConcurrency);
+
+    internal static async Task<T> RunCoverIoAsync<T>(Func<T> work, CancellationToken ct)
+    {
+        await CoverIoGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(work, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            CoverIoGate.Release();
+        }
+    }
+
+    private static long SafeLastWriteTicks(string path)
+    {
+        try { return File.GetLastWriteTimeUtc(path).Ticks; }
+        catch { return 0; }
+    }
+
     internal static async Task<IResult> GetSongCover(
         int id,
         MusicHoarderDbContext db,
@@ -1353,65 +1378,10 @@ public static class SongsEndpoints
             ? CoverVersionStamp.ImmutableCacheControl
             : "private, max-age=86400";
 
-        // Warm path: the resolution is cached in memory, so a scroll burst serves straight from the
-        // on-disk thumbnail (or the cover file) with zero directory scans, zero TagLib reads and no
-        // extra DB queries. The identity file is re-statted at most once per cache StatInterval.
-        // An entry resolved for another version of the row (a rebuild into a new folder, a re-index,
-        // a replaced cover) is dropped: the bytes it points at may not be what this version serves.
-        if (coverCache.TryGet(song.Id, out var entry) && entry is not null
-            && !string.Equals(entry.Version, version, StringComparison.Ordinal))
-        {
-            coverCache.Invalidate(song.Id);
-            entry = null;
-        }
-
-        if (entry is not null)
-        {
-            var now = DateTime.UtcNow;
-            if (coverCache.RestatDue(entry, now))
-            {
-                long stamp;
-                try { stamp = File.GetLastWriteTimeUtc(entry.IdentityPath).Ticks; }
-                catch { stamp = 0; }
-                if (stamp != entry.IdentityStamp)
-                    coverCache.Invalidate(song.Id);
-                else
-                    coverCache.NoteStat(song.Id, now);
-            }
-
-            if (coverCache.TryGet(song.Id, out entry) && entry is not null)
-            {
-                if (size is int requested && requested > 0)
-                {
-                    var cachedThumb = thumbnails.GetCachedPath(entry.IdentityPath, entry.IdentityStamp, requested);
-                    if (cachedThumb is not null)
-                    {
-                        http.Response.Headers.CacheControl = thumbCacheControl;
-                        return Results.File(cachedThumb, contentType: "image/webp");
-                    }
-
-                    // Thumbnail not generated yet, but the cover is a plain file: generate it from
-                    // the cached resolution — still no directory scan, no TagLib, no DB.
-                    if (entry.CoverFilePath is not null)
-                    {
-                        var cover = new ResolvedCover { FilePath = entry.CoverFilePath, ContentType = entry.CoverContentType ?? "image/jpeg" };
-                        var thumb = await thumbnails.GetThumbnailAsync(cover, entry.IdentityPath, requested, http.RequestAborted);
-                        if (thumb?.FilePath is not null)
-                        {
-                            http.Response.Headers.CacheControl = thumbCacheControl;
-                            return Results.File(thumb.FilePath, contentType: thumb.ContentType);
-                        }
-                    }
-                    // Embedded art with no cached thumbnail: fall through to the full slow path.
-                }
-                else if (entry.CoverFilePath is not null && File.Exists(entry.CoverFilePath))
-                {
-                    http.Response.Headers.CacheControl = fullCacheControl;
-                    return Results.File(entry.CoverFilePath, contentType: entry.CoverContentType ?? "image/jpeg");
-                }
-                // Embedded art at full size: fall through to the slow path (rare — downloads/hero).
-            }
-        }
+        var cached = await TryServeCachedCoverAsync(
+            song, version, thumbnails, coverCache, http, size, thumbCacheControl, fullCacheControl);
+        if (cached is not null)
+            return cached;
 
         // Cold path: full resolution. The music-video thumbnail is looked up only when no real
         // cover art resolved — for artful tracks (the common case while scrolling) that query is
@@ -1422,6 +1392,93 @@ public static class SongsEndpoints
         return await ServeCoverAsync(
             song, coverArtResolver, thumbnails, coverCache, http, size, FallbackVideoThumbAsync,
             thumbCacheControl, fullCacheControl, version);
+    }
+
+    /// <summary>
+    /// Warm path shared by <see cref="GetSongCover"/> and <see cref="SharesEndpoints.GetSharedSongCover"/>:
+    /// serves straight from the cached resolution and on-disk thumbnail (or cover file) with zero
+    /// directory scans, zero TagLib reads, and no extra DB queries. Returns <c>null</c> when the
+    /// caller must fall through to <see cref="ServeCoverAsync"/>.
+    /// </summary>
+    internal static async Task<IResult?> TryServeCachedCoverAsync(
+        SongMediaRef song,
+        string version,
+        ICoverThumbnailService thumbnails,
+        ICoverResolutionCache coverCache,
+        HttpContext http,
+        int? size,
+        string thumbCacheControl,
+        string fullCacheControl,
+        bool allowVideoThumbnail = true)
+    {
+        // An entry resolved for another version of the row (a rebuild into a new folder, a re-index,
+        // a replaced cover) is dropped: the bytes it points at may not be what this version serves.
+        if (coverCache.TryGet(song.Id, out var entry) && entry is not null
+            && !string.Equals(entry.Version, version, StringComparison.Ordinal))
+        {
+            coverCache.Invalidate(song.Id);
+            entry = null;
+        }
+
+        if (entry is null)
+            return null;
+
+        // Anonymous share endpoints skip the music-video thumbnail fallback; do not serve a cached
+        // fallback entry there (and leave it intact for authenticated requests).
+        if (!allowVideoThumbnail && entry.VideoThumbnailPath is not null)
+            return null;
+
+        var ioCt = http.RequestAborted;
+        var now = DateTime.UtcNow;
+        if (coverCache.RestatDue(entry, now))
+        {
+            var stamp = await RunCoverIoAsync(() => SafeLastWriteTicks(entry.IdentityPath), ioCt);
+            if (stamp != entry.IdentityStamp)
+                coverCache.Invalidate(song.Id);
+            else
+                coverCache.NoteStat(song.Id, now);
+        }
+
+        if (!coverCache.TryGet(song.Id, out entry) || entry is null)
+            return null;
+
+        if (!allowVideoThumbnail && entry.VideoThumbnailPath is not null)
+            return null;
+
+        if (size is int requested && requested > 0)
+        {
+            var cachedThumb = await thumbnails.GetCachedPathAsync(entry.IdentityPath, entry.IdentityStamp, requested, ioCt);
+            if (cachedThumb is not null)
+            {
+                http.Response.Headers.CacheControl = thumbCacheControl;
+                return Results.File(cachedThumb, contentType: "image/webp");
+            }
+
+            // Thumbnail not generated yet, but the cover is a plain file: generate it from
+            // the cached resolution — still no directory scan, no TagLib, no DB.
+            if (entry.CoverFilePath is not null)
+            {
+                var cover = new ResolvedCover { FilePath = entry.CoverFilePath, ContentType = entry.CoverContentType ?? "image/jpeg" };
+                var thumb = await thumbnails.GetThumbnailAsync(cover, entry.IdentityPath, requested, ioCt);
+                if (thumb?.FilePath is not null)
+                {
+                    http.Response.Headers.CacheControl = thumbCacheControl;
+                    return Results.File(thumb.FilePath, contentType: thumb.ContentType);
+                }
+            }
+            // Embedded art with no cached thumbnail: fall through to the full slow path.
+            return null;
+        }
+
+        if (entry.CoverFilePath is not null
+            && await RunCoverIoAsync(() => File.Exists(entry.CoverFilePath), ioCt))
+        {
+            http.Response.Headers.CacheControl = fullCacheControl;
+            return Results.File(entry.CoverFilePath, contentType: entry.CoverContentType ?? "image/jpeg");
+        }
+
+        // Embedded art at full size: fall through to the slow path (rare — downloads/hero).
+        return null;
     }
 
     private static async Task<string?> FindMusicVideoThumbnailAsync(
@@ -1435,7 +1492,7 @@ public static class SongsEndpoints
             return null;
 
         var candidate = Path.ChangeExtension(videoFilePath, ".jpg");
-        return File.Exists(candidate) ? candidate : null;
+        return await RunCoverIoAsync(() => File.Exists(candidate), ct) ? candidate : null;
     }
 
     /// <summary>
@@ -1445,9 +1502,9 @@ public static class SongsEndpoints
     /// <para>
     /// This is the slow path: it stats/probes the filesystem and may read embedded art via TagLib.
     /// When <paramref name="coverCache"/> is given, the resolution is stored in it so later requests
-    /// take the warm path in <see cref="GetSongCover"/>, and the grid thumbnail sizes are prewarmed
-    /// in the background. <paramref name="lookupVideoThumbnail"/> runs only when no real cover art
-    /// resolved — the common artful case skips that query altogether.
+    /// take the warm path in <see cref="TryServeCachedCoverAsync"/>, and the grid thumbnail sizes
+    /// are prewarmed in the background. <paramref name="resolveMusicVideoThumbnail"/> runs only when
+    /// no real cover art resolved — the common artful case skips that query altogether.
     /// </para>
     /// </summary>
     internal static Task<IResult> ServeCoverAsync(
@@ -1459,7 +1516,9 @@ public static class SongsEndpoints
         int? size,
         string? musicVideoThumbnailPath = null) =>
         ServeCoverAsync(
-            new SongMediaRef(song.Id, song.IsSynthetic, song.SourcePath, song.DestinationPath),
+            new SongMediaRef(
+                song.Id, song.IsSynthetic, song.SourcePath, song.DestinationPath,
+                song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt, song.CoverUpdatedAtUtc),
             coverArtResolver,
             thumbnails,
             coverCache,
@@ -1479,7 +1538,8 @@ public static class SongsEndpoints
         string? fullCacheControl = null,
         string? version = null)
     {
-        var filePath = ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
+        var ioCt = http.RequestAborted;
+        var filePath = await RunCoverIoAsync(() => ResolveAudioFilePath(song.DestinationPath, song.SourcePath), ioCt);
 
         if (filePath is null)
             return Results.NotFound();
@@ -1487,11 +1547,13 @@ public static class SongsEndpoints
         // Fast path for ?size= requests: check folder art first (Navidrome priority) and probe the
         // on-disk WebP thumbnail cache BEFORE calling TagLib.File.Create to extract embedded bytes.
         ResolvedCover? folderCover = null;
+        var checkedFolderCover = false;
         if (size is int requestedFast && requestedFast > 0)
         {
-            folderCover = coverArtResolver.ResolveFolderCover(filePath);
+            checkedFolderCover = true;
+            folderCover = await RunCoverIoAsync(() => coverArtResolver.ResolveFolderCover(filePath), ioCt);
             var fastIdentity = folderCover?.FilePath ?? filePath;
-            var cached = thumbnails.TryGetCachedThumbnail(fastIdentity, requestedFast);
+            var cached = await thumbnails.TryGetCachedThumbnailAsync(fastIdentity, requestedFast, ioCt);
             if (cached?.FilePath is not null)
             {
                 http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";
@@ -1499,7 +1561,13 @@ public static class SongsEndpoints
             }
         }
 
-        var cover = folderCover ?? coverArtResolver.Resolve(filePath);
+        // If ResolveFolderCover already returned null above, only extract embedded art so we never
+        // scan the track directory twice on cold ?size= misses.
+        var cover = folderCover ?? await RunCoverIoAsync(
+            () => checkedFolderCover
+                ? coverArtResolver.ResolveEmbeddedCover(filePath)
+                : coverArtResolver.Resolve(filePath),
+            ioCt);
         var coverSourceAudioPath = filePath;
 
         // An artless source still gets a destination cover from the external fetch — serve that
@@ -1507,12 +1575,14 @@ public static class SongsEndpoints
         // audio file supplied embedded bytes so the thumbnail cache keys on that file's mtime.
         if (cover is null
             && filePath == song.SourcePath
-            && !string.IsNullOrEmpty(song.DestinationPath)
-            && File.Exists(song.DestinationPath))
+            && !string.IsNullOrEmpty(song.DestinationPath))
         {
-            cover = coverArtResolver.Resolve(song.DestinationPath);
+            var destPath = song.DestinationPath;
+            cover = await RunCoverIoAsync(
+                () => File.Exists(destPath) ? coverArtResolver.Resolve(destPath) : null,
+                ioCt);
             if (cover is not null)
-                coverSourceAudioPath = song.DestinationPath;
+                coverSourceAudioPath = destPath;
         }
 
         // Last resort: the music video's YouTube thumbnail (real art always wins when present).
@@ -1531,9 +1601,7 @@ public static class SongsEndpoints
         if (coverCache is not null)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            long identityStamp;
-            try { identityStamp = File.GetLastWriteTimeUtc(identity).Ticks; }
-            catch { identityStamp = 0; }
+            var identityStamp = await RunCoverIoAsync(() => SafeLastWriteTicks(identity), ioCt);
             coverCache.Store(song.Id, new CoverResolutionEntry(
                 AudioFilePath: filePath,
                 CoverFilePath: cover.FilePath,
@@ -1555,7 +1623,7 @@ public static class SongsEndpoints
         if (size is int requested && requested > 0)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            var thumb = await thumbnails.GetThumbnailAsync(cover, identity, requested, http.RequestAborted);
+            var thumb = await thumbnails.GetThumbnailAsync(cover, identity, requested, ioCt);
             if (thumb?.FilePath is not null)
             {
                 http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";

@@ -156,6 +156,62 @@ public sealed class CoverThumbnailServiceTests : IDisposable
         Assert.True(File.Exists(ok!.FilePath));
     }
 
+    [Fact]
+    public async Task AsyncCacheProbes_ReturnMissBeforeAndHitAfterGeneration_AndRespectCancellation()
+    {
+        var cacheDir = Path.Combine(_dir, "cache");
+        var sourcePng = await WritePngAsync("async-probe.png", 600, 600);
+        var service = new CoverThumbnailService(cacheDir, NullLogger<CoverThumbnailService>.Instance);
+        var stamp = File.GetLastWriteTimeUtc(sourcePng).Ticks;
+
+        Assert.Null(await service.GetCachedPathAsync(sourcePng, stamp, 256));
+        Assert.Null(await service.TryGetCachedThumbnailAsync(sourcePng, 256));
+
+        var generated = await service.GetThumbnailAsync(FileCover(sourcePng), sourcePng, 256);
+        Assert.NotNull(generated);
+
+        var cachedPath = await service.GetCachedPathAsync(sourcePng, stamp, 256);
+        Assert.Equal(generated!.FilePath, cachedPath);
+
+        var cachedCover = await service.TryGetCachedThumbnailAsync(sourcePng, 256);
+        Assert.NotNull(cachedCover);
+        Assert.Equal(generated.FilePath, cachedCover!.FilePath);
+        Assert.Equal("image/webp", cachedCover.ContentType);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.GetCachedPathAsync(sourcePng, stamp, 256, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.TryGetCachedThumbnailAsync(sourcePng, 256, cts.Token));
+    }
+
+    [Fact]
+    public async Task Prewarm_GeneratesGridSizesInBackground_AndDeduplicatesByIdentityPath()
+    {
+        var cacheDir = Path.Combine(_dir, "cache");
+        var sourcePng = await WritePngAsync("prewarm.png", 800, 800);
+        var service = new CoverThumbnailService(cacheDir, NullLogger<CoverThumbnailService>.Instance);
+
+        // Repeated calls for the same identityPath should dedupe and produce both prewarm sizes.
+        for (var i = 0; i < 4; i++)
+            service.Prewarm(FileCover(sourcePng), sourcePng);
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            var small = await service.TryGetCachedThumbnailAsync(sourcePng, 128);
+            var medium = await service.TryGetCachedThumbnailAsync(sourcePng, 400);
+            if (small is not null && medium is not null)
+                break;
+            await Task.Delay(25);
+        }
+
+        Assert.NotNull(await service.TryGetCachedThumbnailAsync(sourcePng, 128));
+        Assert.NotNull(await service.TryGetCachedThumbnailAsync(sourcePng, 400));
+        Assert.Equal(2, Directory.EnumerateFiles(cacheDir, "*.webp", SearchOption.AllDirectories).Count());
+    }
+
     private static ResolvedCover FileCover(string path) => new() { FilePath = path, ContentType = "image/png" };
 
     private async Task<string> WritePngAsync(string name, int w, int h)
