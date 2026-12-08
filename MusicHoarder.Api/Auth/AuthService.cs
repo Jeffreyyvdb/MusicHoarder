@@ -390,7 +390,8 @@ public sealed class AuthService : IAuthService
         var session = await db.Sessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false);
         if (session is null) return;
 
-        if (allForUser)
+        var revokeAll = allForUser && session.UserId != WellKnownUsers.DemoId;
+        if (revokeAll)
         {
             var all = await db.Sessions
                 .Where(s => s.UserId == session.UserId && s.RevokedAtUtc == null)
@@ -414,7 +415,7 @@ public sealed class AuthService : IAuthService
 
         // A revoked session must stop working on its very next request, not after the cache TTL.
         InvalidateSession(sessionId);
-        if (allForUser)
+        if (revokeAll)
             InvalidateUser(session.UserId);
     }
 

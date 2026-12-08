@@ -303,7 +303,7 @@ public class AuthServiceTests
         var sessions = Enumerable.Range(0, 14).Select(i => new Session
         {
             Id = Guid.NewGuid(),
-            UserId = WellKnownUsers.DemoId,
+            UserId = WellKnownUsers.OwnerId,
             IssuedAtUtc = now.AddMinutes(-i),
             ExpiresAtUtc = now.AddDays(30),
         }).ToList();
@@ -333,7 +333,7 @@ public class AuthServiceTests
         await svc.RevokeAsync(sessions[13].Id, allForUser: true, default);
 
         await using var after = database.NewContext();
-        var left = await after.Sessions.Where(s => s.UserId == WellKnownUsers.DemoId).ToListAsync();
+        var left = await after.Sessions.Where(s => s.UserId == WellKnownUsers.OwnerId).ToListAsync();
         Assert.Equal(2, left.Count);
         Assert.All(left, s => Assert.NotNull(s.RevokedAtUtc));
     }
@@ -386,6 +386,31 @@ public class AuthServiceTests
         await using var db = ctx();
         var stored = await db.Sessions.FirstAsync();
         Assert.NotNull(stored.RevokedAtUtc);
+    }
+
+    [Fact]
+    public async Task Revoke_all_for_demo_only_revokes_the_target_session()
+    {
+        var (svc, ctx) = MakeService();
+        var demoSessionA = await svc.StartDemoSessionAsync(null, null, default);
+        var demoSessionB = await svc.StartDemoSessionAsync(null, null, default);
+        Assert.NotNull(demoSessionA);
+        Assert.NotNull(demoSessionB);
+
+        // Warm the session cache for both concurrent demo visitors.
+        Assert.NotNull(await svc.ResolveSessionAsync(demoSessionA!.Id, default));
+        Assert.NotNull(await svc.ResolveSessionAsync(demoSessionB!.Id, default));
+
+        await svc.RevokeAsync(demoSessionA.Id, allForUser: true, default);
+
+        Assert.Null(await svc.ResolveSessionAsync(demoSessionA.Id, default));
+        Assert.NotNull(await svc.ResolveSessionAsync(demoSessionB.Id, default));
+
+        await using var db = ctx();
+        var storedA = await db.Sessions.FirstAsync(s => s.Id == demoSessionA.Id);
+        var storedB = await db.Sessions.FirstAsync(s => s.Id == demoSessionB.Id);
+        Assert.NotNull(storedA.RevokedAtUtc);
+        Assert.Null(storedB.RevokedAtUtc);
     }
 
     // -- helpers --
