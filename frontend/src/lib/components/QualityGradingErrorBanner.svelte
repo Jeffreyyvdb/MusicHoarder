@@ -4,6 +4,8 @@
   import { CircleAlert } from '@lucide/svelte';
   import { fetchQualityProgress, type QualityProgress } from '#lib/api-client.ts';
   import * as Alert from '#lib/components/ui/alert/index.js';
+  import { qualityGradingErrorAnnouncement } from '#lib/announcements.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   const POLL_INTERVAL_MS = 15_000;
 
@@ -22,6 +24,18 @@
     visible = lastError !== null;
   });
 
+  let lastAnnounced: string | null = null;
+  $effect(() => {
+    if (!lastError || suppressed) {
+      lastAnnounced = null;
+      return;
+    }
+    const message = qualityGradingErrorAnnouncement(lastError);
+    if (!message || message === lastAnnounced) return;
+    lastAnnounced = message;
+    liveAnnouncer.announce(message, { politeness: 'assertive', channel: 'banner-grading' });
+  });
+
   async function refresh(): Promise<void> {
     try {
       const p = await fetchQualityProgress();
@@ -37,7 +51,7 @@
 {#if lastError && !suppressed}
   <Alert.Root
     variant="destructive"
-    aria-live="polite"
+    role={undefined}
     class="border-destructive/40 bg-destructive/10 mx-4 my-2 w-auto"
   >
     <CircleAlert class="size-4" />

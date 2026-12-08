@@ -19,47 +19,37 @@ public static class FriendsEndpoints
 {
     public static IEndpointRouteBuilder MapFriendsEndpoints(this IEndpointRouteBuilder app)
     {
-        // "/api/people" is the name that matches the model — these are accounts, not a second-class
-        // "friend" construct. "/api/friends" stays mapped for one release so a browser holding
-        // cached JS does not start 404ing mid-session; delete it with the rest of the aliases.
-        MapPeopleGroup(app, "/api/people");
-        MapPeopleGroup(app, "/api/friends");
-        return app;
-    }
-
-    private static void MapPeopleGroup(IEndpointRouteBuilder app, string prefix)
-    {
-        var isAlias = prefix == "/api/friends";
-        var group = app.MapGroup(prefix).WithTags("People").RequireAdmin();
-        string Name(string name) => isAlias ? name + "Legacy" : name;
+        var group = app.MapGroup("/api/people").WithTags("People").RequireAdmin();
 
         group.MapPatch("/{userId:guid}/capabilities", UpdateCapabilities)
-            .WithName(Name("UpdateMemberCapabilities"))
+            .WithName("UpdateMemberCapabilities")
             .WithSummary("Set what a member may do: download requests, listening state, re-sharing, admin.");
 
         group.MapPost("/invites", CreateInvite)
-            .WithName(Name("CreateFriendInvite"))
+            .WithName("CreateFriendInvite")
             .WithSummary("Create (or rotate) the invite link for an email; the previous link stops working.");
         group.MapGet("/invites", ListInvites)
-            .WithName(Name("ListFriendInvites"))
+            .WithName("ListFriendInvites")
             .WithSummary("List pending (unconsumed, unexpired) invites.");
         group.MapDelete("/invites/{id:guid}", RevokeInvite)
-            .WithName(Name("RevokeFriendInvite"))
+            .WithName("RevokeFriendInvite")
             .WithSummary("Revoke a pending invite; the link stops working immediately.");
 
         group.MapGet("", ListFriends)
-            .WithName(Name("ListFriends"))
+            .WithName("ListFriends")
             .WithSummary("List friend accounts with their active grants.");
         group.MapDelete("/{userId:guid}", RemoveFriend)
-            .WithName(Name("RemoveFriend"))
+            .WithName("RemoveFriend")
             .WithSummary("Remove a friend: disables the account, kills its sessions, revokes its grants.");
 
         group.MapPost("/{userId:guid}/grants", CreateGrant)
-            .WithName(Name("CreateFriendGrant"))
+            .WithName("CreateFriendGrant")
             .WithSummary("Grant a friend an album, an artist, or the whole library.");
         group.MapDelete("/{userId:guid}/grants/{grantId:int}", RevokeGrant)
-            .WithName(Name("RevokeFriendGrant"))
+            .WithName("RevokeFriendGrant")
             .WithSummary("Revoke a grant; the member's view updates on their next fetch.");
+
+        return app;
     }
 
     public sealed record CreateInviteRequest(string Email, bool? SendEmail);

@@ -152,6 +152,7 @@
           value={ai.lyricsView}
           onValueChange={(v) => ai.setLyricsView(v)}
           label="Lyrics view"
+          role="radiogroup"
           class={cn(wide ? 'w-auto self-center' : 'max-w-sm')}
         />
       {/if}

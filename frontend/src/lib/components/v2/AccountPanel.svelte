@@ -290,6 +290,7 @@
           items={appearanceItems}
           value={appearance}
           label="Appearance"
+          role="radiogroup"
           onValueChange={(v) => setMode(v)}
         />
       </div>

@@ -8,6 +8,7 @@
   import SongDetailHost from '#lib/components/v2/SongDetailHost.svelte';
   import StorageBreakdownDialog from '#lib/components/v2/StorageBreakdownDialog.svelte';
   import LibraryOfflineBanner from '#lib/components/LibraryOfflineBanner.svelte';
+  import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
   import QualityGradingErrorBanner from '#lib/components/QualityGradingErrorBanner.svelte';
   import VersionUpdateBanner from '#lib/components/VersionUpdateBanner.svelte';
   import { beforeNavigate } from '$app/navigation';
@@ -158,6 +159,7 @@
     )}
   >
     <AppTopBarV2 />
+    <LiveAnnouncer />
     {#if !isFriend}
       <LibraryOfflineBanner bind:visible={offlineVisible} />
       <QualityGradingErrorBanner bind:visible={gradingErrorVisible} suppressed={offlineVisible} />

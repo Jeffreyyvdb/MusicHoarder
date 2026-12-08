@@ -591,7 +591,7 @@
 
     <div class="flex flex-col gap-6 pt-2">
       <div class="px-4">
-        <SegmentedControl items={rangeItems} bind:value={range} label="Range" />
+        <SegmentedControl items={rangeItems} bind:value={range} label="Range" role="radiogroup" />
       </div>
 
       {#if range === 'custom'}

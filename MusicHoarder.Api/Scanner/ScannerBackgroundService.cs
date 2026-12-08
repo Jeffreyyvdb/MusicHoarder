@@ -51,7 +51,7 @@ public class ScannerBackgroundService(
             {
                 logger.LogInformation(
                     "Scan {JobId} skipped — no scan roots available (source offline, no download dir)", jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Scan, jobId, cancelled: true);
                 continue;
             }
 
@@ -74,7 +74,7 @@ public class ScannerBackgroundService(
                         result.DeletedFiles, result.SkippedFiles, result.FailedFiles, result.Duration.TotalSeconds);
                 }
 
-                jobManager.SignalComplete(jobId);
+                jobManager.SignalComplete(JobType.Scan, jobId);
 
                 // Always consume the one-shot flag (even in auto mode) so it never leaks. A
                 // download/import-initiated scan cascades to fingerprint regardless of AutoStartPipeline
@@ -92,12 +92,12 @@ public class ScannerBackgroundService(
             catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
             {
                 logger.LogInformation("Scan {JobId} cancelled via cancel endpoint", jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Scan, jobId, cancelled: true);
             }
             catch (OperationCanceledException)
             {
                 logger.LogInformation("Scan {JobId} stopped with application", jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Scan, jobId, cancelled: true);
             }
             catch (Exception ex) when (ex is DirectoryNotFoundException or IOException or UnauthorizedAccessException)
             {
@@ -106,13 +106,13 @@ public class ScannerBackgroundService(
                 logger.LogWarning(
                     "Scan {JobId} aborted — source directory {SourceDirectory} became unreachable: {Message}",
                     jobId, options.Value.SourceDirectory, ex.Message);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Scan, jobId, cancelled: true);
                 _ = directoryAvailability.ProbeNowAsync(stoppingToken);
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Scan {JobId} failed", jobId);
-                jobManager.SignalFailed(jobId);
+                jobManager.SignalFailed(JobType.Scan, jobId);
             }
         }
     }
