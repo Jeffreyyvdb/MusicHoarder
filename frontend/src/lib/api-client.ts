@@ -400,10 +400,8 @@ export class ApiError extends Error {
 const PERMISSION_CODES = new Set([
   'demo_read_only',
   'member_write_denied',
-  'friend_read_only',
   'capability_required',
-  'admin_required',
-  'owner_required'
+  'admin_required'
 ]);
 
 /**
@@ -453,12 +451,10 @@ async function throwIfFailed(path: string, response: Response): Promise<void> {
         );
       }
       // A member tried something their account is not allowed to do at all.
-      // "friend_read_only" is the pre-rename code; keep handling it for one release so a browser
-      // holding cached JS still shows a sentence instead of a raw error code.
-      if (body.error === 'member_write_denied' || body.error === 'friend_read_only') {
+      if (body.error === 'member_write_denied') {
         throw new ApiError(
           'This action is only available to an administrator.',
-          body.error,
+          'member_write_denied',
           response.status
         );
       }
@@ -470,8 +466,8 @@ async function throwIfFailed(path: string, response: Response): Promise<void> {
           response.status
         );
       }
-      if (body.error === 'admin_required' || body.error === 'owner_required') {
-        throw new ApiError('Only an administrator can do that.', body.error, response.status);
+      if (body.error === 'admin_required') {
+        throw new ApiError('Only an administrator can do that.', 'admin_required', response.status);
       }
       // Anything else reads as raw JSON in error banners — fall back to the code itself as
       // readable text.
@@ -5224,19 +5220,72 @@ export async function fetchDuplicates(): Promise<DuplicatesResponse> {
   return requestJson<DuplicatesResponse>('/api/library/duplicates');
 }
 
+export interface DuplicateSongStateSnapshot {
+  songId: number;
+  isDuplicate: boolean;
+  duplicateOfId: number | null;
+  duplicateFlaggedBy: string | number;
+  duplicateKeeperPinnedAtUtc: string | null;
+}
+
+export interface DuplicateResolveResponse {
+  keeperId: number;
+  loserIds: number[];
+  previousStates: DuplicateSongStateSnapshot[];
+}
+
+export interface DuplicateLinkPair {
+  songIdLow: number;
+  songIdHigh: number;
+}
+
+export interface DuplicateDismissResponse {
+  dismissedSongIds: number[];
+  restoredActiveLinks: DuplicateLinkPair[];
+  removeCreatedLinks: DuplicateLinkPair[];
+  previousSongStates: DuplicateSongStateSnapshot[];
+}
+
+export interface DuplicateUndismissRequest {
+  restoredActiveLinks: DuplicateLinkPair[];
+  removeCreatedLinks: DuplicateLinkPair[];
+  previousSongStates: DuplicateSongStateSnapshot[];
+}
+
 /** Choose the keeper of a cluster; the choice is pinned across detection re-runs. */
-export async function resolveDuplicates(keeperId: number, loserIds: number[]): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/resolve', {
+export async function resolveDuplicates(
+  keeperId: number,
+  loserIds: number[]
+): Promise<DuplicateResolveResponse> {
+  return requestJson<DuplicateResolveResponse>('/api/library/duplicates/resolve', {
     method: 'POST',
     body: JSON.stringify({ keeperId, loserIds })
   });
 }
 
+/** Undo a prior duplicate resolution using the snapshot returned by resolveDuplicates. */
+export async function unresolveDuplicates(
+  previousStates: DuplicateSongStateSnapshot[]
+): Promise<void> {
+  await requestJson<unknown>('/api/library/duplicates/unresolve', {
+    method: 'POST',
+    body: JSON.stringify({ previousStates })
+  });
+}
+
 /** Mark songs as NOT duplicates of each other; persists across detection re-runs. */
-export async function dismissDuplicates(songIds: number[]): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/dismiss', {
+export async function dismissDuplicates(songIds: number[]): Promise<DuplicateDismissResponse> {
+  return requestJson<DuplicateDismissResponse>('/api/library/duplicates/dismiss', {
     method: 'POST',
     body: JSON.stringify({ songIds })
+  });
+}
+
+/** Undo a prior duplicate dismissal using the snapshot returned by dismissDuplicates. */
+export async function undismissDuplicates(payload: DuplicateUndismissRequest): Promise<void> {
+  await requestJson<unknown>('/api/library/duplicates/undismiss', {
+    method: 'POST',
+    body: JSON.stringify(payload)
   });
 }
 
@@ -5774,8 +5823,28 @@ export async function fetchSongQualityGrade(songId: number): Promise<SongQuality
   return requestJson<SongQualityGradeView>(`/api/quality/songs/${songId}`);
 }
 
+export interface QualityGradeDismissResponse {
+  songId: number;
+  gradeId: number;
+  dismissedAtUtc: string | null;
+}
+
 export async function gradeSong(songId: number): Promise<QualityGradeResult> {
   return requestJson<QualityGradeResult>(`/api/quality/songs/${songId}/grade`, { method: 'POST' });
+}
+
+export async function dismissQualitySongFlag(songId: number): Promise<QualityGradeDismissResponse> {
+  return requestJson<QualityGradeDismissResponse>(`/api/quality/songs/${songId}/dismiss`, {
+    method: 'POST'
+  });
+}
+
+export async function undismissQualitySongFlag(
+  songId: number
+): Promise<QualityGradeDismissResponse> {
+  return requestJson<QualityGradeDismissResponse>(`/api/quality/songs/${songId}/undismiss`, {
+    method: 'POST'
+  });
 }
 
 export async function gradeOutdatedSongs(): Promise<{ enqueued: number }> {

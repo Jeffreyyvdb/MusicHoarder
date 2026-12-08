@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { scrub } from '#lib/chart-scrub.ts';
+
   // Lightweight hand-rolled SVG line chart (no chart dependency). Plots a sequence of values at
-  // evenly-spaced x positions (one per snapshot). Nulls break the line into gaps. Pointing at the
-  // chart shows the nearest point's label + formatted value; a tap or click pins it, so the values
-  // are reachable on a touch screen too. Each point carries its own accessible name.
+  // evenly-spaced x positions (one per snapshot). Nulls break the line into gaps. Pointer, touch
+  // and keyboard navigation share the chart scrub action, while a visually hidden table exposes
+  // every snapshot in browse mode.
   interface Props {
     values: (number | null)[];
     labels: string[];
@@ -33,6 +35,9 @@
   const PAD = 3;
 
   const present = $derived(values.filter((v): v is number => v != null));
+  const hasData = $derived(present.length > 0);
+  const firstIndex = $derived(values.findIndex((v) => v != null));
+  const lastIndex = $derived(values.reduce<number>((acc, v, i) => (v != null ? i : acc), -1));
   const lo = $derived(yMin ?? (present.length ? Math.min(...present) : 0));
   const hi = $derived(yMax ?? (present.length ? Math.max(...present) : 1));
 
@@ -62,64 +67,37 @@
     return segs;
   });
 
-  // `hover` follows a mouse; `pinned` is set by a tap or click and survives the pointer leaving,
-  // which is the only way a finger (which never hovers) gets to read a value.
-  let hover = $state<number | null>(null);
-  let pinned = $state<number | null>(null);
-  const active = $derived(hover ?? pinned);
+  let active = $state<number | null>(null);
 
-  let root = $state<HTMLDivElement | null>(null);
-
-  /** Nearest non-null point to a pointer x — the whole chart is the target, not a 2px dot. */
-  function nearestIndex(clientX: number): number | null {
-    if (!root) return null;
-    const rect = root.getBoundingClientRect();
-    if (rect.width === 0) return null;
-    const vx = ((clientX - rect.left) / rect.width) * W;
-    let best: number | null = null;
-    let bestD = Infinity;
-    values.forEach((v, i) => {
-      if (v == null) return;
-      const d = Math.abs(x(i) - vx);
-      if (d < bestD) {
-        bestD = d;
-        best = i;
-      }
-    });
-    return best;
-  }
-
-  function onPointerMove(e: PointerEvent) {
-    if (e.pointerType !== 'mouse') return;
-    hover = nearestIndex(e.clientX);
-  }
-
-  function onPointerLeave(e: PointerEvent) {
-    if (e.pointerType === 'mouse') hover = null;
-  }
-
-  function onPointerUp(e: PointerEvent) {
-    const i = nearestIndex(e.clientX);
-    if (i == null) return;
-    pinned = pinned === i ? null : i;
-  }
+  const chartLabel = $derived(name ? `${name} over time` : 'Trend over time');
+  const activeValue = $derived(active != null ? values[active] : null);
+  const valueNow = $derived(active != null && activeValue != null ? active : lastIndex);
 
   function pointLabel(i: number, v: number): string {
     return `${labels[i] ?? `Point ${i + 1}`}: ${format(v)}`;
   }
+
+  const valueText = $derived.by(() => {
+    if (active != null && activeValue != null) {
+      return pointLabel(active, activeValue);
+    }
+    const latestValue = lastIndex >= 0 ? values[lastIndex] : null;
+    if (latestValue != null) {
+      return `${chartLabel}. Latest ${pointLabel(lastIndex, latestValue)}. Use arrow keys to inspect snapshots.`;
+    }
+    return chartLabel;
+  });
+
+  const isSelectable = (i: number) => values[i] != null;
 </script>
 
-<div
-  bind:this={root}
-  class="relative w-full cursor-crosshair touch-pan-y"
-  style="height: {height}px"
-  role="group"
-  aria-label={name ? `${name} over time` : 'Trend over time'}
-  onpointermove={onPointerMove}
-  onpointerleave={onPointerLeave}
-  onpointerup={onPointerUp}
->
-  <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" class="h-full w-full overflow-visible">
+{#snippet svgMarks()}
+  <svg
+    viewBox="0 0 {W} {H}"
+    preserveAspectRatio="none"
+    class="h-full w-full overflow-visible"
+    aria-hidden="true"
+  >
     {#each segments as seg, si (si)}
       <polyline
         points={seg.map((p) => `${p.x},${p.y}`).join(' ')}
@@ -129,7 +107,6 @@
         stroke-linecap="round"
         stroke-linejoin="round"
         vector-effect="non-scaling-stroke"
-        aria-hidden="true"
       />
     {/each}
     {#each values as v, i (i)}
@@ -140,20 +117,69 @@
           r={active === i ? 1.8 : 1.1}
           fill={color}
           vector-effect="non-scaling-stroke"
-          role="img"
-          aria-label={pointLabel(i, v)}
         />
       {/if}
     {/each}
   </svg>
-  {#if active != null && values[active] != null}
-    <div
-      class="border-border bg-popover text-popover-foreground pointer-events-none absolute -top-1 z-10 -translate-x-1/2 -translate-y-full rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-md"
-      style="left: {x(active)}%"
-      aria-hidden="true"
-    >
-      <div class="font-medium">{format(values[active] as number)}</div>
-      <div class="text-muted-foreground">{labels[active] ?? ''}</div>
-    </div>
-  {/if}
-</div>
+{/snippet}
+
+{#if hasData}
+  <div
+    class="focus-visible:ring-ring relative w-full cursor-crosshair touch-pan-y rounded-sm select-none focus-visible:ring-2 focus-visible:outline-hidden"
+    style="height: {height}px"
+    role="slider"
+    tabindex="0"
+    aria-label={chartLabel}
+    aria-orientation="horizontal"
+    aria-valuemin={firstIndex}
+    aria-valuemax={lastIndex}
+    aria-valuenow={valueNow}
+    aria-valuetext={valueText}
+    use:scrub={{
+      count: values.length,
+      index: active,
+      onchange: (i) => (active = i),
+      isSelectable,
+      clearOnBlur: true
+    }}
+  >
+    {@render svgMarks()}
+    {#if active != null && activeValue != null}
+      <div
+        class="border-border bg-popover text-popover-foreground pointer-events-none absolute -top-1 z-10 -translate-x-1/2 -translate-y-full rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-md"
+        style="left: {x(active)}%"
+        aria-hidden="true"
+      >
+        <div class="font-medium">{format(activeValue)}</div>
+        <div class="text-muted-foreground">{labels[active] ?? ''}</div>
+      </div>
+    {/if}
+  </div>
+
+  <table class="sr-only">
+    <caption>{chartLabel}</caption>
+    <thead>
+      <tr>
+        <th scope="col">Snapshot</th>
+        <th scope="col">{name ?? 'Value'}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each values as v, i (i)}
+        <tr>
+          <th scope="row">{labels[i] ?? `Point ${i + 1}`}</th>
+          <td>{v != null ? format(v) : 'No data'}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{:else}
+  <div
+    class="relative w-full"
+    style="height: {height}px"
+    role="img"
+    aria-label={`${chartLabel}: no data`}
+  >
+    {@render svgMarks()}
+  </div>
+{/if}

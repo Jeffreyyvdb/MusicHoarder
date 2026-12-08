@@ -18,18 +18,26 @@ export type SidebarStateProps = {
    * the sub-components and any `bind:` references.
    */
   setOpen: (open: boolean) => void;
+
+  /**
+   * Unique ID linking `Sidebar.Trigger` (`aria-controls`) to the `sidebar-container` element.
+   */
+  contentId?: string;
 };
 
-class SidebarState {
+export class SidebarState {
   readonly props: SidebarStateProps;
+  readonly contentId: string;
   open = $derived.by(() => this.props.open());
   openMobile = $state(false);
   setOpen: SidebarStateProps['setOpen'];
+  triggerEl: HTMLElement | null = null;
   #isMobile: IsMobile;
   state = $derived.by(() => (this.open ? 'expanded' : 'collapsed'));
 
   constructor(props: SidebarStateProps) {
     this.setOpen = props.setOpen;
+    this.contentId = props.contentId ?? 'sidebar-content';
     this.#isMobile = new IsMobile();
     this.props = props;
   }
@@ -60,6 +68,19 @@ class SidebarState {
   toggle = () => {
     if (this.#isMobile.current) return;
     this.setOpen(!this.open);
+  };
+
+  /**
+   * Restores keyboard focus to the mounted `Sidebar.Trigger` when the currently focused element
+   * lives inside `container`. Called from `$effect.pre` before `inert` is applied so the browser
+   * does not drop focus onto `document.body`.
+   */
+  restoreFocusIfContained = (container: Pick<Node, 'contains'> | null) => {
+    if (typeof document === 'undefined' || !container) return;
+    const active = document.activeElement;
+    if (active && container.contains(active)) {
+      this.triggerEl?.focus();
+    }
   };
 }
 

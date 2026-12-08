@@ -11,7 +11,7 @@ namespace MusicHoarder.Api.Tests.Invariants;
 /// <summary>
 /// <see cref="JobManager"/>: one job per step, steps independent, TryStartJob clears the pause,
 /// TryRegisterAutoJob respects it, a stale completion never ends a newer job. Explicit-state BFS over
-/// two steps (Scan, Build) and eight actions per step, abstract state = each step's (status, paused),
+/// two steps (Scan, Build) and seven actions per step, abstract state = each step's (status, paused),
 /// every state reconstructed by replaying its path on a fresh JobManager. Two steps suffice for
 /// independence: the manager keeps one record per step and no action reads another step's record
 /// (except Cancel, which is included).
@@ -47,7 +47,6 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         }),
         new("SignalComplete(current)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalComplete(step, id); return null; }),
         new("SignalComplete(stale)", step, r => { r.Jobs.SignalComplete(step, r.Previous[step].LastOrDefault(Guid.NewGuid())); return null; }),
-        new("SignalComplete(id only)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalComplete(id); return null; }),
         new("SignalFailed(current)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalFailed(step, id); return null; }),
         new("PauseStep", step, r => r.Jobs.PauseStep(step)),
         new("ResumeStep", step, r => r.Jobs.ResumeStep(step)),

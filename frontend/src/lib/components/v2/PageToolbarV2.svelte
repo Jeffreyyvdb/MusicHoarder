@@ -118,6 +118,11 @@
      * desktop bar must match. Defaults to the page's own surface (`surfaceFor`).
      */
     grouped?: boolean;
+    /**
+     * Optional explicit status text announced politely through the toolbar's persistent
+     * `role="status"` region (e.g. server-side search results where `shown === total`).
+     */
+    statusText?: string | null;
   };
 
   /**
@@ -158,7 +163,8 @@
     largeTitle = true,
     collapseAfter,
     titleLabel,
-    grouped
+    grouped,
+    statusText
   }: Props = $props();
 
   const matchCount = $derived(
@@ -166,6 +172,7 @@
       ? `${matches.shown.toLocaleString()} of ${matches.total.toLocaleString()}`
       : null
   );
+  const liveStatus = $derived(statusText ?? matchCount ?? '');
   const shownMeta = $derived(
     matchCount ? [matchCount, matches?.detail].filter(Boolean).join(' · ') : meta
   );
@@ -380,6 +387,7 @@
         items={segmentItems}
         value={activeTab}
         label="{title} sections"
+        role="tablist"
         onValueChange={(id) => onselectTab?.(id)}
         class={segmentClass}
       />
@@ -621,7 +629,7 @@
 {/if}
 
 <!-- The count changes as someone types while focus stays in the field: say it without moving focus. -->
-<span class="sr-only" role="status">{matchCount ?? ''}</span>
+<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 
 <style>
   /* The scroll edge: no bar background — a band behind the bar that is solid page colour at

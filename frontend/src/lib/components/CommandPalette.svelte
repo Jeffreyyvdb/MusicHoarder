@@ -16,6 +16,10 @@
     type LucideIcon
   } from '@lucide/svelte';
   import * as Command from '#lib/components/ui/command/index.ts';
+  import {
+    commandPaletteLabel,
+    commandPaletteStatus
+  } from '#lib/components/command-palette-status.ts';
   import CatalogPaletteResults from '#lib/components/CatalogPaletteResults.svelte';
   import CatalogPreviewBar from '#lib/components/CatalogPreviewBar.svelte';
   import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
@@ -125,6 +129,7 @@
   /** The query the catalog was searched for; its results show only while the field still says it. */
   let catalogQuery = $state<string | null>(null);
   const catalogShown = $derived(catalogQuery !== null && catalogQuery === query.trim());
+  let catalogStatus = $state('');
   let highlighted = $state('');
   let catalogResults = $state<ReturnType<typeof CatalogPaletteResults> | null>(null);
   let listEl = $state<HTMLElement | null>(null);
@@ -143,6 +148,10 @@
     untrack(() => {
       if (catalogQuery !== null && catalogQuery !== typed) catalogQuery = null;
     });
+  });
+
+  $effect(() => {
+    if (!catalogShown) catalogStatus = '';
   });
 
   function searchCatalog() {
@@ -257,6 +266,19 @@
 
   const hasLibraryResults = $derived(
     libraryArtists.length > 0 || libraryAlbums.length > 0 || libraryTracks.length > 0
+  );
+
+  const statusMessage = $derived(
+    commandPaletteStatus({
+      open: dialogOpen,
+      query,
+      hasQuery,
+      catalogShown,
+      catalogStatus,
+      loading,
+      hasResults: secret || Boolean(loopingCommand) || hasLibraryResults || navMatches.length > 0,
+      offersCatalog
+    })
   );
 
   // Albums and tracks carry a second line. A phone stacks it under the title (the iOS search
@@ -375,6 +397,7 @@
       Search tracks, albums, artists and pages{canSearchCatalog ? ', or the music catalog' : ''}.
     </Dialog.Description>
     <Command.Root
+      label={commandPaletteLabel(canSearchCatalog)}
       shouldFilter={false}
       bind:value={highlighted}
       onkeydowncapture={onKeydownCapture}
@@ -402,6 +425,7 @@
            auto margin, leaving each row's group label at a different x. -->
       <Command.List
         bind:ref={listEl}
+        aria-label="Search results"
         class="max-md:[&_[data-slot=command-item]]:text-body max-md:[&_[data-command-group-heading]]:text-footnote max-md:max-h-none max-md:min-h-0 max-md:flex-1 max-md:overscroll-contain max-md:px-2 max-md:pb-[max(16px,env(safe-area-inset-bottom))] md:max-h-[65vh] [&_.cn-command-item-indicator]:hidden max-md:[&_[data-slot=command-item]]:min-h-11 max-md:[&_[data-slot=command-item]]:gap-3"
       >
         <!-- The page commands are local, so they stay usable while the library
@@ -442,6 +466,7 @@
             query={catalogQuery}
             onhighlight={(value) => (highlighted = value)}
             onnavigate={navigate}
+            onstatus={(message) => (catalogStatus = message)}
             onclear={() => {
               query = '';
               catalogQuery = null;
@@ -582,6 +607,9 @@
         {/if}
       </Command.List>
     </Command.Root>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      {statusMessage}
+    </div>
     <!-- Outside the command root: it takes Enter for its highlighted row, so a button in here
          could not be pressed by key. -->
     {#if catalogPreview.track}

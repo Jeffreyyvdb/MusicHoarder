@@ -25,7 +25,7 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/enrichment/scan")]
     [InlineData("PUT", "/api/settings")]
     [InlineData("POST", "/api/shares")]
-    [InlineData("POST", "/api/friends/invites")]
+    [InlineData("POST", "/api/people/invites")]
     [InlineData("PATCH", "/api/auth/me")] // rename-self is not a member allowance
     [InlineData("POST", "/api/wishlist")]
     [InlineData("DELETE", "/api/people/1")]

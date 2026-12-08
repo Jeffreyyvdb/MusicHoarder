@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -28,12 +26,6 @@ public sealed class LlmLyricsAligner(
     IOptionsMonitor<LyricsTranscriptionOptions> options,
     ILogger<LlmLyricsAligner> logger)
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
     /// <summary>True when the OpenRouter credentials (from grading) and an alignment model are configured.</summary>
     public bool IsAvailable
     {
@@ -155,22 +147,22 @@ public sealed class LlmLyricsAligner(
             return null;
         }
 
-        var json = ExtractJson(content);
+        var json = OpenRouterChatHelper.ExtractJson(content);
         if (json is null)
             return null;
         try
         {
-            return JsonSerializer.Deserialize<T>(json, Json);
+            return JsonSerializer.Deserialize<T>(json, OpenRouterChatHelper.Json);
         }
         catch (JsonException)
         {
             // The model can truncate a long array at its token limit; salvage the complete elements
             // by trimming to the last closed object and re-closing the array.
-            var repaired = RepairTruncatedArrayJson(json);
+            var repaired = OpenRouterChatHelper.RepairTruncatedArrayJson(json);
             if (repaired is null)
                 return null;
             logger.LogWarning("LLM lyric alignment JSON was truncated; recovered the complete lines.");
-            try { return JsonSerializer.Deserialize<T>(repaired, Json); }
+            try { return JsonSerializer.Deserialize<T>(repaired, OpenRouterChatHelper.Json); }
             catch (JsonException) { return null; }
         }
     }
@@ -178,60 +170,25 @@ public sealed class LlmLyricsAligner(
     /// <summary>POSTs a JSON chat-completion to the OpenRouter endpoint with reasoning OFF (fast path).</summary>
     private async Task<string?> CompleteRawAsync(string system, string user, int maxTokens, CancellationToken ct)
     {
-        var creds = openRouter.CurrentValue;
         var model = options.CurrentValue.LlmModel;
-        var url = $"{creds.BaseUrl.TrimEnd('/')}/chat/completions";
-
-        var body = new ChatRequest(
+        var result = await OpenRouterChatHelper.SendJsonChatAsync(
+            httpClient,
+            openRouter.CurrentValue,
             model,
-            new[] { new ChatReqMessage("system", system), new ChatReqMessage("user", user) },
-            Temperature: 0,
-            MaxTokens: maxTokens,
-            ResponseFormat: new ResponseFormat("json_object"));
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            system,
+            user,
+            maxTokens,
+            TimeSpan.FromSeconds(90),
+            ct);
+        if (!result.IsSuccess)
         {
-            Content = new StringContent(JsonSerializer.Serialize(body, Json), Encoding.UTF8, "application/json"),
-        };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", creds.ApiKey);
-        if (!string.IsNullOrWhiteSpace(creds.Referer))
-            req.Headers.TryAddWithoutValidation("HTTP-Referer", creds.Referer);
-        if (!string.IsNullOrWhiteSpace(creds.AppTitle))
-            req.Headers.TryAddWithoutValidation("X-Title", creds.AppTitle);
-
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(90));
-
-        using var resp = await httpClient.SendAsync(req, cts.Token);
-        if (!resp.IsSuccessStatusCode)
-        {
-            var errorBody = await resp.Content.ReadAsStringAsync(cts.Token);
             // Never log the Authorization header; the URL/body carry no secret.
             logger.LogWarning("Lyric alignment LLM ({Model}) failed: {Status} {Body}",
-                model, (int)resp.StatusCode, Truncate(errorBody, 300));
+                model, (int)result.StatusCode, OpenRouterChatHelper.Truncate(result.ErrorBody ?? string.Empty, 300));
             return null;
         }
 
-        var parsed = await resp.Content.ReadFromJsonAsync<ChatResponse>(Json, cts.Token);
-        return parsed?.Choices?.FirstOrDefault()?.Message?.Content;
-    }
-
-    /// <summary>Closes a <c>{"lines":[ ... ]}</c> payload truncated mid-array at the last complete object.</summary>
-    private static string? RepairTruncatedArrayJson(string json)
-    {
-        var lastClose = json.LastIndexOf('}');
-        if (lastClose <= 0)
-            return null;
-        var candidate = json[..(lastClose + 1)] + "]}";
-        try
-        {
-            using var _ = JsonDocument.Parse(candidate);
-            return candidate;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        return result.Content;
     }
 
     private static string NumberLines(IReadOnlyList<string> lines)
@@ -250,40 +207,7 @@ public sealed class LlmLyricsAligner(
         return sb.ToString().TrimEnd();
     }
 
-    private static string? ExtractJson(string? content)
-    {
-        if (string.IsNullOrWhiteSpace(content))
-            return null;
-        var start = content.IndexOf('{');
-        var end = content.LastIndexOf('}');
-        return start >= 0 && end > start ? content[start..(end + 1)] : null;
-    }
-
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
-
-    // --- request/response DTOs ---
-
-    private sealed record ChatRequest(
-        [property: JsonPropertyName("model")] string Model,
-        [property: JsonPropertyName("messages")] IReadOnlyList<ChatReqMessage> Messages,
-        [property: JsonPropertyName("temperature")] double Temperature,
-        [property: JsonPropertyName("max_tokens")] int MaxTokens,
-        [property: JsonPropertyName("response_format")] ResponseFormat ResponseFormat);
-
-    private sealed record ChatReqMessage(
-        [property: JsonPropertyName("role")] string Role,
-        [property: JsonPropertyName("content")] string Content);
-
-    private sealed record ResponseFormat([property: JsonPropertyName("type")] string Type);
-
-    private sealed record ChatResponse(
-        [property: JsonPropertyName("choices")] List<ChatChoice>? Choices);
-
-    private sealed record ChatChoice(
-        [property: JsonPropertyName("message")] ChatRespMessage? Message);
-
-    private sealed record ChatRespMessage(
-        [property: JsonPropertyName("content")] string? Content);
+    // --- response DTOs ---
 
     private sealed record AlignResponse(
         [property: JsonPropertyName("lines")] List<AlignLine>? Lines);

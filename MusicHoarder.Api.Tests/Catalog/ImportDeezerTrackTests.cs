@@ -63,13 +63,40 @@ public class ImportDeezerTrackTests
     {
         await using var db = NewContext();
 
-        await Import(Body("3135556", title: "My Title", artist: "My Artist", album: "My Album", durationMs: 1000, coverUrl: "https://x/c.jpg"),
+        await Import(Body("3135556", title: "My Title", artist: "My Artist", album: "My Album", durationMs: 1000, coverUrl: "https://i.scdn.co/image/c.jpg"),
             db, DeezerWith());
 
         var item = await db.WishlistItems.SingleAsync();
-        Assert.Equal(("My Title", "My Artist", "My Album", 1000, "https://x/c.jpg"),
+        Assert.Equal(("My Title", "My Artist", "My Album", 1000, "https://i.scdn.co/image/c.jpg"),
             (item.Title, item.Artist, item.Album, item.DurationMs, item.AlbumArt));
         Assert.Equal("GBDUW0000059", item.Isrc);
+    }
+
+    [Theory]
+    [InlineData("http://169.254.169.254/latest/meta-data/")]
+    [InlineData("http://127.0.0.1/cover.jpg")]
+    [InlineData("https://intranet.local/cover.jpg")]
+    [InlineData("http://i.scdn.co/image/c.jpg")]
+    public async Task ADisallowedCoverUrl_Answers400_AndQueuesNothing(string coverUrl)
+    {
+        await using var db = NewContext();
+
+        var result = await Import(Body("3135556", coverUrl: coverUrl), db, DeezerWith());
+
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Empty(db.WishlistItems);
+    }
+
+    [Fact]
+    public async Task ABlankCoverUrl_FallsBackToCatalogArtwork()
+    {
+        await using var db = NewContext();
+
+        var result = await Import(Body("3135556", coverUrl: "   "), db, DeezerWith());
+
+        Assert.Equal(StatusCodes.Status202Accepted, ((IStatusCodeHttpResult)result).StatusCode);
+        var item = await db.WishlistItems.SingleAsync();
+        Assert.Equal("https://cdn-images.dzcdn.net/discovery.jpg", item.AlbumArt);
     }
 
     [Fact]
