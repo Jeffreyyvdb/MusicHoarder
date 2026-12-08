@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -50,9 +49,11 @@ internal sealed record SpotifyLikeMirrorTiming(
 public sealed class SpotifyLikeMirrorBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptionsMonitor<SpotifyOptions> options,
-    ILogger<SpotifyLikeMirrorBackgroundService> logger) : BackgroundService, ISpotifyLikeMirrorTrigger
+    ILogger<SpotifyLikeMirrorBackgroundService> logger,
+    TimeProvider? time = null) : BackgroundService, ISpotifyLikeMirrorTrigger
 {
     private readonly SemaphoreSlim _wakes = new(0);
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     internal SpotifyLikeMirrorTiming Timing { get; init; } = SpotifyLikeMirrorTiming.Default;
 
@@ -66,7 +67,7 @@ public sealed class SpotifyLikeMirrorBackgroundService(
     {
         try
         {
-            await Task.Delay(Timing.StartupDelay, stoppingToken);
+            await Task.Delay(Timing.StartupDelay, _time, stoppingToken);
 
             var sweepNow = options.CurrentValue.LikeMirrorIntervalMinutes > 0;
             while (true)
@@ -82,7 +83,7 @@ public sealed class SpotifyLikeMirrorBackgroundService(
                 var result = await SweepAsync(stoppingToken);
                 if (result.RateLimited)
                 {
-                    await Task.Delay(Timing.RateLimitPause(result.RetryAfter), stoppingToken);
+                    await Task.Delay(Timing.RateLimitPause(result.RetryAfter), _time, stoppingToken);
                     sweepNow = true;
                 }
             }
@@ -96,11 +97,38 @@ public sealed class SpotifyLikeMirrorBackgroundService(
     {
         var minutes = options.CurrentValue.LikeMirrorIntervalMinutes;
         var interval = minutes > 0 ? TimeSpan.FromMinutes(minutes) : Timeout.InfiniteTimeSpan;
-        if (!await _wakes.WaitAsync(interval, ct))
+        if (!await WaitForWakeAsync(interval, ct))
             return;
 
-        var firstWake = Stopwatch.GetTimestamp();
-        while (Timing.DebounceWait(Stopwatch.GetElapsedTime(firstWake)) is { } wait && await _wakes.WaitAsync(wait, ct)) { }
+        var firstWake = _time.GetTimestamp();
+        while (Timing.DebounceWait(_time.GetElapsedTime(firstWake)) is { } wait && await WaitForWakeAsync(wait, ct)) { }
+    }
+
+    private async Task<bool> WaitForWakeAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        if (_wakes.Wait(0, ct))
+            return true;
+
+        if (timeout == Timeout.InfiniteTimeSpan)
+        {
+            await _wakes.WaitAsync(ct);
+            return true;
+        }
+
+        if (timeout <= TimeSpan.Zero)
+            return false;
+
+        using var timeoutCts = new CancellationTokenSource(timeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+        try
+        {
+            await _wakes.WaitAsync(linked.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task<SpotifyLikeMirrorSweepResult> SweepAsync(CancellationToken ct)
