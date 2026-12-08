@@ -387,6 +387,7 @@
         items={segmentItems}
         value={activeTab}
         label="{title} sections"
+        role="tablist"
         onValueChange={(id) => onselectTab?.(id)}
         class={segmentClass}
       />

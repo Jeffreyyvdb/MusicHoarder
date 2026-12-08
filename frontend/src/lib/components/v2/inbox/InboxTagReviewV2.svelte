@@ -915,13 +915,20 @@
                   >
                     {original.title}
                   </h2>
-                  <span
-                    class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px]"
-                    title={banner.body}
-                  >
-                    {@render statusDot(banner.tone)}
-                    {banner.title}
-                  </span>
+                  <Tooltip.Provider delayDuration={150}>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                      >
+                        {@render statusDot(banner.tone)}
+                        {banner.title}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content side="bottom" align="start" class="max-w-sm text-left">
+                        {banner.body}
+                      </Tooltip.Content>
+                    </Tooltip.Root>
+                  </Tooltip.Provider>
                 </div>
                 {#if original.subtitle}<div class="text-muted-foreground truncate text-[12.5px]">
                     {original.subtitle}

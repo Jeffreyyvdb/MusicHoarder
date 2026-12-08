@@ -354,6 +354,7 @@
           items={views}
           bind:value={view}
           label="Dossier view"
+          role="tablist"
           class="w-full sm:w-auto"
         />
       </div>
