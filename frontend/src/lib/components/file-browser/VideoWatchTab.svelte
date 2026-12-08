@@ -22,6 +22,7 @@
   import { Pause, Play } from '@lucide/svelte';
   import { getSongVideoStreamUrl } from '#lib/api-client.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
   import { blurAfterPointerClick, cn } from '#lib/utils.ts';
   import { untrack } from 'svelte';
@@ -758,24 +759,27 @@
         return;
       case 'k':
       case 'K':
+        if (!canTriggerCharacterShortcut(e, { owner: frameEl })) return;
         e.preventDefault();
         wakeControls();
         togglePlayback();
         return;
       case 'f':
       case 'F':
+        if (!canTriggerCharacterShortcut(e, { owner: frameEl })) return;
         e.preventDefault();
         toggleFullscreen();
         return;
       case 'i':
       case 'I':
-        if (!pipSupported) return;
+        if (!pipSupported || !canTriggerCharacterShortcut(e, { owner: frameEl })) return;
         e.preventDefault();
         void togglePip();
         return;
       case 'm':
       case 'M':
-        if (!playerStore.speedAdjustable) return;
+        if (!playerStore.speedAdjustable || !canTriggerCharacterShortcut(e, { owner: frameEl }))
+          return;
         e.preventDefault();
         playerStore.toggleMute();
         showVolume();

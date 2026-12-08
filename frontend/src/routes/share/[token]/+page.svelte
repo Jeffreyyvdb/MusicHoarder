@@ -49,6 +49,7 @@
   import { SKIN_STYLESHEET_HREF } from '#lib/hardware/skin-stylesheet.ts';
   import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
+  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { trackUmamiEvent } from '#lib/analytics/umami.ts';
@@ -598,6 +599,12 @@
               onCheckedChange={(v) => videoBackdropPrefs.setEnabled(v)}
             >
               Show as background
+            </DropdownMenu.CheckboxItem>
+            <DropdownMenu.CheckboxItem
+              checked={shortcutPrefs.enabled}
+              onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
+            >
+              Single-key shortcuts
             </DropdownMenu.CheckboxItem>
           </DropdownMenu.SubContent>
         </DropdownMenu.Sub>

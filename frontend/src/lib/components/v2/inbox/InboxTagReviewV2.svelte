@@ -44,9 +44,12 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { Popover } from 'bits-ui';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
-  import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
+  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from '#lib/webmcp/events.ts';
@@ -485,17 +488,17 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.key.toLowerCase()) {
       case 'a':
-        if (!e.shiftKey) return;
+        if (!e.shiftKey || !canTriggerCharacterShortcut(e)) return;
         e.preventDefault();
         void handleAccept();
         break;
       case 's':
-        if (e.shiftKey) return;
+        if (e.shiftKey || !canTriggerCharacterShortcut(e)) return;
         e.preventDefault();
         handleSkip();
         break;
       case 'r':
-        if (!e.shiftKey) return;
+        if (!e.shiftKey || !canTriggerCharacterShortcut(e)) return;
         e.preventDefault();
         void handleReject();
         break;
@@ -984,24 +987,78 @@
               </div>
             </ScrollArea>
 
-            <!-- Action bar — keyboard shortcuts live in a "?" tooltip. It is the last thing in a
-                 full-height column, so it carries the mini player's clearance (--mh-content-pad,
-                 88px on desktop while the player shows) as its own bottom padding. -->
+            <!-- Action bar — keyboard shortcuts live in a "?" popover with an inline toggle for
+                 single-key shortcuts. It is the last thing in a full-height column, so it carries
+                 the mini player's clearance (--mh-content-pad, 88px on desktop while the player
+                 shows) as its own bottom padding. -->
             <div
               class="border-separator bg-background flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
             >
               <div class="flex items-center">
-                <Tooltip.Provider delayDuration={150}>
-                  <Tooltip.Root>
-                    <Tooltip.Trigger
-                      class="border-border text-muted-foreground hover:bg-accent hover:text-foreground grid size-7 place-items-center rounded-full border text-[12px] font-medium transition-colors"
-                      aria-label="Keyboard shortcuts">?</Tooltip.Trigger
+                <Popover.Root>
+                  <Popover.Trigger
+                    class="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 place-items-center rounded-full border text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                    aria-label="Keyboard shortcuts"
+                  >
+                    ?
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      side="top"
+                      align="start"
+                      sideOffset={8}
+                      aria-label="Keyboard shortcuts"
+                      class="bg-popover text-popover-foreground border-border z-50 w-64 rounded-xl border p-3 text-xs shadow-lg focus-visible:outline-hidden"
                     >
-                    <Tooltip.Content side="top" align="start">
-                      ⇧A accept · S skip · ⇧R reject · ← → navigate
-                    </Tooltip.Content>
-                  </Tooltip.Root>
-                </Tooltip.Provider>
+                      <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
+                      <dl class="space-y-1.5">
+                        <div
+                          class={cn(
+                            'flex items-center justify-between gap-3',
+                            !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                          )}
+                        >
+                          <dt>Accept</dt>
+                          <dd class="font-mono">⇧A</dd>
+                        </div>
+                        <div
+                          class={cn(
+                            'flex items-center justify-between gap-3',
+                            !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                          )}
+                        >
+                          <dt>Skip</dt>
+                          <dd class="font-mono">S</dd>
+                        </div>
+                        <div
+                          class={cn(
+                            'flex items-center justify-between gap-3',
+                            !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                          )}
+                        >
+                          <dt>Reject</dt>
+                          <dd class="font-mono">⇧R</dd>
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                          <dt>Navigate queue</dt>
+                          <dd class="font-mono">← →</dd>
+                        </div>
+                      </dl>
+                      <label
+                        class="border-separator mt-3 flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 select-none"
+                      >
+                        <span class="text-foreground font-medium">Single-key shortcuts</span>
+                        <Switch
+                          size="sm"
+                          bind:checked={
+                            () => shortcutPrefs.enabled, (v) => shortcutPrefs.setEnabled(v)
+                          }
+                          aria-label="Single-key shortcuts"
+                        />
+                      </label>
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
               </div>
               <!-- The phone's order and words: the destructive action first, the prominent one
                    last. -->
