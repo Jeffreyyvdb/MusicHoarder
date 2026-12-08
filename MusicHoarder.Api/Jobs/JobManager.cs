@@ -219,7 +219,7 @@ public class JobManager
     /// <summary>
     /// Returns the cancellation token of the given step's latest run. A worker reads it right after it
     /// takes that step's trigger: the token belongs to the triggered run because only the worker that
-    /// consumed the trigger ends the run (<see cref="SignalComplete(Guid, bool)"/>, <see cref="SignalFailed(Guid)"/>).
+    /// consumed the trigger ends the run (<see cref="SignalComplete(JobType, Guid, bool)"/>, <see cref="SignalFailed(JobType, Guid)"/>).
     /// Once that run has ended the token is stale and never fires, so it is no use to a caller outside a run.
     /// </summary>
     public CancellationToken GetCancellationToken(JobType jobType)
@@ -330,42 +330,6 @@ public class JobManager
                     _ => "Idle"
                 };
             return new StepSnapshot(statusLabel, step.IsPaused);
-        }
-    }
-
-    // ── Backward-compat helpers used by the background workers ────────────────
-
-    /// <summary>Backward compat: signals complete on whichever step owns this jobId.</summary>
-    public void SignalComplete(Guid jobId, bool cancelled = false)
-    {
-        lock (_lock)
-        {
-            foreach (var (type, step) in _steps)
-            {
-                if (step.JobId == jobId)
-                {
-                    step.Status = cancelled ? JobRunStatus.Cancelled : JobRunStatus.Completed;
-                    step.CompletedAt = DateTime.UtcNow;
-                    return;
-                }
-            }
-        }
-    }
-
-    /// <summary>Backward compat: signals failure on whichever step owns this jobId.</summary>
-    public void SignalFailed(Guid jobId)
-    {
-        lock (_lock)
-        {
-            foreach (var (type, step) in _steps)
-            {
-                if (step.JobId == jobId)
-                {
-                    step.Status = JobRunStatus.Failed;
-                    step.CompletedAt = DateTime.UtcNow;
-                    return;
-                }
-            }
         }
     }
 

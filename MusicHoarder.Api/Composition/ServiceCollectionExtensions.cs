@@ -362,16 +362,14 @@ public static class ServiceCollectionExtensions
         // thumbnail) — plain image-CDN downloads, so no base address or per-provider throttle.
         services.AddSingleton<IDownloadArtworkEmbedder>(sp =>
         {
-            static HttpClient ArtworkClient(HttpClient client)
+            var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
             {
-                client.Timeout = TimeSpan.FromSeconds(60);
-                client.DefaultRequestHeaders.TryAddWithoutValidation(
-                    "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
-                return client;
-            }
+                Timeout = TimeSpan.FromSeconds(60),
+            };
+            client.DefaultRequestHeaders.TryAddWithoutValidation(
+                "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
             return new DownloadArtworkEmbedder(
-                ArtworkClient(new HttpClient()),
-                ArtworkClient(new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })),
+                client,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
                 sp.GetRequiredService<ILogger<DownloadArtworkEmbedder>>());
         });

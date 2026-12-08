@@ -122,7 +122,8 @@ public static class InboxCountsEndpoints
         var ai = await db.SongQualityGrades
             .AsNoTracking()
             .LatestPerSong()
-            .Where(g => g.Verdict == SongQualityVerdict.Wrong || g.Verdict == SongQualityVerdict.Questionable)
+            .Where(g => (g.Verdict == SongQualityVerdict.Wrong || g.Verdict == SongQualityVerdict.Questionable)
+                && g.DismissedAtUtc == null)
             .Join(
                 db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null),
                 g => g.SongId,
