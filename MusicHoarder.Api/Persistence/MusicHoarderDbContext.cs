@@ -1066,6 +1066,7 @@ public class MusicHoarderDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.TokenHash).IsUnique();
             entity.HasIndex(e => new { e.UserId, e.ConsumedAtUtc, e.ExpiresAtUtc });
+            entity.Property(e => e.ConsumedAtUtc).IsConcurrencyToken();
 
             entity.HasOne(e => e.User)
                 .WithMany()
@@ -1083,6 +1084,8 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.CreatedByUserId, e.RevokedAtUtc });
             // Create-or-rotate looks up by the invited email.
             entity.HasIndex(e => e.EmailNormalized);
+            entity.Property(e => e.ConsumedAtUtc).IsConcurrencyToken();
+            entity.Property(e => e.RevokedAtUtc).IsConcurrencyToken();
 
             // Owner-scoped for the management endpoints, same posture as SongShare.
             entity.HasQueryFilter(e => !hasUser || e.CreatedByUserId == FilterUserId);
