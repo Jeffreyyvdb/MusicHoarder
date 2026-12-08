@@ -87,4 +87,11 @@ public class SongQualityGrade
     public string? RawResponseJson { get; set; }
 
     public DateTime GradedAtUtc { get; set; }
+
+    /// <summary>
+    /// When set, the user dismissed this AI flag as a false positive. Persisted per grade row so
+    /// grade history stays intact and any future AI re-grade (which inserts a new row with
+    /// <see cref="DismissedAtUtc"/> = <c>null</c>) can resurface real regressions.
+    /// </summary>
+    public DateTime? DismissedAtUtc { get; set; }
 }

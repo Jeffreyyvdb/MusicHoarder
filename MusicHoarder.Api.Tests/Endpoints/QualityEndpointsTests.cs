@@ -344,6 +344,73 @@ public class QualityEndpointsTests
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
+    [Fact]
+    public async Task Dismiss_AndUndismiss_TogglesWrongOrQuestionableAndAiFlaggedCount()
+    {
+        using var db = NewContext();
+        var wrong = AddSong(db, 1, EnrichmentStatus.Matched);
+        AddGrade(db, wrong.Id, SongQualityVerdict.Wrong, 25, "Matched",
+            at: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var questionable = AddSong(db, 2, EnrichmentStatus.Matched);
+        AddGrade(db, questionable.Id, SongQualityVerdict.Questionable, 55, "Matched",
+            at: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var dismissResult = await QualityEndpoints.DismissSongGrade(wrong.Id, db, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)dismissResult).StatusCode);
+        Assert.NotNull(Read<DateTime?>(dismissResult, "dismissedAtUtc"));
+
+        // Excluded from wrong-or-questionable and aiFlaggedCount, but grade history stays intact in "all".
+        Assert.Equal(1, Read<int>(await QualityEndpoints.GetSongs(
+            db, Opts(), CancellationToken.None, category: "wrong-or-questionable"), "total"));
+        Assert.Equal(1, Read<int>(await QualityEndpoints.GetOverview(
+            db, Opts(), CancellationToken.None), "aiFlaggedCount"));
+        Assert.Equal(2, Read<int>(await QualityEndpoints.GetSongs(
+            db, Opts(), CancellationToken.None, category: "all"), "total"));
+
+        // Undismiss restores the track to both wrong-or-questionable and aiFlaggedCount.
+        var undismissResult = await QualityEndpoints.UndismissSongGrade(wrong.Id, db, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)undismissResult).StatusCode);
+        Assert.Equal(2, Read<int>(await QualityEndpoints.GetSongs(
+            db, Opts(), CancellationToken.None, category: "wrong-or-questionable"), "total"));
+        Assert.Equal(2, Read<int>(await QualityEndpoints.GetOverview(
+            db, Opts(), CancellationToken.None), "aiFlaggedCount"));
+    }
+
+    [Fact]
+    public async Task Dismissed_Grade_Resurfaces_WhenNewerRegradeIsInserted()
+    {
+        using var db = NewContext();
+        var song = AddSong(db, 1, EnrichmentStatus.Matched);
+        AddGrade(db, song.Id, SongQualityVerdict.Questionable, 50, "Matched",
+            at: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        await QualityEndpoints.DismissSongGrade(song.Id, db, CancellationToken.None);
+        Assert.Equal(0, Read<int>(await QualityEndpoints.GetSongs(
+            db, Opts(), CancellationToken.None, category: "wrong-or-questionable"), "total"));
+
+        // A future AI re-grade inserts a new row with DismissedAtUtc = null, so regressions resurface.
+        AddGrade(db, song.Id, SongQualityVerdict.Wrong, 20, "Matched",
+            at: new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal(1, Read<int>(await QualityEndpoints.GetSongs(
+            db, Opts(), CancellationToken.None, category: "wrong-or-questionable"), "total"));
+        Assert.Equal(1, Read<int>(await QualityEndpoints.GetOverview(
+            db, Opts(), CancellationToken.None), "aiFlaggedCount"));
+    }
+
+    [Fact]
+    public async Task Dismiss_UngradedOrMissingSong_IsNotFound()
+    {
+        using var db = NewContext();
+        var ungraded = AddSong(db, 1, EnrichmentStatus.Matched);
+
+        var r1 = await QualityEndpoints.DismissSongGrade(ungraded.Id, db, CancellationToken.None);
+        var r2 = await QualityEndpoints.UndismissSongGrade(9999, db, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)r1).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)r2).StatusCode);
+    }
+
     private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
         new TestOptionsMonitor(new QualityGradingOptions
         {

@@ -5316,19 +5316,72 @@ export async function detectDuplicates(): Promise<void> {
   await requestJson<unknown>('/api/library/duplicates/detect', { method: 'POST' });
 }
 
+export interface DuplicateSongStateSnapshot {
+  songId: number;
+  isDuplicate: boolean;
+  duplicateOfId: number | null;
+  duplicateFlaggedBy: string | number;
+  duplicateKeeperPinnedAtUtc: string | null;
+}
+
+export interface DuplicateResolveResponse {
+  keeperId: number;
+  loserIds: number[];
+  previousStates: DuplicateSongStateSnapshot[];
+}
+
+export interface DuplicateLinkPair {
+  songIdLow: number;
+  songIdHigh: number;
+}
+
+export interface DuplicateDismissResponse {
+  dismissedSongIds: number[];
+  restoredActiveLinks: DuplicateLinkPair[];
+  removeCreatedLinks: DuplicateLinkPair[];
+  previousSongStates: DuplicateSongStateSnapshot[];
+}
+
+export interface DuplicateUndismissRequest {
+  restoredActiveLinks: DuplicateLinkPair[];
+  removeCreatedLinks: DuplicateLinkPair[];
+  previousSongStates: DuplicateSongStateSnapshot[];
+}
+
 /** Choose the keeper of a cluster; the choice is pinned across detection re-runs. */
-export async function resolveDuplicates(keeperId: number, loserIds: number[]): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/resolve', {
+export async function resolveDuplicates(
+  keeperId: number,
+  loserIds: number[]
+): Promise<DuplicateResolveResponse> {
+  return requestJson<DuplicateResolveResponse>('/api/library/duplicates/resolve', {
     method: 'POST',
     body: JSON.stringify({ keeperId, loserIds })
   });
 }
 
+/** Undo a prior duplicate resolution using the snapshot returned by resolveDuplicates. */
+export async function unresolveDuplicates(
+  previousStates: DuplicateSongStateSnapshot[]
+): Promise<void> {
+  await requestJson<unknown>('/api/library/duplicates/unresolve', {
+    method: 'POST',
+    body: JSON.stringify({ previousStates })
+  });
+}
+
 /** Mark songs as NOT duplicates of each other; persists across detection re-runs. */
-export async function dismissDuplicates(songIds: number[]): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/dismiss', {
+export async function dismissDuplicates(songIds: number[]): Promise<DuplicateDismissResponse> {
+  return requestJson<DuplicateDismissResponse>('/api/library/duplicates/dismiss', {
     method: 'POST',
     body: JSON.stringify({ songIds })
+  });
+}
+
+/** Undo a prior duplicate dismissal using the snapshot returned by dismissDuplicates. */
+export async function undismissDuplicates(payload: DuplicateUndismissRequest): Promise<void> {
+  await requestJson<unknown>('/api/library/duplicates/undismiss', {
+    method: 'POST',
+    body: JSON.stringify(payload)
   });
 }
 
@@ -5866,8 +5919,28 @@ export async function fetchSongQualityGrade(songId: number): Promise<SongQuality
   return requestJson<SongQualityGradeView>(`/api/quality/songs/${songId}`);
 }
 
+export interface QualityGradeDismissResponse {
+  songId: number;
+  gradeId: number;
+  dismissedAtUtc: string | null;
+}
+
 export async function gradeSong(songId: number): Promise<QualityGradeResult> {
   return requestJson<QualityGradeResult>(`/api/quality/songs/${songId}/grade`, { method: 'POST' });
+}
+
+export async function dismissQualitySongFlag(songId: number): Promise<QualityGradeDismissResponse> {
+  return requestJson<QualityGradeDismissResponse>(`/api/quality/songs/${songId}/dismiss`, {
+    method: 'POST'
+  });
+}
+
+export async function undismissQualitySongFlag(
+  songId: number
+): Promise<QualityGradeDismissResponse> {
+  return requestJson<QualityGradeDismissResponse>(`/api/quality/songs/${songId}/undismiss`, {
+    method: 'POST'
+  });
 }
 
 export async function gradeOutdatedSongs(): Promise<{ enqueued: number }> {

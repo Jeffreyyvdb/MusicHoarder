@@ -398,10 +398,26 @@
       decisions = { ...decisions, [track.id]: 'reject' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
+      const title = track.title || track.fileName;
+      toast.success(`Rejected “${title}”`, {
+        duration: 10_000,
+        action: { label: 'Undo', onClick: () => void undoReject(track.id, title) }
+      });
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to reject track';
     } finally {
       actionLoading = false;
+    }
+  }
+
+  async function undoReject(songId: number, title: string) {
+    try {
+      await resetSongEnrichment(songId, true, false);
+      toast.success(`Undid rejection of “${title}”`, {
+        description: 'Re-matching it now. It comes back here if it still needs review.'
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Undo failed');
     }
   }
 
