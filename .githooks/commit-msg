@@ -15,7 +15,7 @@ if [[ $subject =~ ^(Merge\ |Revert\ |fixup!\ |squash!\ |amend!\ ) ]]; then
   exit 0
 fi
 
-if ! printf '%s' "$subject" | grep -Eq '^(feat|fix|perf|refactor|docs|test|chore|style|build|ci|revert)(\([^()]+\))?!?: .+'; then
+if ! grep -Eq '^(feat|fix|perf|refactor|docs|test|chore|style|build|ci|revert)(\([^()]+\))?!?: .+' <<<"$subject"; then
   cat >&2 <<EOF
 commit-msg: commit subject is not a Conventional Commit:
   "$subject"

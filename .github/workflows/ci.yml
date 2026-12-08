@@ -1,6 +1,6 @@
-# Restore, build, and test the .NET solution and the SvelteKit frontend.
-# No deploy or container publishing — that's docker-publish.yml; the Android client has its
-# own path-filtered workflow in android.yml.
+# Restore, build, and test the .NET solution and the SvelteKit frontend, plus static checks on
+# repository shell scripts, GitHub Actions workflows, and Aspire compose drift.
+# Image publishing lives in aspire-deploy.yml; the Capacitor app shell has mobile.yml.
 name: CI
 
 on:
@@ -47,6 +47,38 @@ jobs:
 
       - name: Check workflow top-level permissions
         run: bash scripts/check-workflow-permissions.sh
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
+  shell-and-workflow-lint:
+    # Runs shellcheck on repository shell scripts and actionlint (with shellcheck on inline `run:`
+    # blocks) on all GitHub Actions workflows. Not path-filtered so it can be a required check.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Install pinned actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$archive"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Lint shell scripts and workflows
+        run: bash scripts/lint-shell-and-workflows.sh
 
       - uses: ./.github/actions/budget
         with:

@@ -23,15 +23,16 @@ python -m unittest discover -s sidecars/spotiflac -p "test_*.py"  # spotiflac si
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
+bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint (matches CI)
 bash scripts/install-git-hooks.sh                                 # enable local git hooks (sets git config core.hooksPath .githooks)
 ```
 
 Local git hooks in `.githooks/` are configured automatically by `dotnet build` (`Directory.Build.props`) and `bun install` in `frontend/` via `scripts/install-git-hooks.sh` (or manually via `git config core.hooksPath .githooks`):
 - `.githooks/commit-msg` validates Conventional Commit subjects locally on `git commit` (allowing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits).
-- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, and `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes.
+- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, and `shellcheck`/`actionlint` (when on `PATH`) for shell scripts and GitHub Actions workflows.
 - Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
-Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `spotiflac`, and `perf` in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover. Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
+Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, and `perf` in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover. Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
 
 ## How rules are kept here
 

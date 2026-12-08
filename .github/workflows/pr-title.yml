@@ -17,7 +17,7 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          if ! printf '%s' "$TITLE" | grep -Eq '^(feat|fix|perf|refactor|docs|test|chore|style|build|ci|revert)(\([^()]+\))?!?: .+'; then
+          if ! grep -Eq '^(feat|fix|perf|refactor|docs|test|chore|style|build|ci|revert)(\([^()]+\))?!?: .+' <<<"$TITLE"; then
             echo "::error::PR title is not a Conventional Commit: \"$TITLE\". Use type(scope): subject, e.g. fix(playback): keep the queue on reload. The squash commit's subject decides the release."
             exit 1
           fi

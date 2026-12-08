@@ -36,11 +36,16 @@ fail=0
 #   - static     `.WithEnvironment("Key", value)`              (AppHost.cs)
 #   - extension   `api.Environment["Key"] = "${VAR:-default}"`  (ComposeFileExtensions.cs)
 #   - dynamic     `context.EnvironmentVariables["Key"] = ...`   (AppHost.cs context lambda)
+extract_keys() {
+  local pattern="$1" file="$2" sed_expr="$3"
+  { grep -oE "$pattern" "$file" || [ $? -eq 1 ]; } | sed -E "$sed_expr"
+}
+
 declared_keys="$(
   {
-    grep -oE '\.WithEnvironment\("[^"]+"' "$APPHOST"               | sed -E 's/.*\("([^"]+)".*/\1/'
-    grep -oE 'api\.Environment\["[^"]+"\]' "$COMPOSE_EXT"          | sed -E 's/.*\["([^"]+)"\].*/\1/'
-    grep -oE 'context\.EnvironmentVariables\["[^"]+"\]' "$APPHOST" | sed -E 's/.*\["([^"]+)"\].*/\1/'
+    extract_keys '\.WithEnvironment\("[^"]+"' "$APPHOST"               's/.*\("([^"]+)".*/\1/'
+    extract_keys 'api\.Environment\["[^"]+"\]' "$COMPOSE_EXT"          's/.*\["([^"]+)"\].*/\1/'
+    extract_keys 'context\.EnvironmentVariables\["[^"]+"\]' "$APPHOST" 's/.*\["([^"]+)"\].*/\1/'
   } | sort -u
 )"
 

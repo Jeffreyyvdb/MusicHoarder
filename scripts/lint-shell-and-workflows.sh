@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Runs shellcheck on all repository shell scripts and actionlint (with shellcheck on inline `run:`
+# blocks) on all GitHub Actions workflows. Generated third-party wrappers (e.g. mobile/android/gradlew)
+# are intentionally excluded.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+shellcheck_bin="$(command -v shellcheck || true)"
+if [[ -z "$shellcheck_bin" ]]; then
+  echo "error: shellcheck is required on PATH" >&2
+  exit 1
+fi
+
+actionlint_bin="$(command -v actionlint || true)"
+if [[ -z "$actionlint_bin" ]]; then
+  echo "error: actionlint is required on PATH" >&2
+  exit 1
+fi
+
+shell_scripts=(
+  scripts/dokploy-preview.sh
+  scripts/check-aspire-compose-drift.sh
+  scripts/check-workflow-permissions.sh
+  scripts/install-git-hooks.sh
+  scripts/lint-shell-and-workflows.sh
+  .githooks/commit-msg
+  .githooks/pre-push
+  frontend/scripts/ci-checks.sh
+  docker/api-entrypoint.sh
+  invariants/player/run-deep.sh
+)
+
+echo "Running shellcheck on ${#shell_scripts[@]} shell scripts..."
+"$shellcheck_bin" --severity=style "${shell_scripts[@]}"
+
+echo "Running actionlint on .github/workflows/..."
+"$actionlint_bin" -shellcheck "$shellcheck_bin"
+
+echo "shellcheck and actionlint passed"
