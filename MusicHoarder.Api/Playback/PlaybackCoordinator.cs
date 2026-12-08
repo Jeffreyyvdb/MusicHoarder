@@ -626,7 +626,7 @@ public sealed class PlaybackCoordinator
     private sealed class UserPlayback(Guid userId)
     {
         public Guid UserId { get; } = userId;
-        public object Gate { get; } = new();
+        public Lock Gate { get; } = new();
         public SemaphoreSlim LoadLock { get; } = new(1, 1);
 
         private volatile bool _loaded;

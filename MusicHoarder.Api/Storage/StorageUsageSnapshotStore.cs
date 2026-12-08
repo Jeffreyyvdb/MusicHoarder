@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Storage;
 /// </summary>
 public sealed class StorageUsageSnapshotStore
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly SemaphoreSlim _requests = new(0, 1);
     private StorageUsageSnapshot? _latest;
     private bool _computing;

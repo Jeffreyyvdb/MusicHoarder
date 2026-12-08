@@ -32,7 +32,7 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     private readonly Channel<int> _priorityChannel = Channel.CreateUnbounded<int>(
         new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     // Songs waiting in a lane → true when that lane is the priority one. A song promoted from the
     // normal lane leaves a stale entry there, which the reader drops (Claim) without counting it.

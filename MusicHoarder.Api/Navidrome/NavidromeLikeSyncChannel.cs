@@ -16,7 +16,7 @@ public sealed class NavidromeLikeSyncChannel
     private readonly Channel<int> _channel = Channel.CreateUnbounded<int>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly HashSet<int> _queued = [];
 
     public ChannelReader<int> Reader => _channel.Reader;
