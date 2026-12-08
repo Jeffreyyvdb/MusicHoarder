@@ -121,6 +121,24 @@ describe('installDynamicType', () => {
   });
 });
 
+function extractInlineScripts(html: string): string[] {
+  const scripts: string[] = [];
+  const openPrefix = '<script';
+  const closeTag = '</script>';
+  let cursor = 0;
+  while (cursor < html.length) {
+    const start = html.indexOf(openPrefix, cursor);
+    if (start === -1) break;
+    const bodyStart = html.indexOf('>', start + openPrefix.length);
+    if (bodyStart === -1) break;
+    const end = html.indexOf(closeTag, bodyStart + 1);
+    if (end === -1) break;
+    scripts.push(html.slice(bodyStart + 1, end));
+    cursor = end + closeTag.length;
+  }
+  return scripts;
+}
+
 describe('app.html viewport and first-paint Dynamic Type', () => {
   const appHtml = readFileSync(new URL('../app.html', import.meta.url), 'utf8');
 
@@ -133,8 +151,8 @@ describe('app.html viewport and first-paint Dynamic Type', () => {
   });
 
   it('does not rewrite the viewport meta tag for MusicHoarderApp and clamps --mh-dt at 2.0', () => {
-    const scripts = [...appHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-    const bootScript = scripts[1]?.[1];
+    const scripts = extractInlineScripts(appHtml);
+    const bootScript = scripts[1];
     expect(bootScript).toBeDefined();
 
     const setViewportAttribute = vi.fn();
