@@ -61,6 +61,7 @@ let listed: { at: number; promise: Promise<SongShareView[]> } | null = null;
 function activeShares(): Promise<SongShareView[]> {
   const now = Date.now();
   if (!listed || now - listed.at > LIST_TTL_MS) {
+    // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort read-only cache of existing share links
     listed = { at: now, promise: listSongShares().catch(() => []) };
   }
   return listed.promise;

@@ -5,6 +5,8 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -17,10 +19,8 @@
     fetchSpotifyPlaylists,
     fetchSpotifyCredentials,
     addWishlistSource,
-    type SpotifyStatusResponse,
     type SpotifyApiTrack,
-    type SpotifyApiPlaylist,
-    type SpotifyCredentialsResponse
+    type SpotifyApiPlaylist
   } from '#lib/api-client.ts';
   import {
     Music2,
@@ -49,9 +49,22 @@
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
-  let status = $state<SpotifyStatusResponse | null>(null);
-  let credentials = $state<SpotifyCredentialsResponse | null>(null);
-  let isLoadingStatus = $state(true);
+  const statusResource = createAsyncResource(
+    async () => {
+      const [statusResult, credsResult] = await Promise.all([
+        fetchSpotifyStatus(),
+        fetchSpotifyCredentials()
+      ]);
+      return { status: statusResult, credentials: credsResult };
+    },
+    { fallbackError: 'Could not check your Spotify connection.' }
+  );
+  const status = $derived(statusResource.data?.status ?? null);
+  const credentials = $derived(statusResource.data?.credentials ?? null);
+  const statusLoadFailed = $derived(statusResource.isError || statusResource.isRetrying);
+  const isLoadingStatus = $derived(
+    statusResource.isIdle || (statusResource.isLoading && !statusResource.isRetrying)
+  );
   let isConnecting = $state(false);
   let isDisconnecting = $state(false);
   let confirmDisconnect = $state(false);
@@ -159,37 +172,9 @@
 
   const likedLimit = 50;
 
-  async function loadStatus() {
-    isLoadingStatus = true;
+  function loadStatus() {
     error = null;
-    try {
-      const [statusResult, credsResult] = await Promise.all([
-        fetchSpotifyStatus().catch(
-          () =>
-            ({
-              connected: false,
-              hasCredentials: false,
-              tokenExpired: false,
-              canSaveLikes: false
-            }) as SpotifyStatusResponse
-        ),
-        fetchSpotifyCredentials().catch(
-          () => ({ clientId: null, hasClientSecret: false }) as SpotifyCredentialsResponse
-        )
-      ]);
-      status = statusResult;
-      credentials = credsResult;
-    } catch {
-      status = {
-        connected: false,
-        hasCredentials: false,
-        tokenExpired: false,
-        canSaveLikes: false
-      };
-      credentials = { clientId: null, hasClientSecret: false };
-    } finally {
-      isLoadingStatus = false;
-    }
+    return statusResource.load();
   }
 
   $effect(() => {
@@ -342,14 +327,17 @@
       await runMutation(() => disconnectSpotify(), {
         fallbackError: 'Failed to disconnect Spotify.',
         onSuccess: () => {
-          if (status) {
-            status = {
-              ...status,
-              connected: false,
-              connectedAt: null,
-              tokenExpired: false,
-              canSaveLikes: false
-            };
+          if (statusResource.data) {
+            statusResource.setData({
+              ...statusResource.data,
+              status: {
+                ...statusResource.data.status,
+                connected: false,
+                connectedAt: null,
+                tokenExpired: false,
+                canSaveLikes: false
+              }
+            });
           }
           likedSongs = [];
           playlists = [];
@@ -525,11 +513,22 @@
 
 <!-- The Spotify page belongs to the Add group. The Liked songs / Playlists views are a
      segmented control in its own nav bar. -->
-{#if isLoadingStatus || !status?.connected}
+{#if isLoadingStatus || statusLoadFailed || !status?.connected}
   <div class="flex min-h-0 flex-1 flex-col">
     <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
-      <PageToolbarV2 title="Spotify" meta={isLoadingStatus ? null : 'Not connected'} />
-      {#if isLoadingStatus}
+      <PageToolbarV2
+        title="Spotify"
+        meta={isLoadingStatus || statusLoadFailed ? null : 'Not connected'}
+      />
+      {#if statusLoadFailed}
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't check Spotify status"
+          detail="MusicHoarder couldn't reach the server to verify your Spotify connection."
+          retrying={statusResource.isRetrying}
+          onRetry={() => void statusResource.retry()}
+        />
+      {:else if isLoadingStatus}
         <div role="status" class="flex justify-center py-20">
           <Loader2 class="text-muted-foreground size-8 animate-spin" aria-hidden="true" />
           <span class="sr-only">Checking the Spotify connection…</span>

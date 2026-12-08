@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { RuleTester } from 'oxlint/plugins-dev';
 import { describe, expect, it } from 'vitest';
 import local from './local.mjs';
@@ -143,6 +147,64 @@ tester.run('no-audio-session', rules['no-audio-session'], {
     { code: 'const ctx = new AudioContext();', errors: 1 },
     { code: 'const Ctor = window.webkitAudioContext;', errors: 1 }
   ]
+});
+
+tester.run('no-silent-fetch-catch', rules['no-silent-fetch-catch'], {
+  valid: [
+    'const people = await fetchChatPeople().catch((err) => { error = err.message; return null; });',
+    'try { songs = await fetchQualitySongs(cat); } catch (err) { error = String(err); }',
+    'void el.play().catch(() => {});',
+    'void navigator.share(data).catch(() => {});',
+    'void fetchAlbumStatuses().catch(() => { /* best-effort badge lookup */ });',
+    'async function run() { try { await fetchSettings(); } catch { /* non-fatal */ } }'
+  ],
+  invalid: [
+    { code: 'const items = await fetchChatPeople().catch(() => []);', errors: 1 },
+    {
+      code: 'fetchChatPeople().then((list) => (people = list)).catch(() => (people = []));',
+      errors: 1
+    },
+    { code: 'fetchAlbums(q).catch(() => { return []; });', errors: 1 },
+    { code: 'fetchAlbums(q).then((a) => (albums = a)).catch(() => {});', errors: 1 },
+    { code: 'listFriends().catch(() => undefined);', errors: 1 },
+    { code: 'async function run() { try { await fetchQualitySongs(cat); } catch {} }', errors: 1 },
+    {
+      code: 'async function run() { try { songs = await fetchQualitySongs(cat); } catch { if (seq === cur) songs = []; } }',
+      errors: 1
+    }
+  ]
+});
+
+describe('no-silent-fetch-catch inline disable directives', () => {
+  it('allows documented eslint-disable-next-line overrides in oxlint', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxlint-local-'));
+    try {
+      const cfg = join(dir, 'oxlint.json');
+      const file = join(dir, 'example.ts');
+      writeFileSync(
+        cfg,
+        JSON.stringify({
+          jsPlugins: [resolve('oxlint/local.mjs')],
+          rules: { 'local/no-silent-fetch-catch': 'error' }
+        })
+      );
+      writeFileSync(
+        file,
+        [
+          'declare function listSongShares(): Promise<unknown[]>;',
+          '// eslint-disable-next-line local/no-silent-fetch-catch -- best-effort cache',
+          'export const shares = listSongShares().catch(() => []);'
+        ].join('\n')
+      );
+      const out = execFileSync('node_modules/.bin/oxlint', ['-c', cfg, '-f', 'json', file], {
+        encoding: 'utf8'
+      }) as string;
+      const { diagnostics } = JSON.parse(out) as { diagnostics: { code?: string }[] };
+      expect(diagnostics.filter((d) => d.code?.includes('no-silent-fetch-catch'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 tester.run('no-substring-search', rules['no-substring-search'], {

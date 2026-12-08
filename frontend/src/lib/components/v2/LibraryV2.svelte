@@ -22,6 +22,8 @@
     X
   } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -80,7 +82,6 @@
     fetchAlbums,
     hydrateAlbums,
     type AlbumSummary,
-    type AlbumSummaryDto,
     type ApiSong,
     type ArtistPortrait,
     type GroupSummary
@@ -291,7 +292,16 @@
   // shown: moving from one artist to another in the same mount (Back between two artist pages, "Go
   // to artist" from a row) used to keep the previous artist's albums, songs and Play pills on screen
   // under the new name until the fetch landed.
-  let albumFilterResult = $state<{ key: string; dtos: AlbumSummaryDto[] }>({ key: '', dtos: [] });
+  const albumFilterResource = createAsyncResource(
+    async (
+      key: string,
+      requested: { artist: string | null; year: string | null; unreleased: boolean }
+    ) => ({
+      key,
+      dtos: await fetchAlbums(requested)
+    }),
+    { fallbackError: 'Could not load albums.' }
+  );
   // Keyed on a string so this re-runs on a real filter change and stays put through every background
   // refresh of the same one.
   const albumFilterKey = $derived(
@@ -301,33 +311,34 @@
   );
   $effect(() => {
     const key = albumFilterKey;
-    if (key === '') return;
+    if (key === '') {
+      albumFilterResource.reset();
+      return;
+    }
     const requested = untrack(() => ({ ...albumFilter }));
-    let cancelled = false;
-    void fetchAlbums(requested)
-      .then((albums) => {
-        if (!cancelled) albumFilterResult = { key, dtos: albums };
-      })
-      .catch(() => {
-        if (!cancelled) albumFilterResult = { key, dtos: [] };
-      });
+    void albumFilterResource.load(key, requested);
     return () => {
-      cancelled = true;
+      albumFilterResource.cancel();
     };
   });
+  const albumFilterError = $derived(
+    albumFilterKey !== '' && (albumFilterResource.isError || albumFilterResource.isRetrying)
+  );
   // In flight: the grid shows its skeleton (and the artist view hides its pills and songs) rather
   // than "No albums match" — or another filter's albums — for the round trip.
   const albumFilterLoading = $derived(
-    albumFilterKey !== '' && albumFilterResult.key !== albumFilterKey
+    albumFilterKey !== '' &&
+      !albumFilterError &&
+      (!albumFilterResource.isReady || albumFilterResource.data?.key !== albumFilterKey)
   );
   /** An artist page's songs come from the library and the artist's albums: both have to be in. */
   const artistPending = $derived(libraryPending || albumFilterLoading);
   const scopedAlbums = $derived(
     !isAlbumFilterActive
       ? allAlbums
-      : albumFilterLoading
+      : !albumFilterResource.isReady || albumFilterResource.data?.key !== albumFilterKey
         ? []
-        : hydrateAlbums(albumFilterResult.dtos, songsStore.songsById)
+        : hydrateAlbums(albumFilterResource.data.dtos, songsStore.songsById)
   );
 
   // Provider-link status per album (linked / localOnly / pending) for the grid corner badges.
@@ -832,14 +843,14 @@
   const artistMeta = $derived.by(() => {
     // Held open (not dropped) while this artist's songs and albums load, so the title doesn't jump
     // or flash "0 tracks" when the library arrives after the album filter.
-    if (artistPending) return '\u00a0';
+    if (artistPending || albumFilterError) return '\u00a0';
     const albums = `${artistAlbums.length} album${artistAlbums.length === 1 ? '' : 's'}`;
     // "tracks", as the nav, the Artists list and every other count say.
     const tracks = `${artistSongs.length} track${artistSongs.length === 1 ? '' : 's'}`;
     return `${albums} · ${tracks}${unreleasedActive ? ' · Unreleased only' : ''}`;
   });
   /** Loaded, and none of this artist's songs are here: a followed artist's page is catalog only. */
-  const ownsNothing = $derived(artistSongs.length === 0 && !artistPending);
+  const ownsNothing = $derived(artistSongs.length === 0 && !artistPending && !albumFilterError);
   /** The hero's line: what you have of them (or that you have nothing yet), and the follow. */
   const heroMeta = $derived.by(() => {
     const following = showCatalog && artistPage.data?.follow ? 'Following' : null;
@@ -1164,7 +1175,15 @@
 {/snippet}
 
 {#snippet albumsEmpty()}
-  {#if query.trim()}
+  {#if albumFilterError}
+    <LoadErrorState
+      variant="empty"
+      title="Couldn't load albums"
+      detail="MusicHoarder couldn't load this view. Try again in a moment."
+      retrying={albumFilterResource.isRetrying}
+      onRetry={() => void albumFilterResource.retry()}
+    />
+  {:else if query.trim()}
     {@render searchMiss(unreleasedActive, () => (unreleasedOnly = false))}
   {:else if unreleasedActive}
     <EmptyState
@@ -1286,7 +1305,7 @@
 
 <!-- ── pages ─────────────────────────────────────────────────────────────── -->
 
-{#if loadError && songCount === 0 && !isLoading}
+{#if loadError && songCount === 0}
   <!-- Nothing loaded at all: the error and Retry, whatever the URL asked for (an album link must
        not read "Album not found" when the library simply failed to load). -->
   <ScrollArea class="min-h-0 flex-1">
@@ -1296,12 +1315,13 @@
         : (artistName ?? (tab === 'tracks' ? tracksTitle : TOOLBAR_TITLE[tab]))}
       back={albumKey || isArtistView ? desktopBack : undefined}
     />
-    <div class="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-      <p class="text-destructive-text text-subheadline md:text-sm">{loadError}</p>
-      <Button variant="gray" class="rounded-full" onclick={() => void songsStore.loadSongs()}
-        >Retry</Button
-      >
-    </div>
+    <LoadErrorState
+      variant="empty"
+      title="Couldn't load your library"
+      detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
+      retrying={isLoading}
+      onRetry={() => void songsStore.loadSongs()}
+    />
   </ScrollArea>
 {:else if tab === 'albums' && albumKey}
   <!-- Album drilldown. It renders its own nav bar; while the library loads (or when the key
@@ -1510,7 +1530,20 @@
       {/if}
 
       <!-- An artist you follow but own nothing of has only the catalog to show; no empty grid. -->
-      {#if !artistPending && !(showCatalog && ownsNothing)}
+      {#if albumFilterError}
+        <section aria-labelledby="artist-albums-heading">
+          <h2 id="artist-albums-heading" class="text-title-2 mb-2 px-4 md:px-0 md:text-lg">
+            {showCatalog ? 'In your library' : 'Albums'}
+          </h2>
+          <LoadErrorState
+            variant="row"
+            title="Couldn't load albums"
+            detail="MusicHoarder couldn't load this artist's albums from your library."
+            retrying={albumFilterResource.isRetrying}
+            onRetry={() => void albumFilterResource.retry()}
+          />
+        </section>
+      {:else if !artistPending && !(showCatalog && ownsNothing)}
         <section aria-labelledby="artist-albums-heading">
           <h2 id="artist-albums-heading" class="text-title-2 mb-2 px-4 md:px-0 md:text-lg">
             {showCatalog ? 'In your library' : 'Albums'}

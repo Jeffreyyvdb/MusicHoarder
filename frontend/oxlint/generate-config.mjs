@@ -140,6 +140,7 @@ function buildConfig(off) {
         }
       })),
       { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-bare-poll': 'error' } },
+      { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-silent-fetch-catch': 'error' } },
       {
         files: SOURCES,
         excludeFiles: [

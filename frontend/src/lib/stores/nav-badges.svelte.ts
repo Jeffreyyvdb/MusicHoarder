@@ -92,6 +92,7 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
     if (kind === 'decisions') {
       // One lightweight request for both figures instead of fetching the full duplicate report and
       // quality overview on every document load just to count two numbers.
+      // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort nav badge counts; failure leaves row blank
       await fetchInboxDecisionCounts()
         .then((r) => {
           fetched.dupes = r.dupes;
@@ -104,6 +105,7 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
       // two numbers. The reports themselves belong to the Artist names and Album names
       // pages; asking for all three here made the server walk the library three times per page
       // load and send every suggestion just to have it counted.
+      // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort nav badge counts; failure leaves row blank
       await fetchInboxNameCounts()
         .then((r) => {
           fetched.artists = r.artists;

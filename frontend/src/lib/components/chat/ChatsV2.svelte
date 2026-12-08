@@ -24,6 +24,7 @@
     startChatConversation,
     type ChatPerson
   } from '#lib/api-client.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
@@ -64,6 +65,7 @@
     const wanted = forAccount;
     otherAccount = null;
     if (!wanted || !user || wanted === user.id) return;
+    // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort lookup for optional account-switch banner
     void listAccounts()
       .then((accounts) => {
         const match = accounts.find((a) => a.userId === wanted && !a.isActive);
@@ -102,16 +104,13 @@
 
   // ── New message ────────────────────────────────────────────────────────────────────────────
   let pickerOpen = $state(false);
-  let people = $state<ChatPerson[]>([]);
-  let peopleLoading = $state(false);
+  const peopleResource = createAsyncResource(() => fetchChatPeople(), {
+    fallbackError: 'Could not load people.'
+  });
 
   function newMessage() {
     pickerOpen = true;
-    peopleLoading = true;
-    fetchChatPeople()
-      .then((list) => (people = list))
-      .catch(() => (people = []))
-      .finally(() => (peopleLoading = false));
+    void peopleResource.load();
   }
 
   async function startWith(person: ChatPerson) {
@@ -309,6 +308,13 @@
     <BottomSheet.Action onclick={() => (pickerOpen = false)}>Cancel</BottomSheet.Action>
   {/snippet}
   <div class="pb-6 md:px-4">
-    <PeoplePicker {people} loading={peopleLoading} onpick={startWith} />
+    <PeoplePicker
+      people={peopleResource.data ?? []}
+      loading={peopleResource.isLoading && !peopleResource.isRetrying}
+      error={peopleResource.error}
+      retrying={peopleResource.isRetrying}
+      onretry={() => void peopleResource.retry()}
+      onpick={startWith}
+    />
   </div>
 </BottomSheet.Root>

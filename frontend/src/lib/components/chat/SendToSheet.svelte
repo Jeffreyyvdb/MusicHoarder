@@ -6,6 +6,7 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { fetchChatPeople, sendChatToPeople, type ChatPerson } from '#lib/api-client.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { shareSkin } from '#lib/hardware/hardware-mode.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
@@ -15,8 +16,10 @@
   // own chat with you. It travels as the song's share link (made now if it has none), so whoever
   // gets it can play it. One sheet for the app, opened through the sendTo store.
 
-  let people = $state<ChatPerson[]>([]);
-  let loading = $state(false);
+  const peopleResource = createAsyncResource(() => fetchChatPeople(), {
+    fallbackError: 'Could not load people.'
+  });
+  const people = $derived(peopleResource.data ?? []);
   let selected = $state<string[]>([]);
   let note = $state('');
   let sending = $state(false);
@@ -25,14 +28,16 @@
   const isAlbum = $derived(item?.scope === 'album');
 
   $effect(() => {
-    if (!sendTo.open) return;
+    if (!sendTo.open) {
+      peopleResource.reset();
+      return;
+    }
     selected = [];
     note = '';
-    loading = true;
-    fetchChatPeople()
-      .then((list) => (people = list))
-      .catch(() => (people = []))
-      .finally(() => (loading = false));
+    void peopleResource.load();
+    return () => {
+      peopleResource.cancel();
+    };
   });
 
   function toggle(person: ChatPerson) {
@@ -131,6 +136,15 @@
       </GroupedList.Section>
     {/if}
 
-    <PeoplePicker {people} {loading} {selected} multiple onpick={toggle} />
+    <PeoplePicker
+      {people}
+      loading={peopleResource.isLoading && !peopleResource.isRetrying}
+      error={peopleResource.error}
+      retrying={peopleResource.isRetrying}
+      onretry={() => void peopleResource.retry()}
+      {selected}
+      multiple
+      onpick={toggle}
+    />
   </div>
 </BottomSheet.Root>
