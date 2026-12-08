@@ -103,12 +103,22 @@ describe('NAV_GROUPS', () => {
 
   // Renamed for the phone, where Inbox and Listen sit one tab apart: two rows both called "Artists"
   // would name different things. Ids are unchanged, so links and tests keyed on them still hold.
-  it('names the Inbox queues and Manage pages as the phone reads them', () => {
+  it('names the Inbox queues as the phone reads them', () => {
     const labels = new Map(NAV_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label])));
     expect(labels.get('dupes')).toBe('Duplicate tracks');
     expect(labels.get('dupe-artists')).toBe('Artist names');
     expect(labels.get('dupe-albums')).toBe('Album names');
-    expect(labels.get('performance')).toBe('Performance');
+  });
+
+  it('assigns every Manage item an explicit hubSection so GroupHubV2 has no untitled fallback', () => {
+    const manage = NAV_GROUPS.find((g) => g.id === 'manage');
+    expect(manage).toBeDefined();
+    for (const item of manage!.items) {
+      expect(item.hubSection, `manage item '${item.id}' must define hubSection`).toBeDefined();
+    }
+    expect(manage!.items.find((i) => i.id === 'clean-edits')?.hubSection).toBe('library');
+    expect(manage!.items.find((i) => i.id === 'reports')?.hubSection).toBe('activity');
+    expect(manage!.items.find((i) => i.id === 'playlist-sync')?.hubSection).toBe('sharing');
   });
 
   it('lists only music acquisition routes under Add and places Playlist sync under Manage', () => {
@@ -242,6 +252,14 @@ describe('resolveNav', () => {
     expect(at('/stats')?.item?.id).toBe('stats');
     expect(at('/history')?.item?.id).toBe('history');
   });
+
+  it('resolves admin diagnostic routes under Manage / Settings', () => {
+    for (const path of ['/grader-trial', '/performance']) {
+      const match = at(path);
+      expect(match?.group.id, path).toBe('manage');
+      expect(match?.item?.id, path).toBe('settings');
+    }
+  });
 });
 
 describe('what each account may see', () => {
@@ -258,12 +276,11 @@ describe('what each account may see', () => {
     }
   });
 
-  it('keeps the demo account on the full product, not just Listen', () => {
+  it('keeps the demo account on the full product (without Chats), not just Listen', () => {
     // The demo exists to SHOW the product, pipeline included, and is already write-blocked
-    // server-side. An earlier version of this keyed the narrowing on isAdmin alone, which
-    // silently demoted the public demo to a music player.
+    // server-side. Chats is hidden because messaging is disabled in the public demo.
     const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
-    expect(navGroupsFor(demo)).toHaveLength(NAV_GROUPS.length);
+    expect(navGroupsFor(demo).map((g) => g.id)).toEqual(['listen', 'inbox', 'add', 'manage']);
     for (const path of [
       '/pipeline',
       '/inbox',
@@ -280,6 +297,8 @@ describe('what each account may see', () => {
     ]) {
       expect(allowed(path, demo)).toBe(true);
     }
+    expect(allowed('/chats', demo)).toBe(false);
+    expect(allowed('/chats/123', demo)).toBe(false);
   });
 
   it('opens the catalog pages to an admin only', () => {
@@ -420,12 +439,7 @@ describe('a member who may request music', () => {
       ['listen', 'chats', 'inbox', 'add', 'manage'],
       ['listen', 'chats', 'inbox', 'add', 'manage']
     ],
-    [
-      'demo',
-      demo,
-      ['listen', 'chats', 'inbox', 'add', 'manage'],
-      ['listen', 'chats', 'inbox', 'add', 'manage']
-    ],
+    ['demo', demo, ['listen', 'inbox', 'add', 'manage'], ['listen', 'inbox', 'add', 'manage']],
     ['member', member, ['listen', 'chats'], ['overview', 'albums', 'artists', 'tracks', 'chats']],
     ['requester', requester, ['listen', 'chats', 'add'], ['listen', 'add', 'chats']]
   ];
@@ -466,7 +480,12 @@ describe('a member who may request music', () => {
 
   it('keeps the demo out of the flow even when its row holds the capability', () => {
     const demoWithFlag = { ...demo, capabilities: ['DownloadMusic' as const] };
-    expect(navGroupsFor(demoWithFlag).length).toBe(NAV_GROUPS.length);
+    expect(navGroupsFor(demoWithFlag).map((g) => g.id)).toEqual([
+      'listen',
+      'inbox',
+      'add',
+      'manage'
+    ]);
     expect(isPathAllowedFor('/following', demoWithFlag)).toBe(false);
   });
 
@@ -506,13 +525,22 @@ describe('isInboxHub', () => {
 });
 
 describe('tabsFor', () => {
-  it('gives the admin and the demo one tab per group, rooted at the hubs', () => {
-    for (const user of [admin, demo]) {
-      const tabs = tabsFor(user);
-      expect(tabs.map((t) => t.id)).toEqual(['listen', 'chats', 'inbox', 'add', 'manage']);
-      expect(tabs.map((t) => t.label)).toEqual(['Listen', 'Chats', 'Inbox', 'Add', 'Manage']);
-      expect(tabs.map((t) => t.root)).toEqual(['/overview', '/chats', '/inbox', '/add', '/manage']);
-    }
+  it('gives the admin one tab per group and the demo the four non-empty groups (without Chats)', () => {
+    const adminTabs = tabsFor(admin);
+    expect(adminTabs.map((t) => t.id)).toEqual(['listen', 'chats', 'inbox', 'add', 'manage']);
+    expect(adminTabs.map((t) => t.label)).toEqual(['Listen', 'Chats', 'Inbox', 'Add', 'Manage']);
+    expect(adminTabs.map((t) => t.root)).toEqual([
+      '/overview',
+      '/chats',
+      '/inbox',
+      '/add',
+      '/manage'
+    ]);
+
+    const demoTabs = tabsFor(demo);
+    expect(demoTabs.map((t) => t.id)).toEqual(['listen', 'inbox', 'add', 'manage']);
+    expect(demoTabs.map((t) => t.label)).toEqual(['Listen', 'Inbox', 'Add', 'Manage']);
+    expect(demoTabs.map((t) => t.root)).toEqual(['/overview', '/inbox', '/add', '/manage']);
   });
 
   it('badges only Chats and the Inbox, and pulses only Manage', () => {
@@ -554,7 +582,8 @@ describe('tabsFor', () => {
   });
 
   it('is stable per audience, so a keyed each block does not churn', () => {
-    expect(tabsFor(admin)).toBe(tabsFor(demo));
+    expect(tabsFor(admin)).toBe(tabsFor(admin));
+    expect(tabsFor(demo)).toBe(tabsFor(demo));
     expect(tabsFor(member)).toBe(tabsFor(null));
   });
 });
@@ -759,6 +788,14 @@ describe('backFor', () => {
     // The list itself hangs off the hub like every other Manage page.
     expect(back('/shares?view=revoked', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings?tab=people', admin)).toEqual({ label: 'Settings', href: '/settings' });
+    expect(back('/grader-trial', admin)).toEqual({
+      label: 'Diagnostics',
+      href: '/settings?tab=diagnostics'
+    });
+    expect(back('/performance', admin)).toEqual({
+      label: 'Diagnostics',
+      href: '/settings?tab=diagnostics'
+    });
   });
 
   it("sends a member's non-root pages, settings included, back to their Overview", () => {

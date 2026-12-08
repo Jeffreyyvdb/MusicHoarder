@@ -13,7 +13,6 @@ import Disc3 from '@lucide/svelte/icons/disc-3';
 import Download from '@lucide/svelte/icons/download';
 import FileMusic from '@lucide/svelte/icons/file-music';
 import Flag from '@lucide/svelte/icons/flag';
-import FlaskConical from '@lucide/svelte/icons/flask-conical';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
 import Gauge from '@lucide/svelte/icons/gauge';
 import Gift from '@lucide/svelte/icons/gift';
@@ -31,7 +30,6 @@ import Settings from '@lucide/svelte/icons/settings';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
-import TrendingUp from '@lucide/svelte/icons/trending-up';
 import UserCheck from '@lucide/svelte/icons/user-check';
 import Users from '@lucide/svelte/icons/users';
 import VolumeX from '@lucide/svelte/icons/volume-x';
@@ -125,6 +123,9 @@ function isArtistView(url: ReadonlyURL): boolean {
 
 export type NavGroupId = 'listen' | 'chats' | 'inbox' | 'add' | 'manage';
 
+/** Explicit section placement for every Manage item on the Manage hub (`/manage`). */
+export type ManageHubSection = 'pipeline' | 'library' | 'activity' | 'sharing' | 'settings';
+
 export type NavItem = {
   /** Unique across ALL groups — the sidebar, strip and tests key off it. */
   id: string;
@@ -135,6 +136,8 @@ export type NavItem = {
   live?: boolean;
   /** Extra lowercase search terms for the command palette. */
   keywords?: string;
+  /** Manage hub section this item belongs to (required on every Manage item). */
+  hubSection?: ManageHubSection;
   /** Defaults to `under(pathOf(href))`. Override for exact/query-param matching. */
   match?: (url: ReadonlyURL) => boolean;
 };
@@ -372,6 +375,7 @@ export const NAV_GROUPS: NavGroup[] = [
         href: '/pipeline',
         icon: Workflow,
         live: true,
+        hubSection: 'pipeline',
         keywords: 'conveyor runs jobs ingest scan enrich build',
         // Exact, so a future /pipeline/<something> can't silently inherit the conveyor tab.
         match: exact('/pipeline')
@@ -381,6 +385,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'By folder',
         href: '/directories',
         icon: FolderTree,
+        hubSection: 'library',
         keywords: 'directories folders tree match'
       },
       {
@@ -388,6 +393,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'AI quality',
         href: '/quality',
         icon: Gauge,
+        hubSection: 'library',
         keywords: 'grade bitrate score'
       },
       {
@@ -395,6 +401,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Album matches',
         href: '/album-quality',
         icon: Disc,
+        hubSection: 'library',
         keywords: 'album quality matches reconcile tracklist'
       },
       {
@@ -404,28 +411,15 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Clean edits',
         href: '/clean-edits',
         icon: VolumeX,
+        hubSection: 'library',
         keywords: 'clean explicit censored muted radio edit swear words version original'
-      },
-      {
-        id: 'grader-trial',
-        label: 'Grader trial',
-        href: '/grader-trial',
-        icon: FlaskConical,
-        keywords: 'jev decision model ai grader benchmark compare label'
-      },
-      {
-        id: 'performance',
-        label: 'Performance',
-        href: '/performance',
-        icon: TrendingUp,
-        // The label lost "over time" to fit a phone's nav bar; the palette still answers to it.
-        keywords: 'timeline regression version trends over time'
       },
       {
         id: 'stats',
         label: 'Stats',
         href: '/stats',
         icon: ChartColumnBig,
+        hubSection: 'activity',
         keywords: 'statistics numbers hoard totals storage'
       },
       {
@@ -433,6 +427,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'History',
         href: '/history',
         icon: History,
+        hubSection: 'activity',
         keywords: 'changes feed log activity written'
       },
       {
@@ -442,6 +437,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Share links',
         href: '/shares',
         icon: Link2,
+        hubSection: 'sharing',
         keywords:
           'share links public shared url clicks opens views visitors analytics revoke tiktok'
       },
@@ -452,6 +448,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Playlist sync',
         href: '/playlist-sync',
         icon: FileMusic,
+        hubSection: 'sharing',
         keywords: 'playlists m3u8 export mirror navidrome plex jellyfin'
       },
       {
@@ -460,6 +457,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Reported downloads',
         href: '/reports',
         icon: Flag,
+        hubSection: 'activity',
         keywords: 'report wrong download bad song removed deleted mistake feedback'
       },
       {
@@ -467,7 +465,11 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Settings',
         href: '/settings',
         icon: Settings,
-        keywords: 'config preferences account providers'
+        hubSection: 'settings',
+        keywords: 'config preferences account providers',
+        // Admin diagnostic tools live under Settings -> Diagnostics while keeping their own URLs.
+        match: (url) =>
+          under('/settings')(url) || under('/grader-trial')(url) || under('/performance')(url)
       }
     ]
   }
@@ -497,29 +499,26 @@ export function navGroupsFor(user: NavAudience): NavGroup[] {
 /**
  * The pages the demo account does not see, by nav item id. The demo reads every other page
  * through the ordinary per-user query filter, so it only ever sees its own seeded rows; each of
- * these instead reads something about the instance, which strangers sharing the demo login must
- * not see, and the API keeps it admin-only:
+ * these instead reads something about the instance or is disabled in demo mode:
+ * - `messages`: chats are disabled in the shared public demo.
  * - `playlist-sync`: lists the Spotify account the instance is connected to.
- * - `grader-trial`: admin-only by design (the trial's costs and models).
  * - `clean-edits`: runs against the instance's files and third-party catalogs, admin-only.
- * - `performance`: snapshots record the instance's pipeline configuration.
  * - `following`: reads a third-party catalog for the instance, and following queues downloads.
  *
  * Hiding an item here hides it from every nav surface, and the route guard
  * ({@link isPathAllowedFor}) follows for any path no visible item shares.
  */
 export const DEMO_HIDDEN_ITEMS: ReadonlySet<string> = new Set([
+  'messages',
   'following',
   'playlist-sync',
-  'grader-trial',
-  'clean-edits',
-  'performance'
+  'clean-edits'
 ]);
 
 const DEMO_GROUPS: NavGroup[] = NAV_GROUPS.map((g) => ({
   ...g,
   items: g.items.filter((item) => !DEMO_HIDDEN_ITEMS.has(item.id))
-}));
+})).filter((g) => g.items.length > 0);
 
 /**
  * Add pages a member who may request music does not see, by nav item id:
@@ -581,7 +580,7 @@ export function hiddenPathPrefixesFor(user: NavAudience): string[] {
   return [...new Set([...hiddenNavPathsFor(user), ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS)])];
 }
 
-const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH];
+const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH, '/grader-trial', '/performance'];
 
 function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));
@@ -737,6 +736,13 @@ const REQUESTER_TABS: NavTab[] = ['listen', 'add', 'chats'].map((id) => {
   return tab;
 });
 
+/** A demo account's tab bar: one tab per non-empty group in DEMO_GROUPS (Chats is hidden). */
+const DEMO_TABS: NavTab[] = DEMO_GROUPS.map((g) => {
+  const tab = GROUP_TABS.find((t) => t.id === g.id);
+  if (!tab) throw new Error(`nav: no ${g.id} tab`);
+  return tab;
+});
+
 function listenItem(id: string): NavItem {
   const item = LISTEN.items.find((i) => i.id === id);
   if (!item) throw new Error(`nav: no Listen item '${id}'`);
@@ -759,7 +765,8 @@ function param(url: ReadonlyURL, name: string): string | null {
  * result is referentially stable per audience.
  */
 export function tabsFor(user: NavAudience): NavTab[] {
-  if (navGroupsFor(user).length === NAV_GROUPS.length) return GROUP_TABS;
+  if (isAdmin(user)) return GROUP_TABS;
+  if (isDemo(user)) return DEMO_TABS;
   return canRequestMusic(user) ? REQUESTER_TABS : MEMBER_TABS;
 }
 
@@ -915,6 +922,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
     return to(match.item);
   }
   if (match.item && path === '/discover' && param(url, 'playlist')) return to(match.item);
+  if (under('/grader-trial')(url) || under('/performance')(url)) {
+    return { label: 'Diagnostics', href: '/settings?tab=diagnostics' };
+  }
   if (match.item && path === '/settings' && param(url, 'tab')) return to(match.item);
   // A share link goes back to the list it sits in (the revoked links are their own list).
   if (match.item && path === '/shares' && param(url, 'link')) {

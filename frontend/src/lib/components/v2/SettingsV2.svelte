@@ -99,6 +99,7 @@
     CircleArrowUp,
     CircleCheck,
     Copy,
+    FlaskConical,
     FolderInput,
     FolderOutput,
     KeyRound,
@@ -106,6 +107,7 @@
     Plus,
     Radar,
     Trash2,
+    TrendingUp,
     Users
   } from '@lucide/svelte';
 
@@ -1071,6 +1073,7 @@
        the pane list leaves beside the label, which then ran under it. The Updates pane shows it. -->
   <GroupedList.Section>
     {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
+    {@render row('diagnostics', FlaskConical)}
   </GroupedList.Section>
 {/snippet}
 
@@ -2000,6 +2003,25 @@
   </GroupedList.Section>
 {/snippet}
 
+{#snippet diagnosticsSection()}
+  <GroupedList.Section>
+    <GroupedList.Row
+      href="/grader-trial"
+      icon={FlaskConical}
+      label="Grader trial"
+      sublabel="Shadow AI grading benchmarks and latency"
+      chevron
+    />
+    <GroupedList.Row
+      href="/performance"
+      icon={TrendingUp}
+      label="Performance"
+      sublabel="Pipeline version snapshots and config diffs"
+      chevron
+    />
+  </GroupedList.Section>
+{/snippet}
+
 <!-- ───────────────────────────────── the page ───────────────────────────────── -->
 
 <div class="bg-background-grouped flex min-h-0 flex-1" bind:clientWidth={pageWidth}>
@@ -2056,6 +2078,8 @@
             {@render peopleSection()}
           {:else if section === 'updates'}
             {@render updatesSection()}
+          {:else if section === 'diagnostics'}
+            {@render diagnosticsSection()}
           {:else if section === 'instance'}
             <InstanceSettingsCard />
           {:else if isLoading}

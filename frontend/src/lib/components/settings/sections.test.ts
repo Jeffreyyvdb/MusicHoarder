@@ -8,7 +8,7 @@ const member = { role: 'Member', isAdmin: false } as const;
 const at = (path: string) => new URL(path, 'http://x');
 
 describe('visibleSections', () => {
-  it('gives an admin all seven, the demo all but the admin-only two, a member Account only', () => {
+  it('gives an admin all eight, the demo all but the admin-only three, a member Account only', () => {
     expect(visibleSections(admin).map((s) => s.id)).toEqual([
       'sources',
       'account',
@@ -16,7 +16,8 @@ describe('visibleSections', () => {
       'output',
       'instance',
       'people',
-      'updates'
+      'updates',
+      'diagnostics'
     ]);
     expect(visibleSections(demo).map((s) => s.id)).toEqual([
       'sources',
@@ -88,13 +89,21 @@ describe('resolveSettingsView', () => {
       person: null,
       redirect: '/settings?tab=sources'
     });
-    // So are the instance's keys: a demo link to them lands on the root or the first section.
+    // So are the instance's keys and diagnostics: a demo link to them lands on the root or the first section.
     expect(resolveSettingsView(at('/settings?tab=instance'), demo, true)).toEqual({
       section: null,
       person: null,
       redirect: '/settings'
     });
     expect(resolveSettingsView(at('/settings?tab=instance'), admin, true).section).toBe('instance');
+    expect(resolveSettingsView(at('/settings?tab=diagnostics'), demo, false)).toEqual({
+      section: 'sources',
+      person: null,
+      redirect: '/settings?tab=sources'
+    });
+    expect(resolveSettingsView(at('/settings?tab=diagnostics'), admin, false).section).toBe(
+      'diagnostics'
+    );
   });
 
   it('sends the retired Filename rules link to Providers, where its note now lives', () => {

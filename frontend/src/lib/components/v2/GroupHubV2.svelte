@@ -5,7 +5,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { navGroupsFor, type NavGroupId, type NavItem } from '#lib/nav.ts';
+  import { navGroupsFor, type ManageHubSection, type NavGroupId, type NavItem } from '#lib/nav.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
@@ -91,20 +91,24 @@
   });
 
   // ── Manage ────────────────────────────────────────────────────────────────
-  const MANAGE_SECTIONS: Section[] = [
-    { ids: ['pipeline'] },
-    { header: 'Library', ids: ['folders', 'quality', 'album-quality', 'grader-trial'] },
-    { header: 'Insights', ids: ['performance', 'stats', 'history'] },
-    { header: 'Export & Sharing', ids: ['shares', 'playlist-sync'] },
-    { ids: ['settings'] }
+  // Driven by each Manage item's explicit `hubSection` in $lib/nav so new routes cannot land in an
+  // untitled fallback block.
+  const MANAGE_SECTION_ORDER: readonly { key: ManageHubSection; header?: string }[] = [
+    { key: 'pipeline' },
+    { key: 'library', header: 'Library' },
+    { key: 'activity', header: 'Activity' },
+    { key: 'sharing', header: 'Export & Sharing' },
+    { key: 'settings' }
   ];
   const manageSections = $derived.by(() => {
-    const sections = sectionsFor(MANAGE_SECTIONS);
-    // Unplaced items go before the Settings section, which closes the list with Storage and the
-    // footer.
-    if (sections.length > MANAGE_SECTIONS.length) {
-      const unplaced = sections.pop()!;
-      sections.splice(sections.length - 1, 0, unplaced);
+    const allItems = navGroup?.items ?? [];
+    const sections = MANAGE_SECTION_ORDER.map((spec) => ({
+      header: spec.header,
+      rows: allItems.filter((item) => item.hubSection === spec.key)
+    }));
+    const unplaced = allItems.filter((item) => !item.hubSection);
+    if (unplaced.length > 0) {
+      sections.splice(sections.length - 1, 0, { header: undefined, rows: unplaced });
     }
     return sections;
   });
