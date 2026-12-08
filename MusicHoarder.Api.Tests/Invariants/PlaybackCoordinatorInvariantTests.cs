@@ -139,142 +139,142 @@ public sealed class PlaybackCoordinatorInvariantTests
             switch (step)
             {
                 case Sub(var d):
-                {
-                    var truth = Truth[d];
-                    if (!truth.Connected(now)) truth.ConnectedSince = now;
-                    truth.Open++;
-                    truth.ClosedAt = null;
-                    truth.LastHeard = now;
-                    var subscription = Coordinator.SubscribeAsync(User, PlaybackTestKit.Device(d), CancellationToken.None).GetAwaiter().GetResult();
-                    Subs[d].Add((subscription, subscription.Snapshot.Session?.Version ?? long.MinValue));
-                    LastWrite[subscription] = now;
-                    Drain(d, Subs[d].Count - 1);
-                    break;
-                }
+                    {
+                        var truth = Truth[d];
+                        if (!truth.Connected(now)) truth.ConnectedSince = now;
+                        truth.Open++;
+                        truth.ClosedAt = null;
+                        truth.LastHeard = now;
+                        var subscription = Coordinator.SubscribeAsync(User, PlaybackTestKit.Device(d), CancellationToken.None).GetAwaiter().GetResult();
+                        Subs[d].Add((subscription, subscription.Snapshot.Session?.Version ?? long.MinValue));
+                        LastWrite[subscription] = now;
+                        Drain(d, Subs[d].Count - 1);
+                        break;
+                    }
                 case Unsub(var d):
-                {
-                    if (Subs[d].Count == 0) return;
-                    var (subscription, _) = Subs[d][^1];
-                    Subs[d].RemoveAt(Subs[d].Count - 1);
-                    LastWrite.Remove(subscription);
-                    subscription.Dispose();
-                    if (--Truth[d].Open == 0) Truth[d].ClosedAt = now;
-                    break;
-                }
+                    {
+                        if (Subs[d].Count == 0) return;
+                        var (subscription, _) = Subs[d][^1];
+                        Subs[d].RemoveAt(Subs[d].Count - 1);
+                        LastWrite.Remove(subscription);
+                        subscription.Dispose();
+                        if (--Truth[d].Open == 0) Truth[d].ClosedAt = now;
+                        break;
+                    }
                 case Deliver(var d):
-                {
-                    if (Subs[d].Count == 0) return;
-                    Subs[d][^1].Sub.Delivered();
-                    LastWrite[Subs[d][^1].Sub] = now;
-                    Truth[d].LastHeard = now;
-                    break;
-                }
+                    {
+                        if (Subs[d].Count == 0) return;
+                        Subs[d][^1].Sub.Delivered();
+                        LastWrite[Subs[d][^1].Sub] = now;
+                        Truth[d].LastHeard = now;
+                        break;
+                    }
                 case Report(var d, var claim, var playing, var ack):
-                {
-                    if (ack && Commands.Count == 0) return;
-                    var report = PlaybackTestKit.Report(
-                        d, claim: claim, songId: claim ? 2 : 3, queue: claim ? [1, 2, 3] : null, queueIndex: 1,
-                        positionMs: 10_000, isPlaying: playing, inResponseTo: ack ? Commands[^1].Id : null);
-                    var outcome = Coordinator.ReportAsync(User, report, CancellationToken.None).GetAwaiter().GetResult();
-                    var wasActive = before?.ActiveDeviceId == d;
-                    if (!claim && before is null)
                     {
-                        Assert.True(outcome.Value is { Accepted: false }, $"{step}: a report with no session and no claim was accepted");
+                        if (ack && Commands.Count == 0) return;
+                        var report = PlaybackTestKit.Report(
+                            d, claim: claim, songId: claim ? 2 : 3, queue: claim ? [1, 2, 3] : null, queueIndex: 1,
+                            positionMs: 10_000, isPlaying: playing, inResponseTo: ack ? Commands[^1].Id : null);
+                        var outcome = Coordinator.ReportAsync(User, report, CancellationToken.None).GetAwaiter().GetResult();
+                        var wasActive = before?.ActiveDeviceId == d;
+                        if (!claim && before is null)
+                        {
+                            Assert.True(outcome.Value is { Accepted: false }, $"{step}: a report with no session and no claim was accepted");
+                        }
+                        else
+                        {
+                            Assert.True(outcome.Error is null, $"{step}: {outcome.Error}");
+                            Assert.True(outcome.Value!.Accepted == (claim || wasActive), $"{step}: accepted={outcome.Value.Accepted}, holder was {before?.ActiveDeviceId}");
+                        }
+                        Truth[d].LastReport = now;
+                        Truth[d].LastHeard = now;
+                        var after = Session();
+                        if (!(claim || wasActive))
+                            Assert.True(SameSession(before, after), $"{step}: a refused report changed the session");
+                        else if (ack)
+                            Assert.True(after!.LastCommandId == Commands[^1].Id, $"{step}: an accepted acknowledgement was not recorded");
+                        break;
                     }
-                    else
-                    {
-                        Assert.True(outcome.Error is null, $"{step}: {outcome.Error}");
-                        Assert.True(outcome.Value!.Accepted == (claim || wasActive), $"{step}: accepted={outcome.Value.Accepted}, holder was {before?.ActiveDeviceId}");
-                    }
-                    Truth[d].LastReport = now;
-                    Truth[d].LastHeard = now;
-                    var after = Session();
-                    if (!(claim || wasActive))
-                        Assert.True(SameSession(before, after), $"{step}: a refused report changed the session");
-                    else if (ack)
-                        Assert.True(after!.LastCommandId == Commands[^1].Id, $"{step}: an accepted acknowledgement was not recorded");
-                    break;
-                }
                 case Pause(var from):
-                {
-                    var outcome = Coordinator.SendCommandAsync(User, new PlaybackCommandRequest(from, null, "pause", null), CancellationToken.None)
-                        .GetAwaiter().GetResult();
-                    var target = before?.ActiveDeviceId;
-                    var live = target is not null && Truth[target].HoldsLive(now);
-                    Assert.True((outcome.Error is null) == (before is not null && live),
-                        $"{step}: error={outcome.Error?.Code}, session live by the rules={live}");
-                    if (outcome.Value is { } accepted) Issue(accepted.CommandId, target!, now);
-                    break;
-                }
+                    {
+                        var outcome = Coordinator.SendCommandAsync(User, new PlaybackCommandRequest(from, null, "pause", null), CancellationToken.None)
+                            .GetAwaiter().GetResult();
+                        var target = before?.ActiveDeviceId;
+                        var live = target is not null && Truth[target].HoldsLive(now);
+                        Assert.True((outcome.Error is null) == (before is not null && live),
+                            $"{step}: error={outcome.Error?.Code}, session live by the rules={live}");
+                        if (outcome.Value is { } accepted) Issue(accepted.CommandId, target!, now);
+                        break;
+                    }
                 case Transfer(var from, var to):
-                {
-                    var outcome = Coordinator.SendCommandAsync(User, new PlaybackCommandRequest(from, to, "transfer", null), CancellationToken.None)
-                        .GetAwaiter().GetResult();
-                    var online = Truth[to].Online(now);
-                    Assert.True((outcome.Error is null) == (before is not null && online),
-                        $"{step}: error={outcome.Error?.Code}, target online by the rules={online}");
-                    if (outcome.Value is { } accepted) Issue(accepted.CommandId, to, now);
-                    break;
-                }
+                    {
+                        var outcome = Coordinator.SendCommandAsync(User, new PlaybackCommandRequest(from, to, "transfer", null), CancellationToken.None)
+                            .GetAwaiter().GetResult();
+                        var online = Truth[to].Online(now);
+                        Assert.True((outcome.Error is null) == (before is not null && online),
+                            $"{step}: error={outcome.Error?.Code}, target online by the rules={online}");
+                        if (outcome.Value is { } accepted) Issue(accepted.CommandId, to, now);
+                        break;
+                    }
                 case Tick(var seconds):
-                {
-                    for (var left = seconds; left > 0; left -= PlaybackSessionFlushService.Interval.Seconds)
                     {
-                        Clock.Advance(TimeSpan.FromSeconds(Math.Min(left, PlaybackSessionFlushService.Interval.Seconds)));
-                        foreach (var d in DeviceIds)
-                            foreach (var (sub, _) in Subs[d])
-                                if (Pings && Now - LastWrite[sub] >= PlaybackEndpointsPing)
-                                {
-                                    sub.Delivered();
-                                    LastWrite[sub] = Now;
-                                    Truth[d].LastHeard = Now;
-                                }
-                        Coordinator.Sweep();
+                        for (var left = seconds; left > 0; left -= PlaybackSessionFlushService.Interval.Seconds)
+                        {
+                            Clock.Advance(TimeSpan.FromSeconds(Math.Min(left, PlaybackSessionFlushService.Interval.Seconds)));
+                            foreach (var d in DeviceIds)
+                                foreach (var (sub, _) in Subs[d])
+                                    if (Pings && Now - LastWrite[sub] >= PlaybackEndpointsPing)
+                                    {
+                                        sub.Delivered();
+                                        LastWrite[sub] = Now;
+                                        Truth[d].LastHeard = Now;
+                                    }
+                            Coordinator.Sweep();
+                        }
+                        var after = Session();
+                        if (before is { IsPlaying: false } && after is not null)
+                            Assert.True(after.PositionMs == before.PositionMs, $"{step}: a stopped session moved {before.PositionMs} -> {after.PositionMs}");
+                        break;
                     }
-                    var after = Session();
-                    if (before is { IsPlaying: false } && after is not null)
-                        Assert.True(after.PositionMs == before.PositionMs, $"{step}: a stopped session moved {before.PositionMs} -> {after.PositionMs}");
-                    break;
-                }
                 case Flush:
-                {
-                    var wasDirty = Internal() is { } u && (bool)u.GetType().GetProperty("Dirty")!.GetValue(u)!;
-                    new PlaybackSessionFlushService(Coordinator, Store, Clock, NullLogger<PlaybackSessionFlushService>.Instance)
-                        .FlushAsync(includePlaying: false, CancellationToken.None).GetAwaiter().GetResult();
-                    if (before is not null && wasDirty)
                     {
-                        var row = Store.Rows[User];
-                        Assert.True(row.Version == before.Version && row.SongId == before.SongId && row.QueueIndex == before.QueueIndex
-                            && row.Queue.SequenceEqual(before.Queue) && row.ActiveDeviceId == before.ActiveDeviceId
-                            && row.IsPlaying == before.IsPlaying && row.PositionMs == before.PositionMs,
-                            $"{step}: flushed {row} for {before}");
+                        var wasDirty = Internal() is { } u && (bool)u.GetType().GetProperty("Dirty")!.GetValue(u)!;
+                        new PlaybackSessionFlushService(Coordinator, Store, Clock, NullLogger<PlaybackSessionFlushService>.Instance)
+                            .FlushAsync(includePlaying: false, CancellationToken.None).GetAwaiter().GetResult();
+                        if (before is not null && wasDirty)
+                        {
+                            var row = Store.Rows[User];
+                            Assert.True(row.Version == before.Version && row.SongId == before.SongId && row.QueueIndex == before.QueueIndex
+                                && row.Queue.SequenceEqual(before.Queue) && row.ActiveDeviceId == before.ActiveDeviceId
+                                && row.IsPlaying == before.IsPlaying && row.PositionMs == before.PositionMs,
+                                $"{step}: flushed {row} for {before}");
+                        }
+                        break;
                     }
-                    break;
-                }
                 case Restart:
-                {
-                    new PlaybackSessionFlushService(Coordinator, Store, Clock, NullLogger<PlaybackSessionFlushService>.Instance)
-                        .FlushAsync(includePlaying: true, CancellationToken.None).GetAwaiter().GetResult();
-                    foreach (var d in DeviceIds)
                     {
-                        Subs[d].Clear();
-                    LastWrite.Clear();
-                        Truth[d] = new DeviceTruth();
+                        new PlaybackSessionFlushService(Coordinator, Store, Clock, NullLogger<PlaybackSessionFlushService>.Instance)
+                            .FlushAsync(includePlaying: true, CancellationToken.None).GetAwaiter().GetResult();
+                        foreach (var d in DeviceIds)
+                        {
+                            Subs[d].Clear();
+                            LastWrite.Clear();
+                            Truth[d] = new DeviceTruth();
+                        }
+                        Commands.Clear();
+                        Receipts.Clear();
+                        Coordinator = New();
+                        var after = Session();
+                        if (before is null)
+                            Assert.Null(after);
+                        else
+                            Assert.True(after is not null && after.Version == before.Version && after.SongId == before.SongId
+                                && after.Queue.SequenceEqual(before.Queue) && after.QueueIndex == before.QueueIndex
+                                && after.ActiveDeviceId == before.ActiveDeviceId && !after.IsPlaying && !after.Live
+                                && after.PositionMs == before.PositionMs,
+                                $"{step}: restored {after} from {before}");
+                        break;
                     }
-                    Commands.Clear();
-                    Receipts.Clear();
-                    Coordinator = New();
-                    var after = Session();
-                    if (before is null)
-                        Assert.Null(after);
-                    else
-                        Assert.True(after is not null && after.Version == before.Version && after.SongId == before.SongId
-                            && after.Queue.SequenceEqual(before.Queue) && after.QueueIndex == before.QueueIndex
-                            && after.ActiveDeviceId == before.ActiveDeviceId && !after.IsPlaying && !after.Live
-                            && after.PositionMs == before.PositionMs,
-                            $"{step}: restored {after} from {before}");
-                    break;
-                }
             }
 
             DrainAll();
@@ -401,26 +401,26 @@ public sealed class PlaybackCoordinatorInvariantTests
         {
             var next = new List<Step[]>();
             foreach (var path in frontier)
-            foreach (var step in Steps)
-            {
-                Step[] extended = [.. path, step];
-                World world;
-                try
+                foreach (var step in Steps)
                 {
-                    world = Replay(extended);
+                    Step[] extended = [.. path, step];
+                    World world;
+                    try
+                    {
+                        world = Replay(extended);
+                    }
+                    catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
+                    {
+                        throw new Xunit.Sdk.XunitException($"after [{string.Join(", ", extended.AsEnumerable())}]: {ex}");
+                    }
+                    catch (Xunit.Sdk.XunitException ex)
+                    {
+                        throw new Xunit.Sdk.XunitException($"after [{string.Join(", ", extended.AsEnumerable())}]: {ex.Message}");
+                    }
+                    transitions++;
+                    if (seen.Add(world.Fingerprint()))
+                        next.Add(extended);
                 }
-                catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
-                {
-                    throw new Xunit.Sdk.XunitException($"after [{string.Join(", ", extended.AsEnumerable())}]: {ex}");
-                }
-                catch (Xunit.Sdk.XunitException ex)
-                {
-                    throw new Xunit.Sdk.XunitException($"after [{string.Join(", ", extended.AsEnumerable())}]: {ex.Message}");
-                }
-                transitions++;
-                if (seen.Add(world.Fingerprint()))
-                    next.Add(extended);
-            }
             frontier = next;
         }
         return (seen.Count, transitions);

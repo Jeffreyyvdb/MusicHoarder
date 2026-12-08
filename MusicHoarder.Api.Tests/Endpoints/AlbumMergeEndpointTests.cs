@@ -105,19 +105,19 @@ public class AlbumMergeEndpointTests
     private static SongMetadata Song(
         string sourcePath, string album, LibraryBuildStatus buildStatus = LibraryBuildStatus.Pending,
         Guid? owner = null) => new()
-    {
-        OwnerUserId = owner ?? TestUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = "JAY-Z",
-        AlbumArtist = "JAY-Z",
-        Album = album,
-        Title = Path.GetFileNameWithoutExtension(sourcePath),
-        LibraryBuildStatus = buildStatus,
-        DestinationPath = buildStatus == LibraryBuildStatus.Done ? $"/dest/JAY-Z/{album}/{sourcePath[^5..]}" : null,
-    };
+        {
+            OwnerUserId = owner ?? TestUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = "JAY-Z",
+            AlbumArtist = "JAY-Z",
+            Album = album,
+            Title = Path.GetFileNameWithoutExtension(sourcePath),
+            LibraryBuildStatus = buildStatus,
+            DestinationPath = buildStatus == LibraryBuildStatus.Done ? $"/dest/JAY-Z/{album}/{sourcePath[^5..]}" : null,
+        };
 }

@@ -74,7 +74,8 @@ public class PlaylistTracksInvariantTests
          select new SongState(owner, deleted, link)).ToList();
 
     private static List<SongMetadata> World(SongState[] states) => states.Select((s, i) => new SongMetadata
-    { SourcePath = "", FileName = "", Extension = "", FileSizeBytes = 0, LastModifiedUtc = default, IndexedAtUtc = default,
+    {
+        SourcePath = "", FileName = "", Extension = "", FileSizeBytes = 0, LastModifiedUtc = default, IndexedAtUtc = default,
         Id = i + 1,
         OwnerUserId = s.Owner,
         DeletedAtUtc = s.Deleted ? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null,
@@ -90,44 +91,44 @@ public class PlaylistTracksInvariantTests
         var stride = InvariantKit.Deep ? 1 : 5;
         var index = 0;
         foreach (var states in InvariantKit.Sequences(States, songCount).Where(s => s.Length == songCount))
-        foreach (var granted in new[] { false, true })
-        {
-            if (index++ % stride != 0) continue;
-            worlds++;
-            var songs = World(states);
-            var byId = songs.ToDictionary(s => s.Id);
-            var map = await PlaylistTracks.PlayableForCallerAsync(null!, new ListScope(songs, granted), [1, 2, 3, 99, 2], default);
-
-            bool OwnLive(int id) => byId.TryGetValue(id, out var s) && s.OwnerUserId == Caller && s.DeletedAtUtc is null;
-            bool GrantVisible(int id) => granted && byId.TryGetValue(id, out var s)
-                && s.OwnerUserId == Grantor && s.DeletedAtUtc is null && !s.IsDuplicate;
-            var label = $"[{string.Join("; ", states)}] granted={granted}";
-
-            foreach (var (key, value) in map)
+            foreach (var granted in new[] { false, true })
             {
-                Assert.True(OwnLive(value) || GrantVisible(value), $"{label}: {key} plays {value}, which the caller may not play");
-                if (key != value)
+                if (index++ % stride != 0) continue;
+                worlds++;
+                var songs = World(states);
+                var byId = songs.ToDictionary(s => s.Id);
+                var map = await PlaylistTracks.PlayableForCallerAsync(null!, new ListScope(songs, granted), [1, 2, 3, 99, 2], default);
+
+                bool OwnLive(int id) => byId.TryGetValue(id, out var s) && s.OwnerUserId == Caller && s.DeletedAtUtc is null;
+                bool GrantVisible(int id) => granted && byId.TryGetValue(id, out var s)
+                    && s.OwnerUserId == Grantor && s.DeletedAtUtc is null && !s.IsDuplicate;
+                var label = $"[{string.Join("; ", states)}] granted={granted}";
+
+                foreach (var (key, value) in map)
                 {
-                    var row = byId[key];
-                    Assert.True(OwnLive(key) && row.IsDuplicate && row.DuplicateOfId == value && !byId[value].IsDuplicate,
-                        $"{label}: {key} plays {value} without being its duplicate");
+                    Assert.True(OwnLive(value) || GrantVisible(value), $"{label}: {key} plays {value}, which the caller may not play");
+                    if (key != value)
+                    {
+                        var row = byId[key];
+                        Assert.True(OwnLive(key) && row.IsDuplicate && row.DuplicateOfId == value && !byId[value].IsDuplicate,
+                            $"{label}: {key} plays {value} without being its duplicate");
+                    }
+                }
+
+                foreach (var id in new[] { 1, 2, 3, 99 })
+                {
+                    if (OwnLive(id))
+                    {
+                        var row = byId[id];
+                        var keeperLive = row is { IsDuplicate: true, DuplicateOfId: { } k } && OwnLive(k) && !byId[k].IsDuplicate;
+                        Assert.Equal(keeperLive ? row.DuplicateOfId!.Value : id, map[id]);
+                    }
+                    else if (GrantVisible(id))
+                        Assert.Equal(id, map[id]);
+                    else
+                        Assert.False(map.ContainsKey(id), $"{label}: {id} is mapped though it is deleted, a stranger's, or outside the grant");
                 }
             }
-
-            foreach (var id in new[] { 1, 2, 3, 99 })
-            {
-                if (OwnLive(id))
-                {
-                    var row = byId[id];
-                    var keeperLive = row is { IsDuplicate: true, DuplicateOfId: { } k } && OwnLive(k) && !byId[k].IsDuplicate;
-                    Assert.Equal(keeperLive ? row.DuplicateOfId!.Value : id, map[id]);
-                }
-                else if (GrantVisible(id))
-                    Assert.Equal(id, map[id]);
-                else
-                    Assert.False(map.ContainsKey(id), $"{label}: {id} is mapped though it is deleted, a stranger's, or outside the grant");
-            }
-        }
         Assert.Equal(((int)Math.Pow(24, songCount) * 2 + stride - 1) / stride, worlds);
     }
 
@@ -141,19 +142,19 @@ public class PlaylistTracksInvariantTests
             .Select(m => m.Select((v, i) => (Key: i + 1, Value: v)).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value!.Value))
             .ToList();
         foreach (var refs in InvariantKit.Sequences(RefDomain, 4))
-        foreach (var playable in maps)
-        {
-            var resolved = PlaylistTracks.Resolve(refs, playable);
-            var firstPlaces = refs
-                .Where(r => r.SongId is { } id && playable.ContainsKey(id))
-                .Select(r => (Id: playable[r.SongId!.Value], r.FromSource))
-                .DistinctBy(p => p.Id)
-                .ToList();
+            foreach (var playable in maps)
+            {
+                var resolved = PlaylistTracks.Resolve(refs, playable);
+                var firstPlaces = refs
+                    .Where(r => r.SongId is { } id && playable.ContainsKey(id))
+                    .Select(r => (Id: playable[r.SongId!.Value], r.FromSource))
+                    .DistinctBy(p => p.Id)
+                    .ToList();
 
-            Assert.Equal(firstPlaces.Select(p => p.Id), resolved.SongIds);
-            Assert.Equal(firstPlaces.Where(p => !p.FromSource).Select(p => p.Id), resolved.AddedSongIds);
-            Assert.Equal(refs.Count(r => r.FromSource && r.SongId is null), resolved.MissingCount);
-        }
+                Assert.Equal(firstPlaces.Select(p => p.Id), resolved.SongIds);
+                Assert.Equal(firstPlaces.Where(p => !p.FromSource).Select(p => p.Id), resolved.AddedSongIds);
+                Assert.Equal(refs.Count(r => r.FromSource && r.SongId is null), resolved.MissingCount);
+            }
     }
 
     [Fact(Skip = "counterexample: an addition listed before the synced copy of the same song counts as added; LoadRefsAsync always lists synced tracks first")]

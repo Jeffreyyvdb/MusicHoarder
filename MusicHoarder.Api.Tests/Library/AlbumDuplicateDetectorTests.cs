@@ -249,18 +249,18 @@ public class AlbumDuplicateDetectorTests
         int track,
         string artist = "JAY-Z",
         Guid? owner = null) => new()
-    {
-        OwnerUserId = owner ?? Owner,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        AlbumArtist = artist,
-        Album = album,
-        Title = $"Track {track}",
-        TrackNumber = track,
-    };
+        {
+            OwnerUserId = owner ?? Owner,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            AlbumArtist = artist,
+            Album = album,
+            Title = $"Track {track}",
+            TrackNumber = track,
+        };
 }

@@ -247,14 +247,14 @@ public class DuplicateGroupProjectionTests
         DuplicateMatchReason reasons,
         DuplicateConfidence confidence,
         double? similarity = null) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SongIdLow = low,
-        SongIdHigh = high,
-        Reasons = reasons,
-        Confidence = confidence,
-        Similarity = similarity,
-        Status = DuplicateLinkStatus.Active,
-        DetectedAtUtc = DateTime.UtcNow,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SongIdLow = low,
+            SongIdHigh = high,
+            Reasons = reasons,
+            Confidence = confidence,
+            Similarity = similarity,
+            Status = DuplicateLinkStatus.Active,
+            DetectedAtUtc = DateTime.UtcNow,
+        };
 }

@@ -40,11 +40,11 @@ internal static partial class ReferenceTitle
             if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.NonSpacingMark)
             {
                 if (!baseIsAccentable)
-                    folded.Append(rune.ToString());
+                    folded.Append(rune);
                 continue;
             }
             baseIsAccentable = rune.Value < LastCyrillic;
-            folded.Append(Rune.ToLowerInvariant(rune).ToString());
+            folded.Append(Rune.ToLowerInvariant(rune));
         }
         return folded.ToString();
     }
@@ -68,7 +68,7 @@ internal static partial class ReferenceTitle
             {
                 if (!inWord && words.Length > 0)
                     words.Append(' ');
-                words.Append(rune.ToString());
+                words.Append(rune);
             }
             inWord = wordy;
         }

@@ -41,7 +41,10 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
 
     private static readonly EnrichmentMatchData MatchB = MatchA with
     {
-        Album = "Other Album", MusicBrainzReleaseId = "rel-b", Year = 2015, RecommendedStatus = EnrichmentStatus.NeedsReview,
+        Album = "Other Album",
+        MusicBrainzReleaseId = "rel-b",
+        Year = 2015,
+        RecommendedStatus = EnrichmentStatus.NeedsReview,
     };
 
     private static readonly AlbumIdentity HealIdentity = new(

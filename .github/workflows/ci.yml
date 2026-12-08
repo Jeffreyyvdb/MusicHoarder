@@ -76,7 +76,14 @@ jobs:
         uses: ./.github/actions/setup-dotnet-cached
 
       - name: Restore
-        run: dotnet restore MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+        run: |
+          dotnet restore MusicHoarder.slnx
+          dotnet restore perf/seed/MusicHoarder.PerfSeed.csproj
+
+      - name: Check formatting
+        run: |
+          dotnet format whitespace MusicHoarder.slnx --verify-no-changes --no-restore
+          dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes --no-restore
 
       - name: Build
         run: dotnet build MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-restore -c Release
@@ -84,12 +91,12 @@ jobs:
       # Not in the solution, so nothing else compiles it; a build that breaks here otherwise shows up
       # only when someone next runs `bun perf up`.
       - name: Build perf seed
-        run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj -c Release
+        run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj --no-restore -c Release
 
       # Nothing else here references it, and `aspire do push` builds it with warnings as errors, so a
       # warning in it would otherwise pass this check and stop the deploy after the merge.
       - name: Build AppHost
-        run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj -c Release
+        run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj --no-restore -c Release
 
       - name: Test
         run: >-

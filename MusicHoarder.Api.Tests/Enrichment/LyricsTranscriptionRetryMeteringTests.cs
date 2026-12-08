@@ -131,9 +131,9 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("{\"text\":\"\",\"words\":[],\"segments\":[]}", Encoding.UTF8, "application/json"),
-                });
+            {
+                Content = new StringContent("{\"text\":\"\",\"words\":[],\"segments\":[]}", Encoding.UTF8, "application/json"),
+            });
         }
     }
 }

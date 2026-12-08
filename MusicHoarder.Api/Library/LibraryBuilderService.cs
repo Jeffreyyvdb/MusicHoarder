@@ -649,7 +649,7 @@ public class LibraryBuilderService(
                             Interlocked.Increment(ref failed);
                             break;
                         default:
-                            throw new ArgumentOutOfRangeException();
+                            throw new ArgumentOutOfRangeException(paramName: null, actualValue: result.Outcome, message: "Unexpected library build outcome.");
                     }
                 }
                 finally

@@ -416,27 +416,27 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         LibraryBuildStatus status = LibraryBuildStatus.Done,
         string? mbReleaseId = null,
         string? spotifyId = null) => new()
-    {
-        Id = id,
-        OwnerUserId = owner ?? WellKnownUsers.OwnerId,
-        SourcePath = $"/source/{id}.mp3",
-        FileName = Path.GetFileName(destinationPath),
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Title = "t",
-        Artist = "Artist",
-        AlbumArtist = "Artist",
-        Album = "Album",
-        MusicBrainzReleaseId = mbReleaseId,
-        SpotifyId = spotifyId,
-        DestinationPath = destinationPath,
-        LibraryBuildStatus = status,
-        IsSynthetic = isSynthetic,
-        IsUnreleased = isUnreleased,
-        DeletedAtUtc = deleted ? DateTime.UtcNow : null,
-    };
+        {
+            Id = id,
+            OwnerUserId = owner ?? WellKnownUsers.OwnerId,
+            SourcePath = $"/source/{id}.mp3",
+            FileName = Path.GetFileName(destinationPath),
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Title = "t",
+            Artist = "Artist",
+            AlbumArtist = "Artist",
+            Album = "Album",
+            MusicBrainzReleaseId = mbReleaseId,
+            SpotifyId = spotifyId,
+            DestinationPath = destinationPath,
+            LibraryBuildStatus = status,
+            IsSynthetic = isSynthetic,
+            IsUnreleased = isUnreleased,
+            DeletedAtUtc = deleted ? DateTime.UtcNow : null,
+        };
 
     private static MusicHoarderDbContext CreateDbContext() =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()

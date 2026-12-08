@@ -426,38 +426,38 @@ public class AlbumDetailEndpointTests
     private static CanonicalAlbumQualityGrade Grade(
         int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
         int? promptVersion = null, string? model = CurrentModel) => new()
-    {
-        CanonicalAlbumId = albumId,
-        OwnerUserId = WellKnownUsers.OwnerId,
-        Verdict = verdict,
-        Score = score,
-        PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
-        Model = model,
-        GradedAtUtc = at ?? DateTime.UtcNow,
-    };
+        {
+            CanonicalAlbumId = albumId,
+            OwnerUserId = WellKnownUsers.OwnerId,
+            Verdict = verdict,
+            Score = score,
+            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            Model = model,
+            GradedAtUtc = at ?? DateTime.UtcNow,
+        };
 
     private static SongMetadata OwnedSong(
         string sourcePath, string albumArtist, string album, string? mbid = null, int? trackNumber = null,
         string? title = null, int? year = null, string? destinationPath = null) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        AlbumArtist = albumArtist,
-        Artist = albumArtist,
-        Album = album,
-        Year = year,
-        MusicBrainzId = mbid,
-        TrackNumber = trackNumber,
-        Title = title,
-        DestinationPath = destinationPath,
-        LibraryBuildStatus = destinationPath is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            AlbumArtist = albumArtist,
+            Artist = albumArtist,
+            Album = album,
+            Year = year,
+            MusicBrainzId = mbid,
+            TrackNumber = trackNumber,
+            Title = title,
+            DestinationPath = destinationPath,
+            LibraryBuildStatus = destinationPath is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
+        };
 
     private static MusicHoarderDbContext NewContext()
     {

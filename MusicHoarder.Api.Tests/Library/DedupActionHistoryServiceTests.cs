@@ -218,16 +218,16 @@ public class DedupActionHistoryServiceTests
 
     private static SongMetadataChange Change(
         int songId, string field, string? oldValue, string? newValue, string source, DateTime stamp) => new()
-    {
-        SongId = songId,
-        FieldName = field,
-        OldValue = oldValue,
-        NewValue = newValue,
-        Source = source,
-        Confidence = 1.0,
-        CreatedAtUtc = stamp,
-        AppliedAtUtc = stamp,
-    };
+        {
+            SongId = songId,
+            FieldName = field,
+            OldValue = oldValue,
+            NewValue = newValue,
+            Source = source,
+            Confidence = 1.0,
+            CreatedAtUtc = stamp,
+            AppliedAtUtc = stamp,
+        };
 
     private static SongMetadata Song(int id, string sourcePath) => new()
     {

@@ -534,12 +534,12 @@ public class ActivitySourceTests
     private static IngestRun NewRun(
         IngestRunStatus status, int? newTracks, int? newlyBuilt, int? newReview, string? label = null,
         int totalDiscovered = 0) => new()
-    {
-        Id = Guid.NewGuid(), OwnerUserId = Owner, SourcePath = "/src", DestinationPath = "/dest",
-        StartedAtUtc = Now.AddHours(-2), EndedAtUtc = Now.AddHours(-1), Status = status,
-        TracksDiscovered = totalDiscovered, TriggerLabel = label,
-        NewTracks = newTracks, NewlyBuilt = newlyBuilt, NewReview = newReview, NewFailed = newTracks is null ? null : 0,
-    };
+        {
+            Id = Guid.NewGuid(), OwnerUserId = Owner, SourcePath = "/src", DestinationPath = "/dest",
+            StartedAtUtc = Now.AddHours(-2), EndedAtUtc = Now.AddHours(-1), Status = status,
+            TracksDiscovered = totalDiscovered, TriggerLabel = label,
+            NewTracks = newTracks, NewlyBuilt = newlyBuilt, NewReview = newReview, NewFailed = newTracks is null ? null : 0,
+        };
 
     [Fact]
     public async Task Pipeline_ExplainsAnUpdateAndASettingsChangeFromSnapshots()

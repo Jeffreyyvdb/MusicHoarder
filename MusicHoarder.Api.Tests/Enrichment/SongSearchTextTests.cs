@@ -326,18 +326,18 @@ public class SongSearchTextTests
     private static SongMetadata Song(
         string sourcePath, string? artist = null, string? title = null,
         string? album = null, int? trackNumber = null) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = sourcePath.Split('/')[^1],
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Title = title,
-        Album = album,
-        TrackNumber = trackNumber,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = sourcePath.Split('/')[^1],
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            Title = title,
+            Album = album,
+            TrackNumber = trackNumber,
+            EnrichmentStatus = EnrichmentStatus.Pending,
+        };
 }

@@ -34,18 +34,18 @@ public class SongSkip
     public static SongSkip From(
         Guid userId, Guid clientId, int songId, SongTags tags, DateTime skippedAtUtc, double? positionSeconds,
         SkipSource source) => new()
-    {
-        UserId = userId,
-        ClientId = clientId,
-        SongId = songId,
-        SkippedAtUtc = skippedAtUtc,
-        PositionSeconds = positionSeconds,
-        Source = source,
-        Title = tags.Title,
-        Artist = tags.Artist,
-        AlbumArtist = tags.AlbumArtist,
-        Album = tags.Album,
-        Genre = tags.Genre,
-        DurationSeconds = tags.DurationSeconds,
-    };
+        {
+            UserId = userId,
+            ClientId = clientId,
+            SongId = songId,
+            SkippedAtUtc = skippedAtUtc,
+            PositionSeconds = positionSeconds,
+            Source = source,
+            Title = tags.Title,
+            Artist = tags.Artist,
+            AlbumArtist = tags.AlbumArtist,
+            Album = tags.Album,
+            Genre = tags.Genre,
+            DurationSeconds = tags.DurationSeconds,
+        };
 }

@@ -199,18 +199,18 @@ public class AlbumGroupKeyTests
         string? albumArtist = "Kanye West",
         string? artist = "Kanye West",
         bool isCompilation = false) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = "/src/x.flac",
-        FileName = "x.flac",
-        Extension = ".flac",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Album = album,
-        Year = year,
-        AlbumArtist = albumArtist,
-        Artist = artist,
-        IsCompilation = isCompilation,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = "/src/x.flac",
+            FileName = "x.flac",
+            Extension = ".flac",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Album = album,
+            Year = year,
+            AlbumArtist = albumArtist,
+            Artist = artist,
+            IsCompilation = isCompilation,
+        };
 }

@@ -306,8 +306,7 @@ public sealed class ArtistReleaseQueuer(
             }
         }
 
-        if (followedRelease is not null)
-            followedRelease.TracksQueued += missing.Count;
+        followedRelease?.TracksQueued += missing.Count;
         await db.SaveChangesAsync(ct);
         logger.LogInformation(
             "Artist release {Artist} - {Album}: queued {Queued}, requeued {Requeued}, owned {Owned}, already queued {AlreadyQueued}, capped {Capped}",

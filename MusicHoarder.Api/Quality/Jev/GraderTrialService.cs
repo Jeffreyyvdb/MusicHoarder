@@ -160,17 +160,17 @@ public sealed class GraderTrialService(
             + "decision_model,decision_verdict,decision_score,flag_probability,unsupported_identity,decision_latency_ms,decision_cost_usd,"
             + "state_bytes,state_shed,label,label_unsupported_identity,label_stratum");
         foreach (var model in models)
-        foreach (var p in GraderTrialReport.Pairs(rows, incumbent, model))
-        {
-            labels.TryGetValue((p.Challenger.SubjectId, p.Challenger.Fingerprint), out var l);
-            sb.AppendJoin(',',
-                kind, p.Challenger.SubjectId, p.Challenger.Fingerprint,
-                Csv(p.Incumbent.Model), p.Incumbent.Verdict, p.Incumbent.Score, p.Incumbent.LatencyMs, Num(p.Incumbent.CostUsd),
-                Csv(model), p.Challenger.Verdict, p.Challenger.Score, Num(p.Challenger.FlagProbability), Num(p.Challenger.UnsupportedIdentity),
-                p.Challenger.LatencyMs, Num(p.Challenger.CostUsd), p.Challenger.StateBytes, p.Challenger.StateShed ? "1" : "0",
-                l?.Label.ToString(), l is null ? "" : l.UnsupportedIdentity ? "1" : "0", l?.Stratum.ToString());
-            sb.AppendLine();
-        }
+            foreach (var p in GraderTrialReport.Pairs(rows, incumbent, model))
+            {
+                labels.TryGetValue((p.Challenger.SubjectId, p.Challenger.Fingerprint), out var l);
+                sb.AppendJoin(',',
+                    kind, p.Challenger.SubjectId, p.Challenger.Fingerprint,
+                    Csv(p.Incumbent.Model), p.Incumbent.Verdict, p.Incumbent.Score, p.Incumbent.LatencyMs, Num(p.Incumbent.CostUsd),
+                    Csv(model), p.Challenger.Verdict, p.Challenger.Score, Num(p.Challenger.FlagProbability), Num(p.Challenger.UnsupportedIdentity),
+                    p.Challenger.LatencyMs, Num(p.Challenger.CostUsd), p.Challenger.StateBytes, p.Challenger.StateShed ? "1" : "0",
+                    l?.Label.ToString(), l is null ? "" : l.UnsupportedIdentity ? "1" : "0", l?.Stratum.ToString());
+                sb.AppendLine();
+            }
         return sb.ToString();
     }
 

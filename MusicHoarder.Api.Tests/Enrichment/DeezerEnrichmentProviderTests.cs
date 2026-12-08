@@ -274,22 +274,22 @@ public class DeezerEnrichmentProviderTests
         string? artist, string? title, int durationSec, string? isrc = null,
         string sourcePath = "/s/a.mp3", string fileName = "a.mp3", string? album = null,
         string? albumArtist = null) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = fileName,
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        AlbumArtist = albumArtist,
-        Title = title,
-        Album = album,
-        DurationSeconds = durationSec,
-        Isrc = isrc,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = fileName,
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            AlbumArtist = albumArtist,
+            Title = title,
+            Album = album,
+            DurationSeconds = durationSec,
+            Isrc = isrc,
+            EnrichmentStatus = EnrichmentStatus.Pending,
+        };
 
     private sealed class StubDeezerCatalog : IDeezerCatalogService
     {

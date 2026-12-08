@@ -119,12 +119,15 @@ public static class SharedSongProjection
             HasNonBlankPlainLyrics = s.HasNonBlankPlainLyrics,
             // Guarded with HasTranscribedLyrics so PostgreSQL short-circuits and never detoasts
             // Transcribed* text columns for rows without a stored transcription.
+            // Keep the ternary form so EF Core translates it to SQL CASE WHEN rather than AND.
+#pragma warning disable IDE0075
             HasNonBlankTranscribedSyncedLyrics = s.HasTranscribedLyrics
                 ? !string.IsNullOrWhiteSpace(s.TranscribedSyncedLyrics)
                 : false,
             HasNonBlankTranscribedPlainLyrics = s.HasTranscribedLyrics
                 ? !string.IsNullOrWhiteSpace(s.TranscribedPlainLyrics)
                 : false,
+#pragma warning restore IDE0075
         });
 
     internal static void SortInPlace(List<ProjectedSharedSong> rows)

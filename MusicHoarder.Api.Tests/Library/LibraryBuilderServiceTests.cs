@@ -2176,7 +2176,7 @@ public class LibraryBuilderServiceTests
         {
             ct.ThrowIfCancellationRequested();
             Paths.Add(path);
-            throw new UnreadableAudioFileException(path, new ArgumentNullException("data"));
+            throw new UnreadableAudioFileException(path, new ArgumentNullException(paramName: null, message: "Simulated unreadable tag data"));
         }
     }
 

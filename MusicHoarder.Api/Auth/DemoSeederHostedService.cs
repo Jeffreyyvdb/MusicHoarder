@@ -453,7 +453,7 @@ public sealed class DemoSeederHostedService : IHostedService
                 Bitrate = seed.Bitrate,
                 Fingerprint = seed.Fingerprint,
                 EnrichmentStatus = EnrichmentStatus.NeedsReview,
-                MatchedBy = top is null ? null : top.Source,
+                MatchedBy = top?.Source,
                 MatchConfidence = top?.Score,
                 MatchWarnings = warnings.Count > 0 ? JsonSerializer.Serialize(warnings) : null,
                 EnrichedAtUtc = now,
@@ -498,16 +498,18 @@ public sealed class DemoSeederHostedService : IHostedService
         _logger.LogInformation("Seeded {Count} demo review songs for the demo user.", ReviewSeeds.Length);
     }
 
+    private static readonly JsonSerializerOptions SeedJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
     private static List<DemoSeed> LoadEmbeddedSeed()
     {
         var asm = Assembly.GetExecutingAssembly();
         var resourceName = $"{asm.GetName().Name}.Auth.Resources.demo-songs.json";
         using var stream = asm.GetManifestResourceStream(resourceName);
         if (stream is null) return new List<DemoSeed>();
-        return JsonSerializer.Deserialize<List<DemoSeed>>(stream, new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-        }) ?? new List<DemoSeed>();
+        return JsonSerializer.Deserialize<List<DemoSeed>>(stream, SeedJsonOptions) ?? new List<DemoSeed>();
     }
 
     private static string Sanitize(string s) =>

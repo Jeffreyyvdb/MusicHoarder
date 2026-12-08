@@ -1093,27 +1093,27 @@ public class AlbumSplitHealerTests
         string? destinationPath = "unset",
         string artist = "Kanye West",
         string albumArtist = "Kanye West") => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        EnrichedAtUtc = EnrichedAt,
-        OriginalMetadataCaptured = true,
-        Artist = artist,
-        AlbumArtist = albumArtist,
-        Album = album,
-        Title = title,
-        TrackNumber = trackNumber,
-        Year = year,
-        MusicBrainzReleaseId = releaseId,
-        LibraryBuildStatus = buildStatus,
-        DestinationPath = destinationPath == "unset"
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            EnrichedAtUtc = EnrichedAt,
+            OriginalMetadataCaptured = true,
+            Artist = artist,
+            AlbumArtist = albumArtist,
+            Album = album,
+            Title = title,
+            TrackNumber = trackNumber,
+            Year = year,
+            MusicBrainzReleaseId = releaseId,
+            LibraryBuildStatus = buildStatus,
+            DestinationPath = destinationPath == "unset"
             ? $"/dest/{albumArtist}/{year} - {album}/{trackNumber:00} - {title}.flac"
             : destinationPath,
-    };
+        };
 }

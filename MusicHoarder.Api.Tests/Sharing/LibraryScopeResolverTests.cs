@@ -495,17 +495,17 @@ public class LibraryScopeResolverTests
 
     private static SongMetadata Song(
         int id, Guid ownerId, string artist, string album, string title) => new()
-    {
-        Id = id,
-        OwnerUserId = ownerId,
-        SourcePath = $"/music/{ownerId:N}/{artist}/{album}/{title}.mp3",
-        FileSizeBytes = 1,
-        FileName = $"{title}.mp3",
-        Extension = ".mp3",
-        Artist = artist,
-        Album = album,
-        Title = title,
-        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+        {
+            Id = id,
+            OwnerUserId = ownerId,
+            SourcePath = $"/music/{ownerId:N}/{artist}/{album}/{title}.mp3",
+            FileSizeBytes = 1,
+            FileName = $"{title}.mp3",
+            Extension = ".mp3",
+            Artist = artist,
+            Album = album,
+            Title = title,
+            LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
 }
