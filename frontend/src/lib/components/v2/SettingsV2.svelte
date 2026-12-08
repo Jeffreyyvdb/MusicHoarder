@@ -28,6 +28,7 @@
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
@@ -1098,14 +1099,18 @@
   </GroupedList.Section>
 
   <!-- Spotify (sync source) -->
+  {@const spotifySaveErrorId = saveResult && !saveResult.success ? 'spotify-save-error' : undefined}
+  {@const spotifyErrorId = spotifyError ? 'spotify-error' : undefined}
+  {@const spotifyInvalid = spotifySaveErrorId || spotifyErrorId ? true : undefined}
   {#snippet spotifyFooter()}
     <div class="flex flex-col gap-2">
       {#if saveResult}
-        <StatusLine tone={saveResult.success ? 'success' : 'error'}>{saveResult.message}</StatusLine
-        >
+        <StatusLine id={spotifySaveErrorId} tone={saveResult.success ? 'success' : 'error'}>
+          {saveResult.message}
+        </StatusLine>
       {/if}
       {#if spotifyError}
-        <StatusLine tone="error">{spotifyError}</StatusLine>
+        <StatusLine id={spotifyErrorId} tone="error">{spotifyError}</StatusLine>
       {/if}
       <p>Pulls liked songs, playlists and release metadata. Audio is never streamed.</p>
       {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
@@ -1152,19 +1157,26 @@
       {/snippet}
     </GroupedList.Row>
     <FieldRow label="Client ID" for="client-id">
-      <Input
-        id="client-id"
-        type="text"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck={false}
-        enterkeyhint="next"
-        placeholder="Your Spotify Client ID"
-        bind:value={clientId}
-        oninput={() => (saveResult = null)}
-        disabled={!admin}
-        class="font-mono"
-      />
+      {#snippet control({ describedBy })}
+        <Input
+          id="client-id"
+          type="text"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck={false}
+          enterkeyhint="next"
+          placeholder="Your Spotify Client ID"
+          bind:value={clientId}
+          oninput={() => {
+            saveResult = null;
+            spotifyError = null;
+          }}
+          aria-invalid={spotifyInvalid}
+          aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
+          disabled={!admin}
+          class="font-mono"
+        />
+      {/snippet}
     </FieldRow>
     <FieldRow
       label="Client secret"
@@ -1173,32 +1185,39 @@
         ? 'Already saved — enter a new value to replace it.'
         : undefined}
     >
-      <div class="flex items-center gap-2">
-        <Input
-          id="client-secret"
-          type={showSecret ? 'text' : 'password'}
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck={false}
-          autocomplete="off"
-          placeholder={savedCredentials?.hasClientSecret
-            ? '••••••••••••••••'
-            : 'Your Spotify Client Secret'}
-          bind:value={clientSecret}
-          oninput={() => (saveResult = null)}
-          disabled={!admin}
-          class="min-w-0 flex-1 font-mono"
-        />
-        <Button
-          type="button"
-          variant="gray"
-          class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
-          onclick={() => (showSecret = !showSecret)}
-          aria-pressed={showSecret}
-        >
-          {showSecret ? 'Hide' : 'Show'}
-        </Button>
-      </div>
+      {#snippet control({ describedBy })}
+        <div class="flex items-center gap-2">
+          <Input
+            id="client-secret"
+            type={showSecret ? 'text' : 'password'}
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
+            autocomplete="off"
+            placeholder={savedCredentials?.hasClientSecret
+              ? '••••••••••••••••'
+              : 'Your Spotify Client Secret'}
+            bind:value={clientSecret}
+            oninput={() => {
+              saveResult = null;
+              spotifyError = null;
+            }}
+            aria-invalid={spotifyInvalid}
+            aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
+            disabled={!admin}
+            class="min-w-0 flex-1 font-mono"
+          />
+          <Button
+            type="button"
+            variant="gray"
+            class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+            onclick={() => (showSecret = !showSecret)}
+            aria-pressed={showSecret}
+          >
+            {showSecret ? 'Hide' : 'Show'}
+          </Button>
+        </div>
+      {/snippet}
     </FieldRow>
     <!-- Only from the settings document: before it loads (and for the demo, which cannot read
          it) the fallback would be a made-up loopback address, not this server's. -->
@@ -1638,7 +1657,7 @@
     {#snippet profileFooter()}
       <div class="flex flex-col gap-2">
         {#if nameError}
-          <StatusLine tone="error">{nameError}</StatusLine>
+          <StatusLine id="account-name-error" tone="error">{nameError}</StatusLine>
         {/if}
         {#if demo}
           <p>
@@ -1662,40 +1681,48 @@
     <GroupedList.Section footer={profileFooter}>
       {#if isEditingName}
         <FieldRow label="Name" for="account-name">
-          <Input
-            id="account-name"
-            bind:value={nameDraft}
-            placeholder="Account name"
-            maxlength={100}
-            autocomplete="name"
-            enterkeyhint="done"
-            disabled={isSavingName}
-            onkeydown={(e) => {
-              if (isSubmitEnter(e)) void handleSaveName();
-              if (e.key === 'Escape') isEditingName = false;
-            }}
-            {@attach focusOnMount}
-          />
-          <div class="flex justify-end gap-2 pt-1">
-            <Button
-              variant="gray"
-              class="h-11 rounded-full px-5 md:h-8 md:px-3"
-              onclick={() => (isEditingName = false)}
+          {#snippet control({ describedBy })}
+            <Input
+              id="account-name"
+              bind:value={nameDraft}
+              placeholder="Account name"
+              maxlength={100}
+              autocomplete="name"
+              enterkeyhint="done"
               disabled={isSavingName}
-            >
-              Cancel
-            </Button>
-            <Button
-              class="h-11 rounded-full px-5 md:h-8 md:px-3"
-              onclick={handleSaveName}
-              disabled={isSavingName}
-            >
-              {#if isSavingName}
-                <Loader2 class="size-4 animate-spin" />
-              {/if}
-              Save
-            </Button>
-          </div>
+              oninput={() => (nameError = null)}
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={joinDescribedBy(
+                nameError ? 'account-name-error' : undefined,
+                describedBy
+              )}
+              onkeydown={(e) => {
+                if (isSubmitEnter(e)) void handleSaveName();
+                if (e.key === 'Escape') isEditingName = false;
+              }}
+              {@attach focusOnMount}
+            />
+            <div class="flex justify-end gap-2 pt-1">
+              <Button
+                variant="gray"
+                class="h-11 rounded-full px-5 md:h-8 md:px-3"
+                onclick={() => (isEditingName = false)}
+                disabled={isSavingName}
+              >
+                Cancel
+              </Button>
+              <Button
+                class="h-11 rounded-full px-5 md:h-8 md:px-3"
+                onclick={handleSaveName}
+                disabled={isSavingName}
+              >
+                {#if isSavingName}
+                  <Loader2 class="size-4 animate-spin" />
+                {/if}
+                Save
+              </Button>
+            </div>
+          {/snippet}
         </FieldRow>
       {:else if admin}
         <GroupedList.Row
@@ -1776,7 +1803,7 @@
       {#snippet passkeysFooter()}
         <div class="flex flex-col gap-2">
           {#if passkeyError}
-            <StatusLine tone="error">{passkeyError}</StatusLine>
+            <StatusLine id="passkey-name-error" tone="error">{passkeyError}</StatusLine>
           {/if}
           <p>
             Sign in with {passkeyUnlockPhrase(platform)} — no email needed. Add one on each device you
@@ -1861,17 +1888,24 @@
             {/each}
           {/if}
           <FieldRow label="New passkey name" for="passkey-name">
-            <Input
-              id="passkey-name"
-              placeholder={defaultPasskeyName(platform)}
-              autocapitalize="words"
-              enterkeyhint="done"
-              bind:value={newPasskeyName}
-              oninput={() => (passkeyError = null)}
-              onkeydown={(e) => {
-                if (isSubmitEnter(e) && !isAddingPasskey) void handleAddPasskey();
-              }}
-            />
+            {#snippet control({ describedBy })}
+              <Input
+                id="passkey-name"
+                placeholder={defaultPasskeyName(platform)}
+                autocapitalize="words"
+                enterkeyhint="done"
+                bind:value={newPasskeyName}
+                oninput={() => (passkeyError = null)}
+                aria-invalid={passkeyError ? true : undefined}
+                aria-describedby={joinDescribedBy(
+                  passkeyError ? 'passkey-name-error' : undefined,
+                  describedBy
+                )}
+                onkeydown={(e) => {
+                  if (isSubmitEnter(e) && !isAddingPasskey) void handleAddPasskey();
+                }}
+              />
+            {/snippet}
           </FieldRow>
           {@render actionRow('Add a passkey', handleAddPasskey, { busy: isAddingPasskey })}
         {/if}

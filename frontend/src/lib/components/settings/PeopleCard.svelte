@@ -25,6 +25,7 @@
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
+  import { validateGrantFields, type GrantScope } from '#lib/components/settings/field-wiring.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
   import { avatar } from '#lib/components/v2/AccountPanel.svelte';
@@ -74,6 +75,7 @@
   let copiedId = $state<string | null>(null);
 
   let inviteEmail = $state('');
+  let inviteError = $state<string | null>(null);
   let sendEmail = $state(false);
   let isCreating = $state(false);
 
@@ -119,6 +121,7 @@
    */
   async function handleCreateInvite(email: string, opts: { sendEmail: boolean; rotate?: boolean }) {
     isCreating = true;
+    if (!opts.rotate) inviteError = null;
     try {
       const created = await createFriendInvite(email, opts.sendEmail || undefined);
       if (created.inviteUrl) mintedUrls = { ...mintedUrls, [created.id]: created.inviteUrl };
@@ -130,20 +133,26 @@
       if (!opts.rotate) inviteEmail = '';
       await refresh();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not create the invite.';
-      toast.error(
-        message.includes('400')
-          ? "That email already belongs to this server's own account."
-          : message
-      );
+      const raw = err instanceof Error ? err.message : 'Could not create the invite.';
+      const message = raw.includes('400')
+        ? "That email already belongs to this server's own account."
+        : raw;
+      if (!opts.rotate) inviteError = message;
+      toast.error(message);
     } finally {
       isCreating = false;
     }
   }
 
   function submitInvite() {
+    if (isCreating) return;
     const email = inviteEmail.trim();
-    if (email && !isCreating) void handleCreateInvite(email, { sendEmail });
+    if (!email) {
+      inviteError = 'Enter an email address.';
+      return;
+    }
+    inviteError = null;
+    void handleCreateInvite(email, { sendEmail });
   }
 
   async function copyLink(inviteId: string) {
@@ -168,28 +177,33 @@
   }
 
   // ── grants ─────────────────────────────────────────────────────────────────
-  type GrantScope = 'album' | 'artist' | 'library';
   let grantScope = $state<Record<string, GrantScope>>({});
   let grantArtist = $state<Record<string, string>>({});
   let grantAlbum = $state<Record<string, string>>({});
+  let grantArtistError = $state<Record<string, string | null>>({});
+  let grantAlbumError = $state<Record<string, string | null>>({});
   let grantBusy = $state<string | null>(null);
 
   function scopeOf(friendId: string): GrantScope {
     return grantScope[friendId] ?? 'album';
   }
 
+  function clearGrantErrors(friendId: string) {
+    if (grantArtistError[friendId]) grantArtistError = { ...grantArtistError, [friendId]: null };
+    if (grantAlbumError[friendId]) grantAlbumError = { ...grantAlbumError, [friendId]: null };
+  }
+
   async function handleAddGrant(friend: FriendView) {
     const scope = scopeOf(friend.id);
     const artist = (grantArtist[friend.id] ?? '').trim();
     const album = (grantAlbum[friend.id] ?? '').trim();
-    if (scope !== 'library' && !artist) {
-      toast.error('Enter the artist name.');
+    const { artistError, albumError } = validateGrantFields(scope, artist, album);
+    if (artistError || albumError) {
+      grantArtistError = { ...grantArtistError, [friend.id]: artistError };
+      grantAlbumError = { ...grantAlbumError, [friend.id]: albumError };
       return;
     }
-    if (scope === 'album' && !album) {
-      toast.error('Enter the album title.');
-      return;
-    }
+    clearGrantErrors(friend.id);
     grantBusy = friend.id;
     try {
       await createFriendGrant(friend.id, {
@@ -475,8 +489,10 @@
             id="grant-scope-{friend.id}"
             class="bg-input focus-visible:ring-ring/50 h-11 w-full rounded-lg border border-transparent px-3 text-base focus-visible:ring-3 focus-visible:outline-hidden md:h-8 md:px-2.5 md:text-sm"
             value={scopeOf(friend.id)}
-            onchange={(e) =>
-              (grantScope = { ...grantScope, [friend.id]: e.currentTarget.value as GrantScope })}
+            onchange={(e) => {
+              grantScope = { ...grantScope, [friend.id]: e.currentTarget.value as GrantScope };
+              clearGrantErrors(friend.id);
+            }}
           >
             <option value="album">An album</option>
             <option value="artist">An artist</option>
@@ -484,26 +500,47 @@
           </select>
         </FieldRow>
         {#if scopeOf(friend.id) !== 'library'}
-          <FieldRow label="Artist" for="grant-artist-{friend.id}">
-            <Input
-              id="grant-artist-{friend.id}"
-              autocomplete="off"
-              enterkeyhint="next"
-              value={grantArtist[friend.id] ?? ''}
-              oninput={(e) =>
-                (grantArtist = { ...grantArtist, [friend.id]: e.currentTarget.value })}
-            />
+          <FieldRow
+            label="Artist"
+            for="grant-artist-{friend.id}"
+            error={grantArtistError[friend.id]}
+          >
+            {#snippet control({ describedBy, invalid })}
+              <Input
+                id="grant-artist-{friend.id}"
+                autocomplete="off"
+                enterkeyhint="next"
+                value={grantArtist[friend.id] ?? ''}
+                aria-invalid={invalid}
+                aria-describedby={describedBy}
+                oninput={(e) => {
+                  grantArtist = { ...grantArtist, [friend.id]: e.currentTarget.value };
+                  if (grantArtistError[friend.id]) {
+                    grantArtistError = { ...grantArtistError, [friend.id]: null };
+                  }
+                }}
+              />
+            {/snippet}
           </FieldRow>
         {/if}
         {#if scopeOf(friend.id) === 'album'}
-          <FieldRow label="Album" for="grant-album-{friend.id}">
-            <Input
-              id="grant-album-{friend.id}"
-              autocomplete="off"
-              enterkeyhint="done"
-              value={grantAlbum[friend.id] ?? ''}
-              oninput={(e) => (grantAlbum = { ...grantAlbum, [friend.id]: e.currentTarget.value })}
-            />
+          <FieldRow label="Album" for="grant-album-{friend.id}" error={grantAlbumError[friend.id]}>
+            {#snippet control({ describedBy, invalid })}
+              <Input
+                id="grant-album-{friend.id}"
+                autocomplete="off"
+                enterkeyhint="done"
+                value={grantAlbum[friend.id] ?? ''}
+                aria-invalid={invalid}
+                aria-describedby={describedBy}
+                oninput={(e) => {
+                  grantAlbum = { ...grantAlbum, [friend.id]: e.currentTarget.value };
+                  if (grantAlbumError[friend.id]) {
+                    grantAlbumError = { ...grantAlbumError, [friend.id]: null };
+                  }
+                }}
+              />
+            {/snippet}
           </FieldRow>
         {/if}
         <GroupedList.Row onclick={() => handleAddGrant(friend)} disabled={grantBusy === friend.id}>
@@ -563,16 +600,21 @@
       header="Invite someone"
       footer="They get their own listen-only account and see nothing until you share albums, artists or your whole library with them. Your music stays yours."
     >
-      <FieldRow label="Email" for="invite-email">
-        <Input
-          id="invite-email"
-          type="email"
-          autocomplete="off"
-          enterkeyhint="send"
-          placeholder="name@example.com"
-          bind:value={inviteEmail}
-          disabled={isCreating}
-        />
+      <FieldRow label="Email" for="invite-email" error={inviteError}>
+        {#snippet control({ describedBy, invalid })}
+          <Input
+            id="invite-email"
+            type="email"
+            autocomplete="off"
+            enterkeyhint="send"
+            placeholder="name@example.com"
+            bind:value={inviteEmail}
+            oninput={() => (inviteError = null)}
+            aria-invalid={invalid}
+            aria-describedby={describedBy}
+            disabled={isCreating}
+          />
+        {/snippet}
       </FieldRow>
       <!-- A switch row, not a 14px checkbox: the whole row is the target. -->
       <SwitchRow

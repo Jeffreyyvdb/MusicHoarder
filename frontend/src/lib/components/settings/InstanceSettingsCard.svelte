@@ -161,6 +161,7 @@
       <FieldRow
         label={labelOf(s.key)}
         for={id}
+        error={errors}
         hint={draft.clear
           ? 'Removed when you save.'
           : problemKeys.has(s.key)
@@ -169,64 +170,65 @@
               ? 'Set. Enter a new value to replace it.'
               : 'Not set.'}
       >
-        <div class="flex items-center gap-2">
-          <Input
-            {id}
-            disabled={saving === group.id || draft.clear}
-            type="password"
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            spellcheck={false}
-            enterkeyhint="done"
-            placeholder={s.hasValue && !draft.clear ? '••••••••••••' : ''}
-            bind:value={drafts[s.key].text}
-            oninput={() => edited(group)}
-            aria-invalid={errors.length > 0 || undefined}
-            class="min-w-0 flex-1 font-mono"
-          />
-          {#if canRemove(s, problemKeys.has(s.key))}
-            {@render remove()}
-          {/if}
-        </div>
-        {#each errors as message (message)}
-          <StatusLine tone="error">{message}</StatusLine>
-        {/each}
+        {#snippet control({ describedBy, invalid })}
+          <div class="flex items-center gap-2">
+            <Input
+              {id}
+              disabled={saving === group.id || draft.clear}
+              type="password"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck={false}
+              enterkeyhint="done"
+              placeholder={s.hasValue && !draft.clear ? '••••••••••••' : ''}
+              bind:value={drafts[s.key].text}
+              oninput={() => edited(group)}
+              aria-invalid={invalid}
+              aria-describedby={describedBy}
+              class="min-w-0 flex-1 font-mono"
+            />
+            {#if canRemove(s, problemKeys.has(s.key))}
+              {@render remove()}
+            {/if}
+          </div>
+        {/snippet}
       </FieldRow>
     {:else}
       <FieldRow
         label={labelOf(s.key)}
         for={id}
+        error={errors}
         hint={draft.clear
           ? 'Removed when you save.'
           : s.source === 'saved' && s.defaultValue
             ? 'Saved here. Empty it to go back to the default.'
             : undefined}
       >
-        <div class="flex items-center gap-2">
-          <Input
-            {id}
-            disabled={saving === group.id || draft.clear}
-            type="text"
-            inputmode={inputMode(s)}
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            spellcheck={false}
-            enterkeyhint="done"
-            placeholder={s.defaultValue || 'Not set'}
-            bind:value={drafts[s.key].text}
-            oninput={() => edited(group)}
-            aria-invalid={errors.length > 0 || undefined}
-            class="min-w-0 flex-1 font-mono"
-          />
-          {#if canRemove(s, problemKeys.has(s.key))}
-            {@render remove()}
-          {/if}
-        </div>
-        {#each errors as message (message)}
-          <StatusLine tone="error">{message}</StatusLine>
-        {/each}
+        {#snippet control({ describedBy, invalid })}
+          <div class="flex items-center gap-2">
+            <Input
+              {id}
+              disabled={saving === group.id || draft.clear}
+              type="text"
+              inputmode={inputMode(s)}
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck={false}
+              enterkeyhint="done"
+              placeholder={s.defaultValue || 'Not set'}
+              bind:value={drafts[s.key].text}
+              oninput={() => edited(group)}
+              aria-invalid={invalid}
+              aria-describedby={describedBy}
+              class="min-w-0 flex-1 font-mono"
+            />
+            {#if canRemove(s, problemKeys.has(s.key))}
+              {@render remove()}
+            {/if}
+          </div>
+        {/snippet}
       </FieldRow>
     {/if}
   {/if}
