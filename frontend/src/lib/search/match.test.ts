@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   filterBySearch,
   indexForSearch,
@@ -8,7 +8,8 @@ import {
   normalizeForSearch,
   rankBySearch,
   scoreFields,
-  searchTerms
+  searchTerms,
+  type SearchEntry
 } from './match';
 
 /*
@@ -180,5 +181,113 @@ describe('rankBySearch', () => {
       (r) => [r.title, r.artist, r.album]
     );
     expect(rankBySearch(dupes, searchTerms('best friend'), 8)).toHaveLength(2);
+  });
+
+  it('breaks top-k ties by score desc, haystack length asc, then index order asc', () => {
+    const tiedRows = [
+      { id: 'long-first', title: 'Alpha Beta', artist: 'Very Long Artist Name', album: '' },
+      { id: 'short-first', title: 'Alpha Beta', artist: 'Z', album: '' },
+      { id: 'short-second', title: 'Alpha Beta', artist: 'Y', album: '' },
+      { id: 'short-third', title: 'Alpha Beta', artist: 'X', album: '' },
+      { id: 'exact', title: 'Alpha', artist: 'Longer Artist Name Here', album: '' }
+    ];
+    const tiedIndex = indexForSearch(tiedRows, (r) => [r.title, r.artist, r.album]);
+    const terms = searchTerms('alpha');
+    const full = rankBySearch(tiedIndex, terms, Infinity);
+
+    expect(full.map((r) => r.id)).toEqual([
+      'exact',
+      'short-first',
+      'short-second',
+      'short-third',
+      'long-first'
+    ]);
+    for (let k = 1; k <= tiedRows.length; k++) {
+      expect(rankBySearch(tiedIndex, terms, k).map((r) => r.id)).toEqual(
+        full.slice(0, k).map((r) => r.id)
+      );
+    }
+  });
+
+  it('handles limit <= 0, fractional limits, and limit === Infinity', () => {
+    const terms = searchTerms('best friend');
+    expect(rankBySearch(index, terms, 0)).toEqual([]);
+    expect(rankBySearch(index, terms, -5)).toEqual([]);
+    expect(rankBySearch(index, terms, 0.5)).toEqual([]);
+    expect(rankBySearch(index, terms, Number.NaN)).toEqual([]);
+    expect(rankBySearch(index, terms, Infinity)).toHaveLength(rows.length);
+    expect(rankBySearch(index, terms, rows.length + 10)).toEqual(
+      rankBySearch(index, terms, Infinity)
+    );
+  });
+});
+
+describe('indexForSearch WeakMap caching', () => {
+  it('reuses cached entries for unchanged rows and only recomputes replaced rows', () => {
+    type Row = { id: number; title: string; artist: string };
+    const r0: Row = { id: 0, title: 'Best Friend', artist: '50 Cent' };
+    const r1: Row = { id: 1, title: 'Beyoncé', artist: 'Halo' };
+    const r2: Row = { id: 2, title: 'Lucid Dreams', artist: 'Juice WRLD' };
+    const cache = new WeakMap<Row, SearchEntry<Row>>();
+    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist]);
+
+    const first = indexForSearch([r0, r1, r2], fieldsOf, cache);
+    expect(fieldsOf).toHaveBeenCalledTimes(3);
+
+    fieldsOf.mockClear();
+    const second = indexForSearch([r0, r1, r2], fieldsOf, cache);
+    expect(fieldsOf).toHaveBeenCalledTimes(0);
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).toBe(first[1]);
+    expect(second[2]).toBe(first[2]);
+
+    // Replacing one row object recomputes only that row while keeping cached hits for the rest.
+    fieldsOf.mockClear();
+    const r1Updated: Row = { id: 1, title: 'Crazy In Love', artist: 'Beyoncé' };
+    const third = indexForSearch([r0, r1Updated, r2], fieldsOf, cache);
+    expect(fieldsOf).toHaveBeenCalledTimes(1);
+    expect(fieldsOf).toHaveBeenCalledWith(r1Updated);
+    expect(third[0]).toBe(first[0]);
+    expect(third[1]).not.toBe(first[1]);
+    expect(third[1].fields).toEqual(['crazy in love', 'beyonce']);
+    expect(third[2]).toBe(first[2]);
+  });
+
+  it('keeps 30,000-row cached rebuilds and bounded top-k ranking exact and fast', () => {
+    type Row = { id: number; title: string; artist: string; album: string };
+    const count = 30_000;
+    const largeRows: Row[] = Array.from({ length: count }, (_, i) => ({
+      id: i,
+      title: i % 5 === 0 ? `Best Friend Track ${i} (Remix)` : `Ambient Song Title ${i} — Café`,
+      artist: i % 3 === 0 ? `Artist Name ${i % 400}` : `Featured Group ${i % 250}`,
+      album: `Album Collection ${i % 800} (Deluxe Edition)`
+    }));
+    const cache = new WeakMap<Row, SearchEntry<Row>>();
+    let extractions = 0;
+    const fieldsOf = (r: Row) => {
+      extractions++;
+      return [r.title, r.artist, r.album];
+    };
+
+    const coldStart = performance.now();
+    const first = indexForSearch(largeRows, fieldsOf, cache);
+    const coldMs = performance.now() - coldStart;
+    expect(extractions).toBe(count);
+
+    // Patch a single row (new object identity); rebuild should touch only that row.
+    const patched = [...largeRows];
+    patched[12_345] = { ...patched[12_345], title: 'Best Friend' };
+    extractions = 0;
+    const warmStart = performance.now();
+    const rebuilt = indexForSearch(patched, fieldsOf, cache);
+    const warmMs = performance.now() - warmStart;
+    expect(extractions).toBe(1);
+    expect(rebuilt[0]).toBe(first[0]);
+    expect(warmMs).toBeLessThan(coldMs);
+
+    const terms = searchTerms('a');
+    const top8 = rankBySearch(rebuilt, terms, 8);
+    const fullTop8 = rankBySearch(rebuilt, terms, Infinity).slice(0, 8);
+    expect(top8).toEqual(fullTop8);
   });
 });

@@ -121,11 +121,8 @@ public sealed class SessionCookieService : ISessionCookieService
 
     public void ClearAlts(HttpContext context) => Delete(context, AltsCookieName);
 
-    // The API sits behind the frontend on plain HTTP, so the request scheme says nothing about the
-    // browser-facing scheme. An https public origin forces Secure; otherwise fall back to the request.
     private bool IsSecure(HttpContext context) =>
-        context.Request.IsHttps
-        || (_frontend?.Value.PublicBaseUrl?.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase) ?? false);
+        CookieSecurity.IsSecure(context, _frontend);
 
     private void Delete(HttpContext context, string cookieName)
     {

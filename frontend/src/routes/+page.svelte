@@ -2,7 +2,7 @@
   import { page } from '$app/state';
   import SeoHead from '#lib/components/SeoHead.svelte';
   import JsonLd from '#lib/components/JsonLd.svelte';
-  import LandingNav from '#lib/components/landing/LandingNav.svelte';
+  import PublicPageShell from '#lib/components/landing/PublicPageShell.svelte';
   import HeroSection from '#lib/components/landing/HeroSection.svelte';
   import ListenSection from '#lib/components/landing/ListenSection.svelte';
   import OrganizeSection from '#lib/components/landing/OrganizeSection.svelte';
@@ -11,7 +11,6 @@
   import ShareSection from '#lib/components/landing/ShareSection.svelte';
   import QuickstartSection from '#lib/components/landing/QuickstartSection.svelte';
   import FinalCtaSection from '#lib/components/landing/FinalCtaSection.svelte';
-  import Footer from '#lib/components/landing/Footer.svelte';
   import {
     buildSoftwareApplicationSchema,
     organizationSchema,
@@ -37,10 +36,7 @@
 <JsonLd data={organizationSchema} />
 <JsonLd data={faqPageSchema} />
 
-<!-- `overflow-x-clip`, not `hidden`: hidden makes <main> a scroll container, which would stop the
-     nav bar sticking to the viewport. -->
-<main class="bg-background text-foreground min-h-dvh overflow-x-clip">
-  <LandingNav />
+<PublicPageShell>
   <HeroSection />
   <ListenSection />
   <OrganizeSection />
@@ -49,5 +45,4 @@
   <ShareSection />
   <QuickstartSection />
   <FinalCtaSection />
-  <Footer />
-</main>
+</PublicPageShell>

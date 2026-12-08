@@ -39,6 +39,7 @@
     type QualityProgress
   } from '#lib/api-client.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
   import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
   import {
@@ -422,8 +423,13 @@
     if (rescanning) return;
     rescanning = true;
     try {
-      const res = await triggerEnrichmentScan();
-      if (res.ok) pipelineOverlay.setOpen(true);
+      await runMutation(() => triggerEnrichmentScan(), {
+        fallbackError: 'Could not start library rescan.',
+        retry: () => void handleRescan(),
+        onSuccess: () => {
+          pipelineOverlay.setOpen(true);
+        }
+      });
     } finally {
       rescanning = false;
     }

@@ -157,15 +157,37 @@ export type SearchEntry<T> = {
   haystack: string;
 };
 
-/** Index `rows` for searching, most significant field first. */
+/** Build or retrieve a cached search entry for a single row. */
+export function searchEntryFor<T>(
+  value: T,
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  cache?: WeakMap<T & object, SearchEntry<T>>
+): SearchEntry<T> {
+  if (cache && value !== null && typeof value === 'object') {
+    const key = value as T & object;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const fields = normalizeFields(...fieldsOf(value));
+    const entry: SearchEntry<T> = { value, fields, haystack: fields.join(' ') };
+    cache.set(key, entry);
+    return entry;
+  }
+  const fields = normalizeFields(...fieldsOf(value));
+  return { value, fields, haystack: fields.join(' ') };
+}
+
+/**
+ * Index `rows` for searching, most significant field first.
+ *
+ * When `cache` is provided, unchanged row objects reuse their previously folded {@link SearchEntry}
+ * instead of repeating Unicode normalization.
+ */
 export function indexForSearch<T>(
   rows: readonly T[],
-  fieldsOf: (row: T) => (string | null | undefined)[]
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  cache?: WeakMap<T & object, SearchEntry<T>>
 ): SearchEntry<T>[] {
-  return rows.map((value) => {
-    const fields = normalizeFields(...fieldsOf(value));
-    return { value, fields, haystack: fields.join(' ') };
-  });
+  return rows.map((value) => searchEntryFor(value, fieldsOf, cache));
 }
 
 /**
@@ -192,16 +214,51 @@ export function rankBySearch<T>(
   terms: readonly string[],
   limit: number
 ): T[] {
-  if (terms.length === 0) return [];
-  const scored: { value: T; score: number; length: number; order: number }[] = [];
+  if (terms.length === 0 || !(limit > 0)) return [];
+  const cap = Number.isFinite(limit) ? Math.floor(limit) : index.length;
+  if (cap <= 0) return [];
+
+  if (cap >= index.length) {
+    const scored: { value: T; score: number; length: number; order: number }[] = [];
+    for (let i = 0; i < index.length; i++) {
+      const entry = index[i];
+      // Cheap reject first: the joined haystack rules out most of a library per term.
+      if (!matchesTerms([entry.haystack], terms)) continue;
+      const score = scoreFields(entry.fields, terms);
+      if (score === 0) continue;
+      scored.push({ value: entry.value, score, length: entry.haystack.length, order: i });
+    }
+    scored.sort((a, b) => b.score - a.score || a.length - b.length || a.order - b.order);
+    return scored.slice(0, cap).map((s) => s.value);
+  }
+
+  // Bounded top-k buffer ordered by (score desc, length asc, order asc). Because `i` increases
+  // monotonically, a new candidate beats an existing entry iff its score is higher or its score
+  // ties with a strictly shorter haystack; ties on both always rank after earlier entries.
+  const top: { value: T; score: number; length: number }[] = [];
   for (let i = 0; i < index.length; i++) {
     const entry = index[i];
     // Cheap reject first: the joined haystack rules out most of a library per term.
     if (!matchesTerms([entry.haystack], terms)) continue;
     const score = scoreFields(entry.fields, terms);
     if (score === 0) continue;
-    scored.push({ value: entry.value, score, length: entry.haystack.length, order: i });
+    const length = entry.haystack.length;
+    if (top.length === cap) {
+      const worst = top[cap - 1];
+      if (score < worst.score || (score === worst.score && length >= worst.length)) continue;
+    }
+    let lo = 0;
+    let hi = top.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const item = top[mid];
+      if (score > item.score || (score === item.score && length < item.length)) hi = mid;
+      else lo = mid + 1;
+    }
+    const candidate = { value: entry.value, score, length };
+    if (top.length < cap) top.push(candidate);
+    for (let j = top.length - 1; j > lo; j--) top[j] = top[j - 1];
+    top[lo] = candidate;
   }
-  scored.sort((a, b) => b.score - a.score || a.length - b.length || a.order - b.order);
-  return scored.slice(0, limit).map((s) => s.value);
+  return top.map((s) => s.value);
 }

@@ -5,6 +5,7 @@
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { navGroupsFor, resolveNav, type NavGroupId, type NavItem } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
@@ -14,8 +15,10 @@
   import { cn } from '#lib/utils.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
 
-  // The running build's version (clean semver), surfaced by the root layout load.
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  // The running build's version (clean semver), warmed asynchronously after mount.
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
 
   // ── v2 information architecture ───────────────────────────────────────────
   // Four groups — Listen / Inbox / Add / Manage — each with its items listed flush beneath
@@ -177,143 +180,145 @@
     <Sidebar.Content
       bind:ref={contentEl}
       data-more-below={moreBelow || undefined}
-      class="gap-4 px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-32px),transparent)]"
+      class="px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-32px),transparent)]"
     >
-      {#each navGroups as group (group.id)}
-        {@const groupActive = match?.group.id === group.id}
-        <!-- Only one nav level carries emphasis at a time: when an item is active it alone is
+      <nav aria-label="Primary" class="flex flex-col gap-4">
+        {#each navGroups as group (group.id)}
+          {@const groupActive = match?.group.id === group.id}
+          <!-- Only one nav level carries emphasis at a time: when an item is active it alone is
              highlighted and the group header stays neutral (it is already "expanded" by being
              on that route). The header takes the emphasis only where the group matched but no
              item did — a track page, or the library's source view. -->
-        {@const headerActive = groupActive && match?.item == null}
-        {@const isCollapsed = Boolean(collapsed[group.id])}
-        <!-- Expanded, the rows beneath carry every figure — and the Inbox total adds up only three
+          {@const headerActive = groupActive && match?.item == null}
+          {@const isCollapsed = Boolean(collapsed[group.id])}
+          <!-- Expanded, the rows beneath carry every figure — and the Inbox total adds up only three
              of its five rows — so a header shows its total only while folded, where it stands in
              for the hidden rows (macOS Mail's collapsed-mailbox count). -->
-        {@const total = isCollapsed ? TOTALS[group.id]?.() : null}
-        {@const pulse = Boolean(group.live && indexing)}
-        {@const accessory = pulse || (total != null && total > 0)}
-        {@const itemsId = `sidebar-group-${group.id}`}
-        <!-- A folded group still shows the page you are on, so the sidebar never loses "you are
+          {@const total = isCollapsed ? TOTALS[group.id]?.() : null}
+          {@const pulse = Boolean(group.live && indexing)}
+          {@const accessory = pulse || (total != null && total > 0)}
+          {@const itemsId = `sidebar-group-${group.id}`}
+          <!-- A folded group still shows the page you are on, so the sidebar never loses "you are
              here". -->
-        {@const shownItems = isCollapsed ? group.items.filter(itemActive) : group.items}
-        <Sidebar.Group class="p-0">
-          <div
-            data-mh-nav-heading=""
-            data-active={headerActive || undefined}
-            class={cn(
-              'group/header relative flex w-full items-center rounded-md transition-colors',
-              'hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent'
-            )}
-          >
-            <a
-              href={group.href}
-              aria-current={headerActive ? 'page' : undefined}
-              class="focus-visible:ring-sidebar-ring flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+          {@const shownItems = isCollapsed ? group.items.filter(itemActive) : group.items}
+          <Sidebar.Group class="p-0">
+            <div
+              data-mh-nav-heading=""
+              data-active={headerActive || undefined}
+              class={cn(
+                'group/header relative flex w-full items-center rounded-md transition-colors',
+                'hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent'
+              )}
             >
-              <!-- A section label in the macOS sidebar style (small, secondary), still a link to
-                   the group's landing page. -->
-              <span
-                class="text-nav-xs text-muted-foreground group-data-[active=true]/header:text-primary flex-1 font-semibold"
+              <a
+                href={group.href}
+                aria-current={headerActive ? 'page' : undefined}
+                class="focus-visible:ring-sidebar-ring flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden"
               >
-                {group.label}
-              </span>
-              {#if pulse}
-                <span class="sr-only">pipeline running</span>
-              {/if}
-              {#if accessory}
-                <!-- Ends on the rows' px-2 edge, so the total sits in the row counts' column, and
+                <!-- A section label in the macOS sidebar style (small, secondary), still a link to
+                   the group's landing page. -->
+                <span
+                  class="text-nav-xs text-muted-foreground group-data-[active=true]/header:text-primary flex-1 font-semibold"
+                >
+                  {group.label}
+                </span>
+                {#if pulse}
+                  <span class="sr-only">pipeline running</span>
+                {/if}
+                {#if accessory}
+                  <!-- Ends on the rows' px-2 edge, so the total sits in the row counts' column, and
                      is styled like them: the red capsule belongs to the tab bar, which has no rows
                      beneath it to carry the figures. With a mouse the disclosure takes this slot
                      over on hover or focus; on touch both stay, side by side. -->
-                <span
-                  class="flex shrink-0 items-center gap-2 pointer-fine:group-hover/header:opacity-0 pointer-fine:group-has-[button:focus-visible]/header:opacity-0"
-                >
-                  {#if pulse}
-                    <span
-                      class="bg-primary mh-v2-pulse size-[7px] shrink-0 rounded-full"
-                      aria-hidden="true"
-                    ></span>
-                  {/if}
-                  {#if total != null && total > 0}
-                    <span class="text-nav-count text-muted-foreground tabular-nums"
-                      >{fmtCount(total)}</span
-                    >
-                  {/if}
-                </span>
-              {/if}
-            </a>
-            <!-- The disclosure: quiet at rest, like macOS's "Hide"/"Show" on a section header, and
+                  <span
+                    class="flex shrink-0 items-center gap-2 pointer-fine:group-hover/header:opacity-0 pointer-fine:group-has-[button:focus-visible]/header:opacity-0"
+                  >
+                    {#if pulse}
+                      <span
+                        class="bg-primary mh-v2-pulse size-[7px] shrink-0 rounded-full"
+                        aria-hidden="true"
+                      ></span>
+                    {/if}
+                    {#if total != null && total > 0}
+                      <span class="text-nav-count text-muted-foreground tabular-nums"
+                        >{fmtCount(total)}</span
+                      >
+                    {/if}
+                  </span>
+                {/if}
+              </a>
+              <!-- The disclosure: quiet at rest, like macOS's "Hide"/"Show" on a section header, and
                  always shown while the group is folded so it can be found again — unless the
                  header has an accessory to show at rest instead. With a mouse it overlays the
                  header's trailing slot rather than taking a column of its own, which would push
                  the header's figures out of line with the rows'. -->
-            <button
-              type="button"
-              aria-expanded={!isCollapsed}
-              aria-controls={itemsId}
-              aria-label={`${isCollapsed ? 'Show' : 'Hide'} ${group.label}`}
-              title={isCollapsed ? 'Show' : 'Hide'}
-              class={cn(
-                'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-md focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-                'absolute inset-y-0 right-0 my-auto pointer-coarse:static',
-                (!isCollapsed || accessory) &&
-                  'opacity-0 group-hover/header:opacity-100 pointer-coarse:opacity-100'
-              )}
-              onclick={() => toggleGroup(group.id)}
-            >
-              <ChevronDown
+              <button
+                type="button"
+                aria-expanded={!isCollapsed}
+                aria-controls={itemsId}
+                aria-label={`${isCollapsed ? 'Show' : 'Hide'} ${group.label}`}
+                title={isCollapsed ? 'Show' : 'Hide'}
                 class={cn(
-                  'size-3.5 transition-transform duration-150 motion-reduce:transition-none',
-                  isCollapsed && '-rotate-90'
+                  'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-md focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
+                  'absolute inset-y-0 right-0 my-auto pointer-coarse:static',
+                  (!isCollapsed || accessory) &&
+                    'opacity-0 group-hover/header:opacity-100 pointer-coarse:opacity-100'
                 )}
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-          <Sidebar.GroupContent id={itemsId} class="mt-0.5 flex flex-col gap-px">
-            {#each shownItems as item (item.id)}
-              {@const active = itemActive(item)}
-              {@const count = COUNTS[item.id]?.()}
-              {@const live = Boolean(item.live && indexing)}
-              <a
-                href={item.href}
-                data-mh-nav-item=""
-                data-active={active || undefined}
-                aria-current={active ? 'page' : undefined}
-                class={cn(
-                  // 28px rows, the macOS sidebar's medium size: all four groups fit a 900px-tall
-                  // laptop window without folding one away.
-                  'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
-                  'text-sidebar-foreground hover:bg-sidebar-accent',
-                  'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                  'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                )}
+                onclick={() => toggleGroup(group.id)}
               >
-                <item.icon
+                <ChevronDown
                   class={cn(
-                    'size-4 shrink-0',
-                    active || live ? 'text-primary' : 'text-muted-foreground'
+                    'size-3.5 transition-transform duration-150 motion-reduce:transition-none',
+                    isCollapsed && '-rotate-90'
                   )}
+                  aria-hidden="true"
                 />
-                <span class="text-nav flex-1 truncate">{item.label}</span>
-                {#if live}
-                  <span
-                    class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
-                    aria-hidden="true"
-                  ></span>
-                  <span class="sr-only">running</span>
-                {/if}
-                {#if count != null}
-                  <span class="text-nav-count text-muted-foreground tabular-nums"
-                    >{fmtCount(count)}</span
-                  >
-                {/if}
-              </a>
-            {/each}
-          </Sidebar.GroupContent>
-        </Sidebar.Group>
-      {/each}
+              </button>
+            </div>
+            <Sidebar.GroupContent id={itemsId} class="mt-0.5 flex flex-col gap-px">
+              {#each shownItems as item (item.id)}
+                {@const active = itemActive(item)}
+                {@const count = COUNTS[item.id]?.()}
+                {@const live = Boolean(item.live && indexing)}
+                <a
+                  href={item.href}
+                  data-mh-nav-item=""
+                  data-active={active || undefined}
+                  aria-current={active ? 'page' : undefined}
+                  class={cn(
+                    // 28px rows, the macOS sidebar's medium size: all four groups fit a 900px-tall
+                    // laptop window without folding one away.
+                    'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
+                    'text-sidebar-foreground hover:bg-sidebar-accent',
+                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
+                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
+                  )}
+                >
+                  <item.icon
+                    class={cn(
+                      'size-4 shrink-0',
+                      active || live ? 'text-primary' : 'text-muted-foreground'
+                    )}
+                  />
+                  <span class="text-nav flex-1 truncate">{item.label}</span>
+                  {#if live}
+                    <span
+                      class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
+                      aria-hidden="true"
+                    ></span>
+                    <span class="sr-only">running</span>
+                  {/if}
+                  {#if count != null}
+                    <span class="text-nav-count text-muted-foreground tabular-nums"
+                      >{fmtCount(count)}</span
+                    >
+                  {/if}
+                </a>
+              {/each}
+            </Sidebar.GroupContent>
+          </Sidebar.Group>
+        {/each}
+      </nav>
     </Sidebar.Content>
 
     <!-- One line of footer (plus "Indexing" while a job runs): the storage bar and its figure.

@@ -83,7 +83,7 @@ export class SongVideo {
     const id = untrack(() => this.songId);
     return pollWhileVisible(() => {
       if (id === null) return;
-      getSongVideoInfo(id).then(
+      return getSongVideoInfo(id).then(
         (result) => {
           if (this.songId !== id) return;
           if (result && result.status !== 'Fetching') {

@@ -16,6 +16,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -65,11 +66,15 @@
   let grade = $state<SongQualityGradeView | null>(null);
   let loaded = $state(false);
   let loadError = $state<string | null>(null);
+  let notFound = $state(false);
   let reenriching = $state(false);
+  let loadSeq = 0;
 
   async function loadAll(id: number) {
+    const seq = ++loadSeq;
     loaded = false;
     loadError = null;
+    notFound = false;
     // The API has no single-song GET; resolve from the full list (the same source
     // every other v2 surface reads), then layer the enrichment + quality detail.
     const [songsRes, detailRes, gradeRes] = await Promise.allSettled([
@@ -81,11 +86,17 @@
         : Promise.resolve(null)
     ]);
 
+    if (seq !== loadSeq) return;
+
     if (songsRes.status === 'fulfilled') {
       song = songsRes.value.find((s) => s.id === id) ?? null;
-      if (!song) loadError = 'This track is not in the library index.';
+      if (!song) notFound = true;
     } else {
-      loadError = 'Could not load the track.';
+      song = null;
+      loadError =
+        songsRes.reason instanceof Error && songsRes.reason.message.trim()
+          ? songsRes.reason.message
+          : 'Could not load the track.';
     }
     // Detail / grade are optional — a song may not be enriched or graded yet.
     detail = detailRes.status === 'fulfilled' ? detailRes.value : null;
@@ -442,12 +453,21 @@
       </div>
       <Skeleton class="mx-4 h-40 rounded-xl md:mx-0" />
       <Skeleton class="mx-4 h-28 rounded-xl md:mx-0" />
-    {:else if loadError || !song}
+    {:else if loadError}
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load this track"
+        detail={loadError}
+        onRetry={() => loadAll(songId)}
+        retrying={!loaded}
+        secondaryLink={{ label: 'Back to library', href: '/library' }}
+      />
+    {:else if notFound || !song}
       <div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
         <AlertTriangle class="text-muted-foreground size-7" aria-hidden="true" />
         <h2 class="text-headline">Track not found</h2>
         <p class="text-muted-foreground text-subheadline max-w-sm">
-          {loadError ?? 'We could not load this track.'}
+          This track is not in the library index.
         </p>
         <a
           href="/library"

@@ -1,3 +1,70 @@
+<script module lang="ts">
+  import type { ApiSong, AlbumSummary, GroupSummary } from '#lib/api-client.ts';
+  import { searchEntryFor, type SearchEntry } from '#lib/search/match.ts';
+
+  // Per-row search entry caches keyed by object identity. `songsStore` replaces row objects
+  // wholesale on patch or refetch, so unchanged rows skip Unicode normalization without going stale.
+  const trackSearchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
+  const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
+  const artistSearchCache = new WeakMap<GroupSummary, SearchEntry<GroupSummary>>();
+
+  const trackSearchFields = (s: ApiSong) => [
+    s.title ?? s.fileName,
+    s.artist ?? s.albumArtist ?? '',
+    s.album ?? ''
+  ];
+  const albumSearchFields = (a: AlbumSummary) => [a.title, a.artist];
+  const artistSearchFields = (a: GroupSummary) => [a.label];
+
+  const WARM_SLICE = 300;
+
+  function scheduleIdle(fn: () => void): () => void {
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(fn, { timeout: 200 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(fn, 16);
+    return () => clearTimeout(id);
+  }
+
+  /**
+   * Pre-warm track and album search entries in 300-row idle slices while the palette is open so
+   * the first keystroke hits the WeakMap cache without blocking dialog open.
+   */
+  function warmPaletteSearchCache(
+    songs: readonly ApiSong[],
+    albumList: readonly AlbumSummary[]
+  ): () => void {
+    let cancelled = false;
+    let cancelPending: (() => void) | null = null;
+    let songIdx = 0;
+    let albumIdx = 0;
+
+    const step = () => {
+      cancelPending = null;
+      if (cancelled) return;
+      let remaining = WARM_SLICE;
+      while (remaining > 0 && songIdx < songs.length) {
+        searchEntryFor(songs[songIdx++], trackSearchFields, trackSearchCache);
+        remaining--;
+      }
+      while (remaining > 0 && albumIdx < albumList.length) {
+        searchEntryFor(albumList[albumIdx++], albumSearchFields, albumSearchCache);
+        remaining--;
+      }
+      if (songIdx < songs.length || albumIdx < albumList.length) {
+        cancelPending = scheduleIdle(step);
+      }
+    };
+
+    cancelPending = scheduleIdle(step);
+    return () => {
+      cancelled = true;
+      cancelPending?.();
+    };
+  }
+</script>
+
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
@@ -27,12 +94,7 @@
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-  import {
-    buildArtistGroups,
-    type ApiSong,
-    type AlbumSummary,
-    type GroupSummary
-  } from '#lib/api-client.ts';
+  import { buildArtistGroups } from '#lib/api-client.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
@@ -189,16 +251,21 @@
   const songCount = $derived(songsStore.songs.length);
   const loading = $derived(songsStore.isLoading && songCount === 0);
 
-  // Warm the store the first time the palette opens (a no-op once loaded).
+  // Warm the store and pre-fold track/album entries in idle slices when the palette opens.
   // untrack: ensureLoaded reads the same isLoading flag the fetch writes, and a
   // tracked read here would re-fire this effect on its own write.
   $effect(() => {
-    if (commandPalette.open) untrack(() => songsStore.ensureLoaded());
+    if (!commandPalette.open) return;
+    untrack(() => songsStore.ensureLoaded());
+    const currentSongs = builtSongs;
+    const currentAlbums = albums;
+    if (currentSongs.length === 0 && currentAlbums.length === 0) return;
+    return warmPaletteSearchCache(currentSongs, currentAlbums);
   });
 
   // Only built songs can be opened/browsed from here, so scope every index to
   // them once instead of filtering per keystroke. Everything below is `$derived`
-  // and therefore lazy — none of it runs while the dialog is closed.
+  // and therefore lazy — none of it runs while the dialog is closed or before the user types.
   const builtSongs = $derived(songsStore.builtSongs);
 
   // The same cards the Library page shows — one result per album even when it is split across
@@ -206,18 +273,12 @@
   const albums = $derived<AlbumSummary[]>(songsStore.albums);
   const artists = $derived<GroupSummary[]>(buildArtistGroups(builtSongs));
 
-  // Per-entity folded haystacks, rebuilt only when the dataset changes — one normalization pass
-  // per row instead of three per keystroke. Fields are passed most-significant first, which is what
+  // Per-entity folded haystacks, rebuilt only when the dataset changes and cached per row identity
+  // so unchanged rows skip Unicode normalization. Fields are passed most-significant first, which
   // ranks a title hit over an album hit (`#lib/search/match.ts`).
-  const trackIndex = $derived(
-    indexForSearch(builtSongs, (s) => [
-      s.title ?? s.fileName,
-      s.artist ?? s.albumArtist ?? '',
-      s.album ?? ''
-    ])
-  );
-  const albumIndex = $derived(indexForSearch(albums, (a) => [a.title, a.artist]));
-  const artistIndex = $derived(indexForSearch(artists, (a) => [a.label]));
+  const trackIndex = $derived(indexForSearch(builtSongs, trackSearchFields, trackSearchCache));
+  const albumIndex = $derived(indexForSearch(albums, albumSearchFields, albumSearchCache));
+  const artistIndex = $derived(indexForSearch(artists, artistSearchFields, artistSearchCache));
   const navIndex = $derived(indexForSearch(NAV_COMMANDS, (c) => [c.label, c.keywords]));
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
@@ -256,13 +317,13 @@
   }
 
   // Each group is ranked before it is capped, so the eight results shown are the eight *best*
-  // ones. They used to be the first eight in library order, which is how a search for
-  // "best friend" filled up with other people's songs and dropped the one being looked for.
-  const navMatches = $derived(rankBySearch(navIndex, terms, MAX_PER_GROUP * 2));
+  // ones. Guarded by `hasQuery` so opening the palette never evaluates the search indexes or
+  // `buildArtistGroups` before the user types.
+  const navMatches = $derived(hasQuery ? rankBySearch(navIndex, terms, MAX_PER_GROUP * 2) : []);
 
-  const libraryArtists = $derived(rankBySearch(artistIndex, terms, MAX_PER_GROUP));
-  const libraryAlbums = $derived(rankBySearch(albumIndex, terms, MAX_PER_GROUP));
-  const libraryTracks = $derived(rankBySearch(trackIndex, terms, MAX_PER_GROUP));
+  const libraryArtists = $derived(hasQuery ? rankBySearch(artistIndex, terms, MAX_PER_GROUP) : []);
+  const libraryAlbums = $derived(hasQuery ? rankBySearch(albumIndex, terms, MAX_PER_GROUP) : []);
+  const libraryTracks = $derived(hasQuery ? rankBySearch(trackIndex, terms, MAX_PER_GROUP) : []);
 
   const hasLibraryResults = $derived(
     libraryArtists.length > 0 || libraryAlbums.length > 0 || libraryTracks.length > 0
@@ -328,13 +389,20 @@
   const recentlyPlayed = $derived.by(() => {
     if (hasQuery) return [];
     // Through the store, not off the row: a play counted since the rows were fetched is not there.
-    // Read once per song, so the sort compares strings it already holds.
-    return builtSongs
-      .map((song) => ({ song, at: songsStore.playStatsOf(song).lastPlayedAtUtc ?? '' }))
-      .filter((played) => played.at)
-      .sort((a, b) => b.at.localeCompare(a.at))
-      .slice(0, MAX_RECENT)
-      .map((played) => played.song);
+    // Single-pass top-MAX_RECENT scan over ISO-8601 UTC strings (lexicographic `>` matches
+    // chronological order without allocating or sorting every played song).
+    const top: { song: ApiSong; at: string }[] = [];
+    for (const song of builtSongs) {
+      const at = songsStore.playStatsOf(song).lastPlayedAtUtc;
+      if (!at) continue;
+      if (top.length === MAX_RECENT && !(at > top[MAX_RECENT - 1].at)) continue;
+      let pos = top.length;
+      while (pos > 0 && at > top[pos - 1].at) pos--;
+      if (top.length < MAX_RECENT) top.push({ song, at });
+      for (let j = top.length - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = { song, at };
+    }
+    return top.map((played) => played.song);
   });
 
   const goTo = $derived.by<{ label: string; href: string; icon: LucideIcon }[]>(() => {
