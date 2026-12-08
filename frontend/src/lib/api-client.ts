@@ -1003,41 +1003,6 @@ export function buildArtistGroups(
   return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** Group songs by `year`, newest first; songs without a year fall into the "Unknown" bucket (sorted last). */
-export function buildYearGroups(songs: ApiSong[]): GroupSummary[] {
-  const map = new Map<string, GroupAccumulator>();
-  for (const song of songs) {
-    const hasYear = typeof song.year === 'number' && Number.isFinite(song.year);
-    const key = hasYear ? String(song.year) : UNKNOWN_GROUP;
-    let entry = map.get(key);
-    if (!entry) {
-      entry = {
-        key,
-        label: key,
-        albumCount: 0,
-        trackCount: 0,
-        byteSize: 0,
-        durationSeconds: 0,
-        coverArtist: nonEmpty(song.albumArtist) ?? nonEmpty(song.artist) ?? UNKNOWN_ARTIST,
-        coverTitle: key,
-        coverUrl: null,
-        albumKeys: new Set()
-      };
-      map.set(key, entry);
-    }
-    entry.trackCount += 1;
-    entry.byteSize += song.fileSizeBytes ?? 0;
-    entry.durationSeconds += song.durationSeconds ?? 0;
-    entry.albumKeys.add(albumKeyOf(song));
-    if (!entry.coverUrl) entry.coverUrl = coverUrlForSong(song);
-  }
-  return finalizeGroups(map).sort((a, b) => {
-    if (a.key === UNKNOWN_GROUP) return 1;
-    if (b.key === UNKNOWN_GROUP) return -1;
-    return Number(b.key) - Number(a.key);
-  });
-}
-
 export async function fetchStats(): Promise<ApiStats> {
   return requestJson<ApiStats>('/stats');
 }
@@ -2077,10 +2042,6 @@ export async function copyAlbumDossier(artist: string, album: string): Promise<v
   }
 }
 
-export async function startScan(): Promise<{ scanId: string }> {
-  return requestJson<{ scanId: string }>('/scan', { method: 'POST' });
-}
-
 // ── Enrichment controller types ───────────────────────────────────────────────
 
 export interface StepSnapshot {
@@ -2110,10 +2071,6 @@ export interface ProgressSnapshot {
   download?: StepSnapshot | null;
 }
 
-export interface JobStatusResponse {
-  progress: ProgressSnapshot;
-}
-
 export type EnrichmentTriggerResult =
   | { ok: true; jobId: string }
   | { ok: false; status: number; message: string };
@@ -2138,18 +2095,6 @@ async function triggerEnrichmentJob(path: string): Promise<EnrichmentTriggerResu
 
 export async function triggerEnrichmentScan(): Promise<EnrichmentTriggerResult> {
   return triggerEnrichmentJob('/api/enrichment/scan');
-}
-
-export async function triggerFingerprint(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/fingerprint');
-}
-
-export async function triggerEnrich(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/enrich');
-}
-
-export async function triggerBuild(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/build');
 }
 
 /**
@@ -2361,10 +2306,6 @@ export async function resumeStep(step: PipelineStep): Promise<{ message: string 
   return requestJson<{ message: string }>(`/api/enrichment/resume?step=${step}`, {
     method: 'POST'
   });
-}
-
-export async function fetchJobStatus(): Promise<JobStatusResponse> {
-  return requestJson<JobStatusResponse>('/api/enrichment/status');
 }
 
 export interface LibraryAvailability {
@@ -3180,12 +3121,6 @@ export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong 
   };
 }
 
-export function parseSongId(fileItemId: string): number | null {
-  if (!fileItemId.startsWith('song:')) return null;
-  const parsed = Number(fileItemId.slice(5));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
 
 export interface SongShareView {
@@ -3762,19 +3697,6 @@ export async function bulkApprove(minConfidence = 0.75): Promise<BulkApproveResp
   return requestJson<BulkApproveResponse>('/songs/bulk-approve', {
     method: 'POST',
     body: JSON.stringify({ minConfidence })
-  });
-}
-
-export interface SoftDeleteResponse {
-  id: number;
-  fileName: string;
-  deletedAtUtc: string;
-  message: string;
-}
-
-export async function softDeleteSong(songId: number): Promise<SoftDeleteResponse> {
-  return requestJson<SoftDeleteResponse>(`/songs/${songId}`, {
-    method: 'DELETE'
   });
 }
 
@@ -4721,10 +4643,6 @@ export async function fetchPlaylists(): Promise<PlaylistsResponse> {
   return requestJson<PlaylistsResponse>('/api/playlists');
 }
 
-export async function fetchPlaylist(id: number): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>(`/api/playlists/${id}`);
-}
-
 export async function createPlaylist(
   name: string,
   songIds: number[] = []
@@ -5225,11 +5143,6 @@ export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
   return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', { method: 'DELETE' });
 }
 
-export async function fetchReviewTracks(): Promise<ApiSong[]> {
-  const result = await requestJson<SongsResponse>('/songs?enrichmentStatus=needsreview');
-  return result.songs ?? [];
-}
-
 /** Enrichment-review queue filter: songs still needing a human, or already matched. */
 export type ReviewQueueFilter = 'needsreview' | 'matched';
 
@@ -5308,11 +5221,6 @@ export interface DuplicatesResponse {
 /** Duplicate clusters (confirmed + suspected) with keeper election and per-member evidence. */
 export async function fetchDuplicates(): Promise<DuplicatesResponse> {
   return requestJson<DuplicatesResponse>('/api/library/duplicates');
-}
-
-/** Re-run duplicate detection now (it also runs after every fingerprint pass). */
-export async function detectDuplicates(): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/detect', { method: 'POST' });
 }
 
 export interface DuplicateSongStateSnapshot {
@@ -5948,13 +5856,6 @@ export async function gradeOutdatedSongs(): Promise<{ enqueued: number }> {
 
 export async function gradeAllSongs(): Promise<{ enqueued: number }> {
   return requestJson<{ enqueued: number }>('/api/quality/grade-all', { method: 'POST' });
-}
-
-export async function gradeDirectory(path: string): Promise<{ enqueued: number; path: string }> {
-  return requestJson<{ enqueued: number; path: string }>('/api/quality/grade-directory', {
-    method: 'POST',
-    body: JSON.stringify({ path })
-  });
 }
 
 export async function fetchQualityProgress(): Promise<QualityProgress> {
