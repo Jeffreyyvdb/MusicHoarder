@@ -76,6 +76,7 @@
     Clock,
     Disc3,
     Globe,
+    Link,
     Mic2,
     Music,
     Loader2,
@@ -95,7 +96,9 @@
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { buildArtistGroups } from '#lib/api-client.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
+  import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -280,6 +283,16 @@
   const albumIndex = $derived(indexForSearch(albums, albumSearchFields, albumSearchCache));
   const artistIndex = $derived(indexForSearch(artists, artistSearchFields, artistSearchCache));
   const navIndex = $derived(indexForSearch(NAV_COMMANDS, (c) => [c.label, c.keywords]));
+  const actionIndex = indexForSearch(
+    [
+      {
+        id: 'add-from-link',
+        label: 'Add from link',
+        keywords: 'add from link paste url import track video playlist spotify deezer youtube'
+      }
+    ],
+    (a) => [a.label, a.keywords]
+  );
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
   // folded to letters and digits. That is what makes "best friend with fall out" find
@@ -287,6 +300,10 @@
   // bracket — and what lets "juice best friend" match a title plus its artist.
   const terms = $derived(searchTerms(query));
   const hasQuery = $derived(terms.length > 0);
+  const detectedLink = $derived(canSearchCatalog ? parseMusicLink(query) : null);
+  const matchesAddLink = $derived(
+    canSearchCatalog && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
+  );
   // The easter egg (#lib/hardware): a whole-query secret phrase reveals the hardware skin's switch.
   // Phones have no arrow keys for the Konami code, and search is where they type.
   const secret = $derived(isSecretPhrase(query));
@@ -337,7 +354,13 @@
       catalogShown,
       catalogStatus,
       loading,
-      hasResults: secret || Boolean(loopingCommand) || hasLibraryResults || navMatches.length > 0,
+      hasResults:
+        Boolean(detectedLink) ||
+        matchesAddLink ||
+        secret ||
+        Boolean(loopingCommand) ||
+        hasLibraryResults ||
+        navMatches.length > 0,
       offersCatalog
     })
   );
@@ -418,6 +441,11 @@
     commandPalette.setOpen(false);
     query = '';
     catalogQuery = null;
+  }
+
+  function openAddFromLink(initialUrl?: string) {
+    dismiss();
+    addLinkDialog.open(initialUrl ? { initialUrl } : undefined);
   }
 
   function navigate(href: string) {
@@ -527,6 +555,18 @@
           </Command.Group>
         {/if}
 
+        {#if detectedLink}
+          <Command.Group heading="Add from link">
+            <Command.Item value="add-from-link-url" onSelect={() => openAddFromLink(detectedLink)}>
+              <Link class="text-muted-foreground" />
+              <span class={twoLine}>
+                <span class="truncate">Add from link</span>
+                <span class={secondLine}>{detectedLink}</span>
+              </span>
+            </Command.Item>
+          </Command.Group>
+        {/if}
+
         <!-- Asked for, so first: the library groups below stay where they were. -->
         {#if catalogShown && catalogQuery}
           <CatalogPaletteResults
@@ -542,10 +582,19 @@
           />
         {/if}
 
-        {#if hasQuery && !secret && !loopingCommand && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
+        {#if hasQuery && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
           <Command.Empty class="max-md:text-body text-muted-foreground"
             >No results for “{query}”.</Command.Empty
           >
+        {/if}
+
+        {#if matchesAddLink}
+          <Command.Group heading="Actions">
+            <Command.Item value="action-add-from-link" onSelect={() => openAddFromLink()}>
+              <Link class="text-muted-foreground" />
+              <span class="min-w-0 flex-1 truncate">Add from link…</span>
+            </Command.Item>
+          </Command.Group>
         {/if}
 
         {#if !hasQuery}

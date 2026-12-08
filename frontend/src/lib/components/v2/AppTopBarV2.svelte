@@ -4,8 +4,8 @@
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import AccountButton from '#lib/components/v2/AccountButton.svelte';
-  import AddFromUrlDialog from '#lib/components/v2/AddFromUrlDialog.svelte';
   import SectionTabsV2 from '#lib/components/v2/SectionTabsV2.svelte';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -13,7 +13,6 @@
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
-  let addOpen = $state(false);
   const isMobile = new IsMobile();
 
   // Cmd/Ctrl+K is the primary way into the palette; the button is the pointer's way in. The hint
@@ -94,8 +93,8 @@
         variant="gray"
         size="sm"
         class="h-8 gap-1.5 rounded-full px-3"
-        onclick={() => (addOpen = true)}
-        title="Add a track from a Spotify or YouTube link"
+        onclick={() => addLinkDialog.open()}
+        title="Add a track or playlist from a Spotify, Deezer, or YouTube link"
       >
         <Link class="size-4" />
         <span class="text-nav-sm">Add from link</span>
@@ -108,7 +107,3 @@
     {/if}
   </div>
 </header>
-
-{#if canRequest}
-  <AddFromUrlDialog bind:open={addOpen} />
-{/if}

@@ -5,8 +5,8 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import AddFromUrlDialog from '#lib/components/v2/AddFromUrlDialog.svelte';
   import { navGroupsFor, type NavGroupId, type NavItem } from '#lib/nav.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
@@ -90,15 +90,12 @@
     if (group === 'inbox' && admin) void refreshInboxNameCounts();
   });
 
-  // ── Add ───────────────────────────────────────────────────────────────────
-  let addOpen = $state(false);
-
   // ── Manage ────────────────────────────────────────────────────────────────
   const MANAGE_SECTIONS: Section[] = [
     { ids: ['pipeline'] },
     { header: 'Library', ids: ['folders', 'quality', 'album-quality', 'grader-trial'] },
     { header: 'Insights', ids: ['performance', 'stats', 'history'] },
-    { header: 'Sharing', ids: ['shares'] },
+    { header: 'Export & Sharing', ids: ['shares', 'playlist-sync'] },
     { ids: ['settings'] }
   ];
   const manageSections = $derived.by(() => {
@@ -177,10 +174,8 @@
           {/each}
         {:else if group === 'add'}
           {#if canRequest}
-            <GroupedList.Section
-              footer="Paste a Spotify track or YouTube video to download it into your library — or a playlist link to keep it in sync."
-            >
-              <GroupedList.Row icon={Link} onclick={() => (addOpen = true)}>
+            <GroupedList.Section footer="Paste a Spotify track, YouTube video, or playlist link.">
+              <GroupedList.Row icon={Link} onclick={() => addLinkDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Add from link…</span>
               </GroupedList.Row>
             </GroupedList.Section>
@@ -251,8 +246,4 @@
       </div>
     </ScrollArea>
   </div>
-
-  {#if group === 'add' && canRequest}
-    <AddFromUrlDialog bind:open={addOpen} />
-  {/if}
 {/if}
