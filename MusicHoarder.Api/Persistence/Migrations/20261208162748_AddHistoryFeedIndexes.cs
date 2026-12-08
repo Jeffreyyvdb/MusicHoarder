@@ -4,197 +4,172 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace MusicHoarder.Api.Persistence.Migrations;
 
-/// <inheritdoc />
+/// <summary>
+/// Builds the 19 history-feed indexes concurrently outside EF's migration transaction so
+/// upgrading large libraries does not hold write locks on Songs or the history tables.
+/// Each statement runs with <c>suppressTransaction: true</c> as required by PostgreSQL for
+/// <c>CREATE/DROP INDEX CONCURRENTLY</c>, and uses <c>IF [NOT] EXISTS</c> so an interrupted
+/// run can be safely retried on next startup.
+/// </summary>
 public partial class _20261208162748_AddHistoryFeedIndexes : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.CreateIndex(
-            name: "IX_WishlistItems_OwnerUserId_CreatedAtUtc",
-            table: "WishlistItems",
-            columns: new[] { "OwnerUserId", "CreatedAtUtc" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_WishlistItems_OwnerUserId_CreatedAtUtc" ON "WishlistItems" ("OwnerUserId", "CreatedAtUtc");""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_WishlistItems_OwnerUserId_UpdatedAtUtc",
-            table: "WishlistItems",
-            columns: new[] { "OwnerUserId", "UpdatedAtUtc" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_WishlistItems_OwnerUserId_UpdatedAtUtc" ON "WishlistItems" ("OwnerUserId", "UpdatedAtUtc");""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_UpgradeRequests_OwnerUserId_CompletedAtUtc",
-            table: "UpgradeRequests",
-            columns: new[] { "OwnerUserId", "CompletedAtUtc" },
-            filter: "\"CompletedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_UpgradeRequests_OwnerUserId_CompletedAtUtc" ON "UpgradeRequests" ("OwnerUserId", "CompletedAtUtc") WHERE "CompletedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_TrackSyncStates_UpdatedAtUtc_Status",
-            table: "TrackSyncStates",
-            columns: new[] { "UpdatedAtUtc", "Status" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_TrackSyncStates_UpdatedAtUtc_Status" ON "TrackSyncStates" ("UpdatedAtUtc", "Status");""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_EnrichedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "EnrichedAtUtc" },
-            filter: "\"EnrichedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_EnrichedAtUtc" ON "Songs" ("OwnerUserId", "EnrichedAtUtc") WHERE "EnrichedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_LibraryBuildLastAttemptedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "LibraryBuildLastAttemptedAtUtc" },
-            filter: "\"LibraryBuildLastAttemptedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_LibraryBuildLastAttemptedAtUtc" ON "Songs" ("OwnerUserId", "LibraryBuildLastAttemptedAtUtc") WHERE "LibraryBuildLastAttemptedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_LibraryBuiltAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "LibraryBuiltAtUtc" },
-            filter: "\"LibraryBuiltAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_LibraryBuiltAtUtc" ON "Songs" ("OwnerUserId", "LibraryBuiltAtUtc") WHERE "LibraryBuiltAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_LikedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "LikedAtUtc" },
-            filter: "\"LikedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_LikedAtUtc" ON "Songs" ("OwnerUserId", "LikedAtUtc") WHERE "LikedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_LyricsLastAttemptedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "LyricsLastAttemptedAtUtc" },
-            filter: "\"LyricsLastAttemptedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_LyricsLastAttemptedAtUtc" ON "Songs" ("OwnerUserId", "LyricsLastAttemptedAtUtc") WHERE "LyricsLastAttemptedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_LyricsSyncCheckedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "LyricsSyncCheckedAtUtc" },
-            filter: "\"LyricsSyncCheckedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_LyricsSyncCheckedAtUtc" ON "Songs" ("OwnerUserId", "LyricsSyncCheckedAtUtc") WHERE "LyricsSyncCheckedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_LyricsTranslatedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "LyricsTranslatedAtUtc" },
-            filter: "\"LyricsTranslatedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_LyricsTranslatedAtUtc" ON "Songs" ("OwnerUserId", "LyricsTranslatedAtUtc") WHERE "LyricsTranslatedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_ManuallyApprovedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "ManuallyApprovedAtUtc" },
-            filter: "\"ManuallyApprovedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_ManuallyApprovedAtUtc" ON "Songs" ("OwnerUserId", "ManuallyApprovedAtUtc") WHERE "ManuallyApprovedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_OwnerUserId_TranscribedAtUtc",
-            table: "Songs",
-            columns: new[] { "OwnerUserId", "TranscribedAtUtc" },
-            filter: "\"TranscribedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_Songs_OwnerUserId_TranscribedAtUtc" ON "Songs" ("OwnerUserId", "TranscribedAtUtc") WHERE "TranscribedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_SongMusicVideos_FetchedAtUtc_Status",
-            table: "SongMusicVideos",
-            columns: new[] { "FetchedAtUtc", "Status" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_SongMusicVideos_FetchedAtUtc_Status" ON "SongMusicVideos" ("FetchedAtUtc", "Status");""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_SongDuplicateLinks_OwnerUserId_DetectedAtUtc",
-            table: "SongDuplicateLinks",
-            columns: new[] { "OwnerUserId", "DetectedAtUtc" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_SongDuplicateLinks_OwnerUserId_DetectedAtUtc" ON "SongDuplicateLinks" ("OwnerUserId", "DetectedAtUtc");""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_SongDuplicateLinks_OwnerUserId_DismissedAtUtc",
-            table: "SongDuplicateLinks",
-            columns: new[] { "OwnerUserId", "DismissedAtUtc" },
-            filter: "\"DismissedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_SongDuplicateLinks_OwnerUserId_DismissedAtUtc" ON "SongDuplicateLinks" ("OwnerUserId", "DismissedAtUtc") WHERE "DismissedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_ExportedPlaylists_OwnerUserId_LastGeneratedAtUtc",
-            table: "ExportedPlaylists",
-            columns: new[] { "OwnerUserId", "LastGeneratedAtUtc" },
-            filter: "\"LastGeneratedAtUtc\" IS NOT NULL");
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_ExportedPlaylists_OwnerUserId_LastGeneratedAtUtc" ON "ExportedPlaylists" ("OwnerUserId", "LastGeneratedAtUtc") WHERE "LastGeneratedAtUtc" IS NOT NULL;""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_AlbumCoverFetchAttempts_LastAttemptAtUtc_Status",
-            table: "AlbumCoverFetchAttempts",
-            columns: new[] { "LastAttemptAtUtc", "Status" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_AlbumCoverFetchAttempts_LastAttemptAtUtc_Status" ON "AlbumCoverFetchAttempts" ("LastAttemptAtUtc", "Status");""",
+            suppressTransaction: true);
 
-        migrationBuilder.CreateIndex(
-            name: "IX_AlbumCompletionStates_OwnerUserId_Status_UpdatedAtUtc",
-            table: "AlbumCompletionStates",
-            columns: new[] { "OwnerUserId", "Status", "UpdatedAtUtc" });
+        migrationBuilder.Sql(
+            """CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_AlbumCompletionStates_OwnerUserId_Status_UpdatedAtUtc" ON "AlbumCompletionStates" ("OwnerUserId", "Status", "UpdatedAtUtc");""",
+            suppressTransaction: true);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropIndex(
-            name: "IX_WishlistItems_OwnerUserId_CreatedAtUtc",
-            table: "WishlistItems");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_WishlistItems_OwnerUserId_CreatedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_WishlistItems_OwnerUserId_UpdatedAtUtc",
-            table: "WishlistItems");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_WishlistItems_OwnerUserId_UpdatedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_UpgradeRequests_OwnerUserId_CompletedAtUtc",
-            table: "UpgradeRequests");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_UpgradeRequests_OwnerUserId_CompletedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_TrackSyncStates_UpdatedAtUtc_Status",
-            table: "TrackSyncStates");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_TrackSyncStates_UpdatedAtUtc_Status";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_EnrichedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_EnrichedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_LibraryBuildLastAttemptedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_LibraryBuildLastAttemptedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_LibraryBuiltAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_LibraryBuiltAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_LikedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_LikedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_LyricsLastAttemptedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_LyricsLastAttemptedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_LyricsSyncCheckedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_LyricsSyncCheckedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_LyricsTranslatedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_LyricsTranslatedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_ManuallyApprovedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_ManuallyApprovedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_OwnerUserId_TranscribedAtUtc",
-            table: "Songs");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_Songs_OwnerUserId_TranscribedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_SongMusicVideos_FetchedAtUtc_Status",
-            table: "SongMusicVideos");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_SongMusicVideos_FetchedAtUtc_Status";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_SongDuplicateLinks_OwnerUserId_DetectedAtUtc",
-            table: "SongDuplicateLinks");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_SongDuplicateLinks_OwnerUserId_DetectedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_SongDuplicateLinks_OwnerUserId_DismissedAtUtc",
-            table: "SongDuplicateLinks");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_SongDuplicateLinks_OwnerUserId_DismissedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_ExportedPlaylists_OwnerUserId_LastGeneratedAtUtc",
-            table: "ExportedPlaylists");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_ExportedPlaylists_OwnerUserId_LastGeneratedAtUtc";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_AlbumCoverFetchAttempts_LastAttemptAtUtc_Status",
-            table: "AlbumCoverFetchAttempts");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_AlbumCoverFetchAttempts_LastAttemptAtUtc_Status";""",
+            suppressTransaction: true);
 
-        migrationBuilder.DropIndex(
-            name: "IX_AlbumCompletionStates_OwnerUserId_Status_UpdatedAtUtc",
-            table: "AlbumCompletionStates");
+        migrationBuilder.Sql(
+            """DROP INDEX CONCURRENTLY IF EXISTS "IX_AlbumCompletionStates_OwnerUserId_Status_UpdatedAtUtc";""",
+            suppressTransaction: true);
     }
 }
