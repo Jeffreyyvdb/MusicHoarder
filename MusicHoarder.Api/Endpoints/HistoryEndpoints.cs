@@ -30,15 +30,52 @@ public static class HistoryEndpoints
     /// <summary>Per-source row budget for one feed request — see <see cref="ActivityWindow"/>.</summary>
     internal const int MaxRowsPerSource = 4000;
 
+    /// <summary>
+    /// Upper bound on concurrent activity sources per feed request. Keeps concurrent queries well
+    /// below the PostgreSQL connection pool limit under overlapping admin traffic.
+    /// </summary>
+    internal const int DefaultMaxSourceConcurrency = 5;
+
     public static IEndpointRouteBuilder MapHistoryEndpoints(this IEndpointRouteBuilder app)
     {
         // Every source reads through the per-user query filter (catalog rows only where narrowed to the
         // caller's own write events), so the demo account sees only its own library's history.
-        app.MapGet("/api/history", GetHistory).WithName("GetHistory").RequireAdmin().AllowDemoRead();
+        app.MapGet("/api/history", (
+                IDbContextFactory<MusicHoarderDbContext> dbFactory,
+                IEnumerable<IActivitySource> sources,
+                DateTime? from,
+                DateTime? to,
+                string? artist,
+                string? album,
+                string? category,
+                bool? problems,
+                string? cursor,
+                int? take,
+                CancellationToken ct) =>
+                GetHistory(dbFactory, sources, from, to, artist, album, category, problems, cursor, take, ct))
+            .WithName("GetHistory").RequireAdmin().AllowDemoRead();
         return app;
     }
 
-    internal static async Task<IResult> GetHistory(
+    internal static Task<IResult> GetHistory(
+        IDbContextFactory<MusicHoarderDbContext> dbFactory,
+        IEnumerable<IActivitySource> sources,
+        DateTime? from,
+        DateTime? to,
+        string? artist,
+        string? album,
+        string? category,
+        bool? problems,
+        string? cursor,
+        int? take,
+        CancellationToken ct,
+        int maxConcurrency = DefaultMaxSourceConcurrency)
+        => GetHistoryCore(
+            dbFactory, sharedDb: null, sources, from, to, artist, album, category, problems, cursor, take,
+            Math.Max(1, maxConcurrency), ct);
+
+    /// <summary>Single-context overload retained for unit tests that supply a shared InMemory context.</summary>
+    internal static Task<IResult> GetHistory(
         MusicHoarderDbContext db,
         IEnumerable<IActivitySource> sources,
         DateTime? from,
@@ -50,22 +87,78 @@ public static class HistoryEndpoints
         string? cursor,
         int? take,
         CancellationToken ct)
+        => GetHistoryCore(
+            dbFactory: null, sharedDb: db, sources, from, to, artist, album, category, problems, cursor, take,
+            maxConcurrency: 1, ct);
+
+    private static async Task<IResult> GetHistoryCore(
+        IDbContextFactory<MusicHoarderDbContext>? dbFactory,
+        MusicHoarderDbContext? sharedDb,
+        IEnumerable<IActivitySource> sources,
+        DateTime? from,
+        DateTime? to,
+        string? artist,
+        string? album,
+        string? category,
+        bool? problems,
+        string? cursor,
+        int? take,
+        int maxConcurrency,
+        CancellationToken ct)
     {
         var upper = to ?? DateTime.UtcNow;
         var lower = from ?? upper.AddDays(-DefaultWindowDays);
         var pageSize = Math.Clamp(take ?? DefaultTake, 1, MaxTake);
+        // Keep the full window upper bound even when a cursor is present: ActivityText.GroupByAlbumDay
+        // groups events by UTC day, so mid-day truncation would split existing summaries across pages.
         var window = new ActivityWindow(lower, upper, MaxRowsPerSource);
 
         var wanted = ParseCategories(category);
+        var (cursorAt, cursorId) = ParseCursor(cursor);
 
-        // Sources share the request-scoped DbContext, so they run one after another rather than in
-        // parallel. Each is a handful of bounded, owner-filtered queries; the whole feed is one admin
-        // page load, not a hot path. Every source runs even under a category filter — see
-        // IActivitySource for why skipping the filtered-out ones would break the chips' counts.
-        var all = new List<HistorySummary>();
-        foreach (var source in sources)
+        // Initial loads (no cursor) run every source so CategoryCounts reflects all categories for the
+        // filter chips. Paginated loads with both a valid cursor and a category filter only append more
+        // rows for the active categories, so unrelated sources can be skipped.
+        var activeSources = cursorAt is not null && wanted is not null
+            ? sources.Where(s => s.Categories.Any(wanted.Contains)).ToList()
+            : sources.ToList();
+
+        var perSource = new IReadOnlyList<HistorySummary>[activeSources.Count];
+        if (dbFactory is not null && activeSources.Count > 1 && maxConcurrency > 1)
         {
-            all.AddRange(await source.CollectAsync(window, ct));
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, activeSources.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = ct },
+                async (index, token) =>
+                {
+                    await using var isolatedDb = await dbFactory.CreateDbContextAsync(token);
+                    perSource[index] = await activeSources[index].CollectAsync(isolatedDb, window, token);
+                });
+        }
+        else
+        {
+            for (var i = 0; i < activeSources.Count; i++)
+            {
+                if (dbFactory is not null)
+                {
+                    await using var isolatedDb = await dbFactory.CreateDbContextAsync(ct);
+                    perSource[i] = await activeSources[i].CollectAsync(isolatedDb, window, ct);
+                }
+                else if (sharedDb is not null)
+                {
+                    perSource[i] = await activeSources[i].CollectAsync(sharedDb, window, ct);
+                }
+                else
+                {
+                    perSource[i] = await activeSources[i].CollectAsync(window, ct);
+                }
+            }
+        }
+
+        var all = new List<HistorySummary>();
+        foreach (var batch in perSource)
+        {
+            all.AddRange(batch);
         }
 
         if (!string.IsNullOrWhiteSpace(artist))
@@ -103,7 +196,7 @@ public static class HistoryEndpoints
 
         // The cursor carries the last entry's (timestamp, id) so a sweep that stamped a thousand rows
         // in the same millisecond pages cleanly instead of losing the tail of that millisecond.
-        if (ParseCursor(cursor) is var (cursorAt, cursorId) && cursorAt is { } at)
+        if (cursorAt is { } at)
         {
             ordered = ordered
                 .Where(s => s.LatestWrittenAtUtc < at
@@ -258,7 +351,13 @@ public static class HistoryEndpoints
             .Take(MaxWindowRows)
             .ToListAsync(ct);
 
+        if (events.Count == 0)
+            return (events, new Dictionary<int, string?>());
+
         var songIds = events.Where(e => e.SongId is not null).Select(e => e.SongId!.Value).Distinct().ToList();
+        if (songIds.Count == 0)
+            return (events, new Dictionary<int, string?>());
+
         var titleById = await db.Songs
             .AsNoTracking()
             .Where(s => songIds.Contains(s.Id))

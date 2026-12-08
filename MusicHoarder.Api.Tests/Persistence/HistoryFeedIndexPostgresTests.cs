@@ -1,0 +1,268 @@
+using System.Data.Common;
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.History;
+using MusicHoarder.Api.History.Sources;
+using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
+
+namespace MusicHoarder.Api.Tests.Persistence;
+
+public class HistoryFeedIndexPostgresTests
+{
+    private static readonly CurrentUser Owner = new(WellKnownUsers.OwnerId, "owner@test", UserRole.Admin, "Owner");
+    private static readonly CurrentUser OtherUser = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "other@test", UserRole.Admin, "Other");
+    private static readonly DateTime Now = new(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
+
+    [PostgresFact]
+    public async Task SongsHistoryQueries_UseIndexScansInsteadOfSequentialScans()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedLargeCatalogAsync(pg, songCount: 3000);
+
+        var window = new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource);
+        var interceptor = new SqlCaptureInterceptor();
+
+        await using (var db = pg.NewContextFor(Owner, interceptor))
+        {
+            await new EnrichmentActivitySource(db).CollectAsync(window, default);
+            await new LyricsActivitySource(db).CollectAsync(window, default);
+            await new LibraryWriteActivitySource(db).CollectAsync(window, default);
+            await new ListeningActivitySource(db).CollectAsync(window, default);
+        }
+
+        // The 4 sources issue 9 timestamp queries against "Songs":
+        // Enrichment (2): EnrichedAtUtc, ManuallyApprovedAtUtc
+        // Lyrics (4): LyricsLastAttemptedAtUtc, LyricsSyncCheckedAtUtc, TranscribedAtUtc, LyricsTranslatedAtUtc
+        // LibraryWrite (2): LibraryBuiltAtUtc, LibraryBuildLastAttemptedAtUtc
+        // Listening (1): LikedAtUtc
+        var songQueries = interceptor.Captured
+            .Where(q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal)
+                && !q.Sql.Contains("= ANY (", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Equal(9, songQueries.Count);
+
+        await using var explainDb = pg.NewContext();
+        await explainDb.Database.OpenConnectionAsync();
+        var conn = explainDb.Database.GetDbConnection();
+
+        foreach (var captured in songQueries)
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
+            foreach (var (name, value) in captured.Parameters)
+            {
+                var p = cmd.CreateParameter();
+                p.ParameterName = name;
+                p.Value = value ?? DBNull.Value;
+                cmd.Parameters.Add(p);
+            }
+
+            var json = (string)(await cmd.ExecuteScalarAsync())!;
+            var nodeTypes = CollectPlanNodeTypes(json);
+
+            Assert.DoesNotContain("Seq Scan", nodeTypes);
+            Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
+        }
+    }
+
+    [PostgresFact]
+    public async Task LoadWriteEventsAsync_SkipsSongsTitleQueryWhenNoSongIds()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        var window = new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource);
+        var interceptor = new SqlCaptureInterceptor();
+
+        // Case 1: No write events at all.
+        await using (var db = pg.NewContextFor(Owner, interceptor))
+        {
+            var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(db, window, default);
+            Assert.Empty(events);
+            Assert.Empty(titles);
+        }
+        Assert.DoesNotContain(interceptor.Captured, q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal));
+
+        // Case 2: Only cover write events (SongId is null).
+        await using (var seed = pg.NewContext())
+        {
+            seed.LibraryWriteEvents.Add(new LibraryWriteEvent
+            {
+                OwnerUserId = Owner.Id,
+                SongId = null,
+                Kind = LibraryWriteEventKind.AlbumCoverWritten,
+                WrittenAtUtc = Now.AddHours(-1),
+                AlbumFolder = "/dest/Artist/Album",
+                Album = "Album",
+                AlbumArtist = "Artist",
+                FieldName = "Cover",
+                NewValue = "fetched:spotify",
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        interceptor.Captured.Clear();
+        await using (var db = pg.NewContextFor(Owner, interceptor))
+        {
+            var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(db, window, default);
+            Assert.Single(events);
+            Assert.Empty(titles);
+        }
+        Assert.DoesNotContain(interceptor.Captured, q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task GetHistory_ParallelExecutionMatchesSequentialOutputOnPostgres()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedLargeCatalogAsync(pg, songCount: 1500);
+
+        await using var db = pg.NewContextFor(Owner);
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseNpgsql(db.Database.GetConnectionString()!)
+            .Options;
+        var factory = new ScopedMusicHoarderDbContextFactory(options, new TestCurrentUserAccessor(Owner));
+        var dedup = new DedupActionHistoryService(db, NullLogger<DedupActionHistoryService>.Instance);
+
+        IActivitySource[] sources =
+        [
+            new LibraryWriteActivitySource(db),
+            new AcquisitionActivitySource(db),
+            new EnrichmentActivitySource(db),
+            new LyricsActivitySource(db),
+            new MusicVideoActivitySource(db),
+            new ArtworkActivitySource(db),
+            new ListeningActivitySource(db),
+            new SyncActivitySource(db),
+            new CurationActivitySource(db, dedup),
+            new PipelineActivitySource(db),
+            new FollowedArtistActivitySource(db),
+        ];
+
+        var from = Now.AddDays(-30);
+        var to = Now.AddDays(1);
+
+        var seqResult = (HistoryFeedResponse)((IValueHttpResult)await HistoryEndpoints.GetHistory(
+            factory, sources, from, to, null, null, null, null, null, 50, default, maxConcurrency: 1)).Value!;
+        var parResult = (HistoryFeedResponse)((IValueHttpResult)await HistoryEndpoints.GetHistory(
+            factory, sources, from, to, null, null, null, null, null, 50, default,
+            maxConcurrency: HistoryEndpoints.DefaultMaxSourceConcurrency)).Value!;
+
+        Assert.Equal(seqResult.TotalEventsInWindow, parResult.TotalEventsInWindow);
+        Assert.Equal(seqResult.NextCursor, parResult.NextCursor);
+        Assert.Equal(seqResult.CategoryCounts, parResult.CategoryCounts);
+        Assert.Equal(seqResult.Summaries.Select(s => s.Id), parResult.Summaries.Select(s => s.Id));
+
+        // Verify a warm timing comparison runs cleanly.
+        var swSeq = Stopwatch.StartNew();
+        for (var i = 0; i < 3; i++)
+            await HistoryEndpoints.GetHistory(factory, sources, from, to, null, null, null, null, null, 50, default, maxConcurrency: 1);
+        swSeq.Stop();
+
+        var swPar = Stopwatch.StartNew();
+        for (var i = 0; i < 3; i++)
+            await HistoryEndpoints.GetHistory(factory, sources, from, to, null, null, null, null, null, 50, default,
+                maxConcurrency: HistoryEndpoints.DefaultMaxSourceConcurrency);
+        swPar.Stop();
+
+        Assert.True(swPar.ElapsedMilliseconds >= 0 && swSeq.ElapsedMilliseconds >= 0);
+    }
+
+    private static async Task SeedLargeCatalogAsync(PostgresTestDatabase pg, int songCount)
+    {
+        await using var db = pg.NewContext();
+        var songs = new List<SongMetadata>(songCount);
+        for (var i = 0; i < songCount; i++)
+        {
+            var isRecent = i < 25;
+            var ownerId = i % 5 == 0 ? OtherUser.Id : Owner.Id;
+            var oldTime = Now.AddDays(-180 - (i % 300));
+            var recentTime = Now.AddHours(-1 - (i % 48));
+            var stamp = isRecent ? recentTime : oldTime;
+
+            songs.Add(new SongMetadata
+            {
+                OwnerUserId = ownerId,
+                SourcePath = $"/src/{ownerId:N}/{i}.mp3",
+                FileName = $"{i}.mp3",
+                Extension = ".mp3",
+                FileSizeBytes = 1000,
+                LastModifiedUtc = stamp,
+                IndexedAtUtc = stamp,
+                Title = $"Track {i}",
+                Artist = $"Artist {i % 50}",
+                Album = $"Album {i % 100}",
+                AlbumArtist = $"Artist {i % 50}",
+                AcquiredAtUtc = i % 3 == 0 ? stamp : null,
+                EnrichmentStatus = EnrichmentStatus.Matched,
+                EnrichedAtUtc = i % 2 == 0 ? stamp : null,
+                ManuallyApprovedAtUtc = i % 10 == 0 ? stamp : null,
+                LyricsStatus = LyricsStatus.Fetched,
+                LyricsLastAttemptedAtUtc = i % 2 == 0 ? stamp : null,
+                LyricsSyncStatus = i % 15 == 0 ? LyricsSyncStatus.Corrected : default,
+                LyricsSyncCheckedAtUtc = i % 15 == 0 ? stamp : null,
+                TranscriptionStatus = i % 20 == 0 ? TranscriptionStatus.Completed : default,
+                TranscribedAtUtc = i % 20 == 0 ? stamp : null,
+                TranscribedSyncedLyrics = i % 20 == 0 ? "[00:01.00] hi" : null,
+                LyricsTranslationStatus = i % 25 == 0 ? LyricsTranslationStatus.Completed : default,
+                LyricsTranslatedAtUtc = i % 25 == 0 ? stamp : null,
+                LibraryBuiltAtUtc = i % 2 == 0 ? stamp : null,
+                LibraryBuildStatus = i % 30 == 0 ? LibraryBuildStatus.Failed : LibraryBuildStatus.Done,
+                LibraryBuildLastAttemptedAtUtc = i % 30 == 0 ? stamp : null,
+                LikedAtUtc = i % 8 == 0 ? stamp : null,
+            });
+        }
+
+        db.Songs.AddRange(songs);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
+    }
+
+    private static List<string> CollectPlanNodeTypes(string explainJson)
+    {
+        var result = new List<string>();
+        using var doc = JsonDocument.Parse(explainJson);
+        foreach (var root in doc.RootElement.EnumerateArray())
+        {
+            if (root.TryGetProperty("Plan", out var plan))
+                Walk(plan, result);
+        }
+        return result;
+
+        static void Walk(JsonElement node, List<string> acc)
+        {
+            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
+                acc.Add(t);
+            if (node.TryGetProperty("Plans", out var children))
+            {
+                foreach (var child in children.EnumerateArray())
+                    Walk(child, acc);
+            }
+        }
+    }
+
+    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<CapturedQuery> Captured { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            var parameters = new List<(string, object?)>();
+            foreach (DbParameter p in command.Parameters)
+                parameters.Add((p.ParameterName, p.Value));
+            Captured.Add(new CapturedQuery(command.CommandText, parameters));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+}

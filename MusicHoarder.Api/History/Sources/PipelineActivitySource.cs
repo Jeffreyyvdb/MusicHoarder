@@ -13,10 +13,19 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class PipelineActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Pipeline };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var summaries = await CollectRunsAsync(window, ct);
-        summaries.AddRange(await CollectPipelineChangesAsync(window, ct));
+        var summaries = await CollectRunsAsync(context, window, ct);
+        summaries.AddRange(await CollectPipelineChangesAsync(context, window, ct));
         return summaries;
     }
 
@@ -33,9 +42,10 @@ public sealed class PipelineActivitySource(MusicHoarderDbContext db) : IActivity
         || r.Status == IngestRunStatus.Cancelled
         || r.NewTracks > 0 || r.NewReview > 0 || r.NewFailed > 0;
 
-    private async Task<List<HistorySummary>> CollectRunsAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectRunsAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var runs = await db.IngestRuns
+        var runs = await context.IngestRuns
             .AsNoTracking()
             .Where(r => r.StartedAtUtc >= window.FromUtc && r.StartedAtUtc <= window.ToUtc)
             .Where(ReportsAChange)
@@ -101,11 +111,12 @@ public sealed class PipelineActivitySource(MusicHoarderDbContext db) : IActivity
     /// the timestamp is when that combination was last seen, not the instant it began.
     /// </para>
     /// </summary>
-    private async Task<List<HistorySummary>> CollectPipelineChangesAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectPipelineChangesAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
         // One extra snapshot from before the window, so a change on the very first in-window row is
         // still recognised as a change rather than looking like the beginning of time.
-        var snapshots = await db.EnrichmentSnapshots
+        var snapshots = await context.EnrichmentSnapshots
             .AsNoTracking()
             .Where(s => s.CapturedAtUtc <= window.ToUtc)
             .OrderByDescending(s => s.CapturedAtUtc)
