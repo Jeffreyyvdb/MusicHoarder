@@ -5,7 +5,6 @@ using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.RateLimiting;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Snapshots;
 
@@ -26,44 +25,34 @@ public class QualityGradingBackgroundService(
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<QualityGradingOptions> options,
     ILogger<QualityGradingBackgroundService> logger,
-    BackgroundWorkStatus? status = null) : BackgroundService
+    BackgroundWorkStatus? status = null)
+    : GradingBackgroundServiceBase<GradeWorkItem>(channel, progressTracker, options, logger)
 {
-    // Own gate: the album grader holds its own too, so the two do not share one budget.
-    private readonly RequestRateGate _rateGate = new();
-    private int _warnedNotConfigured;
-
-    // Songs that just failed to grade. A failure persists no grade row, so without this backoff the
-    // auto-sweep re-enqueues them every sweep.
-    private readonly FailureBackoffTracker _failureBackoff = new();
-
     // Last song id of the previous sweep's page of possibly-blank grades; 0 starts from the top.
     private int _blankGradeCursor;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override string ServiceLabel => "Quality";
+    protected override string EntityLabel => "song";
+
+    protected override bool IsAutoGradeEnabled(QualityGradingOptions opts) => opts.AutoGradeAfterEnrichment;
+
+    protected override int GetItemId(GradeWorkItem item) => item.SongId;
+
+    protected override async Task<GradeItemOutcome> GradeItemAsync(GradeWorkItem item, CancellationToken ct)
     {
-        var opts = options.CurrentValue;
-        logger.LogInformation(
-            "Quality grading service started. Configured={Configured} Auto={Auto} Concurrency={Concurrency}",
-            opts.IsConfigured, opts.AutoGradeAfterEnrichment, opts.Concurrency);
-
-        var workers = Enumerable.Range(0, Math.Max(1, opts.Concurrency))
-            .Select(i => RunWorkerAsync(i, stoppingToken))
-            .ToArray();
-
-        var sweep = RunAutoSweepLoopAsync(stoppingToken);
-
-        await Task.WhenAll([sweep, .. workers]);
+        var result = await gradingService.GradeSongAsync(item.SongId, item.Force, ct);
+        return new GradeItemOutcome(result.Outcome, result.Error, result.ErrorCode);
     }
 
-    private Task RunAutoSweepLoopAsync(CancellationToken ct) =>
+    protected override Task RunAutoSweepLoopAsync(CancellationToken ct) =>
         IdleBackoffSweepLoop.RunAsync(
             // Small initial delay so the enrichment backfill has a head start before we sweep.
             initialDelay: TimeSpan.FromSeconds(10),
-            baseIdleSeconds: () => options.CurrentValue.IdleDelaySeconds,
+            baseIdleSeconds: () => Options.CurrentValue.IdleDelaySeconds,
             maxIdleSeconds: 300,
             sweep: async token =>
             {
-                var opts = options.CurrentValue;
+                var opts = Options.CurrentValue;
                 var enabled = (await runtimeSettings.GetAsync(token).ConfigureAwait(false)).QualityGradingEnabled;
                 if (!(enabled && opts.HasCredentials && opts.AutoGradeAfterEnrichment))
                     return false;
@@ -78,7 +67,7 @@ public class QualityGradingBackgroundService(
             },
             onSweepFailed: ex =>
             {
-                logger.LogWarning(ex, "Quality auto-grade sweep failed");
+                Logger.LogWarning(ex, "Quality auto-grade sweep failed");
                 status?.Failing(BackgroundJobIds.QualityGrading, ex, null);
             },
             ct);
@@ -131,11 +120,11 @@ public class QualityGradingBackgroundService(
 
         // Drop songs still inside their post-failure backoff, and prune entries that have expired.
         var now = DateTime.UtcNow;
-        _failureBackoff.Prune(now);
+        FailureBackoff.Prune(now);
 
         var needsGrading = candidates.Where(c =>
         {
-            if (_failureBackoff.IsBackingOff(c.Id, now)) return false;
+            if (FailureBackoff.IsBackingOff(c.Id, now)) return false;
             // A prompt-version or model change is NOT auto-regraded here: it would re-grade the whole
             // library on every config bump. Such grades are surfaced as "outdated" in the API and
             // regraded only on an explicit manual / "regrade outdated" action (force:false still lets
@@ -146,73 +135,16 @@ public class QualityGradingBackgroundService(
 
         if (needsGrading.Count > 0)
         {
-            channel.EnqueueRange(needsGrading, force: false);
-            logger.LogInformation("Auto-grade sweep enqueued {Count} songs", needsGrading.Count);
+            Channel.EnqueueRange(needsGrading, force: false);
+            Logger.LogInformation("Auto-grade sweep enqueued {Count} songs", needsGrading.Count);
         }
 
         return needsGrading.Count;
     }
 
-    private async Task RunWorkerAsync(int workerId, CancellationToken ct)
-    {
-        await foreach (var item in channel.Reader.ReadAllAsync(ct))
-        {
-            var runCompleted = false;
-            try
-            {
-                if (ct.IsCancellationRequested) break;
-
-                await _rateGate.WaitAsync(options.CurrentValue.RequestsPerSecond, ct);
-                var result = await gradingService.GradeSongAsync(item.SongId, item.Force, ct);
-
-                switch (result.Outcome)
-                {
-                    case GradeOutcome.Graded:
-                        Interlocked.Exchange(ref _warnedNotConfigured, 0);
-                        _failureBackoff.Clear(item.SongId); // recovered — clear any backoff
-                        progressTracker.IncrementGraded();
-                        break;
-                    case GradeOutcome.NotConfigured:
-                        // Throttle: warn once per "not configured" streak so logs explain the no-op
-                        // (the queue can hold hundreds of items) without flooding.
-                        if (Interlocked.Exchange(ref _warnedNotConfigured, 1) == 0)
-                            logger.LogWarning(
-                                "Quality grading is enqueued but not configured — skipping. Set QualityGrading:ApiKey (env QualityGrading__ApiKey) to enable grading.");
-                        progressTracker.IncrementSkipped();
-                        break;
-                    case GradeOutcome.Skipped:
-                    case GradeOutcome.NotFound:
-                        progressTracker.IncrementSkipped();
-                        break;
-                    default:
-                        BackOff(item.SongId);
-                        progressTracker.RecordError(result.ErrorCode ?? "error", result.Error);
-                        progressTracker.IncrementFailed();
-                        break;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                BackOff(item.SongId);
-                logger.LogWarning(ex, "Quality grading worker {WorkerId} failed on song {SongId}", workerId, item.SongId);
-                progressTracker.RecordError("error", ex.Message);
-                progressTracker.IncrementFailed();
-            }
-            finally
-            {
-                runCompleted = channel.MarkProcessed(item.SongId);
-            }
-
-            // The call that drained the last in-flight item closes the grading run — capture a
-            // timeline snapshot so fresh AI scores land on the performance timeline.
-            if (runCompleted)
-                await CaptureGradingSnapshotAsync(ct);
-        }
-    }
+    // The call that drained the last in-flight item closes the grading run — capture a
+    // timeline snapshot so fresh AI scores land on the performance timeline.
+    protected override Task OnRunCompletedAsync(CancellationToken ct) => CaptureGradingSnapshotAsync(ct);
 
     private async Task CaptureGradingSnapshotAsync(CancellationToken ct)
     {
@@ -228,11 +160,7 @@ public class QualityGradingBackgroundService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to capture grading snapshot");
+            Logger.LogWarning(ex, "Failed to capture grading snapshot");
         }
     }
-
-    /// <summary>Marks a song as recently-failed so the auto-sweep skips it for the backoff window.</summary>
-    private void BackOff(int songId) =>
-        _failureBackoff.MarkFailed(songId, TimeSpan.FromSeconds(options.CurrentValue.FailureBackoffSeconds));
 }
