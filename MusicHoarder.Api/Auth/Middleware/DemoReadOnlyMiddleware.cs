@@ -30,10 +30,12 @@ public sealed class DemoReadOnlyMiddleware
     // deliberately NOT here. Everything else that mutates state is off-limits.
     // Each is one whole path, never a prefix: a prefix would hand the demo any route added later
     // whose path merely starts like one of these.
+    private static readonly Regex LogoutPattern = Exact("/api/auth/logout");
+
     private static readonly Regex[] AllowlistedWritePatterns =
     [
         Exact("/api/auth/demo-login"),
-        Exact("/api/auth/logout"),
+        LogoutPattern,
         Exact("/api/auth/switch"),
         Exact("/api/auth/request-link"),
         Exact("/api/auth/consume"),
@@ -68,7 +70,9 @@ public sealed class DemoReadOnlyMiddleware
         }
 
         if (IsSafeMethod(context.Request.Method)
-            || (HttpMethods.IsPost(context.Request.Method) && IsAllowlistedWrite(context.Request.Path.Value)))
+            || (HttpMethods.IsPost(context.Request.Method)
+                && IsAllowlistedWrite(context.Request.Path.Value)
+                && !IsLogoutAllRequest(context.Request)))
         {
             await _next(context);
             return;
@@ -87,6 +91,22 @@ public sealed class DemoReadOnlyMiddleware
         foreach (var pattern in AllowlistedWritePatterns)
         {
             if (pattern.IsMatch(path))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsLogoutAllRequest(HttpRequest request)
+    {
+        if (!LogoutPattern.IsMatch(request.Path.Value ?? string.Empty))
+            return false;
+
+        if (!request.Query.TryGetValue("all", out var values))
+            return false;
+
+        foreach (var value in values)
+        {
+            if (bool.TryParse(value, out var all) && all)
                 return true;
         }
         return false;
