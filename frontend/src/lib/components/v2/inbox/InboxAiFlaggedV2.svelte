@@ -33,6 +33,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
@@ -548,19 +549,31 @@
                       </p>
                     {/if}
                     {#if selected.issues.length > 0}
-                      <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
-                        {#each selected.issues as issue (issue.code)}
-                          {@const sev = SEVERITY[severityOf(issue.severity)]}
-                          <span
-                            class="text-muted-foreground flex items-center gap-1.5 text-[12px]"
-                            title={[issue.code, issue.detail].filter(Boolean).join(' — ')}
-                          >
-                            <sev.icon class="{sev.text} size-3.5" aria-hidden="true" />
-                            {issueLabel(issue.code)}
-                            <span class="text-muted-foreground-dim">{sev.word.toLowerCase()}</span>
-                          </span>
-                        {/each}
-                      </div>
+                      <Tooltip.Provider delayDuration={150}>
+                        <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
+                          {#each selected.issues as issue (issue.code)}
+                            {@const sev = SEVERITY[severityOf(issue.severity)]}
+                            {@const detailText = [issue.code, issue.detail]
+                              .filter(Boolean)
+                              .join(' — ')}
+                            <Tooltip.Root>
+                              <Tooltip.Trigger
+                                type="button"
+                                class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                              >
+                                <sev.icon class="{sev.text} size-3.5" aria-hidden="true" />
+                                {issueLabel(issue.code)}
+                                <span class="text-muted-foreground-dim"
+                                  >{sev.word.toLowerCase()}</span
+                                >
+                              </Tooltip.Trigger>
+                              <Tooltip.Content side="top" align="start" class="max-w-sm text-left">
+                                {detailText}
+                              </Tooltip.Content>
+                            </Tooltip.Root>
+                          {/each}
+                        </div>
+                      </Tooltip.Provider>
                     {/if}
                   </div>
                 </div>

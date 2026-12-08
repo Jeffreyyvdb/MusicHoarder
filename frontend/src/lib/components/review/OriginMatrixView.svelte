@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check } from '@lucide/svelte';
   import type { OriginMatrix } from '#lib/review-helpers.ts';
   import { cn } from '#lib/utils.ts';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -25,7 +26,8 @@
           {#each matrix.columns as col (col.key)}
             <Table.Head class="border-border min-w-[140px] border-b px-3 py-2.5">
               <div class="flex items-center gap-1.5">
-                <span class="size-2 rounded-full" style="background: {col.color}"></span>
+                <span class="size-2 rounded-full" style="background: {col.color}" aria-hidden="true"
+                ></span>
                 <span class="text-[12px] font-semibold">{col.label}</span>
               </div>
             </Table.Head>
@@ -56,13 +58,26 @@
                   <div
                     class={cn(
                       'relative rounded-md px-2.5 py-2 text-[13px] break-words',
-                      cell.winning && 'border-primary bg-primary/10 border'
+                      cell.winning && 'border-primary bg-primary/10 border forced-colors:border-2'
                     )}
                   >
-                    {#if cell.pct != null}
-                      <span class="text-primary absolute top-1 right-1.5 font-mono text-[11px]"
-                        >{cell.pct}%</span
-                      >
+                    {#if cell.winning || cell.pct != null}
+                      <div class="mb-0.5 flex items-center justify-between gap-1.5">
+                        {#if cell.winning}
+                          <span
+                            class="text-primary inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-wide uppercase"
+                          >
+                            <Check class="size-3 shrink-0" aria-hidden="true" />
+                            <span aria-hidden="true">Selected</span>
+                            <span class="sr-only">Selected value</span>
+                          </span>
+                        {:else}
+                          <span></span>
+                        {/if}
+                        {#if cell.pct != null}
+                          <span class="text-primary font-mono text-[11px]">{cell.pct}%</span>
+                        {/if}
+                      </div>
                     {/if}
                     <span class={cn(cell.value.length > 18 && 'font-mono text-[11px]')}
                       >{cell.value}</span

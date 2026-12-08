@@ -355,6 +355,7 @@
             <li>
               <ChatMessageView
                 {message}
+                senderName={title}
                 continues={continuesRun(previous, message) && !startsDay(previous, message)}
                 lastOfRun={!next || !continuesRun(message, next) || startsDay(message, next)}
                 onadd={canRequest ? addToLibrary : undefined}
