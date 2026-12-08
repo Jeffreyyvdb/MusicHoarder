@@ -1520,7 +1520,7 @@
   initial-value: 0px;
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button) {
+  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] [data-mh-vol-mute]) {
   --travel: 11px;
   --mh-lift: var(--travel);
   --cap-lit: 0.18;
@@ -1545,7 +1545,10 @@
   transition: --mh-lift 140ms cubic-bezier(0.45, 0, 0.15, 1);
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button)::before {
+  :is(
+    [data-mh-console-like] > [data-slot='button'],
+    [data-mh-np='volume'] [data-mh-vol-mute]
+  )::before {
   --wall: max(0px, var(--mh-lift));
   content: '';
   position: absolute;
@@ -1571,7 +1574,7 @@
   translate: 0 calc(var(--mh-lift) * -1);
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button)
+  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] [data-mh-vol-mute])
   > svg {
   width: 16px;
   height: 16px;
@@ -1581,7 +1584,7 @@
 :root[data-mh-skin='hardware']
   :is(
     [data-mh-console-like] > [data-slot='button'][aria-pressed='true'],
-    [data-mh-np='volume'] [data-muted] > button
+    [data-mh-np='volume'] [data-muted] > [data-mh-vol-mute]
   ) {
   --mh-lift: 0px;
   --cap-lit: 0.07;
@@ -1589,7 +1592,10 @@
   --cap-shade: inset 0 2px 6px rgb(0 0 0 / 0.5);
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button):active {
+  :is(
+    [data-mh-console-like] > [data-slot='button'],
+    [data-mh-np='volume'] [data-mh-vol-mute]
+  ):active {
   --mh-lift: -1px;
   --cap-lit: 0.05;
   --cap: linear-gradient(180deg, #2a2a28, #1b1b1a);
@@ -1599,14 +1605,14 @@
   [data-mh-console-like]
   > [data-slot='button'][aria-pressed='true']
   > svg,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > button > svg {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > [data-mh-vol-mute] > svg {
   color: #ff8a5c;
 }
 
 /* The legends, each with the LED its key lights. Mute's and the knob's are printed by the control
    itself (the app has no words there), so they hang under it. */
 :root[data-mh-skin='hardware'] [data-mh-console-like] > small,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after,
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after,
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider'] > div::after {
   color: var(--mh-legend, var(--muted-foreground));
   font-size: 9px;
@@ -1616,7 +1622,7 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after,
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after,
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']::after,
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider'] > div::after {
   position: absolute;
@@ -1624,18 +1630,18 @@
   translate: -50% 0;
 }
 :root[data-mh-skin='hardware'] [data-mh-console-like] > small,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after {
   padding-inline-start: 10px;
   background: radial-gradient(circle at 2.5px 50%, var(--mh-led-off) 0 2.5px, transparent 3px);
 }
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after {
   content: 'Mute';
   top: calc(100% + 7px);
 }
 :root[data-mh-skin='hardware']
   [data-mh-console-like]:has(> [data-slot='button'][aria-pressed='true'])
   > small,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > button::after {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > [data-mh-vol-mute]::after {
   background: radial-gradient(
     circle at 2.5px 50%,
     var(--mh-led) 0 2.5px,
@@ -1668,7 +1674,11 @@
   /* Room for the number and the name. */
   margin-bottom: calc(var(--gap) * 2 + var(--num-h) + 14px);
   border-radius: 50%;
-  cursor: ns-resize;
+  cursor: pointer;
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']:hover::before,
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']:focus-visible::before {
+  filter: drop-shadow(0 0 2px rgb(196 42 8 / 0.35));
 }
 /* The ticks reach from 80% of the dial's radius to its edge, 1px and 2px wide there. */
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']::before {
@@ -1729,6 +1739,38 @@
   /* The fill is sized by an inline transform, which only !important can take back. */
   transform: none !important;
   rotate: calc(var(--np-volume) * 270deg - 135deg);
+}
+/* Stacked +/- single-pointer step buttons beside the FlatKnob (WCAG 2.2 SC 2.5.7 / 2.5.8). */
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-steps] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--mh-knob, 72px);
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-step] {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--card-elevated), var(--surface-sunken));
+  color: var(--foreground);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 1px 2px rgb(0 0 0 / 0.16),
+    0 0 0 1px rgb(0 0 0 / 0.12);
+  transition:
+    transform 100ms ease,
+    box-shadow 100ms ease;
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-step]:hover {
+  color: var(--primary);
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-step]:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.2),
+    0 0 0 1px rgb(0 0 0 / 0.14);
 }
 
 :root[data-mh-skin='hardware'] [data-mh-console-scrub] {
