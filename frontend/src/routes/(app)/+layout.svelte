@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { readPendingShare } from '#lib/chat/pending-share.ts';
@@ -18,7 +19,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
-  import { can, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
   import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
   import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
@@ -43,6 +44,7 @@
   // more: the ordinary endpoints already return their own rows plus whatever was shared with
   // them. This flag only hides administration chrome that would render empty or 403.
   const isFriendSession = $derived(!isAdmin(page.data.user));
+  const canRequest = $derived(canRequestMusic(page.data.user));
 
   const WIDGET_SHELF_DELAY_MS = 5000;
 
@@ -374,6 +376,13 @@
   load={() => import('#lib/components/chat/SendToSheet.svelte')}
   onError={() => (sendTo.open = false)}
 />
+{#if canRequest}
+  <LazyOverlay
+    active={addLinkDialog.isOpen}
+    load={() => import('#lib/components/v2/AddFromUrlDialog.svelte')}
+    onError={() => addLinkDialog.close()}
+  />
+{/if}
 
 {#if !isFriendSession}
   <LazyOverlay

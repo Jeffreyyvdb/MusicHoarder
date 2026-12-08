@@ -5,7 +5,6 @@
   import { ArrowUp, Loader2, MessageCircle, TriangleAlert } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import AddFromUrlDialog from '#lib/components/v2/AddFromUrlDialog.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
@@ -26,6 +25,7 @@
     startsDay
   } from '#lib/chat/chat-text.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -62,8 +62,6 @@
   let sending = $state(false);
   let scroller = $state<HTMLElement | null>(null);
   let field = $state<HTMLTextAreaElement | null>(null);
-  let addUrl = $state<string | null>(null);
-  let addOpen = $state(false);
 
   const title = $derived(conversation ? conversationTitle(conversation) : 'Chat');
   const meta = $derived(admin ? (conversation?.members[0]?.email ?? undefined) : undefined);
@@ -243,8 +241,7 @@
   }
 
   function addToLibrary(url: string) {
-    addUrl = url;
-    addOpen = true;
+    addLinkDialog.open({ initialUrl: url });
   }
 
   // ── Phone: the composer in the tab bar's slot, above the keyboard ────────────────────────────
@@ -400,7 +397,3 @@
     {@render composer()}
   {/if}
 </div>
-
-{#if canRequest}
-  <AddFromUrlDialog bind:open={addOpen} initialUrl={addUrl} />
-{/if}

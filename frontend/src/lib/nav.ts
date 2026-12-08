@@ -354,15 +354,6 @@ export const NAV_GROUPS: NavGroup[] = [
         href: '/wishlist',
         icon: Gift,
         keywords: 'wanted missing acquire soulseek'
-      },
-      {
-        // Not the Playlists you play (Listen's) — it mirrors Spotify collections as .m3u8 files
-        // for Navidrome / Plex / Jellyfin, whether or not they were collected.
-        id: 'playlist-sync',
-        label: 'Playlist sync',
-        href: '/playlist-sync',
-        icon: FileMusic,
-        keywords: 'playlists m3u8 export mirror navidrome plex jellyfin'
       }
     ]
   },
@@ -455,6 +446,15 @@ export const NAV_GROUPS: NavGroup[] = [
           'share links public shared url clicks opens views visitors analytics revoke tiktok'
       },
       {
+        // Not the Playlists you play (Listen's) — it mirrors Spotify collections as .m3u8 files
+        // for Navidrome / Plex / Jellyfin, whether or not they were collected.
+        id: 'playlist-sync',
+        label: 'Playlist sync',
+        href: '/playlist-sync',
+        icon: FileMusic,
+        keywords: 'playlists m3u8 export mirror navidrome plex jellyfin'
+      },
+      {
         // Downloads reported as wrong from a track's ⋯ menu, kept to learn which sources fail.
         id: 'reports',
         label: 'Reported downloads',
@@ -524,9 +524,8 @@ const DEMO_GROUPS: NavGroup[] = NAV_GROUPS.map((g) => ({
 /**
  * Add pages a member who may request music does not see, by nav item id:
  * - `spotify`: reads the library owner's connected Spotify account.
- * - `playlist-sync`: the instance's Navidrome .m3u8 export.
  */
-export const REQUESTER_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['spotify', 'playlist-sync']);
+export const REQUESTER_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['spotify']);
 
 /** A member holding DownloadMusic: Listen, Chats and a trimmed Add. A constant, so it is referentially stable. */
 const REQUESTER_GROUPS: NavGroup[] = NAV_GROUPS.filter(

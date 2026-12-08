@@ -46,7 +46,7 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/overview', 'listen'],
   ['/performance', 'manage'],
   ['/pipeline', 'manage'],
-  ['/playlist-sync', 'add'],
+  ['/playlist-sync', 'manage'],
   ['/playlists', 'listen'],
   ['/playlists/7', 'listen'],
   ['/listening', 'listen'],
@@ -109,6 +109,13 @@ describe('NAV_GROUPS', () => {
     expect(labels.get('dupe-artists')).toBe('Artist names');
     expect(labels.get('dupe-albums')).toBe('Album names');
     expect(labels.get('performance')).toBe('Performance');
+  });
+
+  it('lists only music acquisition routes under Add and places Playlist sync under Manage', () => {
+    const add = NAV_GROUPS.find((g) => g.id === 'add');
+    const manage = NAV_GROUPS.find((g) => g.id === 'manage');
+    expect(add?.items.map((i) => i.id)).toEqual(['discover', 'spotify', 'following', 'wishlist']);
+    expect(manage?.items.map((i) => i.id)).toContain('playlist-sync');
   });
 
   it('roots each group at its hub, and every hub resolves inside its own group', () => {
@@ -702,6 +709,7 @@ describe('backFor', () => {
     expect(back('/inbox?tab=review', admin)).toEqual({ label: 'Inbox', href: '/inbox' });
     expect(back('/discover', demo)).toEqual({ label: 'Add', href: '/add' });
     expect(back('/pipeline', admin)).toEqual({ label: 'Manage', href: '/manage' });
+    expect(back('/playlist-sync', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings', admin)).toEqual({ label: 'Manage', href: '/manage' });
   });
 
