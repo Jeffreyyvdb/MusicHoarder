@@ -15,7 +15,14 @@ cd frontend && bun run check    # svelte-check + TypeScript
 cd frontend && bun run lint     # oxfmt --check, oxlint (with this repo's local/* rules), markup checks
 cd frontend && bun run format   # oxfmt in place
 cd frontend && bun run test     # vitest
+bash scripts/check-aspire-compose-drift.sh  # verify generated compose files match AppHost env keys
+bash scripts/install-git-hooks.sh           # enable local git hooks (sets git config core.hooksPath .githooks)
 ```
+
+Local git hooks in `.githooks/` are configured automatically by `dotnet build` (`Directory.Build.props`) and `bun install` in `frontend/` via `scripts/install-git-hooks.sh` (or manually via `git config core.hooksPath .githooks`):
+- `.githooks/commit-msg` validates Conventional Commit subjects locally on `git commit` (allowing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits).
+- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, and `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes.
+- Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
 Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover. Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
 

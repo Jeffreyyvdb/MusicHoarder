@@ -35,6 +35,9 @@ See `README.md` for the architecture overview and configuration details.
 Please make sure these pass before opening a PR — CI runs the same checks.
 
 ```bash
+# Aspire compose drift (verifies generated compose files carry AppHost env keys)
+bash scripts/check-aspire-compose-drift.sh
+
 # API tests (xUnit, in-memory EF provider — no Postgres/Docker required)
 dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
 
@@ -44,6 +47,20 @@ bun run check   # svelte-check + TypeScript
 bun run lint    # oxlint, type-aware
 bun run build   # SvelteKit + adapter-node build
 ```
+
+## Git hooks
+
+Native git hooks live in `.githooks/` and are enabled automatically on your first local `dotnet build` (via `Directory.Build.props`) or `bun install` in `frontend/`. To enable them manually:
+
+```bash
+bash scripts/install-git-hooks.sh
+# Equivalent to: git config core.hooksPath .githooks
+```
+
+- **`.githooks/commit-msg`**: checks that your commit subject follows Conventional Commits (matching `.github/workflows/pr-title.yml`), while allowing standard `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits.
+- **`.githooks/pre-push`**: runs fast, path-scoped checks before pushing — `scripts/check-aspire-compose-drift.sh` for AppHost/compose edits, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` edits, and `oxfmt`/`oxlint`/`tsrs` for `frontend/` edits.
+
+If you need to bypass a hook temporarily (for example, pushing a WIP branch), pass `--no-verify` to `git commit` or `git push`. CI still runs the full check suite and PR title validation.
 
 ## Commit messages
 
