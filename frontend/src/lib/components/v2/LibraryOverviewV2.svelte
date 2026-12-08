@@ -10,6 +10,7 @@
     Music2
   } from '@lucide/svelte';
   import { page } from '$app/state';
+  import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -67,7 +68,13 @@
     scanning = true;
     try {
       const res = await triggerEnrichmentScan();
-      if (res.ok) pipelineOverlay.setOpen(true);
+      if (res.ok) {
+        pipelineOverlay.setOpen(true);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to start library scan');
     } finally {
       scanning = false;
     }

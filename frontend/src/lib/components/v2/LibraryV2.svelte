@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
+  import { toast } from 'svelte-sonner';
   import { afterNavigate } from '$app/navigation';
   import { isFavouritesView } from '#lib/nav.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -157,7 +158,13 @@
     scanning = true;
     try {
       const res = await triggerEnrichmentScan();
-      if (res.ok) pipelineOverlay.setOpen(true);
+      if (res.ok) {
+        pipelineOverlay.setOpen(true);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to start library scan');
     } finally {
       scanning = false;
     }
@@ -200,6 +207,13 @@
     if (value) url.searchParams.set('f', value);
     else url.searchParams.delete('f');
     // A replace, not a page: Back must leave Tracks, not step through chip states.
+    void replaceUrl(url.pathname + url.search);
+  }
+
+  function clearBrowseFilter() {
+    const url = new URL(page.url.href);
+    url.searchParams.delete('year');
+    url.searchParams.delete('artist');
     void replaceUrl(url.pathname + url.search);
   }
 
@@ -1195,6 +1209,22 @@
       hint="Each filter's number is what it would leave, so a zero is the dead end."
       action={{ label: 'Clear filters', onclick: () => listView.clearFilters() }}
     />
+  {:else if browse && trackListBase.length > 0}
+    <EmptyState
+      icon={ListMusic}
+      title={browse.artist
+        ? `No tracks by ${browseFilterLabel(browse)}`
+        : browse.yearUnknown
+          ? 'No tracks without a year'
+          : `No tracks from ${browseFilterLabel(browse)}`}
+      hint={browse.artist
+        ? 'No tracks in your library match this artist filter.'
+        : 'No tracks in your library match this year filter.'}
+      action={{
+        label: browse.artist ? 'Clear artist filter' : 'Clear year filter',
+        onclick: clearBrowseFilter
+      }}
+    />
   {:else}
     <EmptyState
       icon={ListMusic}
@@ -1222,6 +1252,15 @@
       icon={Disc3}
       title="No unreleased albums"
       action={{ label: 'Show all albums', onclick: () => (unreleasedOnly = false) }}
+    />
+  {:else if browse && allAlbums.length > 0}
+    <EmptyState
+      icon={Disc3}
+      title={browse.yearUnknown
+        ? 'No albums without a year'
+        : `No albums from ${browseFilterLabel(browse)}`}
+      hint="No albums in your library match this year filter."
+      action={{ label: 'Clear year filter', onclick: clearBrowseFilter }}
     />
   {:else}
     <EmptyState
