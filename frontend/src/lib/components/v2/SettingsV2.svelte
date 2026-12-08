@@ -87,6 +87,7 @@
   } from '#lib/api-client.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { formatDate, formatFileSize } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
@@ -119,7 +120,9 @@
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
   const demo = $derived(isDemo(user));
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
 
   const visible = $derived(visibleSections(user));
   // Two panes need room for both. Below this width the section column would be narrower than a

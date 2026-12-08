@@ -540,8 +540,11 @@ async function requestJsonIfChanged<T>(path: string, etag: string | null): Promi
 
 // The running build's version (clean semver, matching the GitHub release / Docker tag). Accepts an
 // optional fetch so the root layout load can pass SvelteKit's instance (required during SSR).
-export async function getVersion(fetchFn: typeof fetch = fetch): Promise<string> {
-  const response = await fetchFn(`${API_PREFIX}/api/version`, { cache: 'no-store' });
+export async function getVersion(fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<string> {
+  const response = await fetchFn(`${API_PREFIX}/api/version`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs)
+  });
   if (!response.ok) throw new Error(`Request failed for /api/version: ${response.status}`);
   const body = (await response.json()) as { version: string };
   return body.version;

@@ -16,6 +16,7 @@
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
@@ -214,7 +215,7 @@
       return user ? { id: user.id, role: user.role, isAdmin: isAdmin(user) } : null;
     });
     const offClient = setLoopingContext('client', () => ({
-      version: page.data.appVersion ?? null,
+      version: appVersionStore.current ?? page.data.appVersion ?? null,
       shell: nativePlatform() ?? (isInstalledApp() ? 'installed-web-app' : 'browser')
     }));
     const offPlayer = setLoopingContext('player', () => ({

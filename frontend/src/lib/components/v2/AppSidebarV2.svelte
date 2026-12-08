@@ -5,6 +5,7 @@
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { navGroupsFor, resolveNav, type NavGroupId, type NavItem } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
@@ -14,8 +15,10 @@
   import { cn } from '#lib/utils.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
 
-  // The running build's version (clean semver), surfaced by the root layout load.
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  // The running build's version (clean semver), warmed asynchronously after mount.
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
 
   // ── v2 information architecture ───────────────────────────────────────────
   // Four groups — Listen / Inbox / Add / Manage — each with its items listed flush beneath
