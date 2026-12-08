@@ -38,7 +38,9 @@
     type DiscoverResolveResult
   } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { discoverSearchAnnouncement } from '#lib/announcements.ts';
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatCompactCount } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
@@ -58,6 +60,7 @@
 
   let searchQuery = $state('');
   let debouncedSearch = $state('');
+  let hadSearch = $state(false);
 
   // ── Detail state ──────────────────────────────────────────────────────────
   // The open playlist is a page of its own: /discover?playlist=spotify:<id>, a push from the grid,
@@ -135,7 +138,13 @@
       playlists = res.playlists;
     } catch (err) {
       if (token !== playlistsReq) return;
-      if (!quiet) playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
+      if (!quiet) {
+        playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
+        liveAnnouncer.announce(playlistsError, {
+          politeness: 'assertive',
+          channel: 'discover-error'
+        });
+      }
     } finally {
       if (token === playlistsReq && !quiet) loadingPlaylists = false;
     }
@@ -156,7 +165,9 @@
   $effect(() => {
     const q = searchQuery;
     const id = setTimeout(() => {
-      debouncedSearch = q.trim();
+      const trimmed = q.trim();
+      if (trimmed) hadSearch = true;
+      debouncedSearch = trimmed;
     }, 300);
     return () => clearTimeout(id);
   });
@@ -179,7 +190,13 @@
       detail = res;
     } catch (err) {
       if (token !== detailReq) return;
-      if (!quiet) detailError = err instanceof Error ? err.message : 'Failed to load playlist';
+      if (!quiet) {
+        detailError = err instanceof Error ? err.message : 'Failed to load playlist';
+        liveAnnouncer.announce(detailError, {
+          politeness: 'assertive',
+          channel: 'discover-detail-error'
+        });
+      }
     } finally {
       if (token === detailReq && !quiet) loadingDetail = false;
     }
@@ -342,6 +359,15 @@
     if (loadingPlaylists) return null;
     const n = `${playlists.length} playlist${playlists.length === 1 ? '' : 's'}`;
     return debouncedSearch ? `${n} matching “${debouncedSearch}”` : `Most followed · ${n}`;
+  });
+
+  const searchStatusText = $derived.by(() => {
+    if (loadingPlaylists || playlistsError) return null;
+    if (debouncedSearch) return discoverSearchAnnouncement(debouncedSearch, playlists.length);
+    if (hadSearch) {
+      return `Showing ${playlists.length} ${playlists.length === 1 ? 'playlist' : 'playlists'}.`;
+    }
+    return null;
   });
 
   // The cover's tint fills an empty cover (no artwork) — identity lives in the art.
@@ -581,6 +607,7 @@
         meta={gridMeta}
         metaFrom="lg"
         matches={{ shown: playlists.length, total: playlists.length }}
+        statusText={searchStatusText}
       >
         {#snippet search()}
           <SearchField bind:value={searchQuery} label="Search playlists" />

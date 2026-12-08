@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { poll } from '#lib/poll.ts';
   import { fetchLibraryAvailability, type LibraryAvailability } from '#lib/api-client.ts';
+  import { libraryOfflineAnnouncement } from '#lib/announcements.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   const POLL_INTERVAL_MS = 15_000;
 
@@ -30,6 +32,18 @@
     return parts.join(' and ');
   });
 
+  let lastAnnounced: string | null = null;
+  $effect(() => {
+    if (!offline || !offlineLabel) {
+      lastAnnounced = null;
+      return;
+    }
+    const message = libraryOfflineAnnouncement(offlineLabel);
+    if (message === lastAnnounced) return;
+    lastAnnounced = message;
+    liveAnnouncer.announce(message, { politeness: 'assertive', channel: 'banner-offline' });
+  });
+
   async function refresh(): Promise<void> {
     try {
       availability = await fetchLibraryAvailability();
@@ -49,7 +63,6 @@
 -->
 {#if offline}
   <div
-    aria-live="polite"
     data-mh-banner=""
     class="border-separator text-muted-foreground flex min-h-9 shrink-0 items-center gap-2.5 border-b px-4 py-1.5 text-[13px] sm:px-7"
   >
