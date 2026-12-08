@@ -83,15 +83,15 @@ public class AlbumProjectionInvariantTests
     public void A_card_year_is_the_earliest_positive_year_of_its_tracks()
     {
         foreach (var rows in Libraries(YearDomain, InvariantKit.Deep ? 3 : 2))
-        foreach (var merge in new[] { false, true })
-        foreach (var card in AlbumProjection.Build(rows, merge))
-        {
-            var positive = rows.Where(r => card.TrackIds.Contains(r.Id) && r.Year is > 0).Select(r => r.Year!.Value).ToList();
-            if (positive.Count > 0)
-                Assert.Equal(positive.Min(), card.Year);
-            else
-                Assert.True(card.Year is null or 0, $"a card with no positive year shows {card.Year}");
-        }
+            foreach (var merge in new[] { false, true })
+                foreach (var card in AlbumProjection.Build(rows, merge))
+                {
+                    var positive = rows.Where(r => card.TrackIds.Contains(r.Id) && r.Year is > 0).Select(r => r.Year!.Value).ToList();
+                    if (positive.Count > 0)
+                        Assert.Equal(positive.Min(), card.Year);
+                    else
+                        Assert.True(card.Year is null or 0, $"a card with no positive year shows {card.Year}");
+                }
     }
 
     [Fact]

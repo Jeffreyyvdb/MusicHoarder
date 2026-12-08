@@ -152,10 +152,10 @@ public class IndexService(
         var videoDirectoryPrefix = NestedVideoDirectoryPrefix(rootPrefix, opts);
 
         foreach (var file in Directory.EnumerateFiles(directoryPath, "*.*", new EnumerationOptions
-                 {
-                     IgnoreInaccessible = true,
-                     RecurseSubdirectories = true
-                 }))
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = true
+        }))
         {
             cancellationToken.ThrowIfCancellationRequested();
 

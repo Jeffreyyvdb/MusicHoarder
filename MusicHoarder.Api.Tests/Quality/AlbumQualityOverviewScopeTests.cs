@@ -114,31 +114,31 @@ public class AlbumQualityOverviewScopeTests
 
     private static CanonicalAlbum Album(int id, string artist, string album,
         CanonicalAlbumStatus status = CanonicalAlbumStatus.Fetched) => new()
-    {
-        Id = id,
-        ArtistKey = TitleNormalizer.NormalizeForSearch(artist),
-        AlbumKey = TitleNormalizer.NormalizeForSearch(album),
-        DisplayArtist = artist,
-        DisplayTitle = album,
-        Status = status,
-    };
+        {
+            Id = id,
+            ArtistKey = TitleNormalizer.NormalizeForSearch(artist),
+            AlbumKey = TitleNormalizer.NormalizeForSearch(album),
+            DisplayArtist = artist,
+            DisplayTitle = album,
+            Status = status,
+        };
 
     private static SongMetadata Song(Guid owner, string artist, string album, string path,
         EnrichmentStatus status = EnrichmentStatus.Matched, bool deleted = false, bool synthetic = false) => new()
-    {
-        OwnerUserId = owner,
-        SourcePath = path,
-        FileName = Path.GetFileName(path),
-        Extension = ".flac",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Album = album,
-        EnrichmentStatus = status,
-        IsSynthetic = synthetic,
-        DeletedAtUtc = deleted ? DateTime.UtcNow : null,
-    };
+        {
+            OwnerUserId = owner,
+            SourcePath = path,
+            FileName = Path.GetFileName(path),
+            Extension = ".flac",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            Album = album,
+            EnrichmentStatus = status,
+            IsSynthetic = synthetic,
+            DeletedAtUtc = deleted ? DateTime.UtcNow : null,
+        };
 
     private sealed class StubOptions : IOptionsMonitor<QualityGradingOptions>
     {

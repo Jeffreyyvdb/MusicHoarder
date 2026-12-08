@@ -144,15 +144,15 @@ public class AlbumQualityEndpointsTests
     private static CanonicalAlbumQualityGrade Grade(
         int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
         int? promptVersion = null, string? model = CurrentModel) => new()
-    {
-        CanonicalAlbumId = albumId,
-        OwnerUserId = WellKnownUsers.OwnerId,
-        Verdict = verdict,
-        Score = score,
-        PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
-        Model = model,
-        GradedAtUtc = at ?? DateTime.UtcNow,
-    };
+        {
+            CanonicalAlbumId = albumId,
+            OwnerUserId = WellKnownUsers.OwnerId,
+            Verdict = verdict,
+            Score = score,
+            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            Model = model,
+            GradedAtUtc = at ?? DateTime.UtcNow,
+        };
 
     private static MusicHoarderDbContext NewContext() =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()

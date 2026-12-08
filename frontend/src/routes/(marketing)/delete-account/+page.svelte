@@ -6,4 +6,4 @@
 </script>
 
 <JsonLd data={buildProsePageSchema(deleteAccountPage)} />
-<ProsePageView page={deleteAccountPage} eyebrow="Account · Deletion" />
+<ProsePageView page={deleteAccountPage} />

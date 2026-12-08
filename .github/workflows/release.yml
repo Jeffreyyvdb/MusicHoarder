@@ -259,6 +259,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     outputs:
       version: ${{ steps.ship.outputs.version }}
       apk_name: ${{ steps.apk.outputs.apk_name }}
@@ -382,11 +384,32 @@ jobs:
             echo "apk_artifact=musichoarder-apk-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Upload the APK as a job artifact
+          # Generate SHA-256 checksums using a relative filename so `sha256sum -c SHA256SUMS`
+          # works in any download directory (covers both signed release and debug fallback APKs).
+          CHECKSUMS="$RUNNER_TEMP/SHA256SUMS"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")") > "$CHECKSUMS"
+          cat "$CHECKSUMS"
+          echo "checksums=$CHECKSUMS" >> "$GITHUB_OUTPUT"
+
+      - name: Attest Android APK build provenance
+        if: steps.ship.outputs.version != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.apk.outputs.apk }}
+
+      - name: Attest Android App Bundle build provenance
+        if: steps.apk.outputs.aab != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.apk.outputs.aab }}
+
+      - name: Upload the APK and checksums as a job artifact
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ steps.apk.outputs.apk_artifact }}
-          path: ${{ steps.apk.outputs.apk }}
+          path: |
+            ${{ steps.apk.outputs.apk }}
+            ${{ steps.apk.outputs.checksums }}
           retention-days: 7
           if-no-files-found: error
 
@@ -420,13 +443,14 @@ jobs:
           name: ${{ needs.build-android.outputs.apk_artifact }}
           path: ${{ runner.temp }}/android-apk
 
-      - name: Attach APK to the release
+      - name: Attach APK and checksums to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build-android.outputs.version }}
           APK: ${{ runner.temp }}/android-apk/${{ needs.build-android.outputs.apk_name }}
-        run: gh release upload "v$VERSION" "$APK" --clobber
+          CHECKSUMS: ${{ runner.temp }}/android-apk/SHA256SUMS
+        run: gh release upload "v$VERSION" "$APK" "$CHECKSUMS" --clobber
 
       - name: Download the App Bundle artifact
         if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'

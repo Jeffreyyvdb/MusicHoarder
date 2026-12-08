@@ -526,7 +526,7 @@
                     <Badge
                       variant="warning"
                       class="min-h-0 shrink-0 px-1.5 py-px"
-                      title="Enrichment uncertain — needs review">Review</Badge
+                      title="Match uncertain — needs review">Review</Badge
                     >
                   {/if}
                 </div>

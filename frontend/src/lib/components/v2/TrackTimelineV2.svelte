@@ -278,7 +278,7 @@
       case 'Downloading':
         return 'Downloading…';
       case 'AwaitingIngest':
-        return 'Awaiting ingest…';
+        return 'Waiting to scan…';
       default:
         return 'Queued…';
     }

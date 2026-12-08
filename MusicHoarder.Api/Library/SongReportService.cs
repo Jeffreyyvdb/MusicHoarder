@@ -161,32 +161,32 @@ public class SongReportService(
 
     private static SongReport Snapshot(
         Guid ownerId, SongMetadata song, WishlistItem? item, SongReportReason reason, string? note, DateTime now) => new()
-    {
-        OwnerUserId = ownerId,
-        SongId = song.Id,
-        Reason = reason,
-        Note = Clip(string.IsNullOrWhiteSpace(note) ? null : note.Trim(), 1000),
-        Title = Clip(song.Title, 512),
-        Artist = Clip(song.Artist, 512),
-        Album = Clip(song.Album, 512),
-        DurationMs = song.DurationMs ?? (song.DurationSeconds is { } seconds ? seconds * 1000 : null),
-        FileName = Clip(song.FileName, 512),
-        MatchedBy = Clip(song.MatchedBy, 64),
-        MatchConfidence = song.MatchConfidence,
-        WishlistItemId = item?.Id,
-        Origin = item?.Origin,
-        RequestedTitle = Clip(item?.Title, 512),
-        RequestedArtist = Clip(item?.Artist, 512),
-        RequestedAlbum = Clip(item?.Album, 512),
-        RequestedDurationMs = item is { DurationMs: > 0 } ? item.DurationMs : null,
-        SpotifyTrackId = item?.SpotifyTrackId,
-        DeezerTrackId = item?.DeezerTrackId,
-        Isrc = item?.Isrc ?? Clip(song.Isrc, 32),
-        DownloadProvider = item?.DownloadProvider,
-        DownloadedSourceId = item?.DownloadedSourceId,
-        SourceUrl = item?.SourceUrl,
-        CreatedAtUtc = now,
-    };
+        {
+            OwnerUserId = ownerId,
+            SongId = song.Id,
+            Reason = reason,
+            Note = Clip(string.IsNullOrWhiteSpace(note) ? null : note.Trim(), 1000),
+            Title = Clip(song.Title, 512),
+            Artist = Clip(song.Artist, 512),
+            Album = Clip(song.Album, 512),
+            DurationMs = song.DurationMs ?? (song.DurationSeconds is { } seconds ? seconds * 1000 : null),
+            FileName = Clip(song.FileName, 512),
+            MatchedBy = Clip(song.MatchedBy, 64),
+            MatchConfidence = song.MatchConfidence,
+            WishlistItemId = item?.Id,
+            Origin = item?.Origin,
+            RequestedTitle = Clip(item?.Title, 512),
+            RequestedArtist = Clip(item?.Artist, 512),
+            RequestedAlbum = Clip(item?.Album, 512),
+            RequestedDurationMs = item is { DurationMs: > 0 } ? item.DurationMs : null,
+            SpotifyTrackId = item?.SpotifyTrackId,
+            DeezerTrackId = item?.DeezerTrackId,
+            Isrc = item?.Isrc ?? Clip(song.Isrc, 32),
+            DownloadProvider = item?.DownloadProvider,
+            DownloadedSourceId = item?.DownloadedSourceId,
+            SourceUrl = item?.SourceUrl,
+            CreatedAtUtc = now,
+        };
 
     /// <summary>A file MusicHoarder wrote itself, and so may delete.</summary>
     private bool IsManaged(string path)

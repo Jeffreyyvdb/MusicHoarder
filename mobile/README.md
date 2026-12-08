@@ -157,6 +157,25 @@ Play refuses an upload (a Play Console form left unanswered, say), fix that, the
 same version without cutting a release: `gh workflow run release.yml -f android_version=X.Y.Z`
 rebuilds that tag, re-attaches its APK and uploads the bundle.
 
+#### Verifying downloaded releases
+
+Every GitHub Release attaches a `SHA256SUMS` file alongside the APK and records a GitHub build
+provenance attestation for the APK (and for the signed `.aab` workflow artifact when signing is
+enabled). After downloading the APK and `SHA256SUMS` into the same directory, verify integrity and
+provenance:
+
+```bash
+sha256sum -c SHA256SUMS
+gh attestation verify musichoarder-<version>.apk --owner Jeffreyyvdb
+```
+
+If you downloaded a signed App Bundle from a `Release` workflow run artifact, verify it the same
+way:
+
+```bash
+gh attestation verify musichoarder-<version>.aab --owner Jeffreyyvdb
+```
+
 ## Signing in
 
 - **Email link.** Asked for inside the app, the emailed link opens a page in the browser with an

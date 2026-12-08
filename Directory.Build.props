@@ -2,6 +2,8 @@
 
     <PropertyGroup>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <AnalysisLevel>latest-recommended</AnalysisLevel>
         <!-- NuGet's vulnerability audit stays a warning: a newly published advisory (NU1901-NU1904)
              would otherwise fail every build until a package bump lands, which Dependabot raises, and
              an audit source that cannot be reached (NU1900) would fail a restore with every package

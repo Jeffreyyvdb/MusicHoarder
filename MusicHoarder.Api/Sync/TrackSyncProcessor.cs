@@ -106,9 +106,8 @@ public class TrackSyncProcessor(
             var check = await pushClient.CheckAsync(new SyncCheckRequest(
                 song.Fingerprint, song.AcoustIdTrackId, song.MusicBrainzId,
                 song.Artist, song.Title, song.DurationMs, extension, song.Bitrate,
-                new FileInfo(filePath).Length), ct);
-            if (check is null)
-                throw new InvalidOperationException("sync check returned no body");
+                new FileInfo(filePath).Length), ct)
+                ?? throw new InvalidOperationException("sync check returned no body");
 
             if (check.Verdict == SyncVerdict.PresentSameOrBetter)
             {
@@ -121,9 +120,8 @@ public class TrackSyncProcessor(
                 return;
             }
 
-            var upload = await pushClient.UploadAsync(BuildPayload(song, filePath, extension), filePath, ct);
-            if (upload is null)
-                throw new InvalidOperationException("sync upload returned no body");
+            var upload = await pushClient.UploadAsync(BuildPayload(song, filePath, extension), filePath, ct)
+                ?? throw new InvalidOperationException("sync upload returned no body");
 
             state.MarkSynced(song.Fingerprint, upload.SongId, upload.QualityScore);
             state.SyncedLiked = song.IsLiked; // the payload carried LikedAtUtc, so the remote has it now
@@ -156,9 +154,8 @@ public class TrackSyncProcessor(
 
         var response = await pushClient.PushLikeAsync(new SyncLikeRequest(
             song.Fingerprint, song.AcoustIdTrackId, song.MusicBrainzId,
-            song.Artist, song.Title, song.DurationMs, song.LikedAtUtc), ct);
-        if (response is null)
-            throw new InvalidOperationException("sync like returned no body");
+            song.Artist, song.Title, song.DurationMs, song.LikedAtUtc), ct)
+            ?? throw new InvalidOperationException("sync like returned no body");
 
         logger.LogInformation("Synced like ({Liked}) for song {SongId} '{Artist} - {Title}' → remote {RemoteId} (matched={Matched})",
             song.IsLiked, song.Id, LogSanitizer.ForLog(song.Artist), LogSanitizer.ForLog(song.Title),

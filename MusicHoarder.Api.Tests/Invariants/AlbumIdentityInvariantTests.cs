@@ -106,12 +106,12 @@ public class AlbumIdentityInvariantTests
         static long Effective(int? v) => v is > 0 ? v.Value : int.MaxValue;
 
         foreach (var d1 in values)
-        foreach (var t1 in values)
-        foreach (var d2 in values)
-        foreach (var t2 in values)
-        {
-            var lexicographic = (Effective(d1), Effective(t1)).CompareTo((Effective(d2), Effective(t2)));
-            Assert.Equal(Math.Sign(lexicographic), Math.Sign(Key(d1, t1).CompareTo(Key(d2, t2))));
-        }
+            foreach (var t1 in values)
+                foreach (var d2 in values)
+                    foreach (var t2 in values)
+                    {
+                        var lexicographic = (Effective(d1), Effective(t1)).CompareTo((Effective(d2), Effective(t2)));
+                        Assert.Equal(Math.Sign(lexicographic), Math.Sign(Key(d1, t1).CompareTo(Key(d2, t2))));
+                    }
     }
 }

@@ -352,63 +352,63 @@ public class AlbumTimelineEndpointTests
         DateTime? approvedAt = null,
         DateTime? builtAt = null,
         string? destinationPath = null) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = T0,
-        IndexedAtUtc = indexedAt ?? T0,
-        Title = Path.GetFileNameWithoutExtension(sourcePath),
-        Artist = "Daft Punk",
-        AlbumArtist = "Daft Punk",
-        Album = "Discovery",
-        ManuallyApprovedAtUtc = approvedAt,
-        LibraryBuiltAtUtc = builtAt,
-        DestinationPath = destinationPath,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = T0,
+            IndexedAtUtc = indexedAt ?? T0,
+            Title = Path.GetFileNameWithoutExtension(sourcePath),
+            Artist = "Daft Punk",
+            AlbumArtist = "Daft Punk",
+            Album = "Discovery",
+            ManuallyApprovedAtUtc = approvedAt,
+            LibraryBuiltAtUtc = builtAt,
+            DestinationPath = destinationPath,
+        };
 
     private static SongProviderAttempt Attempt(
         int songId, EnrichmentProvider provider, ProviderAttemptStatus status, DateTime attemptedAt) => new()
-    {
-        SongId = songId,
-        Provider = provider,
-        Status = status,
-        AttemptedAtUtc = attemptedAt,
-    };
+        {
+            SongId = songId,
+            Provider = provider,
+            Status = status,
+            AttemptedAtUtc = attemptedAt,
+        };
 
     private static LibraryWriteEvent WriteEvent(
         int songId, string field, string? oldValue, string? newValue, DateTime writtenAt) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SongId = songId,
-        Kind = LibraryWriteEventKind.TrackTagsWritten,
-        WrittenAtUtc = writtenAt,
-        AlbumFolder = "/dest/Daft Punk/Discovery",
-        Album = "Discovery",
-        AlbumArtist = "Daft Punk",
-        FieldName = field,
-        OldValue = oldValue,
-        NewValue = newValue,
-        IsAlbumIdentityField = true,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SongId = songId,
+            Kind = LibraryWriteEventKind.TrackTagsWritten,
+            WrittenAtUtc = writtenAt,
+            AlbumFolder = "/dest/Daft Punk/Discovery",
+            Album = "Discovery",
+            AlbumArtist = "Daft Punk",
+            FieldName = field,
+            OldValue = oldValue,
+            NewValue = newValue,
+            IsAlbumIdentityField = true,
+        };
 
     private static LibraryWriteEvent WriteEventInFolder(
         int songId, string albumFolder, string field, string? oldValue, string? newValue, DateTime writtenAt) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SongId = songId,
-        Kind = LibraryWriteEventKind.TrackTagsWritten,
-        WrittenAtUtc = writtenAt,
-        AlbumFolder = albumFolder,
-        Album = "Discovery",
-        AlbumArtist = "Daft Punk",
-        FieldName = field,
-        OldValue = oldValue,
-        NewValue = newValue,
-        IsAlbumIdentityField = false,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SongId = songId,
+            Kind = LibraryWriteEventKind.TrackTagsWritten,
+            WrittenAtUtc = writtenAt,
+            AlbumFolder = albumFolder,
+            Album = "Discovery",
+            AlbumArtist = "Daft Punk",
+            FieldName = field,
+            OldValue = oldValue,
+            NewValue = newValue,
+            IsAlbumIdentityField = false,
+        };
 
     private static MusicHoarderDbContext NewContext() =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()

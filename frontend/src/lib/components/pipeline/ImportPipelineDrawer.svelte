@@ -152,11 +152,12 @@
 >
   <header class="border-border flex items-center justify-between gap-4 border-b px-5 py-3">
     <div class="flex min-w-0 items-center gap-3">
-      <span
-        class="bg-primary relative inline-flex size-2.5 shrink-0 rounded-full"
-        class:animate-pulse={anyRunning}
-        aria-hidden="true"
-      ></span>
+      {#if anyRunning}
+        <span
+          class="bg-primary relative inline-flex size-2.5 shrink-0 animate-pulse rounded-full"
+          aria-hidden="true"
+        ></span>
+      {/if}
       <div class="min-w-0">
         <div class="text-sm font-semibold">Import pipeline</div>
         <div class="text-muted-foreground flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
@@ -269,13 +270,7 @@
       <div
         class="text-muted-foreground border-border flex items-center justify-between border-b px-4 py-2.5 text-[12px] font-medium"
       >
-        <span>Live log</span>
-        {#if anyRunning}
-          <span class="inline-flex items-center gap-1.5">
-            <span class="bg-primary mh-v2-pulse size-1.5 rounded-full" aria-hidden="true"></span>
-            Live
-          </span>
-        {/if}
+        <span>Activity log</span>
       </div>
       <ScrollArea class="min-h-0 flex-1">
         <div

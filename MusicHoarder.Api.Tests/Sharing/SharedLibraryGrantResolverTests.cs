@@ -209,18 +209,18 @@ public class SharedLibraryGrantResolverTests
         string album,
         string title,
         string? albumArtist = null) => new()
-    {
-        Id = id,
-        OwnerUserId = ownerId,
-        SourcePath = $"/music/{ownerId:N}/{artist}/{album}/{title}.mp3",
-        FileSizeBytes = 1,
-        FileName = $"{title}.mp3",
-        Extension = ".mp3",
-        Artist = artist,
-        AlbumArtist = albumArtist,
-        Album = album,
-        Title = title,
-        LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+        {
+            Id = id,
+            OwnerUserId = ownerId,
+            SourcePath = $"/music/{ownerId:N}/{artist}/{album}/{title}.mp3",
+            FileSizeBytes = 1,
+            FileName = $"{title}.mp3",
+            Extension = ".mp3",
+            Artist = artist,
+            AlbumArtist = albumArtist,
+            Album = album,
+            Title = title,
+            LastModifiedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            IndexedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
 }

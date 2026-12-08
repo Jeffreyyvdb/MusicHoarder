@@ -236,24 +236,24 @@ public class AutomaticUpgradeSweepTests
         int id, string extension, LibraryBuildStatus build = LibraryBuildStatus.Done,
         bool synthetic = false, bool duplicate = false, Guid? owner = null, string artist = "Artist",
         string? spotifyId = null, string? isrc = null, bool isUnreleased = false) => new()
-    {
-        Id = id,
-        OwnerUserId = owner ?? Owner,
-        SourcePath = $"/src/{id}{extension}",
-        FileSizeBytes = 1000,
-        FileName = $"{id}{extension}",
-        Extension = extension,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        LibraryBuildStatus = build,
-        IsSynthetic = synthetic,
-        IsDuplicate = duplicate,
-        IsUnreleased = isUnreleased,
-        SpotifyId = spotifyId,
-        Isrc = isrc,
-        Artist = artist,
-        Title = "Song",
-    };
+        {
+            Id = id,
+            OwnerUserId = owner ?? Owner,
+            SourcePath = $"/src/{id}{extension}",
+            FileSizeBytes = 1000,
+            FileName = $"{id}{extension}",
+            Extension = extension,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            LibraryBuildStatus = build,
+            IsSynthetic = synthetic,
+            IsDuplicate = duplicate,
+            IsUnreleased = isUnreleased,
+            SpotifyId = spotifyId,
+            Isrc = isrc,
+            Artist = artist,
+            Title = "Song",
+        };
 
     private static UpgradeRequest Request(int id, int songId, UpgradeRequestStatus status, int updatedDaysAgo = 0, int updatedHoursAgo = 0)
     {

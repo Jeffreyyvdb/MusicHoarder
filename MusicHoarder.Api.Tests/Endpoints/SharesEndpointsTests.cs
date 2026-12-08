@@ -851,24 +851,24 @@ public class SharesEndpointsTests
         string? sourcePath = null,
         bool deleted = false,
         bool duplicate = false) => new()
-    {
-        Id = id,
-        OwnerUserId = ownerId,
-        SourcePath = sourcePath ?? $"/music/{id}.mp3",
-        FileSizeBytes = 1000,
-        FileName = $"{id}.mp3",
-        Extension = ".mp3",
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Album = album,
-        Artist = artist,
-        AlbumArtist = artist,
-        Title = title ?? $"Track {id}",
-        TrackNumber = trackNumber,
-        SyncedLyrics = syncedLyrics,
-        DeletedAtUtc = deleted ? DateTime.UtcNow : null,
-        IsDuplicate = duplicate,
-    };
+        {
+            Id = id,
+            OwnerUserId = ownerId,
+            SourcePath = sourcePath ?? $"/music/{id}.mp3",
+            FileSizeBytes = 1000,
+            FileName = $"{id}.mp3",
+            Extension = ".mp3",
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Album = album,
+            Artist = artist,
+            AlbumArtist = artist,
+            Title = title ?? $"Track {id}",
+            TrackNumber = trackNumber,
+            SyncedLyrics = syncedLyrics,
+            DeletedAtUtc = deleted ? DateTime.UtcNow : null,
+            IsDuplicate = duplicate,
+        };
 
     private static SongShare Share(
         int id,
@@ -877,15 +877,15 @@ public class SharesEndpointsTests
         string token,
         bool revoked = false,
         DateTime? createdAtUtc = null) => new()
-    {
-        Id = id,
-        OwnerUserId = TestUsers.OwnerId,
-        SongId = songId,
-        Scope = scope,
-        Token = token,
-        CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow,
-        RevokedAtUtc = revoked ? DateTime.UtcNow : null,
-    };
+        {
+            Id = id,
+            OwnerUserId = TestUsers.OwnerId,
+            SongId = songId,
+            Scope = scope,
+            Token = token,
+            CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow,
+            RevokedAtUtc = revoked ? DateTime.UtcNow : null,
+        };
 
     private static ShareVisit Visit(
         int shareId,
@@ -895,15 +895,15 @@ public class SharesEndpointsTests
         int? songId = null,
         string? source = null,
         Guid? owner = null) => new()
-    {
-        ShareId = shareId,
-        OwnerUserId = owner ?? TestUsers.OwnerId,
-        Kind = kind,
-        SongId = songId,
-        VisitorKey = visitorKey,
-        OccurredAtUtc = atUtc,
-        Source = source,
-    };
+        {
+            ShareId = shareId,
+            OwnerUserId = owner ?? TestUsers.OwnerId,
+            Kind = kind,
+            SongId = songId,
+            VisitorKey = visitorKey,
+            OccurredAtUtc = atUtc,
+            Source = source,
+        };
 
     private static HttpContext Http(string? forwardedFor = null)
     {

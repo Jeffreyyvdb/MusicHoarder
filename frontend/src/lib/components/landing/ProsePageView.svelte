@@ -3,7 +3,7 @@
   import PublicPageShell from '#lib/components/landing/PublicPageShell.svelte';
   import type { ProsePage } from '#lib/content/types.ts';
 
-  type Props = { page: ProsePage; eyebrow: string };
+  type Props = { page: ProsePage; eyebrow?: string };
   const { page, eyebrow }: Props = $props();
 
   /** Markdown sibling of this page, for readers who would rather have the plain-text version. */
@@ -16,9 +16,13 @@
      footer, the tint only on links. -->
 <PublicPageShell>
   <article class="mx-auto max-w-[760px] px-4 pt-14 pb-20 md:px-10 md:pt-20 md:pb-28">
-    <p class="text-muted-foreground text-[17px] leading-[22px] font-semibold">{eyebrow}</p>
+    {#if eyebrow}
+      <p class="text-muted-foreground text-[17px] leading-[22px] font-semibold">{eyebrow}</p>
+    {/if}
     <h1
-      class="mt-2 text-[clamp(34px,5vw,48px)] leading-[1.08] font-bold tracking-[-0.03em] text-balance"
+      class={eyebrow
+        ? 'mt-2 text-[clamp(34px,5vw,48px)] leading-[1.08] font-bold tracking-[-0.03em] text-balance'
+        : 'text-[clamp(34px,5vw,48px)] leading-[1.08] font-bold tracking-[-0.03em] text-balance'}
     >
       {page.title}
     </h1>

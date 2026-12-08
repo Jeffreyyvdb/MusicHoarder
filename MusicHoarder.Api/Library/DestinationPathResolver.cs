@@ -194,7 +194,7 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             return string.Empty;
         }
 
-        return sanitized.StartsWith(".", StringComparison.Ordinal)
+        return sanitized.StartsWith('.')
             ? sanitized
             : $".{sanitized}";
     }

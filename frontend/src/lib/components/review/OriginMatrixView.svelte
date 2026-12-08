@@ -18,10 +18,9 @@
       <Table.Header>
         <Table.Row class="bg-muted">
           <Table.Head
-            class="border-border text-muted-foreground border-r border-b px-3 py-2.5 align-bottom"
+            class="border-border text-muted-foreground border-r border-b px-3 py-2.5 align-bottom text-[12px] font-medium"
           >
-            <div class="font-mono text-[11px] tracking-[0.06em]">FIELD ↓</div>
-            <div class="font-mono text-[11px] tracking-[0.06em]">PROVIDER →</div>
+            Field / Provider
           </Table.Head>
           {#each matrix.columns as col (col.key)}
             <Table.Head class="border-border min-w-[140px] border-b px-3 py-2.5">
@@ -43,9 +42,7 @@
             >
               <span class="text-[13px]">{row.label}</span>
               {#if row.missing}
-                <span class="text-muted-foreground-dim ml-1.5 font-mono text-[11px] lowercase"
-                  >missing</span
-                >
+                <span class="text-muted-foreground-dim ml-1.5 text-[11px]">missing</span>
               {/if}
             </Table.Head>
             {#each row.cells as cell, ci (matrix.columns[ci].key)}
@@ -65,7 +62,7 @@
                       <div class="mb-0.5 flex items-center justify-between gap-1.5">
                         {#if cell.winning}
                           <span
-                            class="text-primary inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-wide uppercase"
+                            class="text-primary inline-flex items-center gap-1 text-[11px] font-semibold"
                           >
                             <Check class="size-3 shrink-0" aria-hidden="true" />
                             <span aria-hidden="true">Selected</span>
@@ -75,7 +72,7 @@
                           <span></span>
                         {/if}
                         {#if cell.pct != null}
-                          <span class="text-primary font-mono text-[11px]">{cell.pct}%</span>
+                          <span class="text-primary text-[11px] tabular-nums">{cell.pct}%</span>
                         {/if}
                       </div>
                     {/if}

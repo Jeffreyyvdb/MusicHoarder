@@ -206,14 +206,14 @@ public class SyncEndpointsTests
 
     private static TrackSyncState State(
         int songId, TrackSyncStatus status, int attempts = 0, string? error = null) => new()
-    {
-        SongId = songId,
-        Status = status,
-        Attempts = attempts,
-        LastError = error,
-        CreatedAtUtc = DateTime.UtcNow,
-        UpdatedAtUtc = DateTime.UtcNow,
-    };
+        {
+            SongId = songId,
+            Status = status,
+            Attempts = attempts,
+            LastError = error,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        };
 
     private static MusicHoarderDbContext NewContext()
     {

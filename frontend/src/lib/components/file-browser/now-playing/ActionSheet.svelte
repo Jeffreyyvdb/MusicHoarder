@@ -15,7 +15,7 @@
   type Props = {
     open: boolean;
     title: string;
-    description: string;
+    description?: string;
     actions: {
       /** E.g. "Reset metadata". */
       label: string;

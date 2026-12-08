@@ -268,6 +268,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
         public override async ValueTask DisposeAsync()
         {
             await StopAsync();
+            await base.DisposeAsync();
             GC.SuppressFinalize(this);
         }
 

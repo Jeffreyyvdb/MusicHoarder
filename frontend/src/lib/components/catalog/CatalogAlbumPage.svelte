@@ -286,7 +286,7 @@
         {#each discs as group (group.disc)}
           {#if discs.length > 1}
             <h3
-              class="text-footnote text-muted-foreground px-4 pt-5 pb-1 font-semibold tracking-wide uppercase md:px-2 md:text-xs"
+              class="text-footnote text-muted-foreground px-4 pt-5 pb-1 font-semibold md:px-2 md:text-xs"
             >
               Disc {group.disc}
             </h3>

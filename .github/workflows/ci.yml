@@ -108,7 +108,14 @@ jobs:
         uses: ./.github/actions/setup-dotnet-cached
 
       - name: Restore
-        run: dotnet restore MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+        run: |
+          dotnet restore MusicHoarder.slnx
+          dotnet restore perf/seed/MusicHoarder.PerfSeed.csproj
+
+      - name: Check formatting
+        run: |
+          dotnet format whitespace MusicHoarder.slnx --verify-no-changes --no-restore
+          dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes --no-restore
 
       - name: Build
         run: dotnet build MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-restore -c Release
@@ -116,12 +123,12 @@ jobs:
       # Not in the solution, so nothing else compiles it; a build that breaks here otherwise shows up
       # only when someone next runs `bun perf up`.
       - name: Build perf seed
-        run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj -c Release
+        run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj --no-restore -c Release
 
       # Nothing else here references it, and `aspire do push` builds it with warnings as errors, so a
       # warning in it would otherwise pass this check and stop the deploy after the merge.
       - name: Build AppHost
-        run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj -c Release
+        run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj --no-restore -c Release
 
       - name: Test
         run: >-
@@ -202,3 +209,53 @@ jobs:
       - uses: ./.github/actions/budget
         with:
           seconds: 480
+
+  spotiflac:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: sidecars/spotiflac/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r sidecars/spotiflac/requirements.txt
+
+      - name: Test
+        run: python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 60
+
+  perf:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: perf
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: perf
+
+      - name: Type check
+        run: bun run check
+
+      - name: Test
+        run: bun run test
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 60

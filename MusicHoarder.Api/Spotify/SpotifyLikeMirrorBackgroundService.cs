@@ -77,7 +77,7 @@ public sealed class SpotifyLikeMirrorBackgroundService(
 
                 // The sweep reads the likes after this point, so it covers every wake so far. One that
                 // arrives while it runs stays counted and starts the next sweep.
-                while (_wakes.Wait(0)) { }
+                while (_wakes.Wait(0, stoppingToken)) { }
 
                 var result = await SweepAsync(stoppingToken);
                 if (result.RateLimited)

@@ -39,20 +39,20 @@ public class AuthInvariantTests
         var roles = Enum.GetValues<UserRole>().Append((UserRole)99).ToList();
         var cases = 0;
         foreach (var role in roles)
-        foreach (var stored in masks)
-        {
-            var user = new CurrentUser(Guid.NewGuid(), "x@test.local", role, null, stored);
-            foreach (var query in masks)
+            foreach (var stored in masks)
             {
-                cases++;
-                var expected = role == UserRole.Admin
-                    ? (CapabilityDefaults.All & query) == query
-                    : (stored & query) == query;
-                Assert.True(expected == user.Can(query), $"role={role} stored={stored} query={query}");
+                var user = new CurrentUser(Guid.NewGuid(), "x@test.local", role, null, stored);
+                foreach (var query in masks)
+                {
+                    cases++;
+                    var expected = role == UserRole.Admin
+                        ? (CapabilityDefaults.All & query) == query
+                        : (stored & query) == query;
+                    Assert.True(expected == user.Can(query), $"role={role} stored={stored} query={query}");
+                }
+                if (role == UserRole.Admin)
+                    Assert.All(Enum.GetValues<Capability>(), c => Assert.True(user.Can(c), $"admin lacks {c} with stored={stored}"));
             }
-            if (role == UserRole.Admin)
-                Assert.All(Enum.GetValues<Capability>(), c => Assert.True(user.Can(c), $"admin lacks {c} with stored={stored}"));
-        }
         Assert.Equal(roles.Count * masks.Count * masks.Count, cases);
     }
 
@@ -350,61 +350,61 @@ public class AuthInvariantTests
         var cases = 0;
         var t0 = DateTime.UtcNow.AddHours(-2);
         for (var limit = 1; limit <= 4; limit++)
-        for (var live = 0; live <= 5; live++)
-        for (var stamps = 0; stamps < 1 << live; stamps++)
-        for (var ended = 0; ended <= 2; ended++)
-        {
-            cases++;
-            var (auth, ctx) = MakeAuth(limit);
-            var prior = new List<Session>();
-            Session other;
-            await using (var db = ctx())
-            {
-                for (var i = 0; i < live; i++)
-                {
-                    prior.Add(new Session
+            for (var live = 0; live <= 5; live++)
+                for (var stamps = 0; stamps < 1 << live; stamps++)
+                    for (var ended = 0; ended <= 2; ended++)
                     {
-                        Id = new Guid(i + 1, 0, 0, new byte[8]),
-                        UserId = WellKnownUsers.DemoId,
-                        IssuedAtUtc = t0.AddMinutes((stamps >> i & 1) == 1 ? 10 : 0),
-                        ExpiresAtUtc = DateTime.UtcNow.AddDays(10),
-                    });
-                }
-                for (var i = 0; i < ended; i++)
-                {
-                    prior.Add(new Session
-                    {
-                        Id = new Guid(100 + i, 0, 0, new byte[8]),
-                        UserId = WellKnownUsers.DemoId,
-                        IssuedAtUtc = t0.AddMinutes(20),
-                        ExpiresAtUtc = i == 0 ? DateTime.UtcNow.AddDays(10) : DateTime.UtcNow.AddMinutes(-1),
-                        RevokedAtUtc = i == 0 ? DateTime.UtcNow.AddMinutes(-5) : null,
-                    });
-                }
-                other = new Session
-                {
-                    Id = new Guid(999, 0, 0, new byte[8]), UserId = WellKnownUsers.OwnerId,
-                    IssuedAtUtc = t0, ExpiresAtUtc = DateTime.UtcNow.AddDays(10),
-                };
-                db.Sessions.AddRange(prior);
-                db.Sessions.Add(other);
-                await db.SaveChangesAsync();
-            }
+                        cases++;
+                        var (auth, ctx) = MakeAuth(limit);
+                        var prior = new List<Session>();
+                        Session other;
+                        await using (var db = ctx())
+                        {
+                            for (var i = 0; i < live; i++)
+                            {
+                                prior.Add(new Session
+                                {
+                                    Id = new Guid(i + 1, 0, 0, new byte[8]),
+                                    UserId = WellKnownUsers.DemoId,
+                                    IssuedAtUtc = t0.AddMinutes((stamps >> i & 1) == 1 ? 10 : 0),
+                                    ExpiresAtUtc = DateTime.UtcNow.AddDays(10),
+                                });
+                            }
+                            for (var i = 0; i < ended; i++)
+                            {
+                                prior.Add(new Session
+                                {
+                                    Id = new Guid(100 + i, 0, 0, new byte[8]),
+                                    UserId = WellKnownUsers.DemoId,
+                                    IssuedAtUtc = t0.AddMinutes(20),
+                                    ExpiresAtUtc = i == 0 ? DateTime.UtcNow.AddDays(10) : DateTime.UtcNow.AddMinutes(-1),
+                                    RevokedAtUtc = i == 0 ? DateTime.UtcNow.AddMinutes(-5) : null,
+                                });
+                            }
+                            other = new Session
+                            {
+                                Id = new Guid(999, 0, 0, new byte[8]), UserId = WellKnownUsers.OwnerId,
+                                IssuedAtUtc = t0, ExpiresAtUtc = DateTime.UtcNow.AddDays(10),
+                            };
+                            db.Sessions.AddRange(prior);
+                            db.Sessions.Add(other);
+                            await db.SaveChangesAsync();
+                        }
 
-            var created = await auth.StartDemoSessionAsync(null, null, default);
-            Assert.NotNull(created);
+                        var created = await auth.StartDemoSessionAsync(null, null, default);
+                        Assert.NotNull(created);
 
-            var keptOld = prior.Take(live)
-                .OrderBy(s => s.IssuedAtUtc).ThenBy(s => s.Id)
-                .Skip(Math.Max(0, live - (limit - 1)))
-                .Select(s => s.Id);
-            var expected = keptOld.Append(created!.Id).Append(other.Id).Order().ToList();
+                        var keptOld = prior.Take(live)
+                            .OrderBy(s => s.IssuedAtUtc).ThenBy(s => s.Id)
+                            .Skip(Math.Max(0, live - (limit - 1)))
+                            .Select(s => s.Id);
+                        var expected = keptOld.Append(created!.Id).Append(other.Id).Order().ToList();
 
-            await using var verify = ctx();
-            var actual = (await verify.Sessions.Select(s => s.Id).ToListAsync()).Order().ToList();
-            Assert.True(expected.SequenceEqual(actual),
-                $"limit={limit} live={live} stamps={Convert.ToString(stamps, 2)} ended={ended}: expected [{string.Join(",", expected)}] got [{string.Join(",", actual)}]");
-        }
+                        await using var verify = ctx();
+                        var actual = (await verify.Sessions.Select(s => s.Id).ToListAsync()).Order().ToList();
+                        Assert.True(expected.SequenceEqual(actual),
+                            $"limit={limit} live={live} stamps={Convert.ToString(stamps, 2)} ended={ended}: expected [{string.Join(",", expected)}] got [{string.Join(",", actual)}]");
+                    }
         Assert.Equal(4 * Enumerable.Range(0, 6).Sum(n => 1 << n) * 3, cases);
     }
 

@@ -76,5 +76,5 @@ public class JevGradingOptions
             .ToList();
 
     /// <summary>The model the labelling queue and the decision rule look at first.</summary>
-    public string? PrimaryModel => ModelList.FirstOrDefault();
+    public string? PrimaryModel => ModelList is [var first, ..] ? first : null;
 }

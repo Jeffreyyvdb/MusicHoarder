@@ -421,9 +421,7 @@
           {#each visible as song, index (song.id)}
             {#if index === firstAddedIndex && index > 0}
               <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
-                <h3
-                  class="text-footnote text-muted-foreground font-semibold tracking-wide uppercase md:text-xs"
-                >
+                <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
                   Added here
                 </h3>
               </li>

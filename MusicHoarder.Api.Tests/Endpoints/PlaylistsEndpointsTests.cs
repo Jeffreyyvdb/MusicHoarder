@@ -608,15 +608,15 @@ public class PlaylistsEndpointsTests
     private static WishlistSource Source(
         WishlistSourceType type, string name, bool recorded,
         string? spotifyPlaylistId = null, string? youTubePlaylistId = null) => new()
-    {
-        OwnerUserId = TestUsers.OwnerId,
-        SourceType = type,
-        SpotifyPlaylistId = spotifyPlaylistId,
-        YouTubePlaylistId = youTubePlaylistId,
-        Name = name,
-        CreatedAtUtc = DateTime.UtcNow,
-        TracksRecordedAtUtc = recorded ? DateTime.UtcNow : null,
-    };
+        {
+            OwnerUserId = TestUsers.OwnerId,
+            SourceType = type,
+            SpotifyPlaylistId = spotifyPlaylistId,
+            YouTubePlaylistId = youTubePlaylistId,
+            Name = name,
+            CreatedAtUtc = DateTime.UtcNow,
+            TracksRecordedAtUtc = recorded ? DateTime.UtcNow : null,
+        };
 
     private static WishlistItem Item(int sourceId, string spotifyId, int? downloadedSongId, DateTime? addedAt = null) => new()
     {

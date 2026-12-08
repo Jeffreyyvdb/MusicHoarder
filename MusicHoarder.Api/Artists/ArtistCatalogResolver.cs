@@ -98,7 +98,7 @@ public sealed class ArtistCatalogResolver(
     {
         var key = TitleNormalizer.NormalizeForSearch(artistName);
         var candidates = await CandidatesAsync(artistName, ct);
-        var likeliest = candidates.FirstOrDefault();
+        var likeliest = candidates.Count > 0 ? candidates[0] : null;
         return new ArtistCatalogResolution(
             new ArtistCatalogLink
             {

@@ -103,47 +103,47 @@ public sealed class CatalogInvariantTests
     {
         var cases = 0;
         foreach (var first in Upstream)
-        foreach (var second in Upstream)
-        foreach (var range in new string?[] { null, "bytes=0-", "bytes=100-199", "bytes=-500" })
-        {
-            var statuses = new Queue<HttpStatusCode>([first, second]);
-            var handler = new FakeHandler(_ =>
-            {
-                var status = statuses.Dequeue();
-                var response = CatalogTestData.Response(status, status is HttpStatusCode.OK or HttpStatusCode.PartialContent ? new byte[100] : null);
-                if (status == HttpStatusCode.PartialContent)
-                    response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(100, 199, 4_000);
-                return response;
-            });
-            var resolver = new FakeResolver(i => CatalogTestData.Audio($"rr{i}.googlevideo.com"));
-            var context = CatalogTestData.ContextWithBody(range);
+            foreach (var second in Upstream)
+                foreach (var range in new string?[] { null, "bytes=0-", "bytes=100-199", "bytes=-500" })
+                {
+                    var statuses = new Queue<HttpStatusCode>([first, second]);
+                    var handler = new FakeHandler(_ =>
+                    {
+                        var status = statuses.Dequeue();
+                        var response = CatalogTestData.Response(status, status is HttpStatusCode.OK or HttpStatusCode.PartialContent ? new byte[100] : null);
+                        if (status == HttpStatusCode.PartialContent)
+                            response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(100, 199, 4_000);
+                        return response;
+                    });
+                    var resolver = new FakeResolver(i => CatalogTestData.Audio($"rr{i}.googlevideo.com"));
+                    var context = CatalogTestData.ContextWithBody(range);
 
-            var result = await CatalogAudioProxy.StreamAsync("123", context, resolver, FakeHandler.Client(handler), NullLogger.Instance, CancellationToken.None);
+                    var result = await CatalogAudioProxy.StreamAsync("123", context, resolver, FakeHandler.Client(handler), NullLogger.Instance, CancellationToken.None);
 
-            var what = $"upstream {(int)first} then {(int)second}, Range {range ?? "none"}";
-            var stale = first is HttpStatusCode.Forbidden or HttpStatusCode.Gone;
-            var last = stale ? second : first;
-            Assert.True(resolver.Resolves == (stale ? 2 : 1), $"{what}: {resolver.Resolves} resolves");
-            Assert.True(resolver.Invalidations == (stale ? 1 : 0), $"{what}: {resolver.Invalidations} invalidations");
-            Assert.True(handler.Requests.Count == resolver.Resolves, $"{what}: {handler.Requests.Count} upstream requests");
-            foreach (var request in handler.Requests)
-                Assert.True((request.Headers.TryGetValues("Range", out var sent) ? string.Join(",", sent) : null) == range, $"{what}: Range not relayed verbatim");
+                    var what = $"upstream {(int)first} then {(int)second}, Range {range ?? "none"}";
+                    var stale = first is HttpStatusCode.Forbidden or HttpStatusCode.Gone;
+                    var last = stale ? second : first;
+                    Assert.True(resolver.Resolves == (stale ? 2 : 1), $"{what}: {resolver.Resolves} resolves");
+                    Assert.True(resolver.Invalidations == (stale ? 1 : 0), $"{what}: {resolver.Invalidations} invalidations");
+                    Assert.True(handler.Requests.Count == resolver.Resolves, $"{what}: {handler.Requests.Count} upstream requests");
+                    foreach (var request in handler.Requests)
+                        Assert.True((request.Headers.TryGetValues("Range", out var sent) ? string.Join(",", sent) : null) == range, $"{what}: Range not relayed verbatim");
 
-            if (CatalogHttp.PassThroughStatuses.Contains(last))
-            {
-                Assert.True(context.Response.StatusCode == (int)last, $"{what}: status {context.Response.StatusCode}");
-                Assert.True(context.Response.Headers.CacheControl == "private, no-store", $"{what}: cacheable");
-                if (last == HttpStatusCode.PartialContent)
-                    Assert.True(context.Response.Headers.ContentRange == "bytes 100-199/4000" && context.Response.ContentLength == 100
-                        && CatalogTestData.BodyOf(context).Length == 100, $"{what}: Content-Range/Length not relayed as sent");
-            }
-            else
-            {
-                Assert.True(result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status502BadGateway }, $"{what}: answered {result}");
-                Assert.True(string.IsNullOrEmpty(context.Response.Headers.ContentRange), $"{what}: a 502 carries a Content-Range");
-            }
-            cases++;
-        }
+                    if (CatalogHttp.PassThroughStatuses.Contains(last))
+                    {
+                        Assert.True(context.Response.StatusCode == (int)last, $"{what}: status {context.Response.StatusCode}");
+                        Assert.True(context.Response.Headers.CacheControl == "private, no-store", $"{what}: cacheable");
+                        if (last == HttpStatusCode.PartialContent)
+                            Assert.True(context.Response.Headers.ContentRange == "bytes 100-199/4000" && context.Response.ContentLength == 100
+                                && CatalogTestData.BodyOf(context).Length == 100, $"{what}: Content-Range/Length not relayed as sent");
+                    }
+                    else
+                    {
+                        Assert.True(result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status502BadGateway }, $"{what}: answered {result}");
+                        Assert.True(string.IsNullOrEmpty(context.Response.Headers.ContentRange), $"{what}: a 502 carries a Content-Range");
+                    }
+                    cases++;
+                }
         Assert.Equal(7 * 7 * 4, cases);
     }
 }

@@ -146,7 +146,9 @@ public sealed partial class YouTubeCookieChecker(
 
     public static string SapisidHash(string sapisid, long unixSeconds)
     {
+#pragma warning disable CA5350 // YouTube SAPISIDHASH authorization header requires SHA-1 by protocol.
         var digest = SHA1.HashData(Encoding.UTF8.GetBytes($"{unixSeconds} {sapisid} {Origin}"));
+#pragma warning restore CA5350
         return $"{unixSeconds}_{Convert.ToHexStringLower(digest)}";
     }
 

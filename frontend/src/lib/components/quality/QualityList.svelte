@@ -77,8 +77,6 @@
       <Badge variant="destructive" class="md:text-[11px]"
         ><EarOff aria-hidden="true" /> Silent failure</Badge
       >
-    {:else if s.bucket === 'verified'}
-      <Badge variant="secondary" class="md:text-[11px]">Algorithm and AI agree</Badge>
     {/if}
 
     <span

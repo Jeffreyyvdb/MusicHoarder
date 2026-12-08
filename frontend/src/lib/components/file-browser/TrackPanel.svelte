@@ -344,7 +344,7 @@
         ? 'Re-sync these lyrics to the audio and add a pronunciation guide + translation — one go.'
         : 'Transcribe the audio and add a pronunciation guide + translation — one go.'
       : ai.canTranscribe
-        ? 'Transcribe the audio with AI to compare against the fetched lyrics.'
+        ? 'Transcribe the audio with AI to compare against the existing lyrics.'
         : 'Generate a pronunciation guide + English translation to sing along.'
   );
   function startEnhance() {
@@ -377,8 +377,8 @@
     lrclibDoc.status === 'NotFound'
       ? 'No lyrics found for this track.'
       : lrclibDoc.status === 'Failed'
-        ? 'The last lyrics fetch failed.'
-        : 'Lyrics are fetched automatically after a metadata match.'
+        ? 'Couldn’t load lyrics last time.'
+        : 'Lyrics are added automatically once the track is matched.'
   );
   const lyricsOfferActions = $derived([
     { label: 'Search for lyrics again', onAction: () => void recheckLyrics() },
@@ -911,11 +911,6 @@
     description={lyricsOfferDescription}
     actions={lyricsOfferActions}
   />
-  <ActionSheet
-    bind:open={videoOfferOpen}
-    title={videoOfferTitle}
-    description="Find one automatically, or pick from the search results."
-    actions={videoOfferActions}
-  />
+  <ActionSheet bind:open={videoOfferOpen} title={videoOfferTitle} actions={videoOfferActions} />
   <ManageVideoSheet bind:open={manageVideoOpen} {video} title={`${trackTitle} — ${trackArtist}`} />
 {/if}

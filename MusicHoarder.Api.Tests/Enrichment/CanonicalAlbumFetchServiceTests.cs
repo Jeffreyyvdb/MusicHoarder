@@ -300,21 +300,21 @@ public class CanonicalAlbumFetchServiceTests
     private static SongMetadata MatchedSong(
         string sourcePath, string albumArtist, string album, string? title = null,
         SongAcquisitionIntent intent = SongAcquisitionIntent.Explicit) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        AlbumArtist = albumArtist,
-        Artist = albumArtist,
-        Album = album,
-        Title = title,
-        AcquisitionIntent = intent,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            AlbumArtist = albumArtist,
+            Artist = albumArtist,
+            Album = album,
+            Title = title,
+            AcquisitionIntent = intent,
+        };
 
     private static MusicHoarderDbContext NewContext()
     {

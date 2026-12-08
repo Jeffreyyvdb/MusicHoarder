@@ -356,13 +356,13 @@ public class CapabilityManagementTests
 
     private static User User(
         Guid id, string email, UserRole role, Capability capabilities = Capability.None) => new()
-    {
-        Id = id,
-        Email = email,
-        EmailNormalized = Api.Auth.User.Normalize(email),
-        DisplayName = email.Split('@')[0],
-        Role = role,
-        Capabilities = capabilities,
-        CreatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+        {
+            Id = id,
+            Email = email,
+            EmailNormalized = Api.Auth.User.Normalize(email),
+            DisplayName = email.Split('@')[0],
+            Role = role,
+            Capabilities = capabilities,
+            CreatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
 }

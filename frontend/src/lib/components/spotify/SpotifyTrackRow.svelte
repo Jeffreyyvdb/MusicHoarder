@@ -247,19 +247,19 @@
   {/if}
 
   {#if isPossible && expanded && songId != null}
-    <div id={compareId} class="bg-muted mx-4 mb-3 rounded-xl p-3 md:mx-3 md:px-4">
-      <p class="text-footnote text-muted-foreground mb-2 flex items-center gap-1.5 font-medium">
+    <div id={compareId} class="bg-muted mx-4 mb-3 rounded-xl px-3.5 py-3 md:mx-3 md:px-4">
+      <p class="text-footnote text-muted-foreground mb-2.5 flex items-center gap-1.5 font-medium">
         <Columns2 class="size-3.5" aria-hidden="true" />
         Spotify vs local ({pct})
       </p>
-      <div class="grid gap-2 md:grid-cols-2 md:gap-3">
-        <div class="bg-card space-y-0.5 rounded-lg p-3">
+      <div class="divide-separator grid gap-3 max-md:divide-y md:grid-cols-2 md:gap-4 md:divide-x">
+        <div class="space-y-0.5 max-md:pb-2.5">
           <p class="text-caption-1 text-muted-foreground">Spotify</p>
           <p class="text-subheadline font-medium md:text-sm">{track.title}</p>
           <p class="text-footnote text-muted-foreground md:text-xs">{track.artist}</p>
           <p class="text-footnote text-muted-foreground md:text-xs">{track.album}</p>
         </div>
-        <div class="bg-card space-y-0.5 rounded-lg p-3">
+        <div class="space-y-0.5 md:pl-4">
           <div class="flex items-center justify-between gap-2">
             <p class="text-caption-1 text-muted-foreground">MusicHoarder</p>
             <button
@@ -275,7 +275,9 @@
           <p class="text-footnote text-muted-foreground md:text-xs">{m?.matchedArtist ?? '—'}</p>
           {#if m?.matchedEnrichmentStatus}
             <p class="text-footnote text-muted-foreground md:text-xs">
-              Enrichment: {m.matchedEnrichmentStatus}
+              Match status: {m.matchedEnrichmentStatus
+                .replace(/([a-z])([A-Z])/g, '$1 $2')
+                .toLowerCase()}
             </p>
           {/if}
         </div>

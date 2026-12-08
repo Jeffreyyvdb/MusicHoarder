@@ -9,7 +9,6 @@
     AlertCircle,
     AlignLeft,
     AudioLines,
-    CircleCheck,
     ExternalLink,
     FileText,
     Loader2,
@@ -297,9 +296,9 @@
       {#if doc.status === 'NotFound'}
         No lyrics found for this track.
       {:else if doc.status === 'Failed'}
-        Lyrics fetch encountered an error.
+        Couldn’t load lyrics for this track.
       {:else}
-        Lyrics have not been found yet — they are added automatically once this track is matched.
+        No lyrics yet — they appear automatically once the track is matched.
       {/if}
     </p>
     <LyricsStatusBadge status={doc.status} />
@@ -310,13 +309,7 @@
     {#if !theater}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <LyricsStatusBadge status={doc.status} />
           <AiLyricsBadge provenance={doc.provenance} />
-          {#if doc.hasSynced}
-            <span title="Synced lyrics" aria-label="Synced lyrics" role="img" class="inline-flex">
-              <CircleCheck class="text-primary size-4 shrink-0" aria-hidden="true" />
-            </span>
-          {/if}
         </div>
         {#if doc.canToggleSynced}
           <ToggleGroup.Root

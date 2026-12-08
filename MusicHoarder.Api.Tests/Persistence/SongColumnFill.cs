@@ -20,7 +20,7 @@ internal static class SongColumnFill
             .ToList();
 
     /// <summary>A song as a projection that reads nothing leaves it: only what the type initializes.</summary>
-    public static SongMetadata Blank() => (SongMetadata)Activator.CreateInstance(typeof(SongMetadata))!;
+    public static SongMetadata Blank() => Activator.CreateInstance<SongMetadata>();
 
     /// <summary>
     /// Sets every column not named in <paramref name="keep"/> to a value that differs from its

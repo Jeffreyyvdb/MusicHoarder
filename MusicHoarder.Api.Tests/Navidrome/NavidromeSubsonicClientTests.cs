@@ -31,7 +31,9 @@ public class NavidromeSubsonicClientTests
 
         // The token is md5(password + salt) — never the raw password.
         var salt = q["s"]!;
+#pragma warning disable CA5351 // Subsonic protocol mandates MD5(password + salt) for token auth.
         var expected = Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(Password + salt)));
+#pragma warning restore CA5351
         Assert.Equal(expected, q["t"]);
         Assert.DoesNotContain(Password, uri.Query);
     }
