@@ -162,7 +162,7 @@ function lookViolations(source: string, file: string): string[] {
 }
 
 function skinViolations(): string[] {
-  const sheets = ['app-skin.css', 'musichoarder.css'].flatMap((name) =>
+  const sheets = ['app-skin.css', 'mh2-skin.css', 'musichoarder.css'].flatMap((name) =>
     violations(readFileSync(join(here, name), 'utf8'), name)
   );
   const styleBlocks = svelteFiles(here).flatMap((path) => {
@@ -297,5 +297,25 @@ describe('the skin contract', () => {
       decorViolations(readFileSync(path, 'utf8'), relative(src, path))
     );
     expect(found).toEqual([]);
+  });
+
+  it('loads the selective MH-2 skin entrypoint without unused vendored sheets or textures', () => {
+    const hardwareSource = readFileSync(join(here, 'Hardware.svelte'), 'utf8');
+    expect(hardwareSource).toContain("import './mh2-skin.css';");
+    expect(hardwareSource).not.toContain('./skin/skin.css');
+
+    const mh2Root = parse(readFileSync(join(here, 'mh2-skin.css'), 'utf8'));
+    const imports: string[] = [];
+    mh2Root.walkAtRules('import', (rule) => {
+      imports.push(rule.params);
+    });
+    expect(imports.join('\n')).not.toContain('hardware-textures.css');
+    expect(imports.join('\n')).not.toContain('hardware-field.css');
+
+    const texProps = new Set<string>();
+    mh2Root.walkDecls(/^--tex-/, (decl) => {
+      texProps.add(decl.prop);
+    });
+    expect([...texProps]).toEqual(['--tex-matte']);
   });
 });

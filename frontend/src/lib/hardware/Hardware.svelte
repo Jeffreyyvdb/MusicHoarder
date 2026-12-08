@@ -4,7 +4,7 @@
   // rings, the block caret) are installed once. The key colour is an OKLCH lightness, chroma and
   // hue; without it the keys are black.
   import type { Snippet } from 'svelte';
-  import './skin/skin.css';
+  import './mh2-skin.css';
   import './musichoarder.css';
   import { installHardware } from './behaviors/install.ts';
 
