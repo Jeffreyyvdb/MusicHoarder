@@ -117,6 +117,127 @@ public class DuplicatesEndpointsTests
         AssertStatus(result, 400);
     }
 
+    [Fact]
+    public async Task Unresolve_RestoresPriorDuplicateFlagsAndPins()
+    {
+        var options = CreateOptions();
+        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        var priorPin = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var s1 = CreateSong(1, "/a/track.flac");
+        s1.DuplicateKeeperPinnedAtUtc = priorPin;
+        var s2 = CreateSong(2, "/b/track.mp3");
+        s2.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
+        var s3 = CreateSong(3, "/c/track.mp3");
+        db.Songs.AddRange(s1, s2, s3);
+        await db.SaveChangesAsync();
+
+        var resolveResult = await DuplicatesEndpoints.Resolve(
+            new DuplicateResolveRequest(KeeperId: s2.Id, LoserIds: [s1.Id, s3.Id]), db, CancellationToken.None);
+        AssertStatus(resolveResult, 200);
+
+        var resolvePayload = ((Microsoft.AspNetCore.Http.IValueHttpResult)resolveResult).Value!;
+        var previousStates = (DuplicateSongStateSnapshot[])resolvePayload.GetType()
+            .GetProperty("PreviousStates")!.GetValue(resolvePayload)!;
+
+        var unresolveResult = await DuplicatesEndpoints.Unresolve(
+            new DuplicateUnresolveRequest(previousStates), db, CancellationToken.None);
+        AssertStatus(unresolveResult, 200);
+
+        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
+        Assert.False(songs[0].IsDuplicate);
+        Assert.Null(songs[0].DuplicateOfId);
+        Assert.Equal(priorPin, songs[0].DuplicateKeeperPinnedAtUtc);
+
+        Assert.True(songs[1].IsDuplicate);
+        Assert.Equal(s1.Id, songs[1].DuplicateOfId);
+        Assert.Null(songs[1].DuplicateKeeperPinnedAtUtc);
+
+        Assert.False(songs[2].IsDuplicate);
+        Assert.Null(songs[2].DuplicateOfId);
+        Assert.Null(songs[2].DuplicateKeeperPinnedAtUtc);
+    }
+
+    [Fact]
+    public async Task Unresolve_EmptyStates_IsBadRequest()
+    {
+        var options = CreateOptions();
+        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+
+        var result = await DuplicatesEndpoints.Unresolve(
+            new DuplicateUnresolveRequest([]), db, CancellationToken.None);
+
+        AssertStatus(result, 400);
+    }
+
+    [Fact]
+    public async Task Undismiss_RestoresActiveLinks_RemovesCreatedLinks_AndRestoresFlags()
+    {
+        var options = CreateOptions();
+        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        var a = CreateSong(1, "/a/track.flac");
+        var b = CreateSong(2, "/b/track.mp3");
+        b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
+        var c = CreateSong(3, "/c/other.mp3");
+        c.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
+        db.Songs.AddRange(a, b, c);
+        db.SongDuplicateLinks.Add(new SongDuplicateLink
+        {
+            OwnerUserId = Owner,
+            SongIdLow = 1,
+            SongIdHigh = 2,
+            Status = DuplicateLinkStatus.Active,
+            Confidence = DuplicateConfidence.Confirmed,
+            Reasons = DuplicateMatchReason.ExactFingerprint,
+            DetectedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var dismissResult = await DuplicatesEndpoints.Dismiss(
+            new DuplicateDismissRequest([a.Id, b.Id, c.Id]), db, new StubCurrentUser(Owner), CancellationToken.None);
+        AssertStatus(dismissResult, 200);
+
+        var payload = ((Microsoft.AspNetCore.Http.IValueHttpResult)dismissResult).Value!;
+        var restoredActiveLinks = (DuplicateLinkPair[])payload.GetType().GetProperty("RestoredActiveLinks")!.GetValue(payload)!;
+        var removeCreatedLinks = (DuplicateLinkPair[])payload.GetType().GetProperty("RemoveCreatedLinks")!.GetValue(payload)!;
+        var previousSongStates = (DuplicateSongStateSnapshot[])payload.GetType().GetProperty("PreviousSongStates")!.GetValue(payload)!;
+
+        Assert.Single(restoredActiveLinks);
+        Assert.Equal(2, removeCreatedLinks.Length);
+        Assert.Single(previousSongStates);
+
+        var undismissResult = await DuplicatesEndpoints.Undismiss(
+            new DuplicateUndismissRequest(restoredActiveLinks, removeCreatedLinks, previousSongStates),
+            db,
+            CancellationToken.None);
+        AssertStatus(undismissResult, 200);
+
+        var links = await db.SongDuplicateLinks.ToListAsync();
+        var activeLink = Assert.Single(links);
+        Assert.Equal(a.Id, activeLink.SongIdLow);
+        Assert.Equal(b.Id, activeLink.SongIdHigh);
+        Assert.Equal(DuplicateLinkStatus.Active, activeLink.Status);
+        Assert.Null(activeLink.DismissedAtUtc);
+
+        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
+        Assert.False(songs[0].IsDuplicate);
+        Assert.True(songs[1].IsDuplicate);
+        Assert.Equal(a.Id, songs[1].DuplicateOfId);
+        Assert.True(songs[2].IsDuplicate);
+        Assert.Equal(99, songs[2].DuplicateOfId);
+    }
+
+    [Fact]
+    public async Task Undismiss_EmptyPayload_IsBadRequest()
+    {
+        var options = CreateOptions();
+        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+
+        var result = await DuplicatesEndpoints.Undismiss(
+            new DuplicateUndismissRequest([], [], []), db, CancellationToken.None);
+
+        AssertStatus(result, 400);
+    }
+
     private static void AssertStatus(Microsoft.AspNetCore.Http.IResult result, int expected)
     {
         var status = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result);

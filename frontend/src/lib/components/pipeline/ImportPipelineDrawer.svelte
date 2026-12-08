@@ -22,6 +22,13 @@
   import PipelineStageCard from './PipelineStageCard.svelte';
   import PipelineLogRow from './PipelineLogRow.svelte';
   import { fly } from '#lib/motion.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import {
+    pipelineActivityFailureAnnouncement,
+    pipelineActivityMilestoneAnnouncement,
+    pipelineStateAnnouncement,
+    type PipelineCoarseState
+  } from '#lib/announcements.ts';
 
   const snap = $derived(pipelineOverlay.snapshot);
   const overview = $derived(pipelineOverlay.overview);
@@ -50,6 +57,62 @@
   const recent = $derived(overview?.recentActivity ?? []);
   /** Rows of the tail read at full strength; the rest step down a text tier (PipelineLogRow). */
   const LOG_FRESH_ROWS = 8;
+  const STAGE_KEYS: readonly StageKey[] = ['scan', 'fingerprint', 'enrich', 'build'];
+
+  const anyFlowing = $derived(
+    STAGE_KEYS.some((k) => pipelineOverlay.isStageRunning(k) && !pipelineOverlay.isStagePaused(k))
+  );
+  const anyPaused = $derived(STAGE_KEYS.some((k) => pipelineOverlay.isStagePaused(k)));
+  const coarseState = $derived<PipelineCoarseState>(
+    anyFlowing ? 'running' : anyPaused ? 'paused' : 'idle'
+  );
+
+  let previousCoarseState: PipelineCoarseState | null = null;
+  $effect(() => {
+    const next = coarseState;
+    const message = pipelineStateAnnouncement(previousCoarseState, next);
+    previousCoarseState = next;
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'pipeline-status',
+        throttleMs: 1000
+      });
+    }
+  });
+
+  // Route throttled milestone summaries (<= 1 per 5s) and immediate failure notices through
+  // liveAnnouncer while keeping the raw DOM log list aria-live="off" to prevent speech flooding.
+  let seenActivityIds: Set<string> | null = null;
+  $effect(() => {
+    const list = recent;
+    if (seenActivityIds === null) {
+      seenActivityIds = new Set(list.map((a) => a.id));
+      return;
+    }
+    const unseen = list.filter((a) => !seenActivityIds!.has(a.id));
+    for (const a of list) seenActivityIds.add(a.id);
+    if (unseen.length === 0) return;
+
+    const failures = unseen.filter((a) => a.kind === 'failed');
+    const failureMsg = pipelineActivityFailureAnnouncement(failures);
+    if (failureMsg) {
+      liveAnnouncer.announce(failureMsg, {
+        politeness: 'polite',
+        channel: 'pipeline-log-error'
+      });
+      return;
+    }
+
+    const milestoneMsg = pipelineActivityMilestoneAnnouncement(unseen);
+    if (milestoneMsg) {
+      liveAnnouncer.announce(milestoneMsg, {
+        politeness: 'polite',
+        channel: 'pipeline-log',
+        throttleMs: 5000
+      });
+    }
+  });
 
   // Job control. Feedback is the stage itself changing (Paused badge, pulse stopping); the store
   // toasts only on failure. Confirm state is local so the conveyor page, when it is open under
@@ -215,7 +278,12 @@
         {/if}
       </div>
       <ScrollArea class="min-h-0 flex-1">
-        <div class="space-y-0.5 px-3 py-2">
+        <div
+          role="log"
+          aria-label="Import pipeline live log"
+          aria-live="off"
+          class="space-y-0.5 px-3 py-2"
+        >
           {#if recent.length > 0}
             {#each recent as activity, i (activity.id)}
               <PipelineLogRow {activity} older={i >= LOG_FRESH_ROWS} />

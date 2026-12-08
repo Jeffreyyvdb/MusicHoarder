@@ -236,6 +236,7 @@
           </h2>
           <!-- Bounded by the server: at most ten songs. -->
           <CatalogTrackRows
+            id="catalog-artist-popular-list"
             tracks={topTracks.slice(0, popularShown)}
             entries={entries.slice(0, popularShown)}
             {owned}
@@ -245,7 +246,9 @@
           {#if topTracks.length > POPULAR_PREVIEW}
             <button
               type="button"
-              class="text-muted-foreground hover:text-foreground text-subheadline relative mt-1 ml-4 h-11 font-semibold md:ml-2 md:h-8 md:text-sm"
+              aria-expanded={popularExpanded}
+              aria-controls="catalog-artist-popular-list"
+              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-subheadline relative mt-1 ml-4 h-11 rounded-sm font-semibold focus-visible:ring-2 focus-visible:outline-hidden md:ml-2 md:h-8 md:text-sm"
               onclick={() => (popularExpanded = !popularExpanded)}
             >
               {popularExpanded ? 'Show less' : 'See more'}

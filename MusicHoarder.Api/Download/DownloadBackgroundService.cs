@@ -129,7 +129,7 @@ public class DownloadBackgroundService(
                             : !hasProvider
                                 ? "all download providers are disabled in Settings"
                                 : "no writable download directory is configured");
-                    jobManager.SignalComplete(jobId, cancelled: true);
+                    jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
                     continue;
                 }
                 pendingCount = await CountPendingAsync(stoppingToken);
@@ -185,7 +185,7 @@ public class DownloadBackgroundService(
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
-                jobManager.SignalComplete(jobId, wasCancelled);
+                jobManager.SignalComplete(JobType.Download, jobId, wasCancelled);
 
                 // New files landed in the staging dir — ingest them NOW instead of queueing a full
                 // scan job. A full scan sweeps the entire (possibly huge, network-mounted) source
@@ -213,7 +213,7 @@ public class DownloadBackgroundService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Download run {RunId} stopped with application", jobId);
                 else
@@ -222,7 +222,7 @@ public class DownloadBackgroundService(
             catch (Exception ex)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalFailed(jobId);
+                jobManager.SignalFailed(JobType.Download, jobId);
                 logger.LogError(ex, "Download run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
             }

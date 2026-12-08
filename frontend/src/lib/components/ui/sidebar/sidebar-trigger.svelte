@@ -15,6 +15,16 @@
   } = $props();
 
   const sidebar = useSidebar();
+
+  $effect(() => {
+    const el = ref ?? null;
+    sidebar.triggerEl = el;
+    return () => {
+      if (sidebar.triggerEl === el) {
+        sidebar.triggerEl = null;
+      }
+    };
+  });
 </script>
 
 <Button
@@ -25,6 +35,8 @@
   size="icon"
   class={cn('cn-sidebar-trigger', className)}
   type="button"
+  aria-expanded={sidebar.open}
+  aria-controls={sidebar.contentId}
   onclick={(e) => {
     onclick?.(e);
     sidebar.toggle();

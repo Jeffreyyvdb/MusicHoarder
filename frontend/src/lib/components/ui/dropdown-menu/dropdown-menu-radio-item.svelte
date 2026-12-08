@@ -27,7 +27,7 @@
       data-slot="dropdown-menu-radio-item-indicator"
     >
       {#if checked}
-        <CheckIcon class="size-4 pointer-coarse:size-[18px]" strokeWidth={2.5} />
+        <CheckIcon class="size-4 pointer-coarse:size-[18px]" strokeWidth={2.5} aria-hidden="true" />
       {/if}
     </span>
     {@render childrenProp?.({ checked })}

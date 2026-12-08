@@ -284,12 +284,18 @@ public sealed class MemberRequestTests
         await using var members = ArtistTestKit.NewContext();
         await using var libraryOwners = ArtistTestKit.NewContext();
         const string internalUrl = "http://169.254.169.254/latest/meta-data/";
+        const string cdnUrl = "https://i.scdn.co/image/ab67616d0000b273";
 
         await Import(members, MemberUser, new JobManager(), coverUrl: internalUrl);
-        await Import(libraryOwners, LibraryOwnerUser, new JobManager(), coverUrl: internalUrl);
+        var rejected = await Import(libraryOwners, LibraryOwnerUser, new JobManager(), coverUrl: internalUrl);
 
         Assert.Equal("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", (await members.WishlistItems.SingleAsync()).AlbumArt);
-        Assert.Equal(internalUrl, (await libraryOwners.WishlistItems.SingleAsync()).AlbumArt);
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)rejected).StatusCode);
+        Assert.Empty(await libraryOwners.WishlistItems.ToListAsync());
+
+        var accepted = await Import(libraryOwners, LibraryOwnerUser, new JobManager(), coverUrl: cdnUrl);
+        Assert.Equal(StatusCodes.Status202Accepted, ((IStatusCodeHttpResult)accepted).StatusCode);
+        Assert.Equal(cdnUrl, (await libraryOwners.WishlistItems.SingleAsync()).AlbumArt);
     }
 
     [Theory]

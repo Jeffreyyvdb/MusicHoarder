@@ -261,6 +261,7 @@
           items={RANGES}
           value={range}
           label="Days shown"
+          role="radiogroup"
           onValueChange={(v) => (range = v)}
           class="self-start"
         />
