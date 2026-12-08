@@ -1,0 +1,44 @@
+name: Setup Bun (cached)
+# Installs Bun, restores a per-project install cache (isolated via BUN_INSTALL_CACHE_DIR so a job
+# installing multiple Bun projects never overwrites one project's cache with another's), and
+# optionally runs `bun install --frozen-lockfile`.
+description: Set up Bun, restore its per-project install cache, and optionally install dependencies.
+inputs:
+  working-directory:
+    description: Directory containing bun.lock and package.json.
+    required: false
+    default: frontend
+  bun-version:
+    description: Bun version passed to oven-sh/setup-bun.
+    required: false
+    default: latest
+  install:
+    description: Whether to run `bun install --frozen-lockfile` inside working-directory.
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Cache Bun packages
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/.bun/install/cache/${{ inputs.working-directory }}
+        key: bun-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory)) }}
+        restore-keys: bun-${{ runner.os }}-${{ inputs.working-directory }}-
+
+    - name: Configure Bun cache directory
+      shell: bash
+      env:
+        WORKING_DIR: ${{ inputs.working-directory }}
+      run: echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache/$WORKING_DIR" >> "$GITHUB_ENV"
+
+    - name: Install dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bun install --frozen-lockfile

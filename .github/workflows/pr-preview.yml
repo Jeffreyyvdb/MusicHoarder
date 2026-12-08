@@ -229,10 +229,10 @@ jobs:
       # The browser checks in perf/src/web/preview-checks.ts, against the live preview: security
       # headers and CSP, the landing hero, passkey autofill, forced-colors focus, and the app pages
       # signed in as the demo account. Runs after the comment so the link is posted either way.
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         if: steps.provision.outputs.preview_url != ''
         with:
-          bun-version: latest
+          working-directory: perf
       - uses: actions/setup-node@v7
         if: steps.provision.outputs.preview_url != ''
         with:
@@ -243,7 +243,6 @@ jobs:
         env:
           PREVIEW_URL: ${{ steps.provision.outputs.preview_url }}
         run: |
-          bun install --frozen-lockfile
           node node_modules/playwright-core/cli.js install --with-deps chromium
           node src/web/preview-checks.ts "$PREVIEW_URL"
 

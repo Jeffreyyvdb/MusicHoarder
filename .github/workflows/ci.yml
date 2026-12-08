@@ -56,16 +56,7 @@ jobs:
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      # Saved by main's push runs and read by every PR, which may use caches from the base branch.
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.csproj', '**/Directory.*.props') }}
-          restore-keys: nuget-${{ runner.os }}-
+        uses: ./.github/actions/setup-dotnet-cached
 
       - name: Restore
         run: dotnet restore MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
@@ -121,11 +112,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/budget
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
-
-      - run: bun install --frozen-lockfile
+          working-directory: frontend
 
       - name: Lint, type check, test and build (side by side)
         run: scripts/ci-checks.sh
@@ -146,28 +135,20 @@ jobs:
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.csproj', '**/Directory.*.props') }}
-          restore-keys: nuget-${{ runner.os }}-
+        uses: ./.github/actions/setup-dotnet-cached
 
       - name: API invariants
         run: >-
           dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
           --filter "FullyQualifiedName~MusicHoarder.Api.Tests.Invariants"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
+          working-directory: frontend
 
       - name: Frontend invariants
         working-directory: frontend
-        run: bun install --frozen-lockfile && bun run test:invariants
+        run: bun run test:invariants
 
       - uses: ./.github/actions/budget
         with:
