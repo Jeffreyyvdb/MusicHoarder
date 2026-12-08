@@ -9,6 +9,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import {
@@ -213,14 +214,13 @@
       {/if}
 
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load album grades"
-            sublabel={error}
-          />
-        </GroupedList.Section>
+        <LoadErrorState
+          variant="row"
+          title="Couldn't load album grades"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+        />
       {:else if loading}
         <GroupedList.Section>
           {#each Array(5) as _, i (i)}

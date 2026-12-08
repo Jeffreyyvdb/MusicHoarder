@@ -130,10 +130,10 @@ export async function enablePush(userId: string): Promise<PushState> {
  * in this browser may still use it; the server just forgets it for this one.
  */
 export async function disablePush(userId: string): Promise<void> {
-  setPref(userId, 'off');
   const reg = await registration();
   const subscription = await reg?.pushManager.getSubscription();
   if (subscription) await removePushSubscription(subscription.endpoint);
+  setPref(userId, 'off');
 }
 
 /**
