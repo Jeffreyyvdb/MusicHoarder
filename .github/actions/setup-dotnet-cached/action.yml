@@ -1,0 +1,18 @@
+name: Setup .NET (cached)
+# Installs the .NET SDK pinned in global.json and restores the shared ~/.nuget/packages cache.
+# Saved by main's push runs and read by every PR, which may use caches from the base branch.
+description: Set up .NET from global.json and restore the shared NuGet package cache.
+runs:
+  using: composite
+  steps:
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        global-json-file: global.json
+
+    - name: Cache NuGet packages
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.csproj', '**/Directory.*.props') }}
+        restore-keys: nuget-${{ runner.os }}-

@@ -273,9 +273,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', needs.preflight.outputs.pr) }}
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
+          working-directory: perf
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -284,7 +284,6 @@ jobs:
         env:
           PREVIEW_URL: ${{ needs.deploy.outputs.preview_url }}
         run: |
-          bun install --frozen-lockfile
           node node_modules/playwright-core/cli.js install --with-deps chromium
           node src/web/preview-checks.ts "$PREVIEW_URL"
 
