@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
+  import { toast } from 'svelte-sonner';
   import { afterNavigate } from '$app/navigation';
   import { isFavouritesView } from '#lib/nav.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -94,8 +95,11 @@
     formatFileSize,
     formatTotalDuration
   } from '#lib/formatters.ts';
-  import { toPlayerSong } from '#lib/api-client.ts';
+  import { toPlayerSong, triggerEnrichmentScan } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -145,6 +149,35 @@
   // Friend sessions reuse this page over the grant-scoped dataset; pipeline vocabulary
   // (enrichment %, provider badges, origin/status chips) is owner-only and hidden for them.
   const isFriend = $derived(!isAdmin(page.data.user));
+  const canAddFromLink = $derived(canRequestMusic(page.data.user));
+
+  let scanning = $state(false);
+
+  async function handleScan() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      const res = await triggerEnrichmentScan();
+      if (res.ok) {
+        pipelineOverlay.setOpen(true);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to start library scan');
+    } finally {
+      scanning = false;
+    }
+  }
+
+  const emptyHandlers = $derived({
+    onScan: () => void handleScan(),
+    scanning,
+    onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
+  });
+  const tracksEmptyCopy = $derived(emptyLibraryState(page.data.user, 'tracks', emptyHandlers));
+  const albumsEmptyCopy = $derived(emptyLibraryState(page.data.user, 'albums', emptyHandlers));
+  const artistsEmptyCopy = $derived(emptyLibraryState(page.data.user, 'artists', emptyHandlers));
 
   $effect(() => {
     songsStore.revalidate();
@@ -174,6 +207,13 @@
     if (value) url.searchParams.set('f', value);
     else url.searchParams.delete('f');
     // A replace, not a page: Back must leave Tracks, not step through chip states.
+    void replaceUrl(url.pathname + url.search);
+  }
+
+  function clearBrowseFilter() {
+    const url = new URL(page.url.href);
+    url.searchParams.delete('year');
+    url.searchParams.delete('artist');
     void replaceUrl(url.pathname + url.search);
   }
 
@@ -1169,8 +1209,30 @@
       hint="Each filter's number is what it would leave, so a zero is the dead end."
       action={{ label: 'Clear filters', onclick: () => listView.clearFilters() }}
     />
+  {:else if browse && trackListBase.length > 0}
+    <EmptyState
+      icon={ListMusic}
+      title={browse.artist
+        ? `No tracks by ${browseFilterLabel(browse)}`
+        : browse.yearUnknown
+          ? 'No tracks without a year'
+          : `No tracks from ${browseFilterLabel(browse)}`}
+      hint={browse.artist
+        ? 'No tracks in your library match this artist filter.'
+        : 'No tracks in your library match this year filter.'}
+      action={{
+        label: browse.artist ? 'Clear artist filter' : 'Clear year filter',
+        onclick: clearBrowseFilter
+      }}
+    />
   {:else}
-    <EmptyState icon={ListMusic} title="No tracks yet" />
+    <EmptyState
+      icon={ListMusic}
+      title={tracksEmptyCopy.title}
+      hint={tracksEmptyCopy.hint}
+      action={tracksEmptyCopy.action}
+      secondaryActions={tracksEmptyCopy.secondaryActions}
+    />
   {/if}
 {/snippet}
 
@@ -1191,8 +1253,23 @@
       title="No unreleased albums"
       action={{ label: 'Show all albums', onclick: () => (unreleasedOnly = false) }}
     />
+  {:else if browse && allAlbums.length > 0}
+    <EmptyState
+      icon={Disc3}
+      title={browse.yearUnknown
+        ? 'No albums without a year'
+        : `No albums from ${browseFilterLabel(browse)}`}
+      hint="No albums in your library match this year filter."
+      action={{ label: 'Clear year filter', onclick: clearBrowseFilter }}
+    />
   {:else}
-    <EmptyState icon={Disc3} title="No albums yet" />
+    <EmptyState
+      icon={Disc3}
+      title={albumsEmptyCopy.title}
+      hint={albumsEmptyCopy.hint}
+      action={albumsEmptyCopy.action}
+      secondaryActions={albumsEmptyCopy.secondaryActions}
+    />
   {/if}
 {/snippet}
 
@@ -1200,7 +1277,13 @@
   {#if query.trim()}
     {@render searchMiss(false, () => {})}
   {:else}
-    <EmptyState icon={Users} title="No artists yet" />
+    <EmptyState
+      icon={Users}
+      title={artistsEmptyCopy.title}
+      hint={artistsEmptyCopy.hint}
+      action={artistsEmptyCopy.action}
+      secondaryActions={artistsEmptyCopy.secondaryActions}
+    />
   {/if}
 {/snippet}
 
