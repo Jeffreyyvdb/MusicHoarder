@@ -11,9 +11,18 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class FollowedArtistActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Acquired };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var rows = await db.FollowedArtistReleases
+        var rows = await context.FollowedArtistReleases
             .AsNoTracking()
             .Where(r => r.DecidedAtUtc >= window.FromUtc && r.DecidedAtUtc <= window.ToUtc
                 && FollowedReleaseDecisions.News.Contains(r.Decision))

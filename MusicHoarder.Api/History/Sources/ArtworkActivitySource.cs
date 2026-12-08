@@ -11,12 +11,21 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class ArtworkActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Artwork };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
         // AlbumCoverFetchAttempt is catalog-style — no per-user query filter — so the rows are narrowed
         // to folders this owner has actually written to. LibraryWriteEvent is the cheap way to ask:
         // it carries AlbumFolder, is indexed on it, and IS owner-filtered.
-        var attempts = await db.AlbumCoverFetchAttempts
+        var attempts = await context.AlbumCoverFetchAttempts
             .AsNoTracking()
             .Where(a => (a.Status == AlbumCoverFetchStatus.NotFound || a.Status == AlbumCoverFetchStatus.Failed)
                 && a.LastAttemptAtUtc >= window.FromUtc && a.LastAttemptAtUtc <= window.ToUtc)
@@ -28,7 +37,7 @@ public sealed class ArtworkActivitySource(MusicHoarderDbContext db) : IActivityS
         if (attempts.Count == 0) return [];
 
         var folders = attempts.Select(a => a.AlbumFolder).Distinct().ToList();
-        var mine = await db.LibraryWriteEvents
+        var mine = await context.LibraryWriteEvents
             .AsNoTracking()
             .Where(e => e.AlbumFolder != null && folders.Contains(e.AlbumFolder))
             .Select(e => new { Folder = e.AlbumFolder!, e.Album, e.AlbumArtist })

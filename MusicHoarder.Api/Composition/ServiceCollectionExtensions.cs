@@ -260,9 +260,10 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<InboxNameSuggestionRefresher>());
         services.AddScoped<IDedupActionHistory, DedupActionHistoryService>();
 
-        // History feed. Every source derives its entries from rows the pipeline already writes, and all
-        // of them run on every request — the endpoint merges and sorts by time, so registration order
-        // is not load-bearing.
+        // History feed. Every source derives its entries from rows the pipeline already writes. The
+        // endpoint fans sources out across isolated contexts from the scoped factory and merges/sorts
+        // deterministically, so registration order is not load-bearing.
+        services.AddScoped<Microsoft.EntityFrameworkCore.IDbContextFactory<MusicHoarderDbContext>, ScopedMusicHoarderDbContextFactory>();
         services.AddScoped<History.IActivitySource, History.Sources.LibraryWriteActivitySource>();
         services.AddScoped<History.IActivitySource, History.Sources.AcquisitionActivitySource>();
         services.AddScoped<History.IActivitySource, History.Sources.EnrichmentActivitySource>();
