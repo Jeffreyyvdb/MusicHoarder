@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Volume1, Volume2, VolumeX } from '@lucide/svelte';
+  import { Minus, Plus, Volume1, Volume2, VolumeX } from '@lucide/svelte';
   import { skinLook, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { isKnobClick, knobAngleToVolume, stepVolumeLevel, VOLUME_STEP } from './volume-knob.ts';
 
   /**
    * Volume inside Now Playing: under the lg column's transport, and in the footer from md with a
@@ -12,10 +13,11 @@
    * discourages an in-app volume slider on touch devices. Drawn with transforms and pointer
    * handlers, not a bits-ui Slider, for the same reflow reason as the scrubber.
    *
-   * A skin may draw the slider as a knob, which is turned rather than pointed at: `turn` moves the
-   * level by how far the pointer travels up or down from where it went down, 2px per percent.
+   * A skin may draw the slider as a knob, which can be turned by dragging vertically (2px per
+   * percent), clicked directly along its 270° ring to jump to that angle, or stepped ±5% with the
+   * adjacent buttons (WCAG 2.2 SC 2.5.7 / G219).
    */
-  type Turn = { fromY: number; fromLevel: number };
+  type Turn = { fromX: number; fromY: number; fromLevel: number; moved: boolean };
 
   let dragging = $state(false);
   let turn: Turn | null = null;
@@ -29,6 +31,10 @@
     playerStore.setVolume((clientX - rect.left) / rect.width);
   }
 
+  function stepVolume(delta: number) {
+    playerStore.setVolume(stepVolumeLevel(level, delta));
+  }
+
   function endDrag() {
     dragging = false;
     turn = null;
@@ -36,13 +42,13 @@
 
   function onKeyDown(e: KeyboardEvent) {
     const steps: Record<string, number> = {
-      ArrowRight: 0.05,
-      ArrowUp: 0.05,
-      ArrowLeft: -0.05,
-      ArrowDown: -0.05
+      ArrowRight: VOLUME_STEP,
+      ArrowUp: VOLUME_STEP,
+      ArrowLeft: -VOLUME_STEP,
+      ArrowDown: -VOLUME_STEP
     };
     let next: number | null = null;
-    if (e.key in steps) next = level + steps[e.key];
+    if (e.key in steps) next = stepVolumeLevel(level, steps[e.key]);
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = 1;
     if (next === null) return;
@@ -58,6 +64,7 @@
 >
   <button
     type="button"
+    data-mh-vol-mute
     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
     aria-label={level === 0 ? 'Unmute' : 'Mute'}
     onclick={() => playerStore.toggleMute()}
@@ -81,16 +88,34 @@
       const target = e.currentTarget as HTMLElement;
       target.setPointerCapture(e.pointerId);
       dragging = true;
-      if (feel === 'turn') turn = { fromY: e.clientY, fromLevel: level };
-      else setFromX(target, e.clientX);
+      if (feel === 'turn') {
+        turn = { fromX: e.clientX, fromY: e.clientY, fromLevel: level, moved: false };
+      } else {
+        setFromX(target, e.clientX);
+      }
     }}
     onpointermove={(e) => {
       const target = e.currentTarget as HTMLElement;
       if (!target.hasPointerCapture(e.pointerId)) return;
-      if (turn) playerStore.setVolume(turn.fromLevel + (turn.fromY - e.clientY) / 200);
-      else setFromX(target, e.clientX);
+      if (turn) {
+        if (!turn.moved && !isKnobClick(turn.fromX, turn.fromY, e.clientX, e.clientY)) {
+          turn.moved = true;
+        }
+        if (turn.moved) {
+          playerStore.setVolume(turn.fromLevel + (turn.fromY - e.clientY) / 200);
+        }
+      } else {
+        setFromX(target, e.clientX);
+      }
     }}
-    onpointerup={endDrag}
+    onpointerup={(e) => {
+      const target = e.currentTarget as HTMLElement;
+      if (turn && !turn.moved && isKnobClick(turn.fromX, turn.fromY, e.clientX, e.clientY)) {
+        const next = knobAngleToVolume(target.getBoundingClientRect(), e.clientX, e.clientY);
+        if (next !== null) playerStore.setVolume(next);
+      }
+      endDrag();
+    }}
     onpointercancel={endDrag}
     onkeydown={onKeyDown}
   >
@@ -106,6 +131,30 @@
       ></div>
     </div>
   </div>
+  {#if feel === 'turn'}
+    <div class="flex shrink-0 flex-col gap-1.5" data-mh-vol-steps>
+      <button
+        type="button"
+        data-mh-vol-step="up"
+        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+        aria-label="Volume up"
+        title="Volume up (+5%)"
+        onclick={() => stepVolume(VOLUME_STEP)}
+      >
+        <Plus class="size-3.5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        data-mh-vol-step="down"
+        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+        aria-label="Volume down"
+        title="Volume down (-5%)"
+        onclick={() => stepVolume(-VOLUME_STEP)}
+      >
+        <Minus class="size-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  {/if}
   <Volume2
     class="text-muted-foreground size-4 shrink-0"
     aria-hidden="true"

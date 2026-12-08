@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ListMusic, Menu, X } from '@lucide/svelte';
+  import { ListMusic, Menu } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
@@ -8,6 +8,11 @@
   import { cn } from '#lib/utils.ts';
   import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
   import { untrack } from 'svelte';
+  import QueueRowMenu from './QueueRowMenu.svelte';
+  import {
+    formatQueueMoveAnnouncement,
+    formatQueueRemoveAnnouncement
+  } from './queue-row-actions.ts';
 
   /**
    * Now Playing's Queue mode: the song playing, then what follows it — the songs added by hand
@@ -211,26 +216,36 @@
   }
   $effect(() => () => stopEdgeScroll());
 
-  // ── Keyboard reorder, announced ────────────────────────────────────────────
+  // ── Keyboard & menu reorder, announced ─────────────────────────────────────
   let announcement = $state('');
+
+  function moveRow(
+    from: number,
+    to: number,
+    section: Section,
+    song: PlayerSong,
+    focusAttr: 'data-queue-handle' | 'data-queue-menu'
+  ) {
+    if (!editable || to < section.start || to >= section.end || to === from) return;
+    playerStore.moveInQueue(from, to);
+    announcement = formatQueueMoveAnnouncement(song.title, to, section);
+    // Keep focus on the moved song's control, which is now at another row index.
+    requestAnimationFrame(() => {
+      scroller?.querySelector<HTMLElement>(`[${focusAttr}="${to}"]`)?.focus();
+    });
+  }
+
   function onHandleKeydown(e: KeyboardEvent, pos: number, section: Section, song: PlayerSong) {
     if (!editable) return;
     const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (step === 0) return;
     e.preventDefault();
-    const to = pos + step;
-    if (to < section.start || to >= section.end) return;
-    playerStore.moveInQueue(pos, to);
-    announcement = `${song.title}, moved to ${to - section.start + 1} of ${section.end - section.start}`;
-    // Keep the focus on the moved song's handle, which is now another row.
-    requestAnimationFrame(() => {
-      scroller?.querySelector<HTMLElement>(`[data-queue-handle="${to}"]`)?.focus();
-    });
+    moveRow(pos, pos + step, section, song, 'data-queue-handle');
   }
 
   function remove(pos: number, song: PlayerSong) {
     playerStore.removeFromQueue(pos);
-    announcement = `${song.title} removed from the queue`;
+    announcement = formatQueueRemoveAnnouncement(song.title);
   }
 
   const moreCount = $derived(upNext.length - shown);
@@ -354,17 +369,13 @@
                 {@render songText(song)}
               </button>
               {#if editable}
-                <!-- With a pointer: shown on hover. On touch the swipe is the way, and this stays for
-                 screen readers only. -->
-                <button
-                  type="button"
-                  class="text-muted-foreground focus-visible:ring-ring pointer-fine:hover:text-foreground grid size-9 shrink-0 place-items-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:sr-only"
-                  aria-label={`Remove ${song.title} from the queue`}
-                  title="Remove from queue"
-                  onclick={() => remove(pos, song)}
-                >
-                  <X class="size-4" />
-                </button>
+                <QueueRowMenu
+                  {song}
+                  {pos}
+                  {section}
+                  onmove={(to) => moveRow(pos, to, section, song, 'data-queue-menu')}
+                  onremove={() => remove(pos, song)}
+                />
                 <button
                   type="button"
                   data-queue-handle={pos}
