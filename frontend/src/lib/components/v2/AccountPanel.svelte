@@ -59,6 +59,7 @@
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { canChangeServer, changeServer } from '#lib/native/shell.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
@@ -84,7 +85,9 @@
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
 
   // Admin and demo get the Settings root (demo sees every section but People, read-only); a

@@ -21,6 +21,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
@@ -58,7 +59,10 @@
   $effect(() => {
     // untrack: ensureLoaded reads the same loading flags its own fetch writes, and a tracked read
     // would re-run this effect (and its overview call).
-    untrack(() => songsStore.ensureLoaded());
+    untrack(() => {
+      songsStore.ensureLoaded();
+      appVersionStore.ensureLoaded();
+    });
     if (isFriend) return;
     // Shared with the sidebar footer, the Manage hub and the breakdown dialog: one number.
     untrack(() => storageUsage.ensureLoaded());
