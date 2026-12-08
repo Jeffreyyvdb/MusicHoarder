@@ -60,7 +60,7 @@
     "oxlint-tsgolint": "7.0.2009",
     "postcss": "^8.5.34",
     "semantic-release": "^26.0.1",
-    "svelte": "^5.59.2",
+    "svelte": "^5.60.0",
     "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.5",
     "tsrs": "0.25.0-ts7.1.0-beta",
