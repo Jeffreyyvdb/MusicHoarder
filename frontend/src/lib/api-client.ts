@@ -400,10 +400,8 @@ export class ApiError extends Error {
 const PERMISSION_CODES = new Set([
   'demo_read_only',
   'member_write_denied',
-  'friend_read_only',
   'capability_required',
-  'admin_required',
-  'owner_required'
+  'admin_required'
 ]);
 
 /**
@@ -453,12 +451,10 @@ async function throwIfFailed(path: string, response: Response): Promise<void> {
         );
       }
       // A member tried something their account is not allowed to do at all.
-      // "friend_read_only" is the pre-rename code; keep handling it for one release so a browser
-      // holding cached JS still shows a sentence instead of a raw error code.
-      if (body.error === 'member_write_denied' || body.error === 'friend_read_only') {
+      if (body.error === 'member_write_denied') {
         throw new ApiError(
           'This action is only available to an administrator.',
-          body.error,
+          'member_write_denied',
           response.status
         );
       }
@@ -470,8 +466,8 @@ async function throwIfFailed(path: string, response: Response): Promise<void> {
           response.status
         );
       }
-      if (body.error === 'admin_required' || body.error === 'owner_required') {
-        throw new ApiError('Only an administrator can do that.', body.error, response.status);
+      if (body.error === 'admin_required') {
+        throw new ApiError('Only an administrator can do that.', 'admin_required', response.status);
       }
       // Anything else reads as raw JSON in error banners — fall back to the code itself as
       // readable text.
