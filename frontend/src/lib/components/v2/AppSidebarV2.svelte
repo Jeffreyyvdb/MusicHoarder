@@ -33,8 +33,12 @@
 
   const user = $derived(page.data.user);
   const isFriend = $derived(!isAdmin(user));
-  // Members see only the Listen group; the guard bounces them off everything else anyway.
+  // Members see only the Listen and Chats groups; the guard bounces them off everything else anyway.
   const navGroups = $derived(navGroupsFor(user));
+  // Settings is pinned to the sidebar utility footer rather than listed at the bottom of Manage.
+  const settingsItem = $derived(
+    navGroups.flatMap((g) => g.items).find((item) => item.id === 'settings') ?? null
+  );
 
   // ── derived counts ────────────────────────────────────────────────────────
   // Tracks, Albums and Artists are the store's shared figures: the Tracks list's, the Albums grid's
@@ -101,17 +105,22 @@
   }
 
   // ── collapsible groups ────────────────────────────────────────────────────
-  // Four groups of items outgrow a laptop-height sidebar (825px of items in a 729px column at
-  // 1440×900), so each group folds away behind a disclosure, the macOS sidebar way. Remembered per
-  // viewer in this browser — a convenience, so storage failures (private mode) just start expanded.
+  // Each group folds away behind a disclosure, the macOS sidebar way. Inbox starts folded so the
+  // five primary groups fit a 1440×900 sidebar column without scrolling while its header still
+  // shows the queue total. Remembered per viewer in this browser — storage failures (private mode)
+  // fall back to the defaults.
   const COLLAPSE_KEY = 'mh:sidebar-collapsed';
+  const DEFAULT_COLLAPSED: Partial<Record<NavGroupId, boolean>> = { inbox: true };
   function readCollapsed(): Partial<Record<NavGroupId, boolean>> {
     try {
       const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(COLLAPSE_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : null;
-      return parsed && typeof parsed === 'object' ? (parsed as Record<NavGroupId, boolean>) : {};
+      if (raw === null) return { ...DEFAULT_COLLAPSED };
+      const parsed: unknown = JSON.parse(raw);
+      return parsed && typeof parsed === 'object'
+        ? (parsed as Record<NavGroupId, boolean>)
+        : { ...DEFAULT_COLLAPSED };
     } catch {
-      return {};
+      return { ...DEFAULT_COLLAPSED };
     }
   }
   let collapsed = $state<Partial<Record<NavGroupId, boolean>>>(readCollapsed());
@@ -155,7 +164,7 @@
 
 {#if !sidebar.isMobile}
   <Sidebar.Root collapsible="offcanvas" variant="floating">
-    <Sidebar.Header class="gap-0 px-2 pt-3 pb-2">
+    <Sidebar.Header class="gap-0 px-2 pt-2 pb-1">
       <Sidebar.Menu>
         <Sidebar.MenuItem>
           <Sidebar.MenuButton size="lg" tooltipContent="MusicHoarder">
@@ -182,7 +191,7 @@
       data-more-below={moreBelow || undefined}
       class="px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-32px),transparent)]"
     >
-      <nav aria-label="Primary" class="flex flex-col gap-4">
+      <nav aria-label="Primary" class="flex flex-col gap-2">
         {#each navGroups as group (group.id)}
           {@const groupActive = match?.group.id === group.id}
           <!-- Only one nav level carries emphasis at a time: when an item is active it alone is
@@ -198,9 +207,12 @@
           {@const pulse = Boolean(group.live && indexing)}
           {@const accessory = pulse || (total != null && total > 0)}
           {@const itemsId = `sidebar-group-${group.id}`}
+          <!-- Settings is pinned in the footer rather than listed in the scrollable Manage body. -->
+          {@const bodyItems =
+            group.id === 'manage' ? group.items.filter((i) => i.id !== 'settings') : group.items}
           <!-- A folded group still shows the page you are on, so the sidebar never loses "you are
              here". -->
-          {@const shownItems = isCollapsed ? group.items.filter(itemActive) : group.items}
+          {@const shownItems = isCollapsed ? bodyItems.filter(itemActive) : bodyItems}
           <Sidebar.Group class="p-0">
             <div
               data-mh-nav-heading=""
@@ -213,7 +225,7 @@
               <a
                 href={group.href}
                 aria-current={headerActive ? 'page' : undefined}
-                class="focus-visible:ring-sidebar-ring flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+                class="focus-visible:ring-sidebar-ring flex min-h-5 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-0.5 text-left focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <!-- A section label in the macOS sidebar style (small, secondary), still a link to
                    the group's landing page. -->
@@ -275,7 +287,7 @@
                 />
               </button>
             </div>
-            <Sidebar.GroupContent id={itemsId} class="mt-0.5 flex flex-col gap-px">
+            <Sidebar.GroupContent id={itemsId} class="flex flex-col">
               {#each shownItems as item (item.id)}
                 {@const active = itemActive(item)}
                 {@const count = COUNTS[item.id]?.()}
@@ -286,9 +298,9 @@
                   data-active={active || undefined}
                   aria-current={active ? 'page' : undefined}
                   class={cn(
-                    // 28px rows, the macOS sidebar's medium size: all four groups fit a 900px-tall
-                    // laptop window without folding one away.
-                    'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
+                    // Compact 26px rows so Listen, Chats, folded Inbox, Add and Manage
+                    // fit a 900px-tall desktop sidebar above the pinned Settings/Storage footer.
+                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
                     'text-sidebar-foreground hover:bg-sidebar-accent',
                     'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
                     'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
@@ -321,14 +333,35 @@
       </nav>
     </Sidebar.Content>
 
-    <!-- One line of footer (plus "Indexing" while a job runs): the storage bar and its figure.
-         Everything else it used to carry is one click away — "Watching N folders" and their paths
-         in the account menu, the version in the header above. A tall footer is what pushed the
-         last Manage items under the fold. -->
-    {#if !isFriend && (queueRemaining || storage)}
-      <Sidebar.Footer class="border-sidebar-border gap-1.5 border-t px-3.5 pt-2.5 pb-3">
-        {#if queueRemaining}
-          <div class="text-nav-xs flex items-center gap-2">
+    <!-- Compact utility footer: pinned Settings row (shortening Manage in the scrollable body)
+         above the live Indexing indicator and Storage bar. -->
+    {#if settingsItem || (!isFriend && (queueRemaining || storage))}
+      <Sidebar.Footer class="border-sidebar-border gap-1.5 border-t px-2 pt-2 pb-2.5">
+        {#if settingsItem}
+          {@const settingsActive = itemActive(settingsItem)}
+          <a
+            href={settingsItem.href}
+            data-mh-nav-item=""
+            data-active={settingsActive || undefined}
+            aria-current={settingsActive ? 'page' : undefined}
+            class={cn(
+              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
+              'text-sidebar-foreground hover:bg-sidebar-accent',
+              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
+              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
+            )}
+          >
+            <settingsItem.icon
+              class={cn(
+                'size-4 shrink-0',
+                settingsActive ? 'text-primary' : 'text-muted-foreground'
+              )}
+            />
+            <span class="text-nav flex-1 truncate">{settingsItem.label}</span>
+          </a>
+        {/if}
+        {#if !isFriend && queueRemaining}
+          <div class="text-nav-xs flex items-center gap-2 px-1.5">
             <span class="bg-primary mh-v2-pulse size-[7px] shrink-0 rounded-full" aria-hidden="true"
             ></span>
             <span class="text-muted-foreground flex-1 whitespace-nowrap">Indexing</span>
@@ -337,10 +370,10 @@
             </span>
           </div>
         {/if}
-        {#if storage}
+        {#if !isFriend && storage}
           <button
             type="button"
-            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring -mx-1.5 flex items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             aria-label="Storage, {storage.label}. Show breakdown"
             title="Storage breakdown"
             onclick={() => (storageUsage.dialogOpen = true)}

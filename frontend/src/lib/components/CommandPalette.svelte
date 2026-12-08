@@ -73,10 +73,12 @@
     Bug,
     CircleUser,
     Cpu,
+    FlaskConical,
     Globe,
     Link,
     Loader2,
     Settings,
+    TrendingUp,
     type LucideIcon
   } from '@lucide/svelte';
   import * as Command from '#lib/components/ui/command/index.ts';
@@ -136,6 +138,33 @@
         group: group.label
       }))
     );
+    // Admin diagnostic tools live under Settings -> Diagnostics rather than the primary sidebar,
+    // so index them explicitly for admins here so Cmd/Ctrl+K still jumps straight to them.
+    if (isAdmin(page.data.user)) {
+      commands.push(
+        {
+          label: 'Diagnostics',
+          href: '/settings?tab=diagnostics',
+          icon: FlaskConical,
+          keywords: 'settings diagnostics benchmarks developer tools',
+          group: 'Settings'
+        },
+        {
+          label: 'Grader trial',
+          href: '/grader-trial',
+          icon: FlaskConical,
+          keywords: 'settings diagnostics jev decision model ai grader benchmark compare label',
+          group: 'Diagnostics'
+        },
+        {
+          label: 'Performance',
+          href: '/performance',
+          icon: TrendingUp,
+          keywords: 'settings diagnostics timeline regression version trends over time',
+          group: 'Diagnostics'
+        }
+      );
+    }
     // Settings and the account for everyone. A member's nav has no Settings item (it lives under
     // Manage), yet their passkeys and sign-out are there — and on a phone the only
     // other way in is the avatar, so the palette must find them too.

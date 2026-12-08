@@ -17,7 +17,8 @@ export type SectionId =
   | 'output'
   | 'instance'
   | 'people'
-  | 'updates';
+  | 'updates'
+  | 'diagnostics';
 
 export type Section = { id: SectionId; label: string };
 
@@ -31,7 +32,8 @@ export const SECTIONS: readonly Section[] = [
   { id: 'output', label: 'Library output' },
   { id: 'instance', label: 'Keys and integrations' },
   { id: 'people', label: 'People' },
-  { id: 'updates', label: 'Updates' }
+  { id: 'updates', label: 'Updates' },
+  { id: 'diagnostics', label: 'Diagnostics' }
 ];
 
 // Sections that were retired but may still be bookmarked, and where their content went. Filename
@@ -42,7 +44,7 @@ const RETIRED: ReadonlyMap<string, SectionId> = new Map([['rules', 'providers']]
 type Audience = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined;
 
 /** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
-const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance']);
+const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
 
 /**
  * An admin sees every section. The demo sees all but People and Keys and integrations (inviting
