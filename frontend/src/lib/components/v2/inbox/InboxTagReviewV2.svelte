@@ -398,10 +398,26 @@
       decisions = { ...decisions, [track.id]: 'reject' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
+      const title = track.title || track.fileName;
+      toast.success(`Rejected “${title}”`, {
+        duration: 10_000,
+        action: { label: 'Undo', onClick: () => void undoReject(track.id, title) }
+      });
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to reject track';
     } finally {
       actionLoading = false;
+    }
+  }
+
+  async function undoReject(songId: number, title: string) {
+    try {
+      await resetSongEnrichment(songId, true, false);
+      toast.success(`Undid rejection of “${title}”`, {
+        description: 'Re-matching it now. It comes back here if it still needs review.'
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Undo failed');
     }
   }
 
@@ -899,13 +915,20 @@
                   >
                     {original.title}
                   </h2>
-                  <span
-                    class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px]"
-                    title={banner.body}
-                  >
-                    {@render statusDot(banner.tone)}
-                    {banner.title}
-                  </span>
+                  <Tooltip.Provider delayDuration={150}>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                      >
+                        {@render statusDot(banner.tone)}
+                        {banner.title}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content side="bottom" align="start" class="max-w-sm text-left">
+                        {banner.body}
+                      </Tooltip.Content>
+                    </Tooltip.Root>
+                  </Tooltip.Provider>
                 </div>
                 {#if original.subtitle}<div class="text-muted-foreground truncate text-[12.5px]">
                     {original.subtitle}

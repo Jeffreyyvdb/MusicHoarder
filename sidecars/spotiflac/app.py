@@ -242,6 +242,19 @@ def _normalize_service_name(name: str) -> str:
     return cleaned
 
 
+def _canonical_spotify_track_url(url: str) -> Optional[str]:
+    """
+    Validate a Spotify track URL and return its canonical ``https://open.spotify.com/track/<id>``
+    form with any query string or fragment stripped, or None if invalid.
+    """
+    if not isinstance(url, str) or any(ch.isspace() for ch in url):
+        return None
+    match = _SPOTIFY_TRACK_RE.fullmatch(url)
+    if match is None:
+        return None
+    return f"https://open.spotify.com/track/{match.group(1)}"
+
+
 def _safe_output_path(output_dir: str, filename_stem: str) -> Optional[str]:
     """
     Resolve the absolute FLAC path for this request, or None if it would escape the staging root or
@@ -608,6 +621,11 @@ async def acquire(req: AcquireRequest):
     Acquire one Spotify track as a single lossless FLAC named ``{filename_stem}.flac`` inside the
     request's output_dir, which must resolve within the staging root.
     """
+    canonical_url = _canonical_spotify_track_url(req.spotify_url)
+    if canonical_url is None:
+        logger.warning("rejected invalid spotify url (%r)", _redact_urls(req.spotify_url))
+        return {"status": "error", "error": "invalid spotify url"}
+
     raw_services = req.services or DEFAULT_SERVICES
     services: list[str] = []
     for svc in raw_services:
@@ -623,13 +641,14 @@ async def acquire(req: AcquireRequest):
         return {"status": "error", "error": "invalid output path"}
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    canonical_req = req.model_copy(update={"spotify_url": canonical_url})
 
     try:
         # Run off the event loop in an isolated worker thread with its own event loop so mornye's
         # per-loop NetworkManager cleanup cannot close another concurrent request's HTTP client.
-        outcome = await run_in_threadpool(_run_mornye, req, services, output_path)
+        outcome = await run_in_threadpool(_run_mornye, canonical_req, services, output_path)
     except Exception:  # noqa: BLE001
-        logger.warning("acquire failed unexpectedly for %s", _redact_urls(req.spotify_url), exc_info=True)
+        logger.warning("acquire failed unexpectedly for %s", _redact_urls(canonical_url), exc_info=True)
         return {"status": "error", "error": "acquisition failed"}
 
     if outcome.ok and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
@@ -639,7 +658,7 @@ async def acquire(req: AcquireRequest):
             "provider": outcome.provider or services[0],
         }
 
-    return _classify_acquire_failure(req.spotify_url, outcome)
+    return _classify_acquire_failure(canonical_url, outcome)
 
 
 def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dict[str, str]:
@@ -908,7 +927,7 @@ async def _download_async(
 
 def _sent_isrc_for(spotify_url: str, isrc: Optional[str]) -> Optional[tuple[str, str]]:
     """The (Spotify id, ISRC) pair to answer the module's ISRC lookup with, when both are valid."""
-    match = _SPOTIFY_TRACK_RE.match(spotify_url)
+    match = _SPOTIFY_TRACK_RE.fullmatch(spotify_url)
     normalized = (isrc or "").strip().upper().replace("-", "")
     if match is None or not _ISRC_RE.fullmatch(normalized):
         return None

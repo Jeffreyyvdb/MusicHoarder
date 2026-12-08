@@ -7,7 +7,7 @@
     stretches
   } from '#lib/background-work/chart-math.ts';
   import { formatCount, formatMonthYear } from '#lib/background-work/format.ts';
-  import { scrub } from '#lib/background-work/scrub.ts';
+  import { scrub } from '#lib/chart-scrub.ts';
   import { toneColor } from '#lib/background-work/tone.ts';
   import type { LibraryMapPanel } from '#lib/background-work/types.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';

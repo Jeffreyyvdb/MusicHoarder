@@ -195,6 +195,27 @@ public class InboxCountsEndpointsTests
     }
 
     [Fact]
+    public async Task DecisionCounts_excludes_dismissed_ai_flagged_grades()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        await using var db = NewDb(dbName);
+
+        var s1 = AddSong(db, 1);
+        var s2 = AddSong(db, 2);
+        var dismissed = Grade(s1.Id, SongQualityVerdict.Wrong, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        dismissed.DismissedAtUtc = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        db.SongQualityGrades.AddRange(
+            dismissed,
+            Grade(s2.Id, SongQualityVerdict.Questionable, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync();
+
+        var (status, body) = await GetDecisionCounts(TestCurrentUserAccessor.OwnerUser, dbName);
+
+        Assert.Equal(StatusCodes.Status200OK, status);
+        Assert.Equal("""{"dupes":0,"ai":1}""", body);
+    }
+
+    [Fact]
     public async Task DecisionCounts_allows_demo_and_rejects_member_and_anonymous()
     {
         var dbName = Guid.NewGuid().ToString("N");

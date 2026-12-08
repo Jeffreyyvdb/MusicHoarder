@@ -59,22 +59,40 @@ jobs:
           # True when $1 is a later version than $2 (never step back below a hand-set pin).
           newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
 
-          set_arg() { for f in "${files[@]}"; do sed -i -E "s|^ARG $1=.*|ARG $1=$2|" "$f"; done; }
+          set_arg() {
+            local key="$1" val="$2" f tmp
+            for f in "${files[@]}"; do
+              tmp=$(mktemp)
+              KEY="$key" VAL="$val" awk '
+                BEGIN { prefix = "ARG " ENVIRON["KEY"] "="; val = ENVIRON["VAL"] }
+                index($0, prefix) == 1 { print prefix val; next }
+                { print }
+              ' "$f" > "$tmp"
+              cat "$tmp" > "$f"
+              rm -f "$tmp"
+            done
+          }
 
           ytdlp=$(settled_tag yt-dlp/yt-dlp)
-          if [ -n "$ytdlp" ] && newer "$ytdlp" "$(current YTDLP_VERSION)"; then
-            sha=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${ytdlp}/SHA2-256SUMS" | awk '$2 == "yt-dlp_linux" { print $1 }')
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for yt-dlp_linux in $ytdlp"; exit 1; }
-            set_arg YTDLP_VERSION "$ytdlp"; set_arg YTDLP_SHA256 "$sha"
-            summary+=("yt-dlp $ytdlp")
+          if [ -n "$ytdlp" ]; then
+            [[ "$ytdlp" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] || { echo "::error::Unexpected yt-dlp tag: $ytdlp"; exit 1; }
+            if newer "$ytdlp" "$(current YTDLP_VERSION)"; then
+              sha=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${ytdlp}/SHA2-256SUMS" | awk '$2 == "yt-dlp_linux" { print $1 }')
+              [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for yt-dlp_linux in $ytdlp"; exit 1; }
+              set_arg YTDLP_VERSION "$ytdlp"; set_arg YTDLP_SHA256 "$sha"
+              summary+=("yt-dlp $ytdlp")
+            fi
           fi
 
           deno=$(settled_tag denoland/deno)
-          if [ -n "$deno" ] && newer "$deno" "$(current DENO_VERSION)"; then
-            sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${deno}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for deno $deno"; exit 1; }
-            set_arg DENO_VERSION "$deno"; set_arg DENO_SHA256 "$sha"
-            summary+=("deno $deno")
+          if [ -n "$deno" ]; then
+            [[ "$deno" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected deno tag: $deno"; exit 1; }
+            if newer "$deno" "$(current DENO_VERSION)"; then
+              sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${deno}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
+              [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for deno $deno"; exit 1; }
+              set_arg DENO_VERSION "$deno"; set_arg DENO_SHA256 "$sha"
+              summary+=("deno $deno")
+            fi
           fi
 
           if [ ${#summary[@]} -eq 0 ]; then

@@ -171,13 +171,13 @@ public class JobManagerTests
     }
 
     [Fact]
-    public void SignalComplete_ByJobId_OnlyCompletesOwningStep()
+    public void SignalComplete_OnlyCompletesSpecifiedStep()
     {
         var manager = new JobManager();
         manager.TryStartJob(JobType.Scan, out _, out _);
         manager.TryStartJob(JobType.Enrich, out var enrichJobId, out _);
 
-        manager.SignalComplete(enrichJobId);
+        manager.SignalComplete(JobType.Enrich, enrichJobId);
 
         Assert.Equal("Running", manager.GetStepSnapshot(JobType.Scan).Status);
         Assert.Equal("Completed", manager.GetStepSnapshot(JobType.Enrich).Status);

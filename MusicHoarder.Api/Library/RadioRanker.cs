@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
 
@@ -101,6 +103,8 @@ public static class RadioRanker
     /// <summary>Back-to-back tracks by one artist, so the widening is audible.</summary>
     private const int MaxConsecutivePerArtist = 2;
 
+    private static readonly SearchValues<char> GenreDelimiters = SearchValues.Create(";/,|");
+
     /// <summary>
     /// Orders <paramref name="candidates"/> by how well they follow <paramref name="seed"/> and
     /// returns at most <paramref name="limit"/> song ids.
@@ -117,94 +121,148 @@ public static class RadioRanker
     {
         if (limit <= 0) return [];
 
-        var seedLead = LeadArtistKey(seed);
-        var seedCredits = CreditKeys(seed);
-        var seedMbids = MbidKeys(seed);
-        var seedGenres = GenreKeys(seed);
-        var seedAlbum = TitleNormalizer.NormalizeForSearch(seed.Album);
-        var seedLabel = TitleNormalizer.NormalizeForSearch(seed.Label);
+        var normalizedCache = new Dictionary<string, string>(StringComparer.Ordinal);
+        var leadArtistCache = new Dictionary<string, string>(StringComparer.Ordinal);
+        var creditMatchCache = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var genreCache = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-        var scored = new List<(RadioTrackRow Row, double Score, string LeadKey)>();
+        var seedLead = LeadArtistKey(seed, leadArtistCache, normalizedCache);
+        var seedCredits = CreditKeys(seed, normalizedCache);
+        var seedMbids = MbidKeys(seed);
+        var hasSeedMbids = seedMbids.Count > 0;
+        var seedMbidLookup = hasSeedMbids ? seedMbids.GetAlternateLookup<ReadOnlySpan<char>>() : default;
+        var seedGenres = GenreKeys(seed.Genre, normalizedCache);
+        var seedAlbum = NormalizeSearch(seed.Album, normalizedCache);
+        var seedLabel = NormalizeSearch(seed.Label, normalizedCache);
+
+        var buckets = new Dictionary<string, ArtistBucket>(StringComparer.Ordinal);
+        var candidateCount = 0;
+
         foreach (var row in candidates)
         {
             if (row.Id == seed.Id || exclude.Contains(row.Id)) continue;
 
-            var lead = LeadArtistKey(row);
+            var lead = LeadArtistKey(row, leadArtistCache, normalizedCache);
             var score = Score(
-                row, lead, seedLead, seedCredits, seedMbids, seedGenres, seedAlbum, seedLabel,
-                seed.Year, nowUtc)
+                row, lead, seedLead, seedCredits, hasSeedMbids, seedMbidLookup, seedGenres,
+                seedAlbum, seedLabel, seed.Year, nowUtc,
+                normalizedCache, creditMatchCache, genreCache)
                 + (Jitter(seed.Id, row.Id) * JitterMax);
-            scored.Add((row, score, lead));
+
+            ref var bucket = ref CollectionsMarshal.GetValueRefOrAddDefault(buckets, lead, out _);
+            bucket ??= new ArtistBucket(lead);
+            bucket.Add(new ScoredTrack(row.Id, score), limit);
+            candidateCount++;
         }
 
-        scored.Sort((a, b) =>
-        {
-            var byScore = b.Score.CompareTo(a.Score);
-            return byScore != 0 ? byScore : a.Row.Id.CompareTo(b.Row.Id);
-        });
-
-        return SpreadByArtist(scored, limit);
+        return SpreadByArtist(buckets, Math.Min(limit, candidateCount));
     }
 
     /// <summary>
-    /// Walks the scored list picking the best candidate that does not over-represent one artist.
-    /// When the caps leave nothing pickable — a library of one artist, or a batch larger than the
-    /// neighbourhood — they are relaxed rather than returning a short list: a queue that stops is
-    /// the bug being fixed, so a repetitive continuation still beats silence.
+    /// Walks per-artist buckets using two max-heaps (eligible artists under <see cref="MaxPerArtist"/>
+    /// and capped artists at or above it) while holding aside <c>lastLead</c> during a
+    /// <c>SameArtistRun</c>. When the caps leave nothing pickable — a library of one artist, or a
+    /// batch larger than the neighbourhood — they are relaxed (eligible → capped → held) rather than
+    /// returning a short list: a queue that stops is the bug being fixed, so a repetitive
+    /// continuation still beats silence.
     /// </summary>
     private static List<int> SpreadByArtist(
-        List<(RadioTrackRow Row, double Score, string LeadKey)> scored, int limit)
+        Dictionary<string, ArtistBucket> buckets, int limit)
     {
-        var picked = new List<int>(Math.Min(limit, scored.Count));
-        var perArtist = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (limit <= 0 || buckets.Count == 0) return [];
+
+        var eligible = new PriorityQueue<ArtistBucket, ScoredTrack>(buckets.Count, BestFirstComparer.Instance);
+        var capped = new PriorityQueue<ArtistBucket, ScoredTrack>(BestFirstComparer.Instance);
+        foreach (var bucket in buckets.Values)
+            eligible.Enqueue(bucket, bucket.Best);
+
+        var picked = new List<int>(limit);
         var consecutive = 0;
         var lastLead = string.Empty;
+        ArtistBucket? held = null;
 
-        while (picked.Count < limit && scored.Count > 0)
+        while (picked.Count < limit)
         {
-            var index = scored.FindIndex(c => WithinCaps(c.LeadKey, perArtist, lastLead, consecutive));
-            if (index < 0)
-                index = scored.FindIndex(c => !SameArtistRun(c.LeadKey, lastLead, consecutive));
-            if (index < 0)
-                index = 0;
+            ArtistBucket bucket;
+            if (eligible.Count > 0)
+            {
+                bucket = eligible.Dequeue();
+            }
+            else if (capped.Count > 0)
+            {
+                bucket = capped.Dequeue();
+            }
+            else if (held is not null)
+            {
+                bucket = held;
+                held = null;
+            }
+            else
+            {
+                break;
+            }
 
-            var chosen = scored[index];
-            scored.RemoveAt(index);
-            picked.Add(chosen.Row.Id);
+            var chosen = bucket.PopBest();
+            picked.Add(chosen.Id);
+            bucket.PickedCount++;
 
-            perArtist[chosen.LeadKey] = perArtist.GetValueOrDefault(chosen.LeadKey) + 1;
-            consecutive = chosen.LeadKey == lastLead ? consecutive + 1 : 1;
-            lastLead = chosen.LeadKey;
+            consecutive = bucket.LeadKey == lastLead ? consecutive + 1 : 1;
+            lastLead = bucket.LeadKey;
+
+            if (held is not null)
+            {
+                if (held.PickedCount < MaxPerArtist)
+                    eligible.Enqueue(held, held.Best);
+                else
+                    capped.Enqueue(held, held.Best);
+                held = null;
+            }
+
+            if (bucket.HasRemaining)
+            {
+                if (consecutive >= MaxConsecutivePerArtist)
+                    held = bucket;
+                else if (bucket.PickedCount < MaxPerArtist)
+                    eligible.Enqueue(bucket, bucket.Best);
+                else
+                    capped.Enqueue(bucket, bucket.Best);
+            }
         }
 
         return picked;
     }
-
-    private static bool WithinCaps(
-        string lead, Dictionary<string, int> perArtist, string lastLead, int consecutive) =>
-        perArtist.GetValueOrDefault(lead) < MaxPerArtist && !SameArtistRun(lead, lastLead, consecutive);
-
-    private static bool SameArtistRun(string lead, string lastLead, int consecutive) =>
-        lead == lastLead && consecutive >= MaxConsecutivePerArtist;
 
     private static double Score(
         RadioTrackRow row,
         string lead,
         string seedLead,
         HashSet<string> seedCredits,
-        HashSet<string> seedMbids,
+        bool hasSeedMbids,
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> seedMbidLookup,
         HashSet<string> seedGenres,
         string seedAlbum,
         string seedLabel,
         int? seedYear,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        Dictionary<string, string> normalizedCache,
+        Dictionary<string, bool> creditMatchCache,
+        Dictionary<string, HashSet<string>> genreCache)
     {
-        var score = ArtistAffinity(row, lead, seedLead, seedCredits, seedMbids);
+        var score = ArtistAffinity(
+            row, lead, seedLead, seedCredits, hasSeedMbids, seedMbidLookup,
+            normalizedCache, creditMatchCache);
 
-        if (seedAlbum.Length > 0 && TitleNormalizer.NormalizeForSearch(row.Album) == seedAlbum)
+        if (seedAlbum.Length > 0 && !string.IsNullOrWhiteSpace(row.Album) &&
+            NormalizeSearch(row.Album, normalizedCache) == seedAlbum)
+        {
             score += SameAlbum;
+        }
 
-        score += GenreOverlap(seedGenres, GenreKeys(row)) * GenreOverlapMax;
+        if (seedGenres.Count > 0 && !string.IsNullOrWhiteSpace(row.Genre))
+        {
+            var candidateGenres = CachedGenreKeys(row.Genre, genreCache, normalizedCache);
+            score += GenreOverlap(seedGenres, candidateGenres) * GenreOverlapMax;
+        }
 
         if (seedYear is { } sy && row.Year is { } ry)
         {
@@ -212,8 +270,11 @@ public static class RadioRanker
             score += EraProximityMax * Math.Max(0, 1 - (apart / EraSpanYears));
         }
 
-        if (seedLabel.Length > 0 && TitleNormalizer.NormalizeForSearch(row.Label) == seedLabel)
+        if (seedLabel.Length > 0 && !string.IsNullOrWhiteSpace(row.Label) &&
+            NormalizeSearch(row.Label, normalizedCache) == seedLabel)
+        {
             score += SameLabel;
+        }
 
         if (row.LikedAtUtc is not null) score += LikedBonus;
         if (row.PlayCount > 0)
@@ -235,12 +296,19 @@ public static class RadioRanker
     }
 
     private static double ArtistAffinity(
-        RadioTrackRow row, string lead, string seedLead,
-        HashSet<string> seedCredits, HashSet<string> seedMbids)
+        RadioTrackRow row,
+        string lead,
+        string seedLead,
+        HashSet<string> seedCredits,
+        bool hasSeedMbids,
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> seedMbidLookup,
+        Dictionary<string, string> normalizedCache,
+        Dictionary<string, bool> creditMatchCache)
     {
-        if (seedMbids.Count > 0 && MbidKeys(row).Overlaps(seedMbids)) return SharedArtistMbid;
+        if (hasSeedMbids && HasSharedMbid(row.ArtistMusicBrainzIds, seedMbidLookup)) return SharedArtistMbid;
         if (seedLead.Length > 0 && lead == seedLead) return SameLeadArtist;
-        if (seedCredits.Count > 0 && CreditKeys(row).Overlaps(seedCredits)) return SharedCreditedArtist;
+        if (seedCredits.Count > 0 && HasSharedCredit(row, seedCredits, normalizedCache, creditMatchCache))
+            return SharedCreditedArtist;
         return 0;
     }
 
@@ -251,35 +319,93 @@ public static class RadioRanker
     private static double GenreOverlap(HashSet<string> seed, HashSet<string> candidate)
     {
         if (seed.Count == 0 || candidate.Count == 0) return 0;
-        var shared = seed.Count(candidate.Contains);
+        var shared = 0;
+        foreach (var genre in seed)
+        {
+            if (candidate.Contains(genre)) shared++;
+        }
         if (shared == 0) return 0;
         return (double)shared / (seed.Count + candidate.Count - shared);
+    }
+
+    private static string NormalizeSearch(string? value, Dictionary<string, string> cache)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        ref var cached = ref CollectionsMarshal.GetValueRefOrAddDefault(cache, value, out var exists);
+        if (!exists)
+            cached = TitleNormalizer.NormalizeForSearch(value);
+        return cached!;
     }
 
     /// <summary>
     /// The lead artist — <c>AlbumArtist ?? Artist</c>, folded to its first credit. That is the web's
     /// <c>artistOf</c>, so the station groups by the same name the library displays.
     /// </summary>
-    private static string LeadArtistKey(RadioTrackRow row)
+    private static string LeadArtistKey(
+        RadioTrackRow row,
+        Dictionary<string, string> leadCache,
+        Dictionary<string, string> normalizedCache)
     {
         var credit = string.IsNullOrWhiteSpace(row.AlbumArtist) ? row.Artist : row.AlbumArtist;
-        return TitleNormalizer.NormalizeForSearch(ArtistCreditNormalizer.GetPrimaryArtist(credit));
+        if (string.IsNullOrWhiteSpace(credit)) return string.Empty;
+        ref var cached = ref CollectionsMarshal.GetValueRefOrAddDefault(leadCache, credit, out var exists);
+        if (!exists)
+            cached = NormalizeSearch(ArtistCreditNormalizer.GetPrimaryArtist(credit), normalizedCache);
+        return cached!;
     }
 
     /// <summary>Every credited artist, so a feature links two tracks that share no lead.</summary>
-    private static HashSet<string> CreditKeys(RadioTrackRow row)
+    private static HashSet<string> CreditKeys(RadioTrackRow row, Dictionary<string, string> normalizedCache)
     {
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var source in new[] { row.Artists, row.Artist, row.AlbumArtist })
+        AddCreditKeys(row.Artists, keys, normalizedCache);
+        AddCreditKeys(row.Artist, keys, normalizedCache);
+        AddCreditKeys(row.AlbumArtist, keys, normalizedCache);
+        return keys;
+    }
+
+    private static void AddCreditKeys(
+        string? source, HashSet<string> keys, Dictionary<string, string> normalizedCache)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return;
+        foreach (var name in ArtistCreditNormalizer.SplitArtists(source))
         {
-            if (string.IsNullOrWhiteSpace(source)) continue;
-            foreach (var name in ArtistCreditNormalizer.SplitArtists(source))
+            var key = NormalizeSearch(name, normalizedCache);
+            if (key.Length > 0) keys.Add(key);
+        }
+    }
+
+    private static bool HasSharedCredit(
+        RadioTrackRow row,
+        HashSet<string> seedCredits,
+        Dictionary<string, string> normalizedCache,
+        Dictionary<string, bool> creditMatchCache) =>
+        CreditSourceMatches(row.Artists, seedCredits, normalizedCache, creditMatchCache)
+        || CreditSourceMatches(row.Artist, seedCredits, normalizedCache, creditMatchCache)
+        || CreditSourceMatches(row.AlbumArtist, seedCredits, normalizedCache, creditMatchCache);
+
+    private static bool CreditSourceMatches(
+        string? source,
+        HashSet<string> seedCredits,
+        Dictionary<string, string> normalizedCache,
+        Dictionary<string, bool> creditMatchCache)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return false;
+        ref var cached = ref CollectionsMarshal.GetValueRefOrAddDefault(creditMatchCache, source, out var exists);
+        if (exists) return cached;
+
+        foreach (var name in ArtistCreditNormalizer.SplitArtists(source))
+        {
+            var key = NormalizeSearch(name, normalizedCache);
+            if (key.Length > 0 && seedCredits.Contains(key))
             {
-                var key = TitleNormalizer.NormalizeForSearch(name);
-                if (key.Length > 0) keys.Add(key);
+                cached = true;
+                return true;
             }
         }
-        return keys;
+
+        cached = false;
+        return false;
     }
 
     private static HashSet<string> MbidKeys(RadioTrackRow row)
@@ -291,16 +417,148 @@ public static class RadioRanker
         return keys;
     }
 
-    private static HashSet<string> GenreKeys(RadioTrackRow row)
+    private static bool HasSharedMbid(
+        string? artistMusicBrainzIds,
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> seedMbids)
+    {
+        if (string.IsNullOrWhiteSpace(artistMusicBrainzIds)) return false;
+        var span = artistMusicBrainzIds.AsSpan();
+        foreach (var range in span.Split(';'))
+        {
+            var part = span[range].Trim();
+            if (!part.IsEmpty && seedMbids.Contains(part))
+                return true;
+        }
+        return false;
+    }
+
+    private static HashSet<string> CachedGenreKeys(
+        string rawGenre,
+        Dictionary<string, HashSet<string>> genreCache,
+        Dictionary<string, string> normalizedCache)
+    {
+        ref var cached = ref CollectionsMarshal.GetValueRefOrAddDefault(genreCache, rawGenre, out var exists);
+        if (!exists)
+            cached = GenreKeys(rawGenre, normalizedCache);
+        return cached!;
+    }
+
+    private static HashSet<string> GenreKeys(string? genre, Dictionary<string, string> normalizedCache)
     {
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        if (string.IsNullOrWhiteSpace(row.Genre)) return keys;
-        foreach (var part in row.Genre.Split([';', '/', ',', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (string.IsNullOrWhiteSpace(genre)) return keys;
+        var span = genre.AsSpan();
+        foreach (var range in span.SplitAny(GenreDelimiters))
         {
-            var key = TitleNormalizer.NormalizeForSearch(part);
+            var part = span[range].Trim();
+            if (part.IsEmpty) continue;
+            var key = NormalizeSearch(part.ToString(), normalizedCache);
             if (key.Length > 0) keys.Add(key);
         }
         return keys;
+    }
+
+    private static int CompareBestFirst(ScoredTrack a, ScoredTrack b)
+    {
+        var byScore = b.Score.CompareTo(a.Score);
+        return byScore != 0 ? byScore : a.Id.CompareTo(b.Id);
+    }
+
+    private readonly struct ScoredTrack(int id, double score)
+    {
+        public readonly int Id = id;
+        public readonly double Score = score;
+    }
+
+    private sealed class BestFirstComparer : IComparer<ScoredTrack>
+    {
+        public static readonly BestFirstComparer Instance = new();
+        public int Compare(ScoredTrack x, ScoredTrack y) => CompareBestFirst(x, y);
+    }
+
+    private sealed class ArtistBucket(string leadKey)
+    {
+        public readonly string LeadKey = leadKey;
+        private readonly List<ScoredTrack> _tracks = [];
+        private bool _isBoundedHeap;
+        private bool _isSorted;
+        private int _nextIndex;
+
+        public int PickedCount;
+        public ScoredTrack Best { get; private set; }
+        public bool HasRemaining => _nextIndex < _tracks.Count;
+
+        public void Add(ScoredTrack track, int limit)
+        {
+            if (_tracks.Count == 0)
+            {
+                _tracks.Add(track);
+                Best = track;
+                return;
+            }
+
+            if (_tracks.Count < limit)
+            {
+                _tracks.Add(track);
+                if (CompareBestFirst(track, Best) < 0)
+                    Best = track;
+                return;
+            }
+
+            if (!_isBoundedHeap)
+            {
+                BuildWorstFirstHeap();
+                _isBoundedHeap = true;
+            }
+
+            if (CompareBestFirst(track, _tracks[0]) < 0)
+            {
+                _tracks[0] = track;
+                SiftDownWorstFirst(0);
+                if (CompareBestFirst(track, Best) < 0)
+                    Best = track;
+            }
+        }
+
+        public ScoredTrack PopBest()
+        {
+            if (!_isSorted)
+            {
+                if (_tracks.Count > 1)
+                    _tracks.Sort(CompareBestFirst);
+                _isSorted = true;
+            }
+
+            var chosen = _tracks[_nextIndex++];
+            if (_nextIndex < _tracks.Count)
+                Best = _tracks[_nextIndex];
+            return chosen;
+        }
+
+        private void BuildWorstFirstHeap()
+        {
+            for (var i = (_tracks.Count / 2) - 1; i >= 0; i--)
+                SiftDownWorstFirst(i);
+        }
+
+        private void SiftDownWorstFirst(int i)
+        {
+            var count = _tracks.Count;
+            var item = _tracks[i];
+            while (true)
+            {
+                var left = (i * 2) + 1;
+                if (left >= count) break;
+                var worst = left;
+                var right = left + 1;
+                if (right < count && CompareBestFirst(_tracks[right], _tracks[left]) > 0)
+                    worst = right;
+                if (CompareBestFirst(_tracks[worst], item) <= 0) break;
+                _tracks[i] = _tracks[worst];
+                i = worst;
+            }
+            _tracks[i] = item;
+        }
     }
 
     /// <summary>

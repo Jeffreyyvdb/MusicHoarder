@@ -20,6 +20,7 @@ const config: CapacitorConfig = {
   // The page that asks for a server, and says when it cannot be reached (see www/index.html).
   webDir: 'www',
   appendUserAgent: 'MusicHoarderApp',
+  zoomEnabled: true,
   ios: {
     // The pages pad for the status bar and the home indicator themselves (viewport-fit=cover).
     contentInset: 'never'
