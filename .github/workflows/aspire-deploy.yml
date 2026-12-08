@@ -37,7 +37,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 # Edge builds queue rather than overlap (GitHub keeps only the newest pending run, so a burst of
 # merges deploys once at the end). A release build has its own group and never waits on them.
@@ -49,6 +48,9 @@ jobs:
   push:
     name: aspire do push → GHCR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       kind: ${{ steps.tag.outputs.kind }}
       mh_version: ${{ steps.tag.outputs.mh_version }}
@@ -59,6 +61,7 @@ jobs:
           ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
           # Tags, so an edge build can name the release it follows (git describe).
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Image tag and version
         id: tag
@@ -172,10 +175,14 @@ jobs:
   sidecar:
     name: spotiflac sidecar → GHCR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@v4
 
@@ -230,6 +237,7 @@ jobs:
     # Only edge builds deploy: our instance runs :edge, so retagging a release changes nothing there.
     if: ${{ !cancelled() && needs.push.result == 'success' && needs.push.outputs.kind == 'edge' }}
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       # GHCR doesn't fire push webhooks, so we trigger the redeploy ourselves — here, AFTER the new
       # :edge is in GHCR, so the deploy always pulls the freshly built images (avoids the one-

@@ -22,14 +22,16 @@ concurrency:
   group: looping-${{ github.event.client_payload.report_id || inputs.report_id }}
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 jobs:
   triage:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     env:
       REPORT_ID: ${{ github.event.client_payload.report_id || inputs.report_id }}
     steps:
