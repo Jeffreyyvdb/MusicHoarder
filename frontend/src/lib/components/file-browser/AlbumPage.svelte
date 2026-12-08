@@ -47,6 +47,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
+  import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { albumTint, coverTint } from '#lib/album-tint.ts';
   import { buildDisplayRows } from '#lib/album-rows.ts';
   import {
@@ -437,11 +438,9 @@
     };
   });
 
-  /** `H` toggles hiding missing tracks — page-scoped, ignored while typing or with modifiers. */
+  /** `H` toggles hiding missing tracks — page-scoped, guarded by single-key shortcut prefs. */
   function onKeydown(e: KeyboardEvent) {
-    const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!canTriggerCharacterShortcut(e)) return;
     if (e.key.toLowerCase() === 'h' && missingCount > 0) {
       e.preventDefault();
       albumViewPrefs.toggleHideMissing();

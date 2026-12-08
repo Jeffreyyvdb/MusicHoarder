@@ -27,6 +27,7 @@
   import type { AiLyrics, LyricsViewMode } from '#lib/lyrics/ai-lyrics.svelte.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
   import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
@@ -315,6 +316,12 @@
                 onCheckedChange={(v) => videoBackdropPrefs.setEnabled(v)}
               >
                 Show as background
+              </DropdownMenu.CheckboxItem>
+              <DropdownMenu.CheckboxItem
+                checked={shortcutPrefs.enabled}
+                onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
+              >
+                Single-key shortcuts
               </DropdownMenu.CheckboxItem>
             {/if}
             {#if isOwner}

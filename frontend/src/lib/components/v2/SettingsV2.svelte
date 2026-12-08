@@ -30,6 +30,7 @@
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
+  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
   import {
@@ -1736,6 +1737,19 @@
         <GroupedList.Row label="Name" value={user.displayName?.trim() || user.email} />
       {/if}
       <GroupedList.Row label="Role" value={roleLabel(user.role)} />
+    </GroupedList.Section>
+
+    <GroupedList.Section
+      headingLevel={2}
+      header="Keyboard"
+      footer="Saved in this browser. Space, Escape, arrow keys, and Cmd/Ctrl shortcuts stay on."
+    >
+      <SwitchRow
+        label="Single-key shortcuts"
+        sublabel="Player controls (K, F, I, M), inbox review (⇧A, S, ⇧R), and album view (H)"
+        checked={shortcutPrefs.enabled}
+        onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
+      />
     </GroupedList.Section>
 
     <GroupedList.Section
