@@ -2,12 +2,10 @@
   import { untrack, type Snippet } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
-  import ImportPipelineDrawer from '#lib/components/pipeline/ImportPipelineDrawer.svelte';
-  import CommandPalette from '#lib/components/CommandPalette.svelte';
-  import LyricsAutoSyncPrompt from '#lib/components/LyricsAutoSyncPrompt.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
-  import SendToSheet from '#lib/components/chat/SendToSheet.svelte';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { readPendingShare } from '#lib/chat/pending-share.ts';
   import { setAppBadge, syncPush } from '#lib/push/web-push.ts';
   import { initPlayer, playerStore } from '#lib/stores/player.svelte.ts';
@@ -21,8 +19,9 @@
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
   import { can, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
-  import { fetchCurrentUser } from '#lib/api-client.ts';
-  import { installWebMcp } from '#lib/webmcp/install.ts';
+  import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
+  import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
+  import { findModelContext } from '#lib/webmcp/model-context.ts';
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
@@ -203,7 +202,24 @@
   // WebMCP: the account's tools for an agent in the browser (search, play, playlists, and the
   // Inbox for an admin). Nothing happens in a browser without the API. The tools go away when the
   // account changes or the shell unmounts, so an agent never holds another account's tools.
-  $effect(() => installWebMcp(page.data.user));
+  $effect(() => {
+    const user = page.data.user;
+    if (!user || !findModelContext()) return;
+    let cancelled = false;
+    let cleanup: (() => void) | null = null;
+    void import('#lib/webmcp/install.ts')
+      .then(({ installWebMcp }) => {
+        if (cancelled) return;
+        cleanup = installWebMcp(user);
+      })
+      .catch(() => {
+        /* WebMCP is optional; a failed chunk load should not disrupt the app */
+      });
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  });
 
   // Looping, the problem reporter (#lib/looping.svelte.ts): what a report needs beyond the page —
   // which account, which build (the API version carries the commit), whether it came from the
@@ -314,6 +330,29 @@
   });
 
   const drawerOpen = $derived(pipelineOverlay.isOpen);
+
+  // One-time admin prompt for background AI-timed lyrics. Checked after the library's cold load
+  // settles so the prompt dialog (and AlertDialog) only downloads when the server actually needs
+  // an answer.
+  const AUTO_SYNC_ASK_DELAY_MS = 2000;
+  let askAboutAutoSync = $state(false);
+  $effect(() => {
+    if (isFriendSession) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchSettings()
+        .then((settings) => {
+          if (!cancelled && shouldAskAboutAutoSync(settings.lyricsTranscription)) {
+            askAboutAutoSync = true;
+          }
+        })
+        .catch(() => {});
+    }, AUTO_SYNC_ASK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  });
 </script>
 
 <svelte:head>
@@ -324,13 +363,28 @@
   {@render children()}
 </AppShellV2>
 
-<CommandPalette />
-<SendToSheet />
-
-{#if drawerOpen && !isFriendSession}
-  <ImportPipelineDrawer />
-{/if}
+<LazyOverlay
+  active={commandPalette.open}
+  load={() => import('#lib/components/CommandPalette.svelte')}
+  onError={() => commandPalette.setOpen(false)}
+/>
+<LazyOverlay
+  active={sendTo.open}
+  load={() => import('#lib/components/chat/SendToSheet.svelte')}
+  onError={() => (sendTo.open = false)}
+/>
 
 {#if !isFriendSession}
-  <LyricsAutoSyncPrompt />
+  <LazyOverlay
+    active={drawerOpen}
+    keepMounted={false}
+    load={() => import('#lib/components/pipeline/ImportPipelineDrawer.svelte')}
+    onError={() => pipelineOverlay.setOpen(false)}
+  />
+  <LazyOverlay
+    active={askAboutAutoSync}
+    load={() => import('#lib/components/LyricsAutoSyncPrompt.svelte')}
+    onError={() => (askAboutAutoSync = false)}
+    errorMessage={null}
+  />
 {/if}

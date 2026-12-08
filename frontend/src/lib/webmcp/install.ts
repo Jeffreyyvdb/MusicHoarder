@@ -25,7 +25,6 @@ import { playerStore } from '#lib/stores/player.svelte.ts';
 import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { shuffle } from '#lib/utils.ts';
-import { createInboxTools } from './admin-tools.ts';
 import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from './events.ts';
 import { createListenTools, type LibraryView, type PlayerPort } from './listen-tools.ts';
 import { findModelContext, registerTools, type ModelContextTool } from './model-context.ts';
@@ -97,7 +96,7 @@ async function setLiked(songId: number, liked: boolean): Promise<boolean> {
 }
 
 /** The tools this account gets. Exported for the tests. */
-export function toolsFor(user: SessionUser): ModelContextTool[] {
+export async function toolsFor(user: SessionUser): Promise<ModelContextTool[]> {
   const demo = isDemo(user);
   const tools = createListenTools({
     library,
@@ -118,6 +117,7 @@ export function toolsFor(user: SessionUser): ModelContextTool[] {
 
   // The Inbox is admin's, and demo's to look at; a member has none.
   if (isAdmin(user) || demo) {
+    const { createInboxTools } = await import('./admin-tools.ts');
     tools.push(
       ...createInboxTools({
         counts: async (includeNames) => {
@@ -153,6 +153,15 @@ export function installWebMcp(user: SessionUser | null | undefined): () => void 
   const context = findModelContext();
   if (!context || !user) return () => {};
   const controller = new AbortController();
-  void registerTools(context, toolsFor(user), controller.signal);
+  void toolsFor(user)
+    .then((tools) => {
+      if (controller.signal.aborted) return;
+      return registerTools(context, tools, controller.signal);
+    })
+    .catch((err) => {
+      if (!controller.signal.aborted) {
+        console.warn('[webmcp] could not load tools', err);
+      }
+    });
   return () => controller.abort();
 }

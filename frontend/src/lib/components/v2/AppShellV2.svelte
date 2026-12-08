@@ -5,8 +5,7 @@
   import AppTopBarV2 from '#lib/components/v2/AppTopBarV2.svelte';
   import BottomNavV2 from '#lib/components/v2/BottomNavV2.svelte';
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
-  import SongDetailHost from '#lib/components/v2/SongDetailHost.svelte';
-  import StorageBreakdownDialog from '#lib/components/v2/StorageBreakdownDialog.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import LibraryOfflineBanner from '#lib/components/LibraryOfflineBanner.svelte';
   import QualityGradingErrorBanner from '#lib/components/QualityGradingErrorBanner.svelte';
   import VersionUpdateBanner from '#lib/components/VersionUpdateBanner.svelte';
@@ -20,6 +19,7 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -184,10 +184,18 @@
   <!-- The global Now Playing / song-detail overlay: a portaled full-screen dialog, opened from the
        MiniPlayer, track rows, the command palette and Cmd/Ctrl+I — never via navigation. Mounted
        inside the provider only for its context. -->
-  <SongDetailHost />
+  <LazyOverlay
+    active={songDetail.isOpen}
+    load={() => import('#lib/components/v2/SongDetailHost.svelte')}
+    onError={() => songDetail.close()}
+  />
   <!-- Storage breakdown, opened from the sidebar footer, the Manage hub and the account panel. -->
   {#if !isFriend}
-    <StorageBreakdownDialog />
+    <LazyOverlay
+      active={storageUsage.dialogOpen}
+      load={() => import('#lib/components/v2/StorageBreakdownDialog.svelte')}
+      onError={() => (storageUsage.dialogOpen = false)}
+    />
   {/if}
   <BottomNavV2 />
   <!-- MiniPlayer is the global playback UI; it hides itself while Now Playing is open. Its audio
