@@ -212,7 +212,16 @@ public static class FriendsEndpoints
         if (string.IsNullOrEmpty(frontendBase))
             return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
 
-        var minted = await authService.CreateOrRotateInviteAsync(currentUser.UserId, email, ct);
+        InviteMintResult? minted;
+        try
+        {
+            minted = await authService.CreateOrRotateInviteAsync(currentUser.UserId, email, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A concurrent accept consumed the invite row between our read and save.
+            return Results.Conflict(new { error = "invite_state_changed" });
+        }
         if (minted is null)
             return Results.BadRequest(new { error = "email_is_owner_or_demo" });
 
@@ -267,7 +276,15 @@ public static class FriendsEndpoints
             return Results.NotFound(new { message = $"Invite with id {id} not found." });
 
         invite.RevokedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A concurrent accept consumed the invite between our read and save.
+            return Results.Conflict(new { error = "invite_already_consumed" });
+        }
         return Results.NoContent();
     }
 
