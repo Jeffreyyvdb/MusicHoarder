@@ -44,7 +44,6 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import { Popover } from 'bits-ui';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
