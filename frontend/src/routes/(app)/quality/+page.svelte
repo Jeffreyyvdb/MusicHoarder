@@ -11,8 +11,7 @@
     gradeOutdatedSongs,
     type QualityOverview,
     type QualityProgress,
-    type QualityCategory,
-    type QualitySongRow
+    type QualityCategory
   } from '#lib/api-client.ts';
   import QualityStatusCards from '#lib/components/quality/QualityStatusCards.svelte';
   import QualityFixesRow from '#lib/components/quality/QualityFixesRow.svelte';
@@ -24,6 +23,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -70,11 +70,14 @@
 
   let category = $state<QualityCategory>('silent');
   let categoryInit = false;
-  let songs = $state<QualitySongRow[]>([]);
-  let songsTotal = $state(0);
-  let songsLoading = $state(false);
-  let songsLoaded = $state(false);
-  let reqSeq = 0;
+  const songsResource = createAsyncResource(
+    (cat: QualityCategory) => fetchQualitySongs(cat, 0, 300),
+    { fallbackError: 'Failed to load quality tracks' }
+  );
+  const songs = $derived(songsResource.data?.items ?? []);
+  const songsTotal = $derived(songsResource.data?.total ?? 0);
+  const songsLoading = $derived(songsResource.isLoading && !songsResource.isRetrying);
+  const songsLoaded = $derived(songsResource.isReady);
   let issueFilter = $state<string | null>(null);
 
   const narrowQuery = new IsMobile(1024);
@@ -115,26 +118,11 @@
   $effect(() => {
     if (!overview) return;
     const cat = category;
-    void loadSongs(cat);
+    void songsResource.load(cat);
+    return () => {
+      songsResource.cancel();
+    };
   });
-
-  async function loadSongs(cat: QualityCategory) {
-    const seq = ++reqSeq;
-    songsLoading = true;
-    try {
-      const result = await fetchQualitySongs(cat, 0, 300);
-      if (seq !== reqSeq) return; // a newer request superseded this one
-      songs = result.items;
-      songsTotal = result.total;
-    } catch {
-      if (seq === reqSeq) songs = [];
-    } finally {
-      if (seq === reqSeq) {
-        songsLoading = false;
-        songsLoaded = true;
-      }
-    }
-  }
 
   function withDetail(id: number | null): string {
     const url = new URL(page.url.href);
@@ -545,6 +533,9 @@
                   songs={displayedSongs}
                   {selectedId}
                   loading={songsLoading}
+                  error={songsResource.error}
+                  retrying={songsResource.isRetrying}
+                  onretry={() => void songsResource.retry()}
                   total={issueFilter ? null : songsTotal}
                   hrefFor={(id) => withDetail(id)}
                   onNavigate={rememberListScroll}
@@ -608,6 +599,9 @@
                     {selectedId}
                     onSelect={selectSong}
                     loading={songsLoading}
+                    error={songsResource.error}
+                    retrying={songsResource.isRetrying}
+                    onretry={() => void songsResource.retry()}
                     total={issueFilter ? null : songsTotal}
                   />
                 </div>

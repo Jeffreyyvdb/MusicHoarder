@@ -12,6 +12,7 @@
   import { page } from '$app/state';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
@@ -261,14 +262,22 @@
          metaFrom lg: at md the meta starved the greeting down to "Good ev…". -->
     <PageToolbarV2
       title={greeting}
-      meta={songsStore.loaded || songsStore.error
+      meta={songsStore.loaded
         ? `${formatCount(trackListSongs.length, 'track')} · ${formatCount(allAlbums.length, 'album')} · ${formatCount(artistGroups.length, 'artist')}`
         : null}
       metaFrom="lg"
     />
 
     <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-7 pt-2 pb-6 md:gap-8 md:pt-4">
-      {#if isLoading && songCount === 0}
+      {#if songsStore.error && songCount === 0}
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load your library"
+          detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
+          retrying={isLoading}
+          onRetry={() => void songsStore.loadSongs()}
+        />
+      {:else if isLoading && songCount === 0}
         <div
           class="text-muted-foreground text-subheadline flex items-center justify-center py-24 md:text-sm"
         >

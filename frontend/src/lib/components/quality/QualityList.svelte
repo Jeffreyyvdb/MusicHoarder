@@ -4,6 +4,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { VERDICT_DOT, issueLabel, verdictBadge } from '#lib/quality-ui.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
@@ -20,6 +21,9 @@
     selectedId: number | null;
     onSelect?: (id: number) => void;
     loading?: boolean;
+    error?: string | null;
+    retrying?: boolean;
+    onretry?: () => void;
     /** Bucket total when more rows exist than were loaded (the list is capped, worst-first). */
     total?: number | null;
     layout?: 'pane' | 'inline';
@@ -36,6 +40,9 @@
     selectedId,
     onSelect,
     loading = false,
+    error = null,
+    retrying = false,
+    onretry,
     total = null,
     layout = 'pane',
     hrefFor,
@@ -107,7 +114,17 @@
 {/snippet}
 
 {#snippet empty()}
-  {#if loading && songs.length === 0}
+  {#if (error || retrying) && songs.length === 0}
+    <LoadErrorState
+      variant={layout === 'inline' ? 'row' : 'empty'}
+      grouped={false}
+      class={layout === 'pane' ? 'py-8' : undefined}
+      title="Couldn't load tracks"
+      detail="MusicHoarder couldn't load tracks for this bucket."
+      {retrying}
+      onRetry={() => onretry?.()}
+    />
+  {:else if loading && songs.length === 0}
     <div
       class="text-muted-foreground text-body flex h-32 items-center justify-center gap-2 md:text-[12px]"
     >
@@ -154,7 +171,7 @@
     <div
       class="border-separator text-muted-foreground flex shrink-0 items-center border-b px-3.5 py-2.5 text-[11.5px]"
     >
-      {countLine}
+      {(error || retrying) && songs.length === 0 ? '—' : countLine}
     </div>
 
     <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">

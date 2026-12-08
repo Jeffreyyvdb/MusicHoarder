@@ -231,6 +231,169 @@ const noAudioSession = restrictedSyntax(
   ]
 );
 
+// Turning a failed API fetch into an empty array or swallowing it in an empty catch disguises
+// transient backend errors as empty libraries, unowned artists, or missing contacts. Use
+// `createAsyncResource` + `LoadErrorState` so failures show a retryable error; genuinely
+// best-effort lookups disable the line with the reason (`// eslint-disable-next-line
+// local/no-silent-fetch-catch -- <reason>`).
+export const silentFetchCatchMessage =
+  'Do not silently catch an API fetch into an empty array or empty block: that disguises load failures as empty state. Use `createAsyncResource` (#lib/async-resource.svelte.ts) with `LoadErrorState`, or disable this line with the reason if best-effort.';
+
+const API_FETCH_NAME = /^(fetch|list)[A-Z]/;
+
+function isEmptyArray(node) {
+  return node?.type === 'ArrayExpression' && node.elements.length === 0;
+}
+
+function isEmptyArrayAssignment(node) {
+  if (!node) return false;
+  if (node.type === 'AssignmentExpression') return isEmptyArray(node.right);
+  if (node.type === 'ExpressionStatement') return isEmptyArrayAssignment(node.expression);
+  if (node.type === 'BlockStatement') {
+    return node.body.length === 1 && isEmptyArrayAssignment(node.body[0]);
+  }
+  if (node.type === 'IfStatement' && !node.alternate) {
+    return isEmptyArrayAssignment(node.consequent);
+  }
+  return false;
+}
+
+function isSilentEmptyArrayHandler(fn) {
+  if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) {
+    return false;
+  }
+  if (fn.body.type !== 'BlockStatement') {
+    return isEmptyArray(fn.body) || isEmptyArrayAssignment(fn.body);
+  }
+  if (fn.body.body.length !== 1) return false;
+  const [stmt] = fn.body.body;
+  if (stmt.type === 'ReturnStatement') return isEmptyArray(stmt.argument);
+  return isEmptyArrayAssignment(stmt);
+}
+
+function isEmptyHandler(fn) {
+  if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) {
+    return false;
+  }
+  if (fn.body.type === 'BlockStatement') return fn.body.body.length === 0;
+  return fn.body.type === 'Identifier' && fn.body.name === 'undefined';
+}
+
+function calleeName(callee) {
+  if (!callee) return null;
+  if (callee.type === 'Identifier') return callee.name;
+  if (
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    callee.property.type === 'Identifier'
+  ) {
+    return callee.property.name;
+  }
+  return null;
+}
+
+function rootCalleeName(expr) {
+  let cur = expr;
+  while (cur) {
+    if (cur.type === 'ChainExpression') {
+      cur = cur.expression;
+      continue;
+    }
+    if (cur.type === 'CallExpression') {
+      if (
+        cur.callee.type === 'MemberExpression' &&
+        !cur.callee.computed &&
+        cur.callee.property.type === 'Identifier' &&
+        (cur.callee.property.name === 'then' ||
+          cur.callee.property.name === 'catch' ||
+          cur.callee.property.name === 'finally')
+      ) {
+        cur = cur.callee.object;
+        continue;
+      }
+      return calleeName(cur.callee);
+    }
+    return null;
+  }
+  return null;
+}
+
+function containsApiFetchCall(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (
+    node.type === 'FunctionDeclaration' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ArrowFunctionExpression'
+  ) {
+    return false;
+  }
+  if (node.type === 'CallExpression') {
+    const name = calleeName(node.callee);
+    if (name && API_FETCH_NAME.test(name)) return true;
+  }
+  for (const key of Object.keys(node)) {
+    if (key === 'parent') continue;
+    const child = node[key];
+    if (Array.isArray(child)) {
+      if (child.some((item) => containsApiFetchCall(item))) return true;
+    } else if (child && typeof child === 'object' && typeof child.type === 'string') {
+      if (containsApiFetchCall(child)) return true;
+    }
+  }
+  return false;
+}
+
+function hasInsideComment(context, block) {
+  if (!block || block.type !== 'BlockStatement') return false;
+  return context.sourceCode.getCommentsInside(block).length > 0;
+}
+
+const noSilentFetchCatch = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow silently catching API fetches into empty arrays or empty catch blocks.'
+    },
+    schema: []
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (
+          node.callee.type !== 'MemberExpression' ||
+          node.callee.computed ||
+          node.callee.property.type !== 'Identifier' ||
+          node.callee.property.name !== 'catch' ||
+          node.arguments.length === 0
+        ) {
+          return;
+        }
+        const handler = node.arguments[0];
+        if (isSilentEmptyArrayHandler(handler)) {
+          context.report({ node, message: silentFetchCatchMessage });
+          return;
+        }
+        if (isEmptyHandler(handler) && !hasInsideComment(context, handler.body)) {
+          const root = rootCalleeName(node.callee.object);
+          if (root && API_FETCH_NAME.test(root)) {
+            context.report({ node, message: silentFetchCatchMessage });
+          }
+        }
+      },
+      CatchClause(node) {
+        const stmts = node.body.body;
+        const isEmptyArrayFallback = stmts.length === 1 && isEmptyArrayAssignment(stmts[0]);
+        const isUndocumentedEmpty = stmts.length === 0 && !hasInsideComment(context, node.body);
+        if (!isEmptyArrayFallback && !isUndocumentedEmpty) return;
+        const tryNode = node.parent;
+        if (tryNode?.type === 'TryStatement' && containsApiFetchCall(tryNode.block)) {
+          context.report({ node, message: silentFetchCatchMessage });
+        }
+      }
+    };
+  }
+};
+
 const local = {
   meta: { name: 'local' },
   rules: {
@@ -244,6 +407,7 @@ const local = {
     'no-global-assignment-in-tests': noGlobalAssignmentInTests,
     'no-class-opacity': noClassOpacity,
     'no-audio-session': noAudioSession,
+    'no-silent-fetch-catch': noSilentFetchCatch,
     'sideways-scroller': sidewaysScroller
   }
 };

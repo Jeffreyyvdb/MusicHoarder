@@ -5,7 +5,9 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import {
     createFriendGrant,
     listFriends,
@@ -41,26 +43,23 @@
     onnavigate?.();
   }
 
-  let friends = $state<FriendView[]>([]);
-  let isLoading = $state(false);
+  const friendsResource = createAsyncResource(
+    async () => (await listFriends()).filter((f) => !f.isDisabled),
+    { fallbackError: 'Could not load your friends.' }
+  );
+  const friends = $derived(friendsResource.data ?? []);
   let busyId = $state<string | null>(null);
 
   $effect(() => {
     if (!open) {
-      friends = [];
+      friendsResource.reset();
       busyId = null;
       return;
     }
-    void (async () => {
-      isLoading = true;
-      try {
-        friends = (await listFriends()).filter((f) => !f.isDisabled);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Could not load your friends.');
-      } finally {
-        isLoading = false;
-      }
-    })();
+    void friendsResource.load();
+    return () => {
+      friendsResource.cancel();
+    };
   });
 
   function albumGrantOf(friend: FriendView) {
@@ -92,7 +91,7 @@
       } else {
         await createFriendGrant(friend.id, { scope: 'album', artist, album });
       }
-      friends = (await listFriends()).filter((f) => !f.isDisabled);
+      friendsResource.setData((await listFriends()).filter((f) => !f.isDisabled));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update that share.');
     } finally {
@@ -114,7 +113,15 @@
     <BottomSheet.Action prominent onclick={() => (open = false)}>Done</BottomSheet.Action>
   {/snippet}
 
-  {#if isLoading}
+  {#if friendsResource.isError || friendsResource.isRetrying}
+    <LoadErrorState
+      variant="row"
+      title="Couldn't load your friends"
+      detail="MusicHoarder couldn't reach the server. Try again in a moment."
+      retrying={friendsResource.isRetrying}
+      onRetry={() => void friendsResource.retry()}
+    />
+  {:else if friendsResource.isLoading || friendsResource.isIdle}
     <div class="flex items-center justify-center py-8">
       <Loader2 class="text-muted-foreground size-5 animate-spin" aria-label="Loading" />
     </div>

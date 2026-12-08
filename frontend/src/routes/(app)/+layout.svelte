@@ -343,6 +343,7 @@
     if (isFriendSession) return;
     let cancelled = false;
     const timer = setTimeout(() => {
+      // eslint-disable-next-line local/no-silent-fetch-catch -- optional prompt check; skip silently on error
       fetchSettings()
         .then((settings) => {
           if (!cancelled && shouldAskAboutAutoSync(settings.lyricsTranscription)) {
