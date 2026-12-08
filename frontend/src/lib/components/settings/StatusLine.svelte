@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { AriaRole } from 'svelte/elements';
   import { CircleAlert, CircleCheck } from '@lucide/svelte';
   import { cn } from '#lib/utils.ts';
 
@@ -9,12 +10,23 @@
    * text with a tint check (success is a word plus a glyph, never green text). Announced
    * politely, or assertively for an error.
    */
-  type Props = { tone: 'success' | 'error'; children: Snippet; class?: string };
-  const { tone, children, class: className }: Props = $props();
+  type Props = {
+    tone: 'success' | 'error';
+    id?: string;
+    /** Override the ARIA live role; pass `null` to omit `role` inside a parent live region. */
+    role?: AriaRole | null;
+    children: Snippet;
+    class?: string;
+  };
+  const { tone, id, role, children, class: className }: Props = $props();
+  const resolvedRole = $derived(
+    role === undefined ? (tone === 'error' ? 'alert' : 'status') : (role ?? undefined)
+  );
 </script>
 
 <p
-  role={tone === 'error' ? 'alert' : 'status'}
+  {id}
+  role={resolvedRole}
   class={cn(
     'text-footnote flex items-start gap-1.5 md:text-xs',
     tone === 'error' ? 'text-destructive-text' : 'text-foreground',
