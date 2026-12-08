@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run fast, path-scoped local checks (compose drift, affected .NET builds, and frontend
-# format/lint/typecheck) before pushing so common failures show up before CI.
-# CI still runs everything; this only fails earlier.
+# Run fast, path-scoped local checks (compose drift, affected .NET builds, frontend
+# format/lint/typecheck, shell scripts, and GitHub Actions workflows) before pushing so common
+# failures show up before CI. CI still runs everything; this only fails earlier.
 # Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
 # or manually via `bash scripts/install-git-hooks.sh`.
 set -euo pipefail
@@ -38,6 +38,8 @@ declare -A dotnet_targets=()
 check_compose_drift=0
 frontend=()
 frontend_deleted_code=0
+shell_scripts=()
+workflows=()
 
 add_dotnet_target() {
   dotnet_targets["$1"]=1
@@ -77,9 +79,16 @@ for file in "${changed[@]}"; do
       frontend_deleted_code=1
     fi
   fi
+
+  if [[ -f $root/$file ]]; then
+    case "$file" in
+      *.sh|.githooks/pre-push|.githooks/commit-msg) shell_scripts+=("$file") ;;
+      .github/workflows/*.yml|.github/workflows/*.yaml) workflows+=("$file") ;;
+    esac
+  fi
 done
 
-((check_compose_drift || ${#dotnet_targets[@]} || ${#frontend[@]} || frontend_deleted_code)) || exit 0
+((check_compose_drift || ${#dotnet_targets[@]} || ${#frontend[@]} || frontend_deleted_code || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
@@ -158,6 +167,23 @@ if ((${#frontend[@]} || frontend_deleted_code)); then
       fi
       step typecheck typecheck || frontend_failed=1
     fi
+  fi
+fi
+
+cd "$root"
+if ((${#shell_scripts[@]})); then
+  if command -v shellcheck >/dev/null 2>&1; then
+    step shellcheck shellcheck --severity=style "${shell_scripts[@]}" || true
+  else
+    echo "pre-push: shellcheck not found on PATH; skipping shell script lint (CI will run it)" >&2
+  fi
+fi
+
+if ((${#workflows[@]})); then
+  if command -v actionlint >/dev/null 2>&1; then
+    step actionlint actionlint "${workflows[@]}" || true
+  else
+    echo "pre-push: actionlint not found on PATH; skipping workflow lint (CI will run it)" >&2
   fi
 fi
 

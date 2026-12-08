@@ -71,19 +71,23 @@ jobs:
           set -euo pipefail
           if [ -n "${VERSION:-}" ]; then
             version="${VERSION#v}"   # tolerate a leading v: v1.4.2 -> 1.4.2
-            echo "kind=release" >> "$GITHUB_OUTPUT"
-            echo "image_tag=${version}" >> "$GITHUB_OUTPUT"
-            echo "mh_version=${version}" >> "$GITHUB_OUTPUT"
+            {
+              echo "kind=release"
+              echo "image_tag=${version}"
+              echo "mh_version=${version}"
+            } >> "$GITHUB_OUTPUT"
           else
             # A pre-release of the last release: /api/version shows what is running. A release is often
             # tagged on a commit already running here as `<previous>-edge`, so the update check asks
             # GitHub whether this commit holds the latest release rather than trusting the number.
             last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
-            echo "kind=edge" >> "$GITHUB_OUTPUT"
-            echo "image_tag=edge" >> "$GITHUB_OUTPUT"
-            # The `g` keeps the identifier alphanumeric: a short SHA that is all digits with a
-            # leading zero (about 1 commit in 270) is not valid SemVer, and restore then fails.
-            echo "mh_version=${last#v}-edge.g${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            {
+              echo "kind=edge"
+              echo "image_tag=edge"
+              # The `g` keeps the identifier alphanumeric: a short SHA that is all digits with a
+              # leading zero (about 1 commit in 270) is not valid SemVer, and restore then fails.
+              echo "mh_version=${last#v}-edge.g${GITHUB_SHA::7}"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup .NET
@@ -141,7 +145,7 @@ jobs:
           Parameters__demo-user-email: "demo@example.com"
           Parameters__resend-api-key: ""
           Parameters__resend-from-address: "noreply@example.com"
-        run: dotnet tool run aspire -- do push --non-interactive
+        run: dotnet tool run aspire -- 'do' push --non-interactive
 
       # Extra tags pointing at the manifest just pushed (no rebuild). Edge: :sha-<commit>, so any
       # deployed commit can be pinned or rolled back to. Release: :X.Y, :X and :latest.

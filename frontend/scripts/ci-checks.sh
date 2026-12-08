@@ -15,7 +15,7 @@
 # generated types) have finished. The tests may still overlap the build, because vitest.config.ts
 # loads no SvelteKit plugin and so vitest never reads or writes .svelte-kit/.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 echo "Runner: $(nproc) cores, $(free -g | awk '/^Mem:/ { print $2 }') GB memory"
 
@@ -26,12 +26,13 @@ without_sync() {
   bun -e '
     const script = require("./package.json").scripts[process.argv[1]];
     const command = script.replaceAll("svelte-kit sync && ", "");
-    if (command.includes("svelte-kit sync")) throw new Error(`cannot take the sync out of: ${script}`);
+    if (command.includes("svelte-kit sync")) throw new Error("cannot take the sync out of: " + script);
     console.log(command);
   ' "$1"
 }
 
 logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
 names=(lint check test build)
 declare -A pids status
 

@@ -354,9 +354,11 @@ jobs:
             AAB="$RUNNER_TEMP/$AAB_NAME"
             test -f "$AAB_SOURCE" || { echo "::error::Expected AAB at $AAB_SOURCE"; exit 1; }
             cp "$AAB_SOURCE" "$AAB"
-            echo "aab=$AAB" >> "$GITHUB_OUTPUT"
-            echo "aab_name=$AAB_NAME" >> "$GITHUB_OUTPUT"
-            echo "aab_artifact=musichoarder-aab-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+            {
+              echo "aab=$AAB"
+              echo "aab_name=$AAB_NAME"
+              echo "aab_artifact=musichoarder-aab-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
+            } >> "$GITHUB_OUTPUT"
           else
             # The preflight rejected the signing secrets (or there are none). `assembleRelease`
             # would yield an APK nobody can install, so publish the debug build instead and say so
@@ -374,9 +376,11 @@ jobs:
           # release quietly APK-less.
           test -f "$SOURCE" || { echo "::error::Expected APK at $SOURCE"; exit 1; }
           cp "$SOURCE" "$APK"
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
-          echo "apk_artifact=musichoarder-apk-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          {
+            echo "apk=$APK"
+            echo "apk_name=$APK_NAME"
+            echo "apk_artifact=musichoarder-apk-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload the APK as a job artifact
         uses: actions/upload-artifact@v7.0.2

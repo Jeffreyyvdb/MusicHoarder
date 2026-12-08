@@ -380,7 +380,7 @@ remove_network() {
 # then the network they were attached to. A network that still has endpoints (a compose.delete
 # that is still stopping the stack) is retried for two minutes before giving up.
 purge_leftovers() {
-  local pr="$1" all projects live resources kind rpr name ref failed=0 networks=()
+  local pr="$1" all projects live resources kind name ref failed=0 networks=()
   all="$(list_preview_resources)" || return 1
   # Read after the inventory: a pr-<n> compose that exists now belongs to a PR reopened since its
   # old stack was deleted, and anything listed may be part of its new stack. Leave all of it; the
@@ -395,7 +395,7 @@ purge_leftovers() {
   # it took, so a PR reopened part-way keeps what is left.
   resources="$(awk -F'\t' -v pr="$pr" '$2 == pr' <<<"$all")"
   [[ -n "$resources" ]] || { echo "No Docker leftovers for ${NAME}."; return 0; }
-  while IFS=$'\t' read -r kind rpr name ref; do
+  while IFS=$'\t' read -r kind _ name ref; do
     [[ "$kind" == network ]] || check_closed "$pr" || return $?
     case "$kind" in
       container)
@@ -523,7 +523,9 @@ destroy() {
       for i in $(seq 1 24); do
         sleep 10
         # A failed or unreadable read prints nothing, which must not pass for "gone".
-        projects="$(get project.all)" && left="$(find_compose_id <<<"$projects")" || continue
+        if ! projects="$(get project.all)" || ! left="$(find_compose_id <<<"$projects")"; then
+          continue
+        fi
         if [[ -z "$left" ]]; then gone=1; break; fi
       done
       if (( ! gone )); then
