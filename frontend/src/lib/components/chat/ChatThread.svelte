@@ -28,7 +28,9 @@
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { incomingChatAnnouncement } from '#lib/announcements.ts';
   import { cn } from '#lib/utils.ts';
   import ChatMessageView from './ChatMessageView.svelte';
 
@@ -99,7 +101,13 @@
     } catch (e) {
       if (id !== conversationId) return;
       if (e instanceof ApiError && (e.status === 404 || e.status === 403)) notFound = true;
-      else error = e instanceof Error ? e.message : 'Could not load this conversation.';
+      else {
+        error = e instanceof Error ? e.message : 'Could not load this conversation.';
+        liveAnnouncer.announce(`Couldn't load this conversation. ${error}`, {
+          politeness: 'assertive',
+          channel: 'chat-error'
+        });
+      }
     } finally {
       if (id === conversationId) loading = false;
     }
@@ -127,7 +135,17 @@
     const stick = nearBottom();
     const next = await fetchChatMessages(id, last != null ? { after: last } : {});
     if (id !== conversationId || next.messages.length === 0) return;
+    const existingIds = new Set(messages.map((m) => m.id));
+    const incomingPeer = next.messages.filter((m) => !m.mine && !existingIds.has(m.id));
     messages = mergeMessages(messages, next.messages);
+    const announcement = incomingChatAnnouncement(title, incomingPeer);
+    if (announcement) {
+      liveAnnouncer.announce(announcement, {
+        politeness: 'polite',
+        channel: 'chat',
+        throttleMs: 1500
+      });
+    }
     if (stick) {
       await tick();
       scrollToBottom();
