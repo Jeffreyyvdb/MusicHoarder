@@ -393,7 +393,7 @@
   // live instead of only refreshing once the run completes. Quiet reload = no spinner flicker.
   $effect(() => {
     if (!downloadingNow) return;
-    return poll(() => void loadItems(true), 3000);
+    return poll(() => loadItems(true), 3000);
   });
 
   // Nobody but an admin is told about a run, so their own waiting rows (regardless of active status
