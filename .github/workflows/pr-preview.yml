@@ -292,6 +292,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: write
       pull-requests: write
     if: >-
       github.event_name == 'pull_request' &&

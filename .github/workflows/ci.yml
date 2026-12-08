@@ -35,6 +35,23 @@ jobs:
         with:
           seconds: 30
 
+  workflow-permissions:
+    # Fails if any workflow under .github/workflows/ omits top-level `permissions:` or grants
+    # top-level write scopes. Pure bash, no toolchain needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Check workflow top-level permissions
+        run: bash scripts/check-workflow-permissions.sh
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
   dotnet:
     runs-on: ubuntu-latest
     # For the few tests that need what only Postgres does ([PostgresFact]); the rest use EF InMemory.

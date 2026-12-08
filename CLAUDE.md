@@ -16,6 +16,7 @@ cd frontend && bun run lint     # oxfmt --check, oxlint (with this repo's local/
 cd frontend && bun run format   # oxfmt in place
 cd frontend && bun run test     # vitest
 bash scripts/check-aspire-compose-drift.sh  # verify generated compose files match AppHost env keys
+bash scripts/check-workflow-permissions.sh  # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/install-git-hooks.sh           # enable local git hooks (sets git config core.hooksPath .githooks)
 ```
 
