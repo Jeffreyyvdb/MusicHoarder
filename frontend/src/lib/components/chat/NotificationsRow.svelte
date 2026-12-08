@@ -35,8 +35,7 @@
       if (status === 'on') toast.success('Notifications are on');
       else if (status === 'denied')
         toast.error('Notifications are blocked for this site in your browser settings.');
-      else if (status === 'unavailable')
-        toast.error('Notifications are switched off on this server.');
+      else if (status === 'unavailable') toast.error('Notifications are turned off.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not turn on notifications.');
     } finally {

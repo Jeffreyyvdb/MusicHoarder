@@ -1216,7 +1216,8 @@
                 class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
             </details>
           {:else}
-            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{item.lastError}</p>
+            {@const why = describeDownloadError(item.lastError)}
+            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{why.summary}</p>
           {/if}
         {/if}
         {#if item.status === 'Failed'}
@@ -1260,7 +1261,9 @@
                 <CircleCheck />
                 {item.libraryBuildStatus === 'Done'
                   ? 'Open in library'
-                  : `Open (${item.libraryEnrichmentStatus ?? 'processing'})`}
+                  : item.libraryEnrichmentStatus === 'NeedsReview'
+                    ? 'Open (needs review)'
+                    : 'Open (processing)'}
               </DropdownMenu.Item>
             {/if}
             {#if failed}
@@ -1286,8 +1289,10 @@
             {#if item.libraryBuildStatus === 'Done'}
               <CircleCheck class="size-3.5 shrink-0" />
               In library
+            {:else if item.libraryEnrichmentStatus === 'NeedsReview'}
+              Needs review
             {:else}
-              {item.libraryEnrichmentStatus ?? 'Processing'}
+              Processing
             {/if}
           </Button>
         {/if}

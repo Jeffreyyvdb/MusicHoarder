@@ -31,9 +31,7 @@
     class: className
   }: Props = $props();
 
-  const label = $derived(
-    source === 'lrclib' ? doc.sourceLabel : `AI · ${ai.transcription?.model ?? 'whisper'}`
-  );
+  const label = $derived(source === 'lrclib' ? doc.sourceLabel : 'AI transcript');
   const seek = $derived(
     isCurrentlyLoaded ? (timeMs: number) => playerStore.seek(timeMs / 1000) : undefined
   );

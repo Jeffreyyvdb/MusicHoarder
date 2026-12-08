@@ -914,19 +914,19 @@
               onclick={() => (infoOpen = true)}
               class="bg-secondary hover:bg-secondary-hover text-subheadline focus-visible:ring-ring mt-3 flex min-h-11 w-full max-w-full items-center gap-2 rounded-xl px-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:w-auto md:max-w-[min(100%,28rem)] md:text-sm"
             >
-              <span
-                aria-hidden="true"
-                class={cn(
-                  'size-2 shrink-0 rounded-full',
-                  wrongMatch
-                    ? 'bg-destructive'
-                    : linkStatus === 'linked'
-                      ? 'bg-primary'
+              {#if wrongMatch || linkStatus !== 'linked'}
+                <span
+                  aria-hidden="true"
+                  class={cn(
+                    'size-2 shrink-0 rounded-full',
+                    wrongMatch
+                      ? 'bg-destructive'
                       : linkStatus === 'localOnly'
                         ? 'ring-muted-foreground ring-[1.5px] ring-inset'
                         : 'bg-muted-foreground-dim animate-pulse'
-                )}
-              ></span>
+                  )}
+                ></span>
+              {/if}
               <span class="min-w-0 flex-1 truncate">
                 {statusLine}{#if wrongMatch}<span class="text-destructive-text">
                     · Likely wrong match</span
@@ -1233,7 +1233,7 @@
                     <Badge
                       variant="warning"
                       class="min-h-0 px-1.5 py-px"
-                      title="Enrichment uncertain — needs review">Review</Badge
+                      title="Match uncertain — needs review">Review</Badge
                     >
                   {/if}
                   <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->

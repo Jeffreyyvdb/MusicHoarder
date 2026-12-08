@@ -134,10 +134,10 @@
       <StatusLine tone="success">{notice}</StatusLine>
     {/if}
     <p>
-      yt-dlp needs a signed-in YouTube session to get past the bot check on a server. To get one:
-      open a private or incognito window, sign in to YouTube, export the cookies for youtube.com
-      with the “Get cookies.txt LOCALLY” extension, then close the window without signing out.
-      YouTube rotates cookies in tabs that stay open, which would sign the export out.
+      YouTube downloads need a signed-in session to get past YouTube’s bot check on a server. To get
+      one: open a private or incognito window, sign in to YouTube, export the cookies for
+      youtube.com with the “Get cookies.txt LOCALLY” extension, then close the window without
+      signing out. YouTube rotates cookies in tabs that stay open, which would sign the export out.
     </p>
   </div>
 {/snippet}
@@ -166,7 +166,7 @@
       <GroupedList.Row
         label="Updated"
         sublabel={status.refreshedAtUtc
-          ? `Renewed by yt-dlp ${formatRelativeTime(status.refreshedAtUtc)}`
+          ? `Refreshed ${formatRelativeTime(status.refreshedAtUtc)}`
           : undefined}
         value={`Uploaded ${formatRelativeTime(status.uploadedAtUtc)}`}
       />
@@ -181,7 +181,7 @@
     {:else}
       <GroupedList.Row
         label="Source"
-        sublabel="yt-dlp runs without a YouTube login."
+        sublabel="Downloads run without a YouTube login."
         value="None"
       />
     {/if}
@@ -305,8 +305,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Remove the uploaded cookies?</AlertDialog.Title>
       <AlertDialog.Description>
-        yt-dlp goes back to the server’s cookies file, or to no login when there is none. Downloads
-        can then hit YouTube’s bot check again.
+        YouTube downloads will fall back to the server’s cookies file, or to no login when there is
+        none. Downloads can then hit YouTube’s bot check again.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

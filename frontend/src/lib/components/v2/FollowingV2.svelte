@@ -184,8 +184,7 @@
         <TriangleAlert class="text-warning-text mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <p class="text-subheadline md:text-sm">
           {#if !data.monitorEnabled}
-            The artist monitor is off on this server (<code>MusicEnricher:EnableArtistMonitor</code
-            >), so nobody is checking for new releases.
+            Release monitoring is turned off on this server, so new releases aren’t being checked.
           {:else}
             Downloads are off on this server, so new releases are noticed and announced but not
             downloaded.

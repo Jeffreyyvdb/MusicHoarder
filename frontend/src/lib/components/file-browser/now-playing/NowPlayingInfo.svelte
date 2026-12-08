@@ -730,7 +730,7 @@
         </GroupedList.Section>
       {/if}
     {:else if section === 'fingerprint'}
-      <GroupedList.Section header="AcoustID · Chromaprint v1.5">
+      <GroupedList.Section header="Audio fingerprint">
         <GroupedList.Row label="Match confidence">
           {#snippet trailing()}
             <span class="text-title-2 tabular-nums">
@@ -742,7 +742,7 @@
           <div class="bg-muted flex h-16 items-end gap-[2px] rounded-lg p-1.5" aria-hidden="true">
             {#each fingerprintBars(fingerprint) as h, i (i)}
               <div
-                class="from-primary to-primary/40 flex-1 rounded-[1px] bg-gradient-to-t"
+                class="bg-primary flex-1 rounded-[1px]"
                 style="height: {h}%; min-height: 2px;"
               ></div>
             {/each}
@@ -949,7 +949,7 @@
       </GroupedList.Section>
 
       <GroupedList.Section
-        footer={resetError ?? 'Clears matches and lyrics; re-enrichment runs automatically.'}
+        footer={resetError ?? 'Clears matches and lyrics so the track is matched again.'}
       >
         <GroupedList.Row
           onclick={() => (confirmResetOpen = true)}
@@ -980,7 +980,7 @@
 <ActionSheet
   bind:open={confirmResetOpen}
   title="Reset metadata?"
-  description={`Clears the matches and lyrics for “${trackTitle}”. Re-enrichment runs automatically.`}
+  description={`Clears the matches and lyrics for “${trackTitle}” so it is matched again.`}
   actions={[
     { label: 'Reset metadata', destructive: true, onAction: () => void handleResetEnrichment() }
   ]}

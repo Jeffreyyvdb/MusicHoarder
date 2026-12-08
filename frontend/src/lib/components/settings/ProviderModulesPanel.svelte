@@ -435,7 +435,7 @@
     footer="Provider modules, fallback priority order, and server credentials are hidden in the demo."
   >
     <GroupedList.Row
-      label="Runtime provider modules"
+      label="Metadata providers"
       sublabel="Enrichment, album tracklists, lyrics, artwork, downloads, catalog, AI grading, and integrations."
       value="Hidden in the demo"
     />
@@ -444,7 +444,7 @@
   <GroupedList.Section header="Provider modules" headingLevel={2}>
     <GroupedList.Row
       label="Provider modules"
-      sublabel="Couldn’t load provider settings from the server."
+      sublabel="Couldn’t load provider settings."
       value="Unavailable"
     />
     {#if onRetry}

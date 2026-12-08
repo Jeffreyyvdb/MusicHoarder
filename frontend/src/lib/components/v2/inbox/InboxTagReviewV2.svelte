@@ -989,7 +989,7 @@
                 />
 
                 <div class="flex items-baseline gap-2 pt-1">
-                  <span class="text-foreground text-[13px] font-semibold">Field diff</span>
+                  <span class="text-foreground text-[13px] font-semibold">Tags to write</span>
                   <span class="text-muted-foreground text-[11.5px]"
                     >Embedded tags → what we'll write.</span
                   >

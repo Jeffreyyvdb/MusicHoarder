@@ -184,12 +184,11 @@
 {/snippet}
 
 {#snippet avatar(label: string, email: string, sizeClass: string)}
-  <!-- The initials avatar every account surface uses. A darker end of the old cyan ramp so the
-       white initials stay legible (the old cyan-300 end put them near 2:1). -->
+  <!-- Solid high-contrast initials avatar used across account surfaces. -->
   <span
     aria-hidden="true"
     class={cn(
-      'grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-cyan-800 to-cyan-500 font-semibold text-white select-none',
+      'grid shrink-0 place-items-center rounded-full bg-cyan-800 font-semibold text-white select-none',
       sizeClass
     )}>{initialsOf(label, email)}</span
   >

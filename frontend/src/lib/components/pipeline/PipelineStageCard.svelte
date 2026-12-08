@@ -73,8 +73,10 @@
        one on screen. -->
   <Progress value={pct} class="h-[3px]" aria-label="{label} progress" />
   <div class="text-muted-foreground mt-1.5 flex justify-between text-[11px] tabular-nums">
-    <span>in: {count.toLocaleString()}</span>
-    <span>out: {Math.max(0, count - Math.round(perSec * 2)).toLocaleString()}</span>
+    <span>{count.toLocaleString()}{total > 0 ? ` / ${total.toLocaleString()}` : ''}</span>
+    {#if total > 0}
+      <span>{Math.round(pct)}%</span>
+    {/if}
   </div>
   {#if isPaused || showControl}
     <div class="mt-1.5 flex min-h-7 items-center justify-between gap-2">

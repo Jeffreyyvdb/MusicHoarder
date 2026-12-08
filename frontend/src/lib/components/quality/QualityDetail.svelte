@@ -20,7 +20,6 @@
     toneText,
     toneGlyph,
     toneBorder,
-    verdictGlyph,
     classifyBucket,
     issueLabel
   } from '#lib/quality-ui.ts';
@@ -38,7 +37,16 @@
   import { cleanDisplayName } from '#lib/formatters.ts';
   import { coverUrlForSongId } from '#lib/components/v2/inbox/song-cover.ts';
   import { cn } from '#lib/utils.ts';
-  import { Sparkles, Loader2, Copy, ExternalLink } from '@lucide/svelte';
+  import {
+    Check,
+    CircleHelp,
+    Copy,
+    ExternalLink,
+    Loader2,
+    Sparkles,
+    TriangleAlert,
+    X
+  } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -140,7 +148,6 @@
   // Algorithm verdict (left card) is inferred from the enrichment status at grade time.
   const algoTone = $derived(bucket === 'flagged' ? 'amber' : 'green');
   const algoLabel = $derived(bucket === 'flagged' ? "Wasn't confident" : 'Auto-accepted');
-  const algoGlyph = $derived(bucket === 'flagged' ? '⚠' : '✓');
   const algoSub = $derived(
     bucket === 'flagged'
       ? detail?.matchWarnings?.length
@@ -255,8 +262,17 @@
     >
       <div>
         <div class="text-footnote text-muted-foreground font-medium md:text-[11px]">Algorithm</div>
-        <div class={cn('text-headline mt-1 md:text-[15px]', toneText(algoTone))}>
-          <span class={toneGlyph(algoTone)} aria-hidden="true">{algoGlyph}</span>
+        <div
+          class={cn(
+            'text-headline mt-1 inline-flex items-center gap-1.5 md:text-[15px]',
+            toneText(algoTone)
+          )}
+        >
+          {#if bucket === 'flagged'}
+            <TriangleAlert class={cn('size-4 shrink-0', toneGlyph(algoTone))} aria-hidden="true" />
+          {:else}
+            <Check class={cn('size-4 shrink-0', toneGlyph(algoTone))} aria-hidden="true" />
+          {/if}
           {algoLabel}
         </div>
         <div class="text-subheadline text-muted-foreground mt-1 md:text-[12px]">{algoSub}</div>
@@ -282,8 +298,14 @@
             toneText(aiTone)
           )}
         >
-          <span>
-            <span class={toneGlyph(aiTone)} aria-hidden="true">{verdictGlyph(verdict)}</span>
+          <span class="inline-flex items-center gap-1.5">
+            {#if verdict === 'Excellent' || verdict === 'Good'}
+              <Check class={cn('size-4 shrink-0', toneGlyph(aiTone))} aria-hidden="true" />
+            {:else if verdict === 'Wrong'}
+              <X class={cn('size-4 shrink-0', toneGlyph(aiTone))} aria-hidden="true" />
+            {:else if verdict === 'Questionable'}
+              <CircleHelp class={cn('size-4 shrink-0', toneGlyph(aiTone))} aria-hidden="true" />
+            {/if}
             {verdict}
           </span>
           {#if score != null}<span
@@ -303,7 +325,6 @@
   {#if verdict && (summary || issues.length > 0)}
     <div class={cn('bg-card rounded-xl border-l-[3px] p-4', toneBorder(aiTone))}>
       <div class="flex flex-wrap items-center gap-2">
-        <Sparkles class={cn('size-3.5', toneGlyph(aiTone))} aria-hidden="true" />
         <span class="text-subheadline font-semibold md:text-[12px]"
           >Why the AI graded it this way</span
         >

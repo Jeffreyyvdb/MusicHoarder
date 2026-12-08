@@ -22,7 +22,7 @@
     KeyRound,
     Loader2,
     Mail,
-    Sparkles,
+    Play,
     UserPlus
   } from '@lucide/svelte';
   import type { PageData } from './$types';
@@ -417,8 +417,8 @@
             </p>
             {#if result.magicLinkUrl}
               <div class="bg-muted mt-2.5 rounded-lg px-3 py-2.5">
-                <p class="text-footnote text-muted-foreground flex items-center gap-1 md:text-xs">
-                  <Sparkles class="size-3.5" aria-hidden="true" /> Dev mode — link not emailed:
+                <p class="text-footnote text-muted-foreground md:text-xs">
+                  Dev mode — link not emailed:
                 </p>
                 <a
                   href={result.magicLinkUrl}
@@ -463,12 +463,12 @@
             <Loader2 class="size-5 animate-spin md:size-4" />
             Starting…
           {:else}
-            <Sparkles class="size-5 md:size-4" />
+            <Play class="size-5 md:size-4" />
             Try the demo
           {/if}
         </Button>
         <p class="text-footnote text-muted-foreground text-center md:text-xs">
-          The demo account is read-only and shares a seeded library.
+          The demo account is read-only and uses a sample library.
         </p>
       </div>
     </div>
