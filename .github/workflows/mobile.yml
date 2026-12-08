@@ -12,11 +12,13 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - ".github/actions/setup-bun-cached/**"
   pull_request:
     branches: [main]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - ".github/actions/setup-bun-cached/**"
   workflow_dispatch:
 
 permissions:
@@ -39,11 +41,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
-
-      - run: bun install --frozen-lockfile
+          working-directory: mobile
 
       # Writes the generated, untracked parts of the native projects (the bundled page, the
       # Capacitor config, the plugin list).
@@ -111,9 +111,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
+          working-directory: mobile
 
       - name: Setup JDK
         uses: actions/setup-java@v6
@@ -126,8 +126,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
-
-      - run: bun install --frozen-lockfile
 
       - run: bun run sync
 

@@ -698,6 +698,56 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   }
 }
 
+/* Apple-style now-playing equalizer: three bars, animated only while playing.
+   Shared by TrackList, AlbumPage, LibraryV2, CatalogTrackRows and PlaylistDetailV2. */
+.mh-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  height: var(--mh-eq-height, 13px);
+  transition: opacity 150ms;
+}
+.mh-eq > i {
+  width: var(--mh-eq-bar-width, 2.5px);
+  height: 35%;
+  border-radius: 1px;
+  background: currentColor;
+}
+/* While it animates, a bar is full height and drawn shorter by a transform from its foot, so
+   the animation runs on the compositor. Animating `height` laid the document out and painted
+   it on every frame, for as long as a song played with its row on screen. */
+.mh-eq.is-playing > i {
+  height: 100%;
+  transform-origin: bottom;
+  animation: mh-eq 0.9s ease-in-out infinite;
+}
+.mh-eq > i:nth-child(1) {
+  animation-delay: -0.5s;
+}
+.mh-eq > i:nth-child(2) {
+  animation-delay: -0.2s;
+}
+.mh-eq > i:nth-child(3) {
+  animation-delay: -0.7s;
+}
+@keyframes mh-eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+/* Belt-and-braces alongside the global reduced-motion clamp: a static three-bar pose. */
+@media (prefers-reduced-motion: reduce) {
+  .mh-eq.is-playing > i {
+    height: 35%;
+    animation: none;
+  }
+}
+
 /* Blend artwork/video into the document canvas that Safari uses for its chrome.
    This sits above the backdrop and below content, never over controls. */
 .mh-surface-edges {

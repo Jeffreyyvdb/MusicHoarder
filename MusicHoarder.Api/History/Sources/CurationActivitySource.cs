@@ -12,13 +12,22 @@ namespace MusicHoarder.Api.History.Sources;
 public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActionHistory dedupHistory)
     : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Curation };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
         var summaries = new List<HistorySummary>();
-        summaries.AddRange(await CollectDedupActionsAsync(window, ct));
-        summaries.AddRange(await CollectDuplicatesAsync(window, ct));
-        summaries.AddRange(await CollectRemovalsAsync(window, ct));
-        summaries.AddRange(await CollectGradesAsync(window, ct));
+        summaries.AddRange(await CollectDedupActionsAsync(context, window, ct));
+        summaries.AddRange(await CollectDuplicatesAsync(context, window, ct));
+        summaries.AddRange(await CollectRemovalsAsync(context, window, ct));
+        summaries.AddRange(await CollectGradesAsync(context, window, ct));
         return summaries;
     }
 
@@ -26,9 +35,10 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
     /// The merges, splits and heals the dedup tools performed. Reuses the Inbox's own history service
     /// rather than re-deriving the batches, so the two surfaces can never disagree about what happened.
     /// </summary>
-    private async Task<List<HistorySummary>> CollectDedupActionsAsync(ActivityWindow window, CancellationToken ct)
+    private async Task<List<HistorySummary>> CollectDedupActionsAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var actions = await dedupHistory.ListAsync(take: 200, window.FromUtc, window.ToUtc, ct);
+        var actions = await dedupHistory.ListAsync(context, take: 200, window.FromUtc, window.ToUtc, ct);
         return actions
             .Select(a => ActivityText.Summary(
                 ActivityCategory.Curation, DedupKind(a.Source), a.Reverted ? ActivityTint.Info : ActivityTint.Ok,
@@ -56,9 +66,10 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
         _ => "Healed an album split across artist spellings",
     };
 
-    private async Task<List<HistorySummary>> CollectDuplicatesAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectDuplicatesAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var links = await db.SongDuplicateLinks
+        var links = await context.SongDuplicateLinks
             .AsNoTracking()
             .Where(l => (l.DetectedAtUtc >= window.FromUtc && l.DetectedAtUtc <= window.ToUtc)
                 || (l.DismissedAtUtc != null
@@ -73,7 +84,7 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
         // A duplicate pair only means something once you can see which two tracks it is about, so the
         // expanded row names them; without this it reads "Duplicates found" and says nothing.
         var pairIds = links.SelectMany(l => new[] { l.SongIdLow, l.SongIdHigh }).Distinct().ToList();
-        var titles = await db.Songs
+        var titles = await context.Songs
             .AsNoTracking()
             .Where(s => pairIds.Contains(s.Id))
             .Select(s => new { s.Id, s.Title, s.Album })
@@ -120,9 +131,10 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
     }
 
     /// <summary>Tracks whose file stopped being on the source share — soft-deleted, never destroyed.</summary>
-    private async Task<List<HistorySummary>> CollectRemovalsAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectRemovalsAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var removed = await db.Songs
+        var removed = await context.Songs
             .AsNoTracking()
             .Where(s => s.DeletedAtUtc != null
                 && s.DeletedAtUtc >= window.FromUtc && s.DeletedAtUtc <= window.ToUtc)
@@ -142,9 +154,10 @@ public sealed class CurationActivitySource(MusicHoarderDbContext db, IDedupActio
             _ => "The rows are kept — nothing is ever deleted outright").ToList();
     }
 
-    private async Task<List<HistorySummary>> CollectGradesAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectGradesAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var grades = await db.SongQualityGrades
+        var grades = await context.SongQualityGrades
             .AsNoTracking()
             .Where(g => g.GradedAtUtc >= window.FromUtc && g.GradedAtUtc <= window.ToUtc)
             .OrderByDescending(g => g.GradedAtUtc)

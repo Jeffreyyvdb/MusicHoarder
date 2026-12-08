@@ -64,19 +64,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       # semantic-release v26+ requires Node >=26.13.0. Bun's runtime reports
       # process.versions.node = 20.x, so the release step runs under Node via `npx`.
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
+      - uses: ./.github/actions/setup-dotnet-cached
 
       # Set up here rather than with the Android steps below so the signing preflight can run
       # *before* semantic-release: a broken keystore config is then reported on every release run,
@@ -178,12 +172,16 @@ jobs:
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
       # Gate the release on a green build of both deployables.
+      - name: Setup Bun (frontend)
+        if: inputs.android_version == ''
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+
       - name: Frontend lint / check / test / build
         if: inputs.android_version == ''
         working-directory: frontend
-        run: |
-          bun install --frozen-lockfile
-          scripts/ci-checks.sh
+        run: scripts/ci-checks.sh
 
       - name: API tests
         if: inputs.android_version == ''
@@ -257,6 +255,12 @@ jobs:
         with:
           validate-wrappers: true
 
+      - name: Setup Bun (mobile)
+        if: steps.ship.outputs.version != ''
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile
+
       - name: Build Android APK and App Bundle
         id: apk
         if: steps.ship.outputs.version != ''
@@ -277,9 +281,8 @@ jobs:
           VERSION_CODE=$(( MAJOR * 1000000 + MINOR * 1000 + PATCH ))
           echo "Building $VERSION (versionCode $VERSION_CODE)"
 
-          # The Capacitor project: its JS deps (the CLI and the audio plugin), then the generated
-          # config and web assets inside mobile/android. No MH_SERVER_URL — see above.
-          bun install --frozen-lockfile
+          # The Capacitor project: generate the config and web assets inside mobile/android
+          # (JS deps were installed above). No MH_SERVER_URL — see above.
           bun run sync
           cd android
 

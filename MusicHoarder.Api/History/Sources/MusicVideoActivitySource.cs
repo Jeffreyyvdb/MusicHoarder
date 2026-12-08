@@ -16,9 +16,18 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class MusicVideoActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Video };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var videos = await db.SongMusicVideos
+        var videos = await context.SongMusicVideos
             .AsNoTracking()
             .Where(v => v.FetchedAtUtc >= window.FromUtc && v.FetchedAtUtc <= window.ToUtc
                 && v.Status != MusicVideoStatus.Fetching)
