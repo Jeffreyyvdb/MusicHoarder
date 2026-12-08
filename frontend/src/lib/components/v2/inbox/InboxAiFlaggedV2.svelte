@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import {
     Check,
+    CircleCheck,
     ChevronUp,
     ChevronDown,
     RefreshCw,
@@ -19,10 +20,13 @@
     fetchQualitySongs,
     fetchEnrichmentDetail,
     copyQualitySongDossier,
+    dismissQualitySongFlag,
+    undismissQualitySongFlag,
     enrichSong,
     type QualitySongRow,
     type QualityVerdict
   } from '#lib/api-client.ts';
+  import { publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { issueLabel } from '#lib/quality-ui.ts';
   import { formatDate } from '#lib/formatters.ts';
   import { coverUrlForSongId } from './song-cover';
@@ -39,6 +43,7 @@
   import InboxQueueRow from './InboxQueueRow.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { QueueSelection } from './queue-selection.svelte';
+  import { nextAfterDecision } from './queue-selection';
 
   type Props = { oncount?: (n: number | null) => void };
   const { oncount }: Props = $props();
@@ -60,9 +65,9 @@
     untrack(() => oncount?.(n));
   });
 
-  async function load() {
+  async function load(quiet = false) {
     try {
-      loading = true;
+      if (!quiet) loading = true;
       error = null;
       // "AI flagged" = every track the grader marked Wrong / Questionable, worst first (the
       // server's order) — the whole queue, not the overview's top-50 sample.
@@ -72,7 +77,8 @@
       configured = flagged.length > 0 || (await fetchQualitySongs('all', 0, 1)).total > 0;
       offenders = flagged;
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Failed to load AI grades';
+      if (quiet) toast.error(err instanceof Error ? err.message : 'Failed to reload AI grades');
+      else error = err instanceof Error ? err.message : 'Failed to load AI grades';
     } finally {
       loading = false;
     }
@@ -198,6 +204,42 @@
       });
     } finally {
       reenriching = null;
+    }
+  }
+
+  let dismissing = $state<number | null>(null);
+  async function dismissFlag(item: QualitySongRow) {
+    if (dismissing != null || reenriching != null) return;
+    dismissing = item.songId;
+    try {
+      await dismissQualitySongFlag(item.songId);
+      const next = nextAfterDecision(item.songId, offenderIds);
+      offenders = offenders.filter((o) => o.songId !== item.songId);
+      selection.select(next);
+      publishInboxQueueCount('ai', offenders.length);
+      const title = item.title ?? item.fileName;
+      toast.success(`Dismissed AI flag for “${title}”`, {
+        duration: 10_000,
+        action: { label: 'Undo', onClick: () => void undoDismissFlag(item, title) }
+      });
+    } catch (err) {
+      toast.error('Could not dismiss AI flag', {
+        description: err instanceof Error ? err.message : undefined
+      });
+    } finally {
+      dismissing = null;
+    }
+  }
+
+  async function undoDismissFlag(item: QualitySongRow, title: string) {
+    try {
+      await undismissQualitySongFlag(item.songId);
+      await load(true);
+      publishInboxQueueCount('ai', offenders.length);
+      selection.select(item.songId);
+      toast.success(`Restored AI flag for “${title}”`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Undo failed');
     }
   }
 
@@ -447,10 +489,23 @@
         </div>
       </ScrollArea>
 
-      <!-- One action: the one that resolves the item. Copy dossier and View timeline are in the
-           nav bar's More, as on Tag review. Larger text sizes truncate its label (see
-           InboxDecisionBar). -->
+      <!-- Secondary dismiss action + primary resolving action. Copy dossier and View timeline stay
+           in the nav bar's More, as on Tag review. At larger text sizes "Dismiss flag" falls back
+           to its glyph and the primary label truncates (see InboxDecisionBar). -->
       <InboxDecisionBar label="Flagged track actions">
+        <Button
+          variant="ghost"
+          class="text-body h-11 rounded-full px-3"
+          disabled={dismissing != null || reenriching != null}
+          onclick={() => void dismissFlag(selected)}
+        >
+          {#if dismissing === selected.songId}
+            <Loader2 class="size-5 animate-spin" aria-hidden="true" />
+          {:else}
+            <CircleCheck class="hidden size-5 in-data-tight:block" aria-hidden="true" />
+          {/if}
+          <span class="in-data-tight:sr-only">Dismiss flag</span>
+        </Button>
         {@render resolveAction(
           selected.songId,
           'text-headline ml-auto h-11 gap-1.5 rounded-full pr-4 pl-5 in-data-tight:min-w-0 in-data-tight:shrink',
@@ -603,6 +658,19 @@
               </Button>
               <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
                 <History class="size-3.5" /> View timeline
+              </Button>
+              <Button
+                variant="outline"
+                disabled={dismissing != null || reenriching != null}
+                onclick={() => void dismissFlag(selected)}
+                class="gap-1.5"
+              >
+                {#if dismissing === selected.songId}
+                  <Loader2 class="size-3.5 animate-spin" />
+                {:else}
+                  <CircleCheck class="size-3.5" />
+                {/if}
+                Dismiss flag
               </Button>
               {@render resolveAction(selected.songId, 'gap-1.5', 'size-3.5')}
             </div>
