@@ -16,6 +16,7 @@
   import { cn } from '#lib/utils.ts';
 
   type Props = {
+    id?: string;
     tracks: readonly CatalogTrack[];
     entries: readonly PlayerSong[];
     owned: ReadonlyMap<string, ApiSong>;
@@ -23,7 +24,7 @@
     label: string;
     onplay: (index: number) => void;
   };
-  const { tracks, entries, owned, albumArtist, label, onplay }: Props = $props();
+  const { id, tracks, entries, owned, albumArtist, label, onplay }: Props = $props();
 
   const numbered = $derived(albumArtist !== undefined);
 
@@ -35,7 +36,7 @@
   }
 </script>
 
-<ol aria-label={label}>
+<ol {id} aria-label={label}>
   {#each tracks as track, index (track.deezerId)}
     {@const entry = entries[index]}
     {@const song = ownedSong(owned, track)}

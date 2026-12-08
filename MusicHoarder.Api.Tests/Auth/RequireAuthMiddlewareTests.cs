@@ -41,7 +41,7 @@ public class RequireAuthMiddlewareTests
     }
 
     // The anonymous invite surface (peek + accept) must work with no session at all; the
-    // owner-only management routes live under /api/friends and stay behind the cookie gate.
+    // owner-only management routes live under /api/people and stay behind the cookie gate.
     [Theory]
     [InlineData("/api/invite/some-token")]
     [InlineData("/api/invite/accept")]
@@ -54,8 +54,8 @@ public class RequireAuthMiddlewareTests
     }
 
     [Theory]
-    [InlineData("/api/friends")]
-    [InlineData("/api/friends/invites")]
+    [InlineData("/api/people")]
+    [InlineData("/api/people/invites")]
     [InlineData("/songs")]
     public async Task FriendManagementAndSharedReads_Require401_WhenAnonymous(string path)
     {

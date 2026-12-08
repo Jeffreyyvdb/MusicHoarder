@@ -3,7 +3,6 @@ using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Catalog;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
-using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Download;
 
@@ -11,10 +10,9 @@ public interface IDownloadArtworkEmbedder
 {
     /// <summary>
     /// Downloads <paramref name="imageUrl"/> and embeds it as the file's front cover. No-op when the
-    /// URL is blank, the image is unusable, or the file already carries artwork. Best-effort: every
-    /// failure is logged and swallowed — artwork never fails a download. Returns true when art was
-    /// written. For anyone but the library owner (<paramref name="requestedBy"/>) the URL came from
-    /// someone the server does not trust to aim its requests, so only a known artwork CDN is fetched.
+    /// URL is blank, the URL is not on an allowlisted artwork CDN, the image is unusable, or the file
+    /// already carries artwork. Best-effort: every failure is logged and swallowed — artwork never
+    /// fails a download. Returns true when art was written.
     /// </summary>
     Task<bool> EmbedAsync(string filePath, string? imageUrl, Guid requestedBy, CancellationToken ct = default);
 }
@@ -31,13 +29,12 @@ public interface IDownloadArtworkEmbedder
 /// <see cref="Artwork.AlbumCoverWriter"/> writes it out as the destination folder's <c>cover.jpg</c>.
 /// </para>
 /// <para>
-/// Another account's artwork is fetched through <paramref name="artworkCdnClient"/>, which must not
-/// follow redirects (one could leave the allow-list), only from <see cref="ArtworkCdnHosts"/> and only up
-/// to <see cref="MaxArtworkBytes"/>, because the image ends up readable through that account's cover route.
+/// All artwork is fetched through <paramref name="artworkCdnClient"/>, which must not follow redirects
+/// (one could leave the allow-list), only from <see cref="ArtworkCdnHosts"/> and only up to
+/// <see cref="MaxArtworkBytes"/>.
 /// </para>
 /// </summary>
 public sealed class DownloadArtworkEmbedder(
-    HttpClient httpClient,
     HttpClient artworkCdnClient,
     IOptions<MusicEnricherOptions> options,
     ILogger<DownloadArtworkEmbedder> logger) : IDownloadArtworkEmbedder
@@ -50,8 +47,7 @@ public sealed class DownloadArtworkEmbedder(
             return false;
 
         var url = imageUrl.Trim();
-        var forLibraryOwner = LibraryOwner.Owns(requestedBy);
-        if (!forLibraryOwner && !ArtworkCdnHosts.Allows(url))
+        if (!ArtworkCdnHosts.Allows(url))
         {
             logger.LogDebug(
                 "Download artwork for {Path} skipped: {Url} is not a known artwork CDN",
@@ -64,7 +60,7 @@ public sealed class DownloadArtworkEmbedder(
             if (HasPicture(filePath))
                 return false;
 
-            var bytes = forLibraryOwner ? await DownloadAsync(url, ct) : await DownloadFromCdnAsync(url, ct);
+            var bytes = await DownloadFromCdnAsync(url, ct);
             if (bytes is null)
                 return false;
 
@@ -112,23 +108,6 @@ public sealed class DownloadArtworkEmbedder(
     }
 
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(15);
-
-    private async Task<byte[]?> DownloadAsync(string url, CancellationToken ct)
-    {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(FetchTimeout);
-        using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
-        if (!response.IsSuccessStatusCode)
-        {
-            logger.LogDebug(
-                "Download artwork fetch failed ({Status}) for {Url}",
-                (int)response.StatusCode, LogSanitizer.ForLog(url));
-            return null;
-        }
-
-        var bytes = await response.Content.ReadAsByteArrayAsync(budget.Token);
-        return AboveFloor(bytes);
-    }
 
     private async Task<byte[]?> DownloadFromCdnAsync(string url, CancellationToken ct)
     {

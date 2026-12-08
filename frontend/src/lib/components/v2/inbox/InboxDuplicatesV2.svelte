@@ -13,10 +13,13 @@
   import {
     fetchDuplicates,
     resolveDuplicates,
+    unresolveDuplicates,
     dismissDuplicates,
+    undismissDuplicates,
     type DuplicateGroup,
     type DuplicateMember
   } from '#lib/api-client.ts';
+  import { publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { formatFileSize, formatDuration, formatBitrate } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -89,15 +92,40 @@
 
   // A decision advances to the next cluster (a replace — Back still returns to the list), or back
   // to the list on a phone when it was the last one.
-  async function decide(group: DuplicateGroup, action: () => Promise<void>, done: string) {
+  async function decide<T>(
+    group: DuplicateGroup,
+    action: () => Promise<T>,
+    done: string,
+    undo: (snapshot: T) => Promise<void>,
+    undoneMessage: string
+  ) {
     if (acting) return;
     try {
       acting = true;
       actionError = null;
-      await action();
+      const snapshot = await action();
       selection.select(nextAfterDecision(group.groupId, groupIds));
-      toast.success(done);
       await load(true);
+      publishInboxQueueCount('dupes', groups.length);
+      toast.success(done, {
+        duration: 10_000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            void (async () => {
+              try {
+                await undo(snapshot);
+                await load(true);
+                publishInboxQueueCount('dupes', groups.length);
+                selection.select(group.groupId);
+                toast.success(undoneMessage);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Undo failed');
+              }
+            })();
+          }
+        }
+      });
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Failed to resolve the duplicate group';
     } finally {
@@ -117,7 +145,9 @@
         ),
       `Kept “${keeper?.title || keeper?.fileName || 'the copy'}” — ${losers.length} other ${
         losers.length === 1 ? 'copy is' : 'copies are'
-      } left out of the library`
+      } left out of the library`,
+      (snapshot) => unresolveDuplicates(snapshot.previousStates),
+      'Undone — restored the duplicate group'
     );
   }
 
@@ -125,7 +155,14 @@
     return decide(
       group,
       () => dismissDuplicates(group.members.map((m) => m.id)),
-      'Marked as not duplicates'
+      'Marked as not duplicates',
+      (snapshot) =>
+        undismissDuplicates({
+          restoredActiveLinks: snapshot.restoredActiveLinks,
+          removeCreatedLinks: snapshot.removeCreatedLinks,
+          previousSongStates: snapshot.previousSongStates
+        }),
+      'Undone — restored the duplicate group'
     );
   }
 

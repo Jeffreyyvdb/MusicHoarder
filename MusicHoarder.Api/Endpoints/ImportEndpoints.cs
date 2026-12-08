@@ -239,12 +239,22 @@ public static class ImportEndpoints
 
         var ownerId = currentUser.UserId;
         var now = DateTime.UtcNow;
-        // The downloader fetches the cover from the server, so only the library owner may name one;
-        // anyone else's is the artwork the server itself found for the track.
-        var coverUrl = LibraryOwner.Owns(ownerId)
-            ? NullIfBlank(FirstFilled(body.CoverUrl, deezerTrack?.CoverUrl))
-            : NullIfBlank(deezerTrack?.CoverUrl)
+        // The downloader fetches the cover from the server, so only the library owner may name one
+        // (and only from an allowlisted artwork CDN); anyone else's is the artwork the server itself
+        // found for the track.
+        string? coverUrl;
+        if (LibraryOwner.Owns(ownerId))
+        {
+            var requestedCoverUrl = NullIfBlank(body.CoverUrl?.Trim());
+            if (requestedCoverUrl is not null && !ArtworkCdnHosts.Allows(requestedCoverUrl))
+                return Results.BadRequest(new { error = "invalid_cover_url", message = "Cover URL must be an HTTPS link from a supported artwork CDN." });
+            coverUrl = requestedCoverUrl ?? NullIfBlank(deezerTrack?.CoverUrl?.Trim());
+        }
+        else
+        {
+            coverUrl = NullIfBlank(deezerTrack?.CoverUrl)
                 ?? (youTubeVideoId is null ? null : ImportUrlParser.YouTubeThumbnailUrl(youTubeVideoId));
+        }
         // Music videos are the library owner's alone, whatever anyone else's request says.
         var downloadMusicVideo = LibraryOwner.Owns(ownerId) ? body.DownloadMusicVideo : false;
 

@@ -17,7 +17,7 @@ namespace MusicHoarder.Api.Tests.Download;
 public class DownloadArtworkEmbedderTests : IDisposable
 {
     private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-    private const string ImageUrl = "https://i.ytimg.example/vi/abc/maxresdefault.jpg";
+    private const string ImageUrl = "https://i.ytimg.com/vi/abc/maxresdefault.jpg";
     private const string CdnImageUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
     private static readonly Guid LibraryOwnerId = WellKnownUsers.OwnerId;
     private static readonly Guid Member = TestUsers.FriendId;
@@ -87,14 +87,14 @@ public class DownloadArtworkEmbedderTests : IDisposable
         var handler = new StubHandler
         {
             // ytimg soft-404s a missing thumbnail variant with a tiny placeholder image.
-            ["https://img.example/tiny.jpg"] = (HttpStatusCode.OK, Jpeg(100)),
-            ["https://img.example/html.jpg"] = (HttpStatusCode.OK, new byte[8192]),
+            ["https://i.ytimg.com/vi/tiny/hqdefault.jpg"] = (HttpStatusCode.OK, Jpeg(100)),
+            ["https://i.ytimg.com/vi/html/hqdefault.jpg"] = (HttpStatusCode.OK, new byte[8192]),
         };
         var embedder = CreateEmbedder(handler);
 
-        Assert.False(await embedder.EmbedAsync(path, "https://img.example/tiny.jpg", LibraryOwnerId));
-        Assert.False(await embedder.EmbedAsync(path, "https://img.example/html.jpg", LibraryOwnerId));
-        Assert.False(await embedder.EmbedAsync(path, "https://img.example/missing.jpg", LibraryOwnerId));
+        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/tiny/hqdefault.jpg", LibraryOwnerId));
+        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/html/hqdefault.jpg", LibraryOwnerId));
+        Assert.False(await embedder.EmbedAsync(path, "https://i.ytimg.com/vi/missing/hqdefault.jpg", LibraryOwnerId));
 
         using var file = TagLib.File.Create(path);
         Assert.Empty(file.Tag.Pictures);
@@ -111,20 +111,22 @@ public class DownloadArtworkEmbedderTests : IDisposable
 
     [Theory]
     [InlineData("http://169.254.169.254/latest/meta-data/")]
+    [InlineData("http://127.0.0.1:8080/cover.jpg")]
+    [InlineData("https://[::1]/cover.jpg")]
     [InlineData("http://i.ytimg.com/vi/abc/hqdefault.jpg")]
     [InlineData("https://i.ytimg.com:8443/vi/abc/hqdefault.jpg")]
     [InlineData("https://intranet.local/cover.jpg")]
     [InlineData("https://dzcdn.net.attacker.example/cover.jpg")]
-    public async Task Embed_ForAnotherAccount_FetchesNothingOutsideTheArtworkCdns(string url)
+    public async Task Embed_FetchesNothingOutsideTheArtworkCdns_ForOwnerAndMembers(string url)
     {
-        var path = CopyFixture("silence.mp3");
-        var owners = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
-        var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+        foreach (var caller in new[] { LibraryOwnerId, Member })
+        {
+            var path = CopyFixture("silence.mp3");
+            var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        Assert.False(await CreateEmbedder(owners, cdn).EmbedAsync(path, url, Member));
-
-        Assert.Empty(owners.RequestedUrls);
-        Assert.Empty(cdn.RequestedUrls);
+            Assert.False(await CreateEmbedder(cdn).EmbedAsync(path, url, caller));
+            Assert.Empty(cdn.RequestedUrls);
+        }
     }
 
     [Theory]
@@ -133,33 +135,35 @@ public class DownloadArtworkEmbedderTests : IDisposable
     [InlineData("https://e-cdns-images.dzcdn.net/images/cover/x/1000x1000.jpg")]
     [InlineData("https://yt3.ggpht.com/a/photo.jpg")]
     [InlineData("https://lh3.googleusercontent.com/a/photo.jpg")]
-    public async Task Embed_ForAnotherAccount_FetchesAnArtworkCdnThroughTheRestrictedClient(string url)
+    public async Task Embed_FetchesAnArtworkCdnThroughTheRestrictedClient_ForOwnerAndMembers(string url)
     {
-        var path = CopyFixture("silence.mp3");
-        var owners = new StubHandler();
-        var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
+        foreach (var caller in new[] { LibraryOwnerId, Member })
+        {
+            var path = CopyFixture("silence.mp3");
+            var cdn = new StubHandler { [url] = (HttpStatusCode.OK, Jpeg(8192)) };
 
-        Assert.True(await CreateEmbedder(owners, cdn).EmbedAsync(path, url, Member));
-
-        Assert.Empty(owners.RequestedUrls);
-        Assert.Equal([url], cdn.RequestedUrls);
+            Assert.True(await CreateEmbedder(cdn).EmbedAsync(path, url, caller));
+            Assert.Equal([url], cdn.RequestedUrls);
+        }
     }
 
     [Fact]
-    public async Task Embed_ForAnotherAccount_RefusesAnImageAboveTheCap()
+    public async Task Embed_RefusesAnImageAboveTheCap_ForOwnerAndMembers()
     {
-        var path = CopyFixture("silence.mp3");
-        var cdn = new StubHandler { [CdnImageUrl] = (HttpStatusCode.OK, Jpeg(DownloadArtworkEmbedder.MaxArtworkBytes + 1)) };
+        foreach (var caller in new[] { LibraryOwnerId, Member })
+        {
+            var path = CopyFixture("silence.mp3");
+            var cdn = new StubHandler { [CdnImageUrl] = (HttpStatusCode.OK, Jpeg(DownloadArtworkEmbedder.MaxArtworkBytes + 1)) };
 
-        Assert.False(await CreateEmbedder(new StubHandler(), cdn).EmbedAsync(path, CdnImageUrl, Member));
+            Assert.False(await CreateEmbedder(cdn).EmbedAsync(path, CdnImageUrl, caller));
 
-        using var file = TagLib.File.Create(path);
-        Assert.Empty(file.Tag.Pictures);
+            using var file = TagLib.File.Create(path);
+            Assert.Empty(file.Tag.Pictures);
+        }
     }
 
-    private static DownloadArtworkEmbedder CreateEmbedder(StubHandler handler, StubHandler? cdnHandler = null) =>
+    private static DownloadArtworkEmbedder CreateEmbedder(StubHandler handler) =>
         new(new HttpClient(handler),
-            new HttpClient(cdnHandler ?? new StubHandler()),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/src",
