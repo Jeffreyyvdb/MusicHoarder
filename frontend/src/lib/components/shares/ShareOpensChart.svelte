@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ShareDailyPoint } from '#lib/api-client.ts';
+  import { scrub } from '#lib/chart-scrub.ts';
   import { countLabel, dayLabel, niceMax, peakDay, sumDaily } from '#lib/share-stats.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -21,45 +22,19 @@
   const peak = $derived(peakDay(daily));
 
   let active = $state<number | null>(null);
-  let plot = $state<HTMLElement | null>(null);
 
   const summary = $derived(
     `Opens per day over ${countLabel(daily.length, 'day', 'days')}: ${countLabel(total.views, 'open', 'opens')}` +
       (peak ? `, most on ${dayLabel(peak.date)} with ${peak.views.toLocaleString()}.` : '.')
   );
 
-  function indexAt(clientX: number): number | null {
-    if (!plot || daily.length === 0) return null;
-    const box = plot.getBoundingClientRect();
-    if (box.width <= 0) return null;
-    const i = Math.floor(((clientX - box.left) / box.width) * daily.length);
-    return Math.min(daily.length - 1, Math.max(0, i));
-  }
-
-  function onpointermove(event: PointerEvent) {
-    active = indexAt(event.clientX);
-  }
-
-  function onpointerleave(event: PointerEvent) {
-    // A finger lifting ends the gesture but should leave the day it picked showing.
-    if (event.pointerType === 'mouse') active = null;
-  }
-
-  function onkeydown(event: KeyboardEvent) {
-    if (daily.length === 0) return;
-    const last = daily.length - 1;
-    if (event.key === 'ArrowLeft') active = active == null ? last : Math.max(0, active - 1);
-    else if (event.key === 'ArrowRight')
-      active = active == null ? last : Math.min(last, active + 1);
-    else if (event.key === 'Home') active = 0;
-    else if (event.key === 'End') active = last;
-    else if (event.key === 'Escape') active = null;
-    else return;
-    event.preventDefault();
-  }
-
   const hovered = $derived(active != null ? daily[active] : null);
   const shown = $derived(hovered ?? peak);
+  const valueText = $derived(
+    hovered
+      ? `${dayLabel(hovered.date)}: ${countLabel(hovered.views, 'open', 'opens')}, ${countLabel(hovered.visitors, 'visitor', 'visitors')}, ${countLabel(hovered.plays, 'play', 'plays')}`
+      : summary
+  );
 
   // Three dates under the plot at most: the first, the middle and the last day.
   type Tick = { i: number; align: 'left' | 'center' | 'right' };
@@ -78,7 +53,7 @@
 
 <div class={cn('flex flex-col gap-1.5', className)}>
   <!-- The readout: the hovered day, else the busiest one. -->
-  <div class="ml-9 min-h-10" aria-live="polite" aria-atomic="true">
+  <div class="ml-9 min-h-10">
     {#if shown}
       <p class="text-footnote text-muted-foreground md:text-xs">
         {hovered ? dayLabel(shown.date) : `Busiest day · ${dayLabel(shown.date)}`}
@@ -109,21 +84,24 @@
     </div>
 
     <div class="relative min-w-0 flex-1">
-      <!-- An image to assistive tech (the table below carries every figure); focusable with ←/→
-           only so a sighted keyboard user can step the readout the way a pointer does. -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <!-- Horizontal slider for focus-mode scrubbing; the table below exposes every day in browse mode. -->
       <div
-        bind:this={plot}
-        role="img"
-        aria-label={summary}
+        role="slider"
         tabindex="0"
+        aria-label="Opens per day"
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={Math.max(0, daily.length - 1)}
+        aria-valuenow={active ?? 0}
+        aria-valuetext={valueText}
         data-scroll-x
-        class="focus-visible:ring-ring relative flex h-32 touch-pan-y items-end rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
-        {onpointermove}
-        onpointerdown={onpointermove}
-        {onpointerleave}
-        {onkeydown}
-        onblur={() => (active = null)}
+        class="focus-visible:ring-ring relative flex h-32 touch-pan-y items-end rounded-sm select-none focus-visible:ring-2 focus-visible:outline-hidden"
+        use:scrub={{
+          count: daily.length,
+          index: active,
+          onchange: (i) => (active = i),
+          clearOnBlur: true
+        }}
       >
         <!-- Gridline at the tick, and the baseline. -->
         <div

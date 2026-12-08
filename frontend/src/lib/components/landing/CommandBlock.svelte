@@ -14,9 +14,15 @@
   let copyFailed = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  $effect(() => () => clearTimeout(timer));
+
   function copy() {
     // Clipboard is browser-only; the button is inert during SSR until hydrated.
-    navigator.clipboard?.writeText(text).then(flash).catch(fail);
+    if (!navigator.clipboard?.writeText) {
+      fail();
+      return;
+    }
+    navigator.clipboard.writeText(text).then(flash).catch(fail);
   }
   function flash() {
     copyFailed = false;
@@ -39,7 +45,7 @@
   style="box-shadow: 0 8px 24px rgba(0,0,0,0.08), 0 0 0 0.5px rgba(0,0,0,0.06);"
 >
   <div class="bg-card border-border flex items-center gap-2 border-b px-3 py-2.5">
-    <span class="flex gap-1.5">
+    <span class="flex gap-1.5" aria-hidden="true">
       <span class="block size-[9px] rounded-full" style="background:#ff5f57"></span>
       <span class="block size-[9px] rounded-full" style="background:#febc2e"></span>
       <span class="block size-[9px] rounded-full" style="background:#28c840"></span>
@@ -48,18 +54,25 @@
     <button
       type="button"
       onclick={copy}
-      class="text-primary hover:bg-accent relative ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5"
+      class="text-primary hover:bg-accent focus-visible:ring-ring relative ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 focus-visible:ring-2 focus-visible:outline-hidden"
     >
       {#if copied}
-        <Check class="size-3" /> Copied
+        <Check class="size-3" aria-hidden="true" /> Copied
       {:else if copyFailed}
-        <Copy class="size-3" /> Failed
+        <Copy class="size-3" aria-hidden="true" /> Failed
       {:else}
-        <Copy class="size-3" /> Copy
+        <Copy class="size-3" aria-hidden="true" /> Copy
       {/if}
     </button>
   </div>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll overflowing commands.) -->
   <pre
     data-scroll-x
-    class="text-muted-foreground overflow-x-auto overflow-y-hidden px-4 py-3.5 font-mono text-[12.5px] leading-[1.7]">{text}</pre>
+    tabindex="0"
+    role="region"
+    aria-label={`${label} command`}
+    class="text-muted-foreground focus-visible:ring-ring overflow-x-auto overflow-y-hidden px-4 py-3.5 font-mono text-[12.5px] leading-[1.7] focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset">{text}</pre>
+  <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+    {copied ? `Copied ${label} to clipboard` : copyFailed ? `Failed to copy ${label}` : ''}
+  </span>
 </div>

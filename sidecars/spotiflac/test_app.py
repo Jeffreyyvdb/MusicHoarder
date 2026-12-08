@@ -510,6 +510,86 @@ class AcquireEndpointTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"status": "error", "error": "invalid output path"})
 
+    def test_acquire_rejects_invalid_spotify_urls_without_creating_dirs_or_calling_mornye(self) -> None:
+        invalid_urls = [
+            "http://127.0.0.1:9/marker",
+            "https://example.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "http://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/album/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/playlist/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/track/tooshort",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv/extra",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv\n",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv ",
+            " https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=abc ",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=a\nb",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=a\rb",
+            "",
+        ]
+
+        for idx, bad_url in enumerate(invalid_urls):
+            probe_subdir = os.path.join(sidecar.STAGING_ROOT, f"probe-{idx}")
+            with (
+                mock.patch.object(sidecar, "_run_mornye") as run_mock,
+                self.assertLogs(sidecar.logger, level="WARNING") as logs,
+            ):
+                resp = self._post_acquire(
+                    {
+                        "spotify_url": bad_url,
+                        "output_dir": probe_subdir,
+                        "filename_stem": "test-marker",
+                    }
+                )
+            with self.subTest(bad_url=bad_url):
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json(), {"status": "error", "error": "invalid spotify url"})
+                self.assertFalse(os.path.exists(probe_subdir))
+                run_mock.assert_not_called()
+                if bad_url.startswith(("http://", "https://")):
+                    self.assertNotIn("127.0.0.1", "\n".join(logs.output))
+                    self.assertNotIn("example.com", "\n".join(logs.output))
+
+    def test_acquire_strips_query_and_fragment_from_valid_spotify_url(self) -> None:
+        seen_urls: list[str] = []
+
+        def fake_run(req, services, output_path):
+            seen_urls.append(req.spotify_url)
+            with open(output_path, "wb") as f:
+                f.write(b"fLaC" + b"\x00" * 64)
+            return sidecar._AcquireOutcome(ok=True, provider="qobuz")
+
+        for raw_url in (
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=deadbeef1234",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=deadbeef1234#section",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv#section",
+        ):
+            with mock.patch.object(sidecar, "_run_mornye", side_effect=fake_run):
+                resp = self._post_acquire(
+                    {
+                        "spotify_url": raw_url,
+                        "services": ["qobuz"],
+                        "output_dir": sidecar.STAGING_ROOT,
+                        "filename_stem": "track456",
+                    }
+                )
+            with self.subTest(raw_url=raw_url):
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(
+                    resp.json(),
+                    {
+                        "status": "ok",
+                        "file": os.path.join(sidecar.STAGING_ROOT, "track456.flac"),
+                        "provider": "qobuz",
+                    },
+                )
+
+        self.assertEqual(
+            seen_urls,
+            ["https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv"] * 4,
+        )
+
 
 class DownloadAsyncTests(unittest.TestCase):
     def setUp(self) -> None:

@@ -245,8 +245,10 @@
   }
 
   // iOS sign-in proportions: 50pt filled fields and capsule buttons with headline labels on a
-  // phone; the desktop card keeps a 40px control height.
-  const BIG = 'h-[50px] w-full rounded-full text-headline md:h-10 md:text-sm md:font-medium';
+  // phone (growing and wrapping when Dynamic Type reaches 200%); the desktop card keeps a 40px
+  // control height.
+  const BIG =
+    'min-h-[50px] h-auto w-full rounded-full px-5 py-2.5 text-center whitespace-normal text-headline md:h-10 md:min-h-0 md:py-0 md:whitespace-nowrap md:text-sm md:font-medium';
 
   // Until the client has decided, the action blocks are hidden only inside the installed iOS app
   // (app.html's inline script marks it with `data-mh-ios-app` before the first paint).
@@ -300,7 +302,7 @@
         onfocus={() => void startPasskeyAutofill()}
         aria-invalid={emailError ? 'true' : undefined}
         aria-describedby={emailError ? 'login-email-error' : undefined}
-        class="text-body h-[50px] rounded-xl px-4 md:h-10 md:rounded-lg md:px-3 md:text-sm"
+        class="text-body h-auto min-h-[50px] rounded-xl px-4 py-2 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm"
         required
       />
       {#if emailError}
