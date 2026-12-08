@@ -226,6 +226,26 @@ public class MusicHoarderDbContext : DbContext
             // Drives the lyrics backfill + re-check sweeps, which scan by lyrics state and take the
             // longest-overdue re-checks first (EnrichmentQueries.WhereReadyForLyricsRecheck).
             entity.HasIndex(e => new { e.DeletedAtUtc, e.LyricsStatus, e.LyricsNextRecheckAfterUtc });
+            // History feed timestamp indexes: partial composites so each owner-scoped activity source
+            // performs an index scan on its timestamp column instead of scanning the full Songs table.
+            entity.HasIndex(e => new { e.OwnerUserId, e.EnrichedAtUtc })
+                .HasFilter("\"EnrichedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.ManuallyApprovedAtUtc })
+                .HasFilter("\"ManuallyApprovedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LyricsLastAttemptedAtUtc })
+                .HasFilter("\"LyricsLastAttemptedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LyricsSyncCheckedAtUtc })
+                .HasFilter("\"LyricsSyncCheckedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.TranscribedAtUtc })
+                .HasFilter("\"TranscribedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LyricsTranslatedAtUtc })
+                .HasFilter("\"LyricsTranslatedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LibraryBuiltAtUtc })
+                .HasFilter("\"LibraryBuiltAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LibraryBuildLastAttemptedAtUtc })
+                .HasFilter("\"LibraryBuildLastAttemptedAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LikedAtUtc })
+                .HasFilter("\"LikedAtUtc\" IS NOT NULL");
 
             entity.HasOne(e => e.DuplicateOf)
                 .WithMany()
@@ -262,6 +282,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.SongIdLow, e.SongIdHigh }).IsUnique();
             entity.HasIndex(e => e.OwnerUserId);
             entity.HasIndex(e => new { e.OwnerUserId, e.Status });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DetectedAtUtc });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DismissedAtUtc })
+                .HasFilter("\"DismissedAtUtc\" IS NOT NULL");
 
             // A link is meaningless without both songs; songs are soft-deleted in practice, so
             // Cascade only fires on the rare hard delete (e.g. upgrade-merge provisional rows).
@@ -329,6 +352,7 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.SongId).IsUnique();
+            entity.HasIndex(e => new { e.FetchedAtUtc, e.Status });
 
             entity.HasOne(e => e.Song)
                 .WithOne(s => s.MusicVideo)
@@ -380,6 +404,7 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.AlbumFolder).IsUnique();
+            entity.HasIndex(e => new { e.LastAttemptAtUtc, e.Status });
         });
 
         // Cached artist portrait lookups, keyed by normalized artist name. Catalog-style (no
@@ -414,6 +439,7 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.CanonicalAlbumId }).IsUnique();
             // The sweep picks candidates by "never swept, or due for another look".
             entity.HasIndex(e => new { e.OwnerUserId, e.NextSweepAfterUtc });
+            entity.HasIndex(e => new { e.OwnerUserId, e.Status, e.UpdatedAtUtc });
 
             entity.HasOne(e => e.CanonicalAlbum)
                 .WithMany()
@@ -647,6 +673,8 @@ public class MusicHoarderDbContext : DbContext
             // Speeds up SpotifySaveDates.LoadAsync and LibraryChangeStamp linked-song scans.
             entity.HasIndex(e => new { e.OwnerUserId, e.DownloadedSongId })
                 .HasFilter("\"DownloadedSongId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
+            entity.HasIndex(e => new { e.OwnerUserId, e.UpdatedAtUtc });
 
             // Removing a source keeps already-acquired tracks (the FK just nulls out).
             entity.HasOne(e => e.WishlistSource)
@@ -676,6 +704,8 @@ public class MusicHoarderDbContext : DbContext
             // owner's Liked Songs export is a singleton; playlists are keyed by their Spotify id, so a
             // rename keeps the same row (and the old .m3u8 is deleted when the computed path changes).
             entity.HasIndex(e => new { e.OwnerUserId, e.Kind, e.SpotifyPlaylistId }).IsUnique();
+            entity.HasIndex(e => new { e.OwnerUserId, e.LastGeneratedAtUtc })
+                .HasFilter("\"LastGeneratedAtUtc\" IS NOT NULL");
 
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
@@ -764,6 +794,7 @@ public class MusicHoarderDbContext : DbContext
             // One outbox row per song; the sweep joins Songs → TrackSyncStates on this.
             entity.HasIndex(e => e.SongId).IsUnique();
             entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
+            entity.HasIndex(e => new { e.UpdatedAtUtc, e.Status });
 
             // The outbox row is meaningless without its song; songs are soft-deleted in practice,
             // so Cascade only fires on the rare hard delete (e.g. upgrade-merge provisional rows).
@@ -782,6 +813,8 @@ public class MusicHoarderDbContext : DbContext
             // "Is there an active request for this song?" + the merge sweep's status scan.
             entity.HasIndex(e => new { e.SongId, e.Status });
             entity.HasIndex(e => e.Status);
+            entity.HasIndex(e => new { e.OwnerUserId, e.CompletedAtUtc })
+                .HasFilter("\"CompletedAtUtc\" IS NOT NULL");
 
             entity.HasOne(e => e.Song)
                 .WithMany()

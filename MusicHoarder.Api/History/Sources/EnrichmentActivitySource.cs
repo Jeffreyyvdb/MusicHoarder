@@ -10,9 +10,18 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Enriched };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var enriched = await db.Songs
+        var enriched = await context.Songs
             .AsNoTracking()
             .Where(s => s.EnrichedAtUtc != null
                 && s.EnrichedAtUtc >= window.FromUtc && s.EnrichedAtUtc <= window.ToUtc)
@@ -63,7 +72,7 @@ public sealed class EnrichmentActivitySource(MusicHoarderDbContext db) : IActivi
 
         // Approvals are keyed on their own stamp, which survives even when a later re-enrichment moves
         // EnrichedAtUtc out of the window.
-        var approved = await db.Songs
+        var approved = await context.Songs
             .AsNoTracking()
             .Where(s => s.ManuallyApprovedAtUtc != null
                 && s.ManuallyApprovedAtUtc >= window.FromUtc && s.ManuallyApprovedAtUtc <= window.ToUtc)

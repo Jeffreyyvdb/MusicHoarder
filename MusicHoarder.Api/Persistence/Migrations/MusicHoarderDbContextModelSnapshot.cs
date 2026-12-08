@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207160234_WishlistSourceRecordedOnceIsVisible";
+    public override string LastMigrationId => "20261208134853_AddHistoryFeedIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -322,6 +322,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "NextSweepAfterUtc");
 
+                b.HasIndex("OwnerUserId", "Status", "UpdatedAtUtc");
+
                 b.ToTable("AlbumCompletionStates");
             });
 
@@ -353,6 +355,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AlbumFolder")
                     .IsUnique();
+
+                b.HasIndex("LastAttemptAtUtc", "Status");
 
                 b.ToTable("AlbumCoverFetchAttempts");
             });
@@ -1083,6 +1087,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("OwnerUserId", "LastGeneratedAtUtc")
+                    .HasFilter("\"LastGeneratedAtUtc\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Kind", "SpotifyPlaylistId")
                     .IsUnique();
@@ -1963,6 +1970,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("SongIdHigh");
 
+                b.HasIndex("OwnerUserId", "DetectedAtUtc");
+
+                b.HasIndex("OwnerUserId", "DismissedAtUtc")
+                    .HasFilter("\"DismissedAtUtc\" IS NOT NULL");
+
                 b.HasIndex("OwnerUserId", "Status");
 
                 b.HasIndex("SongIdLow", "SongIdHigh")
@@ -2445,8 +2457,35 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc");
 
+                b.HasIndex("OwnerUserId", "EnrichedAtUtc")
+                    .HasFilter("\"EnrichedAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "LibraryBuildLastAttemptedAtUtc")
+                    .HasFilter("\"LibraryBuildLastAttemptedAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "LibraryBuiltAtUtc")
+                    .HasFilter("\"LibraryBuiltAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "LikedAtUtc")
+                    .HasFilter("\"LikedAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "LyricsLastAttemptedAtUtc")
+                    .HasFilter("\"LyricsLastAttemptedAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "LyricsSyncCheckedAtUtc")
+                    .HasFilter("\"LyricsSyncCheckedAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "LyricsTranslatedAtUtc")
+                    .HasFilter("\"LyricsTranslatedAtUtc\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "ManuallyApprovedAtUtc")
+                    .HasFilter("\"ManuallyApprovedAtUtc\" IS NOT NULL");
+
                 b.HasIndex("OwnerUserId", "SourcePath")
                     .IsUnique();
+
+                b.HasIndex("OwnerUserId", "TranscribedAtUtc")
+                    .HasFilter("\"TranscribedAtUtc\" IS NOT NULL");
 
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "Id");
 
@@ -2573,6 +2612,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("SongId")
                     .IsUnique();
+
+                b.HasIndex("FetchedAtUtc", "Status");
 
                 b.ToTable("SongMusicVideos");
             });
@@ -3159,6 +3200,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Status", "NextAttemptAtUtc");
 
+                b.HasIndex("UpdatedAtUtc", "Status");
+
                 b.ToTable("TrackSyncStates");
             });
 
@@ -3230,6 +3273,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("Status");
+
+                b.HasIndex("OwnerUserId", "CompletedAtUtc")
+                    .HasFilter("\"CompletedAtUtc\" IS NOT NULL");
 
                 b.HasIndex("SongId", "Status");
 
@@ -3466,6 +3512,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "CanonicalAlbumId");
 
+                b.HasIndex("OwnerUserId", "CreatedAtUtc");
+
                 b.HasIndex("OwnerUserId", "DeezerTrackId")
                     .IsUnique()
                     .HasFilter("\"DeezerTrackId\" IS NOT NULL");
@@ -3476,6 +3524,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "SpotifyTrackId")
                     .IsUnique()
                     .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "UpdatedAtUtc");
 
                 b.HasIndex("OwnerUserId", "YouTubeVideoId")
                     .IsUnique()

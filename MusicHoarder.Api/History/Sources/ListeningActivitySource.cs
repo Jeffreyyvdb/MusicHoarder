@@ -14,9 +14,18 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class ListeningActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Listening };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var liked = await db.Songs
+        var liked = await context.Songs
             .AsNoTracking()
             .Where(s => s.LikedAtUtc != null
                 && s.LikedAtUtc >= window.FromUtc && s.LikedAtUtc <= window.ToUtc)
@@ -49,7 +58,7 @@ public sealed class ListeningActivitySource(MusicHoarderDbContext db) : IActivit
                     r.Id, r.Title, r.Album, r.AlbumArtist ?? r.Artist, r.At)).ToList()));
         }
 
-        var playlists = await db.ExportedPlaylists
+        var playlists = await context.ExportedPlaylists
             .AsNoTracking()
             .Where(p => p.LastGeneratedAtUtc != null
                 && p.LastGeneratedAtUtc >= window.FromUtc && p.LastGeneratedAtUtc <= window.ToUtc)

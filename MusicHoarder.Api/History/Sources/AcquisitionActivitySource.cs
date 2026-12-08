@@ -12,13 +12,22 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Acquired };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
         var summaries = new List<HistorySummary>();
-        summaries.AddRange(await CollectNewTracksAsync(window, ct));
-        summaries.AddRange(await CollectWishlistAsync(window, ct));
-        summaries.AddRange(await CollectUpgradesAsync(window, ct));
-        summaries.AddRange(await CollectAlbumCompletionAsync(window, ct));
+        summaries.AddRange(await CollectNewTracksAsync(context, window, ct));
+        summaries.AddRange(await CollectWishlistAsync(context, window, ct));
+        summaries.AddRange(await CollectUpgradesAsync(context, window, ct));
+        summaries.AddRange(await CollectAlbumCompletionAsync(context, window, ct));
         return summaries;
     }
 
@@ -27,9 +36,10 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
     /// link is the "why" (the same fact <see cref="Library.SongOriginResolver"/> derives for the
     /// library's Source column); a track with no link was simply found on the source share.
     /// </summary>
-    private async Task<List<HistorySummary>> CollectNewTracksAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectNewTracksAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var added = await db.Songs
+        var added = await context.Songs
             .AsNoTracking()
             .Where(s => s.AcquiredAtUtc != null
                 && s.AcquiredAtUtc >= window.FromUtc && s.AcquiredAtUtc <= window.ToUtc)
@@ -46,7 +56,7 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
 
         // One query for the "why": the wishlist rows that produced these songs.
         var ids = added.Select(a => a.Id).ToList();
-        var links = await db.WishlistItems
+        var links = await context.WishlistItems
             .AsNoTracking()
             .Where(w => w.DownloadedSongId != null && ids.Contains(w.DownloadedSongId!.Value))
             .Select(w => new
@@ -104,9 +114,10 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
         Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
 
     /// <summary>Wishlist churn: tracks queued for download, and the ones the downloader could not get.</summary>
-    private async Task<List<HistorySummary>> CollectWishlistAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectWishlistAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var items = await db.WishlistItems
+        var items = await context.WishlistItems
             .AsNoTracking()
             .Where(w => (w.CreatedAtUtc >= window.FromUtc && w.CreatedAtUtc <= window.ToUtc)
                 || (w.UpdatedAtUtc >= window.FromUtc && w.UpdatedAtUtc <= window.ToUtc
@@ -182,9 +193,10 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
     }
 
     /// <summary>Quality upgrades: a better copy found and swapped in, or the search coming up empty.</summary>
-    private async Task<List<HistorySummary>> CollectUpgradesAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectUpgradesAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var upgrades = await db.UpgradeRequests
+        var upgrades = await context.UpgradeRequests
             .AsNoTracking()
             .Where(u => u.CompletedAtUtc != null
                 && u.CompletedAtUtc >= window.FromUtc && u.CompletedAtUtc <= window.ToUtc
@@ -244,9 +256,10 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
     }
 
     /// <summary>Album completion deciding an album was short and queueing the missing tracks.</summary>
-    private async Task<List<HistorySummary>> CollectAlbumCompletionAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectAlbumCompletionAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var filled = await db.AlbumCompletionStates
+        var filled = await context.AlbumCompletionStates
             .AsNoTracking()
             .Where(a => a.Status == AlbumCompletionStatus.Filled
                 && a.EnqueuedTrackCount > 0

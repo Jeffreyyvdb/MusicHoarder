@@ -1,5 +1,6 @@
 using System.Globalization;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.History;
 
@@ -78,12 +79,24 @@ public readonly record struct ActivityWindow(DateTime FromUtc, DateTime ToUtc, i
 public interface IActivitySource
 {
     /// <summary>
-    /// Every entry this source can find in the window. Sources deliberately do <b>not</b> get to
-    /// declare which categories they emit so the endpoint can skip them under a category filter: the
-    /// chips carry counts, and a count is only useful if it says what pressing that chip would reveal.
-    /// Skipping a source would zero the very numbers the reader is choosing between.
+    /// The <see cref="ActivityCategory"/> values this source can emit. Used by
+    /// <see cref="HistoryEndpoints.GetHistory"/> to skip unrelated sources on paginated requests
+    /// (when both <c>cursor</c> and <c>category</c> are present); initial loads still run every
+    /// source so category chip counts always reflect what pressing each chip would reveal.
     /// </summary>
+    IReadOnlySet<string> Categories { get; }
+
+    /// <summary>Every entry this source can find in the window, using its constructor-injected context.</summary>
     Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct);
+
+    /// <summary>
+    /// Every entry this source can find in the window using a caller-supplied isolated
+    /// <see cref="MusicHoarderDbContext"/> so multiple sources can execute concurrently without
+    /// sharing a single context instance.
+    /// </summary>
+    Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
+        => CollectAsync(window, ct);
 }
 
 /// <summary>One track-level occurrence, before it is grouped into a feed entry.</summary>
