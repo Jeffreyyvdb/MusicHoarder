@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
+import { parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
 
 const FRONTEND_ROOT = resolve(import.meta.dirname, '../../..');
@@ -28,9 +29,14 @@ const STATIC_IMPORT_RE =
 
 function extractScriptText(filePath: string, source: string): string {
   if (!filePath.endsWith('.svelte')) return source;
+  const { instance, module } = parse(source, { modern: true });
   const scripts: string[] = [];
-  for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
-    scripts.push(match[1]);
+  for (const block of [module, instance]) {
+    if (!block) continue;
+    const { start, end } = block.content as { start?: number; end?: number };
+    if (typeof start === 'number' && typeof end === 'number') {
+      scripts.push(source.slice(start, end));
+    }
   }
   return scripts.join('\n');
 }
