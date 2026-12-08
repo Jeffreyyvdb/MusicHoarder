@@ -6,6 +6,9 @@
  * see. Here the timer stops when the page is hidden, and the page catches up with one call the
  * moment it is shown again, then resumes the cadence.
  *
+ * If `fn` returns a Promise/thenable, ticks and visibility catch-ups are skipped while the prior
+ * invocation is still pending so slow responses never stack overlapping requests.
+ *
  * The returned function stops it for good — hand it straight back from an `$effect` or `onMount`.
  * `local/no-bare-poll` flags a bare `setInterval` anywhere in `src` and points here; a timer that is
  * not a poll of the server (the player's clocks, Connect's heartbeat) says why on its disable line.
@@ -13,6 +16,14 @@
 export interface PollOptions {
   /** Call `fn` once right away, whether or not the page is visible (a first load). */
   immediate?: boolean;
+}
+
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
 }
 
 export function poll(
@@ -24,10 +35,29 @@ export function poll(
 
   let timer: ReturnType<typeof setInterval> | null = null;
   let stopped = false;
+  let inFlight = false;
+
+  const run = () => {
+    if (stopped || inFlight) return;
+    inFlight = true;
+    let isAsync = false;
+    try {
+      const result = fn();
+      if (isPromiseLike(result)) {
+        const clear = () => {
+          inFlight = false;
+        };
+        result.then(clear, clear);
+        isAsync = true;
+      }
+    } finally {
+      if (!isAsync) inFlight = false;
+    }
+  };
 
   const start = () => {
     // eslint-disable-next-line local/no-bare-poll -- this is the helper the rule points to
-    if (timer === null) timer = setInterval(fn, intervalMs);
+    if (!stopped && timer === null) timer = setInterval(run, intervalMs);
   };
   const pause = () => {
     if (timer !== null) clearInterval(timer);
@@ -39,13 +69,13 @@ export function poll(
       pause();
     } else if (timer === null) {
       // Back in view: catch up now rather than up to a whole interval late.
-      fn();
       start();
+      run();
     }
   };
 
   document.addEventListener('visibilitychange', onVisibility);
-  if (immediate) fn();
+  if (immediate) run();
   if (document.visibilityState !== 'hidden') start();
 
   return () => {

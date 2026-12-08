@@ -104,4 +104,173 @@ describe('poll', () => {
     expect(fn).not.toHaveBeenCalled();
     stop();
   });
+
+  it('skips interval ticks while a prior async poll is still in flight', async () => {
+    let resolveFirst!: () => void;
+    let calls = 0;
+    const fn = vi.fn(() => {
+      calls++;
+      if (calls === 1) {
+        return new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const stop = poll(fn, 1000);
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    // Response takes 3 * intervalMs: ticks at 2000ms and 3000ms must be skipped.
+    vi.advanceTimersByTime(2000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    resolveFirst();
+    await Promise.resolve();
+
+    // Next scheduled tick runs normally after settlement.
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('skips visibilitychange catch-up while a prior async poll is pending', async () => {
+    let resolveFirst!: () => void;
+    const fn = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        })
+    );
+
+    const stop = poll(fn, 1000, { immediate: true });
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    setVisibility('visible');
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    resolveFirst();
+    await Promise.resolve();
+
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('clears inFlight when a returned Promise rejects without unhandled rejections', async () => {
+    let rejectFirst!: (err: Error) => void;
+    let calls = 0;
+    const fn = vi.fn(() => {
+      calls++;
+      if (calls === 1) {
+        return new Promise<void>((_, reject) => {
+          rejectFirst = reject;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const stop = poll(fn, 1000);
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    rejectFirst(new Error('network down'));
+    await Promise.resolve();
+
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('clears inFlight when fn throws synchronously so subsequent ticks still run', () => {
+    let calls = 0;
+    const fn = vi.fn(() => {
+      calls++;
+      if (calls === 1) throw new Error('boom');
+    });
+
+    const stop = poll(fn, 1000);
+    expect(() => vi.advanceTimersByTime(1000)).toThrow('boom');
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('skips re-entrant invocations triggered synchronously inside fn', () => {
+    let calls = 0;
+    const fn = vi.fn(() => {
+      calls++;
+      if (calls === 1) {
+        setVisibility('hidden');
+        setVisibility('visible');
+      }
+    });
+
+    const stop = poll(fn, 1000, { immediate: true });
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('keeps concurrent calls at 1 over 10 interval ticks for a slow 10x response', async () => {
+    const intervalMs = 1000;
+    const responseMs = 10 * intervalMs;
+
+    // Baseline without an in-flight guard: 10 ticks launch 10 overlapping requests.
+    let unguardedActive = 0;
+    let unguardedMaxConcurrent = 0;
+    const unguardedTimers: ReturnType<typeof setTimeout>[] = [];
+    const unguardedInterval = setInterval(() => {
+      unguardedActive++;
+      unguardedMaxConcurrent = Math.max(unguardedMaxConcurrent, unguardedActive);
+      unguardedTimers.push(
+        setTimeout(() => {
+          unguardedActive--;
+        }, responseMs)
+      );
+    }, intervalMs);
+    vi.advanceTimersByTime(10 * intervalMs);
+    clearInterval(unguardedInterval);
+    for (const t of unguardedTimers) clearTimeout(t);
+    expect(unguardedMaxConcurrent).toBe(10);
+
+    // With poll()'s in-flight guard: 10 ticks over the same slow 10x response stay at 1 concurrent call.
+    let active = 0;
+    let maxConcurrent = 0;
+    let totalCalls = 0;
+    const stop = poll(
+      () =>
+        new Promise<void>((resolve) => {
+          totalCalls++;
+          active++;
+          maxConcurrent = Math.max(maxConcurrent, active);
+          setTimeout(() => {
+            active--;
+            resolve();
+          }, responseMs);
+        }),
+      intervalMs
+    );
+
+    // Advance 10 ticks: call #1 starts at t=1000ms and settles at t=11000ms.
+    vi.advanceTimersByTime(10 * intervalMs);
+    expect(totalCalls).toBe(1);
+    expect(maxConcurrent).toBe(1);
+    expect(active).toBe(1);
+
+    // Advance past settlement so call #1 finishes and the next tick launches call #2.
+    await vi.advanceTimersByTimeAsync(2 * intervalMs);
+    expect(totalCalls).toBe(2);
+    expect(maxConcurrent).toBe(1);
+    stop();
+  });
 });

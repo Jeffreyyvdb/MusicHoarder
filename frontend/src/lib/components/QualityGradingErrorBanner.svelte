@@ -45,7 +45,7 @@
     }
   }
 
-  onMount(() => poll(() => void refresh(), POLL_INTERVAL_MS, { immediate: true }));
+  onMount(() => poll(refresh, POLL_INTERVAL_MS, { immediate: true }));
 </script>
 
 {#if lastError && !suppressed}
