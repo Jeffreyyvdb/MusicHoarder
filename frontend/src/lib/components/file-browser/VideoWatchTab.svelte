@@ -24,7 +24,8 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
   import { blurAfterPointerClick, cn } from '#lib/utils.ts';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { glide } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import { createVideoFollower } from '#lib/video-follow.ts';
   import { releaseMedia } from '#lib/actions/release-media.ts';
@@ -163,6 +164,13 @@
     setTimeout(() => {
       if (songId === id) videoEl?.load();
     }, VIDEO_LOAD_RETRY_DELAYS_MS[attempt]);
+  }
+
+  async function retryVideo() {
+    videoLoadRetries = 0;
+    videoFailed = false;
+    await tick();
+    videoEl?.load();
   }
 
   // `expanded` drives the CSS overlay, which is both the presentation for the native
@@ -844,7 +852,12 @@
   bind:clientHeight={stageHeight}
 >
   {#if videoFailed}
-    <p class="text-subheadline text-muted-foreground">The video could not be played.</p>
+    <LoadErrorState
+      variant="empty"
+      title="The video could not be played."
+      detail="Check your connection and try again."
+      onRetry={retryVideo}
+    />
   {:else if housing}
     <div bind:this={housingEl} class="shrink-0">
       {@render housing({

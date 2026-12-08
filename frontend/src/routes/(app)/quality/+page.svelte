@@ -22,6 +22,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -506,14 +507,13 @@
         {@render notices()}
 
         {#if error}
-          <GroupedList.Section>
-            <GroupedList.Row
-              icon={TriangleAlert}
-              iconClass="bg-destructive/12 text-destructive-text"
-              label="Couldn't load quality rollups"
-              sublabel={error}
-            />
-          </GroupedList.Section>
+          <LoadErrorState
+            variant="row"
+            title="Couldn't load quality rollups"
+            detail={error}
+            onRetry={loadOverview}
+            retrying={isLoading}
+          />
         {:else if isLoading}
           <div
             class="text-muted-foreground text-body flex items-center justify-center gap-2 py-10 md:text-[13px]"

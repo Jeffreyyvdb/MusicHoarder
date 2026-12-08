@@ -12,19 +12,13 @@
   import DirectoryTreeRow from '#lib/components/directories/DirectoryTreeRow.svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import {
-    Loader2,
-    AlertTriangle,
-    ChevronRight,
-    ArrowUpDown,
-    FolderSearch,
-    FolderOpen
-  } from '@lucide/svelte';
+  import { Loader2, ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -187,20 +181,30 @@
     return null;
   }
 
-  $effect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const loaded = await fetchDirectoryMatchTree();
-        if (!cancelled) tree = loaded;
-      } catch (e) {
-        if (!cancelled) error = e instanceof Error ? e.message : 'Failed to load directory tree';
-      } finally {
-        if (!cancelled) isLoading = false;
+  let loadSeq = 0;
+  let destroyed = false;
+
+  async function loadTree() {
+    const seq = ++loadSeq;
+    isLoading = true;
+    error = null;
+    try {
+      const loaded = await fetchDirectoryMatchTree();
+      if (!destroyed && seq === loadSeq) tree = loaded;
+    } catch (e) {
+      if (!destroyed && seq === loadSeq) {
+        error = e instanceof Error ? e.message : 'Failed to load directory tree';
       }
-    })();
+    } finally {
+      if (!destroyed && seq === loadSeq) isLoading = false;
+    }
+  }
+
+  $effect(() => {
+    destroyed = false;
+    void loadTree();
     return () => {
-      cancelled = true;
+      destroyed = true;
       stopLive();
     };
   });
@@ -515,12 +519,14 @@
           Loading directory tree…
         </div>
       {:else if error}
-        <div
-          class="text-muted-foreground text-body flex min-h-[40vh] flex-col items-center justify-center gap-2 px-6 text-center md:text-sm"
-        >
-          <AlertTriangle class="text-warning-text size-5" aria-hidden="true" />
-          {error}
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load directory tree"
+          detail={error}
+          onRetry={loadTree}
+          retrying={isLoading}
+          class="min-h-[40vh] justify-center"
+        />
       {:else if tree && children.length > 0}
         {#if visibleChildren.length > 0}
           {#each visibleChildren as child (child.path)}
