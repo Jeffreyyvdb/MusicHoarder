@@ -87,6 +87,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
     internal const int MaxPendingPrewarms = 64;
     private readonly ConcurrentDictionary<string, byte> _prewarming = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _prewarmSlots = new(2);
+    internal SemaphoreSlim PrewarmSlots => _prewarmSlots;
 
     public string CacheDirectory => cacheDirectory;
 
@@ -175,6 +176,9 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
 
     public void Prewarm(ResolvedCover source, string identityPath)
     {
+        // Capture the mtime before queueing so a file change while waiting for a slot cannot
+        // cache old source bytes under the new stamp.
+        var stamp = SafeLastWriteTicks(identityPath);
         if (_prewarming.Count >= MaxPendingPrewarms || !_prewarming.TryAdd(identityPath, 0))
             return;
 
@@ -187,7 +191,6 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
                 await _prewarmSlots.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    var stamp = SafeLastWriteTicks(identityPath);
                     foreach (var size in PrewarmSizes)
                     {
                         var cacheFile = CacheFileFor(identityPath, stamp, size);
