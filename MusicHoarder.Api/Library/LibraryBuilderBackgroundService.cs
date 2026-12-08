@@ -46,7 +46,7 @@ public class LibraryBuilderBackgroundService(
                 if (!directoriesAvailable)
                 {
                     logger.LogWarning("Library build {JobId} skipped — source/destination directory is offline", jobId);
-                    jobManager.SignalComplete(jobId, cancelled: true);
+                    jobManager.SignalComplete(JobType.Build, jobId, cancelled: true);
                     continue;
                 }
             }
@@ -137,7 +137,7 @@ public class LibraryBuilderBackgroundService(
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
-                jobManager.SignalComplete(jobId, wasCancelled);
+                jobManager.SignalComplete(JobType.Build, jobId, wasCancelled);
 
                 if (wasCancelled)
                     logger.LogInformation("Library build run {RunId} cancelled via cancel endpoint", jobId);
@@ -149,7 +149,7 @@ public class LibraryBuilderBackgroundService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Build, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Library build run {RunId} stopped with application", jobId);
                 else
@@ -158,7 +158,7 @@ public class LibraryBuilderBackgroundService(
             catch (Exception ex)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalFailed(jobId);
+                jobManager.SignalFailed(JobType.Build, jobId);
                 logger.LogError(ex, "Library builder run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
             }
