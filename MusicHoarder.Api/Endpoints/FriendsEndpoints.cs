@@ -283,7 +283,7 @@ public static class FriendsEndpoints
         catch (DbUpdateConcurrencyException)
         {
             // A concurrent accept consumed the invite between our read and save.
-            return Results.Conflict(new { error = "invite_already_consumed" });
+            return Results.Conflict(new { error = "invite_state_changed" });
         }
         return Results.NoContent();
     }

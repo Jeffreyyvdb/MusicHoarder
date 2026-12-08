@@ -148,7 +148,9 @@ public class FriendsEndpointsTests
 
         var result = await FriendsEndpoints.RevokeInvite(inviteId, db, CancellationToken.None);
 
-        Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
+        var status = (IStatusCodeHttpResult)result;
+        Assert.Equal(StatusCodes.Status409Conflict, status.StatusCode);
+        Assert.Equal("invite_state_changed", GetProperty<string>(Value(result), "error"));
     }
 
     [Fact]
