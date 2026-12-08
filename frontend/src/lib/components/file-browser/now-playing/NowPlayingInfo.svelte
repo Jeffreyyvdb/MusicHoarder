@@ -675,7 +675,12 @@
 
 {#if isOwner}
   <div class="mx-auto w-full max-w-2xl shrink-0 px-4 pt-1 pb-3 md:px-4 lg:px-0">
-    <SegmentedControl items={sectionItems} bind:value={chosenSection} label="Song information" />
+    <SegmentedControl
+      items={sectionItems}
+      bind:value={chosenSection}
+      label="Song information"
+      role="tablist"
+    />
   </div>
 {/if}
 <div

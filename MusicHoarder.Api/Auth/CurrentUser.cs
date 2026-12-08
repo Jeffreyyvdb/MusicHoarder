@@ -24,10 +24,4 @@ public sealed record CurrentUser(
     public Capability Effective => IsAdmin ? CapabilityDefaults.All : Capabilities;
 
     public bool Can(Capability capability) => (Effective & capability) == capability;
-
-    [Obsolete("Renamed to IsAdmin. Kept so the rename could be staged; remove once no callers remain.")]
-    public bool IsOwner => IsAdmin;
-
-    [Obsolete("Renamed to IsMember. Kept so the rename could be staged; remove once no callers remain.")]
-    public bool IsFriend => IsMember;
 }

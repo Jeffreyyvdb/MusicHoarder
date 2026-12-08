@@ -54,6 +54,18 @@ public static class QualityEndpoints
             .WithTags("Quality")
             .RequireAdmin();
 
+        app.MapPost("/api/quality/songs/{id:int}/dismiss", DismissSongGrade)
+            .WithName("DismissSongQualityGrade")
+            .WithSummary("Dismiss the song's latest AI quality flag as a false positive so it drops from the AI flagged queue.")
+            .WithTags("Quality")
+            .RequireAdmin();
+
+        app.MapPost("/api/quality/songs/{id:int}/undismiss", UndismissSongGrade)
+            .WithName("UndismissSongQualityGrade")
+            .WithSummary("Undo dismissal of the song's latest AI quality flag so it returns to the AI flagged queue.")
+            .WithTags("Quality")
+            .RequireAdmin();
+
         app.MapPost("/api/quality/grade-all", GradeAll)
             .WithName("GradeAllQuality")
             .WithSummary("Enqueue every gradeable song for AI grading (skips unchanged).")
@@ -117,7 +129,8 @@ public static class QualityEndpoints
         string? DestinationPathPreview,
         DateTime GradedAtUtc,
         int PromptVersion,
-        string? Model);
+        string? Model,
+        DateTime? DismissedAtUtc);
 
     private record GradeOverviewRowDto(
         int GradeId,
@@ -129,7 +142,8 @@ public static class QualityEndpoints
         string? EnrichmentStatusAtGrade,
         DateTime GradedAtUtc,
         int PromptVersion,
-        string? Model);
+        string? Model,
+        DateTime? DismissedAtUtc);
 
     private readonly record struct ParsedOverviewRow(
         GradeOverviewRowDto Row,
@@ -144,7 +158,7 @@ public static class QualityEndpoints
                     s.Id, s.SourcePath, s.FileName, s.Artist, s.Title, s.Album,
                     g.Score, g.Verdict, g.Summary, g.IssuesJson,
                     g.EnrichmentStatusAtGrade, g.DestinationPathPreview, g.GradedAtUtc,
-                    g.PromptVersion, g.Model))
+                    g.PromptVersion, g.Model, g.DismissedAtUtc))
             .ToListAsync(ct);
     }
 
@@ -157,7 +171,7 @@ public static class QualityEndpoints
                     g.Id, s.Id, s.SourcePath,
                     g.Score, g.Verdict, g.IssuesJson,
                     g.EnrichmentStatusAtGrade, g.GradedAtUtc,
-                    g.PromptVersion, g.Model))
+                    g.PromptVersion, g.Model, g.DismissedAtUtc))
             .ToListAsync(ct);
     }
 
@@ -197,6 +211,7 @@ public static class QualityEndpoints
         enrichmentStatusAtGrade = r.EnrichmentStatusAtGrade,
         destinationPathPreview = r.DestinationPathPreview,
         gradedAtUtc = r.GradedAtUtc,
+        dismissedAtUtc = r.DismissedAtUtc,
         bucket = QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict).Name(),
         isOutdated = GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel),
     };
@@ -212,7 +227,7 @@ public static class QualityEndpoints
         "good" => r.Verdict == SongQualityVerdict.Good,
         "excellent" => r.Verdict == SongQualityVerdict.Excellent,
         "ungradeable" => r.Verdict == SongQualityVerdict.Ungradeable,
-        "wrong-or-questionable" => VerdictSeverity.IsAiFlagged(r.Verdict),
+        "wrong-or-questionable" => VerdictSeverity.IsAiFlagged(r.Verdict) && r.DismissedAtUtc is null,
         _ => true, // "all" / unknown
     };
 
@@ -269,7 +284,7 @@ public static class QualityEndpoints
 
             if (GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel))
                 outdatedCount++;
-            if (VerdictSeverity.IsAiFlagged(r.Verdict))
+            if (VerdictSeverity.IsAiFlagged(r.Verdict) && r.DismissedAtUtc is null)
                 aiFlaggedCount++;
         }
 
@@ -303,7 +318,7 @@ public static class QualityEndpoints
                             s.Id, s.SourcePath, s.FileName, s.Artist, s.Title, s.Album,
                             g.Score, g.Verdict, g.Summary, g.IssuesJson,
                             g.EnrichmentStatusAtGrade, g.DestinationPathPreview, g.GradedAtUtc,
-                            g.PromptVersion, g.Model),
+                            g.PromptVersion, g.Model, g.DismissedAtUtc),
                     })
                 .ToDictionaryAsync(x => x.GradeId, x => x.Row, ct);
 
@@ -422,8 +437,63 @@ public static class QualityEndpoints
             destinationPathPreview = grade.DestinationPathPreview,
             durationMs = grade.DurationMs,
             gradedAtUtc = grade.GradedAtUtc,
+            dismissedAtUtc = grade.DismissedAtUtc,
             isOutdated = GradeFreshness.IsSongGradeOutdated(grade.PromptVersion, grade.Model, options.CurrentValue.Model),
             historyCount,
+        });
+    }
+
+    internal static async Task<IResult> DismissSongGrade(
+        int id, MusicHoarderDbContext db, CancellationToken ct)
+    {
+        var exists = await db.Songs.AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        if (!exists)
+            return Results.NotFound(new { message = $"Song {id} not found." });
+
+        var grade = await db.SongQualityGrades
+            .Where(g => g.SongId == id)
+            .OrderByDescending(g => g.GradedAtUtc)
+            .ThenByDescending(g => g.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (grade is null)
+            return Results.NotFound(new { message = $"No AI quality grade found for song {id}." });
+
+        grade.DismissedAtUtc ??= DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            songId = id,
+            gradeId = grade.Id,
+            dismissedAtUtc = grade.DismissedAtUtc,
+        });
+    }
+
+    internal static async Task<IResult> UndismissSongGrade(
+        int id, MusicHoarderDbContext db, CancellationToken ct)
+    {
+        var exists = await db.Songs.AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        if (!exists)
+            return Results.NotFound(new { message = $"Song {id} not found." });
+
+        var grade = await db.SongQualityGrades
+            .Where(g => g.SongId == id)
+            .OrderByDescending(g => g.GradedAtUtc)
+            .ThenByDescending(g => g.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (grade is null)
+            return Results.NotFound(new { message = $"No AI quality grade found for song {id}." });
+
+        grade.DismissedAtUtc = null;
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            songId = id,
+            gradeId = grade.Id,
+            dismissedAtUtc = grade.DismissedAtUtc,
         });
     }
 

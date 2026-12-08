@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Monitor, Moon, Sun } from '@lucide/svelte';
+  import { Monitor, Moon, Sun } from '@lucide/svelte';
   import { mode, userPrefersMode, setMode } from 'mode-watcher';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -23,6 +23,12 @@
       ? 'border-border bg-background/80 backdrop-blur-sm shadow-sm hover:bg-accent'
       : ''
   );
+
+  function handleModeChange(value: string): void {
+    if (value === 'light' || value === 'dark' || value === 'system') {
+      setMode(value);
+    }
+  }
 </script>
 
 <DropdownMenu.Root>
@@ -38,24 +44,21 @@
         title="Change theme"
       >
         {#if mode.current === 'dark'}
-          <Moon class="text-foreground size-[1.125rem]" />
+          <Moon class="text-foreground size-[1.125rem]" aria-hidden="true" />
         {:else}
-          <Sun class="text-foreground size-[1.125rem]" />
+          <Sun class="text-foreground size-[1.125rem]" aria-hidden="true" />
         {/if}
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="min-w-36">
-    {#each themeOptions as { value, label, icon: Icon } (value)}
-      <DropdownMenu.Item onSelect={() => setMode(value)} class="justify-between">
-        <span class="flex items-center gap-2">
-          <Icon class="size-4" />
-          {label}
-        </span>
-        {#if userPrefersMode.current === value}
-          <Check class="text-muted-foreground size-4" />
-        {/if}
-      </DropdownMenu.Item>
-    {/each}
+    <DropdownMenu.RadioGroup value={userPrefersMode.current} onValueChange={handleModeChange}>
+      {#each themeOptions as { value, label, icon: Icon } (value)}
+        <DropdownMenu.RadioItem {value}>
+          <Icon class="size-4" aria-hidden="true" />
+          <span>{label}</span>
+        </DropdownMenu.RadioItem>
+      {/each}
+    </DropdownMenu.RadioGroup>
   </DropdownMenu.Content>
 </DropdownMenu.Root>

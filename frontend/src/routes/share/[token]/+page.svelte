@@ -764,6 +764,7 @@
               items={lyricsViewItems}
               bind:value={lyricsView}
               label="Lyrics view"
+              role="radiogroup"
               class={cn(wide.current ? 'w-auto self-center' : 'max-w-sm')}
             />
           </div>

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DYNAMIC_TYPE_CHANGE, installDynamicType, scaleForBodySize } from './dynamic-type';
 
@@ -74,7 +76,9 @@ describe('scaleForBodySize', () => {
 
   it('clamps to the range the chrome can take', () => {
     expect(scaleForBodySize(12)).toBe(0.82);
-    expect(scaleForBodySize(53)).toBe(1.5);
+    expect(scaleForBodySize(25.5)).toBe(1.5);
+    expect(scaleForBodySize(34)).toBe(2);
+    expect(scaleForBodySize(53)).toBe(2);
   });
 
   it('falls back to 1 for an unreadable size', () => {
@@ -114,5 +118,89 @@ describe('installDynamicType', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', maxTouchPoints: 0 });
     installDynamicType()();
     expect(setProperty).not.toHaveBeenCalled();
+  });
+});
+
+function extractInlineScripts(html: string): string[] {
+  const scripts: string[] = [];
+  const openPrefix = '<script';
+  const closeTag = '</script>';
+  let cursor = 0;
+  while (cursor < html.length) {
+    const start = html.indexOf(openPrefix, cursor);
+    if (start === -1) break;
+    const bodyStart = html.indexOf('>', start + openPrefix.length);
+    if (bodyStart === -1) break;
+    const end = html.indexOf(closeTag, bodyStart + 1);
+    if (end === -1) break;
+    scripts.push(html.slice(bodyStart + 1, end));
+    cursor = end + closeTag.length;
+  }
+  return scripts;
+}
+
+describe('app.html viewport and first-paint Dynamic Type', () => {
+  const appHtml = readFileSync(new URL('../app.html', import.meta.url), 'utf8');
+
+  it('keeps a scalable viewport without user-scalable=no or maximum-scale=1', () => {
+    expect(appHtml).toContain(
+      '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />'
+    );
+    expect(appHtml).not.toMatch(/user-scalable\s*=\s*no/i);
+    expect(appHtml).not.toMatch(/maximum-scale\s*=\s*1\b/i);
+  });
+
+  it('does not rewrite the viewport meta tag for MusicHoarderApp and clamps --mh-dt at 2.0', () => {
+    const scripts = extractInlineScripts(appHtml);
+    const bootScript = scripts[1];
+    expect(bootScript).toBeDefined();
+
+    const setViewportAttribute = vi.fn();
+    const setProperty = vi.fn();
+    const setRootAttribute = vi.fn();
+    let probeFont = '';
+    const probe = {
+      style: {
+        cssText: '',
+        get font() {
+          return probeFont;
+        },
+        set font(v: string) {
+          probeFont = v;
+        }
+      },
+      remove: vi.fn()
+    };
+    const doc = {
+      documentElement: {
+        classList: { add: vi.fn(), toggle: vi.fn() },
+        style: { colorScheme: '', setProperty },
+        setAttribute: setRootAttribute,
+        appendChild: vi.fn()
+      },
+      querySelector: vi.fn((selector: string) =>
+        selector === 'meta[name="viewport"]'
+          ? { setAttribute: setViewportAttribute }
+          : { setAttribute: vi.fn() }
+      ),
+      createElement: vi.fn(() => probe),
+      write: vi.fn()
+    };
+
+    runInNewContext(bootScript!, {
+      document: doc,
+      navigator: {
+        userAgent: `${IPHONE_UA} MusicHoarderApp`,
+        maxTouchPoints: 5,
+        standalone: false
+      },
+      localStorage: { getItem: () => null },
+      matchMedia: () => ({ matches: false }),
+      getComputedStyle: () => ({ fontSize: '53px' })
+    });
+
+    expect(setRootAttribute).toHaveBeenCalledWith('data-mh-installed', '');
+    expect(setViewportAttribute).not.toHaveBeenCalled();
+    expect(setProperty).toHaveBeenCalledWith('--mh-dt', '2');
   });
 });

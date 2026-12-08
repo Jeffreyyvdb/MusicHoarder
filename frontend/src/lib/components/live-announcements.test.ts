@@ -1,0 +1,213 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { render } from 'svelte/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import LiveAnnouncer from './LiveAnnouncer.svelte';
+import { Root as AlertRoot } from './ui/alert/index.ts';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+import {
+  discoverSearchAnnouncement,
+  incomingChatAnnouncement,
+  libraryOfflineAnnouncement,
+  pipelineActivityFailureAnnouncement,
+  pipelineActivityMilestoneAnnouncement,
+  pipelineStateAnnouncement,
+  qualityGradingErrorAnnouncement,
+  versionUpdateAnnouncement,
+  wishlistFilterAnnouncement
+} from '#lib/announcements.ts';
+import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+
+vi.mock('$app/env', () => ({
+  browser: false
+}));
+
+vi.mock('$app/env/public', () => ({
+  PUBLIC_LOOPING_URL: ''
+}));
+
+vi.mock('$app/state', () => ({
+  page: {
+    url: new URL('http://localhost/discover'),
+    data: { user: { id: 'u1', role: 'Admin', email: 'admin@example.com' } }
+  }
+}));
+
+vi.mock('$app/navigation', () => ({
+  goto: vi.fn()
+}));
+
+const { default: PageToolbarV2 } = await import('./v2/PageToolbarV2.svelte');
+
+describe('LiveAnnouncer component', () => {
+  beforeEach(() => {
+    liveAnnouncer.reset();
+  });
+
+  it('mounts persistent empty polite (role=status) and assertive (role=alert) sr-only regions', () => {
+    const { body } = render(LiveAnnouncer);
+    expect(body).toContain('role="status"');
+    expect(body).toContain('aria-live="polite"');
+    expect(body).toContain('aria-atomic="true"');
+    expect(body).toContain('role="alert"');
+    expect(body).toContain('aria-live="assertive"');
+    expect(body).toContain('class="sr-only"');
+  });
+
+  it('renders announced polite and assertive messages into their respective regions', () => {
+    liveAnnouncer.announce('MusicHoarder 2.1.0 is available.', { politeness: 'polite' });
+    liveAnnouncer.announce('Library source directory unreachable.', { politeness: 'assertive' });
+
+    const { body } = render(LiveAnnouncer);
+    expect(body).toMatch(
+      /role="status"[^>]*aria-live="polite"[^>]*>[\s\S]*MusicHoarder 2\.1\.0 is available\./
+    );
+    expect(body).toMatch(
+      /role="alert"[^>]*aria-live="assertive"[^>]*>[\s\S]*Library source directory unreachable\./
+    );
+  });
+});
+
+describe('Alert component role alignment', () => {
+  it('defaults to role="alert" when role is omitted', () => {
+    const { body } = render(AlertRoot, { props: { variant: 'destructive' } });
+    expect(body).toContain('role="alert"');
+  });
+
+  it('supports role="status" for polite status alerts', () => {
+    const { body } = render(AlertRoot, { props: { role: 'status' } });
+    expect(body).toContain('role="status"');
+    expect(body).not.toContain('role="alert"');
+  });
+
+  it('omits the role attribute when role={undefined} is explicitly passed', () => {
+    const { body } = render(AlertRoot, { props: { role: undefined } });
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('role="status"');
+  });
+
+  it('strips conflicting aria-live="polite" when role="alert" is active', () => {
+    const { body } = render(AlertRoot, { props: { 'aria-live': 'polite' } });
+    expect(body).toContain('role="alert"');
+    expect(body).not.toContain('aria-live="polite"');
+  });
+});
+
+describe('PageToolbarV2 status region', () => {
+  it('announces explicit statusText even when matches.shown === matches.total', () => {
+    const { body } = render(PageToolbarV2, {
+      props: {
+        title: 'Discover',
+        matches: { shown: 4, total: 4 },
+        statusText: '4 playlists matching "ambient".'
+      }
+    });
+    expect(body).toContain(
+      '<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">4 playlists matching "ambient".</span>'
+    );
+  });
+
+  it('falls back to matchCount when statusText is omitted and shown differs from total', () => {
+    const { body } = render(PageToolbarV2, {
+      props: {
+        title: 'Tracks',
+        matches: { shown: 3, total: 10 }
+      }
+    });
+    expect(body).toMatch(
+      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">3 of 10<\/span>/
+    );
+  });
+
+  it('renders an empty persistent role="status" region when neither statusText nor filtered matches apply', () => {
+    const { body } = render(PageToolbarV2, {
+      props: {
+        title: 'Discover',
+        matches: { shown: 10, total: 10 }
+      }
+    });
+    expect(body).toMatch(
+      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true"><\/span>/
+    );
+  });
+});
+
+describe('Global banners and announcement copy helpers', () => {
+  const componentDir = resolve(import.meta.dirname);
+
+  it('removes conditionally mounted aria-live attributes from global banners and omits role="alert"+aria-live="polite"', () => {
+    const offlineSrc = readFileSync(resolve(componentDir, 'LibraryOfflineBanner.svelte'), 'utf8');
+    const updateSrc = readFileSync(resolve(componentDir, 'VersionUpdateBanner.svelte'), 'utf8');
+    const gradingSrc = readFileSync(
+      resolve(componentDir, 'QualityGradingErrorBanner.svelte'),
+      'utf8'
+    );
+
+    expect(offlineSrc).not.toContain('aria-live=');
+    expect(updateSrc).not.toContain('aria-live=');
+    expect(gradingSrc).not.toContain('aria-live=');
+    expect(gradingSrc).toContain('role={undefined}');
+  });
+
+  it('produces concise banner prose free of button or link labels', () => {
+    const offline = libraryOfflineAnnouncement('source');
+    expect(offline).toContain('Library source directory unreachable');
+
+    const credits = qualityGradingErrorAnnouncement({ code: 'out_of_credits', message: '402' });
+    expect(credits).toContain('AI quality grading is paused');
+    expect(credits).not.toContain('http');
+
+    const generic = qualityGradingErrorAnnouncement({ code: 'error', message: 'timeout' });
+    expect(generic).toBe('AI quality grading is failing: timeout.');
+
+    const update = versionUpdateAnnouncement('v1.4.0');
+    expect(update).toBe('MusicHoarder v1.4.0 is available.');
+    expect(update).not.toContain('Dismiss');
+    expect(update).not.toContain('View release notes');
+  });
+
+  it('formats chat, pipeline, discover, and wishlist announcements concisely', () => {
+    const peerMsg: ChatMessage = {
+      id: 2,
+      conversationId: 'c1',
+      senderId: 'u2',
+      mine: false,
+      kind: 'text',
+      text: 'Check out this album',
+      createdAtUtc: '2026-01-01T00:00:00Z'
+    };
+    expect(incomingChatAnnouncement('Sam', [])).toBeNull();
+    expect(incomingChatAnnouncement('Sam', [peerMsg])).toBe(
+      'New message from Sam: Check out this album'
+    );
+    expect(incomingChatAnnouncement('Sam', [peerMsg, { ...peerMsg, id: 3 }])).toBe(
+      '2 new messages from Sam'
+    );
+
+    expect(pipelineStateAnnouncement(null, 'idle')).toBeNull();
+    expect(pipelineStateAnnouncement('idle', 'running')).toBe('Import pipeline running.');
+    expect(pipelineStateAnnouncement('running', 'paused')).toBe('Import pipeline paused.');
+    expect(pipelineStateAnnouncement('running', 'idle')).toBe('Import pipeline completed.');
+    expect(pipelineStateAnnouncement('paused', 'idle')).toBe('Import pipeline idle.');
+
+    const failedActivity: ApiOverviewActivity = {
+      id: 'a1',
+      kind: 'failed',
+      at: '2026-01-01T00:00:00Z',
+      time: '12:00:00',
+      subject: { type: 'song', songId: 1, title: 'Track One', artist: 'Artist A' }
+    };
+    expect(pipelineActivityFailureAnnouncement([failedActivity])).toContain('Import failed:');
+    expect(pipelineActivityMilestoneAnnouncement([{ ...failedActivity, kind: 'added' }])).toContain(
+      'Track One'
+    );
+
+    expect(discoverSearchAnnouncement('lofi', 0)).toBe('No playlists match "lofi".');
+    expect(discoverSearchAnnouncement('lofi', 1)).toBe('1 playlist matching "lofi".');
+    expect(discoverSearchAnnouncement('lofi', 5)).toBe('5 playlists matching "lofi".');
+
+    expect(wishlistFilterAnnouncement('Failed', false, 0)).toBe('No wishlist items (failed).');
+    expect(wishlistFilterAnnouncement('All', true, 0)).toBe('No wishlist items yet.');
+    expect(wishlistFilterAnnouncement('Pending', false, 3)).toBe('Pending filter: 3 items.');
+  });
+});
