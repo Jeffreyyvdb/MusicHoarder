@@ -157,7 +157,14 @@ public sealed class AuthService : IAuthService
         var session = CreateSession(token.UserId, ip, userAgent, nowUtc);
         db.Sessions.Add(session);
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return null;
+        }
         return session;
     }
 
@@ -547,6 +554,10 @@ public sealed class AuthService : IAuthService
             {
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 return session;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return null;
             }
             catch (DbUpdateException) when (attempt == 0)
             {
