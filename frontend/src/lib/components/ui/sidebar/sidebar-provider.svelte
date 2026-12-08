@@ -23,7 +23,11 @@
     onOpenChange?: (open: boolean) => void;
   } = $props();
 
+  const uid = $props.id();
+  const contentId = `${uid}-sidebar`;
+
   const sidebar = setSidebar({
+    contentId,
     open: () => open,
     setOpen: (value: boolean) => {
       open = value;

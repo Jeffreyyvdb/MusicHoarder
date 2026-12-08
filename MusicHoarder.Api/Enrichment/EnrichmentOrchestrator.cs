@@ -151,39 +151,25 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         // identity. Independence is the whole point of consensus — so two providers now only share an
         // MBID/ISRC when each arrived at it on its own.
         var applicableProviders = ApplicableProviders(enabledProviders, song).ToList();
-        foreach (var (provider, providerEnum) in applicableProviders)
+        var providersToRun = new List<(IEnrichmentProvider Provider, EnrichmentProvider Enum)>(applicableProviders.Count);
+        foreach (var candidate in applicableProviders)
         {
-            if (existingAttempts.TryGetValue(providerEnum, out var existing))
-            {
-                // Matched candidates are kept; re-running won't improve them.
-                if (existing.Status == ProviderAttemptStatus.Matched)
-                    continue;
+            if (ShouldSkipProvider(existingAttempts, candidate.Enum))
+                continue;
 
-                // Terminal NoMatch/Failed are retried once their cooldown elapses (catalogs grow).
-                if (existing.Status is ProviderAttemptStatus.NoMatch or ProviderAttemptStatus.Failed)
-                {
-                    if (existing.NextRetryAfterUtc is null || existing.NextRetryAfterUtc > DateTime.UtcNow)
-                        continue;
-                }
+            providersToRun.Add(candidate);
+        }
 
-                if (existing.Status == ProviderAttemptStatus.RateLimited
-                    && existing.RetryAfterUtc > DateTime.UtcNow)
-                    continue;
-            }
-
+        if (providersToRun.Count > 0)
+        {
             anyProviderActed = true;
             song.RecordEnrichmentAttempt();
 
-            var semaphore = GetProviderSemaphore(provider.Name);
-            await semaphore.WaitAsync(ct);
-            try
-            {
-                await PersistProviderOutcomeAsync(provider, providerEnum, song, existingAttempts, ct);
-            }
-            finally
-            {
-                semaphore.Release();
-            }
+            var results = await Task.WhenAll(
+                providersToRun.Select(p => RunProviderLookupAsync(p.Provider, p.Enum, song, ct)));
+
+            foreach (var result in results)
+                RecordProviderOutcome(result, song, existingAttempts);
         }
 
         var now = DateTime.UtcNow;
@@ -418,33 +404,88 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         return set;
     }
 
+    private sealed record ProviderLookupResult(
+        IEnrichmentProvider Provider,
+        EnrichmentProvider ProviderEnum,
+        ProviderOutcome? Outcome,
+        Exception? Exception);
+
+    private static bool ShouldSkipProvider(
+        Dictionary<EnrichmentProvider, SongProviderAttempt> existingAttempts,
+        EnrichmentProvider providerEnum)
+    {
+        if (!existingAttempts.TryGetValue(providerEnum, out var existing))
+            return false;
+
+        // Matched candidates are kept; re-running won't improve them.
+        if (existing.Status == ProviderAttemptStatus.Matched)
+            return true;
+
+        // Terminal NoMatch/Failed are retried once their cooldown elapses (catalogs grow).
+        if (existing.Status is ProviderAttemptStatus.NoMatch or ProviderAttemptStatus.Failed)
+        {
+            if (existing.NextRetryAfterUtc is null || existing.NextRetryAfterUtc > DateTime.UtcNow)
+                return true;
+        }
+
+        if (existing.Status == ProviderAttemptStatus.RateLimited
+            && existing.RetryAfterUtc > DateTime.UtcNow)
+            return true;
+
+        return false;
+    }
+
     /// <summary>
-    /// Runs a provider and records its attempt. Does NOT mutate the song's row — the row
-    /// decision is deferred to <see cref="ConsensusEvaluator"/>. A <see cref="ProviderMatched"/>
-    /// is always stored as a <see cref="ProviderAttemptStatus.Matched"/> attempt with its
-    /// candidate JSON (the candidate's own RecommendedStatus is preserved in the JSON for the
-    /// evaluator to weigh).
+    /// Runs a single provider lookup under its per-provider semaphore without mutating
+    /// <see cref="SongMetadata.ProviderAttempts"/> or <c>existingAttempts</c>. Non-cancellation
+    /// exceptions are captured in the returned result so sibling providers can complete.
     /// </summary>
-    private async Task PersistProviderOutcomeAsync(
+    private async Task<ProviderLookupResult> RunProviderLookupAsync(
         IEnrichmentProvider provider,
         EnrichmentProvider providerEnum,
         SongMetadata song,
-        Dictionary<EnrichmentProvider, SongProviderAttempt> existingAttempts,
         CancellationToken ct)
     {
-        // The term the provider searched, for the review timeline (what was queried + click-through).
-        var searchQuery = ProviderSearchQuery.For(providerEnum, song, _options.Value.SourceDirectory);
-
-        ProviderOutcome outcome;
+        var semaphore = GetProviderSemaphore(provider.Name);
+        await semaphore.WaitAsync(ct);
         try
         {
-            outcome = await provider.TryEnrichAsync(song, ct);
+            var outcome = await provider.TryEnrichAsync(song, ct);
+            return new ProviderLookupResult(provider, providerEnum, outcome, Exception: null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception ex)
+        {
+            return new ProviderLookupResult(provider, providerEnum, Outcome: null, Exception: ex);
+        }
+        finally
+        {
+            semaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// Records a completed provider lookup onto <paramref name="song"/> on the single orchestrator
+    /// continuation. Does NOT mutate the song's metadata fields — the row decision is deferred to
+    /// <see cref="ConsensusEvaluator"/>. A <see cref="ProviderMatched"/> is always stored as a
+    /// <see cref="ProviderAttemptStatus.Matched"/> attempt with its candidate JSON (the candidate's
+    /// own RecommendedStatus is preserved in the JSON for the evaluator to weigh).
+    /// </summary>
+    private void RecordProviderOutcome(
+        ProviderLookupResult lookup,
+        SongMetadata song,
+        Dictionary<EnrichmentProvider, SongProviderAttempt> existingAttempts)
+    {
+        var provider = lookup.Provider;
+        var providerEnum = lookup.ProviderEnum;
+
+        // The term the provider searched, for the review timeline (what was queried + click-through).
+        var searchQuery = ProviderSearchQuery.For(providerEnum, song, _options.Value.SourceDirectory);
+
+        if (lookup.Exception is { } ex)
         {
             _logger.LogWarning(ex, "Provider {Provider} threw for {Track} (SongId={SongId})",
                 provider.Name, song.TrackLabel, song.Id);
@@ -455,7 +496,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return;
         }
 
-        switch (outcome)
+        switch (lookup.Outcome)
         {
             case ProviderRateLimited rl:
                 _logger.LogInformation("Provider {Provider} rate-limited for {Track} (SongId={SongId}), retry after {Delay}s",
