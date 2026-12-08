@@ -629,12 +629,12 @@
   {#if activeTrack}
     <div class="flex min-w-0 items-center gap-2">
       <div class="min-w-0 flex-1">
-        <h2
+        <h1
           class={cn('text-title-2', largeType ? 'line-clamp-2' : 'truncate')}
           title={activeTrack.title}
         >
           {activeTrack.title}
-        </h2>
+        </h1>
         <p class="text-body text-muted-foreground truncate">
           {displayArtist}{#if albumLabel}<span aria-hidden="true"> — </span>{albumLabel}{/if}
         </p>
@@ -837,9 +837,9 @@
         )}
       >
         <div class="flex min-h-11 items-end px-4 pt-2 pb-1.5">
-          <h3 class="text-headline md:text-[15px] md:font-semibold">
+          <h2 class="text-headline md:text-[15px] md:font-semibold">
             {payload?.album.title ?? 'Tracklist'}
-          </h3>
+          </h2>
         </div>
         <ol aria-label="Tracklist">
           {#each tracks as track, i (track.id)}

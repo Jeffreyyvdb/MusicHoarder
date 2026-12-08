@@ -1363,13 +1363,14 @@
           >
             <!-- Wraps rather than truncates: the name is what identifies the page. A name with no
                  spaces breaks anywhere instead of running off both edges of a centred column. -->
-            <h1
+            <h2
               bind:this={artistHeroTitle}
+              data-mh-hero-title=""
               title={artistName}
               class="line-clamp-3 max-w-full text-[34px] leading-tight font-black tracking-tight text-balance [overflow-wrap:anywhere] md:text-5xl lg:text-7xl"
             >
               {artistName}
-            </h1>
+            </h2>
             <p class="text-muted-foreground text-subheadline md:text-sm">
               {heroMeta}
             </p>

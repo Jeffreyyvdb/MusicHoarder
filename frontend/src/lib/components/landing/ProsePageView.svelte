@@ -1,7 +1,6 @@
 <script lang="ts">
   import SeoHead from '#lib/components/SeoHead.svelte';
-  import LandingNav from '#lib/components/landing/LandingNav.svelte';
-  import Footer from '#lib/components/landing/Footer.svelte';
+  import PublicPageShell from '#lib/components/landing/PublicPageShell.svelte';
   import type { ProsePage } from '#lib/content/types.ts';
 
   type Props = { page: ProsePage; eyebrow: string };
@@ -14,10 +13,8 @@
 <SeoHead title={`${page.title} · MusicHoarder`} description={page.description} path={page.path} />
 
 <!-- The same language as the landing page: a plain band for the article, a grouped band for the
-     footer, the tint only on links. `overflow-x-clip` keeps the nav bar sticky. -->
-<main class="bg-background text-foreground min-h-dvh overflow-x-clip">
-  <LandingNav />
-
+     footer, the tint only on links. -->
+<PublicPageShell>
   <article class="mx-auto max-w-[760px] px-4 pt-14 pb-20 md:px-10 md:pt-20 md:pb-28">
     <p class="text-muted-foreground text-[17px] leading-[22px] font-semibold">{eyebrow}</p>
     <h1
@@ -82,6 +79,4 @@
       >
     </p>
   </article>
-
-  <Footer />
-</main>
+</PublicPageShell>
