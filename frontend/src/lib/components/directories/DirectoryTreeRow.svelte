@@ -10,8 +10,8 @@
     Check,
     ChevronRight,
     Ellipsis,
+    FolderPlus,
     Loader2,
-    Sparkles,
     Tag
   } from '@lucide/svelte';
   import { cleanDisplayName } from '#lib/formatters.ts';
@@ -269,7 +269,7 @@
             {#if offerEnrich}
               <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
                 {enrichLabel}
-                <Sparkles />
+                <FolderPlus />
               </DropdownMenu.Item>
             {/if}
             {#if onToggleExpected}
@@ -327,8 +327,10 @@
             enrichState === 'error' && 'text-destructive-text'
           )}
           disabled={isEnriching}
-          title="Add every song under this folder to your library (enrich + build)"
-          aria-label={isEnriching || enrichState === 'error' ? enrichLabel : `Enrich ${name}`}
+          title="Add every song under this folder to your library"
+          aria-label={isEnriching || enrichState === 'error'
+            ? enrichLabel
+            : `Add ${name} to library`}
           onclick={handleEnrichFolder}
         >
           {#if isEnriching}
@@ -338,8 +340,8 @@
             <AlertCircle class="size-3" aria-hidden="true" />
             Failed
           {:else}
-            <Sparkles class="size-3" aria-hidden="true" />
-            Enrich
+            <FolderPlus class="size-3" aria-hidden="true" />
+            Add to library
           {/if}
         </Button>
       {/if}

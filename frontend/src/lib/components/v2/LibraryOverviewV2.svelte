@@ -228,7 +228,6 @@
 
   const greeting = $derived.by(() => {
     const h = new Date().getHours();
-    if (h < 6) return 'Night owl session';
     if (h < 12) return 'Good morning';
     if (h < 18) return 'Good afternoon';
     return 'Good evening';

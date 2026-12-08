@@ -215,16 +215,20 @@
   --mh-lcd-warn: #ffad33;
   --mh-lcd-bad: #ff7b6b;
   --mh-lcd-rule: rgb(236 235 229 / 0.25);
-  /* In the dark a tray is the same black screen. */
-  --mh-tray: var(--mh-lcd);
-  --mh-tray-shadow: var(--mh-lcd-shadow);
+  /* In the dark a tray is a recessed black plate — without the LCD's 6px outer bezel halo, so
+     lists, tables and grouped sections sit cleanly inside the graphite body instead of double-
+     framing every container. */
+  --mh-tray: #141412;
+  --mh-tray-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(0 0 0 / 0.75),
+    0 1px 0 rgb(255 255 255 / 0.04);
   --mh-tray-ink: var(--mh-lcd-ink);
   --mh-tray-dim: var(--mh-lcd-dim);
   --mh-tray-red: var(--mh-lcd-red);
   --mh-tray-warn: var(--mh-lcd-warn);
   --mh-tray-bad: var(--mh-lcd-bad);
   --mh-tray-rule: var(--mh-lcd-rule);
-  --mh-tray-hover: rgb(0 0 0 / 0.045);
+  --mh-tray-hover: rgb(255 255 255 / 0.04);
   --mh-field-shadow: inset 0 2px 4px rgb(0 0 0 / 0.2), inset 0 0 0 1px rgb(0 0 0 / 0.13);
   /* On a graphite key: red 5.26:1, counts 6.17. */
   --mh-key-red-ink: #ff9a75;
@@ -294,17 +298,14 @@
   font-family: 'Spec Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 
-/* The printed labels: anything that names a part rather than being the content. */
+/* The printed labels: structural labels that name a part rather than conversational titles or user
+   content (dialog/sheet/alert titles keep their sentence casing). */
 :root[data-mh-skin='hardware']
   :is(
     [data-command-group-heading],
     [data-slot='badge'],
     [data-slot='grouped-list-section'] > :first-child:not([data-slot='grouped-list-content']),
     [data-slot='dropdown-menu-label'],
-    [data-slot='card-title'],
-    [data-slot='dialog-title'],
-    [data-slot='alert-dialog-title'],
-    [data-slot='sheet-title'],
     [data-mh-tracks-head],
     [data-mh-list-head]
   ) {
@@ -381,19 +382,7 @@
   letter-spacing: 0.16em;
   overflow: visible;
 }
-:root[data-mh-skin='hardware'] [data-mh-brand] > :first-child::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 9px;
-  border-radius: 50%;
-  vertical-align: 1px;
-  background: var(--mh-led);
-  box-shadow: var(--mh-led-glow);
-}
 :root[data-mh-skin='hardware'] [data-mh-brand] > :last-child {
-  padding-left: 16px;
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.14em;
@@ -452,7 +441,8 @@
   padding-inline: 18px;
   height: 56px;
 }
-/* A banner is a line on a small LCD, set into the body under the top bar. */
+/* A banner is a line on a small LCD, set into the body under the top bar. Sentence prose stays
+   in its own casing rather than all-caps. */
 :root[data-mh-skin='hardware'] [data-mh-banner] {
   margin: 4px 22px 10px;
   min-height: 34px;
@@ -462,8 +452,6 @@
   box-shadow: var(--mh-lcd-shadow);
   color: var(--mh-lcd-dim);
   font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 :root[data-mh-skin='hardware'] [data-mh-banner] :is(.text-foreground, a) {
   color: var(--mh-lcd-ink);
@@ -489,28 +477,12 @@
   text-transform: uppercase;
   letter-spacing: 0.16em;
 }
-:root[data-mh-skin='hardware'] :is(header[data-mh-navbar] h1, h1.text-large-title)::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 10px;
-  border-radius: 50%;
-  vertical-align: 2px;
-  background: var(--mh-led);
-  box-shadow: var(--mh-led-glow);
-}
 /* The phone's large title: a bigger name on the body, still printed. */
 :root[data-mh-skin='hardware'] h1.text-large-title {
   font-size: 22px;
   line-height: 30px;
   letter-spacing: 0.1em;
   padding-top: 6px;
-}
-:root[data-mh-skin='hardware'] h1.text-large-title::before {
-  width: 9px;
-  height: 9px;
-  vertical-align: 4px;
 }
 :root[data-mh-skin='hardware'] header[data-mh-navbar] h1 + span,
 :root[data-mh-skin='hardware'] h1.text-large-title + p {
@@ -519,8 +491,11 @@
   letter-spacing: 0.12em;
 }
 
-/* Section headings inside a page are printed labels too, and links beside them read as legends. */
-:root[data-mh-skin='hardware'] [data-slot='sidebar-inset'] h2 {
+/* Structural section headings inside a page are printed labels; user-content headings (album
+   titles, filenames, track/item titles) keep their natural casing. */
+:root[data-mh-skin='hardware']
+  [data-slot='sidebar-inset']
+  h2:not([data-mh-hero-title], .font-mono, .break-words, .text-headline) {
   font-size: 12px;
   line-height: 18px;
   font-weight: 700;
@@ -884,11 +859,14 @@
   box-shadow: var(--mh-field-shadow);
   color: var(--mh-tray-ink);
 }
+/* When an input group IS the cell inside a grouped-list tray (e.g. "From a link" in
+   ManageVideoSheet), it stays flush with the tray rather than drawing a second tray inside it. */
+:root[data-mh-skin='hardware'] [data-slot='grouped-list-content'] [data-slot='input-group'] {
+  background: transparent;
+  box-shadow: none;
+}
 :root[data-mh-skin='hardware'] :is(input, textarea)::placeholder {
   color: var(--mh-tray-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: 0.85em;
 }
 /* The phone nav bar draws its own capsule behind its search field (PageToolbarV2). */
 :root[data-mh-skin='hardware'] .nav-search [data-slot='search-field']::before {
@@ -971,7 +949,7 @@
     0 1px 0 rgb(255 255 255 / 0.6),
     0 2px 5px rgb(0 0 0 / 0.18);
 }
-/* The bezel and the glass paint over the picture (Cover is its own stacking context; the image
+/* The matte screen bezel paints over the picture (Cover is its own stacking context; the image
    sits at z-3). Every .mh-cover must be `relative isolate` like Cover: on a static one the bezel
    covers the nearest positioned ancestor instead, such as the page's scroller. */
 :root[data-mh-skin='hardware'] .mh-cover::after {
@@ -983,9 +961,22 @@
   pointer-events: none;
   border: max(2px, 3.5cqi) solid #141413;
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.1),
-    inset 0 2px 8px rgb(0 0 0 / 0.45);
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.12), transparent 40%);
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    inset 0 1px 4px rgb(0 0 0 / 0.35);
+}
+/* Small list and mini-player thumbnails inside trays stay crisp with a 1px hairline instead of a
+   heavy screen bezel and drop shadow. */
+:root[data-mh-skin='hardware']
+  :is([data-mh-tracks], [data-mh-tray-list], [data-mh-mini])
+  .mh-cover {
+  box-shadow: none;
+}
+:root[data-mh-skin='hardware']
+  :is([data-mh-tracks], [data-mh-tray-list], [data-mh-mini])
+  .mh-cover::after {
+  border-width: 1px;
+  border-color: rgb(20 20 19 / 0.55);
+  box-shadow: none;
 }
 /* No fade-in under the bezel: the picture switches on like a screen. While Cover's opacity fade
    runs, iOS WebKit composites the image on a layer of its own and paints it over the bezel above
@@ -1073,8 +1064,6 @@
 }
 :root[data-mh-skin='hardware'] [data-mh-lcd] > :first-child {
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 :root[data-mh-skin='hardware'] [data-mh-lcd] .text-muted-foreground {
   color: var(--mh-lcd-dim);
@@ -1172,8 +1161,6 @@
   font-size: calc(16px * var(--mh-dt, 1));
   line-height: 1.4;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 :root[data-mh-skin='hardware'] [data-mh-np='readout'] p {
   font-size: calc(12px * var(--mh-dt, 1));
@@ -1380,7 +1367,7 @@
   margin-inline: auto;
   padding: clamp(12px, 3vw, 22px);
   border-radius: 15px;
-  background: linear-gradient(150deg, #f7f7f2, #e8e8e2);
+  background: linear-gradient(180deg, #f8f7f3, #efeee9);
   box-shadow:
     inset 0 1px #fff,
     0 7px 24px rgb(0 0 0 / 0.22);
@@ -2056,17 +2043,17 @@
   font-size: 24px;
   line-height: 1.2;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
-/* The status lines under the hero (link, provenance) read out on a small LCD. */
+/* The status lines under the hero (link, provenance) read out on a small LCD. Keep natural
+   sentence casing and clear the 6px outer bezel halo when two readouts stack. */
 :root[data-mh-skin='hardware'] [data-mh-readout] {
   border-radius: 10px;
   background: var(--mh-lcd);
   box-shadow: var(--mh-lcd-shadow);
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+}
+:root[data-mh-skin='hardware'] [data-mh-readout] + [data-mh-readout] {
+  margin-top: 14px;
 }
 @media (hover: hover) and (pointer: fine) {
   :root[data-mh-skin='hardware'] [data-mh-readout]:hover {

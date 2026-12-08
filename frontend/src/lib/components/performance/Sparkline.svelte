@@ -22,7 +22,7 @@
   let {
     values,
     labels,
-    color = 'var(--color-primary, #6366f1)',
+    color = 'var(--color-primary, currentColor)',
     format = (v: number) => String(Math.round(v * 100) / 100),
     yMin,
     yMax,

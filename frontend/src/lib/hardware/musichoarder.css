@@ -71,14 +71,14 @@
 
   & > small {
     position: absolute;
-    bottom: -13px;
+    bottom: -15px;
     left: 0;
     right: 0;
     font: var(--label);
-    font-size: 7px;
-    letter-spacing: 0.14em;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
     text-align: center;
     text-transform: uppercase;
-    color: #8f8e89;
+    color: #5c5c54;
   }
 }

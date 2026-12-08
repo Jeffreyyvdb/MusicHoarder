@@ -958,11 +958,7 @@
 
       <!-- Stages: the seven-step conveyor. Selecting a stage shows its figures — inline under the
            row below lg, under the flow from lg. -->
-      <GroupedList.Section
-        headingLevel={2}
-        header="Stages"
-        footer="Select a stage to see its figures."
-      >
+      <GroupedList.Section headingLevel={2} header="Stages">
         <!-- lg+: horizontal flow, nodes joined by a continuous line. -->
         <div class="hidden px-2 pt-5 pb-4 lg:block">
           <div class="relative">

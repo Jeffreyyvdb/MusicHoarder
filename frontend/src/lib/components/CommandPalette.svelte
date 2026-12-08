@@ -73,12 +73,8 @@
     Bug,
     CircleUser,
     Cpu,
-    Clock,
-    Disc3,
     Globe,
     Link,
-    Mic2,
-    Music,
     Loader2,
     Settings,
     type LucideIcon
@@ -602,7 +598,6 @@
             <Command.Group heading="Recent searches">
               {#each recentSearches as term (term)}
                 <Command.Item value={`recent-${term}`} onSelect={() => (query = term)}>
-                  <Clock class="text-muted-foreground" />
                   <span class="min-w-0 flex-1 truncate">{term}</span>
                 </Command.Item>
               {/each}
@@ -612,7 +607,6 @@
             <Command.Group heading="Recently played">
               {#each recentlyPlayed as track (track.id)}
                 <Command.Item value={`played-${track.id}`} onSelect={() => openTrack(track)}>
-                  <Music class="text-muted-foreground" />
                   <span class={twoLine}>
                     <span class="truncate">{track.title ?? track.fileName}</span>
                     <span class={secondLine}>{trackArtist(track)}</span>
@@ -666,7 +660,6 @@
                 value={`lib-artist-${artist.key}`}
                 onSelect={() => navigate(`/library?artist=${encodeURIComponent(artist.key)}`)}
               >
-                <Mic2 class="text-muted-foreground" />
                 <span class="min-w-0 flex-1 truncate">{artist.label}</span>
                 <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs">
                   {artist.trackCount}
@@ -684,7 +677,6 @@
                 value={`lib-album-${album.key}`}
                 onSelect={() => navigate(`/library?album=${encodeURIComponent(album.key)}`)}
               >
-                <Disc3 class="text-muted-foreground" />
                 <span class={twoLine}>
                   <span class="truncate">{album.title}</span>
                   <span class={secondLine}>{album.artist}</span>
@@ -698,7 +690,6 @@
           <Command.Group heading="Tracks">
             {#each libraryTracks as track (track.id)}
               <Command.Item value={`lib-track-${track.id}`} onSelect={() => openTrack(track)}>
-                <Music class="text-muted-foreground" />
                 <span class={twoLine}>
                   <span class="truncate">{track.title ?? track.fileName}</span>
                   <span class={secondLine}>

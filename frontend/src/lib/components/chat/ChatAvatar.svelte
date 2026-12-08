@@ -25,7 +25,7 @@
   style:width="{size}px"
   style:height="{size}px"
   style:font-size="{Math.max(11, Math.round(size * 0.38))}px"
-  style:background-image="linear-gradient(135deg, {tint.from}, {tint.to})"
+  style:background-color={tint.from}
 >
   {initials(person)}
 </span>
