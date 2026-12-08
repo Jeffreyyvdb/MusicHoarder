@@ -11,6 +11,10 @@ dotnet run --project MusicHoarder.AppHost                       # whole stack; D
 dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj  # in-memory EF; add --filter "FullyQualifiedName~X"
 # [PostgresFact] tests skip unless this is set; CI runs them, so run them for anything touching persistence or SQL:
 MUSICHOARDER_TEST_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres" dotnet test ...
+dotnet format whitespace MusicHoarder.slnx --verify-no-changes  # check C# formatting (matches CI)
+dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes
+dotnet format whitespace MusicHoarder.slnx                      # auto-format C# whitespace in place
+dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj
 cd frontend && bun run check    # svelte-check + TypeScript
 cd frontend && bun run lint     # oxfmt --check, oxlint (with this repo's local/* rules), markup checks
 cd frontend && bun run format   # oxfmt in place

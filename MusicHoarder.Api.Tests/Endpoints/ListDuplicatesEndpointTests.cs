@@ -386,16 +386,16 @@ public class ListDuplicatesEndpointTests
         double? similarity = null,
         DuplicateLinkStatus status = DuplicateLinkStatus.Active,
         Guid? owner = null) => new()
-    {
-        OwnerUserId = owner ?? OwnerA,
-        SongIdLow = low,
-        SongIdHigh = high,
-        Reasons = reasons,
-        Confidence = confidence,
-        Similarity = similarity,
-        Status = status,
-        DetectedAtUtc = DateTime.UtcNow,
-    };
+        {
+            OwnerUserId = owner ?? OwnerA,
+            SongIdLow = low,
+            SongIdHigh = high,
+            Reasons = reasons,
+            Confidence = confidence,
+            Similarity = similarity,
+            Status = status,
+            DetectedAtUtc = DateTime.UtcNow,
+        };
 
     private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
     {

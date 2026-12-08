@@ -327,21 +327,21 @@ public class AppleMusicEnrichmentProviderTests
         string? artist, string? title, int durationSec,
         string sourcePath = "/s/a.mp3", string fileName = "a.mp3", string? album = null,
         string? albumArtist = null) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = fileName,
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Title = title,
-        Album = album,
-        AlbumArtist = albumArtist,
-        DurationSeconds = durationSec,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = fileName,
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            Title = title,
+            Album = album,
+            AlbumArtist = albumArtist,
+            DurationSeconds = durationSec,
+            EnrichmentStatus = EnrichmentStatus.Pending,
+        };
 
     private sealed class StubAppleCatalog : IAppleMusicCatalogService
     {

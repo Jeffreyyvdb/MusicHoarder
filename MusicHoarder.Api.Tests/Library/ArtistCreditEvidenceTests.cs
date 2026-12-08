@@ -206,17 +206,17 @@ public class ArtistCreditEvidenceTests
         string? artists = null,
         string? artistMbids = null,
         string? albumArtistMbid = null) => new()
-    {
-        SourcePath = "/a/x.mp3",
-        FileName = "x.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        AlbumArtist = albumArtist,
-        Artists = artists,
-        ArtistMusicBrainzIds = artistMbids,
-        AlbumArtistMusicBrainzId = albumArtistMbid,
-    };
+        {
+            SourcePath = "/a/x.mp3",
+            FileName = "x.mp3",
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            AlbumArtist = albumArtist,
+            Artists = artists,
+            ArtistMusicBrainzIds = artistMbids,
+            AlbumArtistMusicBrainzId = albumArtistMbid,
+        };
 }

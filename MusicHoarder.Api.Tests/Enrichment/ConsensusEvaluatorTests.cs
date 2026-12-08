@@ -656,7 +656,8 @@ public class ConsensusEvaluatorTests
             Result("Alice & Bob", "Duet", isrc: "ISRC1", conf: 0.95, recommend: EnrichmentStatus.Matched));
         Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
             Result("Alice & Bob", "Duet", mbid: "mb-1", isrc: "ISRC1", conf: 0.8, recommend: EnrichmentStatus.Matched)
-                with { Artists = "Alice; Bob", ArtistMusicBrainzIds = "mbid-a; mbid-b" });
+                with
+            { Artists = "Alice; Bob", ArtistMusicBrainzIds = "mbid-a; mbid-b" });
 
         var r = ConsensusEvaluator.Evaluate(
             song, Enabled(EnrichmentProvider.Deezer, EnrichmentProvider.MusicBrainzWeb), Opts);
@@ -674,10 +675,12 @@ public class ConsensusEvaluatorTests
             Result("Alice & Bob", "Duet", isrc: "ISRC1", conf: 0.95, recommend: EnrichmentStatus.Matched));
         Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
             Result("Alice & Bob", "Duet", spotifyId: "spot-1", isrc: "ISRC1", conf: 0.9, recommend: EnrichmentStatus.Matched)
-                with { Artists = "Alice; Bob (spotify spelling)" });
+                with
+            { Artists = "Alice; Bob (spotify spelling)" });
         Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
             Result("Alice & Bob", "Duet", mbid: "mb-1", isrc: "ISRC1", conf: 0.7, recommend: EnrichmentStatus.Matched)
-                with { Artists = "Alice; Bob", ArtistMusicBrainzIds = "mbid-a; mbid-b" });
+                with
+            { Artists = "Alice; Bob", ArtistMusicBrainzIds = "mbid-a; mbid-b" });
 
         var r = ConsensusEvaluator.Evaluate(
             song,
@@ -698,10 +701,12 @@ public class ConsensusEvaluatorTests
         var song = Song();
         Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
             Result("Alice & Bob", "Duet", spotifyId: "spot-1", isrc: "ISRC1", conf: 0.95, recommend: EnrichmentStatus.Matched)
-                with { Artists = "Alice; Bob" });
+                with
+            { Artists = "Alice; Bob" });
         Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
             Result("Alice & Bob", "Duet", mbid: "mb-1", isrc: "ISRC1", conf: 0.8, recommend: EnrichmentStatus.Matched)
-                with { Artists = "Alice", ArtistMusicBrainzIds = "mbid-a" });
+                with
+            { Artists = "Alice", ArtistMusicBrainzIds = "mbid-a" });
 
         var r = ConsensusEvaluator.Evaluate(
             song, Enabled(EnrichmentProvider.SpotifyAPI, EnrichmentProvider.MusicBrainzWeb), Opts);

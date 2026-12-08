@@ -22,50 +22,50 @@ public sealed class PlaybackRulesInvariantTests
     {
         var cases = 0;
         foreach (var position in Positions)
-        foreach (var duration in Durations)
-        foreach (var rate in Rates)
-        foreach (var playing in new[] { false, true })
-        foreach (var elapsed in Elapsed)
-        foreach (var unreachableAfter in UnreachableAfter)
-        {
-            var now = Reported + elapsed;
-            DateTime? since = unreachableAfter is { } u ? Reported + u : null;
-            if (since > now) continue;
-            var what = $"pos={position} dur={duration} rate={rate} playing={playing} now=+{elapsed} since={unreachableAfter}";
-            var p = PlaybackRules.Project(position, Reported, duration, playing, rate, now, since);
+            foreach (var duration in Durations)
+                foreach (var rate in Rates)
+                    foreach (var playing in new[] { false, true })
+                        foreach (var elapsed in Elapsed)
+                            foreach (var unreachableAfter in UnreachableAfter)
+                            {
+                                var now = Reported + elapsed;
+                                DateTime? since = unreachableAfter is { } u ? Reported + u : null;
+                                if (since > now) continue;
+                                var what = $"pos={position} dur={duration} rate={rate} playing={playing} now=+{elapsed} since={unreachableAfter}";
+                                var p = PlaybackRules.Project(position, Reported, duration, playing, rate, now, since);
 
-            Assert.True(p.PositionMs >= 0 && (duration is not { } d || p.PositionMs <= d), $"{what}: position {p.PositionMs} out of [0, duration]");
-            if (since is not null)
-                Assert.False(p.IsPlaying, $"{what}: reported playing while its device is unreachable");
-            if (!playing)
-            {
-                Assert.False(p.IsPlaying, $"{what}: a paused session plays");
-                Assert.True(p.FrozenAtUtc is null, $"{what}: a paused session has a freeze time");
-                Assert.Equal(Math.Clamp(position, 0, duration ?? long.MaxValue), p.PositionMs);
-                cases++;
-                continue;
-            }
+                                Assert.True(p.PositionMs >= 0 && (duration is not { } d || p.PositionMs <= d), $"{what}: position {p.PositionMs} out of [0, duration]");
+                                if (since is not null)
+                                    Assert.False(p.IsPlaying, $"{what}: reported playing while its device is unreachable");
+                                if (!playing)
+                                {
+                                    Assert.False(p.IsPlaying, $"{what}: a paused session plays");
+                                    Assert.True(p.FrozenAtUtc is null, $"{what}: a paused session has a freeze time");
+                                    Assert.Equal(Math.Clamp(position, 0, duration ?? long.MaxValue), p.PositionMs);
+                                    cases++;
+                                    continue;
+                                }
 
-            if (p.IsPlaying)
-            {
-                Assert.True(p.FrozenAtUtc is null, $"{what}: playing but frozen");
-                var later = PlaybackRules.Project(position, Reported, duration, playing, rate, now + TimeSpan.FromMilliseconds(500), since);
-                Assert.True(later.PositionMs >= p.PositionMs, $"{what}: position ran backwards {p.PositionMs} -> {later.PositionMs}");
-            }
-            else
-            {
-                Assert.True(p.FrozenAtUtc is { } frozen && frozen >= Reported && frozen <= now,
-                    $"{what}: freeze time {p.FrozenAtUtc} outside [report, now]");
-                foreach (var further in Elapsed)
-                {
-                    var after = PlaybackRules.Project(position, Reported, duration, playing, rate, now + further, since);
-                    Assert.True(after == p, $"{what}: frozen at {p.PositionMs}@{p.FrozenAtUtc}, {further} later {after.PositionMs}@{after.FrozenAtUtc}");
-                }
-                var remembered = PlaybackRules.Project(p.PositionMs, p.FrozenAtUtc!.Value, duration, false, rate, now + TimeSpan.FromHours(2), null);
-                Assert.True(remembered.PositionMs == p.PositionMs, $"{what}: written back as {p.PositionMs}, read back as {remembered.PositionMs}");
-            }
-            cases++;
-        }
+                                if (p.IsPlaying)
+                                {
+                                    Assert.True(p.FrozenAtUtc is null, $"{what}: playing but frozen");
+                                    var later = PlaybackRules.Project(position, Reported, duration, playing, rate, now + TimeSpan.FromMilliseconds(500), since);
+                                    Assert.True(later.PositionMs >= p.PositionMs, $"{what}: position ran backwards {p.PositionMs} -> {later.PositionMs}");
+                                }
+                                else
+                                {
+                                    Assert.True(p.FrozenAtUtc is { } frozen && frozen >= Reported && frozen <= now,
+                                        $"{what}: freeze time {p.FrozenAtUtc} outside [report, now]");
+                                    foreach (var further in Elapsed)
+                                    {
+                                        var after = PlaybackRules.Project(position, Reported, duration, playing, rate, now + further, since);
+                                        Assert.True(after == p, $"{what}: frozen at {p.PositionMs}@{p.FrozenAtUtc}, {further} later {after.PositionMs}@{after.FrozenAtUtc}");
+                                    }
+                                    var remembered = PlaybackRules.Project(p.PositionMs, p.FrozenAtUtc!.Value, duration, false, rate, now + TimeSpan.FromHours(2), null);
+                                    Assert.True(remembered.PositionMs == p.PositionMs, $"{what}: written back as {p.PositionMs}, read back as {remembered.PositionMs}");
+                                }
+                                cases++;
+                            }
         Assert.True(cases > 10_000, $"only {cases} cases");
     }
 
@@ -110,16 +110,16 @@ public sealed class PlaybackRulesInvariantTests
         double[] rates = [double.Epsilon, 1e-300, 1e-12, 1e-3, 0.5, 1, 16, 1e300];
         TimeSpan[] since = [TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromDays(365), TimeSpan.FromDays(3650)];
         foreach (var d in durations)
-        foreach (var r in rates)
-        foreach (var s in since)
-        foreach (var playing in new[] { true, false })
-        foreach (DateTime? unreachable in new DateTime?[] { null, Reported, Reported + s })
-        {
-            var duration = PlaybackRules.NormalizeDuration(d);
-            var rate = PlaybackRules.NormalizeRate(r);
-            var p = PlaybackRules.Project(0, Reported, duration, playing, rate, Reported + s, unreachable);
-            Assert.InRange(p.PositionMs, 0, duration ?? long.MaxValue);
-        }
+            foreach (var r in rates)
+                foreach (var s in since)
+                    foreach (var playing in new[] { true, false })
+                        foreach (DateTime? unreachable in new DateTime?[] { null, Reported, Reported + s })
+                        {
+                            var duration = PlaybackRules.NormalizeDuration(d);
+                            var rate = PlaybackRules.NormalizeRate(r);
+                            var p = PlaybackRules.Project(0, Reported, duration, playing, rate, Reported + s, unreachable);
+                            Assert.InRange(p.PositionMs, 0, duration ?? long.MaxValue);
+                        }
     }
 
     [Fact]

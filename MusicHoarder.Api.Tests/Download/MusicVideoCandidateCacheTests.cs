@@ -104,21 +104,21 @@ public class MusicVideoCandidateCacheTests
 
     private static SongMetadata Song(int id, Guid? owner = null, DateTime? acquired = null,
         EnrichmentStatus status = EnrichmentStatus.Matched) => new()
-    {
-        Id = id,
-        OwnerUserId = owner ?? Admin,
-        SourcePath = $"/src/{id}.opus",
-        FileName = $"{id}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = Now,
-        IndexedAtUtc = Now,
-        AcquiredAtUtc = acquired ?? Now.AddDays(-1),
-        EnrichmentStatus = status,
-        Artist = "Artist",
-        Title = $"Title {id}",
-        DurationSeconds = 200,
-    };
+        {
+            Id = id,
+            OwnerUserId = owner ?? Admin,
+            SourcePath = $"/src/{id}.opus",
+            FileName = $"{id}.opus",
+            Extension = ".opus",
+            FileSizeBytes = 1,
+            LastModifiedUtc = Now,
+            IndexedAtUtc = Now,
+            AcquiredAtUtc = acquired ?? Now.AddDays(-1),
+            EnrichmentStatus = status,
+            Artist = "Artist",
+            Title = $"Title {id}",
+            DurationSeconds = 200,
+        };
 
     [Fact]
     public async Task Prefetch_searches_and_measures_a_new_song_so_the_picker_opens_on_a_list()
@@ -809,34 +809,34 @@ public class MusicVideoCandidateCacheTests
         string? sourcePath = null,
         SongAcquisitionIntent intent = SongAcquisitionIntent.Explicit,
         DateTime? likedAt = null) => new()
-    {
-        Id = id,
-        OwnerUserId = Admin,
-        SourcePath = sourcePath ?? $"/src/{id}.opus",
-        DestinationPath = $"/dst/Artist/Album/{id}.opus",
-        LibraryBuildStatus = LibraryBuildStatus.Done,
-        FileName = $"{id}.opus",
-        Extension = ".opus",
-        FileSizeBytes = 1,
-        LastModifiedUtc = Now,
-        IndexedAtUtc = acquired,
-        AcquiredAtUtc = acquired,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        AcquisitionIntent = intent,
-        LikedAtUtc = likedAt,
-        Artist = "Artist",
-        Title = $"Title {id}",
-        DurationSeconds = 200,
-    };
+        {
+            Id = id,
+            OwnerUserId = Admin,
+            SourcePath = sourcePath ?? $"/src/{id}.opus",
+            DestinationPath = $"/dst/Artist/Album/{id}.opus",
+            LibraryBuildStatus = LibraryBuildStatus.Done,
+            FileName = $"{id}.opus",
+            Extension = ".opus",
+            FileSizeBytes = 1,
+            LastModifiedUtc = Now,
+            IndexedAtUtc = acquired,
+            AcquiredAtUtc = acquired,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            AcquisitionIntent = intent,
+            LikedAtUtc = likedAt,
+            Artist = "Artist",
+            Title = $"Title {id}",
+            DurationSeconds = 200,
+        };
 
     private static SongVideoCandidateSet StoredConfidentSet(
         SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, long estimatedBytes = 50_000_000) => new()
-    {
-        SongId = song.Id,
-        QueryKey = MusicVideoCandidateCache.QueryKeyFor(song),
-        SearchedAtUtc = searchedAt,
-        NextSearchAtUtc = nextSearchAt,
-        CandidatesJson = System.Text.Json.JsonSerializer.Serialize(
+        {
+            SongId = song.Id,
+            QueryKey = MusicVideoCandidateCache.QueryKeyFor(song),
+            SearchedAtUtc = searchedAt,
+            NextSearchAtUtc = nextSearchAt,
+            CandidatesJson = System.Text.Json.JsonSerializer.Serialize(
             new[]
             {
                 new CachedVideoCandidate(
@@ -844,16 +844,16 @@ public class MusicVideoCandidateCacheTests
                     MusicVideoMotion.RealVideo, estimatedBytes, false),
             },
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-    };
+        };
 
     private static SongVideoCandidateSet StoredUnconfidentSet(
         SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, MusicVideoMotion motion = MusicVideoMotion.Static) => new()
-    {
-        SongId = song.Id,
-        QueryKey = MusicVideoCandidateCache.QueryKeyFor(song),
-        SearchedAtUtc = searchedAt,
-        NextSearchAtUtc = nextSearchAt,
-        CandidatesJson = System.Text.Json.JsonSerializer.Serialize(
+        {
+            SongId = song.Id,
+            QueryKey = MusicVideoCandidateCache.QueryKeyFor(song),
+            SearchedAtUtc = searchedAt,
+            NextSearchAtUtc = nextSearchAt,
+            CandidatesJson = System.Text.Json.JsonSerializer.Serialize(
             new[]
             {
                 new CachedVideoCandidate(
@@ -861,7 +861,7 @@ public class MusicVideoCandidateCacheTests
                     motion, motion == MusicVideoMotion.Unknown ? null : 50_000_000, false),
             },
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-    };
+        };
 
     [Fact]
     public async Task Prefetch_skips_duplicate_and_synthetic_songs()

@@ -60,14 +60,14 @@ public class MatchingInvariantTests
     {
         var checkedPairs = 0;
         foreach (var a in Names)
-        foreach (var b in Names)
-        {
-            checkedPairs++;
-            if (!CanonicalAlbumMatch.TitleMatches(a, b, Threshold) || CloseAsWholeStrings(a, b)) continue;
-            var (wa, wb) = (WordsOf(a).ToHashSet(), WordsOf(b).ToHashSet());
-            Assert.True(wa.IsSubsetOf(wb) || wb.IsSubsetOf(wa),
-                $"TitleMatches(\"{a}\", \"{b}\") held with a ratio below {Threshold} and neither word set inside the other");
-        }
+            foreach (var b in Names)
+            {
+                checkedPairs++;
+                if (!CanonicalAlbumMatch.TitleMatches(a, b, Threshold) || CloseAsWholeStrings(a, b)) continue;
+                var (wa, wb) = (WordsOf(a).ToHashSet(), WordsOf(b).ToHashSet());
+                Assert.True(wa.IsSubsetOf(wb) || wb.IsSubsetOf(wa),
+                    $"TitleMatches(\"{a}\", \"{b}\") held with a ratio below {Threshold} and neither word set inside the other");
+            }
         Assert.Equal(Names.Count * Names.Count, checkedPairs);
     }
 
@@ -75,9 +75,9 @@ public class MatchingInvariantTests
     public void Below_the_ratio_a_match_means_one_name_is_the_other_plus_whole_words()
     {
         foreach (var a in Names)
-        foreach (var b in Names)
-            Assert.True(CanonicalAlbumMatch.TitleMatches(a, b, Threshold) == DocumentedResemblance(a, b),
-                $"TitleMatches(\"{a}\", \"{b}\") disagrees with 'close, or one is the other plus whole words'");
+            foreach (var b in Names)
+                Assert.True(CanonicalAlbumMatch.TitleMatches(a, b, Threshold) == DocumentedResemblance(a, b),
+                    $"TitleMatches(\"{a}\", \"{b}\") disagrees with 'close, or one is the other plus whole words'");
     }
 
     [Fact]
@@ -112,11 +112,11 @@ public class MatchingInvariantTests
     public void TitleMatches_and_SameArtist_are_symmetric()
     {
         foreach (var a in Names)
-        foreach (var b in Names)
-        {
-            Assert.Equal(CanonicalAlbumMatch.TitleMatches(a, b, Threshold), CanonicalAlbumMatch.TitleMatches(b, a, Threshold));
-            Assert.Equal(CanonicalAlbumMatch.SameArtist(a, b, Threshold), CanonicalAlbumMatch.SameArtist(b, a, Threshold));
-        }
+            foreach (var b in Names)
+            {
+                Assert.Equal(CanonicalAlbumMatch.TitleMatches(a, b, Threshold), CanonicalAlbumMatch.TitleMatches(b, a, Threshold));
+                Assert.Equal(CanonicalAlbumMatch.SameArtist(a, b, Threshold), CanonicalAlbumMatch.SameArtist(b, a, Threshold));
+            }
     }
 
     [Fact]
@@ -134,13 +134,13 @@ public class MatchingInvariantTests
         string?[] specials = [null, "", "   ", "¥$", "Various Artists", "VA", "Various"];
         var distinctWordNames = Names.Where(n => WordsOf(n).Distinct().Count() == WordsOf(n).Length).Cast<string?>().Concat(specials).ToList();
         foreach (var a in distinctWordNames)
-        foreach (var b in distinctWordNames)
-        {
-            Assert.True(CanonicalAlbumMatch.TitleMatches(a, b, Threshold) == CanonicalAlbumMatch.TitleMatches(b, a, Threshold),
-                $"TitleMatches is symmetric on (\"{a}\", \"{b}\")");
-            Assert.True(CanonicalAlbumMatch.SameArtist(a, b, Threshold) == CanonicalAlbumMatch.SameArtist(b, a, Threshold),
-                $"SameArtist is symmetric on (\"{a}\", \"{b}\")");
-        }
+            foreach (var b in distinctWordNames)
+            {
+                Assert.True(CanonicalAlbumMatch.TitleMatches(a, b, Threshold) == CanonicalAlbumMatch.TitleMatches(b, a, Threshold),
+                    $"TitleMatches is symmetric on (\"{a}\", \"{b}\")");
+                Assert.True(CanonicalAlbumMatch.SameArtist(a, b, Threshold) == CanonicalAlbumMatch.SameArtist(b, a, Threshold),
+                    $"SameArtist is symmetric on (\"{a}\", \"{b}\")");
+            }
     }
 
     [Fact]
@@ -150,21 +150,21 @@ public class MatchingInvariantTests
         string?[] pool = [null, "Die Man", "Die Man (Remix)", "Love", "Kaiser", "Bye", "Manen", "Die Man Love"];
         var cases = 0;
         foreach (var album in albums)
-        foreach (var owned in InvariantKit.Sequences(pool, 2))
-        foreach (var candidates in InvariantKit.Sequences(pool, 2))
-        {
-            cases++;
-            var withoutTitleTracks = candidates
-                .Where(c => string.IsNullOrWhiteSpace(c) || !CanonicalAlbumMatch.TitleMatches(album, c, Threshold))
-                .ToArray();
-            Assert.True(
-                CanonicalAlbumMatch.SharesATrack(album, owned, candidates, Threshold)
-                    == CanonicalAlbumMatch.SharesATrack(album, owned, withoutTitleTracks, Threshold),
-                $"a track resembling album \"{album}\" changed SharesATrack for owned [{string.Join(", ", owned)}] / candidates [{string.Join(", ", candidates)}]");
-            if (withoutTitleTracks.All(string.IsNullOrWhiteSpace))
-                Assert.False(CanonicalAlbumMatch.SharesATrack(album, owned, candidates, Threshold),
-                    $"a tracklist of title tracks proved album \"{album}\"");
-        }
+            foreach (var owned in InvariantKit.Sequences(pool, 2))
+                foreach (var candidates in InvariantKit.Sequences(pool, 2))
+                {
+                    cases++;
+                    var withoutTitleTracks = candidates
+                        .Where(c => string.IsNullOrWhiteSpace(c) || !CanonicalAlbumMatch.TitleMatches(album, c, Threshold))
+                        .ToArray();
+                    Assert.True(
+                        CanonicalAlbumMatch.SharesATrack(album, owned, candidates, Threshold)
+                            == CanonicalAlbumMatch.SharesATrack(album, owned, withoutTitleTracks, Threshold),
+                        $"a track resembling album \"{album}\" changed SharesATrack for owned [{string.Join(", ", owned)}] / candidates [{string.Join(", ", candidates)}]");
+                    if (withoutTitleTracks.All(string.IsNullOrWhiteSpace))
+                        Assert.False(CanonicalAlbumMatch.SharesATrack(album, owned, candidates, Threshold),
+                            $"a tracklist of title tracks proved album \"{album}\"");
+                }
         Assert.Equal(albums.Length * 73 * 73, cases);
     }
 
@@ -173,14 +173,14 @@ public class MatchingInvariantTests
     {
         var shortNames = Names.Where(n => WordsOf(n).Length <= 2).ToList();
         foreach (var a in shortNames)
-        foreach (var b in Names)
-        {
-            Assert.Equal(ArtistNameMatch.SameSpelling(a, b, Threshold), ArtistNameMatch.SameSpelling(b, a, Threshold));
-            var plusWords = WordsOf(b).Length > WordsOf(a).Length && SubMultiset(WordsOf(a), WordsOf(b));
-            if (plusWords)
-                Assert.True(ArtistNameMatch.SameSpelling(a, b, Threshold) == CloseAsWholeStrings(a, b),
-                    $"SameSpelling(\"{a}\", \"{b}\") accepted a name plus whole words below the ratio");
-        }
+            foreach (var b in Names)
+            {
+                Assert.Equal(ArtistNameMatch.SameSpelling(a, b, Threshold), ArtistNameMatch.SameSpelling(b, a, Threshold));
+                var plusWords = WordsOf(b).Length > WordsOf(a).Length && SubMultiset(WordsOf(a), WordsOf(b));
+                if (plusWords)
+                    Assert.True(ArtistNameMatch.SameSpelling(a, b, Threshold) == CloseAsWholeStrings(a, b),
+                        $"SameSpelling(\"{a}\", \"{b}\") accepted a name plus whole words below the ratio");
+            }
         Assert.False(ArtistNameMatch.SameSpelling("Daft Punk", "Daft Punk Tribute Orchestra", Threshold));
         Assert.True(CanonicalAlbumMatch.SameArtist("Daft Punk", "Daft Punk Tribute Orchestra", Threshold));
     }
@@ -248,12 +248,12 @@ public class MatchingInvariantTests
             .ToArray();
         var cases = 0;
         foreach (var releases in InvariantKit.Subsets(pool))
-        foreach (var owned in InvariantKit.Sequences(songPool, 2))
-        {
-            cases++;
-            var nonFill = owned.Where(s => s.Intent != SongAcquisitionIntent.AlbumFill).ToArray();
-            Assert.Equal(ArtistDiscography.ProvesIdentity(releases, nonFill), ArtistDiscography.ProvesIdentity(releases, owned));
-        }
+            foreach (var owned in InvariantKit.Sequences(songPool, 2))
+            {
+                cases++;
+                var nonFill = owned.Where(s => s.Intent != SongAcquisitionIntent.AlbumFill).ToArray();
+                Assert.Equal(ArtistDiscography.ProvesIdentity(releases, nonFill), ArtistDiscography.ProvesIdentity(releases, owned));
+            }
         Assert.Equal(32 * (1 + 24 + (24 * 24)), cases);
     }
 

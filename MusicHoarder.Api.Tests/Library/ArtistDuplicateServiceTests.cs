@@ -1203,21 +1203,21 @@ public class ArtistDuplicateServiceTests
         Guid? owner = null,
         LibraryBuildStatus buildStatus = LibraryBuildStatus.Pending,
         string? destinationPath = null) => new()
-    {
-        OwnerUserId = owner ?? Owner,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        AlbumArtist = albumArtist,
-        Artists = artists,
-        ArtistMusicBrainzIds = artistMbids,
-        AlbumArtistMusicBrainzId = albumArtistMbid,
-        Title = Path.GetFileNameWithoutExtension(sourcePath),
-        LibraryBuildStatus = buildStatus,
-        DestinationPath = destinationPath,
-    };
+        {
+            OwnerUserId = owner ?? Owner,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            AlbumArtist = albumArtist,
+            Artists = artists,
+            ArtistMusicBrainzIds = artistMbids,
+            AlbumArtistMusicBrainzId = albumArtistMbid,
+            Title = Path.GetFileNameWithoutExtension(sourcePath),
+            LibraryBuildStatus = buildStatus,
+            DestinationPath = destinationPath,
+        };
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run fast, path-scoped local checks (compose drift, affected .NET builds, and frontend
-# format/lint/typecheck) before pushing so common failures show up before CI.
+# Run fast, path-scoped local checks (compose drift, affected .NET builds & formatting, and
+# frontend format/lint/typecheck) before pushing so common failures show up before CI.
 # CI still runs everything; this only fails earlier.
 # Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
 # or manually via `bash scripts/install-git-hooks.sh`.
@@ -36,6 +36,8 @@ done
 declare -A seen_paths=()
 declare -A dotnet_targets=()
 check_compose_drift=0
+cs_sln=()
+cs_perf=()
 frontend=()
 frontend_deleted_code=0
 
@@ -63,12 +65,20 @@ for file in "${changed[@]}"; do
     perf/seed/*)
       add_dotnet_target "perf/seed/MusicHoarder.PerfSeed.csproj"
       ;;
-    Directory.Build.props|global.json)
+    Directory.Build.props|global.json|.editorconfig)
       add_dotnet_target "MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj"
       add_dotnet_target "MusicHoarder.AppHost/MusicHoarder.AppHost.csproj"
       add_dotnet_target "perf/seed/MusicHoarder.PerfSeed.csproj"
       ;;
   esac
+
+  if [[ $file == *.cs && -f $root/$file && $file != MusicHoarder.Api/Persistence/Migrations/* ]]; then
+    if [[ $file == perf/seed/* ]]; then
+      cs_perf+=("$file")
+    else
+      cs_sln+=("$file")
+    fi
+  fi
 
   if [[ $file == frontend/* ]]; then
     if [[ -f $root/$file ]]; then
@@ -79,10 +89,11 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || ${#dotnet_targets[@]} || ${#frontend[@]} || frontend_deleted_code)) || exit 0
+((check_compose_drift || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code)) || exit 0
 
 failed=0
 frontend_failed=0
+dotnet_format_failed=0
 
 step() {
   local name=$1; shift
@@ -99,15 +110,29 @@ if ((check_compose_drift)); then
   step compose-drift bash "$root/scripts/check-aspire-compose-drift.sh" || true
 fi
 
-if ((${#dotnet_targets[@]})); then
+if ((${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]})); then
   if ! command -v dotnet >/dev/null 2>&1; then
     echo "pre-push: dotnet SDK not found on PATH" >&2
     failed=1
   else
-    mapfile -t sorted_dotnet_targets < <(printf '%s\n' "${!dotnet_targets[@]}" | sort)
-    for proj in "${sorted_dotnet_targets[@]}"; do
-      step "dotnet-build ($proj)" dotnet build "$root/$proj" --nologo || true
-    done
+    cd "$root"
+    if ((${#dotnet_targets[@]})); then
+      mapfile -t sorted_dotnet_targets < <(printf '%s\n' "${!dotnet_targets[@]}" | sort)
+      for proj in "${sorted_dotnet_targets[@]}"; do
+        step "dotnet-build ($proj)" dotnet build "$root/$proj" --nologo || true
+      done
+    fi
+    if ((${#cs_sln[@]} || ${#cs_perf[@]})); then
+      if ! git diff --quiet HEAD -- "${cs_sln[@]}" "${cs_perf[@]}"; then
+        echo "pre-push: some of these C# files have uncommitted changes; checking the working tree copies" >&2
+      fi
+      if ((${#cs_sln[@]})); then
+        step dotnet-format dotnet format whitespace MusicHoarder.slnx --verify-no-changes --include "${cs_sln[@]}" || dotnet_format_failed=1
+      fi
+      if ((${#cs_perf[@]})); then
+        step dotnet-format-perf dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes --include "${cs_perf[@]}" || dotnet_format_failed=1
+      fi
+    fi
   fi
 fi
 
@@ -162,8 +187,13 @@ if ((${#frontend[@]} || frontend_deleted_code)); then
 fi
 
 if ((failed)); then
-  if ((frontend_failed)); then
-    echo "pre-push: fix the above (cd frontend && bun run format formats), or push with --no-verify to let CI judge" >&2
+  hints=()
+  ((frontend_failed)) && hints+=("cd frontend && bun run format")
+  ((dotnet_format_failed)) && hints+=("dotnet format whitespace MusicHoarder.slnx && dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj")
+  if ((${#hints[@]} == 2)); then
+    echo "pre-push: fix the above (${hints[0]}; ${hints[1]}), or push with --no-verify to let CI judge" >&2
+  elif ((${#hints[@]} == 1)); then
+    echo "pre-push: fix the above (${hints[0]}), or push with --no-verify to let CI judge" >&2
   else
     echo "pre-push: fix the above, or push with --no-verify to let CI judge" >&2
   fi

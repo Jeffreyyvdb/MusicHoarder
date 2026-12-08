@@ -88,71 +88,71 @@ public class SharingInvariantTests
         var cases = 0;
         var songIds = Songs.Select(s => s.Id).Append(99).ToArray();
         foreach (var caller in Callers)
-        foreach (var songId in songIds)
-        foreach (var action in new[] { "like", "unlike", "played" })
-        foreach (var prior in new[] { false, true })
-        {
-            cases++;
-            var options = Seed(prior, caller.Id);
-            var before = await ReadState(options);
-            var navidrome = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            IResult result;
-            await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(caller)))
-            {
-                var scope = TestLibraryScope.For(caller);
-                var accessor = new TestCurrentUserAccessor(caller);
-                result = action switch
-                {
-                    "like" => await SongsEndpoints.LikeSong(songId, db, scope, accessor, navidrome, sync, new RecordingSpotifyLikeTrigger(), default),
-                    "unlike" => await SongsEndpoints.UnlikeSong(songId, db, scope, accessor, navidrome, sync, new RecordingSpotifyLikeTrigger(), default),
-                    _ => await SongsEndpoints.ReportPlayed(songId, db, scope, accessor, default),
-                };
-            }
-            var after = await ReadState(options);
-            var label = $"{caller.Role}:{caller.Id.ToString()[..4]} {action} song {songId} prior={prior}";
+            foreach (var songId in songIds)
+                foreach (var action in new[] { "like", "unlike", "played" })
+                    foreach (var prior in new[] { false, true })
+                    {
+                        cases++;
+                        var options = Seed(prior, caller.Id);
+                        var before = await ReadState(options);
+                        var navidrome = new RecordingNavidromeEnqueuer();
+                        var sync = new RecordingTrackSyncEnqueuer();
+                        IResult result;
+                        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(caller)))
+                        {
+                            var scope = TestLibraryScope.For(caller);
+                            var accessor = new TestCurrentUserAccessor(caller);
+                            result = action switch
+                            {
+                                "like" => await SongsEndpoints.LikeSong(songId, db, scope, accessor, navidrome, sync, new RecordingSpotifyLikeTrigger(), default),
+                                "unlike" => await SongsEndpoints.UnlikeSong(songId, db, scope, accessor, navidrome, sync, new RecordingSpotifyLikeTrigger(), default),
+                                _ => await SongsEndpoints.ReportPlayed(songId, db, scope, accessor, default),
+                            };
+                        }
+                        var after = await ReadState(options);
+                        var label = $"{caller.Role}:{caller.Id.ToString()[..4]} {action} song {songId} prior={prior}";
 
-            var song = Songs.FirstOrDefault(s => s.Id == songId);
-            var visible = song is not null && Visible(caller.Id, song);
-            var owned = visible && song!.Owner == caller.Id;
-            var status = (result as IStatusCodeHttpResult)?.StatusCode ?? 200;
+                        var song = Songs.FirstOrDefault(s => s.Id == songId);
+                        var visible = song is not null && Visible(caller.Id, song);
+                        var owned = visible && song!.Owner == caller.Id;
+                        var status = (result as IStatusCodeHttpResult)?.StatusCode ?? 200;
 
-            if (!visible)
-            {
-                Assert.True(status == 404, $"{label}: expected 404, got {status}");
-                Assert.True(Same(before, after), $"{label}: a refused request changed state");
-                Assert.True(navidrome.Calls.Count + sync.Calls.Count == 0, $"{label}: a refused request propagated");
-                continue;
-            }
+                        if (!visible)
+                        {
+                            Assert.True(status == 404, $"{label}: expected 404, got {status}");
+                            Assert.True(Same(before, after), $"{label}: a refused request changed state");
+                            Assert.True(navidrome.Calls.Count + sync.Calls.Count == 0, $"{label}: a refused request propagated");
+                            continue;
+                        }
 
-            Assert.True(status == 200, $"{label}: expected 200, got {status}");
-            foreach (var other in before.Rows.Keys.Where(id => id != songId || !owned))
-                Assert.True(before.Rows[other] == after.Rows[other], $"{label}: song row {other} changed");
-            var otherStates = before.States.Keys.Concat(after.States.Keys).Distinct()
-                .Where(k => owned || k != (caller.Id, songId));
-            foreach (var k in otherStates)
-                Assert.True(before.States.GetValueOrDefault(k) == after.States.GetValueOrDefault(k), $"{label}: state {k} changed");
+                        Assert.True(status == 200, $"{label}: expected 200, got {status}");
+                        foreach (var other in before.Rows.Keys.Where(id => id != songId || !owned))
+                            Assert.True(before.Rows[other] == after.Rows[other], $"{label}: song row {other} changed");
+                        var otherStates = before.States.Keys.Concat(after.States.Keys).Distinct()
+                            .Where(k => owned || k != (caller.Id, songId));
+                        foreach (var k in otherStates)
+                            Assert.True(before.States.GetValueOrDefault(k) == after.States.GetValueOrDefault(k), $"{label}: state {k} changed");
 
-            var wasLiked = owned ? before.Rows[songId].Liked is not null : before.States.GetValueOrDefault((caller.Id, songId)).Liked is not null;
-            var (liked, plays, _) = owned ? after.Rows[songId] : after.States.GetValueOrDefault((caller.Id, songId));
-            var oldPlays = owned ? before.Rows[songId].Plays : before.States.GetValueOrDefault((caller.Id, songId)).Plays;
-            switch (action)
-            {
-                case "like": Assert.True(liked is not null, $"{label}: not liked"); break;
-                case "unlike": Assert.True(liked is null, $"{label}: still liked"); break;
-                default:
-                    Assert.True(plays == oldPlays + 1, $"{label}: plays {oldPlays} -> {plays}");
-                    Assert.True(after.Events == before.Events + 1, $"{label}: listening events {before.Events} -> {after.Events}");
-                    break;
-            }
-            if (!owned)
-                Assert.True(after.States.ContainsKey((caller.Id, songId)), $"{label}: no state row written");
+                        var wasLiked = owned ? before.Rows[songId].Liked is not null : before.States.GetValueOrDefault((caller.Id, songId)).Liked is not null;
+                        var (liked, plays, _) = owned ? after.Rows[songId] : after.States.GetValueOrDefault((caller.Id, songId));
+                        var oldPlays = owned ? before.Rows[songId].Plays : before.States.GetValueOrDefault((caller.Id, songId)).Plays;
+                        switch (action)
+                        {
+                            case "like": Assert.True(liked is not null, $"{label}: not liked"); break;
+                            case "unlike": Assert.True(liked is null, $"{label}: still liked"); break;
+                            default:
+                                Assert.True(plays == oldPlays + 1, $"{label}: plays {oldPlays} -> {plays}");
+                                Assert.True(after.Events == before.Events + 1, $"{label}: listening events {before.Events} -> {after.Events}");
+                                break;
+                        }
+                        if (!owned)
+                            Assert.True(after.States.ContainsKey((caller.Id, songId)), $"{label}: no state row written");
 
-            var flips = owned && (action == "like" && !wasLiked || action == "unlike" && wasLiked);
-            var expectedCalls = flips ? new[] { (songId, caller.Id) } : [];
-            Assert.True(expectedCalls.SequenceEqual(navidrome.Calls), $"{label}: navidrome calls [{string.Join(",", navidrome.Calls)}]");
-            Assert.True(expectedCalls.SequenceEqual(sync.Calls), $"{label}: sync calls [{string.Join(",", sync.Calls)}]");
-        }
+                        var flips = owned && (action == "like" && !wasLiked || action == "unlike" && wasLiked);
+                        var expectedCalls = flips ? new[] { (songId, caller.Id) } : [];
+                        Assert.True(expectedCalls.SequenceEqual(navidrome.Calls), $"{label}: navidrome calls [{string.Join(",", navidrome.Calls)}]");
+                        Assert.True(expectedCalls.SequenceEqual(sync.Calls), $"{label}: sync calls [{string.Join(",", sync.Calls)}]");
+                    }
         Assert.Equal(Callers.Length * 9 * 3 * 2, cases);
     }
 
@@ -266,9 +266,9 @@ public class SharingInvariantTests
         string[] who = ["owner", "v1", "v1-signed-in", "v2", "v3"];
         (ShareVisitKind, int?)[] kinds = [(ShareVisitKind.View, null), (ShareVisitKind.Play, 1), (ShareVisitKind.Play, 2)];
         foreach (var w1 in who) foreach (var k1 in kinds)
-        foreach (var w2 in who) foreach (var k2 in kinds)
-        foreach (var gap in new[] { TimeSpan.Zero, TimeSpan.FromMinutes(31) })
-            sequences.Add([new Beacon(w1, k1.Item1, k1.Item2, TimeSpan.Zero), new Beacon(w2, k2.Item1, k2.Item2, gap)]);
+            foreach (var w2 in who) foreach (var k2 in kinds)
+                foreach (var gap in new[] { TimeSpan.Zero, TimeSpan.FromMinutes(31) })
+                    sequences.Add([new Beacon(w1, k1.Item1, k1.Item2, TimeSpan.Zero), new Beacon(w2, k2.Item1, k2.Item2, gap)]);
 
         foreach (var seq in sequences)
         {
@@ -311,13 +311,13 @@ public class SharingInvariantTests
         Assert.Equal(2, rows.Count);
         var entity = read.Model.FindEntityType(typeof(ShareVisit))!;
         foreach (var row in rows)
-        foreach (var p in entity.GetProperties().Where(p => p.ClrType == typeof(string) && p.PropertyInfo is not null))
-        {
-            var value = (string?)p.PropertyInfo!.GetValue(row) ?? "";
-            Assert.DoesNotContain(ip, value);
-            Assert.DoesNotContain("UniqueAgentZq81", value);
-            Assert.DoesNotContain("198.51.100", value);
-        }
+            foreach (var p in entity.GetProperties().Where(p => p.ClrType == typeof(string) && p.PropertyInfo is not null))
+            {
+                var value = (string?)p.PropertyInfo!.GetValue(row) ?? "";
+                Assert.DoesNotContain(ip, value);
+                Assert.DoesNotContain("UniqueAgentZq81", value);
+                Assert.DoesNotContain("198.51.100", value);
+            }
         Assert.DoesNotContain(entity.GetProperties(), p =>
             p.Name.Contains("Ip", StringComparison.OrdinalIgnoreCase) && !p.Name.Contains("Ship", StringComparison.Ordinal)
             || p.Name.Contains("Agent", StringComparison.OrdinalIgnoreCase)
@@ -332,23 +332,23 @@ public class SharingInvariantTests
     public async Task Within_a_minute_the_recorded_count_is_what_the_two_caps_allow()
     {
         for (var shareCap = 1; shareCap <= 3; shareCap++)
-        for (var addressCap = 1; addressCap <= 3; addressCap++)
-        for (var n = 0; n <= 5; n++)
-        foreach (var sameAddress in new[] { true, false })
-        {
-            var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
-            var share = new SongShare { Id = 1, OwnerUserId = A, SongId = 1, Token = "tok", Scope = ShareScope.Album, CreatedAtUtc = Noon };
-            using var tracker = new ShareVisitTracker(new StepClock(Noon), shareCap, addressCap);
-            var recorded = 0;
-            for (var i = 0; i < n; i++)
-            {
-                await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(null));
-                var visitor = new ShareVisitor(null, sameAddress ? "198.51.100.9" : $"198.51.100.{10 + i}", $"Mozilla/5.0 Agent{i}", null);
-                if (await tracker.TryRecordAsync(db, share, ShareVisitKind.View, null, visitor, default)) recorded++;
-            }
-            var expected = Math.Min(n, Math.Min(shareCap, sameAddress ? addressCap : int.MaxValue));
-            Assert.True(expected == recorded, $"shareCap={shareCap} addressCap={addressCap} n={n} sameAddress={sameAddress}: {recorded} recorded, expected {expected}");
-        }
+            for (var addressCap = 1; addressCap <= 3; addressCap++)
+                for (var n = 0; n <= 5; n++)
+                    foreach (var sameAddress in new[] { true, false })
+                    {
+                        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+                        var share = new SongShare { Id = 1, OwnerUserId = A, SongId = 1, Token = "tok", Scope = ShareScope.Album, CreatedAtUtc = Noon };
+                        using var tracker = new ShareVisitTracker(new StepClock(Noon), shareCap, addressCap);
+                        var recorded = 0;
+                        for (var i = 0; i < n; i++)
+                        {
+                            await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(null));
+                            var visitor = new ShareVisitor(null, sameAddress ? "198.51.100.9" : $"198.51.100.{10 + i}", $"Mozilla/5.0 Agent{i}", null);
+                            if (await tracker.TryRecordAsync(db, share, ShareVisitKind.View, null, visitor, default)) recorded++;
+                        }
+                        var expected = Math.Min(n, Math.Min(shareCap, sameAddress ? addressCap : int.MaxValue));
+                        Assert.True(expected == recorded, $"shareCap={shareCap} addressCap={addressCap} n={n} sameAddress={sameAddress}: {recorded} recorded, expected {expected}");
+                    }
     }
 
     private sealed class StepClock(DateTime start) : TimeProvider

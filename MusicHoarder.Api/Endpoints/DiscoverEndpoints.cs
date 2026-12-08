@@ -230,7 +230,9 @@ public static class DiscoverEndpoints
         ISpotifyPlaylistArchive archive, IReadOnlyList<ArchivedPlaylist> playlists, TimeSpan deadline)
     {
         var lookups = playlists.Select(p => archive.GetCoverUrlAsync(p.Id, CancellationToken.None)).ToArray();
-        await Task.WhenAny(Task.WhenAll(lookups), Task.Delay(deadline));
+        using var delayCts = new CancellationTokenSource();
+        await Task.WhenAny(Task.WhenAll(lookups), Task.Delay(deadline, delayCts.Token));
+        await delayCts.CancelAsync();
         return lookups.Select(t => t.IsCompletedSuccessfully ? t.Result : null).ToArray();
     }
 

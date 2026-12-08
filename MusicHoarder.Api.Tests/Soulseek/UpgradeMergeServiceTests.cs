@@ -519,42 +519,42 @@ public class UpgradeMergeServiceTests : IDisposable
 
     private static SongMetadata TargetSong(
         int id, string sourcePath, string extension, int? bitrate, string? fingerprint = "FP-old") => new()
-    {
-        Id = id,
-        OwnerUserId = Owner,
-        SourcePath = sourcePath.Replace('\\', '/'),
-        FileSizeBytes = 1000,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = extension,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Fingerprint = fingerprint,
-        Bitrate = bitrate,
-        DurationSeconds = 200,
-        DurationMs = 200_000,
-        Artist = "Artist",
-        Title = "Song",
-        EnrichmentStatus = EnrichmentStatus.Matched,
-    };
+        {
+            Id = id,
+            OwnerUserId = Owner,
+            SourcePath = sourcePath.Replace('\\', '/'),
+            FileSizeBytes = 1000,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = extension,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Fingerprint = fingerprint,
+            Bitrate = bitrate,
+            DurationSeconds = 200,
+            DurationMs = 200_000,
+            Artist = "Artist",
+            Title = "Song",
+            EnrichmentStatus = EnrichmentStatus.Matched,
+        };
 
     private static SongMetadata ProvisionalSong(
         int id, string sourcePath, string extension, int? bitrate, string? fingerprint) => new()
-    {
-        Id = id,
-        OwnerUserId = Owner,
-        SourcePath = sourcePath.Replace('\\', '/'),
-        FileSizeBytes = 2048,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = extension,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Fingerprint = fingerprint,
-        Bitrate = bitrate,
-        DurationSeconds = 200,
-        DurationMs = 200_000,
-        Artist = "Artist",
-        Title = "Song",
-    };
+        {
+            Id = id,
+            OwnerUserId = Owner,
+            SourcePath = sourcePath.Replace('\\', '/'),
+            FileSizeBytes = 2048,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = extension,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Fingerprint = fingerprint,
+            Bitrate = bitrate,
+            DurationSeconds = 200,
+            DurationMs = 200_000,
+            Artist = "Artist",
+            Title = "Song",
+        };
 
     private static UpgradeRequest AwaitingIngest(int id, int songId, string downloadedPath) => new()
     {

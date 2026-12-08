@@ -43,18 +43,18 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
 
     internal static bool StampCovers(
         object row, Guid caller, IReadOnlyCollection<Guid> grantors, Func<int, SongMetadata?> song, Func<int, WishlistSource?> source) => row switch
-    {
-        SongMetadata s => s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId),
-        SongMusicVideo v => song(v.SongId) is { } s && (s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId)),
-        WishlistSource w => w.OwnerUserId == caller,
-        WishlistSourceTrack st => source(st.WishlistSourceId)?.OwnerUserId == caller,
-        WishlistItem i => i.OwnerUserId == caller && i.DownloadedSongId != null,
-        SpotifyTrackLibraryMatch m => m.OwnerUserId == caller && m.Source == SpotifyLibraryComparisonService.SourceLikedSync && m.SpotifyAddedAtUtc != null,
-        LibraryShareGrant g => g.GranteeUserId == caller,
-        User u => grantors.Contains(u.Id),
-        UserSongState t => t.UserId == caller,
-        _ => false,
-    };
+        {
+            SongMetadata s => s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId),
+            SongMusicVideo v => song(v.SongId) is { } s && (s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId)),
+            WishlistSource w => w.OwnerUserId == caller,
+            WishlistSourceTrack st => source(st.WishlistSourceId)?.OwnerUserId == caller,
+            WishlistItem i => i.OwnerUserId == caller && i.DownloadedSongId != null,
+            SpotifyTrackLibraryMatch m => m.OwnerUserId == caller && m.Source == SpotifyLibraryComparisonService.SourceLikedSync && m.SpotifyAddedAtUtc != null,
+            LibraryShareGrant g => g.GranteeUserId == caller,
+            User u => grantors.Contains(u.Id),
+            UserSongState t => t.UserId == caller,
+            _ => false,
+        };
 
     internal static readonly Type[] StampTables =
     [
@@ -81,9 +81,9 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         ];
         foreach (var f in fragments)
             Assert.True(sql.Contains(f, StringComparison.Ordinal), $"stamp SQL lacks: {f}");
-        Assert.Equal(fragments.Length, System.Text.RegularExpressions.Regex.Matches(sql, "\\(SELECT ").Count);
+        Assert.Equal(fragments.Length, System.Text.RegularExpressions.Regex.Count(sql, "\\(SELECT "));
         Assert.Contains("RowVersions\"", sql.Replace("\"ListVersion\"", "RowVersions\""), StringComparison.Ordinal);
-        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(sql, "\"ListVersion\"").Count);
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(sql, "\"ListVersion\""));
     }
 
     private sealed record Reads(HashSet<Type> Roots, HashSet<(Type Entity, string Member)> Members);

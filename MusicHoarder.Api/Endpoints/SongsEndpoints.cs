@@ -494,49 +494,49 @@ public static class SongsEndpoints
             var matchWarnings = DeserializeWarnings(s.MatchWarnings);
             return new
             {
-            s.Id,
-            SourcePath = hostDetails ? s.SourcePath : "",
-            s.FileName, s.Extension, s.FileSizeBytes,
-            // When the track entered the collection. A row from before that column existed (the
-            // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
-            // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
-            // the list need not carry IndexedAtUtc and LibraryBuiltAtUtc just for it.
-            AcquiredAtUtc = s.AcquiredAtUtc ?? OldestOf(s.LibraryBuiltAtUtc, s.IndexedAtUtc),
-            s.DeletedAtUtc,
-            s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
-            s.DurationSeconds, s.DurationMs,
-            s.Bitrate,
-            s.HasCoverArt,
-            // Content version for the cover URL: present only when the row says it has art, so
-            // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
-            CoverVersion = s.HasCoverArt
+                s.Id,
+                SourcePath = hostDetails ? s.SourcePath : "",
+                s.FileName, s.Extension, s.FileSizeBytes,
+                // When the track entered the collection. A row from before that column existed (the
+                // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
+                // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
+                // the list need not carry IndexedAtUtc and LibraryBuiltAtUtc just for it.
+                AcquiredAtUtc = s.AcquiredAtUtc ?? OldestOf(s.LibraryBuiltAtUtc, s.IndexedAtUtc),
+                s.DeletedAtUtc,
+                s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
+                s.DurationSeconds, s.DurationMs,
+                s.Bitrate,
+                s.HasCoverArt,
+                // Content version for the cover URL: present only when the row says it has art, so
+                // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
+                CoverVersion = s.HasCoverArt
                 ? CoverVersionStamp.ForSong(
                     s.Id, s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt,
                     s.DestinationPath, s.SourcePath, s.CoverUpdatedAtUtc)
                 : null,
-            s.HasFingerprint,
+                s.HasFingerprint,
                 s.Isrc, s.MusicBrainzId, s.MusicBrainzReleaseId, s.SpotifyId, s.AcoustIdTrackId, s.LrclibId,
-            s.Genre, s.ReleaseDate, s.Label,
-            s.EnrichmentStatus, s.MatchedBy, s.MatchConfidence,
-            MatchWarnings = matchWarnings,
-            // Released vs unreleased (leak/snippet/stem), derived from the tracker category the
-            // enrichment match already recorded — see ReleaseClassifier.
-            ReleaseClassification = ReleaseClassifier
+                s.Genre, s.ReleaseDate, s.Label,
+                s.EnrichmentStatus, s.MatchedBy, s.MatchConfidence,
+                MatchWarnings = matchWarnings,
+                // Released vs unreleased (leak/snippet/stem), derived from the tracker category the
+                // enrichment match already recorded — see ReleaseClassifier.
+                ReleaseClassification = ReleaseClassifier
                 .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId)
                 .ToString(),
-            s.OriginalMetadataCaptured,
-            s.IsDuplicate, s.DuplicateOfId,
-            s.LibraryBuildStatus,
-            DestinationPath = hostDetails ? s.DestinationPath : null,
-            LyricsStatus = s.LyricsStatus.ToString(),
-            s.HasSyncedLyrics,
-            s.HasPlainLyrics,
-            s.IsInstrumental,
-            s.HasTranscribedLyrics,
-            PreferredLyricsSource = s.PreferredLyricsSource.ToString(),
-            // How much AI is in the lyrics this row would display, plus what the timing check concluded —
-            // the badge in the player and the "timing looks off" affordance both read these.
-            LyricsProvenance = SongMetadata.ComputeLyricsProvenance(
+                s.OriginalMetadataCaptured,
+                s.IsDuplicate, s.DuplicateOfId,
+                s.LibraryBuildStatus,
+                DestinationPath = hostDetails ? s.DestinationPath : null,
+                LyricsStatus = s.LyricsStatus.ToString(),
+                s.HasSyncedLyrics,
+                s.HasPlainLyrics,
+                s.IsInstrumental,
+                s.HasTranscribedLyrics,
+                PreferredLyricsSource = s.PreferredLyricsSource.ToString(),
+                // How much AI is in the lyrics this row would display, plus what the timing check concluded —
+                // the badge in the player and the "timing looks off" affordance both read these.
+                LyricsProvenance = SongMetadata.ComputeLyricsProvenance(
                 showingTranscription:
                     s.HasTranscribedLyrics
                     && s.LyricsStatus != LyricsStatus.Instrumental
@@ -545,45 +545,45 @@ public static class SongsEndpoints
                 alignedToReference: s.TranscriptionAlignedToReference,
                 hasSyncedLyrics: !s.SyncedLyricsBlank,
                 syncOffsetMs: s.LyricsSyncOffsetMs).ToString(),
-            LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
-            s.LyricsSyncOffsetMs,
-            s.LikedAtUtc,
-            s.PlayCount,
-            s.LastPlayedAtUtc,
-            // Provenance — how the file got here, which collection asked for it, and Spotify's own
-            // save date (distinct from LikedAtUtc, which is the local heart). The save date takes
-            // the earliest of the wishlist link and the liked-songs match cache: both are Spotify
-            // timestamps, and the earliest is the real "when did I save this" moment.
-            OriginKind = origin.Kind.ToString(),
-            OriginSource = origin.Source.ToString(),
-            OriginDetail = origin.Detail,
-            SpotifyAddedAtUtc = saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
-            // Spotify's save date for the Liked Songs collection *specifically* — what the library's
-            // "Spotify Liked" filter tests and orders by. SpotifyAddedAtUtc above cannot answer that:
-            // a playlist wishlist link also carries a date (when the track entered that playlist), so
-            // a track you never saved would read as liked. Only the liked-songs link and the
-            // liked_sync match cache (already filtered to that source) contribute here.
-            SpotifyLikedAtUtc = saveDates.SaveDateFor(
+                LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
+                s.LyricsSyncOffsetMs,
+                s.LikedAtUtc,
+                s.PlayCount,
+                s.LastPlayedAtUtc,
+                // Provenance — how the file got here, which collection asked for it, and Spotify's own
+                // save date (distinct from LikedAtUtc, which is the local heart). The save date takes
+                // the earliest of the wishlist link and the liked-songs match cache: both are Spotify
+                // timestamps, and the earliest is the real "when did I save this" moment.
+                OriginKind = origin.Kind.ToString(),
+                OriginSource = origin.Source.ToString(),
+                OriginDetail = origin.Detail,
+                SpotifyAddedAtUtc = saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
+                // Spotify's save date for the Liked Songs collection *specifically* — what the library's
+                // "Spotify Liked" filter tests and orders by. SpotifyAddedAtUtc above cannot answer that:
+                // a playlist wishlist link also carries a date (when the track entered that playlist), so
+                // a track you never saved would read as liked. Only the liked-songs link and the
+                // liked_sync match cache (already filtered to that source) contribute here.
+                SpotifyLikedAtUtc = saveDates.SaveDateFor(
                 s.Id, s.SpotifyId,
                 origin.Source == SongOriginSource.SpotifyLiked ? origin.SpotifyAddedAtUtc : null),
-            s.HasMusicVideo,
-            // Whether the owner asked for this track or album completion added it. Unlike the derived
-            // Origin* fields above this is a stored column, so it's the one "My music" filters on.
-            // Kept as a string alongside IsAlbumFill below: shipped Android builds read this name.
-            AcquisitionIntent = s.AcquisitionIntent.ToString(),
-            // Two facts both clients used to work out for themselves — from a stringly-typed enum and
-            // from a status-plus-path pair, each with its own number-or-name handling. They are
-            // decided here now, so "is this built" and "did album completion add this" have one
-            // definition instead of one per client. Both were already computed server-side for rows
-            // shared with you (SharedSongRowDto) and in the duplicates projection; emitting them for
-            // your own rows too is what removes the asymmetry, not just the duplication.
-            //
-            // The clients keep their old derivations as a fallback, because a phone from the Play
-            // Store can be newer than the self-hosted server it talks to. Those fallbacks can go once
-            // no supported server predates this field.
-            IsAlbumFill = s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
-            IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
-        };
+                s.HasMusicVideo,
+                // Whether the owner asked for this track or album completion added it. Unlike the derived
+                // Origin* fields above this is a stored column, so it's the one "My music" filters on.
+                // Kept as a string alongside IsAlbumFill below: shipped Android builds read this name.
+                AcquisitionIntent = s.AcquisitionIntent.ToString(),
+                // Two facts both clients used to work out for themselves — from a stringly-typed enum and
+                // from a status-plus-path pair, each with its own number-or-name handling. They are
+                // decided here now, so "is this built" and "did album completion add this" have one
+                // definition instead of one per client. Both were already computed server-side for rows
+                // shared with you (SharedSongRowDto) and in the duplicates projection; emitting them for
+                // your own rows too is what removes the asymmetry, not just the duplication.
+                //
+                // The clients keep their old derivations as a fallback, because a phone from the Play
+                // Store can be newer than the self-hosted server it talks to. Those fallbacks can go once
+                // no supported server predates this field.
+                IsAlbumFill = s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
+                IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
+            };
         }).ToList();
 
         // Anything shared with the caller, appended after their own rows. `includeDeleted` and
@@ -748,9 +748,7 @@ public static class SongsEndpoints
         // A song that never had its first fetch belongs to the normal fetch path, not the re-check one.
         var updated = song.IsReadyForLyricsFetch
             ? await orchestrator.FetchLyricsForSongAsync(id, ct)
-            : song.IsLyricsRecheckCandidate
-                ? await orchestrator.RecheckLyricsForSongAsync(id, force: true, ct)
-                : false;
+            : song.IsLyricsRecheckCandidate && await orchestrator.RecheckLyricsForSongAsync(id, force: true, ct);
 
         if (!updated && !song.IsReadyForLyricsFetch && !song.IsLyricsRecheckCandidate)
         {

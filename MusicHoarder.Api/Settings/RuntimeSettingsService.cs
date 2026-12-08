@@ -33,10 +33,7 @@ public sealed class RuntimeSettingsService : IRuntimeSettingsService
         _lyricsTimingOptions = lyricsTimingOptions;
         _providerRegistry = providerRegistry;
 
-        if (_providerRegistry is not null)
-        {
-            _providerRegistry.Changed += OnProviderChanged;
-        }
+        _providerRegistry?.Changed += OnProviderChanged;
     }
 
     private void OnProviderChanged(ProviderCategory category)

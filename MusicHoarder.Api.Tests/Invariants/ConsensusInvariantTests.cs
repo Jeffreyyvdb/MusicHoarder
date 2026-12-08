@@ -46,9 +46,9 @@ public class ConsensusInvariantTests
             ("d200", "Song", 200), ("d206", "Song", 206), ("d212", "Song", 212), ("other", "Completely Different", 200),
         };
         foreach (var id in identities)
-        foreach (var rec in new[] { EnrichmentStatus.Matched, EnrichmentStatus.NeedsReview })
-        foreach (var conf in new[] { 0.9, 0.3 })
-            specs.Add(Matched($"{id.Label}/{rec}/{conf}", id.Title, id.Duration, rec, conf, []));
+            foreach (var rec in new[] { EnrichmentStatus.Matched, EnrichmentStatus.NeedsReview })
+                foreach (var conf in new[] { 0.9, 0.3 })
+                    specs.Add(Matched($"{id.Label}/{rec}/{conf}", id.Title, id.Duration, rec, conf, []));
         specs.Add(Matched("d200/Matched/0.9/title_mismatch", "Song", 200, EnrichmentStatus.Matched, 0.9, ["title_mismatch"]));
         specs.Add(Matched("d200/Matched/0.9/identity_unverified", "Song", 200, EnrichmentStatus.Matched, 0.9, ["identity_unverified"]));
         specs.Add(Matched("d200/Matched/0.9/multiple_candidates", "Song", 200, EnrichmentStatus.Matched, 0.9, ["multiple_candidates"]));
@@ -181,14 +181,14 @@ public class ConsensusInvariantTests
             .ToList();
         var violations = new List<string>();
         foreach (var combo in AllCombinations(small, Providers.Length))
-        foreach (var enabled in subsets)
-        {
-            var all = Attempts(combo, now);
-            var full = Song(all).ComputeSummaryStatus(enabled);
-            var onlyEnabled = Song(all.Where(a => enabled.Contains(a.Provider))).ComputeSummaryStatus(enabled);
-            if (full != onlyEnabled)
-                violations.Add($"enabled {{{string.Join(",", enabled)}}}: {Describe(combo)} gives {full} but {onlyEnabled} without the disabled attempts");
-        }
+            foreach (var enabled in subsets)
+            {
+                var all = Attempts(combo, now);
+                var full = Song(all).ComputeSummaryStatus(enabled);
+                var onlyEnabled = Song(all.Where(a => enabled.Contains(a.Provider))).ComputeSummaryStatus(enabled);
+                if (full != onlyEnabled)
+                    violations.Add($"enabled {{{string.Join(",", enabled)}}}: {Describe(combo)} gives {full} but {onlyEnabled} without the disabled attempts");
+            }
 
         Assert.True(violations.Count == 0, "a disabled provider's attempts never change the summary:\n" + string.Join("\n", violations.Take(20)));
     }

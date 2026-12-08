@@ -75,10 +75,10 @@ public class AlbumHealInvariantTests
             var textPairs = ExistingText.SelectMany(e => IncomingText.Select(i => ((object?)e, (object?)i))).ToArray();
             var intPairs = ExistingInt.SelectMany(e => IncomingInt.Select(i => ((object?)e, (object?)i))).ToArray();
             for (var t = 0; t < textPairs.Length; t++)
-            for (var n = 0; n < intPairs.Length; n++)
-                yield return subset
-                    .Select(f => IntFields.Contains(f) ? (f, intPairs[n].Item1, intPairs[n].Item2) : (f, textPairs[t].Item1, textPairs[t].Item2))
-                    .ToArray();
+                for (var n = 0; n < intPairs.Length; n++)
+                    yield return subset
+                        .Select(f => IntFields.Contains(f) ? (f, intPairs[n].Item1, intPairs[n].Item2) : (f, textPairs[t].Item1, textPairs[t].Item2))
+                        .ToArray();
         }
     }
 
@@ -88,30 +88,30 @@ public class AlbumHealInvariantTests
         var violations = new List<string>();
         var cases = 0;
         foreach (var assignment in Assignments())
-        foreach (var agreeing in new[] { 1, 2 })
-        foreach (var confidence in new[] { 0.5, 0.99 })
-        foreach (var corroborated in new IReadOnlySet<string>?[] { null, new HashSet<string>(), new HashSet<string>(TextFields.Concat(IntFields)) })
-        foreach (var healed in new[] { true, false })
-        {
-            cases++;
-            var song = NewSong(healed);
-            foreach (var (field, existing, _) in assignment)
-                SongProp(field).SetValue(song, existing);
-            var winner = Winner(assignment.ToDictionary(a => a.Field, a => a.Incoming));
+            foreach (var agreeing in new[] { 1, 2 })
+                foreach (var confidence in new[] { 0.5, 0.99 })
+                    foreach (var corroborated in new IReadOnlySet<string>?[] { null, new HashSet<string>(), new HashSet<string>(TextFields.Concat(IntFields)) })
+                        foreach (var healed in new[] { true, false })
+                        {
+                            cases++;
+                            var song = NewSong(healed);
+                            foreach (var (field, existing, _) in assignment)
+                                SongProp(field).SetValue(song, existing);
+                            var winner = Winner(assignment.ToDictionary(a => a.Field, a => a.Incoming));
 
-            MetadataMerger.ApplyMatch(song, winner, confidence, agreeing, 0.9, null, corroborated);
+                            MetadataMerger.ApplyMatch(song, winner, confidence, agreeing, 0.9, null, corroborated);
 
-            if (!healed)
-                continue;
-            foreach (var (field, existing, incoming) in assignment)
-            {
-                var after = SongProp(field).GetValue(song);
-                if (Present(existing) && !Equals(after, existing))
-                    violations.Add($"{field}: healed '{existing}' overwritten by '{after}' (agreeing {agreeing}, conf {confidence}, corroborated {(corroborated is null ? "null" : corroborated.Count.ToString())})");
-                if (!Present(existing) && Present(incoming) && !Equals(after, incoming))
-                    violations.Add($"{field}: empty healed field '{existing}' not filled with '{incoming}' (got '{after}')");
-            }
-        }
+                            if (!healed)
+                                continue;
+                            foreach (var (field, existing, incoming) in assignment)
+                            {
+                                var after = SongProp(field).GetValue(song);
+                                if (Present(existing) && !Equals(after, existing))
+                                    violations.Add($"{field}: healed '{existing}' overwritten by '{after}' (agreeing {agreeing}, conf {confidence}, corroborated {(corroborated is null ? "null" : corroborated.Count.ToString())})");
+                                if (!Present(existing) && Present(incoming) && !Equals(after, incoming))
+                                    violations.Add($"{field}: empty healed field '{existing}' not filled with '{incoming}' (got '{after}')");
+                            }
+                        }
 
         Assert.True(cases > 10_000, $"{cases} cases");
         Assert.True(violations.Count == 0,

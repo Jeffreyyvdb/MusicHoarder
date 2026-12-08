@@ -55,7 +55,8 @@ public class MetadataMergerTests
         song.HealAlbumIdentity(new MusicHoarder.Api.Library.AlbumIdentity(
             "Healed Album", "Artist", 2019, false, 2, "Album", null, "release-healed", null, null), DateTime.UtcNow);
         var winner = Winner(artist: "Artist", title: "Title", year: 2018, album: "Provider Album", totalDiscs: 1,
-            releaseTypePrimary: "Single", releaseGroupId: "group-1") with { MusicBrainzReleaseId = "release-provider" };
+            releaseTypePrimary: "Single", releaseGroupId: "group-1") with
+        { MusicBrainzReleaseId = "release-provider" };
 
         var changes = MetadataMerger.ApplyMatch(song, winner, 0.99, 3, AutoUpgrade, warningsJson: null,
             corroboratedFields: Fields("Album", "Year", "TotalDiscs", "ReleaseTypePrimary"));

@@ -399,20 +399,20 @@ public class SongProvenanceTests
 
     private static SongMetadata Song(
         string sourcePath, string title, SongAcquisitionIntent intent = SongAcquisitionIntent.Explicit) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Title = title,
-        Artist = "Daft Punk",
-        AlbumArtist = "Daft Punk",
-        Album = "Discovery",
-        AcquisitionIntent = intent,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Title = title,
+            Artist = "Daft Punk",
+            AlbumArtist = "Daft Punk",
+            Album = "Discovery",
+            AcquisitionIntent = intent,
+        };
 
     private static MusicHoarderDbContext NewContext()
     {

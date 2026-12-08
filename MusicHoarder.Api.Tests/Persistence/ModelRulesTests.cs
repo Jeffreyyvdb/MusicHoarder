@@ -54,18 +54,18 @@ public class ModelRulesTests
         var found = new List<string>();
         var unprotected = new List<string>();
         foreach (var entity in db.Model.GetEntityTypes())
-        foreach (var property in entity.GetProperties())
-        {
-            if (property.ClrType != typeof(string) || !CredentialName.IsMatch(property.Name)
-                || property.Name.EndsWith("Hash", StringComparison.Ordinal))
-                continue;
-            var key = $"{entity.ClrType.Name}.{property.Name}";
-            if (NotACredential.ContainsKey(key))
-                continue;
-            found.Add(key);
-            if (property.GetValueConverter() is not ProtectedStringConverter)
-                unprotected.Add(key);
-        }
+            foreach (var property in entity.GetProperties())
+            {
+                if (property.ClrType != typeof(string) || !CredentialName.IsMatch(property.Name)
+                    || property.Name.EndsWith("Hash", StringComparison.Ordinal))
+                    continue;
+                var key = $"{entity.ClrType.Name}.{property.Name}";
+                if (NotACredential.ContainsKey(key))
+                    continue;
+                found.Add(key);
+                if (property.GetValueConverter() is not ProtectedStringConverter)
+                    unprotected.Add(key);
+            }
 
         Assert.True(found.Count >= 5, $"The credential column scan found only {found.Count} (expected the Spotify trio, InstanceSetting.SecretValue and YouTubeCookieJar.Content); the name pattern has drifted from the model.");
         Assert.True(
@@ -84,18 +84,18 @@ public class ModelRulesTests
 
         var missing = new List<string>();
         foreach (var entity in db.Model.GetEntityTypes())
-        foreach (var property in entity.GetProperties())
-        {
-            if (property.GetValueConverter() is not ProtectedStringConverter)
-                continue;
-            var key = $"{entity.ClrType.Name}.{property.Name}";
-            if (NoLegacyRows.ContainsKey(key))
-                continue;
-            // Found by the legacy-row query and marked modified on each row it found.
-            if (!legacySource.Contains($"s.{property.Name} != null", StringComparison.Ordinal)
-                || !legacySource.Contains($"Property(s => s.{property.Name}).IsModified = true", StringComparison.Ordinal))
-                missing.Add(key);
-        }
+            foreach (var property in entity.GetProperties())
+            {
+                if (property.GetValueConverter() is not ProtectedStringConverter)
+                    continue;
+                var key = $"{entity.ClrType.Name}.{property.Name}";
+                if (NoLegacyRows.ContainsKey(key))
+                    continue;
+                // Found by the legacy-row query and marked modified on each row it found.
+                if (!legacySource.Contains($"s.{property.Name} != null", StringComparison.Ordinal)
+                    || !legacySource.Contains($"Property(s => s.{property.Name}).IsModified = true", StringComparison.Ordinal))
+                    missing.Add(key);
+            }
 
         Assert.True(
             missing.Count == 0,
@@ -112,15 +112,15 @@ public class ModelRulesTests
 
         var offenders = new List<string>();
         foreach (var entity in db.Model.GetEntityTypes())
-        foreach (var filter in entity.GetDeclaredQueryFilters())
-        {
-            if (filter.Expression is null)
-                continue;
-            var finder = new GrantFinder(entity.ClrType);
-            finder.Visit(filter.Expression);
-            if (finder.Found is not null)
-                offenders.Add($"{entity.ClrType.Name} filter '{filter.Key ?? "default"}' mentions {finder.Found}");
-        }
+            foreach (var filter in entity.GetDeclaredQueryFilters())
+            {
+                if (filter.Expression is null)
+                    continue;
+                var finder = new GrantFinder(entity.ClrType);
+                finder.Visit(filter.Expression);
+                if (finder.Found is not null)
+                    offenders.Add($"{entity.ClrType.Name} filter '{filter.Key ?? "default"}' mentions {finder.Found}");
+            }
 
         Assert.True(
             offenders.Count == 0,

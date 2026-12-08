@@ -64,22 +64,22 @@ public class JevQuestionsTests
     public void Every_verdict_option_is_a_verdict_the_mapping_reads()
     {
         foreach (var questions in new[] { JevQuestions.SongQuestions, JevQuestions.AlbumQuestions })
-        foreach (var option in questions["verdict"].Options)
-        {
-            var answers = new Dictionary<string, DecisionAnswer>
+            foreach (var option in questions["verdict"].Options)
             {
-                ["verdict"] = new("choice", Choice: option.Key, Probabilities: new Dictionary<string, double> { [option.Key] = 1 }),
-            };
-            JevQuestions.MapSong(answers); // throws on an option it does not know
-        }
+                var answers = new Dictionary<string, DecisionAnswer>
+                {
+                    ["verdict"] = new("choice", Choice: option.Key, Probabilities: new Dictionary<string, double> { [option.Key] = 1 }),
+                };
+                JevQuestions.MapSong(answers); // throws on an option it does not know
+            }
     }
 
     [Fact]
     public void Noul_questions_name_both_outcomes()
     {
         foreach (var questions in new[] { JevQuestions.SongQuestions, JevQuestions.AlbumQuestions })
-        foreach (var q in questions.Values.Where(q => q.Type == DecisionQuestionType.Noul))
-            Assert.Equal(["true", "false"], q.Options.Select(o => o.Key).ToArray());
+            foreach (var q in questions.Values.Where(q => q.Type == DecisionQuestionType.Noul))
+                Assert.Equal(["true", "false"], q.Options.Select(o => o.Key).ToArray());
     }
 
     [Fact]

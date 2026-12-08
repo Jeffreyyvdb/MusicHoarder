@@ -18,7 +18,7 @@ public class MultiTenancyIsolationTests
         {
             seed.Songs.AddRange(
                 MakeSong(TestUsers.OwnerId, "/owner/song.mp3"),
-                MakeSong(TestUsers.DemoId,  "/demo/song.mp3"));
+                MakeSong(TestUsers.DemoId, "/demo/song.mp3"));
             await seed.SaveChangesAsync();
         }
 
@@ -64,7 +64,7 @@ public class MultiTenancyIsolationTests
         {
             seed.SpotifySettings.AddRange(
                 new SpotifySettings { OwnerUserId = TestUsers.OwnerId, AccessToken = "owner-token" },
-                new SpotifySettings { OwnerUserId = TestUsers.DemoId,  AccessToken = "demo-token"  });
+                new SpotifySettings { OwnerUserId = TestUsers.DemoId, AccessToken = "demo-token" });
             await seed.SaveChangesAsync();
         }
 

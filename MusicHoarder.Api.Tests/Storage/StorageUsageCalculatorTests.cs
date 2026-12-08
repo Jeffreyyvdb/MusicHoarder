@@ -395,16 +395,16 @@ public class StorageUsageCalculatorTests
         SongMetadata song,
         string? sourceUrl = null,
         WishlistItemOrigin origin = WishlistItemOrigin.UserRequested) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        WishlistSource = source,
-        Title = song.Title ?? "Track",
-        Artist = song.Artist ?? "Artist",
-        SourceUrl = sourceUrl,
-        Origin = origin,
-        Status = WishlistItemStatus.Downloaded,
-        DownloadedSong = song,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = source,
+            Title = song.Title ?? "Track",
+            Artist = song.Artist ?? "Artist",
+            SourceUrl = sourceUrl,
+            Origin = origin,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSong = song,
+        };
 
     private static MockFileSystem Fs(params (string Path, string Content)[] files)
     {

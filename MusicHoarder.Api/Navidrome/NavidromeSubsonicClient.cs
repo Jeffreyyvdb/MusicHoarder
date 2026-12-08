@@ -189,7 +189,9 @@ public sealed class NavidromeSubsonicClient(
     private static string BuildUrl(NavidromeConnection connection, string method, string? query)
     {
         var salt = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+#pragma warning disable CA5351 // Subsonic protocol mandates MD5(password + salt) for token auth.
         var token = Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(connection.Password + salt)));
+#pragma warning restore CA5351
 
         var baseUrl = connection.BaseUrl.TrimEnd('/');
         var auth =
