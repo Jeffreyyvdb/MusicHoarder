@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Persistence;
 
@@ -67,33 +68,58 @@ public sealed class SharedLibraryGrantResolver : ISharedLibraryGrantResolver
                 && !s.IsDuplicate
                 && !s.IsSynthetic);
 
-        // Composed as UNIONs (one branch per grant kind) rather than a dynamic OR expression —
-        // grant counts are small and EF translates Union cleanly on both Npgsql and InMemory.
-        IQueryable<SongMetadata>? result = null;
+        // Composed as a single OR predicate rather than entity-level UNIONs: a UNION over
+        // IQueryable<SongMetadata> forces EF Core to select and deduplicate all 147 columns in
+        // each branch even when the caller projects a narrow slice. A combined WHERE keeps one
+        // scan and lets downstream .Select(...) prune every unreferenced column.
+        var predicates = new List<Expression<Func<SongMetadata, bool>>>();
 
         if (set.Library)
-            result = baseQuery.Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Done);
+            predicates.Add(s => s.LibraryBuildStatus == LibraryBuildStatus.Done);
 
         var artistKeys = set.Keys.Where(k => k.AlbumKey is null).Select(k => k.ArtistKey).Distinct().ToList();
         if (artistKeys.Count > 0)
-        {
-            var part = baseQuery.Where(s => artistKeys.Contains(((s.AlbumArtist ?? s.Artist) ?? "").ToLower()));
-            result = result is null ? part : result.Union(part);
-        }
+            predicates.Add(s => artistKeys.Contains(((s.AlbumArtist ?? s.Artist) ?? "").ToLower()));
 
-        // Album grants match as (artist, album) pairs — one branch per grant, so two same-named
+        // Album grants match as (artist, album) pairs — one predicate per grant, so two same-named
         // albums by different artists can never cross-match.
         foreach (var key in set.Keys.Where(k => k.AlbumKey is not null))
         {
             var artistKey = key.ArtistKey;
             var albumKey = key.AlbumKey!;
-            var part = baseQuery.Where(s => s.Album != null
+            predicates.Add(s => s.Album != null
                 && s.Album.ToLower() == albumKey
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistKey);
-            result = result is null ? part : result.Union(part);
         }
 
-        return result ?? baseQuery.Where(s => false);
+        if (predicates.Count == 0)
+            return baseQuery.Where(s => false);
+
+        return baseQuery.Where(CombineOr(predicates));
+    }
+
+    private static Expression<Func<SongMetadata, bool>> CombineOr(
+        IReadOnlyList<Expression<Func<SongMetadata, bool>>> predicates)
+    {
+        if (predicates.Count == 1)
+            return predicates[0];
+
+        var parameter = predicates[0].Parameters[0];
+        var body = predicates[0].Body;
+        for (var i = 1; i < predicates.Count; i++)
+        {
+            var replaced = new ParameterReplacer(predicates[i].Parameters[0], parameter)
+                .Visit(predicates[i].Body);
+            body = Expression.OrElse(body, replaced);
+        }
+
+        return Expression.Lambda<Func<SongMetadata, bool>>(body, parameter);
+    }
+
+    private sealed class ParameterReplacer(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) =>
+            node == from ? to : base.VisitParameter(node);
     }
 
     public async Task<SongMetadata?> ResolveSongAsync(MusicHoarderDbContext db, Guid granteeId, int songId, CancellationToken ct)

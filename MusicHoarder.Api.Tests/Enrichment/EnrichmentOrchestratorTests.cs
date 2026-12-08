@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -2413,6 +2414,255 @@ public class EnrichmentOrchestratorTests
         Assert.NotEqual(LyricsSyncStatus.Suspect, updated.LyricsSyncStatus);
     }
 
+    [Fact]
+    public async Task ProcessSong_MultipleProviders_RunConcurrentlyWithOverlap()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db, artist: "Juice WRLD", title: "Lucid Dreams");
+        await db.SaveChangesAsync();
+
+        var acoustIdEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var spotifyEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var acoustId = new StubEnrichmentProvider("AcoustID", 100,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                acoustIdEntered.TrySetResult();
+                await spotifyEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Juice WRLD", "Juice WRLD", "Lucid Dreams", null, null,
+                    "mb-123", null, null, "acoust-123", null, "AcoustID", 0.85, [], EnrichmentStatus.Matched));
+            });
+        var spotify = new StubEnrichmentProvider("SpotifyAPI", 200,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                spotifyEntered.TrySetResult();
+                await acoustIdEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Juice WRLD", "Juice WRLD", "Lucid Dreams", 2018, null,
+                    null, null, "spotify-xyz", null, "USUM71807062", "SpotifyAPI", 0.85, [], EnrichmentStatus.Matched));
+            });
+
+        var opts = CreateOptions();
+        opts.Value.EnableSpotifyApiProvider = true;
+        var orchestrator = CreateOrchestratorWithProviders(db, [acoustId, spotify], opts);
+
+        var outcome = await orchestrator.ProcessSongAsync(song.Id);
+        var updated = await db.Songs.Include(s => s.ProviderAttempts).SingleAsync();
+
+        Assert.Equal(EnrichmentOutcome.Matched, outcome);
+        Assert.Equal(2, updated.ProviderAttempts.Count);
+        Assert.Equal("spotify-xyz", updated.SpotifyId);
+    }
+
+    [Fact]
+    public async Task ProcessSong_MultipleProviders_CompletesFasterThanSerialSum()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db, artist: "Daft Punk", title: "One More Time");
+        await db.SaveChangesAsync();
+
+        const int providerDelayMs = 200;
+        var acoustId = new StubEnrichmentProvider("AcoustID", 100,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(providerDelayMs, ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Daft Punk", "Daft Punk", "One More Time", null, null,
+                    "mb-1", null, null, "ac-1", null, "AcoustID", 0.90, [], EnrichmentStatus.Matched));
+            });
+        var spotify = new StubEnrichmentProvider("SpotifyAPI", 200,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(providerDelayMs, ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Daft Punk", "Daft Punk", "One More Time", 2000, null,
+                    null, null, "sp-1", null, null, "SpotifyAPI", 0.90, [], EnrichmentStatus.Matched));
+            });
+        var deezer = new StubEnrichmentProvider("Deezer", 250,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(providerDelayMs, ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Daft Punk", "Daft Punk", "One More Time", 2000, null,
+                    null, null, null, null, null, "Deezer", 0.90, [], EnrichmentStatus.Matched));
+            });
+
+        var opts = CreateOptions();
+        opts.Value.EnableSpotifyApiProvider = true;
+        opts.Value.EnableDeezerProvider = true;
+        var orchestrator = CreateOrchestratorWithProviders(db, [acoustId, spotify, deezer], opts);
+
+        var sw = Stopwatch.StartNew();
+        var outcome = await orchestrator.ProcessSongAsync(song.Id);
+        sw.Stop();
+
+        Assert.Equal(EnrichmentOutcome.Matched, outcome);
+        // Three 200ms providers would take >= 600ms serially; concurrent execution should stay well below that.
+        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500),
+            $"Expected concurrent provider execution under 500ms (serial sum 600ms), actual: {sw.Elapsed.TotalMilliseconds:F1}ms");
+    }
+
+    [Fact]
+    public async Task ProcessSong_ConcurrentProviderException_IsolatesFailureAndPreservesProviderOrder()
+    {
+        await using var db = CreateDb();
+        var song1 = AddPendingSong(db, artist: "Artist", title: "Title");
+        var song2 = AddPendingSong(db, artist: "Other Artist", title: "Other Title");
+        await db.SaveChangesAsync();
+
+        // Part 1: one provider throws while siblings succeed concurrently.
+        var failingAcoustId = new StubEnrichmentProvider("AcoustID", 100,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(40, ct);
+                throw new HttpRequestException("acoustid down");
+            });
+        var matchingSpotify = new StubEnrichmentProvider("SpotifyAPI", 200,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(20, ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Artist", "Artist", "Title", 2024, null,
+                    null, null, "sp-ok", null, null, "SpotifyAPI", 0.93, [], EnrichmentStatus.Matched));
+            });
+        var matchingDeezer = new StubEnrichmentProvider("Deezer", 250,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(10, ct);
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Artist", "Artist", "Title", 2024, null,
+                    null, null, null, null, null, "Deezer", 0.91, [], EnrichmentStatus.Matched));
+            });
+
+        var opts = CreateOptions();
+        opts.Value.EnableSpotifyApiProvider = true;
+        opts.Value.EnableDeezerProvider = true;
+        var orchestrator1 = CreateOrchestratorWithProviders(db, [failingAcoustId, matchingSpotify, matchingDeezer], opts);
+
+        var outcome1 = await orchestrator1.ProcessSongAsync(song1.Id);
+        var updated1 = await db.Songs.Include(s => s.ProviderAttempts).SingleAsync(s => s.Id == song1.Id);
+
+        Assert.Equal(EnrichmentOutcome.Matched, outcome1);
+        Assert.Equal("sp-ok", updated1.SpotifyId);
+        Assert.Equal(
+            [EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI, EnrichmentProvider.Deezer],
+            updated1.ProviderAttempts.Select(a => a.Provider).ToList());
+        var acoustAttempt = updated1.ProviderAttempts.Single(a => a.Provider == EnrichmentProvider.AcoustID);
+        Assert.Equal(ProviderAttemptStatus.Failed, acoustAttempt.Status);
+        Assert.Equal("acoustid down", acoustAttempt.Error);
+
+        // Part 2: all providers fail in reverse completion order; ApplyConsensus still picks the first provider's error.
+        var slowFirstFailure = new StubEnrichmentProvider("AcoustID", 100,
+            canHandle: _ => true,
+            enrich: async (_, ct) =>
+            {
+                await Task.Delay(60, ct);
+                throw new InvalidOperationException("first-provider-error");
+            });
+        var fastSecondFailure = new StubEnrichmentProvider("SpotifyAPI", 200,
+            canHandle: _ => true,
+            enrich: (_, _) => Task.FromException<ProviderOutcome>(new InvalidOperationException("second-provider-error")));
+
+        var opts2 = CreateOptions();
+        opts2.Value.EnableSpotifyApiProvider = true;
+        var orchestrator2 = CreateOrchestratorWithProviders(db, [slowFirstFailure, fastSecondFailure], opts2);
+
+        var outcome2 = await orchestrator2.ProcessSongAsync(song2.Id);
+        var updated2 = await db.Songs.Include(s => s.ProviderAttempts).SingleAsync(s => s.Id == song2.Id);
+
+        Assert.Equal(EnrichmentOutcome.Failed, outcome2);
+        Assert.Equal("first-provider-error", updated2.EnrichmentError);
+        Assert.Equal(
+            [EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI],
+            updated2.ProviderAttempts.Select(a => a.Provider).ToList());
+    }
+
+    [Fact]
+    public async Task ProcessSong_CancelledMidRun_AwaitsStartedProvidersAndReleasesSemaphores()
+    {
+        await using var db = CreateDb();
+        var song1 = AddPendingSong(db, artist: "Artist 1", title: "Title 1");
+        var song2 = AddPendingSong(db, artist: "Artist 2", title: "Title 2");
+        await db.SaveChangesAsync();
+
+        var acoustIdStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var spotifyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acoustIdExited = 0;
+        var spotifyExited = 0;
+
+        var acoustId = new StubEnrichmentProvider("AcoustID", 100,
+            canHandle: _ => true,
+            enrich: async (s, ct) =>
+            {
+                if (s.Id == song1.Id)
+                {
+                    acoustIdStarted.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.Infinite, ct);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref acoustIdExited, 1);
+                    }
+                }
+
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Artist 2", "Artist 2", "Title 2", null, null,
+                    "mb-2", null, null, "ac-2", null, "AcoustID", 0.95, [], EnrichmentStatus.Matched));
+            });
+        var spotify = new StubEnrichmentProvider("SpotifyAPI", 200,
+            canHandle: _ => true,
+            enrich: async (s, ct) =>
+            {
+                if (s.Id == song1.Id)
+                {
+                    spotifyStarted.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.Infinite, ct);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref spotifyExited, 1);
+                    }
+                }
+
+                return new ProviderMatched(new EnrichmentProviderResult(
+                    "Artist 2", "Artist 2", "Title 2", 2024, null,
+                    null, null, "sp-2", null, null, "SpotifyAPI", 0.95, [], EnrichmentStatus.Matched));
+            });
+
+        var opts = CreateOptions();
+        opts.Value.EnableSpotifyApiProvider = true;
+        opts.Value.AcoustIdConcurrency = 1;
+        opts.Value.SpotifyApiConcurrency = 1;
+        var orchestrator = CreateOrchestratorWithProviders(db, [acoustId, spotify], opts);
+
+        using var cts = new CancellationTokenSource();
+        var cancelledRun = orchestrator.ProcessSongAsync(song1.Id, cts.Token);
+
+        await Task.WhenAll(acoustIdStarted.Task, spotifyStarted.Task).WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledRun);
+        Assert.Equal(1, Volatile.Read(ref acoustIdExited));
+        Assert.Equal(1, Volatile.Read(ref spotifyExited));
+
+        // Both per-provider semaphores (capacity 1) must have been released so the next song succeeds without deadlocking.
+        var followUpOutcome = await orchestrator.ProcessSongAsync(song2.Id).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(EnrichmentOutcome.Matched, followUpOutcome);
+    }
+
     private static EnrichmentOrchestrator CreateOrchestrator(
         MusicHoarderDbContext db,
         IAcoustIdService acoustIdService,
@@ -2522,13 +2772,22 @@ public class EnrichmentOrchestratorTests
         string name,
         int priority,
         Func<SongMetadata, bool> canHandle,
-        Func<SongMetadata, Task<ProviderOutcome>> enrich) : IEnrichmentProvider
+        Func<SongMetadata, CancellationToken, Task<ProviderOutcome>> enrich) : IEnrichmentProvider
     {
+        public StubEnrichmentProvider(
+            string name,
+            int priority,
+            Func<SongMetadata, bool> canHandle,
+            Func<SongMetadata, Task<ProviderOutcome>> enrich)
+            : this(name, priority, canHandle, (song, _) => enrich(song))
+        {
+        }
+
         public string Name => name;
         public int Priority => priority;
         public bool CanHandle(SongMetadata song) => canHandle(song);
         public Task<ProviderOutcome> TryEnrichAsync(SongMetadata song, CancellationToken ct = default)
-            => enrich(song);
+            => enrich(song, ct);
     }
 
     private sealed class OrchestratorScopeFactory(

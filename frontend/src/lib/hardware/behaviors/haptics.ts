@@ -159,7 +159,7 @@ const presses: [string, Haptic | 'none' | ((el: Element) => Haptic | 'none')][] 
   // the device. (Menu items and options are already covered by their roles above.)
   ['[data-slot="switch"]', 'medium'],
   [
-    '[data-slot="segmented-control"] button, [data-slot="tabs-trigger"], [role="tab"], [data-mh-tabbar] > a, [data-mh-nav-item]',
+    '[data-slot="segmented-control"] button, [role="tab"], [data-mh-tabbar] > a, [data-mh-nav-item]',
     'selection'
   ],
   ['[data-slot="button"], [data-slot="filter-chip"], [data-slot="grouped-list-row"]', 'light']

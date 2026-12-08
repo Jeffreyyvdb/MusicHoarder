@@ -8,9 +8,8 @@ import { isIosDevice } from '#lib/ios-safari.ts';
  * → Text Size, and a Home Screen web app has no page-zoom control to make up for it, so this
  * measures the one thing WebKit does scale with that setting — the system `-apple-system-body`
  * font — and publishes the ratio to the default 17pt body as `--mh-dt` on <html>. Spacing stays px,
- * so text grows without the layout zooming. Clamped to 0.82–1.5: the smallest Text Size step and
- * the largest the fixed-height chrome can take before it clips (the accessibility sizes beyond it
- * would need reflowed rows).
+ * so text grows without the layout zooming. Clamped to 0.82–2.0: the smallest Text Size step and
+ * 200% scaling (WCAG 2.2 SC 1.4.4 Resize Text).
  *
  * The setting can change while the app is backgrounded, so it is measured again whenever the page
  * becomes visible. Anything that derives a fixed height from the scale (TrackList's row height)
@@ -25,7 +24,7 @@ import { isIosDevice } from '#lib/ios-safari.ts';
 export const DYNAMIC_TYPE_CHANGE = 'mh:dynamic-type-change';
 
 const MIN_SCALE = 0.82;
-const MAX_SCALE = 1.5;
+const MAX_SCALE = 2;
 const BODY_PX = 17;
 
 /** The current scale (1 on the server, off iOS, or before it has been measured). */
