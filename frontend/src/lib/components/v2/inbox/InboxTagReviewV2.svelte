@@ -47,6 +47,7 @@
   import { Popover } from 'bits-ui';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
+  import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
