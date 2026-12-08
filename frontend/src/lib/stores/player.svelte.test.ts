@@ -388,8 +388,10 @@ describe('formats the browser cannot play', () => {
     expect(audio.play).not.toHaveBeenCalled();
   });
 
-  it('does not send a network failure to the decoded stream', async () => {
+  it('does not send a network failure to the decoded stream', async ({ onTestFinished }) => {
     const { playerStore, audio } = await loadPlayer();
+    // Cancel the scheduled recovery before it can claim another test's audio session.
+    onTestFinished(playerStore.pause);
     await playerStore.playSong(song(1, 'opus'));
 
     audio.fail(MEDIA_ERR_NETWORK);
