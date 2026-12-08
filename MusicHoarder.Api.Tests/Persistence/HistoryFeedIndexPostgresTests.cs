@@ -4,6 +4,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -12,6 +14,7 @@ using MusicHoarder.Api.History.Sources;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
+using Npgsql;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -20,6 +23,34 @@ public class HistoryFeedIndexPostgresTests
     private static readonly CurrentUser Owner = new(WellKnownUsers.OwnerId, "owner@test", UserRole.Admin, "Owner");
     private static readonly CurrentUser OtherUser = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "other@test", UserRole.Admin, "Other");
     private static readonly DateTime Now = new(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
+
+    [PostgresFact]
+    public async Task ReapplyingMigration_RebuildsAnInvalidIndexLeftByAFailedConcurrentBuild()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedLargeCatalogAsync(pg, songCount: 2);
+
+        await using var db = pg.NewContext();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261208134959_AddSongQualityGradeDismissedAtUtc");
+
+        // A failed unique build leaves the same invalid catalog entry as an interrupted build.
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(
+            """CREATE UNIQUE INDEX CONCURRENTLY "IX_Songs_OwnerUserId_EnrichedAtUtc" ON "Songs" ((1));"""));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, failure.SqlState);
+        Assert.False(await IsIndexValidAsync(db));
+
+        await migrator.MigrateAsync("20261208162748_AddHistoryFeedIndexes");
+
+        Assert.True(await IsIndexValidAsync(db));
+
+        static Task<bool> IsIndexValidAsync(MusicHoarderDbContext db) =>
+            db.Database.SqlQueryRaw<bool>("""
+                SELECT indisvalid AS "Value"
+                FROM pg_index
+                WHERE indexrelid = '"IX_Songs_OwnerUserId_EnrichedAtUtc"'::regclass
+                """).SingleAsync();
+    }
 
     [PostgresFact]
     public async Task SongsHistoryQueries_UseIndexScansInsteadOfSequentialScans()
