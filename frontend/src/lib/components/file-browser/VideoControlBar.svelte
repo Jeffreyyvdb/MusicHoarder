@@ -194,6 +194,7 @@
         <Button
           variant="ghost"
           size="icon"
+          data-video-fullscreen=""
           class={cn(transportGlyphClass, 'shrink-0', expanded ? 'size-11' : 'size-10')}
           onclick={(e) => {
             blurAfterPointerClick(e);
