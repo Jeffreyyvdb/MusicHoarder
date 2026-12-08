@@ -104,13 +104,10 @@ jobs:
           echo "build=$RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "Building $VERSION ($RUN_NUMBER)"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         if: steps.preflight.outputs.ok == 'true'
         with:
-          bun-version: latest
-
-      - if: steps.preflight.outputs.ok == 'true'
-        run: bun install --frozen-lockfile
+          working-directory: mobile
 
       # No MH_SERVER_URL: the app asks for a server on its first start, so one build serves every
       # instance.

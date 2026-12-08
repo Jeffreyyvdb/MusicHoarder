@@ -259,6 +259,257 @@ public class HistoryEndpointsTests
         Assert.Equal("lyrics-added", Assert.Single(feed.Summaries).Kind);
     }
 
+    [Fact]
+    public async Task GetHistory_RunsSourcesConcurrentlyWithinConfiguredBound()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
+        var factory = new ScopedMusicHoarderDbContextFactory(options);
+        var now = new DateTime(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
+
+        var inFlight = 0;
+        var peakInFlight = 0;
+        const int cap = 3;
+
+        var sources = Enumerable.Range(0, 8).Select(i => (IActivitySource)new DelayingSource(
+            ActivityCategory.Lyrics,
+            async (db, _, ct) =>
+            {
+                var current = Interlocked.Increment(ref inFlight);
+                int observed;
+                do
+                {
+                    observed = peakInFlight;
+                } while (current > observed && Interlocked.CompareExchange(ref peakInFlight, current, observed) != observed);
+
+                try
+                {
+                    // Touch the isolated context so any shared-context bug would throw.
+                    await db.Songs.AsNoTracking().CountAsync(ct);
+                    await Task.Delay(40, ct);
+                    return [ActivityText.Summary(
+                        ActivityCategory.Lyrics, "lyrics-added", ActivityTint.Ok,
+                        idKey: $"item-{i:D2}",
+                        headline: $"Item {i}",
+                        detail: null,
+                        items: [new ActivityItem(null, $"Track {i}", "Album", "Artist", now.AddMinutes(-i))])];
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref inFlight);
+                }
+            })).ToList();
+
+        var feed = Value(await HistoryEndpoints.GetHistory(
+            factory, sources, now.AddDays(-1), now.AddDays(1),
+            artist: null, album: null, category: null, problems: null, cursor: null, take: 50,
+            ct: default, maxConcurrency: cap));
+
+        Assert.InRange(peakInFlight, 2, cap);
+        Assert.Equal(8, feed.Summaries.Count);
+        Assert.Equal(
+            feed.Summaries.OrderByDescending(s => s.LatestWrittenAtUtc).ThenBy(s => s.Id, StringComparer.Ordinal).Select(s => s.Id),
+            feed.Summaries.Select(s => s.Id));
+    }
+
+    [Fact]
+    public async Task GetHistory_ParallelIsolatedContextsPreservePerUserQueryFilter()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
+        var now = new DateTime(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
+
+        using (var seed = new MusicHoarderDbContext(options))
+        {
+            var songA = new SongMetadata
+            {
+                OwnerUserId = OwnerA, SourcePath = "/src/a.mp3", FileName = "a.mp3", Extension = ".mp3",
+                FileSizeBytes = 1000, LastModifiedUtc = now, IndexedAtUtc = now,
+                Title = "Owner A Song", Artist = "Artist A", Album = "Album A", AlbumArtist = "Artist A",
+                EnrichmentStatus = EnrichmentStatus.Matched, EnrichedAtUtc = now.AddMinutes(-10),
+                LyricsStatus = LyricsStatus.Fetched, LyricsLastAttemptedAtUtc = now.AddMinutes(-9),
+                LibraryBuiltAtUtc = now.AddMinutes(-8), LikedAtUtc = now.AddMinutes(-7),
+            };
+            var songB = new SongMetadata
+            {
+                OwnerUserId = OwnerB, SourcePath = "/src/b.mp3", FileName = "b.mp3", Extension = ".mp3",
+                FileSizeBytes = 1000, LastModifiedUtc = now, IndexedAtUtc = now,
+                Title = "Owner B Song", Artist = "Artist B", Album = "Album B", AlbumArtist = "Artist B",
+                EnrichmentStatus = EnrichmentStatus.Matched, EnrichedAtUtc = now.AddMinutes(-6),
+                LyricsStatus = LyricsStatus.Fetched, LyricsLastAttemptedAtUtc = now.AddMinutes(-5),
+                LibraryBuiltAtUtc = now.AddMinutes(-4), LikedAtUtc = now.AddMinutes(-3),
+            };
+            seed.Songs.AddRange(songA, songB);
+            seed.SaveChanges();
+        }
+
+        using var dummy = new MusicHoarderDbContext(options, new StubCurrentUser(OwnerB));
+        var factoryB = new ScopedMusicHoarderDbContextFactory(options, new StubCurrentUser(OwnerB));
+        IActivitySource[] sources =
+        [
+            new EnrichmentActivitySource(dummy),
+            new LyricsActivitySource(dummy),
+            new LibraryWriteActivitySource(dummy),
+            new ListeningActivitySource(dummy),
+        ];
+
+        var feed = Value(await HistoryEndpoints.GetHistory(
+            factoryB, sources, now.AddDays(-1), now.AddDays(1),
+            artist: null, album: null, category: null, problems: null, cursor: null, take: 50,
+            ct: default));
+
+        Assert.Equal(4, feed.Summaries.Count);
+        Assert.All(feed.Summaries, s => Assert.DoesNotContain("Album A", s.Headline));
+        Assert.All(feed.Summaries, s => Assert.DoesNotContain("Owner A", s.Headline));
+    }
+
+    [Fact]
+    public async Task GetHistory_SkipsUnrelatedSourcesOnlyOnPaginatedCategoryRequests()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
+        var factory = new ScopedMusicHoarderDbContextFactory(options);
+        var now = new DateTime(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
+
+        var lyricsCalls = 0;
+        var writtenCalls = 0;
+        var listeningCalls = 0;
+
+        IActivitySource[] sources =
+        [
+            new DelayingSource(ActivityCategory.Lyrics, (_, _, _) =>
+            {
+                Interlocked.Increment(ref lyricsCalls);
+                return Task.FromResult<IReadOnlyList<HistorySummary>>(
+                [
+                    ActivityText.Summary(ActivityCategory.Lyrics, "lyrics-added", ActivityTint.Ok, "l1", "L1", null,
+                        [new ActivityItem(1, "T1", "A1", "Art", now.AddMinutes(-1))]),
+                    ActivityText.Summary(ActivityCategory.Lyrics, "lyrics-added", ActivityTint.Ok, "l2", "L2", null,
+                        [new ActivityItem(2, "T2", "A2", "Art", now.AddMinutes(-2))]),
+                ]);
+            }),
+            new DelayingSource([ActivityCategory.Written, ActivityCategory.Artwork], (_, _, _) =>
+            {
+                Interlocked.Increment(ref writtenCalls);
+                return Task.FromResult<IReadOnlyList<HistorySummary>>(
+                [
+                    ActivityText.Summary(ActivityCategory.Written, "tags", ActivityTint.Ok, "w1", "W1", null,
+                        [new ActivityItem(3, "T3", "A3", "Art", now.AddMinutes(-1))]),
+                ]);
+            }),
+            new DelayingSource(ActivityCategory.Listening, (_, _, _) =>
+            {
+                Interlocked.Increment(ref listeningCalls);
+                return Task.FromResult<IReadOnlyList<HistorySummary>>(
+                [
+                    ActivityText.Summary(ActivityCategory.Listening, "liked", ActivityTint.Ok, "k1", "K1", null,
+                        [new ActivityItem(4, "T4", "A4", "Art", now.AddMinutes(-1))]),
+                ]);
+            }),
+        ];
+
+        // Initial load with category filter MUST run all sources to populate complete CategoryCounts.
+        var firstPage = Value(await HistoryEndpoints.GetHistory(
+            factory, sources, now.AddDays(-1), now.AddDays(1),
+            artist: null, album: null, category: "lyrics", problems: null, cursor: null, take: 1, ct: default));
+
+        Assert.Equal(1, lyricsCalls);
+        Assert.Equal(1, writtenCalls);
+        Assert.Equal(1, listeningCalls);
+        Assert.Equal(2, firstPage.CategoryCounts["lyrics"]);
+        Assert.Equal(1, firstPage.CategoryCounts["written"]);
+        Assert.Equal(1, firstPage.CategoryCounts["listening"]);
+        Assert.NotNull(firstPage.NextCursor);
+
+        // Paginated load with cursor + category MUST skip unrelated sources.
+        var secondPage = Value(await HistoryEndpoints.GetHistory(
+            factory, sources, now.AddDays(-1), now.AddDays(1),
+            artist: null, album: null, category: "lyrics", problems: null, cursor: firstPage.NextCursor, take: 1, ct: default));
+
+        Assert.Equal(2, lyricsCalls);
+        Assert.Equal(1, writtenCalls);
+        Assert.Equal(1, listeningCalls);
+        Assert.Equal("L2", Assert.Single(secondPage.Summaries).Headline);
+        Assert.Null(secondPage.NextCursor);
+
+        // Paginated load for "artwork" MUST still run LibraryWriteActivitySource (which emits covers under Artwork).
+        _ = Value(await HistoryEndpoints.GetHistory(
+            factory, sources, now.AddDays(-1), now.AddDays(1),
+            artist: null, album: null, category: "artwork", problems: null, cursor: firstPage.NextCursor, take: 1, ct: default));
+
+        Assert.Equal(2, lyricsCalls);
+        Assert.Equal(2, writtenCalls);
+        Assert.Equal(1, listeningCalls);
+    }
+
+    [Fact]
+    public void AllActivitySources_DeclareValidNonEmptyCategories()
+    {
+        using var db = NewContext();
+        IActivitySource[] sources =
+        [
+            new LibraryWriteActivitySource(db),
+            new AcquisitionActivitySource(db),
+            new EnrichmentActivitySource(db),
+            new LyricsActivitySource(db),
+            new MusicVideoActivitySource(db),
+            new ArtworkActivitySource(db),
+            new ListeningActivitySource(db),
+            new SyncActivitySource(db),
+            new CurationActivitySource(db, new StubDedupHistory()),
+            new PipelineActivitySource(db),
+            new FollowedArtistActivitySource(db),
+        ];
+
+        foreach (var source in sources)
+        {
+            Assert.NotEmpty(source.Categories);
+            Assert.All(source.Categories, c => Assert.Contains(c, ActivityCategory.All));
+        }
+
+        // LibraryWriteActivitySource emits cover writes under Artwork as well as Written.
+        Assert.Contains(ActivityCategory.Written, sources[0].Categories);
+        Assert.Contains(ActivityCategory.Artwork, sources[0].Categories);
+    }
+
+    private sealed class DelayingSource : IActivitySource
+    {
+        private readonly Func<MusicHoarderDbContext, ActivityWindow, CancellationToken, Task<IReadOnlyList<HistorySummary>>> _run;
+
+        public DelayingSource(
+            string category,
+            Func<MusicHoarderDbContext, ActivityWindow, CancellationToken, Task<IReadOnlyList<HistorySummary>>> run)
+            : this([category], run) { }
+
+        public DelayingSource(
+            IEnumerable<string> categories,
+            Func<MusicHoarderDbContext, ActivityWindow, CancellationToken, Task<IReadOnlyList<HistorySummary>>> run)
+        {
+            Categories = new HashSet<string>(categories, StringComparer.Ordinal);
+            _run = run;
+        }
+
+        public IReadOnlySet<string> Categories { get; }
+
+        public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+            => throw new NotSupportedException("Expected isolated DbContext overload");
+
+        public Task<IReadOnlyList<HistorySummary>> CollectAsync(
+            MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
+            => _run(db, window, ct);
+    }
+
+    private sealed class StubDedupHistory : Api.Library.IDedupActionHistory
+    {
+        public Task<IReadOnlyList<Api.Library.DedupActionSummary>> ListAsync(
+            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Api.Library.DedupActionSummary>>([]);
+
+        public Task<Api.Library.DedupActionRevertResult> RevertAsync(
+            Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)
+            => throw new NotSupportedException();
+    }
+
     private sealed class StubCurrentUser(Guid userId) : Api.Auth.ICurrentUserAccessor
     {
         public Api.Auth.CurrentUser? User { get; } = new(userId, "owner@test", Api.Auth.UserRole.Admin, "Owner");

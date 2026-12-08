@@ -14,9 +14,18 @@ namespace MusicHoarder.Api.History.Sources;
 /// </summary>
 public sealed class SyncActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Sync };
+
+    public IReadOnlySet<string> Categories => DeclaredCategories;
+
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var states = await db.TrackSyncStates
+        var states = await context.TrackSyncStates
             .AsNoTracking()
             .Where(t => t.UpdatedAtUtc >= window.FromUtc && t.UpdatedAtUtc <= window.ToUtc
                 && (t.Status == TrackSyncStatus.Synced

@@ -5,8 +5,6 @@ using MusicHoarder.Api.Pipeline;
 
 namespace MusicHoarder.Api.Scanner;
 
-public record ScanRequest(Guid ScanId);
-
 public class ScannerBackgroundService(
     IServiceScopeFactory scopeFactory,
     JobManager jobManager,

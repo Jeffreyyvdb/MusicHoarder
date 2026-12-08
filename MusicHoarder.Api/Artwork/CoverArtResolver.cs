@@ -28,6 +28,13 @@ public interface ICoverArtResolver
     /// </summary>
     ResolvedCover? ResolveFolderCover(string audioFilePath) => null;
 
+    /// <summary>
+    /// Resolves only the embedded picture from <paramref name="audioFilePath"/> via TagLib,
+    /// without scanning the directory for folder art. Used after <see cref="ResolveFolderCover"/>
+    /// already returned <c>null</c> to avoid enumerating the directory twice.
+    /// </summary>
+    ResolvedCover? ResolveEmbeddedCover(string audioFilePath) => Resolve(audioFilePath);
+
     /// <summary>True when <paramref name="directory"/> contains a <c>cover/folder/front.*</c> image.</summary>
     bool DirectoryHasCoverImage(string? directory);
 }
@@ -54,14 +61,8 @@ public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader emb
         };
     }
 
-    public ResolvedCover? Resolve(string audioFilePath)
+    public ResolvedCover? ResolveEmbeddedCover(string audioFilePath)
     {
-        var folderCover = ResolveFolderCover(audioFilePath);
-        if (folderCover is not null)
-        {
-            return folderCover;
-        }
-
         var embedded = embeddedReader.ReadFront(audioFilePath);
         if (embedded is not null)
         {
@@ -80,6 +81,9 @@ public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader emb
 
         return null;
     }
+
+    public ResolvedCover? Resolve(string audioFilePath) =>
+        ResolveFolderCover(audioFilePath) ?? ResolveEmbeddedCover(audioFilePath);
 
     public bool DirectoryHasCoverImage(string? directory) => FindCoverImage(directory) is not null;
 

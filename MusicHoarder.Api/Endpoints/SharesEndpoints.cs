@@ -396,6 +396,7 @@ public static class SharesEndpoints
         MusicHoarderDbContext db,
         ICoverArtResolver coverArtResolver,
         ICoverThumbnailService thumbnails,
+        ICoverResolutionCache coverCache,
         HttpContext http,
         int? size,
         CancellationToken ct)
@@ -404,7 +405,22 @@ public static class SharesEndpoints
         if (song is null || song.IsSynthetic)
             return ShareNotFound();
 
-        return await SongsEndpoints.ServeCoverAsync(song, coverArtResolver, thumbnails, null, http, size);
+        var version = CoverVersionStamp.ForMedia(song);
+        const string thumbCacheControl = "private, max-age=604800";
+        const string fullCacheControl = "private, max-age=86400";
+
+        var cached = await SongsEndpoints.TryServeCachedCoverAsync(
+            song, version, thumbnails, coverCache, http, size,
+            thumbCacheControl, fullCacheControl, allowVideoThumbnail: false);
+        if (cached is not null)
+            return cached;
+
+        return await SongsEndpoints.ServeCoverAsync(
+            song, coverArtResolver, thumbnails, coverCache, http, size,
+            resolveMusicVideoThumbnail: null,
+            thumbCacheControl: thumbCacheControl,
+            fullCacheControl: fullCacheControl,
+            version: version);
     }
 
     internal static async Task<IResult> GetSharedSongLyrics(string token, int id, MusicHoarderDbContext db, CancellationToken ct)
@@ -611,13 +627,19 @@ public static class SharesEndpoints
 
         var shared = await db.Songs.IgnoreQueryFilters().AsNoTracking()
             .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
-            .Select(s => new { s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist })
+            .Select(s => new
+            {
+                s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist,
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+            })
             .FirstOrDefaultAsync(ct);
         if (shared is null)
             return null;
 
         if (songId == shared.Id)
-            return new SongMediaRef(shared.Id, shared.IsSynthetic, shared.SourcePath, shared.DestinationPath);
+            return new SongMediaRef(
+                shared.Id, shared.IsSynthetic, shared.SourcePath, shared.DestinationPath,
+                shared.LastModifiedUtc, shared.LibraryBuiltAtUtc, shared.HasCoverArt, shared.CoverUpdatedAtUtc);
 
         if (share.Scope == ShareScope.Song || string.IsNullOrWhiteSpace(shared.Album))
             return null;
@@ -627,7 +649,9 @@ public static class SharesEndpoints
 
         return await WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower)
             .Where(s => s.Id == songId)
-            .Select(s => new SongMediaRef(s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath))
+            .Select(s => new SongMediaRef(
+                s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
             .FirstOrDefaultAsync(ct);
     }
 }

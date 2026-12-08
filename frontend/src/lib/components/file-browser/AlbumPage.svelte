@@ -1568,52 +1568,8 @@
     --album-wash: 55%;
   }
 
-  /* Apple-style now-playing equalizer: three bars, animated only while playing. */
   .mh-eq {
-    display: inline-flex;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 2px;
-    height: 14px;
-    transition: opacity 150ms;
-  }
-  .mh-eq > :global(i) {
-    width: 3px;
-    height: 35%;
-    border-radius: 1px;
-    background: currentColor;
-  }
-  /* As in TrackList: while it animates, a bar is full height and scaled from its foot, so the
-     animation runs on the compositor instead of laying the page out on every frame. */
-  .mh-eq.is-playing > :global(i) {
-    height: 100%;
-    transform-origin: bottom;
-    animation: mh-eq 0.9s ease-in-out infinite;
-  }
-  .mh-eq > :global(i:nth-child(1)) {
-    animation-delay: -0.5s;
-  }
-  .mh-eq > :global(i:nth-child(2)) {
-    animation-delay: -0.2s;
-  }
-  .mh-eq > :global(i:nth-child(3)) {
-    animation-delay: -0.7s;
-  }
-  @keyframes mh-eq {
-    0%,
-    100% {
-      transform: scaleY(0.3);
-    }
-    50% {
-      transform: scaleY(1);
-    }
-  }
-  /* Belt-and-braces alongside the global app.css reduced-motion guard: the
-     equalizer holds a static three-bar pose instead of animating. */
-  @media (prefers-reduced-motion: reduce) {
-    .mh-eq.is-playing > :global(i) {
-      height: 35%;
-      animation: none;
-    }
+    --mh-eq-height: 14px;
+    --mh-eq-bar-width: 3px;
   }
 </style>

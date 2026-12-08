@@ -42,14 +42,10 @@ jobs:
           fetch-depth: 0
 
       # Lets the agent run the repo's checks: the frontend (Bun) and the API tests (.NET).
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
-        working-directory: frontend
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
+          working-directory: frontend
+      - uses: ./.github/actions/setup-dotnet-cached
 
       - name: Write MCP config
         env:

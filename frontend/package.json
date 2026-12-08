@@ -18,7 +18,7 @@
     "test:invariants": "svelte-kit sync && MH_INVARIANTS=1 vitest run",
     "test:watch": "svelte-kit sync && vitest",
     "format": "oxfmt",
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "bash ../scripts/install-git-hooks.sh || true",
     "release": "semantic-release",
     "release:dry": "semantic-release --dry-run --no-ci"
   },

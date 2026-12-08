@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Validate commit subjects against the same Conventional Commit regex as .github/workflows/pr-title.yml.
+# Allows standard git-generated merge, revert, fixup, squash, and amend commits.
+set -euo pipefail
+
+msg_file=${1:-}
+[[ -n $msg_file && -f $msg_file ]] || exit 0
+
+# First non-comment, non-blank line (strip trailing CR for CRLF editors).
+subject=$(awk '!/^#/ && NF { sub(/\r$/, ""); print; exit }' "$msg_file")
+[[ -n $subject ]] || exit 0
+
+# Allow standard git-generated commits so merges, reverts, and interactive rebases still work.
+if [[ $subject =~ ^(Merge\ |Revert\ |fixup!\ |squash!\ |amend!\ ) ]]; then
+  exit 0
+fi
+
+if ! printf '%s' "$subject" | grep -Eq '^(feat|fix|perf|refactor|docs|test|chore|style|build|ci|revert)(\([^()]+\))?!?: .+'; then
+  cat >&2 <<EOF
+commit-msg: commit subject is not a Conventional Commit:
+  "$subject"
+
+Expected format: <type>[optional (<scope>)][optional !]: <description>
+Allowed types:   feat, fix, perf, refactor, docs, test, chore, style, build, ci, revert
+Examples:        fix(api): handle empty queue
+                 feat(frontend): add waveform preview
+                 chore: update dependencies
+
+Use --no-verify to bypass if needed (PR titles are still checked in CI).
+EOF
+  exit 1
+fi
