@@ -55,6 +55,22 @@ Point your reverse proxy at the frontend (`:3000`).
 > The official images are **public**, so no GitHub login or token is needed to pull them. (Only
 > relevant if you publish your own *private* fork: then `docker login ghcr.io` first.)
 
+### Verifying images
+
+Every official container image (`api`, `frontend`, `api-base`, and `spotiflac`) is published with a
+GitHub build provenance attestation stored in both GitHub and GHCR. With the
+[GitHub CLI](https://cli.github.com/), verify an image before deploying:
+
+```bash
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/api:latest --owner Jeffreyyvdb
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/frontend:latest --owner Jeffreyyvdb
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/api-base:latest --owner Jeffreyyvdb
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/spotiflac:latest --owner Jeffreyyvdb
+```
+
+Replace `:latest` with any pinned version tag (e.g. `:2.5.1` or `:edge`) or immutable `@sha256:...`
+digest. The command confirms the image digest, source repository, and workflow that built it.
+
 ## Configuration
 
 All values are set in `.env`. The compose file maps them onto the app's environment variables
