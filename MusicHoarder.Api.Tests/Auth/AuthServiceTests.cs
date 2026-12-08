@@ -143,6 +143,77 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task Consume_concurrent_requests_mint_only_one_session()
+    {
+        var barrier = new BarrierBeforeSave(participants: 2);
+        var (svc, ctx) = MakeService(seedOwnerEmail: "me@example.com", interceptor: barrier);
+        var now = DateTime.UtcNow;
+        var rawToken = AuthService.GenerateRawToken();
+        await using (var seed = ctx())
+        {
+            seed.MagicLinkTokens.Add(new MagicLinkToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = WellKnownUsers.OwnerId,
+                TokenHash = AuthService.Sha256(rawToken),
+                IssuedAtUtc = now,
+                ExpiresAtUtc = now.AddMinutes(15),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var sessions = await Task.WhenAll(
+            svc.ConsumeLinkAsync(rawToken, "1.1.1.1", "ua-1", default),
+            svc.ConsumeLinkAsync(rawToken, "2.2.2.2", "ua-2", default));
+
+        var winner = Assert.Single(sessions, s => s is not null);
+        Assert.Single(sessions, s => s is null);
+        Assert.Equal(WellKnownUsers.OwnerId, winner!.UserId);
+    }
+
+    [PostgresFact]
+    public async Task Consume_concurrent_requests_mint_only_one_session_on_postgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = DateTime.UtcNow;
+        var rawToken = AuthService.GenerateRawToken();
+        await using (var seed = database.NewContext())
+        {
+            seed.MagicLinkTokens.Add(new MagicLinkToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = WellKnownUsers.OwnerId,
+                TokenHash = AuthService.Sha256(rawToken),
+                IssuedAtUtc = now,
+                ExpiresAtUtc = now.AddMinutes(15),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var barrier = new BarrierBeforeSave(participants: 2);
+        var services = new ServiceCollection();
+        services.AddScoped(_ => database.NewContext(null, barrier));
+        var svc = new AuthService(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
+            new TestHostEnvironment("Development"),
+            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            NullLogger<AuthService>.Instance);
+
+        var sessions = await Task.WhenAll(
+            svc.ConsumeLinkAsync(rawToken, "1.1.1.1", "ua-1", default),
+            svc.ConsumeLinkAsync(rawToken, "2.2.2.2", "ua-2", default));
+
+        var winner = Assert.Single(sessions, s => s is not null);
+        Assert.Single(sessions, s => s is null);
+
+        await using var after = database.NewContext();
+        var stored = Assert.Single(await after.Sessions.ToListAsync());
+        Assert.Equal(winner!.Id, stored.Id);
+        Assert.NotNull((await after.MagicLinkTokens.SingleAsync()).ConsumedAtUtc);
+    }
+
+    [Fact]
     public async Task StartDemoSession_creates_session_for_demo_user()
     {
         var (svc, ctx) = MakeService();
@@ -232,7 +303,7 @@ public class AuthServiceTests
         var sessions = Enumerable.Range(0, 14).Select(i => new Session
         {
             Id = Guid.NewGuid(),
-            UserId = WellKnownUsers.DemoId,
+            UserId = WellKnownUsers.OwnerId,
             IssuedAtUtc = now.AddMinutes(-i),
             ExpiresAtUtc = now.AddDays(30),
         }).ToList();
@@ -262,9 +333,27 @@ public class AuthServiceTests
         await svc.RevokeAsync(sessions[13].Id, allForUser: true, default);
 
         await using var after = database.NewContext();
-        var left = await after.Sessions.Where(s => s.UserId == WellKnownUsers.DemoId).ToListAsync();
+        var left = await after.Sessions.Where(s => s.UserId == WellKnownUsers.OwnerId).ToListAsync();
         Assert.Equal(2, left.Count);
         Assert.All(left, s => Assert.NotNull(s.RevokedAtUtc));
+    }
+
+    private sealed class BarrierBeforeSave(int participants) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private int _arrived;
+        private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _arrived) >= participants)
+                _allArrived.TrySetResult();
+            else
+                await _allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            return result;
+        }
     }
 
     private sealed class RunOnceBeforeSave(Func<Task> action) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
@@ -299,14 +388,47 @@ public class AuthServiceTests
         Assert.NotNull(stored.RevokedAtUtc);
     }
 
+    [Fact]
+    public async Task Revoke_all_for_demo_only_revokes_the_target_session()
+    {
+        var (svc, ctx) = MakeService();
+        var demoSessionA = await svc.StartDemoSessionAsync(null, null, default);
+        var demoSessionB = await svc.StartDemoSessionAsync(null, null, default);
+        Assert.NotNull(demoSessionA);
+        Assert.NotNull(demoSessionB);
+
+        // Warm the session cache for both concurrent demo visitors.
+        Assert.NotNull(await svc.ResolveSessionAsync(demoSessionA!.Id, default));
+        Assert.NotNull(await svc.ResolveSessionAsync(demoSessionB!.Id, default));
+
+        await svc.RevokeAsync(demoSessionA.Id, allForUser: true, default);
+
+        Assert.Null(await svc.ResolveSessionAsync(demoSessionA.Id, default));
+        Assert.NotNull(await svc.ResolveSessionAsync(demoSessionB.Id, default));
+
+        await using var db = ctx();
+        var storedA = await db.Sessions.FirstAsync(s => s.Id == demoSessionA.Id);
+        var storedB = await db.Sessions.FirstAsync(s => s.Id == demoSessionB.Id);
+        Assert.NotNull(storedA.RevokedAtUtc);
+        Assert.Null(storedB.RevokedAtUtc);
+    }
+
     // -- helpers --
 
-    private static (IAuthService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService(string? seedOwnerEmail = null, int demoSessionLimit = 500)
+    private static (IAuthService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService(
+        string? seedOwnerEmail = null,
+        int demoSessionLimit = 500,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
     {
         var dbName = Guid.NewGuid().ToString();
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(dbName)
             .Options;
+        var serviceOptionsBuilder = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName);
+        if (interceptor is not null)
+            serviceOptionsBuilder.AddInterceptors(interceptor);
+        var serviceOptions = serviceOptionsBuilder.Options;
 
         // Seed Owner + Demo rows (HasData fires for relational providers only; InMemory needs an
         // explicit seed).
@@ -335,7 +457,7 @@ public class AuthServiceTests
         }
 
         var services = new ServiceCollection();
-        services.AddSingleton(options);
+        services.AddSingleton(serviceOptions);
         services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
         var sp = services.BuildServiceProvider();
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();

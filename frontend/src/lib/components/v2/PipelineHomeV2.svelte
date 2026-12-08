@@ -39,6 +39,7 @@
     type QualityProgress
   } from '#lib/api-client.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
   import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
   import {
@@ -52,6 +53,8 @@
   import { cn } from '#lib/utils.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { inboxCounts, publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { pipelineStateAnnouncement, type PipelineCoarseState } from '#lib/announcements.ts';
 
   // The pipeline's home: what is running and how to hold it, what the library looks like, where
   // each stage stands, what is waiting for a decision, and what just happened. On a phone it is
@@ -420,8 +423,13 @@
     if (rescanning) return;
     rescanning = true;
     try {
-      const res = await triggerEnrichmentScan();
-      if (res.ok) pipelineOverlay.setOpen(true);
+      await runMutation(() => triggerEnrichmentScan(), {
+        fallbackError: 'Could not start library rescan.',
+        retry: () => void handleRescan(),
+        onSuccess: () => {
+          pipelineOverlay.setOpen(true);
+        }
+      });
     } finally {
       rescanning = false;
     }
@@ -512,6 +520,36 @@
         ? 'Paused · automatic runs skip a paused step'
         : 'Idle · watching your source folder'
   );
+
+  // Announce coarse pipeline state changes and figure-load errors without speaking per-second ETA ticks.
+  const coarseState = $derived<PipelineCoarseState>(
+    anyFlowing ? 'running' : anyPaused ? 'paused' : 'idle'
+  );
+  let previousCoarseState: PipelineCoarseState | null = null;
+  $effect(() => {
+    const next = coarseState;
+    const message = pipelineStateAnnouncement(previousCoarseState, next);
+    previousCoarseState = next;
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'pipeline-status',
+        throttleMs: 1000
+      });
+    }
+  });
+
+  let hadLoadError = false;
+  $effect(() => {
+    const failed = loadError;
+    if (failed && !hadLoadError) {
+      liveAnnouncer.announce('Some pipeline figures failed to load.', {
+        politeness: 'assertive',
+        channel: 'pipeline-status'
+      });
+    }
+    hadLoadError = failed;
+  });
 
   let confirmOpen = $state(false);
   let confirmKind = $state<JobConfirm>('stop');

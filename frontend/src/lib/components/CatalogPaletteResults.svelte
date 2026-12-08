@@ -16,6 +16,7 @@
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { buildOwnedIndex, isInLibrary } from '#lib/catalog-match.ts';
   import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
+  import { catalogPaletteStatus } from '#lib/components/command-palette-status.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -27,7 +28,8 @@
     query,
     onhighlight,
     onnavigate,
-    onclear
+    onclear,
+    onstatus
   }: {
     query: string;
     /** The row to highlight once the search answers: the row the palette highlighted is gone. */
@@ -35,6 +37,8 @@
     onnavigate: (href: string) => void;
     /** Empties the palette's field, offered when the catalog has nothing for the query. */
     onclear: () => void;
+    /** Reports polite live-region status updates for the palette's status region outside the listbox. */
+    onstatus?: (message: string) => void;
   } = $props();
 
   const VALUE_PREFIX = 'catalog-track-';
@@ -89,6 +93,10 @@
       search.albums.length === 0 &&
       search.tracks.length === 0
   );
+
+  $effect(() => {
+    onstatus?.(catalogPaletteStatus(search, query));
+  });
 
   const owned = $derived(buildOwnedIndex(songsStore.builtSongs));
 

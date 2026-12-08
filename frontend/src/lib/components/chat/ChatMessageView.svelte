@@ -11,16 +11,19 @@
   // it is in your chats, the way Spotify and TikTok file a link you opened under whoever sent it.
   type Props = {
     message: ChatMessage;
+    /** Display name of the peer for screen-reader sender labels on received messages. */
+    senderName?: string;
     /** Same sender as the message above, moments later: no gap. */
     continues?: boolean;
     /** The last of such a run, which carries the time. */
     lastOfRun?: boolean;
     onadd?: (url: string) => void;
   };
-  const { message, continues = false, lastOfRun = true, onadd }: Props = $props();
+  const { message, senderName, continues = false, lastOfRun = true, onadd }: Props = $props();
 
   const text = $derived(message.text?.trim() ? message.text : null);
   const segments = $derived(text ? linkSegments(text) : []);
+  const senderLabel = $derived(message.mine ? 'You' : senderName?.trim() || 'Sender');
 </script>
 
 {#if message.kind === 'shareOpened'}
@@ -42,11 +45,16 @@
       continues ? 'mt-0.5' : 'mt-3'
     )}
   >
+    {#if !continues}
+      <span class="sr-only">{senderLabel}: </span>
+    {/if}
     {#if text}
       <p
         class={cn(
           'text-body max-w-[min(80%,34rem)] rounded-[20px] px-3.5 py-2 break-words whitespace-pre-wrap md:text-sm',
-          message.mine ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground'
+          message.mine
+            ? 'bg-primary text-primary-foreground forced-colors:border-2 forced-colors:border-solid'
+            : 'bg-secondary text-foreground forced-colors:border forced-colors:border-dashed'
         )}
       >
         {#each segments as segment, i (i)}

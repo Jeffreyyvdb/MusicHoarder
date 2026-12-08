@@ -44,7 +44,7 @@ public class FingerprintBackgroundService(
                 if (!sourceAvailable)
                 {
                     logger.LogWarning("Fingerprint {JobId} skipped — source directory is offline", jobId);
-                    jobManager.SignalComplete(jobId, cancelled: true);
+                    jobManager.SignalComplete(JobType.Fingerprint, jobId, cancelled: true);
                     continue;
                 }
                 pendingCount = await CountPendingAsync(stoppingToken);
@@ -119,7 +119,7 @@ public class FingerprintBackgroundService(
                     }
                 }
 
-                jobManager.SignalComplete(jobId, wasCancelled);
+                jobManager.SignalComplete(JobType.Fingerprint, jobId, wasCancelled);
 
                 if (wasCancelled)
                     logger.LogInformation("Fingerprint run {RunId} cancelled via cancel endpoint", jobId);
@@ -131,7 +131,7 @@ public class FingerprintBackgroundService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
+                jobManager.SignalComplete(JobType.Fingerprint, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Fingerprint run {RunId} stopped with application", jobId);
                 else
@@ -140,7 +140,7 @@ public class FingerprintBackgroundService(
             catch (Exception ex)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalFailed(jobId);
+                jobManager.SignalFailed(JobType.Fingerprint, jobId);
                 logger.LogError(ex, "Fingerprint run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken);
             }

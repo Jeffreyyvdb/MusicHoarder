@@ -15,6 +15,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Textarea } from '#lib/components/ui/textarea/index.ts';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import {
     checkYouTubeCookies,
     fetchYouTubeCookies,
@@ -275,6 +276,12 @@
     <Textarea
       bind:value={draft}
       aria-label="Cookies"
+      aria-invalid={sheetError ? true : undefined}
+      aria-describedby={joinDescribedBy(
+        sheetError ? 'youtube-cookies-error' : undefined,
+        'youtube-cookies-hint'
+      )}
+      oninput={() => (sheetError = null)}
       placeholder="# Netscape HTTP Cookie File"
       rows={6}
       spellcheck="false"
@@ -284,9 +291,9 @@
     />
 
     {#if sheetError}
-      <StatusLine tone="error">{sheetError}</StatusLine>
+      <StatusLine id="youtube-cookies-error" tone="error">{sheetError}</StatusLine>
     {/if}
-    <p class="text-footnote text-muted-foreground md:text-xs">
+    <p id="youtube-cookies-hint" class="text-footnote text-muted-foreground md:text-xs">
       Only youtube.com and google.com cookies are kept. They are checked with YouTube before they
       replace the current ones, and stored encrypted.
     </p>

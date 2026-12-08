@@ -1363,13 +1363,14 @@
           >
             <!-- Wraps rather than truncates: the name is what identifies the page. A name with no
                  spaces breaks anywhere instead of running off both edges of a centred column. -->
-            <h1
+            <h2
               bind:this={artistHeroTitle}
+              data-mh-hero-title=""
               title={artistName}
               class="line-clamp-3 max-w-full text-[34px] leading-tight font-black tracking-tight text-balance [overflow-wrap:anywhere] md:text-5xl lg:text-7xl"
             >
               {artistName}
-            </h1>
+            </h2>
             <p class="text-muted-foreground text-subheadline md:text-sm">
               {heroMeta}
             </p>
@@ -1410,7 +1411,7 @@
               <h2 id="artist-popular-heading" class="text-title-2 mb-1 px-4 md:px-0 md:text-lg">
                 Popular
               </h2>
-              <ul>
+              <ul id="artist-popular-list">
                 {#each popular as song, index (song.id)}
                   {@render artistSongRow(song, index, popular, true)}
                 {/each}
@@ -1418,7 +1419,9 @@
               {#if popularAll.length > 5}
                 <button
                   type="button"
-                  class="text-muted-foreground hover:text-foreground text-subheadline relative mt-1 ml-4 h-11 font-semibold md:ml-2 md:h-8 md:text-sm"
+                  aria-expanded={popularExpanded}
+                  aria-controls="artist-popular-list"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-subheadline relative mt-1 ml-4 h-11 rounded-sm font-semibold focus-visible:ring-2 focus-visible:outline-hidden md:ml-2 md:h-8 md:text-sm"
                   onclick={() => (popularExpanded = !popularExpanded)}
                 >
                   {popularExpanded ? 'Show less' : 'See more'}

@@ -136,6 +136,8 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { wishlistFilterAnnouncement } from '#lib/announcements.ts';
   import { retryFailedSummary, wishlistCountLabel } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
 
@@ -188,6 +190,17 @@
   let triggering = $state(false);
   let retryingFailed = $state(false);
   let banner = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let lastBanner: { type: 'success' | 'error'; message: string } | null = null;
+  $effect(() => {
+    const current = banner;
+    if (current && current !== lastBanner) {
+      liveAnnouncer.announce(current.message, {
+        politeness: current.type === 'error' ? 'assertive' : 'polite',
+        channel: 'wishlist-banner'
+      });
+    }
+    lastBanner = current;
+  });
   let busyItems = $state(new Set<number>());
   let busySources = $state(new Set<number>());
   let progress = $state<ProgressSnapshot | null>(null);
@@ -321,13 +334,14 @@
     }
   }
 
-  async function loadItems(quiet = false) {
+  async function loadItems(quiet = false, announceFilter = false) {
     // Quiet reloads (live polling during a download) skip the spinner + error banner so the list
     // updates in place without flicker; only an explicit load surfaces those.
     if (!quiet) loading = true;
     error = null;
     errorIsPermission = false;
-    const status = statusFilter === 'All' ? undefined : statusFilter;
+    const activeFilter = statusFilter;
+    const status = activeFilter === 'All' ? undefined : activeFilter;
     try {
       // Two separate paged requests, not one list partitioned client-side: album-fill items can
       // outnumber real wishlist rows by orders of magnitude and would consume every page.
@@ -342,10 +356,26 @@
       albumFillItems = fill.items;
       albumFillTotal = fill.total;
       unfilteredInFlight = mine.hasOutstanding ?? hasRequestsInFlight(mine.items);
+      if (announceFilter && !quiet) {
+        const visibleCount =
+          mine.items.length === 0 && fill.total === 0 ? 0 : mine.total + fill.total;
+        liveAnnouncer.announce(
+          wishlistFilterAnnouncement(
+            STATUS_LABEL[activeFilter],
+            activeFilter === 'All',
+            visibleCount
+          ),
+          { politeness: 'polite', channel: 'wishlist-filter' }
+        );
+      }
     } catch (err) {
       if (!quiet) {
         error = err instanceof Error ? err.message : 'Failed to load wishlist';
         errorIsPermission = isPermissionError(err);
+        liveAnnouncer.announce(error, {
+          politeness: 'assertive',
+          channel: 'wishlist-error'
+        });
       }
     } finally {
       if (!quiet) loading = false;
@@ -358,9 +388,12 @@
   });
 
   // Reload the item list whenever the status filter changes.
+  let previousFilter: Filter | null = null;
   $effect(() => {
-    void statusFilter;
-    void loadItems();
+    const next = statusFilter;
+    const changed = previousFilter !== null && previousFilter !== next;
+    previousFilter = next;
+    void loadItems(false, changed);
   });
 
   // Live download progress: refresh the list when a download run finishes.
@@ -393,7 +426,7 @@
   // live instead of only refreshing once the run completes. Quiet reload = no spinner flicker.
   $effect(() => {
     if (!downloadingNow) return;
-    return poll(() => void loadItems(true), 3000);
+    return poll(() => loadItems(true), 3000);
   });
 
   // Nobody but an admin is told about a run, so their own waiting rows (regardless of active status
@@ -772,7 +805,6 @@
     {#if banner}
       <div class="px-4 pt-2 md:px-7">
         <div
-          role={banner.type === 'error' ? 'alert' : 'status'}
           class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 md:text-sm {banner.type ===
           'success'
             ? 'bg-primary/10 text-foreground'

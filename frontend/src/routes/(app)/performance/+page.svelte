@@ -6,11 +6,11 @@
     Loader2,
     Minus,
     TrendingDown,
-    TrendingUp,
-    TriangleAlert
+    TrendingUp
   } from '@lucide/svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Sparkline from '#lib/components/performance/Sparkline.svelte';
@@ -287,14 +287,13 @@
 
     <div class="mx-auto flex w-full max-w-6xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load snapshots"
-            sublabel={error}
-          />
-        </GroupedList.Section>
+        <LoadErrorState
+          variant={snapshots.length > 0 ? 'banner' : 'row'}
+          title="Couldn't load snapshots"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+        />
       {/if}
 
       {#if loading}

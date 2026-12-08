@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+  import SkipLink from '#lib/components/SkipLink.svelte';
   import AppSidebarV2 from '#lib/components/v2/AppSidebarV2.svelte';
   import AppTopBarV2 from '#lib/components/v2/AppTopBarV2.svelte';
   import BottomNavV2 from '#lib/components/v2/BottomNavV2.svelte';
@@ -8,6 +9,7 @@
   import SongDetailHost from '#lib/components/v2/SongDetailHost.svelte';
   import StorageBreakdownDialog from '#lib/components/v2/StorageBreakdownDialog.svelte';
   import LibraryOfflineBanner from '#lib/components/LibraryOfflineBanner.svelte';
+  import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
   import QualityGradingErrorBanner from '#lib/components/QualityGradingErrorBanner.svelte';
   import VersionUpdateBanner from '#lib/components/VersionUpdateBanner.svelte';
   import { beforeNavigate } from '$app/navigation';
@@ -19,6 +21,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
@@ -56,7 +59,10 @@
   $effect(() => {
     // untrack: ensureLoaded reads the same loading flags its own fetch writes, and a tracked read
     // would re-run this effect (and its overview call).
-    untrack(() => songsStore.ensureLoaded());
+    untrack(() => {
+      songsStore.ensureLoaded();
+      appVersionStore.ensureLoaded();
+    });
     if (isFriend) return;
     // Shared with the sidebar footer, the Manage hub and the breakdown dialog: one number.
     untrack(() => storageUsage.ensureLoaded());
@@ -134,18 +140,8 @@
   data-mh-drawer={drawerOpen ? '1' : '0'}
 >
   <!-- Skip link: the first Tab stop on every page, hidden until focused. Without it a keyboard
-       user walked ~30 sidebar and top-bar stops before reaching any page content. It moves focus
-       rather than following the hash, so no navigation lands on the tab stacks. -->
-  <a
-    href="#mh-content"
-    onclick={(e) => {
-      e.preventDefault();
-      contentEl?.focus();
-    }}
-    class="bg-background text-primary ring-ring sr-only z-[90] rounded-full px-4 py-2 text-sm font-medium shadow-lg ring-2 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-  >
-    Skip to content
-  </a>
+       user walked ~30 sidebar and top-bar stops before reaching any page content. -->
+  <SkipLink targetId="mh-content" target={contentEl} />
   <AppSidebarV2 />
   <!-- On compact the global top bar is gone (each page's nav bar replaces it), so the column owns
        the top safe-area inset once: 0 in the installed app with its `default` status bar, needed
@@ -158,6 +154,7 @@
     )}
   >
     <AppTopBarV2 />
+    <LiveAnnouncer />
     {#if !isFriend}
       <LibraryOfflineBanner bind:visible={offlineVisible} />
       <QualityGradingErrorBanner bind:visible={gradingErrorVisible} suppressed={offlineVisible} />
@@ -169,7 +166,7 @@
          padding so the last items still clear the chrome. The edge-swipe-back gesture (installed
          app only) moves this column, so it is the content root. -->
     <div class="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-inherit">
-      <div
+      <main
         bind:this={contentEl}
         id="mh-content"
         tabindex="-1"
@@ -178,7 +175,7 @@
         class="flex min-h-0 flex-1 flex-col overflow-hidden focus-visible:outline-hidden"
       >
         {@render children()}
-      </div>
+      </main>
     </div>
   </Sidebar.Inset>
   <!-- The global Now Playing / song-detail overlay: a portaled full-screen dialog, opened from the

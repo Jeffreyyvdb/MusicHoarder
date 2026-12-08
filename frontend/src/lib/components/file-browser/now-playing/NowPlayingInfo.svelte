@@ -1,17 +1,9 @@
 <script lang="ts">
-  import {
-    AlertCircle,
-    Check,
-    Copy,
-    History,
-    LibraryBig,
-    Loader2,
-    Search,
-    Sparkles
-  } from '@lucide/svelte';
+  import { Check, Copy, History, LibraryBig, Loader2, Search, Sparkles } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import SourceRow from '#lib/components/file-browser/SourceRow.svelte';
   import ActionSheet from './ActionSheet.svelte';
@@ -157,6 +149,17 @@
       loadSection === 'enrichment' ||
       (loadSection === 'details' && !songsStore.grantorOf(song))
   );
+
+  $effect(() => {
+    void loadSection;
+    failedFor = null;
+  });
+
+  function retryEnrichmentDetail() {
+    if (detailLoading || !loadSection) return;
+    failedFor = null;
+    void loadEnrichmentDetail(song.id, loadSection);
+  }
 
   $effect(() => {
     if (!wantsDetail || !loadSection || detailLoading || loadedSongId === song.id) return;
@@ -675,7 +678,12 @@
 
 {#if isOwner}
   <div class="mx-auto w-full max-w-2xl shrink-0 px-4 pt-1 pb-3 md:px-4 lg:px-0">
-    <SegmentedControl items={sectionItems} bind:value={chosenSection} label="Song information" />
+    <SegmentedControl
+      items={sectionItems}
+      bind:value={chosenSection}
+      label="Song information"
+      role="tablist"
+    />
   </div>
 {/if}
 <div
@@ -770,12 +778,14 @@
               />{/snippet}
           </GroupedList.Row>
         {:else if detailError}
-          <GroupedList.Row>
-            <span class="text-body text-destructive-text flex items-center gap-2 md:text-sm">
-              <AlertCircle class="size-4 shrink-0" />
-              {detailError}
-            </span>
-          </GroupedList.Row>
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn't load provider attempts"
+            detail={detailError}
+            onRetry={retryEnrichmentDetail}
+            retrying={detailLoading}
+          />
         {:else if !attemptRows.length}
           <GroupedList.Row label="No provider attempts yet" />
         {:else}

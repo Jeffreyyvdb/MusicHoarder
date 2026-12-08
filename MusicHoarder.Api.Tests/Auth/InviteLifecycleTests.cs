@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Auth;
 
@@ -112,6 +113,169 @@ public class InviteLifecycleTests
 
         Assert.NotNull(await svc.AcceptInviteAsync(minted!.RawToken, null, null, default));
         Assert.Null(await svc.AcceptInviteAsync(minted.RawToken, null, null, default));
+    }
+
+    [Fact]
+    public async Task Accept_concurrent_requests_mint_only_one_session()
+    {
+        var barrier = new BarrierBeforeSave(participants: 2);
+        var (svc, ctx) = MakeService(interceptor: barrier);
+        var now = DateTime.UtcNow;
+        var rawToken = AuthService.GenerateRawToken();
+        await using (var seed = ctx())
+        {
+            seed.Invites.Add(new Invite
+            {
+                Id = Guid.NewGuid(),
+                CreatedByUserId = TestUsers.OwnerId,
+                Email = "pal@example.com",
+                EmailNormalized = User.Normalize("pal@example.com"),
+                TokenHash = AuthService.Sha256(rawToken),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddHours(24),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var sessions = await Task.WhenAll(
+            svc.AcceptInviteAsync(rawToken, "1.1.1.1", "ua-1", default),
+            svc.AcceptInviteAsync(rawToken, "2.2.2.2", "ua-2", default));
+
+        Assert.Single(sessions, s => s is not null);
+        Assert.Single(sessions, s => s is null);
+    }
+
+    [Fact]
+    public async Task Accept_returns_null_when_invite_is_revoked_concurrently()
+    {
+        var rawToken = AuthService.GenerateRawToken();
+        var inviteId = Guid.NewGuid();
+        Func<MusicHoarderDbContext>? ctxRef = null;
+        var revokeBeforeSave = new RunOnceBeforeSave(async () =>
+        {
+            await using var other = ctxRef!();
+            var row = await other.Invites.SingleAsync(i => i.Id == inviteId);
+            row.RevokedAtUtc = DateTime.UtcNow;
+            await other.SaveChangesAsync();
+        });
+        var (svc, ctx) = MakeService(interceptor: revokeBeforeSave);
+        ctxRef = ctx;
+
+        var now = DateTime.UtcNow;
+        await using (var seed = ctx())
+        {
+            seed.Invites.Add(new Invite
+            {
+                Id = inviteId,
+                CreatedByUserId = TestUsers.OwnerId,
+                Email = "pal@example.com",
+                EmailNormalized = User.Normalize("pal@example.com"),
+                TokenHash = AuthService.Sha256(rawToken),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddHours(24),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var session = await svc.AcceptInviteAsync(rawToken, "1.1.1.1", "ua", default);
+        Assert.Null(session);
+    }
+
+    [PostgresFact]
+    public async Task Accept_concurrent_requests_mint_only_one_session_on_postgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = DateTime.UtcNow;
+        var rawToken = AuthService.GenerateRawToken();
+        await using (var seed = database.NewContext())
+        {
+            seed.Invites.Add(new Invite
+            {
+                Id = Guid.NewGuid(),
+                CreatedByUserId = WellKnownUsers.OwnerId,
+                Email = "pal@example.com",
+                EmailNormalized = User.Normalize("pal@example.com"),
+                TokenHash = AuthService.Sha256(rawToken),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddHours(24),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var barrier = new BarrierBeforeSave(participants: 2);
+        var services = new ServiceCollection();
+        services.AddScoped(_ => database.NewContext(null, barrier));
+        var svc = new AuthService(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
+            new TestHostEnvironment("Development"),
+            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            NullLogger<AuthService>.Instance);
+
+        var sessions = await Task.WhenAll(
+            svc.AcceptInviteAsync(rawToken, "1.1.1.1", "ua-1", default),
+            svc.AcceptInviteAsync(rawToken, "2.2.2.2", "ua-2", default));
+
+        var winner = Assert.Single(sessions, s => s is not null);
+        Assert.Single(sessions, s => s is null);
+
+        await using var after = database.NewContext();
+        var storedSession = Assert.Single(await after.Sessions.ToListAsync());
+        Assert.Equal(winner!.Id, storedSession.Id);
+        var member = Assert.Single(await after.Users.Where(u => u.Role == UserRole.Member).ToListAsync());
+        Assert.Equal(member.Id, storedSession.UserId);
+        var invite = await after.Invites.IgnoreQueryFilters().SingleAsync();
+        Assert.NotNull(invite.ConsumedAtUtc);
+        Assert.Equal(member.Id, invite.ConsumedByUserId);
+    }
+
+    [PostgresFact]
+    public async Task Accept_returns_null_and_rolls_back_when_invite_is_revoked_concurrently_on_postgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = DateTime.UtcNow;
+        var rawToken = AuthService.GenerateRawToken();
+        var inviteId = Guid.NewGuid();
+        await using (var seed = database.NewContext())
+        {
+            seed.Invites.Add(new Invite
+            {
+                Id = inviteId,
+                CreatedByUserId = WellKnownUsers.OwnerId,
+                Email = "pal@example.com",
+                EmailNormalized = User.Normalize("pal@example.com"),
+                TokenHash = AuthService.Sha256(rawToken),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddHours(24),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var revokeBeforeSave = new RunOnceBeforeSave(async () =>
+        {
+            await using var other = database.NewContext();
+            var row = await other.Invites.IgnoreQueryFilters().SingleAsync(i => i.Id == inviteId);
+            row.RevokedAtUtc = DateTime.UtcNow;
+            await other.SaveChangesAsync();
+        });
+        var services = new ServiceCollection();
+        services.AddScoped(_ => database.NewContext(null, revokeBeforeSave));
+        var svc = new AuthService(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new ConsoleMagicLinkSender(NullLogger<ConsoleMagicLinkSender>.Instance),
+            new TestHostEnvironment("Development"),
+            new TestOptionsMonitor<AuthOptions>(new AuthOptions()),
+            NullLogger<AuthService>.Instance);
+
+        var session = await svc.AcceptInviteAsync(rawToken, "1.1.1.1", "ua", default);
+        Assert.Null(session);
+
+        await using var after = database.NewContext();
+        Assert.Empty(await after.Sessions.ToListAsync());
+        Assert.Empty(await after.Users.Where(u => u.Role == UserRole.Member).ToListAsync());
+        var invite = await after.Invites.IgnoreQueryFilters().SingleAsync();
+        Assert.Null(invite.ConsumedAtUtc);
+        Assert.NotNull(invite.RevokedAtUtc);
     }
 
     [Fact]
@@ -223,12 +387,18 @@ public class InviteLifecycleTests
 
     // -- helpers --
 
-    private static (IAuthService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService()
+    private static (IAuthService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService(
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
     {
         var dbName = Guid.NewGuid().ToString();
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(dbName)
             .Options;
+        var serviceOptionsBuilder = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName);
+        if (interceptor is not null)
+            serviceOptionsBuilder.AddInterceptors(interceptor);
+        var serviceOptions = serviceOptionsBuilder.Options;
 
         using (var seed = new MusicHoarderDbContext(options))
         {
@@ -255,7 +425,7 @@ public class InviteLifecycleTests
         }
 
         var services = new ServiceCollection();
-        services.AddSingleton(options);
+        services.AddSingleton(serviceOptions);
         services.AddScoped(sp => new MusicHoarderDbContext(sp.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>()));
         var sp = services.BuildServiceProvider();
 
@@ -275,6 +445,42 @@ public class InviteLifecycleTests
 
         MusicHoarderDbContext CreateCtx() => new(options);
         return (auth, CreateCtx);
+    }
+
+    private sealed class BarrierBeforeSave(int participants) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private int _arrived;
+        private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _arrived) >= participants)
+                _allArrived.TrySetResult();
+            else
+                await _allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class RunOnceBeforeSave(Func<Task> action) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private bool _ran;
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_ran)
+            {
+                _ran = true;
+                await action();
+            }
+            return result;
+        }
     }
 
     private sealed class TestHostEnvironment(string env) : IHostEnvironment

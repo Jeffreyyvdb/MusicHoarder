@@ -14,24 +14,31 @@ public class RevokeAllClearsPushSubscriptionsTests
     public async Task Signing_out_everywhere_removes_that_accounts_push_subscriptions_only()
     {
         var (svc, ctx) = MakeService();
-        var session = await svc.StartDemoSessionAsync(null, null, default);
-        Assert.NotNull(session);
+        var now = DateTime.UtcNow;
+        var session = new Session
+        {
+            Id = Guid.NewGuid(),
+            UserId = WellKnownUsers.OwnerId,
+            IssuedAtUtc = now,
+            ExpiresAtUtc = now.AddDays(30),
+        };
 
         await using (var seed = ctx())
         {
+            seed.Sessions.Add(session);
             seed.WebPushSubscriptions.AddRange(
-                NewSub(WellKnownUsers.DemoId, "https://push.example.com/demo-1"),
-                NewSub(WellKnownUsers.DemoId, "https://push.example.com/demo-2"),
-                NewSub(WellKnownUsers.OwnerId, "https://push.example.com/owner-1"));
+                NewSub(WellKnownUsers.OwnerId, "https://push.example.com/owner-1"),
+                NewSub(WellKnownUsers.OwnerId, "https://push.example.com/owner-2"),
+                NewSub(WellKnownUsers.DemoId, "https://push.example.com/demo-1"));
             await seed.SaveChangesAsync();
         }
 
-        await svc.RevokeAsync(session!.Id, allForUser: true, default);
+        await svc.RevokeAsync(session.Id, allForUser: true, default);
 
         await using var db = ctx();
         var remaining = await db.WebPushSubscriptions.IgnoreQueryFilters().ToListAsync();
         var kept = Assert.Single(remaining);
-        Assert.Equal(WellKnownUsers.OwnerId, kept.UserId);
+        Assert.Equal(WellKnownUsers.DemoId, kept.UserId);
     }
 
     private static WebPushSubscription NewSub(Guid userId, string endpoint) => new()

@@ -38,6 +38,7 @@
     X
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import { runMutation } from '#lib/ui-feedback.ts';
   import SpotifyTrackRow from '#lib/components/spotify/SpotifyTrackRow.svelte';
   import PlaylistCard from '#lib/components/spotify/PlaylistCard.svelte';
   import PaginationControls from '#lib/components/spotify/PaginationControls.svelte';
@@ -335,24 +336,27 @@
   }
 
   async function handleDisconnect() {
+    if (isDisconnecting) return;
     isDisconnecting = true;
     try {
-      await disconnectSpotify();
-      if (status) {
-        status = {
-          ...status,
-          connected: false,
-          connectedAt: null,
-          tokenExpired: false,
-          canSaveLikes: false
-        };
-      }
-      likedSongs = [];
-      playlists = [];
-      expandedLikedMatchIds = new Set();
-      if (playlistParam) void replaceUrl('/spotify');
-    } catch (err) {
-      error = err instanceof Error ? err.message : 'Failed to disconnect';
+      await runMutation(() => disconnectSpotify(), {
+        fallbackError: 'Failed to disconnect Spotify.',
+        onSuccess: () => {
+          if (status) {
+            status = {
+              ...status,
+              connected: false,
+              connectedAt: null,
+              tokenExpired: false,
+              canSaveLikes: false
+            };
+          }
+          likedSongs = [];
+          playlists = [];
+          expandedLikedMatchIds = new Set();
+          if (playlistParam) void replaceUrl('/spotify');
+        }
+      });
     } finally {
       isDisconnecting = false;
     }

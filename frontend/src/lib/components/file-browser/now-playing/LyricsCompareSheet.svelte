@@ -48,7 +48,7 @@
     <BottomSheet.Action prominent onclick={() => (open = false)}>Done</BottomSheet.Action>
   {/snippet}
   <div class="flex flex-col gap-3 px-4">
-    <SegmentedControl {items} bind:value={side} label="Lyrics version" />
+    <SegmentedControl {items} bind:value={side} label="Lyrics version" role="tablist" />
     <div class="flex h-[50svh] min-h-0 flex-col">
       <LyricsCompareColumn
         {ai}

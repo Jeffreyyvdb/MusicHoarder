@@ -623,13 +623,13 @@
     inset 0 1px 2px rgb(0 0 0 / 0.6),
     0 1px 0 rgb(255 255 255 / 0.6);
 }
-:root[data-mh-skin='hardware'] [data-slot='segmented-control'] [role='tab'] {
+:root[data-mh-skin='hardware'] [data-slot='segmented-control'] button {
   color: #b9b8b1;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
-:root[data-mh-skin='hardware'] [data-slot='segmented-control'] [role='tab'][aria-selected='true'] {
+:root[data-mh-skin='hardware'] [data-slot='segmented-control'] button[data-state='active'] {
   color: #1b1b19;
 }
 :root[data-mh-skin='hardware'] [data-slot='segmented-control-thumb'] {
@@ -1168,7 +1168,7 @@
     inset 0 0 0 1px rgb(0 0 0 / 0.9),
     0 1px 0 rgb(255 255 255 / 0.04);
 }
-:root[data-mh-skin='hardware'] [data-mh-np='readout'] h2 {
+:root[data-mh-skin='hardware'] [data-mh-np='readout'] :is(h1, h2) {
   font-size: calc(16px * var(--mh-dt, 1));
   line-height: 1.4;
   font-weight: 700;
@@ -1442,7 +1442,7 @@
   color: var(--console-dim);
 }
 
-:root[data-mh-skin='hardware'] [data-mh-console] [data-mh-np='readout'] h2 {
+:root[data-mh-skin='hardware'] [data-mh-console] [data-mh-np='readout'] :is(h1, h2) {
   margin-top: 3px;
   font-size: calc(12px * var(--mh-dt, 1));
 }
@@ -2113,7 +2113,7 @@
     [data-slot='button'],
     [data-slot='filter-chip'],
     [data-slot='switch'],
-    [data-slot='segmented-control'] [role='tab'],
+    [data-slot='segmented-control'] button,
     [data-mh-readout],
     [data-mh-nav-item],
     [data-mh-tabbar] > a,
