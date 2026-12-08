@@ -195,12 +195,13 @@
           <div
             class="flex min-w-0 flex-col items-center gap-1 text-center md:items-start md:pb-2 md:text-left"
           >
-            <h1
+            <h2
               bind:this={heroTitleEl}
+              data-mh-hero-title=""
               class="max-w-full truncate text-[34px] leading-tight font-black tracking-tight md:text-5xl lg:text-7xl"
             >
               {artist.name}
-            </h1>
+            </h2>
             <p class="text-muted-foreground text-subheadline md:text-sm">
               {formatCompactCount(artist.fans)}
               {artist.fans === 1 ? 'fan' : 'fans'}
