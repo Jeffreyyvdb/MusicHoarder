@@ -155,19 +155,19 @@ public class AuthServicePropertyTests
     [Trait("Regression", "d98d766f")]
     public Task Signing_out_everywhere_removes_exactly_that_accounts_push_subscriptions() =>
         Gen.Select(Gen.Bool, Gen.Int[0, 4], Gen.Int[0, 4], Gen.Bool)
-            .SampleAsync(async (ownersSession, ownerPushes, demoPushes, allForUser) =>
+            .SampleAsync(async (ownersSession, ownerPushes, friendPushes, allForUser) =>
             {
                 var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
                     .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
                 var now = DateTime.UtcNow;
-                var signingOut = ownersSession ? WellKnownUsers.OwnerId : WellKnownUsers.DemoId;
+                var signingOut = ownersSession ? WellKnownUsers.OwnerId : TestUsers.FriendId;
                 var session = new Session { Id = Guid.NewGuid(), UserId = signingOut, IssuedAtUtc = now, ExpiresAtUtc = now.AddDays(1) };
                 await using (var seed = new MusicHoarderDbContext(options))
                 {
                     seed.Sessions.Add(session);
                     seed.WebPushSubscriptions.AddRange(
                         Enumerable.Range(0, ownerPushes).Select(i => Push(WellKnownUsers.OwnerId, $"owner-{i}"))
-                            .Concat(Enumerable.Range(0, demoPushes).Select(i => Push(WellKnownUsers.DemoId, $"demo-{i}"))));
+                            .Concat(Enumerable.Range(0, friendPushes).Select(i => Push(TestUsers.FriendId, $"friend-{i}"))));
                     await seed.SaveChangesAsync();
                 }
 
@@ -177,7 +177,7 @@ public class AuthServicePropertyTests
                 var left = await db.WebPushSubscriptions.IgnoreQueryFilters().ToListAsync();
                 int Expected(Guid user, int had) => allForUser && user == signingOut ? 0 : had;
                 Assert.Equal(Expected(WellKnownUsers.OwnerId, ownerPushes), left.Count(p => p.UserId == WellKnownUsers.OwnerId));
-                Assert.Equal(Expected(WellKnownUsers.DemoId, demoPushes), left.Count(p => p.UserId == WellKnownUsers.DemoId));
+                Assert.Equal(Expected(TestUsers.FriendId, friendPushes), left.Count(p => p.UserId == TestUsers.FriendId));
             });
 
     private static WebPushSubscription Push(Guid userId, string name) => new()

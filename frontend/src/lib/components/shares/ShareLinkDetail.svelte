@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Copy, ExternalLink, Link2Off, RefreshCw, Share, TriangleAlert } from '@lucide/svelte';
+  import { Copy, ExternalLink, Link2Off, RefreshCw, Share } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -7,6 +7,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import {
@@ -186,24 +187,13 @@
       </p>
     </div>
   {:else if error && !detail}
-    <GroupedList.Section>
-      <GroupedList.Row
-        icon={TriangleAlert}
-        iconClass="bg-destructive/12 text-destructive-text"
-        label="Couldn't load this link"
-        sublabel={error}
-      >
-        {#snippet trailing()}
-          <Button
-            variant="ghost"
-            class="text-primary hover:text-primary h-11 md:h-8"
-            onclick={load}
-          >
-            Retry
-          </Button>
-        {/snippet}
-      </GroupedList.Row>
-    </GroupedList.Section>
+    <LoadErrorState
+      variant="row"
+      title="Couldn't load this link"
+      detail={error}
+      onRetry={load}
+      retrying={loading}
+    />
   {:else if !detail || !share}
     <div class="flex items-center gap-4 px-4 md:px-0">
       <Skeleton class="size-20 shrink-0 rounded-[10px]" />
@@ -216,6 +206,15 @@
       <div class="p-4"><Skeleton class="h-32 w-full" /></div>
     </GroupedList.Section>
   {:else}
+    {#if error && detail}
+      <LoadErrorState
+        variant="banner"
+        title="Couldn't refresh stats"
+        detail={error}
+        onRetry={load}
+        retrying={loading}
+      />
+    {/if}
     <!-- Hero: what the link plays, and when it was made (and killed). -->
     <div class="flex items-center gap-4 px-4 md:px-0">
       <Cover

@@ -30,6 +30,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { disablePush, pushState, type PushState } from '#lib/push/web-push.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { runMutation } from '#lib/ui-feedback.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
   import ChatThread from './ChatThread.svelte';
@@ -79,9 +80,14 @@
 
   async function turnOffNotifications() {
     if (!user) return;
-    await disablePush(user.id);
-    push = 'off';
-    toast.success('Notifications are off on this device');
+    const userId = user.id;
+    await runMutation(() => disablePush(userId), {
+      fallbackError: 'Could not turn off notifications.',
+      onSuccess: () => {
+        push = 'off';
+        toast.success('Notifications are off on this device');
+      }
+    });
   }
 
   async function testNotification() {

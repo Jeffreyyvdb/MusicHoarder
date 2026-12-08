@@ -3,6 +3,7 @@
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -273,13 +274,15 @@
         <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlists…
       </div>
     {:else if error}
-      <div class="px-4 pt-2 md:px-7">
-        <div
-          role="alert"
-          class="bg-destructive/10 text-destructive-text text-subheadline rounded-xl px-4 py-3 md:text-sm"
-        >
-          {error}
-        </div>
+      <div class="px-4 pt-2 md:max-w-3xl md:px-7">
+        <LoadErrorState
+          variant="banner"
+          class="mx-0"
+          title="Couldn't load playlists"
+          detail={error}
+          onRetry={() => load()}
+          retrying={loading}
+        />
       </div>
     {:else}
       {#if !spotifyConnected}
