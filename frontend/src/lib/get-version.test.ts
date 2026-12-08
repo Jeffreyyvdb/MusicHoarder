@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getVersion } from './api-client';
+import { ApiError, getVersion } from './api-client';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -36,11 +36,14 @@ describe('getVersion', () => {
     await expect(getVersion(fetchMock as unknown as typeof fetch, 20)).rejects.toThrow();
   });
 
-  it('throws when the response is not ok', async () => {
+  it('throws a user-safe ApiError when the response is not ok', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 503 }));
 
-    await expect(getVersion(fetchMock as unknown as typeof fetch)).rejects.toThrow(
-      'Request failed for /api/version: 503'
-    );
+    await expect(getVersion(fetchMock as unknown as typeof fetch)).rejects.toMatchObject({
+      status: 503,
+      path: '/api/version',
+      message: 'The server is temporarily unavailable. Try again in a moment.'
+    });
+    await expect(getVersion(fetchMock as unknown as typeof fetch)).rejects.toBeInstanceOf(ApiError);
   });
 });

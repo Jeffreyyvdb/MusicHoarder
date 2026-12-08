@@ -589,7 +589,7 @@
         headingLevel={3}
         header="Providers that contributed"
         footer={contributed.length === 0
-          ? 'Nothing matched. Re-enrich, or open the track in review to set the fields yourself.'
+          ? 'No music databases matched this track. Try matching it again, or open it in review to enter the track details yourself.'
           : `${contributed.length} of ${providerAttemptCount} ${providerAttemptCount === 1 ? 'provider' : 'providers'} returned data this track used.`}
       >
         {#if contributed.length === 0}
@@ -614,7 +614,7 @@
           <p
             class="bg-card text-muted-foreground text-subheadline mx-4 rounded-xl px-4 py-6 text-center md:mx-0"
           >
-            No pipeline events recorded for this track yet.
+            No activity recorded for this track yet.
           </p>
         {:else}
           <div class="mx-4 md:mx-0">
@@ -622,8 +622,7 @@
           </div>
           <p class="text-footnote text-muted-foreground px-8 pt-1.5 md:px-4">
             {timeline.length}
-            {timeline.length === 1 ? 'event' : 'events'} · {wallClock} end to end. Timestamps are real;
-            how long each step took is not recorded yet.
+            {timeline.length === 1 ? 'event' : 'events'} · {wallClock} total
           </p>
         {/if}
       </section>

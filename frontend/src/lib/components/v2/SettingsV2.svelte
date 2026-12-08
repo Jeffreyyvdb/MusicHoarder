@@ -1079,24 +1079,18 @@
 {#snippet sourcesSection()}
   {#snippet sourcesFooter()}
     <p>
-      Where MusicHoarder reads raw files — scanned, fingerprinted and enriched, never modified, only
-      copied. fpcalc is the Chromaprint tool used for fingerprinting; it must be on
-      <code class="bg-muted rounded px-1">$PATH</code> or an absolute path.
+      MusicHoarder reads your original audio files from this folder without modifying them, then
+      copies organized tracks into your library. Audio fingerprinting is configured on the server.
     </p>
-    <!-- The how-to is for the one reader who runs the server; everyone else can stop above. -->
-    <details class="mt-1">
-      <summary class={SUMMARY}>How to change these</summary>
-      <p>
-        They are the server's <code class="bg-muted rounded px-1">source-directory</code> and
-        <code class="bg-muted rounded px-1">destination-directory</code> parameters (AppHost user-secrets
-        in development, environment variables in a compose deployment). Edit them and restart the server.
-      </p>
-    </details>
+    <p class="mt-1">
+      These locations are managed by the server administrator and require a server restart to
+      change.
+    </p>
   {/snippet}
 
   <GroupedList.Section headingLevel={2} header="Source directories" footer={sourcesFooter}>
     {@render pathRow('Primary source', settings?.paths.sourceDirectory)}
-    {@render pathRow('fpcalc binary', settings?.paths.fpcalcPath)}
+    {@render pathRow('Audio fingerprinting tool', settings?.paths.fpcalcPath)}
   </GroupedList.Section>
 
   <!-- Spotify (sync source) -->
@@ -1481,21 +1475,13 @@
 {#snippet outputSection()}
   {#snippet outputFooter()}
     <p>
-      Where the organised library is written after enrichment and tagging, as
-      <!-- Breaks only after a slash, never inside a {placeholder}. -->
-      <code class="bg-muted rounded px-1 font-mono"
-        >{'{albumartist}/'}<wbr />{'{album}/'}<wbr />{'{track:02} - {title}'}</code
-      >. Set by whoever runs this server; changing it needs a restart. Editable folder and filename
-      templates are coming.
+      Where your organized music library is saved after tracks are matched and tagged, arranged by
+      artist, album, and track number.
     </p>
-    <details class="mt-1">
-      <summary class={SUMMARY}>How to change it</summary>
-      <p>
-        It is the server's <code class="bg-muted rounded px-1">destination-directory</code>
-        parameter (AppHost user-secrets in development, an environment variable in a compose deployment).
-        Edit it and restart the server.
-      </p>
-    </details>
+    <p class="mt-1">
+      This folder is managed by the server administrator and requires a server restart to change.
+      Custom folder and filename layouts are coming.
+    </p>
   {/snippet}
 
   <GroupedList.Section footer={outputFooter}>

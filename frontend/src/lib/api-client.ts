@@ -386,14 +386,30 @@ export function resetGrantors(): void {
  * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
  * human-readable text for banners. `code` is null when the body named neither.
  */
+export interface ApiErrorDiagnostics {
+  /** API path that failed, kept for developer diagnostics rather than user-facing copy. */
+  path?: string | null;
+  /** Raw response payload or technical detail, kept for developer diagnostics. */
+  detail?: string | null;
+}
+
 export class ApiError extends Error {
   readonly code: string | null;
   readonly status: number;
-  constructor(message: string, code: string | null, status: number) {
+  readonly path: string | null;
+  readonly detail: string | null;
+  constructor(
+    message: string,
+    code: string | null,
+    status: number,
+    diagnostics?: ApiErrorDiagnostics
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.path = diagnostics?.path ?? null;
+    this.detail = diagnostics?.detail ?? null;
   }
 }
 
@@ -433,62 +449,111 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+const KNOWN_ERROR_MESSAGES: Record<string, string> = {
+  // The demo account is read-only: every mutation is rejected with this code by the API's
+  // DemoReadOnlyMiddleware. Surface a human message instead of the raw error code.
+  demo_read_only: 'This action is disabled — the demo account is read-only.',
+  // A member tried something their account is not allowed to do at all.
+  member_write_denied: 'This action is only available to an administrator.',
+  // A capability the admin has not granted (or has since revoked).
+  capability_required:
+    'Your account does not have access to that. Ask an administrator to enable it.',
+  admin_required: 'Only an administrator can do that.',
+  unauthenticated: 'Please sign in to continue.',
+  rate_limited: 'Too many requests. Please wait a moment and try again.'
+};
+
+function statusFallbackMessage(status: number): string {
+  switch (status) {
+    case 400:
+      return 'The request could not be completed. Check your input and try again.';
+    case 401:
+      return 'Please sign in to continue.';
+    case 403:
+      return 'You do not have permission to do that.';
+    case 404:
+      return 'The requested item could not be found.';
+    case 408:
+      return 'The request timed out. Try again in a moment.';
+    case 409:
+      return 'This action could not be completed because of a conflict. Refresh and try again.';
+    case 429:
+      return 'Too many requests. Please wait a moment and try again.';
+    case 502:
+    case 503:
+    case 504:
+      return 'The server is temporarily unavailable. Try again in a moment.';
+    default:
+      if (status >= 500) {
+        return 'The server could not complete this request. Try again in a moment.';
+      }
+      if (status >= 400) {
+        return 'The request could not be completed. Try again.';
+      }
+      return 'Could not complete this request. Try again in a moment.';
+  }
+}
+
 /** Turn a non-2xx response into the {@link ApiError} every caller expects. */
-async function throwIfFailed(path: string, response: Response): Promise<void> {
+async function throwIfFailed(
+  path: string,
+  response: Response,
+  fallbackMessage?: string
+): Promise<void> {
   if (!response.ok) {
-    let detail = '';
+    let userMessage = '';
     let code: string | null = null;
+    let rawDetail: string | null = null;
+
     try {
-      const body = (await response.json()) as Record<string, unknown>;
-      if (typeof body.error === 'string') code = body.error;
-      // The demo account is read-only: every mutation is rejected with this code by the API's
-      // DemoReadOnlyMiddleware. Surface a human message instead of the raw error code.
-      if (body.error === 'demo_read_only') {
-        throw new ApiError(
-          'This action is disabled — the demo account is read-only.',
-          'demo_read_only',
-          response.status
-        );
+      const rawText = await response.text();
+      if (rawText.trim().length > 0) {
+        rawDetail = rawText;
+        const parsed: unknown = JSON.parse(rawText);
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const body = parsed as Record<string, unknown>;
+          if (typeof body.error === 'string') code = body.error;
+          if (code === null && typeof body.errorCode === 'string') code = body.errorCode;
+
+          if (code !== null && Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) {
+            throw new ApiError(KNOWN_ERROR_MESSAGES[code], code, response.status, {
+              path,
+              detail: rawDetail
+            });
+          }
+
+          // A problem-details body (a refused request: 409 for no hosted storage, for a full quota,
+          // for a Spotify source) names its kind in `errorCode` instead of `error`, and its `detail`
+          // is the sentence to show.
+          const problemDetail =
+            typeof body.error !== 'string' &&
+            typeof body.detail === 'string' &&
+            body.detail.trim().length > 0
+              ? body.detail.trim()
+              : null;
+          const bodyMessage =
+            typeof body.message === 'string' && body.message.trim().length > 0
+              ? body.message.trim()
+              : null;
+
+          userMessage =
+            bodyMessage ??
+            problemDetail ??
+            (typeof body.error === 'string' && body.error.trim().length > 0
+              ? body.error.replaceAll('_', ' ')
+              : '');
+        }
       }
-      // A member tried something their account is not allowed to do at all.
-      if (body.error === 'member_write_denied') {
-        throw new ApiError(
-          'This action is only available to an administrator.',
-          'member_write_denied',
-          response.status
-        );
-      }
-      // A capability the admin has not granted (or has since revoked).
-      if (body.error === 'capability_required') {
-        throw new ApiError(
-          'Your account does not have access to that. Ask an administrator to enable it.',
-          'capability_required',
-          response.status
-        );
-      }
-      if (body.error === 'admin_required') {
-        throw new ApiError('Only an administrator can do that.', 'admin_required', response.status);
-      }
-      // Anything else reads as raw JSON in error banners — fall back to the code itself as
-      // readable text.
-      // A problem-details body (a refused request: 409 for no hosted storage, for a full quota, for
-      // a Spotify source) names its kind in `errorCode` instead of `error`, and its `detail` is the
-      // sentence to show.
-      const problemDetail =
-        typeof body.error !== 'string' && typeof body.detail === 'string' ? body.detail : null;
-      if (code === null && typeof body.errorCode === 'string') code = body.errorCode;
-      detail =
-        (body.message as string) ??
-        problemDetail ??
-        (typeof body.error === 'string' ? body.error.replaceAll('_', ' ') : JSON.stringify(body));
     } catch (err) {
       if (err instanceof ApiError) throw err;
-      // ignore parse errors
+      // Ignore parse errors — fall through to the plain-language status message while keeping rawDetail.
     }
+
     throw new ApiError(
-      detail || `Request failed for ${path}: ${response.status}`,
+      userMessage || fallbackMessage || statusFallbackMessage(response.status),
       code,
-      response.status
+      response.status,
+      { path, detail: rawDetail }
     );
   }
 }
@@ -520,11 +585,10 @@ async function requestJsonIfChanged<T>(path: string, etag: string | null): Promi
 
   if (response.status === 304) {
     if (etag) return { notModified: true, etag };
-    throw new ApiError(
-      `Request failed for ${path}: 304 to a request that named no copy`,
-      null,
-      304
-    );
+    throw new ApiError('Could not refresh this view right now. Try again in a moment.', null, 304, {
+      path,
+      detail: '304 to a request that named no copy'
+    });
   }
   await throwIfFailed(path, response);
   return {
@@ -541,7 +605,7 @@ export async function getVersion(fetchFn: typeof fetch = fetch, timeoutMs = 3000
     cache: 'no-store',
     signal: AbortSignal.timeout(timeoutMs)
   });
-  if (!response.ok) throw new Error(`Request failed for /api/version: ${response.status}`);
+  await throwIfFailed('/api/version', response);
   const body = (await response.json()) as { version: string };
   return body.version;
 }
@@ -559,7 +623,7 @@ export interface LatestVersionInfo {
 
 export async function fetchLatestVersion(): Promise<LatestVersionInfo> {
   const response = await fetch(`${API_PREFIX}/api/version/latest`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`Request failed for /api/version/latest: ${response.status}`);
+  await throwIfFailed('/api/version/latest', response);
   return (await response.json()) as LatestVersionInfo;
 }
 
@@ -595,6 +659,20 @@ export function mapEnrichmentStatus(status?: string | number | null): Normalized
   }
 
   return 'pending';
+}
+
+const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
+  pending: 'Pending',
+  processing: 'Processing',
+  complete: 'Matched',
+  needsreview: 'Needs review',
+  failed: 'Failed'
+};
+
+/** Plain-language label for an enrichment status value (e.g. "NeedsReview" → "Needs review"). */
+export function formatEnrichmentStatusLabel(status?: string | number | null): string {
+  if (status == null || status === '') return '—';
+  return ENRICHMENT_STATUS_LABELS[mapEnrichmentStatus(status)];
 }
 
 // ── Album grouping ────────────────────────────────────────────────────────────
@@ -1532,7 +1610,7 @@ export async function fetchAlbumDetail(
   });
   if (response.status === 404)
     return { status: 'pending', tracklist: null, grade: { graded: false } };
-  if (!response.ok) throw new Error(`album detail failed: ${response.status}`);
+  await throwIfFailed('/api/albums/detail', response);
   const body = (await response.json()) as {
     status: AlbumLinkStatus;
     tracklist: AlbumTracklist | null;
@@ -3159,7 +3237,11 @@ export async function revokeSongShare(id: number): Promise<void> {
     method: 'DELETE',
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`Could not revoke share (${response.status}).`);
+  await throwIfFailed(
+    `/api/shares/${id}`,
+    response,
+    'Could not revoke this share link. Try again in a moment.'
+  );
 }
 
 /** A share link — active or revoked — with how often it was opened and played, all time. */
@@ -3479,16 +3561,11 @@ export async function savePushSubscription(subscription: PushSubscriptionJSON): 
     body: JSON.stringify(subscription),
     cache: 'no-store'
   });
-  if (!response.ok) {
-    let message = `Could not turn on notifications (${response.status}).`;
-    try {
-      const body = (await response.json()) as { message?: string };
-      if (body.message) message = body.message;
-    } catch {
-      // keep the generic message
-    }
-    throw new ApiError(message, null, response.status);
-  }
+  await throwIfFailed(
+    '/api/push/subscriptions',
+    response,
+    'Could not turn on notifications. Try again in a moment.'
+  );
 }
 
 export async function removePushSubscription(endpoint: string): Promise<void> {
@@ -3572,7 +3649,11 @@ export async function revokeFriendInvite(id: string): Promise<void> {
     method: 'DELETE',
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`Could not revoke invite (${response.status}).`);
+  await throwIfFailed(
+    `/api/people/invites/${id}`,
+    response,
+    'Could not revoke this invite. Try again in a moment.'
+  );
 }
 
 export async function listFriends(): Promise<FriendView[]> {
@@ -3585,7 +3666,11 @@ export async function removeFriend(userId: string): Promise<void> {
     method: 'DELETE',
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`Could not remove friend (${response.status}).`);
+  await throwIfFailed(
+    `/api/people/${userId}`,
+    response,
+    'Could not remove this person. Try again in a moment.'
+  );
 }
 
 export async function createFriendGrant(
@@ -3621,7 +3706,11 @@ export async function revokeFriendGrant(userId: string, grantId: number): Promis
     method: 'DELETE',
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`Could not revoke grant (${response.status}).`);
+  await throwIfFailed(
+    `/api/people/${userId}/grants/${grantId}`,
+    response,
+    'Could not revoke access. Try again in a moment.'
+  );
 }
 
 // ── Likes + play reporting ───────────────────────────────────────────────────
@@ -4715,7 +4804,7 @@ export interface RequestLinkResult {
 export async function fetchCurrentUser(): Promise<AuthMe | null> {
   const response = await fetch(`${API_PREFIX}/api/auth/me`, { cache: 'no-store' });
   if (response.status === 401) return null;
-  if (!response.ok) throw new Error(`auth/me failed: ${response.status}`);
+  await throwIfFailed('/api/auth/me', response);
   return (await response.json()) as AuthMe;
 }
 
@@ -4777,7 +4866,7 @@ export async function signOut(allSessions = false): Promise<SignOutResult> {
 /** Accounts remembered in this browser: the active one first, then parked ones by recency. */
 export async function listAccounts(): Promise<AccountView[]> {
   const response = await fetch(`${API_PREFIX}/api/auth/accounts`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`auth/accounts failed: ${response.status}`);
+  await throwIfFailed('/api/auth/accounts', response);
   const body = (await response.json()) as { accounts: AccountView[] };
   return body.accounts;
 }
@@ -4794,7 +4883,7 @@ export async function switchAccount(userId: string): Promise<AccountView | null>
     cache: 'no-store'
   });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`auth/switch failed: ${response.status}`);
+  await throwIfFailed('/api/auth/switch', response);
   const body = (await response.json()) as { user: AccountView };
   return body.user;
 }
@@ -4804,7 +4893,7 @@ export async function signInAsDemo(): Promise<void> {
     method: 'POST',
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`demo-login failed: ${response.status}`);
+  await throwIfFailed('/api/auth/demo-login', response);
 }
 
 // ---------------------------------------------------------------------------
@@ -4827,7 +4916,11 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
     method: 'POST',
     cache: 'no-store'
   });
-  if (!beginRes.ok) throw new Error(`Could not start passkey registration (${beginRes.status}).`);
+  await throwIfFailed(
+    '/api/auth/webauthn/register/begin',
+    beginRes,
+    'Could not start passkey registration. Try again in a moment.'
+  );
   const options = (await beginRes.json()) as Record<string, unknown>;
 
   const attestation = await createPasskey(options);
@@ -4839,11 +4932,21 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
     cache: 'no-store'
   });
   if (!completeRes.ok) {
-    const body = (await completeRes.json().catch(() => ({}))) as { error?: string };
-    throw new Error(
-      body.error === 'verification_failed'
+    const rawText = await completeRes.text().catch(() => '');
+    let errorCode: string | null = null;
+    try {
+      const body = JSON.parse(rawText) as { error?: unknown };
+      if (typeof body.error === 'string') errorCode = body.error;
+    } catch {
+      // ignore parse errors
+    }
+    throw new ApiError(
+      errorCode === 'verification_failed'
         ? 'Passkey could not be verified.'
-        : 'Passkey registration failed.'
+        : 'Passkey registration failed.',
+      errorCode,
+      completeRes.status,
+      { path: '/api/auth/webauthn/register/complete', detail: rawText || null }
     );
   }
   return (await completeRes.json()) as PasskeyView;
@@ -4876,7 +4979,11 @@ export async function loginWithPasskey(mode: AssertionMode = {}): Promise<void> 
     cache: 'no-store',
     signal: mode.signal
   });
-  if (!beginRes.ok) throw new Error(`Could not start passkey sign-in (${beginRes.status}).`);
+  await throwIfFailed(
+    '/api/auth/webauthn/authenticate/begin',
+    beginRes,
+    'Could not start passkey sign-in. Try again in a moment.'
+  );
   const options = (await beginRes.json()) as Record<string, unknown>;
 
   const assertion = await getPasskeyAssertion(options, mode);
@@ -4917,7 +5024,11 @@ export async function syncPasskeysWithPasswordManager(): Promise<void> {
 
 export async function listPasskeys(): Promise<PasskeyView[]> {
   const response = await fetch(`${WEBAUTHN_PREFIX}/credentials`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`Could not load passkeys (${response.status}).`);
+  await throwIfFailed(
+    '/api/auth/webauthn/credentials',
+    response,
+    'Could not load your passkeys. Try again in a moment.'
+  );
   return (await response.json()) as PasskeyView[];
 }
 
@@ -4926,7 +5037,11 @@ export async function deletePasskey(id: string): Promise<void> {
     method: 'DELETE',
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`Could not remove passkey (${response.status}).`);
+  await throwIfFailed(
+    `/api/auth/webauthn/credentials/${encodeURIComponent(id)}`,
+    response,
+    'Could not remove this passkey. Try again in a moment.'
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@
     dismissQualitySongFlag,
     undismissQualitySongFlag,
     enrichSong,
+    formatEnrichmentStatusLabel,
     type QualitySongRow,
     type QualityVerdict
   } from '#lib/api-client.ts';
@@ -251,7 +252,7 @@
       { l: 'Album', v: o.album ?? '—' },
       { l: 'Source', v: o.sourcePath, mono: true },
       { l: 'Destination', v: o.destinationPathPreview ?? '(not written)', mono: true },
-      { l: 'Status at grade', v: o.enrichmentStatusAtGrade ?? '—' }
+      { l: 'Status at grade', v: formatEnrichmentStatusLabel(o.enrichmentStatusAtGrade) }
     ];
   }
 

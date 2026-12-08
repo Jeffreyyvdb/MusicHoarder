@@ -203,7 +203,7 @@
     [
       ext ? (activeTrack?.bitRate ? `${ext} ${activeTrack.bitRate}` : ext) : null,
       formatDuration(activeDurationSeconds > 0 ? activeDurationSeconds : null),
-      activeTrack?.hasSyncedLyrics ? 'LRC' : null
+      activeTrack?.hasSyncedLyrics ? 'Synced lyrics' : null
     ]
       .filter((part) => part && part !== '—')
       .join(' · ')
