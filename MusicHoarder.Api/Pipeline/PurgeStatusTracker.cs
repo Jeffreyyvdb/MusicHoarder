@@ -20,7 +20,7 @@ public record PurgeSnapshot(
 
 public class PurgeStatusTracker
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private PurgeSnapshot _current = PurgeSnapshot.Idle;
 
     public PurgeSnapshot Get()

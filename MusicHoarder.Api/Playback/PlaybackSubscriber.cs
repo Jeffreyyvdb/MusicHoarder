@@ -17,7 +17,7 @@ internal sealed class PlaybackSubscriber
 {
     internal const int MaxPendingCommands = 64;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly LinkedList<PlaybackStreamEvent> _pending = new();
     private readonly SemaphoreSlim _signal = new(0);
     private bool _signaled;

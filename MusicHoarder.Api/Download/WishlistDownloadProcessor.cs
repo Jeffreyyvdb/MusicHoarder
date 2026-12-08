@@ -198,7 +198,7 @@ public class WishlistDownloadProcessor(
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
         var results = new Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read)>();
-        var resultsLock = new object();
+        var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
             if (hosted)

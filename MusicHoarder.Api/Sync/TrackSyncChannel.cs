@@ -17,7 +17,7 @@ public class TrackSyncChannel
     private readonly Channel<int> _channel = Channel.CreateUnbounded<int>(
         new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly HashSet<int> _queued = [];
 
     public ChannelReader<int> Reader => _channel.Reader;

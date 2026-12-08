@@ -24,7 +24,7 @@ public static class WebAuthnEndpoints
     private const string RegistrationCookie = "mh_webauthn_reg";
     private const string AuthenticationCookie = "mh_webauthn_auth";
     private static readonly TimeSpan ChallengeTtl = TimeSpan.FromMinutes(5);
-    private static readonly object ChallengeLock = new();
+    private static readonly Lock ChallengeLock = new();
 
     public static IEndpointRouteBuilder MapWebAuthnEndpoints(this IEndpointRouteBuilder app)
     {

@@ -15,7 +15,7 @@ public abstract class GradingChannelBase<TItem>(
     private readonly Channel<TItem> _channel = Channel.CreateUnbounded<TItem>(
         new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     /// <summary>Entity ids currently queued or in flight, so the auto-sweep doesn't re-enqueue work it
     /// already handed off every <c>IdleDelaySeconds</c> (which floods the channel and the API).</summary>

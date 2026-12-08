@@ -183,7 +183,7 @@ public class FingerprintBackgroundService(
         if (batch.Count == 0) return 0;
 
         var results = new List<(int Id, FpcalcOutcome Outcome)>();
-        var resultsLock = new object();
+        var resultsLock = new Lock();
 
         // MaxDegreeOfParallelism already caps in-flight fpcalc invocations to FingerprintConcurrency,
         // so no additional SemaphoreSlim gate is needed.

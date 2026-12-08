@@ -35,7 +35,7 @@ public record ProgressSnapshot(
 /// </summary>
 public class JobManager
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private class StepState
     {
