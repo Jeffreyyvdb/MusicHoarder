@@ -24,11 +24,17 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
-  import { blurAfterPointerClick, cn } from '#lib/utils.ts';
+  import {
+    blurAfterPointerClick,
+    cn,
+    mediaFocusRingClass,
+    mediaFocusRingInsetClass
+  } from '#lib/utils.ts';
   import { tick, untrack } from 'svelte';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { glide } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import { createVideoFollower } from '#lib/video-follow.ts';
+  import { modalContain } from '#lib/actions/modal-contain.ts';
   import { releaseMedia } from '#lib/actions/release-media.ts';
   import {
     ARROW_BURST_CAP_S,
@@ -115,6 +121,8 @@
   } = $props();
 
   const follower = createVideoFollower();
+  const uid = $props.id();
+  const fullscreenTitleId = `${uid}-title`;
   /** How long the fullscreen controls linger after the last pointer move. */
   const CONTROLS_IDLE_MS = 3000;
 
@@ -566,7 +574,23 @@
   }
 
   // ── Fullscreen ─────────────────────────────────────────────────────────────────────────────
+  let fullscreenOpener: HTMLElement | null = null;
+
+  function restoreFullscreenFocus() {
+    const target = fullscreenOpener;
+    fullscreenOpener = null;
+    if (target && target.isConnected && !target.closest('[inert], [aria-hidden="true"]')) {
+      target.focus({ preventScroll: true });
+      if (document.activeElement === target) return;
+    }
+    const fallback =
+      frameEl?.querySelector<HTMLElement>('[data-video-fullscreen]:not([disabled])') ?? pictureEl;
+    fallback?.focus({ preventScroll: true });
+  }
+
   async function enterFullscreen() {
+    const active = document.activeElement;
+    fullscreenOpener = active instanceof HTMLElement && active !== document.body ? active : null;
     expanded = true;
     controlsVisible = true;
     const el = frameEl as (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
@@ -589,10 +613,13 @@
   // The browser's full screen is left first: until it is, the frame still fills the screen, and the
   // picture would have nowhere to travel back from.
   async function collapse() {
+    if (!expanded) return;
     nativeFullscreen = false;
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     expanded = false;
     controlsVisible = true;
+    await tick();
+    restoreFullscreenFocus();
   }
 
   function toggleFullscreen() {
@@ -606,6 +633,7 @@
       nativeFullscreen = false;
       expanded = false;
       controlsVisible = true;
+      void tick().then(restoreFullscreenFocus);
     }
   }
 
@@ -890,11 +918,12 @@
          the housing's screen (the skin styles it by its `data-kit`), until it goes fullscreen. -->
   <div
     bind:this={frameEl}
+    use:modalContain={expanded}
     data-kit={housing && !expanded ? 'display-screen' : undefined}
     data-mh-video-frame={housing ? '' : undefined}
     data-drag-ignore={expanded || undefined}
     class={cn(
-      'group dark relative overflow-hidden bg-black',
+      'group dark relative overflow-hidden bg-black focus-visible:outline-hidden',
       expanded
         ? 'fixed inset-0 z-[80] flex size-full items-center justify-center rounded-none'
         : housing
@@ -906,7 +935,9 @@
     onpointerleave={(e) => {
       if (e.pointerType === 'mouse' && scrub === null && !barFocused) hideControls();
     }}
-    role="presentation"
+    role={expanded ? 'dialog' : 'presentation'}
+    aria-modal={expanded ? 'true' : undefined}
+    aria-labelledby={expanded ? fullscreenTitleId : undefined}
   >
     <!-- Muted on purpose: the player's audio element carries the sound, in sync. -->
     <video
@@ -939,7 +970,8 @@
       bind:this={pictureEl}
       type="button"
       class={cn(
-        'absolute inset-0 z-0 touch-manipulation select-none [-webkit-touch-callout:none] focus-visible:outline-hidden',
+        'absolute inset-0 z-0 touch-manipulation select-none [-webkit-touch-callout:none]',
+        mediaFocusRingInsetClass,
         controlsVisible ? 'cursor-pointer' : 'cursor-none'
       )}
       onpointerdown={onPicturePointerDown}
@@ -990,7 +1022,10 @@
            the pause button, as on YouTube's phone player. A mouse clicks the picture instead. -->
       <button
         type="button"
-        class="absolute top-1/2 left-1/2 z-10 hidden size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white pointer-coarse:flex"
+        class={cn(
+          'absolute top-1/2 left-1/2 z-10 hidden size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white pointer-coarse:flex',
+          mediaFocusRingClass
+        )}
         onclick={() => togglePlayback()}
         aria-label="Pause"
       >
@@ -1026,7 +1061,7 @@
           controlsVisible ? 'opacity-100' : 'opacity-0'
         )}
       >
-        <h2 class="text-headline text-foreground truncate">{title}</h2>
+        <h2 id={fullscreenTitleId} class="text-headline text-foreground truncate">{title}</h2>
         <p class="text-subheadline text-muted-foreground truncate">{artist}</p>
       </div>
     {/if}

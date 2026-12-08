@@ -2,7 +2,7 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
-  import { cn } from '#lib/utils.ts';
+  import { cn, mediaFocusRingClass } from '#lib/utils.ts';
 
   type Props = {
     /** Whether this is the currently-loaded track. When false, the fill locks at 0%. */
@@ -85,9 +85,11 @@
 
 <!-- The iOS Now Playing scrubber: a 4px capsule that grows to 8px while it is being dragged (and
      on hover/focus with a mouse), filled in the label colour — Apple fills progress with the text
-     colour, not the tint, which stays reserved for things you tap. No thumb on touch, as on iOS:
-     the finger is the thumb and the bar's growth is the feedback. A fine pointer gets a thumb on
-     hover/focus/drag so a click target is visible. The root is 16px tall; an invisible `after:`
+     colour, not the tint, which stays reserved for things you tap. No thumb on touch-only
+     interactions, as on iOS: the finger is the thumb and the bar's growth is the feedback. A fine
+     pointer gets a thumb on hover/drag so a click target is visible, and keyboard `:focus-visible`
+     always reveals both the focus ring and the thumb (including on coarse-pointer tablets paired
+     with an external keyboard). The root is 16px tall; an invisible `after:`
      pseudo-element grows the hit area to 44px without moving the bar: 20px up, 8px down, because
      the times row sits 6px under it and the speed capsule there is a control of its own. The
      pseudo-element needs its horizontal insets too — with only `inset-y` it has no width and
@@ -103,7 +105,8 @@
   aria-disabled={!canSeek || undefined}
   data-dragging={dragging || undefined}
   class={cn(
-    "group/seek relative z-10 flex h-4 w-full touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-top-5 after:-bottom-2 after:content-[''] focus-visible:outline-hidden",
+    "group/seek relative z-10 flex h-4 w-full touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-top-5 after:-bottom-2 after:content-['']",
+    mediaFocusRingClass,
     canSeek ? 'cursor-pointer' : 'cursor-default'
   )}
   onpointerdown={onPointerDown}
@@ -129,8 +132,8 @@
   </div>
   <div
     class={cn(
-      'pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-opacity pointer-coarse:hidden pointer-fine:group-hover/seek:opacity-100 pointer-fine:group-focus-visible/seek:opacity-100',
-      dragging && 'opacity-100'
+      'pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-opacity group-focus-visible/seek:opacity-100 pointer-fine:group-hover/seek:opacity-100',
+      dragging && 'pointer-fine:opacity-100'
     )}
     style="left: {progress * 100}%"
   ></div>

@@ -2,7 +2,7 @@
   import { Minus, Plus, Volume1, Volume2, VolumeX } from '@lucide/svelte';
   import { skinLook, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
-  import { cn } from '#lib/utils.ts';
+  import { cn, mediaFocusRingClass } from '#lib/utils.ts';
   import { isKnobClick, knobAngleToVolume, stepVolumeLevel, VOLUME_STEP } from './volume-knob.ts';
 
   /**
@@ -83,7 +83,10 @@
     aria-valuemax={100}
     aria-valuenow={Math.round(level * 100)}
     aria-valuetext={`${Math.round(level * 100)}%`}
-    class="group/vol relative flex h-4 min-w-0 flex-1 cursor-pointer touch-none items-center select-none focus-visible:outline-hidden"
+    class={cn(
+      'group/vol relative flex h-4 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full select-none',
+      mediaFocusRingClass
+    )}
     onpointerdown={(e) => {
       const target = e.currentTarget as HTMLElement;
       target.setPointerCapture(e.pointerId);
