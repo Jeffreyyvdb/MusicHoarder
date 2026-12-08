@@ -11,6 +11,7 @@
   } from '@lucide/svelte';
   import { page } from '$app/state';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
@@ -28,16 +29,20 @@
     sortAlbumsByRecency,
     sortSongsByRecentlyLiked,
     toPlayerSong,
+    triggerEnrichmentScan,
     type AlbumSummary,
     type ApiSong,
     type GroupSummary
   } from '#lib/api-client.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
+  import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
   import { albumHref, lastPlayedAlbums } from '#lib/library/last-played.ts';
   import { overviewDailySeed } from '#lib/library/overview-seed.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { usesGroupTabs } from '#lib/nav.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -53,6 +58,28 @@
   const compact = $derived(isMobile.current);
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
+  const canAddFromLink = $derived(canRequestMusic(user));
+
+  let scanning = $state(false);
+
+  async function handleScan() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      const res = await triggerEnrichmentScan();
+      if (res.ok) pipelineOverlay.setOpen(true);
+    } finally {
+      scanning = false;
+    }
+  }
+
+  const emptyCopy = $derived(
+    emptyLibraryState(user, 'overview', {
+      onScan: () => void handleScan(),
+      scanning,
+      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
+    })
+  );
 
   // ── data (shared songs store, same live-refresh contract as LibraryV2) ──────
   const songCount = $derived(songsStore.songs.length);
@@ -283,20 +310,10 @@
         >
           Loading your library…
         </div>
-      {:else if builtSongs.length === 0}
-        <div
-          class="text-muted-foreground flex flex-col items-center justify-center gap-3 px-8 py-24 text-center"
-        >
-          <Disc3 class="text-muted-foreground-dim size-10" aria-hidden="true" />
-          <p class="text-subheadline md:text-sm">
-            {admin
-              ? 'Nothing in the library yet — run the pipeline to build it.'
-              : 'Nothing has been shared with you yet.'}
-          </p>
-        </div>
       {:else}
         {#if compact && libraryRows.length > 0}
-          <!-- Library: a plain list with inset separators (Apple Music's Library rows). -->
+          <!-- Library: a plain list with inset separators (Apple Music's Library rows). Kept visible
+               even when the library is empty so mobile users never lose access to Playlists or Listening. -->
           <nav aria-label="Library">
             <ul data-mh-tray-list="">
               {#each libraryRows as row, i (row.href)}
@@ -328,159 +345,190 @@
           </nav>
         {/if}
 
-        <!-- Favourite tracks: ONE list, laid out as Apple Music's "Top songs" — columns of four rows
+        {#if builtSongs.length === 0}
+          <EmptyState
+            icon={Disc3}
+            iconClass="size-12 text-muted-foreground-dim"
+            title={emptyCopy.title}
+            hint={emptyCopy.hint}
+            action={emptyCopy.action}
+            secondaryActions={emptyCopy.secondaryActions}
+            class="py-12 md:py-24"
+          />
+        {:else}
+          <!-- Favourite tracks: ONE list, laid out as Apple Music's "Top songs" — columns of four rows
              that page sideways on a phone (all twelve stay one swipe away without pushing the shelves
              off the screen) and sit side by side on a desktop. Sized from the data: four or fewer
              favourites are one full-width column of exactly that many rows, with nothing to page
              to and no blank rows reserved under it. -->
-        {#if favoriteTracks.length > 0}
-          {@const paged = favoriteTracks.length > FAVOURITE_ROWS}
-          <section aria-labelledby="overview-favourites">
-            {@render sectionHeader('Favourite tracks', '/tracks?f=mh-liked', 'overview-favourites')}
-            <div
-              use:verticalWheel
-              data-scroll-x={paged ? '' : undefined}
-              style:grid-template-rows="repeat({Math.min(FAVOURITE_ROWS, favoriteTracks.length)},
-              auto)"
-              class={cn(
-                'grid grid-flow-col gap-x-4 px-4 pt-1 md:px-7',
-                paged
-                  ? 'no-scrollbar snap-x snap-mandatory scroll-px-4 auto-cols-[calc(100%-3rem)] overflow-x-auto overflow-y-hidden md:scroll-px-7 md:auto-cols-[minmax(18rem,1fr)]'
-                  : 'auto-cols-[100%] md:auto-cols-[minmax(18rem,36rem)]'
+          {#if favoriteTracks.length > 0}
+            {@const paged = favoriteTracks.length > FAVOURITE_ROWS}
+            <section aria-labelledby="overview-favourites">
+              {@render sectionHeader(
+                'Favourite tracks',
+                '/tracks?f=mh-liked',
+                'overview-favourites'
               )}
-            >
-              {#each favoriteTracks as song, i (song.id)}
-                {@const isLoaded = playerStore.currentSong?.id === song.id}
-                <div
-                  use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
-                  oncontextmenu={(e) => {
-                    e.preventDefault();
-                    menus[song.id]?.openAt({ x: e.clientX, y: e.clientY });
-                  }}
-                  role="group"
-                  aria-label={titleOf(song)}
-                  class={cn(
-                    'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-14 snap-start items-center transition-colors duration-100 md:rounded-lg',
-                    i % FAVOURITE_ROWS !== FAVOURITE_ROWS - 1 &&
-                      i < favoriteTracks.length - 1 &&
-                      "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[60px] after:h-(--hairline) after:content-['']"
-                  )}
-                >
-                  <button
-                    type="button"
-                    data-row-main=""
-                    onclick={() => tapFavorite(song)}
-                    aria-current={isLoaded ? 'true' : undefined}
-                    class="focus-visible:ring-ring flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:pl-1"
+              <div
+                use:verticalWheel
+                data-scroll-x={paged ? '' : undefined}
+                style:grid-template-rows="repeat({Math.min(FAVOURITE_ROWS, favoriteTracks.length)},
+                auto)"
+                class={cn(
+                  'grid grid-flow-col gap-x-4 px-4 pt-1 md:px-7',
+                  paged
+                    ? 'no-scrollbar snap-x snap-mandatory scroll-px-4 auto-cols-[calc(100%-3rem)] overflow-x-auto overflow-y-hidden md:scroll-px-7 md:auto-cols-[minmax(18rem,1fr)]'
+                    : 'auto-cols-[100%] md:auto-cols-[minmax(18rem,36rem)]'
+                )}
+              >
+                {#each favoriteTracks as song, i (song.id)}
+                  {@const isLoaded = playerStore.currentSong?.id === song.id}
+                  <div
+                    use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
+                    oncontextmenu={(e) => {
+                      e.preventDefault();
+                      menus[song.id]?.openAt({ x: e.clientX, y: e.clientY });
+                    }}
+                    role="group"
+                    aria-label={titleOf(song)}
+                    class={cn(
+                      'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-14 snap-start items-center transition-colors duration-100 md:rounded-lg',
+                      i % FAVOURITE_ROWS !== FAVOURITE_ROWS - 1 &&
+                        i < favoriteTracks.length - 1 &&
+                        "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[60px] after:h-(--hairline) after:content-['']"
+                    )}
                   >
-                    <Cover
-                      artist={fallbackArtist(song)}
-                      title={song.album ?? song.title ?? song.fileName}
-                      coverUrl={rowCoverUrlForSong(song)}
-                      fallbackUrl={rowCoverFallbackForSong(song)}
-                      size={48}
-                      corner={6}
-                      caption={false}
-                      dprCap={3}
-                      class="shrink-0"
-                    />
-                    <!-- The Tracks row's text column, minus the heart: every row here is a
+                    <button
+                      type="button"
+                      data-row-main=""
+                      onclick={() => tapFavorite(song)}
+                      aria-current={isLoaded ? 'true' : undefined}
+                      class="focus-visible:ring-ring flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:pl-1"
+                    >
+                      <Cover
+                        artist={fallbackArtist(song)}
+                        title={song.album ?? song.title ?? song.fileName}
+                        coverUrl={rowCoverUrlForSong(song)}
+                        fallbackUrl={rowCoverFallbackForSong(song)}
+                        size={48}
+                        corner={6}
+                        caption={false}
+                        dprCap={3}
+                        class="shrink-0"
+                      />
+                      <!-- The Tracks row's text column, minus the heart: every row here is a
                          favourite, so a heart on each said nothing. -->
-                    <TrackRowText
+                      <TrackRowText
+                        {song}
+                        loaded={isLoaded}
+                        heart={false}
+                        opensPlayer={isLoaded && isMobile.current}
+                        secondary={fallbackArtist(song)}
+                      />
+                    </button>
+                    <TrackRowMenu
+                      bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
                       {song}
-                      loaded={isLoaded}
-                      heart={false}
-                      opensPlayer={isLoaded && isMobile.current}
-                      secondary={fallbackArtist(song)}
+                      onplay={() => playFavorite(song)}
+                      class="md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:aria-expanded:opacity-100 pointer-coarse:opacity-100"
                     />
-                  </button>
-                  <TrackRowMenu
-                    bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
-                    {song}
-                    onplay={() => playFavorite(song)}
-                    class="md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:aria-expanded:opacity-100 pointer-coarse:opacity-100"
-                  />
-                </div>
-              {/each}
-            </div>
-          </section>
-        {/if}
-
-        {#if recentAlbums.length > 0}
-          <section aria-labelledby="overview-recent">
-            {@render sectionHeader('Recently added', '/library', 'overview-recent')}
-            <LibraryAlbumsGridV2 albums={recentAlbums} hrefFor={albumHref} layout="shelf" menu />
-          </section>
-        {/if}
-
-        {#if lastPlayedShelf.length > 0}
-          <section aria-labelledby="overview-played">
-            {@render sectionHeader('Last played', '/library', 'overview-played')}
-            <LibraryAlbumsGridV2 albums={lastPlayedShelf} hrefFor={albumHref} layout="shelf" menu />
-          </section>
-        {/if}
-
-        <!-- New to you: what album completion brought in and you haven't heard yet -->
-        {#if newToYouAlbums.length > 0}
-          <section aria-labelledby="overview-new">
-            {@render sectionHeader('New to you', '/library', 'overview-new')}
-            <LibraryAlbumsGridV2 albums={newToYouAlbums} hrefFor={albumHref} layout="shelf" menu />
-          </section>
-        {/if}
-
-        {#if discoverAlbums.length > 0}
-          <section aria-labelledby="overview-discover">
-            {@render sectionHeader('Discover — never played', '/library', 'overview-discover')}
-            <LibraryAlbumsGridV2 albums={discoverAlbums} hrefFor={albumHref} layout="shelf" menu />
-          </section>
-        {/if}
-
-        {#if randomArtists.length > 0}
-          <section aria-labelledby="overview-artists">
-            {@render sectionHeader('Artists to revisit', '/artists', 'overview-artists')}
-            <ScrollArea
-              orientation="horizontal"
-              data-scroll-x=""
-              class="[&>[data-slot=scroll-area-viewport]]:snap-x [&>[data-slot=scroll-area-viewport]]:scroll-px-4 md:[&>[data-slot=scroll-area-viewport]]:scroll-px-7"
-            >
-              <div class="flex gap-4 px-4 pt-2 pb-3 md:px-7">
-                {#each randomArtists as group (group.key)}
-                  <a
-                    href={artistHref(group)}
-                    class="group focus-visible:ring-ring flex w-[120px] shrink-0 snap-start flex-col items-center gap-2 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden md:w-[136px]"
-                    aria-label={`Browse ${group.label}`}
-                  >
-                    <Cover
-                      artist={group.coverArtist}
-                      title={group.coverTitle}
-                      coverUrl={group.coverUrl}
-                      size={136}
-                      caption={false}
-                      interactive
-                      class="aspect-square !h-auto !w-full !rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]"
-                    />
-                    <div class="w-full min-w-0 text-center">
-                      <p
-                        class="text-subheadline truncate font-semibold md:text-[12.5px] md:font-medium"
-                      >
-                        {group.label}
-                      </p>
-                      <p class="text-footnote text-muted-foreground truncate md:text-[11px]">
-                        {group.albumCount} album{group.albumCount === 1 ? '' : 's'}
-                      </p>
-                    </div>
-                  </a>
+                  </div>
                 {/each}
               </div>
-            </ScrollArea>
-          </section>
-        {/if}
+            </section>
+          {/if}
 
-        {#if randomAlbums.length > 0}
-          <section aria-labelledby="overview-shelves">
-            {@render sectionHeader('From the shelves', '/library', 'overview-shelves')}
-            <LibraryAlbumsGridV2 albums={randomAlbums} hrefFor={albumHref} layout="shelf" menu />
-          </section>
+          {#if recentAlbums.length > 0}
+            <section aria-labelledby="overview-recent">
+              {@render sectionHeader('Recently added', '/library', 'overview-recent')}
+              <LibraryAlbumsGridV2 albums={recentAlbums} hrefFor={albumHref} layout="shelf" menu />
+            </section>
+          {/if}
+
+          {#if lastPlayedShelf.length > 0}
+            <section aria-labelledby="overview-played">
+              {@render sectionHeader('Last played', '/library', 'overview-played')}
+              <LibraryAlbumsGridV2
+                albums={lastPlayedShelf}
+                hrefFor={albumHref}
+                layout="shelf"
+                menu
+              />
+            </section>
+          {/if}
+
+          <!-- New to you: what album completion brought in and you haven't heard yet -->
+          {#if newToYouAlbums.length > 0}
+            <section aria-labelledby="overview-new">
+              {@render sectionHeader('New to you', '/library', 'overview-new')}
+              <LibraryAlbumsGridV2
+                albums={newToYouAlbums}
+                hrefFor={albumHref}
+                layout="shelf"
+                menu
+              />
+            </section>
+          {/if}
+
+          {#if discoverAlbums.length > 0}
+            <section aria-labelledby="overview-discover">
+              {@render sectionHeader('Discover — never played', '/library', 'overview-discover')}
+              <LibraryAlbumsGridV2
+                albums={discoverAlbums}
+                hrefFor={albumHref}
+                layout="shelf"
+                menu
+              />
+            </section>
+          {/if}
+
+          {#if randomArtists.length > 0}
+            <section aria-labelledby="overview-artists">
+              {@render sectionHeader('Artists to revisit', '/artists', 'overview-artists')}
+              <ScrollArea
+                orientation="horizontal"
+                data-scroll-x=""
+                class="[&>[data-slot=scroll-area-viewport]]:snap-x [&>[data-slot=scroll-area-viewport]]:scroll-px-4 md:[&>[data-slot=scroll-area-viewport]]:scroll-px-7"
+              >
+                <div class="flex gap-4 px-4 pt-2 pb-3 md:px-7">
+                  {#each randomArtists as group (group.key)}
+                    <a
+                      href={artistHref(group)}
+                      class="group focus-visible:ring-ring flex w-[120px] shrink-0 snap-start flex-col items-center gap-2 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden md:w-[136px]"
+                      aria-label={`Browse ${group.label}`}
+                    >
+                      <Cover
+                        artist={group.coverArtist}
+                        title={group.coverTitle}
+                        coverUrl={group.coverUrl}
+                        size={136}
+                        caption={false}
+                        interactive
+                        class="aspect-square !h-auto !w-full !rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]"
+                      />
+                      <div class="w-full min-w-0 text-center">
+                        <p
+                          class="text-subheadline truncate font-semibold md:text-[12.5px] md:font-medium"
+                        >
+                          {group.label}
+                        </p>
+                        <p class="text-footnote text-muted-foreground truncate md:text-[11px]">
+                          {group.albumCount} album{group.albumCount === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                    </a>
+                  {/each}
+                </div>
+              </ScrollArea>
+            </section>
+          {/if}
+
+          {#if randomAlbums.length > 0}
+            <section aria-labelledby="overview-shelves">
+              {@render sectionHeader('From the shelves', '/library', 'overview-shelves')}
+              <LibraryAlbumsGridV2 albums={randomAlbums} hrefFor={albumHref} layout="shelf" menu />
+            </section>
+          {/if}
         {/if}
       {/if}
     </div>

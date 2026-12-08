@@ -1,43 +1,100 @@
+<script lang="ts" module>
+  import type { Component } from 'svelte';
+  import type { ButtonVariant } from '#lib/components/ui/button/index.js';
+
+  export type EmptyStateIcon = Component<{
+    class?: string;
+    'aria-hidden'?: boolean | 'true' | 'false';
+  }>;
+
+  export type EmptyStateAction = {
+    label: string;
+    icon?: EmptyStateIcon;
+    variant?: ButtonVariant;
+    disabled?: boolean;
+  } & ({ onclick: () => void; href?: never } | { href: string; onclick?: never });
+</script>
+
 <script lang="ts">
-  import type { Component, Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { cn } from '#lib/utils.js';
 
   /**
    * The one blank-screen idiom: a muted glyph, a headline that says what happened, a hint that says
-   * what to do next, and — when there is something to do — a gray capsule that does it. Every
-   * list's "nothing here" (a search miss, a filter dead end, an empty letter) uses this, so they
-   * read and sit alike; a search miss always offers to clear the search.
+   * what to do next, and — when there is something to do — a capsule action (plus optional
+   * secondary links or actions). Every list's "nothing here" (a search miss, a filter dead end, an
+   * empty library) uses this, so they read and sit alike.
    */
   type Props = {
-    icon?: Component<{ class?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
+    icon?: EmptyStateIcon;
+    iconClass?: string;
     title: string;
     /** One sentence of next step, as text or a snippet (for inline emphasis). */
     hint?: string | Snippet;
-    /** The next step as a button: "Clear search", "Clear filters", "Show all". */
-    action?: { label: string; onclick: () => void };
+    /** The primary next step as a button or link: "Clear search", "Scan library", "Open Chats". */
+    action?: EmptyStateAction;
+    /** Optional secondary capsule links or actions rendered below the primary action. */
+    secondaryActions?: EmptyStateAction[];
     class?: string;
   };
-  const { icon: Icon, title, hint, action, class: className }: Props = $props();
+  const {
+    icon: Icon,
+    iconClass,
+    title,
+    hint,
+    action,
+    secondaryActions,
+    class: className
+  }: Props = $props();
 </script>
 
 <div role="status" class={cn('flex flex-col items-center gap-2 px-8 py-16 text-center', className)}>
   {#if Icon}
-    <Icon class="text-muted-foreground mb-1 size-7" aria-hidden="true" />
+    <Icon class={cn('text-muted-foreground mb-1 size-7', iconClass)} aria-hidden="true" />
   {/if}
   <p class="text-headline text-foreground md:text-[15px]">{title}</p>
   {#if hint}
-    <p class="text-subheadline text-muted-foreground max-w-xs text-balance md:text-[13px]">
+    <p class="text-subheadline text-muted-foreground max-w-sm text-balance md:text-[13px]">
       {#if typeof hint === 'string'}{hint}{:else}{@render hint()}{/if}
     </p>
   {/if}
   {#if action}
+    {@const actionVariant = action.variant ?? 'gray'}
+    {@const ActionIcon = action.icon}
     <Button
-      variant="gray"
-      class="text-primary mt-2 h-11 rounded-full px-5 md:h-8 md:px-3.5"
+      variant={actionVariant}
+      href={action.href}
       onclick={action.onclick}
+      disabled={action.disabled}
+      class={cn(
+        'mt-3 h-11 rounded-full px-5 md:h-9 md:px-5',
+        actionVariant === 'gray' && 'text-primary md:h-8 md:px-3.5'
+      )}
     >
+      {#if ActionIcon}
+        <ActionIcon class="size-4" aria-hidden="true" />
+      {/if}
       {action.label}
     </Button>
+  {/if}
+  {#if secondaryActions && secondaryActions.length > 0}
+    <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+      {#each secondaryActions as item (item.label)}
+        {@const ItemIcon = item.icon}
+        <Button
+          variant={item.variant ?? 'gray'}
+          href={item.href}
+          onclick={item.onclick}
+          disabled={item.disabled}
+          class="h-10 rounded-full px-4 md:h-8 md:px-3.5"
+        >
+          {#if ItemIcon}
+            <ItemIcon class="text-muted-foreground size-4" aria-hidden="true" />
+          {/if}
+          {item.label}
+        </Button>
+      {/each}
+    </div>
   {/if}
 </div>

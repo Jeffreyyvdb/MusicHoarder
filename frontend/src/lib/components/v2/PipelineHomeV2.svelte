@@ -6,8 +6,11 @@
     Sparkles,
     Tag,
     Copy,
+    FolderOpen,
+    Link2,
     Loader2,
     History,
+    Music2,
     Pause,
     Play,
     ScanLine,
@@ -38,6 +41,7 @@
     type QualityOverview,
     type QualityProgress
   } from '#lib/api-client.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
@@ -511,6 +515,10 @@
       : 'Running';
   }
 
+  const isFirstRunEmpty = $derived(
+    loaded && libraryReady && sourceTotal === 0 && inLibrary === 0 && !anyRunning
+  );
+
   // The status line is the page's subtitle — on a phone it is the first thing under the title,
   // so it stays a few words; the sections below carry the detail.
   const statusMeta = $derived(
@@ -518,7 +526,9 @@
       ? `Running${etaSeconds != null ? ` · ${etaPhrase(etaSeconds)}` : ''}`
       : anyPaused
         ? 'Paused · automatic runs skip a paused step'
-        : 'Idle · watching your source folder'
+        : isFirstRunEmpty
+          ? 'No source files found yet'
+          : 'Idle · watching your source folder'
   );
 
   // Announce coarse pipeline state changes and figure-load errors without speaking per-second ETA ticks.
@@ -862,6 +872,46 @@
               label={pipelineOverlay.cancelling ? 'Stopping…' : 'Stop all'}
             />
           {/if}
+        </GroupedList.Section>
+      {/if}
+
+      {#if isFirstRunEmpty}
+        <GroupedList.Section
+          headingLevel={2}
+          header="Get started"
+          footer={isDemo
+            ? 'This demo account is read-only. Explore source folders or Spotify settings.'
+            : 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'}
+        >
+          <GroupedList.Row
+            href="/settings?tab=sources"
+            icon={FolderOpen}
+            label="Check source folders"
+            sublabel="Confirm where MusicHoarder watches for audio files"
+            chevron
+          />
+          {#if !isDemo}
+            <GroupedList.Row
+              onclick={() => void handleRescan()}
+              disabled={rescanning}
+              icon={ScanLine}
+              label={rescanning ? 'Starting scan…' : 'Run first scan'}
+              sublabel="Index files from your source folders into the library"
+            />
+            <GroupedList.Row
+              onclick={() => addLinkDialog.open()}
+              icon={Link2}
+              label="Add from link"
+              sublabel="Paste a Spotify or YouTube link to download a track"
+            />
+          {/if}
+          <GroupedList.Row
+            href="/spotify"
+            icon={Music2}
+            label="Connect Spotify"
+            sublabel="Import liked tracks and playlists from Spotify"
+            chevron
+          />
         </GroupedList.Section>
       {/if}
 

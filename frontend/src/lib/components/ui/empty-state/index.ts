@@ -1,7 +1,9 @@
-import Root from './empty-state.svelte';
+import Root, { type EmptyStateAction, type EmptyStateIcon } from './empty-state.svelte';
 
 export {
   Root,
   //
-  Root as EmptyState
+  Root as EmptyState,
+  type EmptyStateAction,
+  type EmptyStateIcon
 };

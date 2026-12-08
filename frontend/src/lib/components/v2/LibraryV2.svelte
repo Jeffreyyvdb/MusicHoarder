@@ -94,8 +94,11 @@
     formatFileSize,
     formatTotalDuration
   } from '#lib/formatters.ts';
-  import { toPlayerSong } from '#lib/api-client.ts';
+  import { toPlayerSong, triggerEnrichmentScan } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -145,6 +148,29 @@
   // Friend sessions reuse this page over the grant-scoped dataset; pipeline vocabulary
   // (enrichment %, provider badges, origin/status chips) is owner-only and hidden for them.
   const isFriend = $derived(!isAdmin(page.data.user));
+  const canAddFromLink = $derived(canRequestMusic(page.data.user));
+
+  let scanning = $state(false);
+
+  async function handleScan() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      const res = await triggerEnrichmentScan();
+      if (res.ok) pipelineOverlay.setOpen(true);
+    } finally {
+      scanning = false;
+    }
+  }
+
+  const emptyHandlers = $derived({
+    onScan: () => void handleScan(),
+    scanning,
+    onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
+  });
+  const tracksEmptyCopy = $derived(emptyLibraryState(page.data.user, 'tracks', emptyHandlers));
+  const albumsEmptyCopy = $derived(emptyLibraryState(page.data.user, 'albums', emptyHandlers));
+  const artistsEmptyCopy = $derived(emptyLibraryState(page.data.user, 'artists', emptyHandlers));
 
   $effect(() => {
     songsStore.revalidate();
@@ -1170,7 +1196,13 @@
       action={{ label: 'Clear filters', onclick: () => listView.clearFilters() }}
     />
   {:else}
-    <EmptyState icon={ListMusic} title="No tracks yet" />
+    <EmptyState
+      icon={ListMusic}
+      title={tracksEmptyCopy.title}
+      hint={tracksEmptyCopy.hint}
+      action={tracksEmptyCopy.action}
+      secondaryActions={tracksEmptyCopy.secondaryActions}
+    />
   {/if}
 {/snippet}
 
@@ -1192,7 +1224,13 @@
       action={{ label: 'Show all albums', onclick: () => (unreleasedOnly = false) }}
     />
   {:else}
-    <EmptyState icon={Disc3} title="No albums yet" />
+    <EmptyState
+      icon={Disc3}
+      title={albumsEmptyCopy.title}
+      hint={albumsEmptyCopy.hint}
+      action={albumsEmptyCopy.action}
+      secondaryActions={albumsEmptyCopy.secondaryActions}
+    />
   {/if}
 {/snippet}
 
@@ -1200,7 +1238,13 @@
   {#if query.trim()}
     {@render searchMiss(false, () => {})}
   {:else}
-    <EmptyState icon={Users} title="No artists yet" />
+    <EmptyState
+      icon={Users}
+      title={artistsEmptyCopy.title}
+      hint={artistsEmptyCopy.hint}
+      action={artistsEmptyCopy.action}
+      secondaryActions={artistsEmptyCopy.secondaryActions}
+    />
   {/if}
 {/snippet}
 
