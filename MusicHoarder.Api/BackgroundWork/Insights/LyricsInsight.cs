@@ -42,15 +42,15 @@ public sealed class LyricsInsight(
         public int WithoutNeed => Outcomes.Where(o => LyricsOutcomes.NeedsNoWords(o.Key)).Sum(o => o.Value);
     }
 
-    private IQueryable<SongMetadata> AiDueQueue(LyricsTimingOptions opts)
-        => db.Songs.AsNoTracking().WhereDueForAutoSync().WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds);
+    private static IQueryable<SongMetadata> AiDueQueue(MusicHoarderDbContext context, LyricsTimingOptions opts)
+        => context.Songs.AsNoTracking().WhereDueForAutoSync().WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
 
-        var factGroups = await db.Songs.AsNoTracking()
+        var factGroups = await context.Songs.AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
             .ExcludingDemoTenant()
             .GroupBy(s => new
@@ -85,19 +85,19 @@ public sealed class LyricsInsight(
                 synced += group.Songs;
         }
 
-        var queue = await AiDueQueue(opts)
+        var queue = await AiDueQueue(context, opts)
             .Select(s => new AiQueueSong(s.Id, s.DurationSeconds, s.DurationMs))
             .ToListAsync(ct);
         var queueSeconds = queue.Sum(s => TranscriptionAudioBudget.WholeSongSeconds(s.DurationSeconds, s.DurationMs));
 
         var weekAgo = now.AddDays(-RateWindowDays);
-        var aiSecondsThisWeek = await db.TranscriptionAudioSpends.AsNoTracking()
+        var aiSecondsThisWeek = await context.TranscriptionAudioSpends.AsNoTracking()
             .Where(e => e.Purpose == TranscriptionPurpose.AutoSync && e.AtUtc > weekAgo)
             .SumAsync(e => e.AudioSeconds, ct);
-        var oldestSpend = await db.TranscriptionAudioSpends.AsNoTracking().MinAsync(e => (DateTime?)e.AtUtc, ct);
+        var oldestSpend = await context.TranscriptionAudioSpends.AsNoTracking().MinAsync(e => (DateTime?)e.AtUtc, ct);
 
         var monthAgo = now.AddDays(-DailyBuckets);
-        var transcribed = await db.Songs.AsNoTracking()
+        var transcribed = await context.Songs.AsNoTracking()
             .Where(s => s.TranscribedAtUtc > monthAgo)
             .Select(s => new
             {
@@ -107,7 +107,7 @@ public sealed class LyricsInsight(
                 s.TranscriptionAlignedToReference,
             })
             .ToListAsync(ct);
-        var shifted = await db.Songs.AsNoTracking()
+        var shifted = await context.Songs.AsNoTracking()
             .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Corrected && s.LyricsSyncCheckedAtUtc > monthAgo)
             .Select(s => s.LyricsSyncCheckedAtUtc!.Value)
             .ToListAsync(ct);
@@ -128,8 +128,11 @@ public sealed class LyricsInsight(
             EtaEstimator.RatePerDay(aiSecondsThisWeek, oldestSpend, now, RateWindowDays), finished);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
     {
@@ -175,7 +178,7 @@ public sealed class LyricsInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var opts = d.Options;
 
         var outcomeSegments = LyricsOutcomes.Segments
