@@ -2484,7 +2484,8 @@ export async function enrichFolder(path: string, reset = false): Promise<EnrichF
 
 export interface TrackLyricsResponse {
   id: number;
-  lyricsStatus: string;
+  /** Absent for a guest: a shared song's answer carries the words they are shown, not its status. */
+  lyricsStatus?: string;
   isInstrumental?: boolean | null;
   synced?: string | null;
   plain?: string | null;
@@ -2535,6 +2536,16 @@ const LAST_TRACK_LYRICS_KEPT = 30;
 // Successful lyrics writes per track. A read that was already on its way when one landed carries
 // the state from before it, so it answers its caller but is never remembered.
 const trackLyricsWrites = new Map<number, number>();
+// Bumped at sign-out, so a read the previous account started is never remembered for the next.
+let trackLyricsSession = 0;
+
+/** Forgets every lyrics answer, at sign-out: they belong to the account that read them. */
+export function resetTrackLyrics(): void {
+  trackLyricsSession += 1;
+  lastTrackLyrics.clear();
+  inFlightTrackLyrics.clear();
+  trackLyricsWrites.clear();
+}
 
 function lyricsWritten(trackId: number): void {
   trackLyricsWrites.set(trackId, (trackLyricsWrites.get(trackId) ?? 0) + 1);
@@ -2544,8 +2555,10 @@ function lyricsWritten(trackId: number): void {
 
 /** Runs a lyrics write and, once it has succeeded, tells the lyrics reads above. */
 async function writingLyrics<T>(trackId: number, write: Promise<T>): Promise<T> {
+  // A write the previous account made says nothing about what the next one has read.
+  const session = trackLyricsSession;
   const result = await write;
-  lyricsWritten(trackId);
+  if (session === trackLyricsSession) lyricsWritten(trackId);
   return result;
 }
 
@@ -2557,10 +2570,12 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
   const pending = inFlightTrackLyrics.get(trackId);
   if (pending) return pending;
   const writesBefore = trackLyricsWrites.get(trackId) ?? 0;
+  const session = trackLyricsSession;
   const request: Promise<TrackLyricsResponse> = requestJson<TrackLyricsResponse>(
     `/api/tracks/${trackId}/lyrics`
   )
     .then((lyrics) => {
+      if (session !== trackLyricsSession) return lyrics;
       if ((trackLyricsWrites.get(trackId) ?? 0) !== writesBefore) return lyrics;
       lastTrackLyrics.delete(trackId);
       lastTrackLyrics.set(trackId, lyrics);
@@ -2572,7 +2587,8 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
     .catch((err: unknown) => {
       // Gone, or no longer ours to read (a revoked grant): what was remembered must not be shown.
       // A read older than a write says nothing about what the write left behind.
-      const current = (trackLyricsWrites.get(trackId) ?? 0) === writesBefore;
+      const current =
+        session === trackLyricsSession && (trackLyricsWrites.get(trackId) ?? 0) === writesBefore;
       if (current && isRefusal(err)) lastTrackLyrics.delete(trackId);
       throw err;
     })

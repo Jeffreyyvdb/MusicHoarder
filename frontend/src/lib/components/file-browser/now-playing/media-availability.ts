@@ -28,3 +28,18 @@ export function videoAvailability(i: {
   if (!i.settled || !i.canManage) return 'none';
   return 'offer';
 }
+
+/**
+ * Whether Lyrics mode survives Now Playing following playback to the next song: it stays for a
+ * song that has lyrics and leaves for one that has none. That is only known once the song's own
+ * lyrics answer has landed, since a cached library row can say "none" for a song the server has
+ * lyrics for; until then the answer is to wait.
+ */
+export function lyricsOnNextSong(i: {
+  lyrics: MediaAvailability;
+  /** The song's own lyrics answer has arrived (or was refused). */
+  settled: boolean;
+}): 'stay' | 'leave' | 'wait' {
+  if (!i.settled) return 'wait';
+  return i.lyrics === 'ready' ? 'stay' : 'leave';
+}

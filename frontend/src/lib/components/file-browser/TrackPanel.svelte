@@ -33,6 +33,7 @@
   import ActionSheet from '#lib/components/file-browser/now-playing/ActionSheet.svelte';
   import {
     lyricsAvailability,
+    lyricsOnNextSong,
     videoAvailability,
     type MediaAvailability
   } from '#lib/components/file-browser/now-playing/media-availability.ts';
@@ -54,7 +55,7 @@
   } from '#lib/api-client.ts';
   import { formatDuration, formatFileSize } from '#lib/formatters.ts';
   import { createAiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
-  import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import { createNowPlayingLyricsDocs } from '#lib/lyrics/now-playing-docs.svelte.ts';
   import { lyricsSourceUrl } from '#lib/lyrics-source.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -146,36 +147,8 @@
     ai.syncToSong();
   });
 
-  // The stored LRCLIB lyrics and the AI transcription, each as a document the viewer, the
-  // compare view and the ⋯ menu share — so "Check the timing" works from the artwork view too,
-  // and a remounted viewer keeps what was loaded.
-  const lrclibDoc = createLyricsDoc({
-    songId: () => song.id,
-    // The song's own lyrics response, once it lands, is fresher than the library row.
-    synced: () => (ai.officialLyrics ? ai.officialLyrics.synced : (song.syncedLyrics ?? undefined)),
-    plain: () => (ai.officialLyrics ? ai.officialLyrics.plain : (song.plainLyrics ?? undefined)),
-    hasSynced: () =>
-      ai.officialLyrics ? Boolean(ai.officialLyrics.synced) : (song.hasSyncedLyrics ?? false),
-    hasPlain: () =>
-      ai.officialLyrics ? Boolean(ai.officialLyrics.plain) : (song.hasPlainLyrics ?? false),
-    status: () => ai.lyricsStatus,
-    provenance: () => ai.lrclibProvenance,
-    trustProvidedProvenance: true
-  });
-  const aiDoc = createLyricsDoc({
-    songId: () => song.id,
-    // A fresh transcription replaces the text wholesale for the same song.
-    key: () =>
-      `${song.id}:${ai.transcription?.at ?? ''}:${ai.transcription?.synced?.length ?? 0}:${ai.transcription?.plain?.length ?? 0}`,
-    synced: () => ai.transcription?.synced,
-    plain: () => ai.transcription?.plain,
-    hasSynced: () => Boolean(ai.transcription?.synced),
-    hasPlain: () => Boolean(ai.transcription?.plain),
-    status: () => 'Fetched',
-    provenance: () => ai.aiProvenance,
-    trustProvidedProvenance: true,
-    fetchable: false
-  });
+  // The stored LRCLIB lyrics and the AI transcription as documents (see now-playing-docs).
+  const { lrclibDoc, aiDoc } = createNowPlayingLyricsDocs({ song: () => song, ai });
   $effect(() => lrclibDoc.syncToSong());
   $effect(() => lrclibDoc.ensureLoaded());
   $effect(() => aiDoc.syncToSong());
@@ -205,7 +178,8 @@
   const lyricsWhy = $derived(ai.isInstrumental ? 'instrumental' : 'none for this song');
   // The panel mounts on each open, so it starts on the artwork. A request that names a mode (a row
   // menu's "Song info") switches to it. One that names none is the host following playback to the
-  // next song: the view the listener picked stays, except Lyrics for a song that has none.
+  // next song: the view the listener picked stays, except Lyrics for a song that has none — decided
+  // once that song's own lyrics answer lands (this effect re-runs on `ai.lyricsSettled` until then).
   let appliedSeq: number | null = null;
   let appliedSongId: number | null = null;
   $effect(() => {
@@ -213,14 +187,20 @@
     const id = song.id;
     if (appliedSeq === seq && appliedSongId === id) return;
     const freshRequest = appliedSeq !== seq;
+    if (freshRequest && requestedMode) mode = requestedMode;
+    else {
+      const current = untrack(() => mode);
+      if (current === 'lyrics' || current === 'lyrics-video') {
+        const next = lyricsOnNextSong({
+          lyrics: untrack(() => lyrics),
+          settled: ai.lyricsSettled
+        });
+        if (next === 'wait') return;
+        if (next === 'leave') mode = current === 'lyrics' ? 'player' : 'video';
+      }
+    }
     appliedSeq = seq;
     appliedSongId = id;
-    if (freshRequest && requestedMode) mode = requestedMode;
-    else if (untrack(() => lyrics) !== 'ready') {
-      const current = untrack(() => mode);
-      if (current === 'lyrics') mode = 'player';
-      else if (current === 'lyrics-video') mode = 'video';
-    }
   });
 
   // The Queue is the queue loaded on this device: offered while there is one, and left (back to the

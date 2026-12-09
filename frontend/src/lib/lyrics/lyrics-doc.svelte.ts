@@ -33,6 +33,21 @@ const realApi: LyricsDocApi = {
 export type LyricsDoc = ReturnType<typeof createLyricsDoc>;
 
 /**
+ * Where a song's fresh lyrics answer is: `loading`, `done` (it landed), `refused` (gone, or no
+ * longer ours to read) or `failed` (a failure that asking again may fix).
+ */
+export type LyricsLoad = 'loading' | 'done' | 'refused' | 'failed';
+
+/** A song's lyrics answer that someone else loads, for a document to show instead of fetching. */
+export type LyricsAnswerSource = {
+  /** The answer as it came: the fresh one, or a remembered one until that lands; null before either. */
+  answer: () => TrackLyricsResponse | null;
+  load: () => LyricsLoad;
+  /** Asks again after a failure. */
+  retry: () => void;
+};
+
+/**
  * One lyrics document on screen: its text (as passed in, or fetched when only the flags are
  * known), the Synced/Plain choice, and the two maintenance actions on the stored LRCLIB copy —
  * "Search for lyrics again" and "Check the timing" — with their results.
@@ -71,6 +86,13 @@ export function createLyricsDoc(opts: {
    * fetch, because the lyrics endpoint returns the LRCLIB text, not this document's.
    */
   fetchable?: boolean;
+  /**
+   * Someone else owns this song's lyrics answer (Now Playing's AI state, which asks the same
+   * endpoint): the document shows it instead of fetching its own, so the two can never disagree or
+   * race, and Retry asks the source. A re-check or timing check that writes newer lyrics takes over
+   * from it until the key changes.
+   */
+  source?: LyricsAnswerSource;
   api?: LyricsDocApi;
 }) {
   const api = opts.api ?? realApi;
@@ -99,14 +121,51 @@ export function createLyricsDoc(opts: {
   // for an AI listen when they cannot settle it.
   let verifyState = $state<'idle' | 'checking' | 'done'>('idle');
   let verifyMessage = $state<string | null>(null);
+  // True while the document shows its source's answer, until an action writes newer lyrics.
+  let following = $state(true);
   // Plain (non-reactive) guard so the owner's effect can't loop on its own reset.
   let syncedForKey: string | null = null;
+  // Each of the document's own loads takes a ticket, so an older load for the same key (song 1, then
+  // 2, then 1 again) never lands over a newer one. Plain, not $state.
+  let loads = 0;
   // Bumped when a re-check or a timing repair puts new text on screen, so a load already in flight
   // (older than that write) does not put the previous text back. Plain, not $state.
   let edits = 0;
 
-  const hasSynced = $derived(Boolean(loadedSynced) || Boolean(opts.hasSynced()));
-  const hasPlain = $derived(Boolean(loadedPlain) || Boolean(opts.hasPlain()));
+  // What the document shows: its source's answer while it follows one, else what it loaded itself.
+  const source = $derived(following ? opts.source : undefined);
+  const sourced = $derived(source ? source.answer() : null);
+  const shownSynced = $derived(
+    source ? (sourced?.synced ?? undefined) : (loadedSynced ?? undefined)
+  );
+  const shownPlain = $derived(source ? (sourced?.plain ?? undefined) : (loadedPlain ?? undefined));
+  const shownLoadState = $derived.by(() => {
+    if (!source) return loadState;
+    // A remembered answer with words covers both the load and a failure that asking again may fix.
+    if (shownSynced || shownPlain) return 'idle';
+    const load = source.load();
+    return load === 'loading' ? 'loading' : load === 'done' ? 'idle' : 'error';
+  });
+  const shownMeta = $derived(
+    source
+      ? {
+          origin: parseLyricsOrigin(sourced?.lyricsOrigin),
+          geniusSongId: sourced?.geniusSongId ?? null,
+          provenance: sourced?.lyricsProvenance ?? null,
+          syncStatus: sourced?.lyricsSyncStatus ?? null,
+          syncIssue: sourced?.lyricsSyncIssue ?? null
+        }
+      : {
+          origin: loadedOrigin,
+          geniusSongId: loadedGeniusSongId,
+          provenance: loadedProvenance,
+          syncStatus: loadedSyncStatus,
+          syncIssue: loadedSyncIssue
+        }
+  );
+
+  const hasSynced = $derived(Boolean(shownSynced) || Boolean(opts.hasSynced()));
+  const hasPlain = $derived(Boolean(shownPlain) || Boolean(opts.hasPlain()));
   const hasAny = $derived(hasSynced || hasPlain);
   const effectiveStatus = $derived(statusOverride ?? opts.status());
   // The document's own fetch is the richer source (it carries the timing verdict too), so it wins
@@ -114,8 +173,8 @@ export function createLyricsDoc(opts: {
   const effectiveProvenance = $derived(
     verifiedProvenance ??
       (opts.trustProvidedProvenance
-        ? (opts.provenance?.() ?? loadedProvenance)
-        : (loadedProvenance ?? opts.provenance?.())) ??
+        ? (opts.provenance?.() ?? shownMeta.provenance)
+        : (shownMeta.provenance ?? opts.provenance?.())) ??
       null
   );
 
@@ -133,18 +192,28 @@ export function createLyricsDoc(opts: {
     loadedSyncIssue = data.lyricsSyncIssue ?? null;
   }
 
+  /** An action is about to write newer lyrics than the source's: keep a copy and stop following. */
+  function detach() {
+    if (!source) return;
+    loadedSynced = sourced?.synced ?? undefined;
+    loadedPlain = sourced?.plain ?? undefined;
+    applyLyricsMeta(sourced ?? {});
+    loadState = 'idle';
+    following = false;
+  }
+
   return {
     get showSynced() {
       return showSynced;
     },
     get synced() {
-      return loadedSynced ?? undefined;
+      return shownSynced;
     },
     get plain() {
-      return loadedPlain ?? undefined;
+      return shownPlain;
     },
     get loadState() {
-      return loadState;
+      return shownLoadState;
     },
     get hasSynced() {
       return hasSynced;
@@ -162,20 +231,20 @@ export function createLyricsDoc(opts: {
       return effectiveProvenance;
     },
     get syncStatus() {
-      return loadedSyncStatus;
+      return shownMeta.syncStatus;
     },
     get syncIssue() {
-      return loadedSyncIssue;
+      return shownMeta.syncIssue;
     },
     /** Which service the loaded lyrics came from; LRCLIB until the lyrics response says otherwise. */
     get origin() {
-      return loadedOrigin;
+      return shownMeta.origin;
     },
     get geniusSongId() {
-      return loadedGeniusSongId;
+      return shownMeta.geniusSongId;
     },
     get sourceLabel() {
-      return lyricsSourceLabel(loadedOrigin);
+      return lyricsSourceLabel(shownMeta.origin);
     },
     get recheckState() {
       return recheckState;
@@ -188,7 +257,7 @@ export function createLyricsDoc(opts: {
     },
     /** Both a synced and a plain version are loaded, so the Synced / Plain choice means something. */
     get canToggleSynced() {
-      return Boolean(loadedSynced) && Boolean(loadedPlain);
+      return Boolean(shownSynced) && Boolean(shownPlain);
     },
 
     setShowSynced(value: boolean) {
@@ -205,6 +274,7 @@ export function createLyricsDoc(opts: {
       const key = keyOf();
       if (syncedForKey === key) return;
       syncedForKey = key;
+      following = true;
       loadedSynced = opts.synced();
       loadedPlain = opts.plain();
       loadedProvenance = null;
@@ -220,10 +290,10 @@ export function createLyricsDoc(opts: {
       statusOverride = null;
     },
 
-    /** Fetch the text when the flags say lyrics exist but none were handed in. */
+    /** Fetch the text when the flags say lyrics exist but none were handed in (or sourced). */
     ensureLoaded() {
       const songId = opts.songId();
-      if (!fetchable || songId === null) return;
+      if (opts.source || !fetchable || songId === null) return;
       if (!hasAny || loadedSynced || loadedPlain || loadState !== 'idle') return;
       const key = keyOf();
       const apply = (data: TrackLyricsResponse) => {
@@ -231,12 +301,17 @@ export function createLyricsDoc(opts: {
         loadedPlain = data.plain ?? undefined;
         applyLyricsMeta(data);
       };
-      const last = api.lastFetchedTrackLyrics?.(songId);
+      // A remembered answer stands in only when it has words to show; one without leaves the load
+      // (and its failure, with a Retry) visible rather than a blank page.
+      const remembered = api.lastFetchedTrackLyrics?.(songId);
+      const last = remembered?.synced || remembered?.plain ? remembered : undefined;
       if (last) apply(last);
       else loadState = 'loading';
       const editsBefore = edits;
-      // Dropped when the song changed, or a check wrote newer lyrics, while it was in flight.
-      const stillWanted = () => syncedForKey === key && edits === editsBefore;
+      const ticket = ++loads;
+      // Dropped when the song changed, a check wrote newer lyrics, or a newer load started, while
+      // it was in flight.
+      const stillWanted = () => syncedForKey === key && edits === editsBefore && loads === ticket;
       api
         .fetchTrackLyrics(songId)
         .then((data) => {
@@ -250,13 +325,16 @@ export function createLyricsDoc(opts: {
           if (last && !isRefusal(err)) return;
           loadedSynced = undefined;
           loadedPlain = undefined;
+          // Nor does anything a remembered answer said about those lyrics (source, timing verdict).
+          applyLyricsMeta({});
           loadState = 'error';
         });
     },
 
-    /** Back to idle after a failed load, so `ensureLoaded` tries again. */
+    /** After a failed load: the source asks again, or back to idle so `ensureLoaded` does. */
     retry() {
-      if (loadState === 'error') loadState = 'idle';
+      if (source) source.retry();
+      else if (loadState === 'error') loadState = 'idle';
     },
 
     async recheck() {
@@ -273,6 +351,7 @@ export function createLyricsDoc(opts: {
         }
         const lyrics = await api.fetchTrackLyrics(songId);
         if (syncedForKey !== key) return;
+        detach();
         edits += 1;
         loadState = 'idle';
         loadedSynced = lyrics.synced ?? undefined;
@@ -294,6 +373,7 @@ export function createLyricsDoc(opts: {
       try {
         const result = await api.verifyLyricsTiming(songId);
         if (syncedForKey !== key) return;
+        detach();
         loadedSyncStatus = result.lyricsSyncStatus;
         loadedSyncIssue = result.lyricsSyncIssue ?? null;
         loadedProvenance = result.lyricsProvenance ?? loadedProvenance;
