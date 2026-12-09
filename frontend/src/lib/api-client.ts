@@ -5223,6 +5223,7 @@ export interface ProviderModuleDto {
   supportsOrdering: boolean;
   ready: boolean;
   readinessReason: string | null;
+  configureHref?: string | null;
   updatedAtUtc: string | null;
 }
 

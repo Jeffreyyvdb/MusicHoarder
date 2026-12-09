@@ -149,3 +149,36 @@ export function sameOrder(a: readonly string[], b: readonly string[]): boolean {
   }
   return true;
 }
+
+export interface ProviderConfigureLink {
+  href: string;
+  label: string;
+}
+
+/**
+ * Resolves an inline "Configure" link for an unconfigured provider readiness note.
+ * Non-admin and demo users never receive links to admin-only settings tabs.
+ */
+export function resolveConfigureLink(
+  configureHref: string | null | undefined,
+  opts: { admin: boolean; demo: boolean }
+): ProviderConfigureLink | null {
+  if (!configureHref || opts.demo || !opts.admin) return null;
+  const trimmed = configureHref.trim();
+  if (!trimmed.startsWith('/settings')) return null;
+
+  let tab: string | null = null;
+  try {
+    tab = new URL(trimmed, 'http://localhost').searchParams.get('tab');
+  } catch {
+    return null;
+  }
+
+  if (tab === 'instance') {
+    return { href: trimmed, label: 'Configure in Keys and integrations →' };
+  }
+  if (tab === 'sources') {
+    return { href: trimmed, label: 'Configure in Sources →' };
+  }
+  return { href: trimmed, label: 'Configure →' };
+}

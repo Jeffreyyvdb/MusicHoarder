@@ -6,10 +6,14 @@ public enum ProviderReadinessState
     NotConfigured,
 }
 
-public sealed record ProviderReadiness(ProviderReadinessState State, string? Reason = null)
+public sealed record ProviderReadiness(
+    ProviderReadinessState State,
+    string? Reason = null,
+    string? ConfigureHref = null)
 {
     public static readonly ProviderReadiness Ready = new(ProviderReadinessState.Ready);
-    public static ProviderReadiness NotConfigured(string reason) => new(ProviderReadinessState.NotConfigured, reason);
+    public static ProviderReadiness NotConfigured(string reason, string? configureHref = null) =>
+        new(ProviderReadinessState.NotConfigured, reason, configureHref);
     public bool IsReady => State == ProviderReadinessState.Ready;
 }
 

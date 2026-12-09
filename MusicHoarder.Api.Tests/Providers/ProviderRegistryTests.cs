@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +21,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Settings.Instance;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -593,6 +595,137 @@ public class ProviderRegistryTests
             Assert.False(p.EnabledOverridden);
             Assert.False(p.PriorityOverridden);
         });
+    }
+
+    [Fact]
+    public async Task AddProviderModules_UnconfiguredRuntimeProvidersLinkToSettingsUi()
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
+            })
+            .Build();
+
+        services.AddSingleton<IConfiguration>(config);
+        services.AddLogging();
+        services.AddMusicHoarderServices();
+        foreach (var d in services
+            .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
+            .ToList())
+        {
+            services.Remove(d);
+        }
+        var dbName = Guid.NewGuid().ToString("N");
+        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+
+        await using var sp = services.BuildServiceProvider();
+        var registry = sp.GetRequiredService<IProviderRegistry>();
+
+        var getResult = Assert.IsType<Ok<ProviderCatalogResponse>>(
+            await SettingsEndpoints.GetProviders(registry, CancellationToken.None));
+        var byId = getResult.Value!.Categories
+            .SelectMany(c => c.Providers)
+            .ToDictionary(p => p.Id, StringComparer.Ordinal);
+
+        string[] instanceSettingsProviders =
+        [
+            ProviderModuleIds.EnrichmentAcoustId,
+            ProviderModuleIds.LyricsAiTranscription,
+            ProviderModuleIds.LyricsAiTranslation,
+            ProviderModuleIds.AiGradingChat,
+            ProviderModuleIds.IntegrationNavidrome,
+        ];
+
+        foreach (var id in instanceSettingsProviders)
+        {
+            var provider = byId[id];
+            Assert.False(provider.Ready);
+            Assert.Contains("Settings → Server → Keys and integrations", provider.ReadinessReason);
+            Assert.Equal("/settings?tab=instance", provider.ConfigureHref);
+        }
+
+        string[] spotifyProviders =
+        [
+            ProviderModuleIds.EnrichmentSpotify,
+            ProviderModuleIds.TracklistSpotify,
+            ProviderModuleIds.CoverSpotify,
+            ProviderModuleIds.ArtistImageSpotify,
+        ];
+
+        foreach (var id in spotifyProviders)
+        {
+            var provider = byId[id];
+            Assert.False(provider.Ready);
+            Assert.Contains("Settings → Sources", provider.ReadinessReason);
+            Assert.Equal("/settings?tab=sources", provider.ConfigureHref);
+        }
+
+        Assert.Null(byId[ProviderModuleIds.DownloadSpotiFlac].ConfigureHref);
+        Assert.Null(byId[ProviderModuleIds.DownloadSlskd].ConfigureHref);
+    }
+
+    [Fact]
+    public void EnvExample_LeavesAllInstanceSettingsUnpinnedAndDocumentsComposeVariables()
+    {
+        var repoRoot = FindRepoRoot();
+        var envExample = File.ReadAllText(Path.Combine(repoRoot, ".env.example"));
+        var selfHostingDoc = File.ReadAllText(Path.Combine(repoRoot, "docs", "SELF_HOSTING.md"));
+        var dockerCompose = File.ReadAllText(Path.Combine(repoRoot, "docker-compose.yml"));
+
+        var activeEnv = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var rawLine in envExample.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+                continue;
+            var sep = line.IndexOf('=');
+            if (sep > 0)
+                activeEnv[line[..sep].Trim()] = line[(sep + 1)..].Trim();
+        }
+
+        var operatorValues = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var def in InstanceSettingsCatalog.All)
+        {
+            Assert.False(
+                activeEnv.ContainsKey(def.ComposeVariable),
+                $".env.example must keep {def.ComposeVariable} commented out so copying it never pins {def.Key}.");
+            operatorValues[def.Key] = def.ComposeBakedValues.Count > 0 ? def.ComposeBakedValues[0] : null;
+        }
+
+        var resolved = ResolvedSettings.Resolve(operatorValues, new Dictionary<string, string>());
+        Assert.All(resolved.Settings, s => Assert.False(s.IsPinned, $"{s.Definition.Key} should remain editable."));
+
+        var composeVars = Regex.Matches(dockerCompose, @"\$\{([A-Z0-9_]+)")
+            .Select(m => m.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var variable in composeVars)
+        {
+            Assert.True(
+                envExample.Contains(variable, StringComparison.Ordinal),
+                $"docker-compose.yml variable {variable} is missing from .env.example.");
+            Assert.True(
+                selfHostingDoc.Contains(variable, StringComparison.Ordinal),
+                $"docker-compose.yml variable {variable} is missing from docs/SELF_HOSTING.md.");
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "docker-compose.yml")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new InvalidOperationException("Could not locate repository root containing docker-compose.yml.");
     }
 
     // --- helpers ---

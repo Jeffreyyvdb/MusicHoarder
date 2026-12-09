@@ -11,6 +11,7 @@ vi.mock('#lib/components/v2/AccountPanel.svelte', () => ({
 
 import FieldRow from './FieldRow.svelte';
 import PeopleCard from './PeopleCard.svelte';
+import ProviderModulesPanel from './ProviderModulesPanel.svelte';
 import StatusLine from './StatusLine.svelte';
 import {
   joinDescribedBy,
@@ -262,5 +263,104 @@ describe('Settings forms ARIA wiring', () => {
     expect(src).toContain('<StatusLine id="passkey-name-error" tone="error">');
     expect(src).toContain('oninput={() => (nameError = null)}');
     expect(src).toContain('oninput={() => (passkeyError = null)}');
+  });
+
+  it('renders Configure links in ProviderModulesPanel for admins and omits them for non-admins', () => {
+    const categories = [
+      {
+        id: 'enrichment',
+        label: 'Enrichment',
+        description: 'Metadata lookup sources.',
+        supportsOrdering: true,
+        providers: [
+          {
+            id: 'enrichment:acoustid',
+            category: 'enrichment',
+            displayName: 'AcoustID',
+            description: 'Audio fingerprint lookup.',
+            enabled: true,
+            defaultEnabled: true,
+            enabledOverridden: false,
+            priority: 100,
+            defaultPriority: 100,
+            priorityOverridden: false,
+            supportsOrdering: true,
+            ready: false,
+            readinessReason:
+              'Configure your AcoustID API key in Settings → Server → Keys and integrations.',
+            configureHref: '/settings?tab=instance',
+            updatedAtUtc: null
+          },
+          {
+            id: 'enrichment:spotify',
+            category: 'enrichment',
+            displayName: 'Spotify',
+            description: 'Spotify catalog matching.',
+            enabled: true,
+            defaultEnabled: true,
+            enabledOverridden: false,
+            priority: 200,
+            defaultPriority: 200,
+            priorityOverridden: false,
+            supportsOrdering: true,
+            ready: false,
+            readinessReason: 'Configure Spotify app credentials in Settings → Sources.',
+            configureHref: '/settings?tab=sources',
+            updatedAtUtc: null
+          }
+        ]
+      },
+      {
+        id: 'integrations',
+        label: 'Integrations',
+        description: 'External services.',
+        supportsOrdering: false,
+        providers: [
+          {
+            id: 'integration:navidrome',
+            category: 'integrations',
+            displayName: 'Navidrome',
+            description: 'Two-way like sync.',
+            enabled: false,
+            defaultEnabled: false,
+            enabledOverridden: false,
+            priority: 200,
+            defaultPriority: 200,
+            priorityOverridden: false,
+            supportsOrdering: false,
+            ready: false,
+            readinessReason:
+              'Configure your Navidrome connection in Settings → Server → Keys and integrations.',
+            configureHref: '/settings?tab=instance',
+            updatedAtUtc: null
+          }
+        ]
+      }
+    ];
+
+    const adminBody = html(ProviderModulesPanel, {
+      categories,
+      admin: true,
+      demo: false,
+      onCategoriesChange: () => {}
+    });
+    expect(adminBody).toContain('Open Keys and integrations');
+    expect(adminBody).toContain('href="/settings?tab=instance"');
+    expect(adminBody).toContain('Configure in Keys and integrations →');
+    expect(adminBody).toContain('href="/settings?tab=sources"');
+    expect(adminBody).toContain('Configure in Sources →');
+
+    const nonAdminBody = html(ProviderModulesPanel, {
+      categories,
+      admin: false,
+      demo: false,
+      onCategoriesChange: () => {}
+    });
+    expect(nonAdminBody).toContain(
+      'Configure your AcoustID API key in Settings → Server → Keys and integrations.'
+    );
+    expect(nonAdminBody).not.toContain('href="/settings?tab=instance"');
+    expect(nonAdminBody).not.toContain('href="/settings?tab=sources"');
+    expect(nonAdminBody).not.toContain('Open Keys and integrations');
   });
 });

@@ -71,7 +71,9 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     !string.IsNullOrWhiteSpace(opts.CurrentValue.AcoustIdApiKey)
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set MusicEnricher:AcoustIdApiKey on the server.")));
+                        : ProviderReadiness.NotConfigured(
+                            "Configure your AcoustID API key in Settings → Server → Keys and integrations.",
+                            "/settings?tab=instance")));
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -276,7 +278,9 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     trans.CurrentValue.HasCredentials
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set LyricsTranscription:ApiKey and BaseUrl on the server.")));
+                        : ProviderReadiness.NotConfigured(
+                            "Configure AI lyrics transcription credentials in Settings → Server → Keys and integrations.",
+                            "/settings?tab=instance")));
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -294,7 +298,9 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     grading.CurrentValue.HasCredentials && !string.IsNullOrWhiteSpace(trans.CurrentValue.Model)
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set QualityGrading:ApiKey/BaseUrl and LyricsTranslation:Model on the server.")));
+                        : ProviderReadiness.NotConfigured(
+                            "Configure AI grading credentials and translation model in Settings → Server → Keys and integrations.",
+                            "/settings?tab=instance")));
         });
     }
 
@@ -553,7 +559,9 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     grading.CurrentValue.HasCredentials
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set QualityGrading:ApiKey and BaseUrl on the server.")));
+                        : ProviderReadiness.NotConfigured(
+                            "Configure AI grading credentials in Settings → Server → Keys and integrations.",
+                            "/settings?tab=instance")));
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -597,7 +605,9 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     navidrome.CurrentValue.HasConnection
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Set Navidrome:BaseUrl, Username and Password on the server.")));
+                        : ProviderReadiness.NotConfigured(
+                            "Configure your Navidrome connection in Settings → Server → Keys and integrations.",
+                            "/settings?tab=instance")));
         });
 
         services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
@@ -616,7 +626,9 @@ public static class ProviderModuleServiceCollectionExtensions
         var (id, secret) = await creds.ResolveAsync(ct).ConfigureAwait(false);
         return !string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret)
             ? ProviderReadiness.Ready
-            : ProviderReadiness.NotConfigured("Configure Spotify app credentials in Settings → Sources.");
+            : ProviderReadiness.NotConfigured(
+                "Configure Spotify app credentials in Settings → Sources.",
+                "/settings?tab=sources");
     }
 
     private static bool IsInDownloadChain(MusicEnricherOptions opts, string name) =>
