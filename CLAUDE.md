@@ -27,6 +27,7 @@ python -m unittest discover -s sidecars/spotiflac -p "test_*.py"          # spot
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
+bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
 bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint (matches CI)
 bash scripts/install-git-hooks.sh                                 # enable local git hooks (sets git config core.hooksPath .githooks)
 docker build -f Dockerfile .                                      # validate API image build locally

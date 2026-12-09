@@ -52,6 +52,7 @@
   let note = $state('');
   let remove = $state(true);
   let busy = $state(false);
+  const noteHintId = $props.id();
 
   $effect(() => {
     if (open) {
@@ -132,6 +133,7 @@
     <GroupedList.Section
       header="Note"
       footer="Optional — what you expected, or what you got instead."
+      footerId={noteHintId}
     >
       <GroupedList.Row>
         <textarea
@@ -140,6 +142,7 @@
           rows={2}
           autocapitalize="sentences"
           aria-label="Note"
+          aria-describedby={noteHintId}
           placeholder="It's the live version from 2019"
           class="placeholder:text-muted-foreground text-body field-sizing-content min-h-12 w-full min-w-0 resize-none bg-transparent py-2.5 focus-visible:outline-hidden md:py-1.5 md:text-sm"
         ></textarea>

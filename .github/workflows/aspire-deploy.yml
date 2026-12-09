@@ -48,6 +48,7 @@ jobs:
   push:
     name: aspire do push → GHCR
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
@@ -214,6 +215,7 @@ jobs:
   sidecar:
     name: spotiflac sidecar → GHCR
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -315,6 +317,7 @@ jobs:
     # Only edge builds deploy: our instance runs :edge, so retagging a release changes nothing there.
     if: ${{ !cancelled() && needs.push.result == 'success' && needs.push.outputs.kind == 'edge' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions: {}
     steps:
       # GHCR doesn't fire push webhooks, so we trigger the redeploy ourselves — here, AFTER the new

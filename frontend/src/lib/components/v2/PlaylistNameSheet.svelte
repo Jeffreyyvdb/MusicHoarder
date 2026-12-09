@@ -35,6 +35,7 @@
   let saving = $state(false);
   let error = $state<string | null>(null);
   let input = $state<HTMLInputElement | null>(null);
+  const errorId = $props.id();
 
   $effect(() => {
     if (open) {
@@ -86,7 +87,11 @@
   {/snippet}
 
   <div class="pt-1 pb-2">
-    <GroupedList.Section footer={error ?? undefined}>
+    <GroupedList.Section
+      footer={error ?? undefined}
+      footerId={error ? errorId : undefined}
+      footerRole={error ? 'alert' : undefined}
+    >
       <GroupedList.Row>
         <input
           bind:this={input}
@@ -97,6 +102,8 @@
           autocomplete="off"
           enterkeyhint="done"
           aria-label="Playlist name"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
           placeholder="Playlist name"
           class="placeholder:text-muted-foreground text-body w-full min-w-0 bg-transparent py-2.5 focus-visible:outline-hidden md:py-1.5 md:text-sm"
           onkeydown={(e) => {

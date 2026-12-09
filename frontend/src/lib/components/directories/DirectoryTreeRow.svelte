@@ -206,6 +206,7 @@
       <!-- Stacked status bar (desktop): written / matched / review / failed / queued. The same
            figures are in the tooltip and, per folder, in the badges and counts beside it. -->
       <span
+        aria-hidden="true"
         class="bg-muted hidden h-[6px] w-28 shrink-0 overflow-hidden rounded-full md:flex"
         title={`in library ${written} · matched ${matchedNotWritten} · review ${node.needsReview} · failed ${node.failed} · queued ${node.pending}`}
       >
@@ -214,6 +215,10 @@
         <span class="bg-warning h-full" style="width: {pct(node.needsReview)}%"></span>
         <span class="bg-destructive h-full" style="width: {pct(node.failed)}%"></span>
         <span class="bg-muted-foreground-dim h-full" style="width: {pct(node.pending)}%"></span>
+      </span>
+      <span class="sr-only">
+        {written.toLocaleString()} in library, {matchedNotWritten.toLocaleString()} matched, {node.pending.toLocaleString()}
+        queued
       </span>
 
       <span
@@ -328,9 +333,11 @@
           )}
           disabled={isEnriching}
           title="Add every song under this folder to your library"
-          aria-label={isEnriching || enrichState === 'error'
+          aria-label={isEnriching
             ? enrichLabel
-            : `Add ${name} to library`}
+            : enrichState === 'error'
+              ? `Failed: retry adding ${name} to library`
+              : `Add to library: ${name}`}
           onclick={handleEnrichFolder}
         >
           {#if isEnriching}
