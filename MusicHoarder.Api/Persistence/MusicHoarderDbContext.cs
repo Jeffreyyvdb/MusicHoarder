@@ -117,6 +117,19 @@ public class MusicHoarderDbContext : DbContext
                 entry.Property(s => s.TranscribedPlainLyrics).IsModified = true;
                 entry.Property(s => s.HasTranscribedLyrics).IsModified = true;
             }
+
+            if (entry.Property(s => s.Artist).IsModified
+                || entry.Property(s => s.AlbumArtist).IsModified)
+            {
+                // Write both artist columns alongside NormalizedArtistKey so a concurrent
+                // write to the other column cannot leave the combined key out of sync.
+                entry.Property(s => s.Artist).IsModified = true;
+                entry.Property(s => s.AlbumArtist).IsModified = true;
+                entry.Property(s => s.NormalizedArtistKey).IsModified = true;
+            }
+
+            if (entry.Property(s => s.Album).IsModified)
+                entry.Property(s => s.NormalizedAlbumKey).IsModified = true;
         }
     }
 
@@ -175,6 +188,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<ChatMessage> ChatMessages { get; set; } = null!;
     public DbSet<WebPushSubscription> WebPushSubscriptions { get; set; } = null!;
     public DbSet<WebPushKeys> WebPushKeys { get; set; } = null!;
+    public DbSet<ApnsDevice> ApnsDevices { get; set; } = null!;
     public DbSet<TranscriptionAudioSpend> TranscriptionAudioSpends { get; set; } = null!;
     public DbSet<TrackSyncState> TrackSyncStates { get; set; } = null!;
     public DbSet<UpgradeRequest> UpgradeRequests { get; set; } = null!;
@@ -209,9 +223,13 @@ public class MusicHoarderDbContext : DbContext
             // Covers owner-scoped list, album, overview, and stats queries without scanning other tenants or statuses.
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.LibraryBuildStatus });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus, e.NormalizedArtistKey, e.NormalizedAlbumKey });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.AcquiredAtUtc });
-            // Backing fields: EF populates fields directly on materialization so stored presence flags
+            // Backing fields: EF populates fields directly on materialization so stored derived columns
             // are never clobbered by property-setter ordering, while runtime mutations keep them in sync.
+            entity.Property(e => e.Artist).HasField("_artist").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.AlbumArtist).HasField("_albumArtist").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.Album).HasField("_album").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.Fingerprint).HasField("_fingerprint").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.PlainLyrics).HasField("_plainLyrics").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.SyncedLyrics).HasField("_syncedLyrics").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
@@ -1023,6 +1041,11 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            entity.HasOne<ChatMessage>()
+                .WithMany()
+                .HasForeignKey(e => e.ReplyToMessageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             // Shares are revoked, never deleted; SetNull only guards the FK.
             entity.HasOne(e => e.Share)
                 .WithMany()
@@ -1038,6 +1061,14 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.UserId, e.Endpoint }).IsUnique();
+
+            entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<ApnsDevice>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.UserId, e.Token }).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
         });

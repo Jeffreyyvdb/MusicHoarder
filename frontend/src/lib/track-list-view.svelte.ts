@@ -33,6 +33,7 @@ export type SortKey =
   | 'dur';
 
 const STRING_KEYS: SortKey[] = ['title', 'artist', 'album'];
+const textCollator = new Intl.Collator();
 
 /**
  * Every sort the list offers, in the order the "Sort and filter" menu lists them: the two date
@@ -264,14 +265,19 @@ export function serializeChips(keys: readonly ChipKey[]): string {
 function applyChips(
   songs: ApiSong[],
   keys: readonly ChipKey[],
-  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+  predicates: Record<ChipKey, (s: ApiSong) => boolean> = CHIP_PREDICATES
 ): ApiSong[] {
-  let r = songs;
-  for (const key of keys) {
-    r =
-      key === 'mh-liked' ? r.filter((s) => Boolean(likedAtOf(s))) : r.filter(CHIP_PREDICATES[key]);
+  if (keys.length === 0 || songs.length === 0) return songs;
+  const active = [...new Set(keys)].map((key) => predicates[key]);
+  return songs.filter((song) => active.every((predicate) => predicate(song)));
+}
+
+function sameChips(a: readonly ChipKey[], b: readonly ChipKey[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
   }
-  return r;
+  return true;
 }
 
 /**
@@ -418,7 +424,75 @@ export function createTrackListView(opts: {
     return filterBySearch(searchIndex, terms);
   });
 
-  const filtered = $derived(applyChips(searched, chips, likedAtOf));
+  // The liked chip reads the live overlay, not the row's own (possibly stale) stamp.
+  const predicates: Record<ChipKey, (s: ApiSong) => boolean> = opts.likedAtOf
+    ? { ...CHIP_PREDICATES, 'mh-liked': (s) => Boolean(likedAtOf(s)) }
+    : CHIP_PREDICATES;
+
+  const filtered = $derived(applyChips(searched, chips, predicates));
+
+  let cachedCountsSongs: ApiSong[] | null = null;
+  let cachedCountsQuery = '';
+  let cachedCountsChips: readonly ChipKey[] = [];
+  let cachedCountsValue: Record<ChipKey, number> | null = null;
+
+  /**
+   * Per-chip counts computed in one shared pass over `filtered`: every active chip reports
+   * `filtered.length` (excluding itself and re-applying is a no-op), and every inactive chip is
+   * counted against `filtered` once. Memoized on `(songs, searchQuery, chips)` in addition to
+   * `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by` does not
+   * memoize outside a render context) also compute counts once. Not with a `likedAtOf` overlay:
+   * a local like changes what the liked chip matches without replacing `songs`, so that key would
+   * go stale, and only `$derived.by` (which tracks the overlay's reads) memoizes.
+   */
+  const countsMemoizable = opts.likedAtOf === undefined;
+  const chipCounts = $derived.by((): Record<ChipKey, number> => {
+    const currentSongs = songs;
+    const currentQuery = searchQuery;
+    const currentChips = chips;
+    if (
+      countsMemoizable &&
+      cachedCountsValue !== null &&
+      cachedCountsSongs === currentSongs &&
+      cachedCountsQuery === currentQuery &&
+      sameChips(cachedCountsChips, currentChips)
+    ) {
+      return cachedCountsValue;
+    }
+
+    const currentFiltered = filtered;
+    const active = new Set(currentChips);
+    const counts: Record<ChipKey, number> = {
+      'spotify-liked': 0,
+      'mh-liked': 0,
+      local: 0,
+      added: 0,
+      video: 0,
+      lyrics: 0,
+      unreleased: 0
+    };
+    const inactive: Array<readonly [ChipKey, (s: ApiSong) => boolean]> = [];
+    for (const key of CHIP_KEYS) {
+      if (active.has(key)) {
+        counts[key] = currentFiltered.length;
+      } else {
+        inactive.push([key, predicates[key]]);
+      }
+    }
+    if (inactive.length > 0 && currentFiltered.length > 0) {
+      for (const song of currentFiltered) {
+        for (const [key, predicate] of inactive) {
+          if (predicate(song)) counts[key] += 1;
+        }
+      }
+    }
+
+    cachedCountsSongs = currentSongs;
+    cachedCountsQuery = currentQuery;
+    cachedCountsChips = [...currentChips];
+    cachedCountsValue = counts;
+    return counts;
+  });
 
   const sorted = $derived.by(() => {
     // Read once: a rune read inside the comparator is a tracked read per comparison.
@@ -460,7 +534,7 @@ export function createTrackListView(opts: {
     keyed.sort(({ key: av }, { key: bv }) => {
       if (av == null || bv == null) return av == null ? (bv == null ? 0 : 1) : -1;
       if (typeof av === 'string' && typeof bv === 'string') {
-        const c = av.localeCompare(bv);
+        const c = textCollator.compare(av, bv);
         return asc ? c : -c;
       }
       return asc ? (av as number) - (bv as number) : (bv as number) - (av as number);
@@ -516,11 +590,7 @@ export function createTrackListView(opts: {
      * chip's count is the current result count, since excluding itself and re-applying is a no-op.
      */
     countFor(key: ChipKey): number {
-      const others = chips.filter((k) => k !== key);
-      const base = applyChips(searched, others, likedAtOf);
-      return key === 'mh-liked'
-        ? base.filter((s) => Boolean(likedAtOf(s))).length
-        : base.filter(CHIP_PREDICATES[key]).length;
+      return chipCounts[key];
     },
 
     isChipActive(key: ChipKey): boolean {

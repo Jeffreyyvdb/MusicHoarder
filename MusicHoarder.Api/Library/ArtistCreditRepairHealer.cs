@@ -57,7 +57,7 @@ public interface IArtistCreditRepairHealer
     Task<ArtistCreditRepairResult> HealAsync(CancellationToken ct = default);
 }
 
-public sealed class ArtistCreditRepairHealer(
+public sealed partial class ArtistCreditRepairHealer(
     MusicHoarderDbContext db,
     IOptions<MusicEnricherOptions> options,
     ILogger<ArtistCreditRepairHealer> logger) : IArtistCreditRepairHealer
@@ -496,11 +496,12 @@ public sealed class ArtistCreditRepairHealer(
     /// "(with X)". A bare " with " is also a word inside names ("Dance With the Dead"), and cutting an
     /// album artist there would move a whole album into the wrong artist's folder.
     /// </summary>
-    private static bool HasExplicitFeaturing(string credit) => ExplicitFeaturing.IsMatch(credit);
+    private static bool HasExplicitFeaturing(string credit) => ExplicitFeaturing().IsMatch(credit);
 
-    private static readonly Regex ExplicitFeaturing = new(
+    [GeneratedRegex(
         @"\s(?:feat\.?|ft\.?|featuring)\s|[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExplicitFeaturing();
 
     // A user's undo that put this exact value back — of a split, a merge or any other change to the
     // field — is a decision about the row, not damage; re-applying it would silently undo the undo.

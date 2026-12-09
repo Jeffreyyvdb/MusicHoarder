@@ -16,7 +16,12 @@ import { untrack } from 'svelte';
 
 export type BottomBarKind = 'tabs' | 'toolbar' | 'none';
 
-type Claim = { token: object; kind: Exclude<BottomBarKind, 'tabs'> };
+type Claim = {
+  token: object;
+  kind: Exclude<BottomBarKind, 'tabs'>;
+  /** The toolbar's live height when it is not the tab bar's (a chat composer grows). */
+  height?: () => number | undefined;
+};
 
 let claims = $state.raw<Claim[]>([]);
 
@@ -24,13 +29,20 @@ export const bottomBar = {
   get kind(): BottomBarKind {
     return claims.at(-1)?.kind ?? 'tabs';
   },
-  /** Take the slot. Returns the release; calling it more than once is harmless. */
-  claim(kind: Exclude<BottomBarKind, 'tabs'>): () => void {
+  /** The slot owner's height in px, when it reported one; the tab bar's otherwise. */
+  get height(): number | undefined {
+    return claims.at(-1)?.height?.();
+  },
+  /**
+   * Take the slot. Returns the release; calling it more than once is harmless. `height`, read
+   * reactively, reports a toolbar taller than the tab bar so what docks above it moves up.
+   */
+  claim(kind: Exclude<BottomBarKind, 'tabs'>, height?: () => number | undefined): () => void {
     const token = {};
     // Untracked: claim() is called from effects, and reading `claims` there would make the effect
     // depend on the very state it writes — re-running, releasing and re-claiming forever.
     untrack(() => {
-      claims = [...claims, { token, kind }];
+      claims = [...claims, { token, kind, height }];
     });
     return () => {
       untrack(() => {
