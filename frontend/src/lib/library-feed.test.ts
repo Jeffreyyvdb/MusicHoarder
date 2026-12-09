@@ -1,0 +1,392 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+import {
+  availableLibraryFilters,
+  buildLibraryFeed,
+  queryLibraryFeed,
+  readLibrarySort,
+  readLibraryViewMode,
+  summarizeScannedLocalFiles,
+  toggleLibraryFilter,
+  writeLibrarySort,
+  writeLibraryViewMode
+} from './library-feed';
+
+function song(overrides: Partial<ApiSong> & { id: number }): ApiSong {
+  return {
+    sourcePath: `/music/source/${overrides.id}.flac`,
+    destinationPath: `/music/library/${overrides.id}.flac`,
+    isBuilt: true,
+    fileName: `${overrides.id}.flac`,
+    fileSizeBytes: 10_000_000,
+    artist: 'Neon Harbor',
+    albumArtist: 'Neon Harbor',
+    album: 'Midnight Transit',
+    title: `Track ${overrides.id}`,
+    enrichmentStatus: 'Enriched',
+    originKind: 'Downloaded',
+    originSource: 'DirectUrl',
+    ...overrides
+  };
+}
+
+function album(
+  overrides: Partial<AlbumSummary> & { key: string; title: string; artist: string }
+): AlbumSummary {
+  const songs = overrides.songs ?? [];
+  return {
+    folderKeys: [overrides.key],
+    nameKey: `${overrides.artist.toLowerCase()}::${overrides.title.toLowerCase()}`,
+    year: 2024,
+    trackCount: songs.length,
+    durationSeconds: songs.length * 200,
+    byteSize: songs.length * 10_000_000,
+    genre: null,
+    label: null,
+    catalogNumber: null,
+    upc: null,
+    releaseDate: null,
+    musicBrainzReleaseId: null,
+    coverSongId: songs[0]?.id ?? null,
+    addedAtUtc: '2026-01-10T00:00:00Z',
+    playCount: 0,
+    trackIds: songs.map((s) => s.id),
+    coverUrl: null,
+    songs,
+    ...overrides
+  };
+}
+
+function artist(overrides: Partial<GroupSummary> & { key: string; label: string }): GroupSummary {
+  return {
+    albumCount: 1,
+    trackCount: 2,
+    durationSeconds: 400,
+    byteSize: 20_000_000,
+    coverArtist: overrides.label,
+    coverTitle: 'Album',
+    coverUrl: null,
+    ...overrides
+  };
+}
+
+function playlist(
+  overrides: Partial<LibraryPlaylist> & { id: number; name: string }
+): LibraryPlaylist {
+  return {
+    source: null,
+    songIds: [],
+    addedSongIds: [],
+    missingCount: 0,
+    exportToLibrary: false,
+    createdAtUtc: '2026-01-01T00:00:00Z',
+    updatedAtUtc: '2026-01-05T00:00:00Z',
+    ...overrides
+  };
+}
+
+const defaultPlayStats = (s: ApiSong) => ({
+  playCount: s.playCount ?? 0,
+  lastPlayedAtUtc: s.lastPlayedAtUtc ?? null
+});
+
+describe('summarizeScannedLocalFiles', () => {
+  it('strictly counts originKind === Scanned tracks and their NeedsReview subset', () => {
+    const songs = [
+      song({ id: 1, originKind: 'Scanned', enrichmentStatus: 'Enriched' }),
+      song({ id: 2, originKind: 'Scanned', enrichmentStatus: 'NeedsReview', isBuilt: false }),
+      song({ id: 3, originKind: 'Scanned', enrichmentStatus: 'needsreview', isBuilt: false }),
+      song({ id: 4, originKind: 'Downloaded', enrichmentStatus: 'NeedsReview' }),
+      song({ id: 5, originKind: 'Synced', enrichmentStatus: 'Enriched' }),
+      song({ id: 6, originKind: null, enrichmentStatus: 'Enriched' })
+    ];
+
+    expect(summarizeScannedLocalFiles(songs)).toEqual({ total: 3, needsReview: 2 });
+  });
+});
+
+describe('buildLibraryFeed & queryLibraryFeed', () => {
+  const s1 = song({
+    id: 1,
+    artist: 'Neon Harbor',
+    albumArtist: 'Neon Harbor',
+    album: 'Midnight Transit',
+    likedAtUtc: '2026-02-01T10:00:00Z',
+    spotifyLikedAtUtc: '2026-01-20T10:00:00Z',
+    lastPlayedAtUtc: '2026-03-10T12:00:00Z',
+    playCount: 5,
+    originKind: 'Downloaded'
+  });
+  const s2 = song({
+    id: 2,
+    artist: 'Kestrel Bay',
+    albumArtist: 'Kestrel Bay',
+    album: 'Paper Satellites',
+    likedAtUtc: '2026-02-05T10:00:00Z',
+    lastPlayedAtUtc: '2026-03-12T08:00:00Z',
+    playCount: 3,
+    originKind: 'Scanned',
+    enrichmentStatus: 'Enriched'
+  });
+  const s3 = song({
+    id: 3,
+    artist: 'Kestrel Bay',
+    albumArtist: 'Kestrel Bay',
+    album: 'Tape Sketches',
+    originKind: 'Scanned',
+    enrichmentStatus: 'NeedsReview',
+    isBuilt: false
+  });
+  const s4 = song({
+    id: 4,
+    artist: 'Björk',
+    albumArtist: 'Björk',
+    album: 'Homogenic',
+    lastPlayedAtUtc: null,
+    playCount: 0,
+    originKind: 'Downloaded'
+  });
+
+  const albums: AlbumSummary[] = [
+    album({
+      key: '/music/neon-harbor/midnight-transit',
+      title: 'Midnight Transit',
+      artist: 'Neon Harbor',
+      addedAtUtc: '2026-01-15T00:00:00Z',
+      songs: [s1]
+    }),
+    album({
+      key: '/music/kestrel-bay/paper-satellites',
+      title: 'Paper Satellites',
+      artist: 'Kestrel Bay',
+      addedAtUtc: '2026-02-20T00:00:00Z',
+      songs: [s2]
+    }),
+    album({
+      key: '/music/bjork/homogenic',
+      title: 'Homogenic',
+      artist: 'Björk',
+      addedAtUtc: '2026-03-01T00:00:00Z',
+      songs: [s4]
+    })
+  ];
+
+  const artists: GroupSummary[] = [
+    artist({ key: 'Neon Harbor', label: 'Neon Harbor', albumCount: 1 }),
+    artist({ key: 'Kestrel Bay', label: 'Kestrel Bay', albumCount: 2 }),
+    artist({ key: 'Björk', label: 'Björk', albumCount: 1 })
+  ];
+
+  const playlists: LibraryPlaylist[] = [
+    playlist({
+      id: 10,
+      name: 'Late Night Focus',
+      songIds: [1],
+      updatedAtUtc: '2026-03-05T00:00:00Z'
+    }),
+    playlist({
+      id: 11,
+      name: 'Midnight Grooves',
+      source: {
+        id: 50,
+        type: 'spotifyPlaylist',
+        name: 'Midnight Grooves',
+        autoSync: true,
+        lastSyncedAtUtc: '2026-03-11T00:00:00Z'
+      },
+      songIds: [2],
+      updatedAtUtc: '2026-03-11T00:00:00Z'
+    })
+  ];
+
+  const songsById = new Map<number, ApiSong>([
+    [1, s1],
+    [2, s2],
+    [3, s3],
+    [4, s4]
+  ]);
+
+  it('pins Liked Songs and Local Files for admins, and hides Local Files + Spotify Liked for friends', () => {
+    const adminFeed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: defaultPlayStats
+    });
+
+    expect(adminFeed.pinned.map((p) => p.kind)).toEqual(['pinned-liked', 'pinned-local']);
+    expect(adminFeed.likedCount).toBe(2);
+    expect(adminFeed.localTrackCount).toBe(2);
+    expect(adminFeed.localNeedsReviewCount).toBe(1);
+    expect(adminFeed.items.some((i) => i.kind === 'spotify-liked')).toBe(true);
+
+    const friendFeed = buildLibraryFeed({
+      isAdmin: false,
+      trackListSongs: [s1, s2, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: defaultPlayStats
+    });
+
+    expect(friendFeed.pinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+    expect(friendFeed.localTrackCount).toBe(0);
+    expect(friendFeed.items.some((i) => i.kind === 'spotify-liked')).toBe(false);
+    expect(availableLibraryFilters({ isAdmin: false, hasSynced: true })).not.toContain('local');
+    expect(availableLibraryFilters({ isAdmin: true, hasSynced: true })).toEqual([
+      'playlists',
+      'albums',
+      'artists',
+      'local',
+      'synced'
+    ]);
+  });
+
+  it('sorts by Recents using live playStatsOf overrides, Recently added, and Alphabetical', () => {
+    // Override s1 with a brand-new live play timestamp newer than s2
+    const feed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: (s) =>
+        s.id === 1 ? { playCount: 6, lastPlayedAtUtc: '2026-03-15T18:00:00Z' } : defaultPlayStats(s)
+    });
+
+    const recents = queryLibraryFeed(feed, { filter: 'albums', sort: 'recents', query: '' });
+    expect(recents.items.map((i) => i.title)).toEqual([
+      'Midnight Transit',
+      'Paper Satellites',
+      'Homogenic'
+    ]);
+
+    const added = queryLibraryFeed(feed, { filter: 'albums', sort: 'added', query: '' });
+    expect(added.items.map((i) => i.title)).toEqual([
+      'Homogenic',
+      'Paper Satellites',
+      'Midnight Transit'
+    ]);
+
+    const alpha = queryLibraryFeed(feed, { filter: 'albums', sort: 'alphabetical', query: '' });
+    expect(alpha.items.map((i) => i.title)).toEqual([
+      'Homogenic',
+      'Midnight Transit',
+      'Paper Satellites'
+    ]);
+  });
+
+  it('filters cleanly by Playlists, Albums, Artists, Local, and Synced, and clears on re-tap', () => {
+    const feed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: defaultPlayStats
+    });
+
+    expect(toggleLibraryFilter(null, 'albums')).toBe('albums');
+    expect(toggleLibraryFilter('albums', 'albums')).toBeNull();
+    expect(toggleLibraryFilter('albums', 'playlists')).toBe('playlists');
+
+    const playlistsOnly = queryLibraryFeed(feed, {
+      filter: 'playlists',
+      sort: 'recents',
+      query: ''
+    });
+    expect(playlistsOnly.pinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+    expect(
+      playlistsOnly.items.every((i) => i.kind === 'playlist' || i.kind === 'spotify-liked')
+    ).toBe(true);
+
+    const localOnly = queryLibraryFeed(feed, { filter: 'local', sort: 'recents', query: '' });
+    expect(localOnly.pinned.map((p) => p.kind)).toEqual(['pinned-local']);
+    expect(localOnly.items.map((i) => i.title).sort()).toEqual([
+      'Kestrel Bay',
+      'Midnight Grooves',
+      'Paper Satellites'
+    ]);
+
+    const syncedOnly = queryLibraryFeed(feed, { filter: 'synced', sort: 'recents', query: '' });
+    expect(syncedOnly.pinned).toEqual([]);
+    expect(syncedOnly.items.map((i) => i.title).sort()).toEqual([
+      'Midnight Grooves',
+      'Spotify Liked'
+    ]);
+
+    const artistsOnly = queryLibraryFeed(feed, {
+      filter: 'artists',
+      sort: 'alphabetical',
+      query: ''
+    });
+    expect(artistsOnly.pinned).toEqual([]);
+    expect(artistsOnly.items.map((i) => i.title)).toEqual(['Björk', 'Kestrel Bay', 'Neon Harbor']);
+  });
+
+  it('supports accent-folded multi-term search across pinned and collection items', () => {
+    const feed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: defaultPlayStats
+    });
+
+    const accent = queryLibraryFeed(feed, { filter: null, sort: 'recents', query: 'bjork' });
+    expect(accent.pinned).toEqual([]);
+    expect(accent.items.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+
+    const localSearch = queryLibraryFeed(feed, { filter: null, sort: 'recents', query: 'watched' });
+    expect(localSearch.pinned.map((p) => p.kind)).toEqual(['pinned-local']);
+  });
+});
+
+describe('persisted library view & sort preferences', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads and writes view mode and sort safely when localStorage works or throws', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v)
+    });
+
+    expect(readLibraryViewMode()).toBe('list');
+    writeLibraryViewMode('grid');
+    expect(readLibraryViewMode()).toBe('grid');
+
+    expect(readLibrarySort()).toBe('recents');
+    writeLibrarySort('alphabetical');
+    expect(readLibrarySort()).toBe('alphabetical');
+
+    // Throwing storage falls back cleanly without throwing
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      }
+    });
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      }
+    });
+    expect(() => writeLibraryViewMode('list')).not.toThrow();
+    expect(readLibraryViewMode()).toBe('list');
+    expect(readLibrarySort()).toBe('recents');
+  });
+});

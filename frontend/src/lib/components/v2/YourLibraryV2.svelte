@@ -1,0 +1,585 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import {
+    ArrowUpDown,
+    FolderOpen,
+    Heart,
+    LayoutGrid,
+    Link,
+    List,
+    ListPlus,
+    Music2,
+    Pin,
+    Plus,
+    Search,
+    X
+  } from '@lucide/svelte';
+  import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SearchField } from '#lib/components/ui/search-field/index.ts';
+  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
+  import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { formatCount } from '#lib/formatters.ts';
+  import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import {
+    availableLibraryFilters,
+    buildLibraryFeed,
+    isLibrarySort,
+    LIBRARY_FILTER_LABELS,
+    LIBRARY_SORT_KEYS,
+    LIBRARY_SORT_LABELS,
+    queryLibraryFeed,
+    readLibrarySort,
+    readLibraryViewMode,
+    toggleLibraryFilter,
+    writeLibrarySort,
+    writeLibraryViewMode,
+    type LibraryCollectionItem,
+    type LibraryFilter,
+    type LibraryPinnedItem,
+    type LibrarySort,
+    type LibraryViewMode
+  } from '#lib/library-feed.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { cn } from '#lib/utils.ts';
+
+  // Unified "Your Library" view at `/library`: pinned Liked Songs & Local Files (admin) above
+  // an interleaved collection of playlists, albums, and artists with instant filtering, sorting,
+  // and List/Grid switching.
+
+  const isMobile = new IsMobile();
+  const compact = $derived(isMobile.current);
+  const user = $derived(page.data.user);
+  const admin = $derived(isAdmin(user));
+  const canAddFromLink = $derived(canRequestMusic(user));
+
+  // Ensure playlists are loaded alongside the library songs.
+  $effect(() => {
+    playlistsStore.revalidate();
+  });
+
+  // Optional `?filter=` deep-link (e.g. from Home shelf "See all") seeds the active pill once.
+  const VALID_FILTERS = new Set<LibraryFilter>([
+    'playlists',
+    'albums',
+    'artists',
+    'local',
+    'synced'
+  ]);
+  function initialFilterFromUrl(): LibraryFilter | null {
+    const raw = page.url.searchParams.get('filter');
+    if (raw && VALID_FILTERS.has(raw as LibraryFilter)) return raw as LibraryFilter;
+    return null;
+  }
+
+  let activeFilter = $state<LibraryFilter | null>(untrack(initialFilterFromUrl));
+  let sort = $state<LibrarySort>(untrack(readLibrarySort));
+  let viewMode = $state<LibraryViewMode>(untrack(readLibraryViewMode));
+  let query = $state('');
+  let searchOpen = $state(false);
+  let newPlaylistOpen = $state(false);
+
+  $effect(() => {
+    writeLibrarySort(sort);
+  });
+  $effect(() => {
+    writeLibraryViewMode(viewMode);
+  });
+
+  // Bulk-fetch artist portraits for the interleaved artist rows/cards.
+  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
+  const artistLabelsKey = $derived(songsStore.leadArtistGroups.map((g) => g.label).join('\u0001'));
+  $effect(() => {
+    const key = artistLabelsKey;
+    if (key === '') {
+      artistPortraits = new Map();
+      return;
+    }
+    let cancelled = false;
+    // eslint-disable-next-line local/no-silent-fetch-catch -- artist portraits fall back cleanly to album art / initials
+    void fetchArtistImages(key.split('\u0001'))
+      .then((map) => {
+        if (!cancelled) artistPortraits = map;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  function artistPortraitFor(label: string): string {
+    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
+  }
+
+  // Build & query the unified Library feed. Touch `songsStore.playsShown` so live plays re-order Recents.
+  const feed = $derived.by(() => {
+    void songsStore.playsShown;
+    return buildLibraryFeed({
+      isAdmin: admin,
+      trackListSongs: songsStore.trackListSongs,
+      albums: songsStore.albums,
+      artists: songsStore.leadArtistGroups,
+      playlists: playlistsStore.playlists,
+      songsById: songsStore.songsById,
+      playStatsOf: (s) => songsStore.playStatsOf(s)
+    });
+  });
+
+  const filterPills = $derived(
+    availableLibraryFilters({ isAdmin: admin, hasSynced: feed.hasSynced })
+  );
+
+  // If the active filter is no longer available (e.g. non-admin deep-linking `?filter=local`), drop it.
+  const effectiveFilter = $derived(
+    activeFilter && filterPills.includes(activeFilter) ? activeFilter : null
+  );
+
+  const queried = $derived(
+    queryLibraryFeed(feed, {
+      filter: effectiveFilter,
+      sort,
+      query
+    })
+  );
+
+  const isLoading = $derived(songsStore.isLoading && !songsStore.loaded);
+  const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
+  const totalUnfiltered = $derived(feed.pinned.length + feed.items.length);
+
+  const toolbarMeta = $derived.by(() => {
+    if (isLoading) return null;
+    if (songsStore.albums.length === 0 && playlistsStore.playlists.length === 0) return null;
+    const parts = [
+      playlistsStore.playlists.length > 0
+        ? formatCount(playlistsStore.playlists.length, 'playlist')
+        : null,
+      songsStore.albums.length > 0 ? formatCount(songsStore.albums.length, 'album') : null,
+      songsStore.leadArtistGroups.length > 0
+        ? formatCount(songsStore.leadArtistGroups.length, 'artist')
+        : null
+    ].filter(Boolean);
+    return parts.join(' · ') || null;
+  });
+
+  function handleFilterClick(pill: LibraryFilter) {
+    activeFilter = toggleLibraryFilter(effectiveFilter, pill);
+  }
+
+  function toggleViewMode() {
+    viewMode = viewMode === 'list' ? 'grid' : 'list';
+  }
+
+  function toggleSearch() {
+    if (searchOpen) {
+      query = '';
+      searchOpen = false;
+    } else {
+      searchOpen = true;
+    }
+  }
+
+  async function createPlaylist(name: string) {
+    const playlist = await playlistsStore.create(name);
+    void goto(`/playlists/${playlist.id}`);
+  }
+</script>
+
+{#snippet searchField()}
+  <SearchField bind:value={query} label="Search in Your Library" />
+{/snippet}
+
+{#snippet createMenu()}
+  {#if canAddFromLink}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon"
+            aria-label="Create playlist or add music"
+            title="Create playlist or add music"
+          >
+            <Plus />
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" class="w-56">
+        <DropdownMenu.Item onSelect={() => (newPlaylistOpen = true)}>
+          <ListPlus /> New playlist
+        </DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
+          <Link /> Add from link
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  {:else}
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="New playlist"
+      title="New playlist"
+      onclick={() => (newPlaylistOpen = true)}
+    >
+      <Plus />
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet pinnedArt(
+  item: LibraryPinnedItem,
+  sizeClass: string,
+  iconClass: string,
+  roundedClass: string
+)}
+  {#if item.kind === 'pinned-liked'}
+    <div
+      aria-hidden="true"
+      class={cn(
+        'grid shrink-0 place-items-center bg-gradient-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white shadow-sm',
+        sizeClass,
+        roundedClass
+      )}
+    >
+      <Heart class={iconClass} fill="currentColor" />
+    </div>
+  {:else}
+    <div
+      aria-hidden="true"
+      class={cn(
+        'border-border grid shrink-0 place-items-center border bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55] shadow-sm',
+        sizeClass,
+        roundedClass
+      )}
+    >
+      <FolderOpen class={iconClass} />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet collectionArt(item: LibraryCollectionItem, mode: LibraryViewMode)}
+  {@const size = mode === 'list' ? 56 : 180}
+  {@const corner = mode === 'list' ? 6 : 8}
+  {#if item.kind === 'playlist'}
+    <PlaylistCover
+      playlist={item.playlist}
+      {size}
+      {corner}
+      dprCap={mode === 'list' ? 3 : 2}
+      class={mode === 'grid'
+        ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+        : 'shrink-0'}
+    />
+  {:else if item.kind === 'spotify-liked'}
+    <div
+      aria-hidden="true"
+      class={cn(
+        'grid shrink-0 place-items-center bg-gradient-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white shadow-sm',
+        mode === 'list' ? 'size-14 rounded-[6px]' : 'aspect-square w-full rounded-[8px]'
+      )}
+    >
+      <Music2 class={mode === 'list' ? 'size-6' : 'size-12'} />
+    </div>
+  {:else if item.kind === 'album'}
+    <Cover
+      artist={item.album.artist}
+      title={item.album.title}
+      coverUrl={item.album.coverUrl}
+      {size}
+      {corner}
+      caption={false}
+      dprCap={mode === 'list' ? 3 : 2}
+      class={mode === 'grid'
+        ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+        : 'shrink-0'}
+    />
+  {:else}
+    <Cover
+      artist={item.artist.coverArtist}
+      title={item.artist.coverTitle}
+      coverUrl={artistPortraitFor(item.artist.label)}
+      fallbackUrl={item.artist.coverUrl}
+      {size}
+      corner={mode === 'list' ? 28 : 90}
+      caption={false}
+      dprCap={mode === 'list' ? 3 : 2}
+      class={cn(
+        '!rounded-full',
+        mode === 'grid'
+          ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]'
+          : 'shrink-0'
+      )}
+    />
+  {/if}
+{/snippet}
+
+{#snippet filterStrip()}
+  {#if effectiveFilter}
+    <button
+      type="button"
+      onclick={() => (activeFilter = null)}
+      aria-label="Clear filter"
+      class="bg-secondary text-foreground hover:bg-secondary-hover focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.94]"
+    >
+      <X class="size-4" aria-hidden="true" />
+    </button>
+  {/if}
+  {#each filterPills as pill (pill)}
+    {@const active = effectiveFilter === pill}
+    <button
+      type="button"
+      aria-pressed={active}
+      onclick={() => handleFilterClick(pill)}
+      class={cn(
+        'text-nav-sm focus-visible:ring-ring relative flex h-8 shrink-0 items-center rounded-full px-3.5 font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]',
+        'after:absolute after:inset-x-0 after:-inset-y-1.5',
+        active
+          ? 'bg-primary text-primary-foreground font-semibold'
+          : 'bg-secondary text-foreground hover:bg-secondary-hover'
+      )}
+    >
+      {LIBRARY_FILTER_LABELS[pill]}
+    </button>
+  {/each}
+{/snippet}
+
+<ScrollArea class="min-h-0 flex-1">
+  <PageToolbarV2
+    title="Your Library"
+    meta={toolbarMeta}
+    metaFrom="lg"
+    search={!compact || searchOpen ? searchField : undefined}
+    matches={{ shown: queried.totalCount, total: totalUnfiltered }}
+    filters={filterStrip}
+  >
+    {#snippet actions()}
+      {#if compact}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={searchOpen ? 'Close search' : 'Search library'}
+          aria-pressed={searchOpen}
+          onclick={toggleSearch}
+        >
+          {#if searchOpen}
+            <X />
+          {:else}
+            <Search />
+          {/if}
+        </Button>
+      {/if}
+      {@render createMenu()}
+    {/snippet}
+  </PageToolbarV2>
+
+  <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-4 pt-1 pb-6 md:px-7 md:pt-3">
+    <!-- Sort + List/Grid toggle bar -->
+    <div class="flex items-center justify-between gap-3">
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props })}
+            <button
+              {...props}
+              type="button"
+              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden md:text-[13px]"
+            >
+              <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{LIBRARY_SORT_LABELS[sort]}</span>
+            </button>
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="start" class="w-48">
+          <DropdownMenu.RadioGroup
+            value={sort}
+            onValueChange={(v) => {
+              if (isLibrarySort(v)) sort = v;
+            }}
+          >
+            <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
+              Sort by
+            </DropdownMenu.GroupHeading>
+            {#each LIBRARY_SORT_KEYS as key (key)}
+              <DropdownMenu.RadioItem value={key}>{LIBRARY_SORT_LABELS[key]}</DropdownMenu.RadioItem
+              >
+            {/each}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+
+      <button
+        type="button"
+        data-mh-library-view-toggle=""
+        onclick={toggleViewMode}
+        aria-label={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+        title={viewMode === 'list' ? 'Grid view' : 'List view'}
+        class="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring -mr-1.5 grid size-9 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+      >
+        {#if viewMode === 'list'}
+          <LayoutGrid class="size-4" aria-hidden="true" />
+        {:else}
+          <List class="size-4" aria-hidden="true" />
+        {/if}
+      </button>
+    </div>
+
+    {#if loadError}
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load your library"
+        detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
+        retrying={songsStore.isLoading}
+        onRetry={() => void songsStore.loadSongs()}
+      />
+    {:else if isLoading}
+      <div class="flex flex-col gap-3" aria-busy="true" aria-label="Loading library">
+        {#each { length: 8 } as _, i (i)}
+          <div class="flex items-center gap-3.5 py-1">
+            <Skeleton class="size-14 shrink-0 rounded-[6px]" />
+            <div class="flex min-w-0 flex-1 flex-col gap-2">
+              <Skeleton class="h-4 w-2/5 rounded-full" />
+              <Skeleton class="h-3 w-1/3 rounded-full" />
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else if queried.totalCount === 0}
+      {#if query.trim()}
+        <EmptyState
+          icon={Search}
+          title={`No results for “${query.trim()}”`}
+          hint={effectiveFilter
+            ? 'Nothing matches both the search and the active filter.'
+            : 'Check the spelling or try another search.'}
+          action={effectiveFilter
+            ? { label: 'Clear filter', onclick: () => (activeFilter = null) }
+            : { label: 'Clear search', onclick: () => (query = '') }}
+        />
+      {:else if effectiveFilter}
+        <EmptyState
+          icon={LayoutGrid}
+          title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
+          hint="Try another filter or show everything in Your Library."
+          action={{ label: 'Show all', onclick: () => (activeFilter = null) }}
+        />
+      {:else}
+        <EmptyState
+          icon={LayoutGrid}
+          title="Your Library is empty"
+          hint="Create a playlist or add music to start building your collection."
+          action={{ label: 'New playlist', onclick: () => (newPlaylistOpen = true) }}
+        />
+      {/if}
+    {:else if viewMode === 'list'}
+      <ul class="-mx-2 flex flex-col">
+        {#each queried.pinned as item (item.id)}
+          <li>
+            <a
+              href={item.href}
+              class="hover:bg-accent active:bg-accent focus-visible:ring-ring flex items-center gap-3.5 rounded-xl px-2 py-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
+              <div class="min-w-0 flex-1">
+                <p class="text-body truncate font-semibold md:text-[15px]">{item.title}</p>
+                <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                  <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
+                    {item.subtitle}
+                  </span>
+                  {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                    <span
+                      class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
+                    >
+                      {item.needsReviewCount} review
+                    </span>
+                  {/if}
+                </div>
+              </div>
+            </a>
+          </li>
+        {/each}
+
+        {#each queried.items as item (item.id)}
+          <li>
+            <a
+              href={item.href}
+              class="hover:bg-accent active:bg-accent focus-visible:ring-ring flex items-center gap-3.5 rounded-xl px-2 py-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              {@render collectionArt(item, 'list')}
+              <div class="min-w-0 flex-1">
+                <p class="text-body truncate font-medium md:text-[15px]">{item.title}</p>
+                <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
+                  {item.subtitle}
+                </p>
+              </div>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <div
+        class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
+      >
+        {#each queried.pinned as item (item.id)}
+          <a
+            href={item.href}
+            class="group focus-visible:ring-ring flex flex-col gap-2 rounded-xl p-1 transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
+          >
+            <div class="relative">
+              {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
+              {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                <span
+                  class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
+                >
+                  {item.needsReviewCount} review
+                </span>
+              {/if}
+            </div>
+            <div class="min-w-0 px-0.5">
+              <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+              <p
+                class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
+              >
+                <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                <span class="truncate">{item.subtitle}</span>
+              </p>
+            </div>
+          </a>
+        {/each}
+
+        {#each queried.items as item (item.id)}
+          <a
+            href={item.href}
+            class="group focus-visible:ring-ring flex flex-col gap-2 rounded-xl p-1 transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
+          >
+            {@render collectionArt(item, 'grid')}
+            <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
+              <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+              <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
+                {item.subtitle}
+              </p>
+            </div>
+          </a>
+        {/each}
+      </div>
+    {/if}
+  </div>
+</ScrollArea>
+
+<PlaylistNameSheet
+  bind:open={newPlaylistOpen}
+  title="New Playlist"
+  actionLabel="Create"
+  onsubmit={createPlaylist}
+/>

@@ -437,11 +437,11 @@ describe('a member who may request music', () => {
       'admin',
       admin,
       ['listen', 'chats', 'inbox', 'add', 'manage'],
-      ['listen', 'chats', 'inbox', 'add', 'manage']
+      ['home', 'library', 'discover', 'chats']
     ],
-    ['demo', demo, ['listen', 'inbox', 'add', 'manage'], ['listen', 'inbox', 'add', 'manage']],
-    ['member', member, ['listen', 'chats'], ['overview', 'albums', 'artists', 'tracks', 'chats']],
-    ['requester', requester, ['listen', 'chats', 'add'], ['listen', 'add', 'chats']]
+    ['demo', demo, ['listen', 'inbox', 'add', 'manage'], ['home', 'library', 'discover']],
+    ['member', member, ['listen', 'chats'], ['home', 'library', 'chats']],
+    ['requester', requester, ['listen', 'chats', 'add'], ['home', 'library', 'discover', 'chats']]
   ];
 
   it.each(rows)('%s: groups and tabs', (_name, user, groups, tabs) => {
@@ -450,10 +450,10 @@ describe('a member who may request music', () => {
   });
 
   it.each([
-    ['admin', admin, true],
-    ['demo', demo, true],
+    ['admin', admin, false],
+    ['demo', demo, false],
     ['member', member, false],
-    ['requester', requester, true]
+    ['requester', requester, false]
   ] as const)('%s: usesGroupTabs is %s', (_name, user, expected) => {
     expect(usesGroupTabs(user)).toBe(expected);
   });
@@ -489,19 +489,23 @@ describe('a member who may request music', () => {
     expect(isPathAllowedFor('/following', demoWithFlag)).toBe(false);
   });
 
-  it('files Add pages under the Add tab and sends Back to the hub', () => {
+  it('files Add pages under Discover on deep links and keeps pushed pages on the active tab', () => {
     expect(tabsFor(requester)).toBe(tabsFor(requester));
-    expect(isTabRoot(url('/add'), requester)).toBe(true);
+    expect(isTabRoot(url('/discover'), requester)).toBe(true);
     expect(isTabRoot(url('/overview'), requester)).toBe(true);
+    expect(isTabRoot(url('/library'), requester)).toBe(true);
+    expect(isTabRoot(url('/add'), requester)).toBe(false);
     expect(isTabRoot(url('/tracks'), requester)).toBe(false);
-    expect(tabFor(url('/wishlist'), requester, 'listen')?.id).toBe('add');
-    expect(tabFor(url('/settings'), requester, 'add')?.id).toBe('add');
+    expect(tabFor(url('/wishlist'), requester)?.id).toBe('discover');
+    expect(tabFor(url('/wishlist'), requester, 'home')?.id).toBe('home');
+    expect(tabFor(url('/settings'), requester, 'discover')).toBeNull();
     expect(backFor(url('/wishlist'), requester)).toEqual({ label: 'Add', href: '/add' });
+    expect(backFor(url('/add'), requester)).toEqual({ label: 'Home', href: '/overview' });
     expect(backFor(url('/discover?playlist=p'), requester)).toEqual({
       label: 'Discover',
       href: '/discover'
     });
-    expect(backFor(url('/settings'), requester)).toEqual({ label: 'Overview', href: '/overview' });
+    expect(backFor(url('/settings'), requester)).toEqual({ label: 'Home', href: '/overview' });
     expect(backFor(url('/library?artist=X'), requester)).toEqual({
       label: 'Artists',
       href: '/artists'
@@ -525,59 +529,41 @@ describe('isInboxHub', () => {
 });
 
 describe('tabsFor', () => {
-  it('gives the admin one tab per group and the demo the four non-empty groups (without Chats)', () => {
+  it('gives admin/requester Home · Library · Discover · Chats, and demo without Chats', () => {
     const adminTabs = tabsFor(admin);
-    expect(adminTabs.map((t) => t.id)).toEqual(['listen', 'chats', 'inbox', 'add', 'manage']);
-    expect(adminTabs.map((t) => t.label)).toEqual(['Listen', 'Chats', 'Inbox', 'Add', 'Manage']);
-    expect(adminTabs.map((t) => t.root)).toEqual([
-      '/overview',
-      '/chats',
-      '/inbox',
-      '/add',
-      '/manage'
-    ]);
+    expect(adminTabs.map((t) => t.id)).toEqual(['home', 'library', 'discover', 'chats']);
+    expect(adminTabs.map((t) => t.label)).toEqual(['Home', 'Library', 'Discover', 'Chats']);
+    expect(adminTabs.map((t) => t.root)).toEqual(['/overview', '/library', '/discover', '/chats']);
 
     const demoTabs = tabsFor(demo);
-    expect(demoTabs.map((t) => t.id)).toEqual(['listen', 'inbox', 'add', 'manage']);
-    expect(demoTabs.map((t) => t.label)).toEqual(['Listen', 'Inbox', 'Add', 'Manage']);
-    expect(demoTabs.map((t) => t.root)).toEqual(['/overview', '/inbox', '/add', '/manage']);
+    expect(demoTabs.map((t) => t.id)).toEqual(['home', 'library', 'discover']);
+    expect(demoTabs.map((t) => t.label)).toEqual(['Home', 'Library', 'Discover']);
+    expect(demoTabs.map((t) => t.root)).toEqual(['/overview', '/library', '/discover']);
   });
 
-  it('badges only Chats and the Inbox, and pulses only Manage', () => {
+  it('badges only Chats on the bottom tab bar (zero admin tabs)', () => {
     const tabs = tabsFor(admin);
-    expect(tabs.filter((t) => t.badge).map((t) => [t.id, t.badge])).toEqual([
-      ['chats', 'chats'],
-      ['inbox', 'inbox']
-    ]);
-    expect(tabs.filter((t) => t.live).map((t) => t.id)).toEqual(['manage']);
+    expect(tabs.filter((t) => t.badge).map((t) => [t.id, t.badge])).toEqual([['chats', 'chats']]);
+    expect(tabs.some((t) => t.live)).toBe(false);
   });
 
-  it("gives a member Listen's own pages as tabs, then Chats", () => {
+  it('gives a listener-only member Home · Library · Chats (without Discover)', () => {
     const tabs = tabsFor(member);
-    expect(tabs.map((t) => t.id)).toEqual(['overview', 'albums', 'artists', 'tracks', 'chats']);
-    expect(tabs.map((t) => t.root)).toEqual([
-      '/overview',
-      '/library',
-      '/artists',
-      '/tracks',
-      '/chats'
-    ]);
+    expect(tabs.map((t) => t.id)).toEqual(['home', 'library', 'chats']);
+    expect(tabs.map((t) => t.root)).toEqual(['/overview', '/library', '/chats']);
     expect(tabs.filter((t) => t.badge).map((t) => t.badge)).toEqual(['chats']);
     expect(tabs.some((t) => t.live)).toBe(false);
   });
 
-  it('keeps Playlists out of the member tab bar, on the Overview that links to it', () => {
-    // Five tabs is the phone's limit; Playlists is a row on the Overview, as Albums is for an admin.
+  it('files Playlists under Library and Listening under Home on deep links', () => {
     expect(tabsFor(member).some((t) => t.id === 'playlists')).toBe(false);
-    expect(tabFor(url('/playlists'), member)?.id).toBe('overview');
-    expect(tabFor(url('/playlists/7'), member, 'tracks')?.id).toBe('tracks');
-    expect(backFor(url('/playlists'), member)).toEqual({ label: 'Overview', href: '/overview' });
-  });
+    expect(tabFor(url('/playlists'), member)?.id).toBe('library');
+    expect(tabFor(url('/playlists/7'), member, 'home')?.id).toBe('home');
+    expect(backFor(url('/playlists'), member)).toEqual({ label: 'Library', href: '/library' });
 
-  it('keeps Listening out of the member tab bar too, on the Overview that links to it', () => {
     expect(tabsFor(member).some((t) => t.id === 'listening')).toBe(false);
-    expect(tabsFor(member)).toHaveLength(5);
-    expect(tabFor(url('/listening'), member)?.id).toBe('overview');
+    expect(tabFor(url('/listening'), member)?.id).toBe('home');
+    expect(backFor(url('/listening'), member)).toEqual({ label: 'Home', href: '/overview' });
     expect(surfaceFor(url('/listening'), true)).toBe('plain');
   });
 
@@ -589,38 +575,39 @@ describe('tabsFor', () => {
 });
 
 describe('isTabRoot', () => {
-  const cases: [path: string, groups: boolean, member: boolean][] = [
-    ['/overview', true, true],
-    ['/overview?x=1', true, true],
-    ['/inbox', true, false],
-    ['/inbox?tab=review', false, false],
-    ['/inbox?song=42', false, false],
-    ['/add', true, false],
-    ['/manage', true, false],
-    ['/manage/', true, false],
-    ['/library', false, true],
-    ['/library?sort=added', false, true],
-    ['/library?year=2019', false, true],
-    ['/library?album=abc', false, false],
-    ['/library?artist=Björk', false, false],
-    ['/library?view=source', false, false],
-    ['/artists', false, true],
-    ['/tracks', false, true],
-    ['/tracks?f=mh-liked', false, true],
-    ['/track/42', false, false],
-    // Not a member tab: five is all a phone tab bar holds, and a member's fifth is Chats.
-    ['/playlists', false, false],
-    ['/playlists/7', false, false],
-    ['/listening', false, false],
-    ['/discover', false, false],
-    ['/pipeline', false, false],
-    ['/settings', false, false],
-    ['/login', false, false]
+  const cases: [path: string, adminRoot: boolean, demoRoot: boolean, memberRoot: boolean][] = [
+    ['/overview', true, true, true],
+    ['/overview?x=1', true, true, true],
+    ['/library', true, true, true],
+    ['/library?filter=albums', true, true, true],
+    ['/library?year=2019', true, true, true],
+    ['/library?album=abc', false, false, false],
+    ['/library?artist=Björk', false, false, false],
+    ['/library?view=source', false, false, false],
+    ['/discover', true, true, false],
+    ['/discover?playlist=p', false, false, false],
+    ['/chats', true, false, true],
+    ['/chats/7', false, false, false],
+    ['/inbox', false, false, false],
+    ['/inbox?tab=review', false, false, false],
+    ['/inbox?song=42', false, false, false],
+    ['/add', false, false, false],
+    ['/manage', false, false, false],
+    ['/artists', false, false, false],
+    ['/tracks', false, false, false],
+    ['/tracks?f=mh-liked', false, false, false],
+    ['/track/42', false, false, false],
+    ['/playlists', false, false, false],
+    ['/playlists/7', false, false, false],
+    ['/listening', false, false, false],
+    ['/pipeline', false, false, false],
+    ['/settings', false, false, false],
+    ['/login', false, false, false]
   ];
 
-  it.each(cases)('%s → group audience %s, member %s', (path, groups, forMember) => {
-    expect(isTabRoot(url(path), admin)).toBe(groups);
-    expect(isTabRoot(url(path), demo)).toBe(groups);
+  it.each(cases)('%s → admin %s, demo %s, member %s', (path, forAdmin, forDemo, forMember) => {
+    expect(isTabRoot(url(path), admin)).toBe(forAdmin);
+    expect(isTabRoot(url(path), demo)).toBe(forDemo);
     expect(isTabRoot(url(path), member)).toBe(forMember);
   });
 });
@@ -630,78 +617,57 @@ describe('tabFor', () => {
     tabFor(url(path), user, active)?.id ?? null;
 
   it('gives a tab root to its own tab, whatever was active', () => {
-    expect(tab('/inbox', admin, 'listen')).toBe('inbox');
-    expect(tab('/overview', admin, 'manage')).toBe('listen');
-    expect(tab('/tracks', member, 'overview')).toBe('tracks');
-    expect(tab('/library', member, 'artists')).toBe('albums');
+    expect(tab('/overview', admin, 'library')).toBe('home');
+    expect(tab('/library', admin, 'home')).toBe('library');
+    expect(tab('/discover', admin, 'home')).toBe('discover');
+    expect(tab('/chats', admin, 'home')).toBe('chats');
+    expect(tab('/library', member, 'home')).toBe('library');
   });
 
-  it('files a group page under its group for the admin and the demo', () => {
-    expect(tab('/tracks', admin)).toBe('listen');
-    expect(tab('/library?album=abc', admin, 'listen')).toBe('listen');
-    expect(tab('/inbox?tab=dupes', admin, 'listen')).toBe('inbox');
-    expect(tab('/wishlist', admin, 'listen')).toBe('add');
-    // With no tab active (a deep link) Settings is Manage's.
-    expect(tab('/settings', demo)).toBe('manage');
+  it('files pushed pages under their natural tab on deep links', () => {
+    expect(tab('/tracks', admin)).toBe('library');
+    expect(tab('/library?album=abc', admin)).toBe('library');
+    expect(tab('/inbox?tab=dupes', admin)).toBe('home');
+    expect(tab('/wishlist', admin)).toBe('discover');
+    expect(tab('/settings', demo)).toBe('home');
+    expect(tab('/pipeline', admin)).toBe('home');
   });
 
-  it('keeps Settings on whichever tab pushed it', () => {
-    // The account sheet on every tab root opens Settings: Back must return to that tab, as it
-    // does for a member, rather than land on the Manage hub.
-    expect(tab('/settings', admin, 'listen')).toBe('listen');
-    expect(tab('/settings?tab=people', demo, 'inbox')).toBe('inbox');
-    expect(tab('/settings', admin, 'manage')).toBe('manage');
+  it('keeps pushed pages on whichever tab opened them', () => {
+    expect(tab('/settings', admin, 'library')).toBe('library');
+    expect(tab('/settings?tab=people', demo, 'discover')).toBe('discover');
+    expect(tab('/inbox', admin, 'home')).toBe('home');
+    expect(tab('/catalog/album/302127', admin, 'discover')).toBe('discover');
+    expect(tab('/catalog/album/302127', admin)).toBe('library');
+    expect(tab('/track/42', demo, 'discover')).toBe('discover');
+    expect(tab('/track/42', admin)).toBe('library');
+    expect(tab('/library?album=abc', member, 'home')).toBe('home');
+    expect(tab('/library?artist=Björk', member, 'library')).toBe('library');
   });
 
-  it('keeps a catalog page on whichever tab the palette was opened from', () => {
-    expect(tab('/catalog/album/302127', admin, 'inbox')).toBe('inbox');
-    expect(tab('/catalog/artist/27', admin, 'manage')).toBe('manage');
-    expect(tab('/catalog/album/302127', admin)).toBe('listen');
-  });
-
-  it('keeps a track page on whichever tab pushed it', () => {
-    // View timeline from an Inbox item, a History entry: a shared detail, not a Listen page.
-    expect(tab('/track/42', demo, 'inbox')).toBe('inbox');
-    expect(tab('/track/42', admin, 'manage')).toBe('manage');
-    expect(tab('/track/42', admin, 'listen')).toBe('listen');
-    // With no tab active (a deep link) it is Listen's.
-    expect(tab('/track/42', admin)).toBe('listen');
-    // Only the track page: anything else in Listen still switches to Listen.
-    expect(tab('/library?album=abc', admin, 'inbox')).toBe('listen');
-  });
-
-  it("keeps a member's pushes on the tab they were made from", () => {
-    // An album opened from an Overview shelf stays on the Overview's stack, as on iOS.
-    expect(tab('/library?album=abc', member, 'overview')).toBe('overview');
-    expect(tab('/library?artist=Björk', member, 'tracks')).toBe('tracks');
-    expect(tab('/track/42', member, 'albums')).toBe('albums');
-  });
-
-  it('falls back to the member page a drill-in hangs off when no tab is active', () => {
-    expect(tab('/library?album=abc', member)).toBe('albums');
-    expect(tab('/library?artist=Björk', member)).toBe('artists');
-    expect(tab('/track/42', member)).toBe('tracks');
+  it('falls back to Library for member drill-ins when no tab is active', () => {
+    expect(tab('/library?album=abc', member)).toBe('library');
+    expect(tab('/library?artist=Björk', member)).toBe('library');
+    expect(tab('/track/42', member)).toBe('library');
   });
 
   it('leaves a page no tab can own unowned', () => {
-    // A member's /settings keeps the last tab lit and is never recorded on a stack.
-    expect(tab('/settings', member, 'tracks')).toBeNull();
+    expect(tab('/settings', member, 'library')).toBeNull();
     expect(tab('/settings?tab=account', member)).toBeNull();
-    expect(tab('/login', admin, 'listen')).toBeNull();
+    expect(tab('/login', admin, 'home')).toBeNull();
   });
 
   it('files a conversation under Chats wherever it was opened from', () => {
-    // A notification or Send to… can open a conversation from any tab; Back goes to the chat list.
     const conversation = '/chats/0b7c3f4e-1d2a-4c3b-9e8f-7a6b5c4d3e2f';
-    expect(tab('/chats', admin, 'listen')).toBe('chats');
-    expect(tab(conversation, admin, 'inbox')).toBe('chats');
-    expect(tab(conversation, member, 'overview')).toBe('chats');
+    expect(tab('/chats', admin, 'home')).toBe('chats');
+    expect(tab(conversation, admin, 'library')).toBe('chats');
+    expect(tab(conversation, member, 'home')).toBe('chats');
     expect(tab('/chats/share?text=hi', member)).toBe('chats');
   });
 
   it('ignores an active tab id the audience does not have', () => {
-    expect(tab('/library?album=abc', admin, 'overview')).toBe('listen');
-    expect(tab('/library?album=abc', member, 'listen')).toBe('albums');
+    expect(tab('/library?album=abc', admin, 'nope')).toBe('library');
+    expect(tab('/library?album=abc', member, 'discover')).toBe('library');
   });
 });
 
@@ -709,16 +675,19 @@ describe('backFor', () => {
   const back = (path: string, user: Parameters<typeof backFor>[1]) => backFor(url(path), user);
 
   it('has nothing above a tab root', () => {
-    for (const path of ['/overview', '/inbox', '/add', '/manage']) {
+    for (const path of ['/overview', '/library', '/discover', '/chats']) {
       expect(back(path, admin), path).toBeNull();
     }
-    for (const path of ['/overview', '/library', '/artists', '/tracks?f=mh-liked']) {
+    for (const path of ['/overview', '/library', '/discover']) {
+      expect(back(path, demo), path).toBeNull();
+    }
+    for (const path of ['/overview', '/library', '/chats']) {
       expect(back(path, member), path).toBeNull();
     }
   });
 
-  it('sends a catalog page back to the list of its kind', () => {
-    expect(back('/catalog/album/302127', admin)).toEqual({ label: 'Albums', href: '/library' });
+  it('sends a catalog page back to Library or Artists', () => {
+    expect(back('/catalog/album/302127', admin)).toEqual({ label: 'Library', href: '/library' });
     expect(back('/catalog/artist/27', admin)).toEqual({ label: 'Artists', href: '/artists' });
   });
 
@@ -731,25 +700,29 @@ describe('backFor', () => {
     expect(back('/chats/share?url=x', member)).toEqual({ label: 'Chats', href: '/chats' });
   });
 
-  it('sends a group page back to its hub', () => {
-    expect(back('/tracks', admin)).toEqual({ label: 'Listen', href: '/overview' });
-    expect(back('/library', admin)).toEqual({ label: 'Listen', href: '/overview' });
-    expect(back('/library?view=source', admin)).toEqual({ label: 'Listen', href: '/overview' });
+  it('sends server/admin pages back through their hub to Home', () => {
+    expect(back('/inbox', admin)).toEqual({ label: 'Home', href: '/overview' });
     expect(back('/inbox?tab=review', admin)).toEqual({ label: 'Inbox', href: '/inbox' });
-    expect(back('/discover', demo)).toEqual({ label: 'Add', href: '/add' });
+    expect(back('/add', admin)).toEqual({ label: 'Home', href: '/overview' });
+    expect(back('/wishlist', demo)).toEqual({ label: 'Add', href: '/add' });
+    expect(back('/manage', admin)).toEqual({ label: 'Home', href: '/overview' });
     expect(back('/pipeline', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/playlist-sync', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings', admin)).toEqual({ label: 'Manage', href: '/manage' });
   });
 
-  it('sends a Listen drill-in back to its list, for every audience', () => {
+  it('sends Library drill-ins back to Library / Artists / Tracks / Playlists, for every audience', () => {
     for (const user of [admin, member]) {
-      expect(back('/library?album=abc', user)).toEqual({ label: 'Albums', href: '/library' });
+      expect(back('/library?album=abc', user)).toEqual({ label: 'Library', href: '/library' });
+      expect(back('/library?view=source', user)).toEqual({ label: 'Library', href: '/library' });
       expect(back('/library?artist=Björk', user)).toEqual({ label: 'Artists', href: '/artists' });
+      expect(back('/artists', user)).toEqual({ label: 'Library', href: '/library' });
+      expect(back('/tracks', user)).toEqual({ label: 'Library', href: '/library' });
       expect(back('/track/42', user)).toEqual({ label: 'My tracks', href: '/tracks' });
+      expect(back('/playlists', user)).toEqual({ label: 'Library', href: '/library' });
       expect(back('/playlists/7', user)).toEqual({ label: 'Playlists', href: '/playlists' });
+      expect(back('/listening', user)).toEqual({ label: 'Home', href: '/overview' });
     }
-    expect(back('/playlists', admin)).toEqual({ label: 'Listen', href: '/overview' });
   });
 
   it('sends an album opened inside an artist view back to that artist', () => {
@@ -785,7 +758,6 @@ describe('backFor', () => {
       label: 'Share links',
       href: '/shares?view=revoked'
     });
-    // The list itself hangs off the hub like every other Manage page.
     expect(back('/shares?view=revoked', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings?tab=people', admin)).toEqual({ label: 'Settings', href: '/settings' });
     expect(back('/grader-trial', admin)).toEqual({
@@ -798,10 +770,10 @@ describe('backFor', () => {
     });
   });
 
-  it("sends a member's non-root pages, settings included, back to their Overview", () => {
-    expect(back('/settings', member)).toEqual({ label: 'Overview', href: '/overview' });
-    expect(back('/settings?tab=account', member)).toEqual({ label: 'Overview', href: '/overview' });
-    expect(back('/library?view=source', member)).toEqual({ label: 'Overview', href: '/overview' });
+  it("sends a member's non-root pages, settings included, back to Home or Library", () => {
+    expect(back('/settings', member)).toEqual({ label: 'Home', href: '/overview' });
+    expect(back('/settings?tab=account', member)).toEqual({ label: 'Home', href: '/overview' });
+    expect(back('/library?view=source', member)).toEqual({ label: 'Library', href: '/library' });
   });
 
   it('has nothing outside the app shell', () => {

@@ -266,7 +266,7 @@ describe('the depth cap on a stack begun from a deep link', () => {
 
   it('pins the observed stack: Back from the album targets the album', () => {
     const world = capped();
-    expect(world.memory.stacks.listen.map((e) => e.url)).toEqual([album, album]);
+    expect(world.memory.stacks.library.map((e) => e.url)).toEqual([album, album]);
     expect(world.here).toBe(album);
     expect(backTargetFor(world.memory, u(world.here), admin)?.href).toBe(album);
   });

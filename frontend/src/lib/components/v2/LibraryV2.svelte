@@ -7,6 +7,7 @@
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
     ArrowUpDown,
+    ChevronRight,
     Disc3,
     FileText,
     HardDrive,
@@ -39,6 +40,8 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
+  import YourLibraryV2 from '#lib/components/v2/YourLibraryV2.svelte';
+  import { summarizeScannedLocalFiles } from '#lib/library-feed.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
@@ -197,9 +200,17 @@
   // the same state inside an $effect is the read-modify-write loop that froze the song-detail
   // panel, and it is just as easy to reintroduce with a URL as with a store.
   const chips = $derived(parseChips(page.url.searchParams.get('f')));
-  // The sidebar's Favourites item, so the page carries that name too.
+  // The sidebar's Favourites item and Local Files pinned view, so the page carries that name too.
   const favouritesView = $derived(isFavouritesView(page.url));
-  const tracksTitle = $derived(favouritesView ? CHIP_LABELS['mh-liked'] : 'My tracks');
+  const localFilesView = $derived(chips.length === 1 && chips[0] === 'local');
+  const tracksTitle = $derived(
+    favouritesView ? CHIP_LABELS['mh-liked'] : localFilesView ? 'Local Files' : 'My tracks'
+  );
+  const localNeedsReviewCount = $derived(
+    !isFriend && chips.includes('local')
+      ? summarizeScannedLocalFiles(songsStore.trackListSongs).needsReview
+      : 0
+  );
 
   function setChips(next: ChipKey[]) {
     const url = new URL(page.url.href);
@@ -629,6 +640,13 @@
   // Albums grid with a "filtering by" token. Same URL contract, so every existing link lands here.
   const artistName = $derived(browse?.artist ? browseFilterLabel(browse) : null);
   const isArtistView = $derived(tab === 'albums' && artistName !== null && !albumKey);
+  const isUnifiedLibraryRoot = $derived(
+    tab === 'albums' &&
+      !albumKey &&
+      !isArtistView &&
+      !browse &&
+      page.url.searchParams.get('view') !== 'source'
+  );
   const playbackSource = $derived.by(() => {
     const url = new URL(page.url.href);
     url.searchParams.delete('song');
@@ -1173,6 +1191,33 @@
   {#if compact && (listView.sorted.length > 0 || libraryPending)}
     {@render playPills(playList, 'pb-1', libraryPending)}
   {/if}
+  {#if !isFriend && listView.isChipActive('local') && localNeedsReviewCount > 0}
+    <div class="px-4 pt-1.5 pb-1 md:px-7">
+      <a
+        href="/inbox?tab=review"
+        data-mh-local-review-banner=""
+        class="border-border bg-card hover:bg-accent focus-visible:ring-ring flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+      >
+        <span class="flex min-w-0 items-center gap-2.5">
+          <span class="bg-warning size-2 shrink-0 rounded-full" aria-hidden="true"></span>
+          <span class="text-subheadline min-w-0 truncate md:text-sm">
+            <strong class="font-semibold tabular-nums"
+              >{localNeedsReviewCount.toLocaleString()}</strong
+            >
+            {localNeedsReviewCount === 1
+              ? ' local file needs tag review'
+              : ' local files need tag review'}
+          </span>
+        </span>
+        <span
+          class="text-warning-text text-subheadline flex shrink-0 items-center gap-0.5 font-semibold md:text-sm"
+        >
+          Review
+          <ChevronRight class="size-4" aria-hidden="true" />
+        </span>
+      </a>
+    </div>
+  {/if}
 {/snippet}
 
 <!-- Blank lists — one pattern on every Listen page (EmptyState): a search miss names the search
@@ -1390,7 +1435,9 @@
 
 <!-- ── pages ─────────────────────────────────────────────────────────────── -->
 
-{#if loadError && songCount === 0}
+{#if isUnifiedLibraryRoot}
+  <YourLibraryV2 />
+{:else if loadError && songCount === 0}
   <!-- Nothing loaded at all: the error and Retry, whatever the URL asked for (an album link must
        not read "Album not found" when the library simply failed to load). -->
   <ScrollArea class="min-h-0 flex-1">
