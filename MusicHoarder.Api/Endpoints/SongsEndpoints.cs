@@ -779,9 +779,9 @@ public static class SongsEndpoints
 
     /// <summary>
     /// On-demand timing check for one song — the "verify timing" button. Runs the free arithmetic checks
-    /// first (they are instant and cost nothing) and only pays for an AI window when they cannot settle it,
-    /// so pressing the button on an obviously-broken LRC still spends a window, while pressing it on a
-    /// healthy one spends nothing.
+    /// first (they are instant and cost nothing), then listens to an AI window whenever it can: the free
+    /// checks can show an LRC is wrong, but never that it is right, since one a few seconds out passes them.
+    /// Without a listen the answer is the free checks' <see cref="LyricsSyncStatus.Plausible"/> at best.
     /// </summary>
     internal static async Task<IResult> VerifyLyricsTiming(
         int id,
@@ -797,21 +797,24 @@ public static class SongsEndpoints
         if (string.IsNullOrWhiteSpace(song.SyncedLyrics))
             return Results.UnprocessableEntity(new { message = "This song has no synced lyrics whose timing could be wrong." });
 
-        // The free checks: decisive when they fire, free when they don't.
+        // The free checks: cheap, and the whole answer when no window can be heard.
         var checkedLrc = song.SyncedLyrics;
         var free = LyricsTimingValidator.Check(song);
 
         LyricsProbeResult? probeResult = null;
         var deferred = false;
         // Paid AI timing probes belong to the library owner's library; the free structural check above still runs for any row.
-        if (free.Status != LyricsSyncStatus.Ok && LibraryOwner.Owns(song.OwnerUserId) && await probe.IsAvailableAsync(ct))
+        if (LibraryOwner.Owns(song.OwnerUserId) && await probe.IsAvailableAsync(ct))
         {
             var filePath = ResolveAudioFilePath(song);
             if (filePath is not null)
             {
                 try
                 {
-                    probeResult = await probe.ProbeAsync(song, filePath, TranscriptionPurpose.ManualTimingProbe, ct);
+                    // A probe that stopped before listening (too few lines once blank ones are dropped, the file
+                    // gone) heard nothing: it is neither an attempt nor a verdict, and the free checks' answer stands.
+                    var result = await probe.ProbeAsync(song, filePath, TranscriptionPurpose.ManualTimingProbe, ct);
+                    probeResult = result is { SpentBudget: true } ? result : null;
                 }
                 catch (TranscriptionRateLimitedException)
                 {

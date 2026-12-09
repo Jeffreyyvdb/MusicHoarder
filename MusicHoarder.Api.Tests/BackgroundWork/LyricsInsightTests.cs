@@ -64,7 +64,9 @@ public class LyricsInsightTests
         void Lrc_(int n, LyricsSyncStatus status, int attempts)
             => Add(h, n, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = status; s.LyricsSyncProbeAttempts = attempts; });
         Lrc_(1, LyricsSyncStatus.NotChecked, 0);
-        Lrc_(2, LyricsSyncStatus.Ok, 0);
+        Lrc_(2, LyricsSyncStatus.Plausible, 0);
+        // An Ok no probe made, written by an API from before Plausible: not heard, so not counted as confirmed.
+        Lrc_(9, LyricsSyncStatus.Ok, 0);
         Lrc_(3, LyricsSyncStatus.Ok, 1);
         Lrc_(4, LyricsSyncStatus.Corrected, 1);
         Lrc_(5, LyricsSyncStatus.Suspect, 0);
@@ -74,11 +76,10 @@ public class LyricsInsightTests
 
         var panel = (await h.DescribeAsync(BackgroundJobIds.Lyrics)).Panel<BreakdownPanelDto>("Timing verdicts");
 
-        Assert.Equal(7, panel.Total);
-        Assert.All(panel.Segments, s => Assert.Equal(1, s.Count));
+        Assert.Equal(8, panel.Total);
         Assert.Equal(
-            ["not-checked", "ok-free", "ok-probed", "corrected", "suspect", "suspect-probed", "unverifiable"],
-            panel.Segments.Select(s => s.Key));
+            [("not-checked", 1), ("plausible", 2), ("ok", 1), ("corrected", 1), ("suspect", 1), ("suspect-probed", 1), ("unverifiable", 1)],
+            panel.Segments.Select(s => (s.Key, s.Count)));
     }
 
     [Fact]
@@ -94,14 +95,16 @@ public class LyricsInsightTests
         Add(h, 5, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; });
         Add(h, 6, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = LyricsSyncStatus.Suspect; });
         Add(h, 7, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = LyricsSyncStatus.Suspect; s.LyricsSyncProbeAttempts = 2; });
-        Add(h, 8, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = LyricsSyncStatus.Ok; });
+        Add(h, 8, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = LyricsSyncStatus.Plausible; });
+        // An Ok no probe made is from an API before Plausible: the free pass judges it again.
+        Add(h, 9, s => { s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = LyricsSyncStatus.Ok; });
 
         var figures = (await h.DescribeAsync(BackgroundJobIds.Lyrics)).Panel<FiguresPanelDto>("What each pass has left");
 
         Assert.Equal(1, figures.Item("AI sync queue").Value);
         Assert.Equal(300, figures.Item("AI sync audio").Value);
         Assert.Equal(1, figures.Item("Too long for the audio ceiling").Value);
-        Assert.Equal(1, figures.Item("Free timing check").Value);
+        Assert.Equal(2, figures.Item("Free timing check").Value);
         Assert.Equal(2, figures.Item("Timing probes").Value);
         Assert.Equal(60, figures.Item("Probe audio").Value);
         Assert.Equal(1, figures.Item("Probes given up").Value);
@@ -113,7 +116,7 @@ public class LyricsInsightTests
         using var h = new BackgroundWorkHarness();
         void Transcribed(SongMetadata s) { s.LyricsStatus = LyricsStatus.NotFound; s.TranscriptionStatus = TranscriptionStatus.Completed; s.TranscribedSyncedLyrics = Lrc; }
         void Due(SongMetadata s) => s.LyricsStatus = LyricsStatus.NotFound;
-        Add(h, 10, s => { s.LyricsStatus = LyricsStatus.Fetched; s.SyncedLyrics = Lrc; s.LyricsSyncStatus = LyricsSyncStatus.Ok; });
+        Add(h, 10, s => { s.LyricsStatus = LyricsStatus.Fetched; s.SyncedLyrics = Lrc; s.LyricsSyncStatus = LyricsSyncStatus.Plausible; });
         Add(h, 5, Transcribed);
         Add(h, 4, Transcribed);
         Add(h, 3, Due);
@@ -141,8 +144,8 @@ public class LyricsInsightTests
             });
         Lrc_(1, LyricsSyncStatus.Ok, 1);
         Lrc_(2, LyricsSyncStatus.Suspect, 0);
-        Lrc_(3, LyricsSyncStatus.Ok, 0);
-        Lrc_(4, LyricsSyncStatus.Ok, 0, PreferredLyricsSource.Transcribed);
+        Lrc_(3, LyricsSyncStatus.Plausible, 0);
+        Lrc_(4, LyricsSyncStatus.Plausible, 0, PreferredLyricsSource.Transcribed);
 
         var map = (await h.DescribeAsync(BackgroundJobIds.Lyrics)).Panel<LibraryMapPanelDto>("Where the timing probes");
 
@@ -162,11 +165,11 @@ public class LyricsInsightTests
                 s.SyncedLyrics = Lrc; s.LyricsStatus = LyricsStatus.Fetched; s.LyricsSyncStatus = status;
                 s.LyricsSyncProbeAttempts = attempts; s.AcquiredAtUtc = added;
             });
-        Lrc_(1, h.Now.AddDays(-300), LyricsSyncStatus.Ok, 0);
+        Lrc_(1, h.Now.AddDays(-300), LyricsSyncStatus.Plausible, 0);
         Lrc_(2, h.Now.AddDays(-10), LyricsSyncStatus.Ok, 1);
         Lrc_(3, h.Now.AddDays(-200), LyricsSyncStatus.Suspect, 0);
         Lrc_(4, h.Now.AddDays(-1), LyricsSyncStatus.Suspect, 1);
-        Lrc_(5, h.Now.AddDays(-100), LyricsSyncStatus.Ok, 0);
+        Lrc_(5, h.Now.AddDays(-100), LyricsSyncStatus.Plausible, 0);
 
         var map = (await h.DescribeAsync(BackgroundJobIds.Lyrics)).Panel<LibraryMapPanelDto>("Where the timing probes");
 
