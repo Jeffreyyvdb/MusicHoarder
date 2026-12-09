@@ -16,9 +16,14 @@
     RefreshCw,
     Timer
   } from '@lucide/svelte';
-  import { cn } from '#lib/utils.ts';
+  import { cn, mediaFocusRingInsetClass } from '#lib/utils.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
   import { createLyricsDoc, type LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import {
+    captureTopVisibleLine,
+    computeAnchoredScrollTop,
+    type LyricScrollAnchor
+  } from '#lib/lyrics/scroll-anchor.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
   import LyricsStatusBadge from './LyricsStatusBadge.svelte';
   import AiLyricsBadge from './AiLyricsBadge.svelte';
@@ -162,11 +167,16 @@
     return parsedLines.map((l) => byTime.get(l.timeMs) ?? '');
   });
 
-  // Untimed fallback pairing: the generator dropped blank lines, so the j-th secondary line
-  // belongs to the j-th non-blank primary line.
-  const pairedFallbackLines = $derived.by(() => {
-    if (!secondaryPlain || !fallbackText) return null;
+  // Untimed fallback lines: rendered per line so view switches (Original / Pronunciation /
+  // Translation) keep stable `[data-lyric-line]` elements for scroll anchoring. When a secondary
+  // document is active, the generator dropped blank lines, so the j-th secondary line belongs to
+  // the j-th non-blank primary line.
+  const fallbackLines = $derived.by(() => {
+    if (!fallbackText) return null;
     const primary = fallbackText.split('\n');
+    if (!secondaryPlain) {
+      return primary.map((text) => ({ text, secondary: '' }));
+    }
     const secondary = secondaryPlain.split('\n');
     let j = 0;
     return primary.map((text) => ({
@@ -215,8 +225,41 @@
   $effect(() => {
     void parsedLines; // re-center when the track / lyric set changes
     void activeLineIndex;
+    void secondarySynced; // re-center when secondary lines appear/swap while following
+    void secondaryPlain;
     if (!followActive) return;
     scrollActiveLineIntoView();
+  });
+
+  // Preserve the top visible lyric line's viewport offset when the listener switches between
+  // Original, Pronunciation, and Translation while manually browsing (`followActive` is false).
+  let pendingAnchor: { songId: number | null; anchor: LyricScrollAnchor } | null = null;
+  let lastSecondaryKey: string | undefined;
+
+  $effect.pre(() => {
+    const key = `${secondarySynced ?? ''}\0${secondaryPlain ?? ''}`;
+    if (lastSecondaryKey === undefined) {
+      lastSecondaryKey = key;
+      return;
+    }
+    if (lastSecondaryKey === key) return;
+    lastSecondaryKey = key;
+    if (!followActive && followForSongId === songId && containerEl) {
+      const anchor = captureTopVisibleLine(containerEl);
+      pendingAnchor = anchor ? { songId, anchor } : null;
+    }
+  });
+
+  $effect(() => {
+    void secondarySynced;
+    void secondaryPlain;
+    const pending = pendingAnchor;
+    pendingAnchor = null;
+    if (!pending || pending.songId !== songId || followActive || !containerEl) return;
+    const nextTop = computeAnchoredScrollTop(containerEl, pending.anchor);
+    if (nextTop !== null) {
+      containerEl.scrollTo({ top: nextTop, behavior: 'auto' });
+    }
   });
 
   function disengageFollow() {
@@ -377,16 +420,18 @@
     {/if}
 
     <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- These listeners only observe scroll intent to disengage follow mode; the
-           region itself stays non-interactive. -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <!-- Keyboard users need focus on the scroll region to scroll overflowing lyrics;
+           the listeners observe scroll intent to disengage follow mode. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div
         bind:this={containerEl}
+        tabindex="0"
         role="region"
         aria-label="Lyrics"
         data-lyrics-variant={variant}
         class={cn(
           'no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(1rem_+_var(--mh-content-pad))]',
+          mediaFocusRingInsetClass,
           theater
             ? '[scrollbar-width:none] px-1 sm:px-6 [&::-webkit-scrollbar]:hidden'
             : 'bg-muted rounded-xl p-4'
@@ -500,15 +545,16 @@
               </div>
             {/each}
           </div>
-        {:else if pairedFallbackLines}
+        {:else if fallbackLines}
           <div class={cn('font-sans', !theater && 'text-body md:text-sm md:leading-relaxed')}>
-            {#each pairedFallbackLines as pair, i (i)}
-              <div class={cn('flex flex-col', theater ? 'py-1.5' : 'py-0.5')}>
+            {#each fallbackLines as pair, i (i)}
+              <div data-lyric-line={i} class={cn('flex flex-col', theater ? 'py-1.5' : 'py-0.5')}>
                 <span
                   class={cn(
+                    'whitespace-pre-wrap',
                     theater && 'text-title-1 text-foreground font-bold',
                     !pair.text && 'select-none'
-                  )}>{pair.text || ' '}</span
+                  )}>{pair.text || '\u00A0'}</span
                 >
                 {#if pair.secondary && pair.secondary !== pair.text}
                   <span

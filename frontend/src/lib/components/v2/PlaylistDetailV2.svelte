@@ -17,6 +17,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -37,12 +38,14 @@
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
+  import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
 
   // A playlist's page (/playlists/[id]): the album page's shape — cover, name, Play / Shuffle — over
@@ -62,7 +65,45 @@
   });
 
   const playlist = $derived(playlistsStore.byId.get(id) ?? null);
-  const songs = $derived(playlist ? playlistSongs(playlist, songsStore.songsById) : []);
+  let pendingRemoval = $state(new Set<string>());
+  const removalKey = (playlistId: number, songId: number) => `${playlistId}:${songId}`;
+  function setPendingRemoval(key: string, pending: boolean) {
+    const next = new Set(pendingRemoval);
+    if (pending) next.add(key);
+    else next.delete(key);
+    pendingRemoval = next;
+  }
+
+  const allSongs = $derived(playlist ? playlistSongs(playlist, songsStore.songsById) : []);
+  const songs = $derived(
+    !playlist || pendingRemoval.size === 0
+      ? allSongs
+      : allSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
+  );
+  const isLoadingPlaylist = $derived(
+    !playlist && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
+  );
+  const isLoadingTracks = $derived(
+    Boolean(playlist) && songs.length === 0 && songsStore.isLoading && songsStore.songs.length === 0
+  );
+
+  $effect(() => {
+    if (isLoadingPlaylist) {
+      liveAnnouncer.announce('Loading playlist…', {
+        politeness: 'polite',
+        channel: 'playlist-detail-loading'
+      });
+    }
+  });
+
+  $effect(() => {
+    if (isLoadingTracks) {
+      liveAnnouncer.announce('Loading tracks…', {
+        politeness: 'polite',
+        channel: 'playlist-detail-tracks-loading'
+      });
+    }
+  });
   const added = $derived(new Set(playlist?.addedSongIds ?? []));
   // Where "Added here" starts in a synced playlist (songs after it were added in MusicHoarder).
   const firstAddedIndex = $derived(playlist?.source ? songs.findIndex((s) => added.has(s.id)) : -1);
@@ -139,16 +180,37 @@
   let deleteOpen = $state(false);
   let heroTitleEl = $state<HTMLElement | null>(null);
 
-  async function removeSong(song: ApiSong) {
-    if (!playlist) return;
+  async function commitRemoveSong(playlistId: number, song: ApiSong) {
+    const key = removalKey(playlistId, song.id);
+    if (!pendingRemoval.has(key)) return;
     try {
-      await playlistsStore.removeSong(playlist.id, song.id);
-      toast.success(`Removed from ${playlist.name}`, { description: titleOf(song) });
+      await playlistsStore.removeSong(playlistId, song.id);
     } catch (err) {
-      toast.error('Could not remove the track', {
+      toast.error(`Couldn't remove “${titleOf(song)}”`, {
         description: err instanceof Error ? err.message : undefined
       });
+    } finally {
+      setPendingRemoval(key, false);
     }
+  }
+
+  function removeSong(song: ApiSong) {
+    if (!playlist) return;
+    const playlistId = playlist.id;
+    const playlistName = playlist.name;
+    const key = removalKey(playlistId, song.id);
+    if (pendingRemoval.has(key)) return;
+    setPendingRemoval(key, true);
+    scheduleUndoableToast({
+      message: `Removed from ${playlistName}`,
+      description: titleOf(song),
+      onUndo: () => {
+        setPendingRemoval(key, false);
+      },
+      onCommit: () => {
+        void commitRemoveSong(playlistId, song);
+      }
+    });
   }
 
   async function rename(name: string) {
@@ -314,17 +376,20 @@
     <PageToolbarV2 title="Playlist" back={desktopBack} />
     {#if playlistsStore.isLoading || !playlistsStore.hasLoaded}
       <p
+        role="status"
         class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
       >
-        <Loader2 class="size-4 animate-spin" /> Loading playlist…
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlist…
       </p>
     {:else if playlistsStore.error}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{playlistsStore.error}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void playlistsStore.load()}
-          >Retry</Button
-        >
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load playlist"
+        detail={playlistsStore.error}
+        retrying={playlistsStore.isLoading}
+        announceChannel="playlist-detail-error"
+        onRetry={() => playlistsStore.load()}
+      />
     {:else}
       <EmptyState
         icon={ListVideo}
@@ -397,9 +462,10 @@
       {#if songs.length === 0}
         {#if songsStore.isLoading && songsStore.songs.length === 0}
           <p
+            role="status"
             class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-12"
           >
-            <Loader2 class="size-4 animate-spin" /> Loading tracks…
+            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading tracks…
           </p>
         {:else if playlist.source}
           <EmptyState

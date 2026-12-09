@@ -8,9 +8,11 @@ import {
   updateFollow,
   type ArtistDiscography,
   type ArtistRelease,
-  type ArtistReleaseKind
+  type ArtistReleaseKind,
+  type FollowedArtist
 } from '#lib/api-client.ts';
-import { acquireSummary, messageOf } from '#lib/artist-discography.ts';
+import { acquireSummary, followSummary, messageOf } from '#lib/artist-discography.ts';
+import { scheduleUndoableToast, type UndoableToastHandle } from '#lib/undo-toast.ts';
 
 /**
  * One artist page's catalog side: its discography, the follow, and the "Get" requests. Shared by the
@@ -28,9 +30,34 @@ export class ArtistPageState {
   followBusy = $state(false);
 
   #token = 0;
+  #pendingUnfollow = $state.raw<ReadonlyMap<number, UndoableToastHandle>>(new Map());
 
   get follow() {
-    return this.data?.follow ?? null;
+    const follow = this.data?.follow ?? null;
+    if (follow && this.#pendingUnfollow.has(follow.id)) return null;
+    return follow;
+  }
+
+  #setPendingUnfollow(id: number, handle: UndoableToastHandle | null) {
+    const next = new Map(this.#pendingUnfollow);
+    if (handle) next.set(id, handle);
+    else next.delete(id);
+    this.#pendingUnfollow = next;
+  }
+
+  async #commitUnfollow(follow: FollowedArtist): Promise<void> {
+    try {
+      await unfollowArtist(follow.id);
+      if (this.data?.follow?.id === follow.id) {
+        this.data = { ...this.data, follow: null };
+      }
+    } catch (err) {
+      toast.error(`Couldn't unfollow ${follow.name}`, {
+        description: messageOf(err, 'Could not change the follow.')
+      });
+    } finally {
+      this.#setPendingUnfollow(follow.id, null);
+    }
   }
 
   /** The catalog artist the page may follow. The server sends an id only for one it trusts. */
@@ -96,23 +123,36 @@ export class ArtistPageState {
     const artist = this.artist;
     const data = this.data;
     if (!artist || !data || this.followBusy) return;
+    const current = this.follow;
+    if (current) {
+      const handle = scheduleUndoableToast({
+        message: `Unfollowed ${current.name}`,
+        description: followSummary(current.releaseKinds, current.autoDownload),
+        onUndo: () => {
+          this.#setPendingUnfollow(current.id, null);
+        },
+        onCommit: () => {
+          void this.#commitUnfollow(current);
+        }
+      });
+      this.#setPendingUnfollow(current.id, handle);
+      return;
+    }
+    if (data.follow && this.#pendingUnfollow.has(data.follow.id)) {
+      this.#pendingUnfollow.get(data.follow.id)?.undo();
+      return;
+    }
     this.followBusy = true;
     try {
-      if (data.follow) {
-        await unfollowArtist(data.follow.id);
-        this.data = { ...data, follow: null };
-        toast(`Unfollowed ${data.follow.name}`);
-      } else {
-        const id = this.catalogArtistId;
-        if (!id) return;
-        const follow = await followArtist({ deezerArtistId: id, artist });
-        this.data = { ...data, follow };
-        toast.success(`Following ${follow.name}`, {
-          description: follow.autoDownload
-            ? 'New albums and EPs will download when they come out.'
-            : 'You will hear about new releases.'
-        });
-      }
+      const id = this.catalogArtistId;
+      if (!id) return;
+      const follow = await followArtist({ deezerArtistId: id, artist });
+      this.data = { ...data, follow };
+      toast.success(`Following ${follow.name}`, {
+        description: follow.autoDownload
+          ? 'New albums and EPs will download when they come out.'
+          : 'You will hear about new releases.'
+      });
     } catch (err) {
       toast.error(messageOf(err, 'Could not change the follow.'));
     } finally {
@@ -125,9 +165,10 @@ export class ArtistPageState {
     autoDownload?: boolean;
   }): Promise<void> {
     const data = this.data;
-    if (!data?.follow) return;
+    const current = this.follow;
+    if (!data || !current) return;
     try {
-      const follow = await updateFollow(data.follow.id, input);
+      const follow = await updateFollow(current.id, input);
       if (this.data === data) this.data = { ...data, follow };
     } catch (err) {
       toast.error(messageOf(err, 'Could not save the follow settings.'));

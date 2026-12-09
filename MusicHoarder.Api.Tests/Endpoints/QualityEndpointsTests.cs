@@ -1,7 +1,13 @@
+using System.Reflection;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
@@ -71,10 +77,11 @@ public class QualityEndpointsTests
     private static T Read<T>(object result, string prop)
     {
         var value = ((IValueHttpResult)result).Value!;
-        return (T)value.GetType().GetProperty(prop)!.GetValue(value)!;
+        return (T)value.GetType().GetProperty(prop, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)!.GetValue(value)!;
     }
 
-    private static T Prop<T>(object row, string prop) => (T)row.GetType().GetProperty(prop)!.GetValue(row)!;
+    private static T Prop<T>(object row, string prop) =>
+        (T)row.GetType().GetProperty(prop, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)!.GetValue(row)!;
 
     // Grades songs n..n+count-1 with one verdict, scores stepping from `score`; returns the next free n.
     private static int AddGraded(
@@ -131,8 +138,8 @@ public class QualityEndpointsTests
         var items = Read<List<object>>(
             await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, take: 500), "items");
 
-        bool Outdated(object row) => (bool)row.GetType().GetProperty("isOutdated")!.GetValue(row)!;
-        int IdOf(object row) => (int)row.GetType().GetProperty("songId")!.GetValue(row)!;
+        bool Outdated(object row) => Prop<bool>(row, "isOutdated");
+        int IdOf(object row) => Prop<int>(row, "songId");
         var byId = items.ToDictionary(IdOf, Outdated);
 
         Assert.False(byId[current.Id]);
@@ -155,7 +162,7 @@ public class QualityEndpointsTests
         // The superseded Wrong grade must not surface as a second row.
         Assert.Equal(1, Read<int>(result, "total"));
         var row = Read<List<object>>(result, "items").Single();
-        Assert.Equal("Good", (string)row.GetType().GetProperty("verdict")!.GetValue(row)!);
+        Assert.Equal("Good", Prop<string>(row, "verdict"));
     }
 
     [Fact]
@@ -171,9 +178,8 @@ public class QualityEndpointsTests
         var items = Read<List<object>>(
             await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None), "items");
 
-        int IdOf(object row) => (int)row.GetType().GetProperty("songId")!.GetValue(row)!;
-        List<GradingIssue> IssuesOf(object row) =>
-            (List<GradingIssue>)row.GetType().GetProperty("issues")!.GetValue(row)!;
+        int IdOf(object row) => Prop<int>(row, "songId");
+        List<GradingIssue> IssuesOf(object row) => Prop<List<GradingIssue>>(row, "issues");
         var byId = items.ToDictionary(IdOf, IssuesOf);
 
         Assert.Equal(["unsupported_identity", "low_confidence"], byId[graded.Id].Select(i => i.Code));
@@ -411,21 +417,528 @@ public class QualityEndpointsTests
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)r2).StatusCode);
     }
 
+    [Fact]
+    public async Task ExportSong_ReturnsDossierAndGrade_AndLeavesChangeTrackerEmpty()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        int gradedId, ungradedId, deletedId;
+        var tiedTime = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        using (var seed = NewContext(dbName))
+        {
+            var graded = AddSong(seed, 1, EnrichmentStatus.Matched);
+            seed.SongProviderAttempts.Add(new SongProviderAttempt
+            {
+                SongId = graded.Id,
+                Provider = EnrichmentProvider.SpotifyAPI,
+                Status = ProviderAttemptStatus.Matched,
+                AttemptedAtUtc = tiedTime,
+            });
+            seed.SongMetadataChanges.Add(new SongMetadataChange
+            {
+                SongId = graded.Id,
+                FieldName = "Title",
+                OldValue = "Old",
+                NewValue = "Song 1",
+                Source = "SpotifyAPI",
+                Confidence = 0.95,
+                CreatedAtUtc = tiedTime,
+                AppliedAtUtc = tiedTime,
+            });
+            seed.SaveChanges();
+            AddGrade(seed, graded.Id, SongQualityVerdict.Questionable, 55, "Matched", at: tiedTime);
+            AddGrade(seed, graded.Id, SongQualityVerdict.Excellent, 95, "Matched", at: tiedTime);
+            gradedId = graded.Id;
+
+            var ungraded = AddSong(seed, 2, EnrichmentStatus.Matched);
+            ungradedId = ungraded.Id;
+
+            var deleted = AddSong(seed, 3, EnrichmentStatus.Matched);
+            deleted.DeletedAtUtc = DateTime.UtcNow;
+            seed.SaveChanges();
+            deletedId = deleted.Id;
+        }
+
+        var factory = DossierFactory();
+        using var db = NewContext(dbName);
+
+        var notFoundMissing = await QualityEndpoints.ExportSong(99999, db, factory, CancellationToken.None);
+        var notFoundDeleted = await QualityEndpoints.ExportSong(deletedId, db, factory, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)notFoundMissing).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)notFoundDeleted).StatusCode);
+
+        var gradedResult = await QualityEndpoints.ExportSong(gradedId, db, factory, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)gradedResult).StatusCode);
+        var gradedDossier = Read<SongGradingDossier>(gradedResult, "dossier");
+        var gradedExport = Read<object>(gradedResult, "grade");
+        Assert.Equal(gradedId, gradedDossier.SongId);
+        Assert.Single(gradedDossier.ProviderAttempts);
+        Assert.Single(gradedDossier.ChangeLog);
+        Assert.Equal("Excellent", Prop<string>(gradedExport, "verdict"));
+        Assert.Equal(95, Prop<int>(gradedExport, "score"));
+
+        var ungradedResult = await QualityEndpoints.ExportSong(ungradedId, db, factory, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)ungradedResult).StatusCode);
+        var ungradedValue = ((IValueHttpResult)ungradedResult).Value!;
+        Assert.Null(ungradedValue.GetType().GetProperty("grade")!.GetValue(ungradedValue));
+
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task ExportDirectory_ReturnsOrderedDossiersWithAttemptsChangesAndLatestGrade_AndLeavesChangeTrackerEmpty()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var tiedTime = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        var earlierTime = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
+        using (var seed = NewContext(dbName))
+        {
+            // Insert out of SourcePath order to verify explicit SourcePath sorting.
+            var songC = AddSongWithPath(seed, "/root/target/c.mp3", "Song C");
+            var songA = AddSongWithPath(seed, "/root/target/a.mp3", "Song A");
+            var songB = AddSongWithPath(seed, "/root/target/b.mp3", "Song B");
+            var deleted = AddSongWithPath(seed, "/root/target/d_deleted.mp3", "Deleted");
+            deleted.DeletedAtUtc = DateTime.UtcNow;
+            var otherDir = AddSongWithPath(seed, "/root/other/x.mp3", "Other");
+            seed.SaveChanges();
+
+            seed.SongProviderAttempts.Add(new SongProviderAttempt
+            {
+                SongId = songA.Id,
+                Provider = EnrichmentProvider.AcoustID,
+                Status = ProviderAttemptStatus.Matched,
+                AttemptedAtUtc = earlierTime,
+            });
+            seed.SongMetadataChanges.Add(new SongMetadataChange
+            {
+                SongId = songA.Id,
+                FieldName = "Artist",
+                OldValue = "Old Artist",
+                NewValue = "Artist",
+                Source = "AcoustID",
+                Confidence = 0.9,
+                CreatedAtUtc = earlierTime,
+                AppliedAtUtc = earlierTime,
+            });
+            seed.SaveChanges();
+
+            // Song A: older grade + two newer grades tied on GradedAtUtc (higher Id must win).
+            AddGrade(seed, songA.Id, SongQualityVerdict.Wrong, 10, "Matched", at: earlierTime);
+            AddGrade(seed, songA.Id, SongQualityVerdict.Questionable, 50, "Matched", at: tiedTime);
+            AddGrade(seed, songA.Id, SongQualityVerdict.Good, 88, "Matched", at: tiedTime);
+
+            // Song B: ungraded (grade must be null).
+            // Song C: single grade.
+            AddGrade(seed, songC.Id, SongQualityVerdict.Excellent, 97, "Matched", at: earlierTime);
+            AddGrade(seed, otherDir.Id, SongQualityVerdict.Wrong, 5, "Matched", at: earlierTime);
+        }
+
+        var factory = DossierFactory();
+        using var db = NewContext(dbName);
+
+        var badRequest = await QualityEndpoints.ExportDirectory("   ", db, factory, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)badRequest).StatusCode);
+
+        var result = await QualityEndpoints.ExportDirectory("/root/target", db, factory, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal("directory", Read<string>(result, "scope"));
+        Assert.Equal("/root/target", Read<string>(result, "path"));
+        Assert.Equal(3, Read<int>(result, "count"));
+
+        var items = Read<List<object>>(result, "items");
+        Assert.Equal(
+            ["/root/target/a.mp3", "/root/target/b.mp3", "/root/target/c.mp3"],
+            items.Select(i => Prop<SongGradingDossier>(i, "dossier").File.SourcePath));
+
+        var dossierA = Prop<SongGradingDossier>(items[0], "dossier");
+        Assert.Single(dossierA.ProviderAttempts);
+        Assert.Single(dossierA.ChangeLog);
+        var gradeA = Prop<object>(items[0], "grade");
+        Assert.Equal("Good", Prop<string>(gradeA, "verdict"));
+        Assert.Equal(88, Prop<int>(gradeA, "score"));
+
+        var dossierB = Prop<SongGradingDossier>(items[1], "dossier");
+        Assert.Empty(dossierB.ProviderAttempts);
+        Assert.Empty(dossierB.ChangeLog);
+        Assert.Null(items[1].GetType().GetProperty("grade")!.GetValue(items[1]));
+
+        var gradeC = Prop<object>(items[2], "grade");
+        Assert.Equal("Excellent", Prop<string>(gradeC, "verdict"));
+        Assert.Equal(97, Prop<int>(gradeC, "score"));
+
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task ExportDirectory_EmptyMatch_IssuesOnlyIdQuery()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var root = new InMemoryDatabaseRoot();
+        using (var seed = NewContext(dbName, root))
+        {
+            AddSongWithPath(seed, "/root/other/song.mp3", "Other");
+        }
+
+        var queryCount = 0;
+        using var db = NewLoggedContext(dbName, root, () => queryCount++);
+        var result = await QualityEndpoints.ExportDirectory("/root/empty", db, DossierFactory(), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal(0, Read<int>(result, "count"));
+        Assert.Empty(Read<List<object>>(result, "items"));
+        Assert.Equal(1, queryCount);
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task ExportLibrary_MultiChunk_PreservesOrderAndLeavesChangeTrackerEmpty()
+    {
+        const int songCount = 550; // Spans 2 chunks (500 + 50)
+        var dbName = Guid.NewGuid().ToString("N");
+        var tiedTime = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        using (var seed = NewContext(dbName))
+        {
+            var songs = new List<SongMetadata>(songCount);
+            // Insert in reverse SourcePath order to ensure chunked export preserves SourcePath order.
+            for (var i = songCount; i >= 1; i--)
+            {
+                songs.Add(new SongMetadata
+                {
+                    OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+                    SourcePath = $"/root/lib/track_{i:D4}.mp3",
+                    FileName = $"track_{i:D4}.mp3",
+                    Extension = ".mp3",
+                    FileSizeBytes = 1_000_000,
+                    LastModifiedUtc = tiedTime,
+                    IndexedAtUtc = tiedTime,
+                    Title = $"Track {i}",
+                    Artist = "Artist",
+                    EnrichmentStatus = EnrichmentStatus.Matched,
+                });
+            }
+            songs.Add(new SongMetadata
+            {
+                OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+                SourcePath = "/root/lib/track_0000_deleted.mp3",
+                FileName = "track_0000_deleted.mp3",
+                Extension = ".mp3",
+                FileSizeBytes = 1_000_000,
+                LastModifiedUtc = tiedTime,
+                IndexedAtUtc = tiedTime,
+                DeletedAtUtc = tiedTime,
+                Title = "Deleted",
+                Artist = "Artist",
+                EnrichmentStatus = EnrichmentStatus.Matched,
+            });
+            seed.Songs.AddRange(songs);
+            seed.SaveChanges();
+
+            // Attach attempts, changes, and grades across both chunks (leaving every 5th song ungraded).
+            var attempts = new List<SongProviderAttempt>();
+            var changes = new List<SongMetadataChange>();
+            var grades = new List<SongQualityGrade>();
+            for (var idx = 0; idx < songCount; idx++)
+            {
+                var song = songs[idx];
+                if (idx % 3 == 0)
+                {
+                    attempts.Add(new SongProviderAttempt
+                    {
+                        SongId = song.Id,
+                        Provider = EnrichmentProvider.MusicBrainzWeb,
+                        Status = ProviderAttemptStatus.Matched,
+                        AttemptedAtUtc = tiedTime,
+                    });
+                }
+                if (idx % 4 == 0)
+                {
+                    changes.Add(new SongMetadataChange
+                    {
+                        SongId = song.Id,
+                        FieldName = "Title",
+                        OldValue = "Old",
+                        NewValue = song.Title,
+                        Source = "MusicBrainzWeb",
+                        Confidence = 0.9,
+                        CreatedAtUtc = tiedTime,
+                        AppliedAtUtc = tiedTime,
+                    });
+                }
+                if (idx % 5 != 0)
+                {
+                    grades.Add(new SongQualityGrade
+                    {
+                        SongId = song.Id,
+                        OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+                        Score = 70,
+                        Verdict = SongQualityVerdict.Good,
+                        EnrichmentStatusAtGrade = "Matched",
+                        PromptVersion = QualityGradingPrompt.Version,
+                        Model = CurrentModel,
+                        GradedAtUtc = tiedTime,
+                    });
+                    if (idx == 1)
+                    {
+                        // Tie on GradedAtUtc to verify highest Id wins in batched export.
+                        grades.Add(new SongQualityGrade
+                        {
+                            SongId = song.Id,
+                            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+                            Score = 99,
+                            Verdict = SongQualityVerdict.Excellent,
+                            EnrichmentStatusAtGrade = "Matched",
+                            PromptVersion = QualityGradingPrompt.Version,
+                            Model = CurrentModel,
+                            GradedAtUtc = tiedTime,
+                        });
+                    }
+                }
+            }
+            seed.SongProviderAttempts.AddRange(attempts);
+            seed.SongMetadataChanges.AddRange(changes);
+            seed.SongQualityGrades.AddRange(grades);
+            seed.SaveChanges();
+        }
+
+        using var db = NewContext(dbName);
+        var result = await QualityEndpoints.ExportLibrary(db, DossierFactory(), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal("library", Read<string>(result, "scope"));
+        Assert.Equal(songCount, Read<int>(result, "count"));
+
+        var items = Read<List<object>>(result, "items");
+        Assert.Equal(songCount, items.Count);
+        var paths = items.Select(i => Prop<SongGradingDossier>(i, "dossier").File.SourcePath).ToList();
+        Assert.Equal(Enumerable.Range(1, songCount).Select(i => $"/root/lib/track_{i:D4}.mp3"), paths);
+
+        // Track 549 (idx == 1 in reverse seed) had tied grades (70 and 99); highest Id (99) must win.
+        var tiedItem = items[songCount - 2];
+        var tiedGrade = Prop<object>(tiedItem, "grade");
+        Assert.Equal(99, Prop<int>(tiedGrade, "score"));
+        Assert.Equal("Excellent", Prop<string>(tiedGrade, "verdict"));
+
+        // Track 550 (idx == 0 in reverse seed) was ungraded (idx % 5 == 0).
+        Assert.Null(items[songCount - 1].GetType().GetProperty("grade")!.GetValue(items[songCount - 1]));
+
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task ExportBulk_ScalesQueryCountByChunkCountNotSongCount()
+    {
+        const int songCount = 600; // 2 chunks of 500 + 100 -> 1 + 3 * 2 = 7 queries
+        var dbName = Guid.NewGuid().ToString("N");
+        var root = new InMemoryDatabaseRoot();
+        var now = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        using (var seed = NewContext(dbName, root))
+        {
+            var songs = Enumerable.Range(1, songCount).Select(i => new SongMetadata
+            {
+                OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+                SourcePath = i <= 120 ? $"/root/dirA/track_{i:D4}.mp3" : $"/root/dirB/track_{i:D4}.mp3",
+                FileName = $"track_{i:D4}.mp3",
+                Extension = ".mp3",
+                FileSizeBytes = 1_000_000,
+                LastModifiedUtc = now,
+                IndexedAtUtc = now,
+                Title = $"Track {i}",
+                Artist = "Artist",
+                EnrichmentStatus = EnrichmentStatus.Matched,
+            }).ToList();
+            seed.Songs.AddRange(songs);
+            seed.SaveChanges();
+
+            seed.SongQualityGrades.AddRange(songs.Select(s => new SongQualityGrade
+            {
+                SongId = s.Id,
+                OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+                Score = 85,
+                Verdict = SongQualityVerdict.Good,
+                EnrichmentStatusAtGrade = "Matched",
+                PromptVersion = QualityGradingPrompt.Version,
+                Model = CurrentModel,
+                GradedAtUtc = now,
+            }));
+            seed.SaveChanges();
+        }
+
+        var libraryQueries = 0;
+        using (var db = NewLoggedContext(dbName, root, () => libraryQueries++))
+        {
+            var libResult = await QualityEndpoints.ExportLibrary(db, DossierFactory(), CancellationToken.None);
+            Assert.Equal(songCount, Read<int>(libResult, "count"));
+            Assert.Equal(7, libraryQueries);
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+
+        var dirQueries = 0;
+        using (var db = NewLoggedContext(dbName, root, () => dirQueries++))
+        {
+            var dirResult = await QualityEndpoints.ExportDirectory("/root/dirA", db, DossierFactory(), CancellationToken.None);
+            Assert.Equal(120, Read<int>(dirResult, "count"));
+            Assert.Equal(4, dirQueries);
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+    }
+
+    private static MusicHoarderDbContext NewContext(string dbName, InMemoryDatabaseRoot? root = null)
+    {
+        var builder = new DbContextOptionsBuilder<MusicHoarderDbContext>();
+        if (root is not null)
+            builder.UseInMemoryDatabase(dbName, root);
+        else
+            builder.UseInMemoryDatabase(dbName);
+        return new(builder.Options);
+    }
+
+    private static MusicHoarderDbContext NewLoggedContext(string dbName, InMemoryDatabaseRoot root, Action onQuery) =>
+        new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName, root)
+            .UseMemoryCache(new NoCompiledQueryCache())
+            .LogTo(
+                (eventId, _) => eventId == CoreEventId.QueryExecutionPlanned,
+                _ => onQuery())
+            .Options);
+
+    // Bypass EF Core's compiled-query cache (while still caching the model) so InMemory LogTo
+    // emits CoreEventId.QueryExecutionPlanned on every query execution, not only on first compile.
+    private sealed class NoCompiledQueryCache : IMemoryCache
+    {
+        private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+
+        public ICacheEntry CreateEntry(object key) => _inner.CreateEntry(key);
+        public void Dispose() => _inner.Dispose();
+        public void Remove(object key) => _inner.Remove(key);
+
+        public bool TryGetValue(object key, out object? value)
+        {
+            if (key.GetType().Name.Contains("CompiledQueryCacheKey", StringComparison.Ordinal))
+            {
+                value = null;
+                return false;
+            }
+            return _inner.TryGetValue(key, out value);
+        }
+    }
+
+    private static SongMetadata AddSongWithPath(MusicHoarderDbContext db, string sourcePath, string title)
+    {
+        var song = new SongMetadata
+        {
+            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1_000_000,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Title = title,
+            Artist = "Artist",
+            EnrichmentStatus = EnrichmentStatus.Matched,
+        };
+        db.Songs.Add(song);
+        db.SaveChanges();
+        return song;
+    }
+
+    private static IQualityDossierFactory DossierFactory() =>
+        new QualityDossierFactory(new StubDestinationResolver(), Opts());
+
+    private sealed class StubDestinationResolver : IDestinationPathResolver
+    {
+        public string ResolvePath(SongMetadata song) => $"/dest/{song.FileName}";
+    }
+
+    [Fact]
+    public async Task GetProgress_WhenEnabled_ReportsConfiguredEnabledAndLastError()
+    {
+        var tracker = new QualityGradingProgressTracker();
+        tracker.RecordError("rate_limit", "429 Too Many Requests");
+        var runId = Guid.NewGuid();
+        tracker.StartCycle(runId, total: 10);
+        tracker.IncrementGraded();
+        tracker.RecordError("provider_error", "Transient failure");
+
+        var result = await QualityEndpoints.GetProgress(
+            tracker, ConfiguredOpts(), new GradingSettings(enabled: true), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.True(Read<bool>(result, "active"));
+        Assert.True(Read<bool>(result, "aiGradingConfigured"));
+        Assert.True(Read<bool>(result, "aiGradingEnabled"));
+        Assert.Equal(runId, Read<Guid>(result, "runId"));
+        Assert.Equal(10, Read<int>(result, "total"));
+        Assert.Equal(1, Read<int>(result, "processed"));
+        var lastError = Read<object?>(result, "lastError");
+        Assert.NotNull(lastError);
+        Assert.Equal("provider_error", Prop<string>(lastError, "code"));
+        Assert.Equal("Transient failure", Prop<string>(lastError, "message"));
+    }
+
+    [Fact]
+    public async Task GetProgress_WhenDisabled_ReportsConfiguredSeparatelyAndSuppressesLastError()
+    {
+        var tracker = new QualityGradingProgressTracker();
+        tracker.RecordError("rate_limit", "429 Too Many Requests");
+
+        var result = await QualityEndpoints.GetProgress(
+            tracker, ConfiguredOpts(), new GradingSettings(enabled: false), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.False(Read<bool>(result, "active"));
+        Assert.True(Read<bool>(result, "aiGradingConfigured"));
+        Assert.False(Read<bool>(result, "aiGradingEnabled"));
+        Assert.Null(Read<object?>(result, "lastError"));
+    }
+
+    [Fact]
+    public async Task WorstOffenderAndSongRow_SerializeWithExpectedCamelCaseJsonKeys()
+    {
+        using var db = NewContext();
+        var song = AddSong(db, 1, EnrichmentStatus.Matched);
+        AddGrade(db, song.Id, SongQualityVerdict.Wrong, 25, "Matched");
+
+        var overview = await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None);
+        var songs = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None);
+
+        var webJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var worstEl = JsonSerializer.SerializeToElement(Read<List<object>>(overview, "worstOffenders").Single(), webJson);
+        var rowEl = JsonSerializer.SerializeToElement(Read<List<object>>(songs, "items").Single(), webJson);
+
+        string[] sharedKeys =
+        [
+            "songId", "fileName", "sourcePath", "artist", "title", "album", "score", "verdict",
+            "summary", "issues", "enrichmentStatusAtGrade", "destinationPathPreview", "gradedAtUtc",
+        ];
+        foreach (var key in sharedKeys)
+        {
+            Assert.True(worstEl.TryGetProperty(key, out _), $"worstOffender missing '{key}'");
+            Assert.True(rowEl.TryGetProperty(key, out _), $"songRow missing '{key}'");
+        }
+
+        Assert.False(worstEl.TryGetProperty("bucket", out _));
+        Assert.True(rowEl.TryGetProperty("dismissedAtUtc", out _));
+        Assert.True(rowEl.TryGetProperty("bucket", out _));
+        Assert.True(rowEl.TryGetProperty("isOutdated", out _));
+    }
+
     private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
         new TestOptionsMonitor(new QualityGradingOptions
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });
 
-    private sealed class GradingOnSettings : IRuntimeSettingsService
+    private sealed class GradingOnSettings() : GradingSettings(enabled: true);
+
+    private class GradingSettings(bool enabled) : IRuntimeSettingsService
     {
-        private static readonly EffectiveSettings Settings = new(
+        private readonly EffectiveSettings _settings = new(
             true, true, true, true, true, true,
-            QualityGradingEnabled: true, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
+            QualityGradingEnabled: enabled, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
             ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
 
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
+        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_settings);
+        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_settings);
     }
 
     private sealed class NeverGrades : IQualityGradingService

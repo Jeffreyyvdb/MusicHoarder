@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
+using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
@@ -27,9 +28,9 @@ public static class ProviderModuleServiceCollectionExtensions
         // Album cover provider modules + shared image downloader
         services.AddSingleton(sp =>
         {
-            var imageHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-            imageHttpClient.DefaultRequestHeaders.TryAddWithoutValidation(
-                "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            var imageHttpClient = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(60),
+                userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
             return ActivatorUtilities.CreateInstance<CoverImageDownloader>(sp, imageHttpClient);
         });
         services.AddSingleton<ICoverArtProvider, SpotifyCoverArtProvider>();
