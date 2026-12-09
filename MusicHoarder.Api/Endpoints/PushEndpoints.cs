@@ -8,10 +8,11 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Endpoints;
 
 /// <summary>
-/// Browser notifications (Web Push): hand out the instance's VAPID key, and keep each account's
-/// subscriptions. What gets sent is decided elsewhere (<see cref="Chat.ChatPushService"/>).
-/// Non-demo accounts only; a member may manage their own subscriptions, and nothing here takes a
-/// user id from the request.
+/// Notifications: hand out what a browser (Web Push: the instance's VAPID key) or the iPhone app
+/// (APNs: the bundle id the server pushes to) needs to register, and keep each account's
+/// subscriptions and devices. What gets sent is decided elsewhere (<see cref="Chat.ChatPushService"/>),
+/// and how by <see cref="IPushDispatcher"/>. Non-demo accounts only; a member may manage their own
+/// registrations, and nothing here takes a user id from the request.
 /// </summary>
 public static class PushEndpoints
 {
@@ -21,7 +22,7 @@ public static class PushEndpoints
 
         group.MapGet("/config", GetConfig)
             .WithName("GetPushConfig")
-            .WithSummary("Whether notifications are available, and the VAPID public key to subscribe with.")
+            .WithSummary("Whether notifications are available, the VAPID public key a browser subscribes with, and the app the server can push to.")
             .RequireNonDemo();
 
         group.MapPost("/subscriptions", Subscribe)
@@ -34,9 +35,19 @@ public static class PushEndpoints
             .WithSummary("Forget this browser's subscription for the caller.")
             .RequireNonDemo();
 
+        group.MapPost("/devices", RegisterDevice)
+            .WithName("SavePushDevice")
+            .WithSummary("Save the iPhone app's push token for the caller (idempotent per token).")
+            .RequireNonDemo();
+
+        group.MapPost("/devices/remove", RemoveDevice)
+            .WithName("RemovePushDevice")
+            .WithSummary("Forget the iPhone app's push token for the caller.")
+            .RequireNonDemo();
+
         group.MapPost("/test", SendTest)
             .WithName("SendTestPush")
-            .WithSummary("Send a test notification to the caller's subscribed browsers.")
+            .WithSummary("Send a test notification to the caller's subscribed browsers and apps.")
             .RequireNonDemo();
 
         return app;
@@ -49,10 +60,26 @@ public static class PushEndpoints
 
     public sealed record UnsubscribeRequest(string? Endpoint);
 
-    internal static async Task<IResult> GetConfig(IVapidKeyStore keys, CancellationToken ct)
+    /// <summary>What the app's <c>Push</c> plugin reports after registering with APNs.</summary>
+    /// <param name="Environment"><c>production</c> or <c>development</c> (a build run from Xcode).</param>
+    public sealed record RegisterDeviceRequest(string? Token, string? Environment, string? BundleId);
+
+    public sealed record RemoveDeviceRequest(string? Token);
+
+    /// <summary>The app the server can push to.</summary>
+    public sealed record ApnsConfig(string BundleId);
+
+    /// <param name="Apns">Null when the server cannot push to any app.</param>
+    public sealed record PushConfig(bool Enabled, string? PublicKey, ApnsConfig? Apns);
+
+    internal static async Task<IResult> GetConfig(
+        IVapidKeyStore keys, IOptions<WebPushOptions> options, IOptions<ApnsOptions> apns, CancellationToken ct)
     {
         var identity = await keys.GetAsync(ct);
-        return Results.Ok(new { Enabled = identity is not null, PublicKey = identity?.PublicKey });
+        return Results.Ok(new PushConfig(
+            identity is not null,
+            identity?.PublicKey,
+            options.Value.Enabled && apns.Value.IsConfigured ? new ApnsConfig(apns.Value.Topic) : null));
     }
 
     internal static async Task<IResult> Subscribe(
@@ -97,7 +124,7 @@ public static class PushEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same browser saved it twice at once; the other request's row stands.
         }
@@ -117,33 +144,95 @@ public static class PushEndpoints
         return Results.NoContent();
     }
 
+    internal static async Task<IResult> RegisterDevice(
+        RegisterDeviceRequest body,
+        ICurrentUserAccessor accessor,
+        MusicHoarderDbContext db,
+        IOptions<WebPushOptions> options,
+        IOptions<ApnsOptions> apns,
+        CancellationToken ct)
+    {
+        if (accessor.User is not { } me) return Unauthenticated();
+        if (!options.Value.Enabled)
+            return Results.Json(new { error = "push_disabled", message = "Notifications are switched off on this server." }, statusCode: 409);
+        if (!apns.Value.IsConfigured)
+            return Results.Json(new { error = "apns_unavailable", message = "This server is not set up to notify the app." }, statusCode: 409);
+
+        // APNs delivers to the app its key and bundle id name, and to no other: a token from an
+        // app built under another id could never be delivered to.
+        if (!string.Equals(body.BundleId?.Trim(), apns.Value.Topic, StringComparison.Ordinal))
+            return Results.Json(new { error = "apns_other_app", message = "This server sends notifications to a different build of the app." }, statusCode: 409);
+
+        ApnsEnvironment? environment = body.Environment?.Trim() switch
+        {
+            "production" => ApnsEnvironment.Production,
+            "development" => ApnsEnvironment.Development,
+            _ => null,
+        };
+        if (ApnsDeviceToken.Normalize(body.Token) is not { } token || environment is not { } service)
+            return Results.BadRequest(new { error = "invalid_device", message = "The app's notification token is not valid." });
+
+        var existing = await db.ApnsDevices.FirstOrDefaultAsync(d => d.UserId == me.Id && d.Token == token, ct);
+        if (existing is null)
+        {
+            db.ApnsDevices.Add(new ApnsDevice
+            {
+                UserId = me.Id,
+                Token = token,
+                Environment = service,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+        }
+        else
+        {
+            existing.Environment = service;
+            existing.FailureCount = 0;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            // The same app saved it twice at once; the other request's row stands.
+        }
+        return Results.NoContent();
+    }
+
+    internal static async Task<IResult> RemoveDevice(
+        RemoveDeviceRequest body, ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
+    {
+        if (accessor.User is not { } me) return Unauthenticated();
+        if (ApnsDeviceToken.Normalize(body.Token) is not { } token) return Results.NoContent();
+
+        var rows = await db.ApnsDevices.Where(d => d.UserId == me.Id && d.Token == token).ToListAsync(ct);
+        db.ApnsDevices.RemoveRange(rows);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
     internal static async Task<IResult> SendTest(
-        ICurrentUserAccessor accessor, MusicHoarderDbContext db, IWebPushSender sender, CancellationToken ct)
+        ICurrentUserAccessor accessor, IPushDispatcher dispatcher, CancellationToken ct)
     {
         if (accessor.User is not { } me) return Unauthenticated();
 
-        var subscriptions = await db.WebPushSubscriptions.Where(s => s.UserId == me.Id).ToListAsync(ct);
-        var payload = new
-        {
-            Type = "test",
-            UserId = me.Id,
-            Title = "Notifications are on",
-            Body = "You’ll hear from MusicHoarder here when someone sends you a message.",
-            Url = "/chats",
-            Tag = "test",
-        };
-        var delivered = 0;
-        foreach (var subscription in subscriptions)
-        {
-            var outcome = await sender.SendAsync(
-                subscription.Endpoint, subscription.P256dh, subscription.Auth,
-                new WebPushMessage(payload, TimeSpan.FromMinutes(10), Urgent: true, Topic: null), ct);
-            if (outcome == WebPushOutcome.Delivered) delivered++;
-            else if (outcome == WebPushOutcome.Gone) db.WebPushSubscriptions.Remove(subscription);
-        }
-        await db.SaveChangesAsync(ct);
-        return Results.Ok(new { Subscriptions = subscriptions.Count, Delivered = delivered });
+        var result = await dispatcher.SendAsync(
+            new PushNotification(
+                "test",
+                me.Id,
+                "Notifications are on",
+                "You’ll hear from MusicHoarder here when someone sends you a message.",
+                "/chats",
+                "test",
+                TimeSpan.FromMinutes(10),
+                Urgent: true),
+            ct);
+        return Results.Ok(new { Subscriptions = result.Targets, result.Delivered });
     }
+
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 
     private static IResult Unauthenticated() =>
         Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
