@@ -398,12 +398,16 @@ public sealed class AuthService : IAuthService
                 .ToListAsync(ct).ConfigureAwait(false);
             foreach (var s in all) s.RevokedAtUtc = nowUtc;
 
-            // Push subscriptions are keyed by account, not session; drop them so signed-out
-            // browsers stop receiving notification previews.
+            // Push subscriptions and app device tokens are keyed by account, not session; drop
+            // them so signed-out browsers and phones stop receiving notification previews.
             var pushes = await db.WebPushSubscriptions.IgnoreQueryFilters()
                 .Where(p => p.UserId == session.UserId)
                 .ToListAsync(ct).ConfigureAwait(false);
             db.WebPushSubscriptions.RemoveRange(pushes);
+            var devices = await db.ApnsDevices.IgnoreQueryFilters()
+                .Where(d => d.UserId == session.UserId)
+                .ToListAsync(ct).ConfigureAwait(false);
+            db.ApnsDevices.RemoveRange(devices);
         }
         else
         {
