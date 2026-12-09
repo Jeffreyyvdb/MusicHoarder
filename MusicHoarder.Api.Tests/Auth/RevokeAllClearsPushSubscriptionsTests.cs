@@ -11,7 +11,7 @@ namespace MusicHoarder.Api.Tests.Auth;
 public class RevokeAllClearsPushSubscriptionsTests
 {
     [Fact]
-    public async Task Signing_out_everywhere_removes_that_accounts_push_subscriptions_only()
+    public async Task Signing_out_everywhere_removes_that_accounts_push_subscriptions_and_app_devices_only()
     {
         var (svc, ctx) = MakeService();
         var now = DateTime.UtcNow;
@@ -30,6 +30,9 @@ public class RevokeAllClearsPushSubscriptionsTests
                 NewSub(WellKnownUsers.OwnerId, "https://push.example.com/owner-1"),
                 NewSub(WellKnownUsers.OwnerId, "https://push.example.com/owner-2"),
                 NewSub(WellKnownUsers.DemoId, "https://push.example.com/demo-1"));
+            seed.ApnsDevices.AddRange(
+                NewDevice(WellKnownUsers.OwnerId, new string('a', 64)),
+                NewDevice(WellKnownUsers.DemoId, new string('b', 64)));
             await seed.SaveChangesAsync();
         }
 
@@ -39,7 +42,16 @@ public class RevokeAllClearsPushSubscriptionsTests
         var remaining = await db.WebPushSubscriptions.IgnoreQueryFilters().ToListAsync();
         var kept = Assert.Single(remaining);
         Assert.Equal(WellKnownUsers.DemoId, kept.UserId);
+        var device = Assert.Single(await db.ApnsDevices.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(WellKnownUsers.DemoId, device.UserId);
     }
+
+    private static ApnsDevice NewDevice(Guid userId, string token) => new()
+    {
+        UserId = userId,
+        Token = token,
+        CreatedAtUtc = DateTime.UtcNow,
+    };
 
     private static WebPushSubscription NewSub(Guid userId, string endpoint) => new()
     {

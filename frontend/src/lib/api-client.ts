@@ -3367,6 +3367,8 @@ export interface ChatMessage {
   /** A server-written line shown with the message (why a share-link open is in your chats). */
   notice?: string | null;
   createdAtUtc: string;
+  /** The message this one answers, as you see it (without its own `replyTo`). */
+  replyTo?: ChatMessage | null;
 }
 
 export interface ChatConversation {
@@ -3393,6 +3395,8 @@ export interface ChatDraft {
   songId?: number | null;
   scope?: 'song' | 'album' | null;
   skin?: string | null;
+  /** A message in the same conversation this one answers (sending into one conversation only). */
+  replyToId?: number | null;
 }
 
 export async function fetchChatPeople(): Promise<ChatPerson[]> {
@@ -3563,6 +3567,8 @@ export function openChatStream(
 export interface PushConfig {
   enabled: boolean;
   publicKey?: string | null;
+  /** The iPhone app the server can notify (by bundle id), or null when it can notify none. */
+  apns?: { bundleId: string } | null;
 }
 
 export async function fetchPushConfig(): Promise<PushConfig> {
@@ -3584,14 +3590,58 @@ export async function savePushSubscription(subscription: PushSubscriptionJSON): 
   );
 }
 
+/** Throws when the server did not forget it, so "off" is never shown for a device still notified. */
 export async function removePushSubscription(endpoint: string): Promise<void> {
-  await fetch(`${API_PREFIX}/api/push/unsubscribe`, {
+  const response = await fetch(`${API_PREFIX}/api/push/unsubscribe`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ endpoint }),
     cache: 'no-store',
     keepalive: true
-  }).catch(() => {});
+  });
+  await throwIfFailed(
+    '/api/push/unsubscribe',
+    response,
+    'Could not turn off notifications. Try again in a moment.'
+  );
+}
+
+/** What the iPhone app's `Push` plugin got from Apple's push service when it registered. */
+export interface PushDevice {
+  token: string;
+  environment: 'production' | 'development';
+  bundleId: string;
+}
+
+/** Saves the iPhone app's device token for the signed-in account. */
+export async function savePushDevice(device: PushDevice): Promise<void> {
+  const response = await fetch(`${API_PREFIX}/api/push/devices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(device),
+    cache: 'no-store'
+  });
+  await throwIfFailed(
+    '/api/push/devices',
+    response,
+    'Could not turn on notifications. Try again in a moment.'
+  );
+}
+
+/** Throws when the server did not forget it, as {@link removePushSubscription} does. */
+export async function removePushDevice(token: string): Promise<void> {
+  const response = await fetch(`${API_PREFIX}/api/push/devices/remove`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+    cache: 'no-store',
+    keepalive: true
+  });
+  await throwIfFailed(
+    '/api/push/devices/remove',
+    response,
+    'Could not turn off notifications. Try again in a moment.'
+  );
 }
 
 export async function sendTestPush(): Promise<{ subscriptions: number; delivered: number }> {

@@ -1,0 +1,183 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Notifications;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Chat;
+using MusicHoarder.Api.Tests.Notifications;
+
+namespace MusicHoarder.Api.Tests.Endpoints;
+
+/// <summary>
+/// The iPhone app's side of <c>/api/push</c>: what the server tells it, how its device token is
+/// kept per account, and that the test notification reaches it like any other.
+/// </summary>
+public class PushDeviceEndpointsTests
+{
+    private const string BundleId = "com.musichoarder.app";
+    private static CurrentUser Owner => TestCurrentUserAccessor.OwnerUser;
+    private static CurrentUser Friend => TestCurrentUserAccessor.FriendUser;
+
+    [Fact]
+    public async Task The_config_names_the_app_the_server_can_push_to()
+    {
+        var options = TestChat.NewOptions();
+
+        var configured = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options));
+        var withoutKey = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, apns: false));
+        var switchedOff = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, enabled: false));
+
+        Assert.Equal(BundleId, configured.Body!.Value.GetProperty("apns").GetProperty("bundleId").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, withoutKey.Body!.Value.GetProperty("apns").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, switchedOff.Body!.Value.GetProperty("apns").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_token_is_kept_once_per_account_however_often_the_app_reports_it()
+    {
+        var options = TestChat.NewOptions();
+        var token = TestPush.Token('a');
+
+        var first = await Register(options, Owner, token.ToUpperInvariant(), "production");
+        await using (var db = TestChat.Db(options))
+        {
+            (await db.ApnsDevices.SingleAsync()).FailureCount = 9;
+            await db.SaveChangesAsync();
+        }
+        var again = await Register(options, Owner, token, "development");
+        await Register(options, Friend, token, "production");
+
+        Assert.Equal(StatusCodes.Status204NoContent, first.Status);
+        Assert.Equal(StatusCodes.Status204NoContent, again.Status);
+        await using var check = TestChat.Db(options);
+        var rows = await check.ApnsDevices.OrderBy(d => d.Id).ToListAsync();
+        Assert.Equal([(Owner.Id, token), (Friend.Id, token)], rows.Select(d => (d.UserId, d.Token)));
+        Assert.Equal(ApnsEnvironment.Development, rows[0].Environment);
+        Assert.Equal(0, rows[0].FailureCount);
+    }
+
+    [Theory]
+    [InlineData("abc123", "production")]
+    [InlineData("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "production")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "staging")]
+    [InlineData(null, "production")]
+    public async Task What_is_not_a_device_token_or_a_known_service_is_refused(string? token, string environment)
+    {
+        var options = TestChat.NewOptions();
+
+        var outcome = await Register(options, Owner, token, environment);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, outcome.Status);
+        Assert.Equal("invalid_device", outcome.Error);
+        await using var check = TestChat.Db(options);
+        Assert.Empty(await check.ApnsDevices.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_token_longer_than_any_apns_hands_out_is_refused()
+    {
+        var options = TestChat.NewOptions();
+
+        var outcome = await Register(options, Owner, new string('a', 201), "production");
+
+        Assert.Equal(StatusCodes.Status400BadRequest, outcome.Status);
+    }
+
+    [Fact]
+    public async Task A_server_that_cannot_reach_the_app_says_why_instead_of_keeping_the_token()
+    {
+        var options = TestChat.NewOptions();
+        var body = new PushEndpoints.RegisterDeviceRequest(TestPush.Token('a'), "production", BundleId);
+
+        var noKey = await RouteHarness.SendAsync(Owner, "POST", "/api/push/devices", Services(options, apns: false), body);
+        var switchedOff = await RouteHarness.SendAsync(Owner, "POST", "/api/push/devices", Services(options, enabled: false), body);
+        var otherApp = await RouteHarness.SendAsync(
+            Owner, "POST", "/api/push/devices", Services(options), body with { BundleId = "com.example.fork" });
+
+        Assert.Equal((StatusCodes.Status409Conflict, "apns_unavailable"), (noKey.Status, noKey.Error));
+        Assert.Equal((StatusCodes.Status409Conflict, "push_disabled"), (switchedOff.Status, switchedOff.Error));
+        Assert.Equal((StatusCodes.Status409Conflict, "apns_other_app"), (otherApp.Status, otherApp.Error));
+        await using var check = TestChat.Db(options);
+        Assert.Empty(await check.ApnsDevices.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Removing_a_token_forgets_it_for_the_caller_only()
+    {
+        var options = TestChat.NewOptions();
+        var token = TestPush.Token('a');
+        await Register(options, Owner, token, "production");
+        await Register(options, Friend, token, "production");
+
+        var outcome = await RouteHarness.SendAsync(
+            Owner, "POST", "/api/push/devices/remove", Services(options), new PushEndpoints.RemoveDeviceRequest(token.ToUpperInvariant()));
+
+        Assert.Equal(StatusCodes.Status204NoContent, outcome.Status);
+        await using var check = TestChat.Db(options);
+        Assert.Equal(Friend.Id, (await check.ApnsDevices.SingleAsync()).UserId);
+    }
+
+    [Fact]
+    public async Task The_demo_account_registers_nothing()
+    {
+        var options = TestChat.NewOptions();
+
+        var outcome = await Register(options, TestCurrentUserAccessor.DemoUser, TestPush.Token('a'), "production");
+
+        Assert.True(outcome.Refused);
+        await using var check = TestChat.Db(options);
+        Assert.Empty(await check.ApnsDevices.ToListAsync());
+    }
+
+    [Fact]
+    public async Task The_test_notification_goes_to_the_callers_apps_as_well_as_their_browsers()
+    {
+        var options = TestChat.NewOptions();
+        await using (var seed = TestChat.Db(options))
+        {
+            seed.AddRange(
+                TestPush.Subscription(Owner.Id, "https://fcm.googleapis.com/fcm/send/laptop"),
+                TestPush.Device(Owner.Id, TestPush.Token('a')),
+                TestPush.Device(Friend.Id, TestPush.Token('b')));
+            await seed.SaveChangesAsync();
+        }
+        var apns = new RecordingApnsSender();
+
+        var outcome = await RouteHarness.SendAsync(Owner, "POST", "/api/push/test", services =>
+        {
+            Services(options)(services);
+            services.AddSingleton<IPushDispatcher>(sp =>
+                TestPush.Dispatcher(sp.GetRequiredService<MusicHoarderDbContext>(), apns: apns));
+        });
+
+        Assert.Equal(StatusCodes.Status200OK, outcome.Status);
+        Assert.Equal(2, outcome.Body!.Value.GetProperty("subscriptions").GetInt32());
+        Assert.Equal(2, outcome.Body!.Value.GetProperty("delivered").GetInt32());
+        var sent = Assert.Single(apns.Sent);
+        Assert.Equal(TestPush.Token('a'), sent.Token);
+        Assert.Equal(("test", "/chats"), (sent.Notification.Type, sent.Notification.Url));
+    }
+
+    private static Task<RouteOutcome> Register(
+        DbContextOptions<MusicHoarderDbContext> options, CurrentUser caller, string? token, string environment) =>
+        RouteHarness.SendAsync(
+            caller, "POST", "/api/push/devices", Services(options),
+            new PushEndpoints.RegisterDeviceRequest(token, environment, BundleId));
+
+    private static Action<IServiceCollection> Services(
+        DbContextOptions<MusicHoarderDbContext> options, bool apns = true, bool enabled = true) => services =>
+    {
+        services.AddSingleton(_ => TestChat.Db(options));
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WebPushOptions { Enabled = enabled }));
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(TestPush.Apns(apns)));
+        services.AddSingleton<IVapidKeyStore, NoVapidKeys>();
+    };
+
+    private sealed class NoVapidKeys : IVapidKeyStore
+    {
+        public Task<VapidIdentity?> GetAsync(CancellationToken ct) => Task.FromResult<VapidIdentity?>(null);
+    }
+}

@@ -2,7 +2,8 @@
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';
-  import { ArrowUp, Loader2, MessageCircle, TriangleAlert } from '@lucide/svelte';
+  import { ArrowUp, Loader2, MessageCircle, Reply, TriangleAlert, X } from '@lucide/svelte';
+  import { slide } from 'svelte/transition';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -21,6 +22,7 @@
     conversationTitle,
     dayLabel,
     mergeMessages,
+    quoteText,
     seenMessageId,
     startsDay
   } from '#lib/chat/chat-text.ts';
@@ -31,6 +33,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { incomingChatAnnouncement } from '#lib/announcements.ts';
+  import { EASE_OUT, easingOf, prefersReducedMotion } from '#lib/motion.ts';
   import { cn } from '#lib/utils.ts';
   import ChatMessageView from './ChatMessageView.svelte';
 
@@ -62,6 +65,10 @@
   let sending = $state(false);
   let scroller = $state<HTMLElement | null>(null);
   let field = $state<HTMLTextAreaElement | null>(null);
+  /** The message the next send answers: picked by swiping it, shown over the composer. */
+  let replyTo = $state<ChatMessage | null>(null);
+  /** The message a quote just jumped to, lit for a moment. */
+  let highlightId = $state<number | null>(null);
 
   const title = $derived(conversation ? conversationTitle(conversation) : 'Chat');
   const meta = $derived(admin ? (conversation?.members[0]?.email ?? undefined) : undefined);
@@ -83,6 +90,8 @@
     loading = true;
     notFound = false;
     error = null;
+    replyTo = null;
+    highlightId = null;
     try {
       const [conv, firstPage] = await Promise.all([
         fetchChatConversation(id),
@@ -93,6 +102,8 @@
       messages = firstPage.messages;
       hasMore = firstPage.hasMore;
       chatStore.upsert({ ...conv, unreadCount: 0 });
+      // The list renders only once loading is off: scrolling before that scrolls the skeleton.
+      loading = false;
       await tick();
       scrollToBottom();
       markRead();
@@ -216,8 +227,9 @@
     if (!body || sending) return;
     sending = true;
     try {
-      const sent = await sendChatMessage(conversationId, { text: body });
+      const sent = await sendChatMessage(conversationId, { text: body, replyToId: replyTo?.id });
       text = '';
+      replyTo = null;
       await tick();
       resizeField();
       messages = mergeMessages(messages, [sent]);
@@ -225,13 +237,45 @@
       scrollToBottom();
       void chatStore.refresh();
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'invalid_reply') replyTo = null;
       toast.error(e instanceof Error ? e.message : 'Could not send the message.');
     } finally {
       sending = false;
     }
   }
 
+  function startReply(message: ChatMessage) {
+    replyTo = message;
+    field?.focus();
+  }
+
+  const messageElementId = (id: number) => `chat-message-${id}`;
+
+  /** Scroll to the message a quote stands for, loading earlier pages until it is there. */
+  async function showMessage(id: number) {
+    const target = () => document.getElementById(messageElementId(id));
+    for (let pages = 0; !target() && hasMore && pages < 20; pages++) {
+      await loadOlder();
+      await tick();
+    }
+    const el = target();
+    if (!el) {
+      toast.error('That message is no longer here.');
+      return;
+    }
+    el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    highlightId = id;
+    setTimeout(() => {
+      if (highlightId === id) highlightId = null;
+    }, 1200);
+  }
+
   function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && replyTo) {
+      event.preventDefault();
+      replyTo = null;
+      return;
+    }
     // A hardware keyboard sends with Return (Shift+Return for a new line); a phone's Return key is
     // a new line, and the Send button sends.
     if (isSubmitEnter(event) && !event.shiftKey && !compact) {
@@ -245,9 +289,38 @@
   }
 
   // ── Phone: the composer in the tab bar's slot, above the keyboard ────────────────────────────
+  // The composer grows (a reply bar, a few lines of text), so it reports its height: the MiniPlayer
+  // docks above it and the list's clearance follows, instead of both assuming the tab bar's 62px.
+  let composerHeight = $state(0);
   $effect(() => {
-    if (compact && !notFound) return bottomBar.claim('toolbar');
+    if (compact && !notFound) return bottomBar.claim('toolbar', () => composerHeight || undefined);
   });
+
+  // As the composer grows or shrinks (on md+ it sits in flow and takes the height from the list), a
+  // list read to its end stays at its end, and one scrolled back moves by as much, so what you were
+  // reading stays just above the composer. `atEnd` is kept by scrolling, not measured here: by now
+  // the clearance has already changed under the list.
+  let atEnd = true;
+  let composerSeen = 0;
+  $effect(() => {
+    const grew = composerHeight - composerSeen;
+    const first = composerSeen === 0;
+    composerSeen = composerHeight;
+    if (first || grew === 0) return;
+    void tick().then(() => {
+      if (!scroller) return;
+      if (atEnd) scrollToBottom();
+      else scroller.scrollTop += grew;
+    });
+  });
+
+  /** The reply bar opens out of the composer, and closes faster than it opened. */
+  function replyBar(node: Element, { opening }: { opening: boolean }) {
+    return slide(node, {
+      duration: prefersReducedMotion() ? 0 : opening ? 220 : 160,
+      easing: easingOf(EASE_OUT)
+    });
+  }
 
   let keyboard = $state(0);
   $effect(() => {
@@ -272,8 +345,9 @@
 
 {#snippet composer()}
   <form
+    bind:offsetHeight={composerHeight}
     class={cn(
-      'flex items-end gap-2',
+      'flex flex-col justify-end',
       compact
         ? 'mh-glass mh-chrome fixed right-[max(16px,env(safe-area-inset-right))] left-[max(16px,env(safe-area-inset-left))] z-40 min-h-(--mh-tabbar-h) rounded-[31px] p-2'
         : 'bg-background border-t px-7 py-3'
@@ -281,35 +355,71 @@
     style:bottom={compact ? composerBottom : undefined}
     onsubmit={send}
   >
-    <textarea
-      bind:this={field}
-      bind:value={text}
-      rows="1"
-      maxlength="4000"
-      placeholder="Message"
-      aria-label="Message"
-      enterkeyhint={compact ? 'enter' : 'send'}
-      autocapitalize="sentences"
-      class={cn(
-        'placeholder:text-muted-foreground field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-[16px] leading-6 focus-visible:outline-hidden md:min-h-9 md:py-1.5 md:text-sm',
-        !compact && 'bg-secondary rounded-[18px]'
-      )}
-      oninput={resizeField}
-      onkeydown={onKeydown}
-      disabled={!conversation}></textarea>
-    <button
-      type="submit"
-      aria-label="Send"
-      class="bg-primary text-primary-foreground focus-visible:ring-ring grid size-11 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-40 md:size-9"
-      disabled={!text.trim() || sending || !conversation}
-      onpointerdown={(e) => e.preventDefault()}
-    >
-      {#if sending}
-        <Loader2 class="size-5 animate-spin" aria-hidden="true" />
-      {:else}
-        <ArrowUp class="size-5" strokeWidth={2.5} aria-hidden="true" />
-      {/if}
-    </button>
+    {#if replyTo}
+      {@const author = replyTo.mine ? 'yourself' : title}
+      <div in:replyBar={{ opening: true }} out:replyBar={{ opening: false }}>
+        <!-- The panel's corners run concentric with the composer's (31px less its 8px padding). -->
+        <div
+          class={cn(
+            'mb-2 flex min-w-0 items-center gap-2.5 py-1.5 pr-1 pl-3',
+            compact && 'bg-muted rounded-[23px]'
+          )}
+        >
+          <Reply class="text-primary size-4 shrink-0" aria-hidden="true" />
+          <p class="min-w-0 flex-1">
+            <span class="text-caption-1 text-foreground block font-semibold md:text-xs">
+              Replying to {author}
+            </span>
+            <span class="text-footnote text-muted-foreground block truncate md:text-xs">
+              {quoteText(replyTo)}
+            </span>
+          </p>
+          <button
+            type="button"
+            aria-label="Cancel reply"
+            class="text-muted-foreground focus-visible:ring-ring hover:bg-secondary hover:text-foreground grid size-8 shrink-0 place-items-center rounded-full transition-[background-color,transform] duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-90"
+            onpointerdown={(e) => e.preventDefault()}
+            onclick={() => {
+              replyTo = null;
+              field?.focus();
+            }}
+          >
+            <X class="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    {/if}
+    <div class="flex items-end gap-2">
+      <textarea
+        bind:this={field}
+        bind:value={text}
+        rows="1"
+        maxlength="4000"
+        placeholder={replyTo ? 'Reply' : 'Message'}
+        aria-label={replyTo ? `Reply to ${replyTo.mine ? 'your message' : title}` : 'Message'}
+        enterkeyhint={compact ? 'enter' : 'send'}
+        autocapitalize="sentences"
+        class={cn(
+          'placeholder:text-muted-foreground field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-[16px] leading-6 focus-visible:outline-hidden md:min-h-9 md:py-1.5 md:text-sm',
+          !compact && 'bg-secondary rounded-[18px]'
+        )}
+        oninput={resizeField}
+        onkeydown={onKeydown}
+        disabled={!conversation}></textarea>
+      <button
+        type="submit"
+        aria-label="Send"
+        class="bg-primary text-primary-foreground focus-visible:ring-ring grid size-11 shrink-0 place-items-center rounded-full transition-[transform,opacity] duration-150 focus-visible:ring-2 focus-visible:outline-hidden not-disabled:active:scale-95 disabled:opacity-40 md:size-9"
+        disabled={!text.trim() || sending || !conversation}
+        onpointerdown={(e) => e.preventDefault()}
+      >
+        {#if sending}
+          <Loader2 class="size-5 animate-spin" aria-hidden="true" />
+        {:else}
+          <ArrowUp class="size-5" strokeWidth={2.5} aria-hidden="true" />
+        {/if}
+      </button>
+    </div>
   </form>
 {/snippet}
 
@@ -317,6 +427,10 @@
   <div
     bind:this={scroller}
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain max-md:pb-(--mh-content-pad)"
+    onscroll={(e) => {
+      const el = e.currentTarget;
+      atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    }}
   >
     <PageToolbarV2 {title} {meta} largeTitle={false} />
 
@@ -367,10 +481,13 @@
                 {dayLabel(message.createdAtUtc)}
               </li>
             {/if}
-            <li>
+            <li id={messageElementId(message.id)}>
               <ChatMessageView
                 {message}
                 senderName={title}
+                onreply={conversation ? () => startReply(message) : undefined}
+                onquote={(id) => void showMessage(id)}
+                highlighted={highlightId === message.id}
                 continues={continuesRun(previous, message) && !startsDay(previous, message)}
                 lastOfRun={!next || !continuesRun(message, next) || startsDay(message, next)}
                 onadd={canRequest ? addToLibrary : undefined}
