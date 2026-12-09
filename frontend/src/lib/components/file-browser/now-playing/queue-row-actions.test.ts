@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatQueueClearAnnouncement,
   formatQueueMoveAnnouncement,
   formatQueueRemoveAnnouncement,
+  formatQueueRestoreAnnouncement,
   queueRowMoveCapabilities
 } from './queue-row-actions.ts';
 
@@ -51,5 +53,15 @@ describe('queue announcement formatting', () => {
 
   it('reports track removal', () => {
     expect(formatQueueRemoveAnnouncement('Says')).toBe('Says removed from the queue');
+  });
+
+  it('reports clearing hand-added tracks with singular and plural counts', () => {
+    expect(formatQueueClearAnnouncement(1)).toBe('Cleared 1 song from the queue');
+    expect(formatQueueClearAnnouncement(4)).toBe('Cleared 4 songs from the queue');
+  });
+
+  it('reports restoring cleared tracks with singular and plural counts', () => {
+    expect(formatQueueRestoreAnnouncement(1)).toBe('Restored 1 song to the queue');
+    expect(formatQueueRestoreAnnouncement(4)).toBe('Restored 4 songs to the queue');
   });
 });

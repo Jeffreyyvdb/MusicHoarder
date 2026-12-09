@@ -323,30 +323,30 @@ public static partial class SongSearchText
         return (artist, title);
     }
 
-    [GeneratedRegex(@"^\s*(\d{1,2}-)?(?<track>\d{1,3})\s*[.\-_]?\s+", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^\s*(\d{1,2}-)?(?<track>\d{1,3})\s*[.\-_]?\s+")]
     private static partial Regex TrackNumberPrefix();
 
     // An "Artist - Title" separator: a single hyphen/dash (ASCII hyphen-minus, Unicode hyphen
     // through horizontal bar, or the minus sign) with whitespace on at least one side, so genuine
     // hyphenated words ("Anti-Hero") aren't split.
-    [GeneratedRegex(@"(?:\s+[-‐-―−]\s*|\s*[-‐-―−]\s+)", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?:\s+[-‐-―−]\s*|\s*[-‐-―−]\s+)")]
     private static partial Regex DashSeparator();
 
-    [GeneratedRegex(@"\s+", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespacePattern();
 
     // A leading track-number on a free-text query stem: 1–3 digits followed by a dash/dot/space
     // separator ("20-", "05 ", "01. "). Bounded to 3 digits so a year/number title ("1979") survives.
-    [GeneratedRegex(@"^\s*\d{1,3}\s*[-.\s]\s*", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^\s*\d{1,3}\s*[-.\s]\s*")]
     private static partial Regex LeadingTrackNumber();
 
     // A parenthetical production credit ("(prod by …)", "(produced by …)", "(prod. …)") — pure search
     // noise. Featuring credits are intentionally kept; they sharpen the search.
-    [GeneratedRegex(@"\((?:prod|produced|directed|dir)\b[^)]*\)", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\((?:prod|produced|directed|dir)\b[^)]*\)", RegexOptions.IgnoreCase)]
     private static partial Regex ProductionCredit();
 
     // Any dash variant, folded to a space for free-text querying/tokenising (unlike DashSeparator this
     // does not require surrounding whitespace, so "mannen-hef" becomes "mannen hef").
-    [GeneratedRegex(@"[-‐-―−]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"[-‐-―−]")]
     private static partial Regex AnyDash();
 }

@@ -339,7 +339,7 @@ public abstract partial class CommunityTrackerEnrichmentProvider(
         return match.Success && int.TryParse(match.Groups[1].ValueSpan, out var version) ? version : null;
     }
 
-    [GeneratedRegex(@"\[[Vv](\d{1,3})\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\[[Vv](\d{1,3})\b")]
     private static partial Regex VersionMarkerPattern();
 
     private static bool HasBlockingWarning(List<string> warnings) =>

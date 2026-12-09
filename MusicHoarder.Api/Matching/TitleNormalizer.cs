@@ -123,18 +123,18 @@ public static partial class TitleNormalizer
         ['с'] = 'c', ['у'] = 'y', ['х'] = 'x', ['Я'] = 'R', ['я'] = 'r',
     };
 
-    [GeneratedRegex(@"\(.*?\)", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\(.*?\)")]
     private static partial Regex ParenthesesPattern();
 
-    [GeneratedRegex(@"\[.*?\]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\[.*?\]")]
     private static partial Regex BracketsPattern();
 
-    [GeneratedRegex(@"\b(feat\.?|ft\.?)\s.*", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(feat\.?|ft\.?)\s.*", RegexOptions.IgnoreCase)]
     private static partial Regex FeaturingPattern();
 
-    [GeneratedRegex(@"[^\w\s]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"[^\w\s]")]
     private static partial Regex PunctuationPattern();
 
-    [GeneratedRegex(@"\s+", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespacePattern();
 }

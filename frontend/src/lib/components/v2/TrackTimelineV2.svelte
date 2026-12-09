@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import {
     ChevronRight,
@@ -21,6 +22,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -31,10 +33,8 @@
     coverUrlForSong,
     fetchEnrichmentDetail,
     fetchSongQualityGrade,
-    fetchSongs,
     mapEnrichmentStatus,
     soulseek,
-    type ApiSong,
     type EnrichmentDetail,
     type SongQualityGradeView
   } from '#lib/api-client.ts';
@@ -60,25 +60,33 @@
   type Props = { songId: number };
   const { songId }: Props = $props();
 
-  // ── data layer (reuses the existing api-client) ────────────────────────────
-  let song = $state<ApiSong | null>(null);
+  // ── data layer (reads the track row from the shared songsStore) ────────────
+  const song = $derived(songsStore.songsById.get(songId) ?? null);
   let detail = $state<EnrichmentDetail | null>(null);
   let grade = $state<SongQualityGradeView | null>(null);
-  let loaded = $state(false);
-  let loadError = $state<string | null>(null);
-  let notFound = $state(false);
+  let detailLoaded = $state(false);
   let reenriching = $state(false);
   let loadSeq = 0;
 
-  async function loadAll(id: number) {
+  // A track ingested within the store's 30s revalidation window may not be in songsById yet.
+  // Run one conditional loadSongs({ silent: true }) per songId before declaring it not found;
+  // truly missing IDs cost only a 304 Not Modified.
+  let missingCheckedId = $state<number | null>(null);
+  let missingCheckSeq = 0;
+  let missingCheckInFlightId: number | null = null;
+  const waitingOnMissingCheck = $derived(songsStore.loaded && !song && missingCheckedId !== songId);
+
+  const songsReady = $derived(
+    (songsStore.loaded || songsStore.error != null) && !waitingOnMissingCheck
+  );
+  const loaded = $derived(songsReady && detailLoaded);
+  const loadError = $derived(!song && songsStore.error ? songsStore.error : null);
+  const notFound = $derived(songsStore.loaded && !song && !waitingOnMissingCheck);
+
+  async function loadDetail(id: number) {
     const seq = ++loadSeq;
-    loaded = false;
-    loadError = null;
-    notFound = false;
-    // The API has no single-song GET; resolve from the full list (the same source
-    // every other v2 surface reads), then layer the enrichment + quality detail.
-    const [songsRes, detailRes, gradeRes] = await Promise.allSettled([
-      fetchSongs(),
+    detailLoaded = false;
+    const [detailRes, gradeRes] = await Promise.allSettled([
       fetchEnrichmentDetail(id),
       // The API refuses a member: grades are the admin's, shown read-only to the demo.
       isAdmin(page.data.user) || isDemo(page.data.user)
@@ -88,25 +96,38 @@
 
     if (seq !== loadSeq) return;
 
-    if (songsRes.status === 'fulfilled') {
-      song = songsRes.value.find((s) => s.id === id) ?? null;
-      if (!song) notFound = true;
-    } else {
-      song = null;
-      loadError =
-        songsRes.reason instanceof Error && songsRes.reason.message.trim()
-          ? songsRes.reason.message
-          : 'Could not load the track.';
-    }
     // Detail / grade are optional — a song may not be enriched or graded yet.
     detail = detailRes.status === 'fulfilled' ? detailRes.value : null;
     grade = gradeRes.status === 'fulfilled' ? gradeRes.value : null;
-    loaded = true;
+    detailLoaded = true;
   }
 
   $effect(() => {
-    void loadAll(songId);
+    const id = songId;
+    untrack(() => {
+      if (!songsStore.loaded || songsStore.songsById.has(id)) {
+        songsStore.revalidate();
+      }
+    });
+    void loadDetail(id);
   });
+
+  $effect(() => {
+    const id = songId;
+    if (!songsStore.loaded || song || missingCheckedId === id) return;
+    if (missingCheckInFlightId === id) return;
+    const seq = ++missingCheckSeq;
+    missingCheckInFlightId = id;
+    void untrack(() => songsStore.loadSongs({ silent: true })).finally(() => {
+      if (missingCheckInFlightId === id) missingCheckInFlightId = null;
+      if (seq === missingCheckSeq && songId === id) missingCheckedId = id;
+    });
+  });
+
+  function handleRetry() {
+    missingCheckedId = null;
+    void Promise.all([songsStore.loadSongs(), loadDetail(songId)]);
+  }
 
   // ── derived display values (all from REAL data) ─────────────────────────────
   const heroTitle = $derived.by(() => {
@@ -237,7 +258,7 @@
     reenriching = true;
     try {
       await enrichSong(song.id, true);
-      await loadAll(song.id);
+      await Promise.all([songsStore.loadSongs({ silent: true }), loadDetail(song.id)]);
     } catch (err) {
       toast.error('Could not re-enrich this track', {
         description: err instanceof Error ? err.message : undefined
@@ -304,7 +325,7 @@
     upgradeRequestError = null;
     try {
       await soulseek.requestUpgrade({ songId: song.id });
-      await loadAll(song.id);
+      await loadDetail(song.id);
     } catch (err) {
       upgradeRequestError = err instanceof Error ? err.message : 'Could not queue the upgrade.';
     } finally {
@@ -458,8 +479,8 @@
         variant="empty"
         title="Couldn't load this track"
         detail={loadError}
-        onRetry={() => loadAll(songId)}
-        retrying={!loaded}
+        onRetry={handleRetry}
+        retrying={songsStore.isLoading || !detailLoaded}
         secondaryLink={{ label: 'Back to library', href: '/library' }}
       />
     {:else if notFound || !song}
