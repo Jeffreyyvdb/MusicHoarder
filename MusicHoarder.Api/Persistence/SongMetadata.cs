@@ -1666,6 +1666,17 @@ public class SongMetadata
         ApplyLyricsSyncVerdict(LyricsSyncStatus.Corrected, null, confidence);
     }
 
+    /// <summary>
+    /// Takes back <see cref="ApplyLyricsSyncOffset"/>: stores the LRC with its lines moved back and clears the
+    /// verdict, so the probe checks the song again. Like the shift, it bypasses <see cref="SetOfficialLyricsText"/>,
+    /// because the words did not change.
+    /// </summary>
+    public void RevertLyricsSyncOffset(string originalLrc)
+    {
+        SyncedLyrics = originalLrc;
+        ResetLyricsSyncCheck();
+    }
+
     /// <summary>Notes that the paid AI probe ran, whatever it concluded, so a hopeless row stops being retried.</summary>
     public void RecordLyricsSyncProbeAttempt() => LyricsSyncProbeAttempts++;
 
