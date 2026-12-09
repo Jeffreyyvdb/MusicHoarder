@@ -25,7 +25,7 @@ public record LyricsTimingVerdict(LyricsSyncStatus Status, string? Issue);
 /// cref="LyricsSyncStatus.Ok"/> verdict is only ever "nothing provably wrong", never "verified correct" —
 /// a uniformly shifted LRC passes every check below and only the probe can see it.
 /// </summary>
-public static class LyricsTimingValidator
+public static partial class LyricsTimingValidator
 {
     /// <summary>How far the LRCLIB entry's own track length may differ from ours before the LRC is suspect.</summary>
     public const double DurationToleranceSeconds = 4.0;
@@ -126,7 +126,8 @@ public static class LyricsTimingValidator
     /// taggers use a colon before the fraction). Minutes run 1-3 digits for long tracks. Kept in lockstep with
     /// <c>frontend/src/lib/lyrics/parse-lrc.ts</c> and <c>android/.../data/Lyrics.kt</c>.
     /// </summary>
-    private static readonly Regex TimestampTag = new(@"\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
+    [GeneratedRegex(@"\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]")]
+    private static partial Regex TimestampTag();
 
     /// <summary>
     /// Parses LRC text into time-ordered lines. Metadata-only tags (<c>[ar:...]</c>) carry no mm:ss and are
@@ -143,7 +144,7 @@ public static class LyricsTimingValidator
         {
             var stamps = new List<double>();
             var lastTagEnd = 0;
-            foreach (Match m in TimestampTag.Matches(raw))
+            foreach (Match m in TimestampTag().Matches(raw))
             {
                 var minutes = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
                 var seconds = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);

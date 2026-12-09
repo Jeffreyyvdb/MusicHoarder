@@ -172,7 +172,7 @@ public static class ServiceCollectionExtensions
         // Resend when an API key is set, the console fallback otherwise. The sender decides per send,
         // from the live options, so a key saved in Settings takes effect without a restart.
         services.AddSingleton<IMagicLinkSender>(sp => new ResendMagicLinkSender(
-            new HttpClient { Timeout = TimeSpan.FromSeconds(10) },
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(10)),
             sp.GetRequiredService<IOptionsMonitor<ResendOptions>>(),
             sp.GetRequiredService<ConsoleMagicLinkSender>(),
             sp.GetRequiredService<ILogger<ResendMagicLinkSender>>()));
@@ -329,7 +329,7 @@ public static class ServiceCollectionExtensions
         // ingests them like any other file. Ordered provider chain (MusicEnricher:DownloadProviders);
         // an unconfigured slskd reports NotFound so the chain falls through to yt-dlp.
         services.AddSingleton<ISlskdClient>(sp => new SlskdClient(
-            new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(30)),
             sp.GetRequiredService<IOptionsMonitor<SlskdOptions>>(),
             sp.GetRequiredService<ILogger<SlskdClient>>()));
         services.AddSingleton<SlskdFileFetcher>();
@@ -337,7 +337,7 @@ public static class ServiceCollectionExtensions
         // is set — the provider then reports NotFound so the chain falls through. Infinite client
         // timeout: an /acquire call can take minutes, so the per-call linked CTS owns the deadline.
         services.AddSingleton<StreamingFlacSidecarClient>(sp => new StreamingFlacSidecarClient(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
             sp.GetRequiredService<IOptionsMonitor<StreamingFlacOptions>>(),
             sp.GetRequiredService<ILogger<StreamingFlacSidecarClient>>()));
         // yt-dlp stays first: ResolveProviders falls back to the first registered provider when the
@@ -363,12 +363,10 @@ public static class ServiceCollectionExtensions
         // thumbnail) — plain image-CDN downloads, so no base address or per-provider throttle.
         services.AddSingleton<IDownloadArtworkEmbedder>(sp =>
         {
-            var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
-            {
-                Timeout = TimeSpan.FromSeconds(60),
-            };
-            client.DefaultRequestHeaders.TryAddWithoutValidation(
-                "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            var client = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(60),
+                allowAutoRedirect: false,
+                userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
             return new DownloadArtworkEmbedder(
                 client,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -455,7 +453,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<TrackSyncChannel>();
         services.AddSingleton<ITrackSyncEnqueuer, TrackSyncEnqueuer>();
         services.AddSingleton<ISyncPushClient>(sp => new SyncPushClient(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, // per-call CTS owns timeouts (uploads are long)
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan), // per-call CTS owns timeouts (uploads are long)
             sp.GetRequiredService<IOptionsMonitor<SyncOptions>>(),
             sp.GetRequiredService<ILogger<SyncPushClient>>()));
         services.AddScoped<TrackSyncProcessor>();
@@ -464,7 +462,7 @@ public static class ServiceCollectionExtensions
         // Two-way like/favorite sync with Navidrome (Subsonic star/unstar). Inert unless configured.
         // The Subsonic client uses an infinite HttpClient timeout; per-call CTS owns the deadline.
         services.AddSingleton<INavidromeClient>(sp => new NavidromeSubsonicClient(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
             sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>(),
             sp.GetRequiredService<ILogger<NavidromeSubsonicClient>>()));
         services.AddSingleton<NavidromeLikeSyncChannel>();
@@ -496,7 +494,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IQualityDossierFactory, QualityDossierFactory>();
         services.AddSingleton<IChatCompletionClient>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            var httpClient = SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan);
             return new OpenAiCompatibleChatClient(
                 httpClient,
                 sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
@@ -531,7 +529,7 @@ public static class ServiceCollectionExtensions
         // The grader trial (Quality/Jev): decision models grade the same dossiers in shadow, into
         // GraderComparisonRuns only. Shares the QualityGrading OpenRouter key.
         services.AddSingleton<IDecisionClient>(sp => new OpenRouterDecisionsClient(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
             sp.GetRequiredService<IOptionsMonitor<JevGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<ILogger<OpenRouterDecisionsClient>>(),
@@ -552,10 +550,8 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IAcoustIdService>(sp =>
         {
-            var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri("https://api.acoustid.org/")
-            };
+            var httpClient = SingletonHttpClientFactory.Create(
+                baseAddress: new Uri("https://api.acoustid.org/"));
             var options = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
             var logger = sp.GetRequiredService<ILogger<AcoustIdService>>();
             return new AcoustIdService(httpClient, options, logger);
@@ -564,12 +560,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMusicBrainzWebService>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
-            var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri("https://musicbrainz.org/ws/2/"),
-                Timeout = TimeSpan.FromSeconds(30),
-            };
-            httpClient.DefaultRequestHeaders.Add("User-Agent", options.Value.MusicBrainzUserAgent);
+            var httpClient = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(30),
+                baseAddress: new Uri("https://musicbrainz.org/ws/2/"),
+                userAgent: options.Value.MusicBrainzUserAgent);
             var logger = sp.GetRequiredService<ILogger<MusicBrainzWebService>>();
             return new MusicBrainzWebService(httpClient, options, logger);
         });
@@ -580,27 +574,19 @@ public static class ServiceCollectionExtensions
             var baseUrl = options.Value.TrackerApiBaseUrl;
             if (!baseUrl.EndsWith('/'))
                 baseUrl += "/";
-            var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri(baseUrl),
-                Timeout = TimeSpan.FromSeconds(30),
-            };
-            httpClient.DefaultRequestHeaders.Add(
-                "User-Agent", "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            var httpClient = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(30),
+                baseAddress: new Uri(baseUrl),
+                userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
             var logger = sp.GetRequiredService<ILogger<JuiceWrldTrackerService>>();
             return new JuiceWrldTrackerService(httpClient, options, logger);
         });
 
         services.AddSingleton<ILrcLibService>(sp =>
         {
-            var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri("https://lrclib.net/"),
-                DefaultRequestHeaders =
-                {
-                    { "User-Agent", "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)" }
-                }
-            };
+            var httpClient = SingletonHttpClientFactory.Create(
+                baseAddress: new Uri("https://lrclib.net/"),
+                userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
@@ -608,15 +594,10 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IGeniusLyricsService>(sp =>
         {
-            var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri("https://genius.com/"),
-                Timeout = TimeSpan.FromSeconds(15),
-                DefaultRequestHeaders =
-                {
-                    { "User-Agent", "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)" }
-                }
-            };
+            var httpClient = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(15),
+                baseAddress: new Uri("https://genius.com/"),
+                userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
             return new GeniusLyricsService(
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -626,15 +607,10 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IAppleMusicLyricsService>(sp =>
         {
-            var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri("https://lyrics.paxsenix.org/"),
-                Timeout = TimeSpan.FromSeconds(20),
-                DefaultRequestHeaders =
-                {
-                    { "User-Agent", "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)" }
-                }
-            };
+            var httpClient = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(20),
+                baseAddress: new Uri("https://lyrics.paxsenix.org/"),
+                userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
             return new AppleMusicLyricsService(
                 httpClient,
                 sp.GetRequiredService<IAppleMusicCatalogService>(),
@@ -650,13 +626,13 @@ public static class ServiceCollectionExtensions
         // the sweep, the probe and a user-triggered re-sync all have to queue behind the same counter.
         services.AddSingleton<LyricsTranscriptionRateLimiter>();
         services.AddSingleton<LlmLyricsAligner>(sp => new LlmLyricsAligner(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
             sp.GetRequiredService<ILogger<LlmLyricsAligner>>()));
         services.AddSingleton<ILyricsTranscriptionService>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            var httpClient = SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan);
             return new LyricsTranscriptionService(
                 httpClient,
                 sp.GetRequiredService<ILrcLibService>(),
@@ -676,7 +652,7 @@ public static class ServiceCollectionExtensions
         // On-demand lyrics pronunciation + translation. Same OpenRouter creds as QualityGrading with its
         // own cheap multilingual model; the service bounds each call via LyricsTranslationOptions.TimeoutSeconds.
         services.AddSingleton<ILyricsTranslationService>(sp => new LyricsTranslationService(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<LyricsTranslationOptions>>(),
             sp.GetRequiredService<ILogger<LyricsTranslationService>>(),
@@ -688,7 +664,7 @@ public static class ServiceCollectionExtensions
         // one singleton so every catalog lookup shares the token cache and the request budget.
         services.AddSingleton<SpotifyClientCredentialsClient>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var httpClient = SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(60));
             var cache = sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             var logger = sp.GetRequiredService<ILogger<SpotifyClientCredentialsClient>>();
@@ -702,7 +678,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IDeezerCatalogService>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var httpClient = SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(60));
             var cache = sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             var logger = sp.GetRequiredService<ILogger<DeezerCatalogService>>();
@@ -711,8 +687,9 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ISpotifyPlaylistArchive>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-            httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "MusicHoarder");
+            var httpClient = SingletonHttpClientFactory.Create(
+                timeout: TimeSpan.FromSeconds(60),
+                userAgent: "MusicHoarder");
             return new SpotifyPlaylistArchiveClient(
                 httpClient,
                 sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
@@ -722,7 +699,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IAppleMusicCatalogService>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var httpClient = SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(60));
             var cache = sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             var logger = sp.GetRequiredService<ILogger<AppleMusicCatalogService>>();
@@ -732,7 +709,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ICoverArtArchiveClient>(sp =>
         {
-            var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var httpClient = SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(60));
             var options = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
             var logger = sp.GetRequiredService<ILogger<CoverArtArchiveClient>>();
             return new CoverArtArchiveClient(httpClient, options, logger);
@@ -746,7 +723,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ISpotifyOAuthService>(sp =>
         {
-            var httpClient = new HttpClient();
+            var httpClient = SingletonHttpClientFactory.Create();
             var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
             var spotifyOpts = sp.GetRequiredService<IOptions<SpotifyOptions>>();
             var logger = sp.GetRequiredService<ILogger<SpotifyOAuthService>>();
@@ -767,7 +744,7 @@ public static class ServiceCollectionExtensions
         services.AddMemoryCache();
         services.AddSingleton<ISpotifyApiService>(sp =>
         {
-            var httpClient = new HttpClient();
+            var httpClient = SingletonHttpClientFactory.Create();
             var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
             var oauthService = sp.GetRequiredService<ISpotifyOAuthService>();
             var cache = sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
@@ -831,7 +808,7 @@ public static class ServiceCollectionExtensions
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("MusicHoarder-LinkPreview");
             })
             // A Spotify short link is resolved by reading its redirect, never by following it.
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddSingleton<ILinkPreviewService, LinkPreviewService>();
         services.AddSingleton<ChatHub>();
         services.AddSingleton<ChatSendLimiter>();

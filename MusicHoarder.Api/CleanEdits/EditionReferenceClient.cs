@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.AppleMusic;
+using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Providers;
@@ -56,15 +57,10 @@ internal sealed class EditionReferenceClient(
     TimeSpan? deezerInterval = null,
     IProviderRegistry? providerRegistry = null) : IEditionReferenceClient
 {
-    public static HttpClient CreateHttpClient()
-    {
-        var client = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
-        {
-            Timeout = TimeSpan.FromSeconds(20),
-        };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MusicHoarder-EditionCheck");
-        return client;
-    }
+    public static HttpClient CreateHttpClient() =>
+        SingletonHttpClientFactory.Create(
+            timeout: TimeSpan.FromSeconds(20),
+            userAgent: "MusicHoarder-EditionCheck");
     public const double DurationToleranceSeconds = 4;
 
     private static readonly TimeSpan DefaultDeezerInterval = TimeSpan.FromMilliseconds(350);
