@@ -400,7 +400,7 @@ public sealed class AuthService : IAuthService
 
             // Push subscriptions and app device tokens are keyed by account, not session; drop
             // them so signed-out browsers and phones stop receiving notification previews.
-            await RemovePushRegistrationsAsync(db, session.UserId, ct).ConfigureAwait(false);
+            await RemovePushRegistrationsAsync(db, session.UserId, createdBeforeUtc: null, ct).ConfigureAwait(false);
         }
         else
         {
@@ -409,6 +409,7 @@ public sealed class AuthService : IAuthService
         // A row that went while this request held it (a demo session trimmed past the limit) is
         // ended just as well, and must not undo the other rows of this save.
         await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        var revokedUtc = DateTime.UtcNow;
 
         // A revoked session must stop working on its very next request, not after the cache TTL.
         InvalidateSession(sessionId);
@@ -418,18 +419,21 @@ public sealed class AuthService : IAuthService
         // Once more, now the revocation is committed: a registration that saved after the read
         // above, but checked its session before this commit, is found here. One that saves after
         // this read finds its session revoked and takes its own row back (PushEndpoints), so
-        // between the three no registration outlives this.
-        await RemovePushRegistrationsAsync(db, session.UserId, ct).ConfigureAwait(false);
+        // between the three no registration outlives this. Only rows made before the commit: one
+        // made since is a new sign-in's, or a late one that takes itself back.
+        await RemovePushRegistrationsAsync(db, session.UserId, revokedUtc, ct).ConfigureAwait(false);
         await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
     }
 
-    private static async Task RemovePushRegistrationsAsync(MusicHoarderDbContext db, Guid userId, CancellationToken ct)
+    private static async Task RemovePushRegistrationsAsync(
+        MusicHoarderDbContext db, Guid userId, DateTime? createdBeforeUtc, CancellationToken ct)
     {
+        var cutoff = createdBeforeUtc ?? DateTime.MaxValue;
         db.WebPushSubscriptions.RemoveRange(await db.WebPushSubscriptions.IgnoreQueryFilters()
-            .Where(p => p.UserId == userId)
+            .Where(p => p.UserId == userId && p.CreatedAtUtc < cutoff)
             .ToListAsync(ct).ConfigureAwait(false));
         db.ApnsDevices.RemoveRange(await db.ApnsDevices.IgnoreQueryFilters()
-            .Where(d => d.UserId == userId)
+            .Where(d => d.UserId == userId && d.CreatedAtUtc < cutoff)
             .ToListAsync(ct).ConfigureAwait(false));
     }
 

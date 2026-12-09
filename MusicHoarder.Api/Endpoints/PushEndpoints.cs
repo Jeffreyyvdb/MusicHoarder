@@ -136,9 +136,11 @@ public static class PushEndpoints
             added = null;
         }
 
-        if (!await SessionStillActiveAsync(db, http, ct))
+        // Not cancellable once the row is in: a client that goes away now must not leave a
+        // registration behind for a session that was revoked meanwhile.
+        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
         {
-            if (added is not null) await TakeBackAsync(db, added, ct);
+            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
             return Unauthenticated();
         }
         return Results.NoContent();
@@ -215,9 +217,11 @@ public static class PushEndpoints
             added = null;
         }
 
-        if (!await SessionStillActiveAsync(db, http, ct))
+        // Not cancellable once the row is in: a client that goes away now must not leave a
+        // registration behind for a session that was revoked meanwhile.
+        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
         {
-            if (added is not null) await TakeBackAsync(db, added, ct);
+            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
             return Unauthenticated();
         }
         return Results.NoContent();
