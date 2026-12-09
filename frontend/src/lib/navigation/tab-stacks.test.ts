@@ -139,6 +139,18 @@ describe('reduceTabStacks', () => {
     expect(urls(s, 'home')).toEqual(['/overview', '/inbox']);
   });
 
+  it('gives a browser Back across tabs back to the tab that holds the page', () => {
+    const s = replay(admin, [
+      ['enter', '/overview'],
+      ['link', '/library?album=a'],
+      ['link', '/discover', { tabId: 'discover' }],
+      ['popstate', '/library?album=a']
+    ]);
+    expect(s.activeTabId).toBe('home');
+    expect(urls(s, 'home')).toEqual(['/overview', '/library?album=a']);
+    expect(urls(s, 'discover')).toEqual(['/discover']);
+  });
+
   it('treats a browser Forward (a popstate to a page not on the stack) as a push', () => {
     const s = replay(admin, [
       ['enter', '/overview'],

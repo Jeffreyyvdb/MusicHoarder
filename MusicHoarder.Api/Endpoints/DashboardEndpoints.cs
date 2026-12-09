@@ -562,6 +562,7 @@ public static class DashboardEndpoints
         ScanProgressTracker scanTracker,
         FingerprintProgressTracker fingerprintTracker,
         EnrichmentProgressTracker enrichmentTracker,
+        JobManager jobManager,
         ICurrentUserAccessor currentUser)
     {
         var opts = options.Value;
@@ -577,6 +578,9 @@ public static class DashboardEndpoints
         var fingerprintRunning = fingerprintState is { IsComplete: false };
         var enrichmentState = isAdmin ? enrichmentTracker.GetCurrent() : null;
         var enrichmentRunning = enrichmentState is { IsComplete: false };
+        // A build-only run has no scan, fingerprint or enrichment state, but the shell still has to
+        // see it as running to start the live progress stream.
+        var buildRunning = isAdmin && jobManager.GetStepSnapshot(JobType.Build).Status == "Running";
 
         var now = DateTime.UtcNow;
         var activities = await PipelineSnapshot.ComputeRecentActivityAsync(active, 50);
@@ -602,7 +606,7 @@ public static class DashboardEndpoints
             },
             Job = new
             {
-                Status = scanRunning || fingerprintRunning || enrichmentRunning ? "running" : "completed",
+                Status = scanRunning || fingerprintRunning || enrichmentRunning || buildRunning ? "running" : "completed",
                 StartedAt = startedAt,
                 TracksDiscovered = counts.Discovered,
                 TracksProcessed = counts.Processed,

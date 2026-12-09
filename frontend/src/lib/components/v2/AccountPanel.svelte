@@ -97,10 +97,8 @@
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
   const pipelineSublabel = $derived.by(() => {
     if (!pipelineRunning) return undefined;
-    const job = pipelineOverlay.overview?.job;
-    if (!job || !job.tracksDiscovered) return 'Running…';
-    const remaining = Math.max(0, job.tracksDiscovered - (job.tracksProcessed ?? 0));
-    return remaining > 0 ? `${remaining.toLocaleString()} remaining` : 'Running…';
+    const remaining = pipelineOverlay.activeStageRemaining;
+    return remaining ? `${remaining.toLocaleString()} remaining` : 'Running…';
   });
   const inboxPending = $derived(showServerSection ? (inboxBadgeCount() ?? 0) : 0);
   const version = $derived(
