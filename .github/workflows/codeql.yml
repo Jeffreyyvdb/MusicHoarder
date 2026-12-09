@@ -1,0 +1,121 @@
+# CodeQL code scanning, replacing GitHub's default setup.
+#
+# Default setup builds Swift with CodeQL's autobuild, which runs a plain `xcodebuild build -target
+# App` (a macOS build, with none of the files `bun run sync` generates) and then tries the plugin
+# package on its own for macOS. Neither builds: the widget target cannot find its WidgetBridge
+# module and the plugin cannot find UIKit, so every Swift scan failed. The Swift job here builds
+# the app for the iOS simulator the same way mobile.yml does, and CodeQL traces that build.
+#
+# The other languages need no build (build-mode none), as under default setup. Default setup must
+# stay off (Settings > Code security > CodeQL analysis > Switch to advanced), or GitHub rejects the
+# uploads from this workflow.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, csharp, java-kotlin, javascript-typescript, python, ruby]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+
+  analyze-swift:
+    name: Analyze (swift)
+    # Not the xcode-27 image mobile.yml uses: CodeQL cannot trace builds on macOS 27 or Xcode 27
+    # (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/).
+    # Under that image SwiftPM's sandbox-exec fails with "Bad CPU type in executable".
+    runs-on: macos-26
+    # Default setup's Swift scans took about 15 minutes before they failed.
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile
+
+      # Generated, untracked parts of the native project; the app does not build without them.
+      - run: bun run sync
+
+      # The runner image may make a newer Xcode its default; tracing needs 26 or earlier.
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          XCODE="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -n 1)"
+          [ -n "$XCODE" ] || { echo "::error title=CodeQL::This runner has no Xcode 26."; exit 1; }
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: swift
+          build-mode: manual
+
+      # Builds the app target, which pulls in the plugin package and the widget extension, so all
+      # of the repo's Swift is compiled under CodeQL's tracer. The last three settings are the ones
+      # CodeQL's autobuild passes: a cached or integrated-driver compile bypasses the tracer and
+      # leaves the database empty.
+      - name: Build for the simulator
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            ARCHS="$(uname -m)" \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=NO \
+            SWIFT_ENABLE_COMPILE_CACHE=NO \
+            SWIFT_USE_INTEGRATED_DRIVER=NO
+
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:swift

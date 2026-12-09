@@ -16,7 +16,7 @@
     RefreshCw,
     Timer
   } from '@lucide/svelte';
-  import { cn } from '#lib/utils.ts';
+  import { cn, mediaFocusRingInsetClass } from '#lib/utils.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
   import { createLyricsDoc, type LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
@@ -377,16 +377,18 @@
     {/if}
 
     <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- These listeners only observe scroll intent to disengage follow mode; the
-           region itself stays non-interactive. -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <!-- Keyboard users need focus on the scroll region to scroll overflowing lyrics;
+           the listeners observe scroll intent to disengage follow mode. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div
         bind:this={containerEl}
+        tabindex="0"
         role="region"
         aria-label="Lyrics"
         data-lyrics-variant={variant}
         class={cn(
           'no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(1rem_+_var(--mh-content-pad))]',
+          mediaFocusRingInsetClass,
           theater
             ? '[scrollbar-width:none] px-1 sm:px-6 [&::-webkit-scrollbar]:hidden'
             : 'bg-muted rounded-xl p-4'

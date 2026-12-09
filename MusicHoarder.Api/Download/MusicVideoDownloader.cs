@@ -439,13 +439,7 @@ public partial class MusicVideoDownloader(
 
     /// <summary>Removes bracketed upload-noise segments — "[Official Audio]", "(Lyric Video)", "(4K)" — while keeping real subtitle brackets like "(Lunchbreak Freestyle)".</summary>
     internal static string StripNoiseSegments(string title) =>
-        System.Text.RegularExpressions.Regex
-            .Replace(
-                title,
-                @"[\[\(][^\]\)]*(official|audio|video|lyric|visuali[sz]|4k|\bhd\b|explicit|clean)[^\]\)]*[\]\)]",
-                "",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-            .Trim();
+        NoiseSegmentRegex().Replace(title, "").Trim();
 
     internal static string BuildFormat(int maxHeight) =>
         $"bestvideo[height<=?{maxHeight}][ext=mp4]+bestaudio[ext=m4a]/best[height<=?{maxHeight}][ext=mp4]/best";
@@ -726,6 +720,12 @@ public partial class MusicVideoDownloader(
     [GeneratedRegex(@"(?:\s+[-–—]\s*|\s*[-–—]\s+)")]
     private static partial Regex SpacedDashRegex();
 
+    [GeneratedRegex(@"[\[\(][^\]\)]*(official|audio|video|lyric|visuali[sz]|4k|\bhd\b|explicit|clean)[^\]\)]*[\]\)]", RegexOptions.IgnoreCase)]
+    private static partial Regex NoiseSegmentRegex();
+
+    [GeneratedRegex(@"(^|[\s\(\[])(live|cover)([\s\)\]]|$)")]
+    private static partial Regex LiveOrCoverRegex();
+
     /// <summary>
     /// Scores a search candidate as "how likely is this the actual music video for THIS song".
     /// Song-title token overlap dominates (zero overlap ≈ a different song — heavy penalty); so does
@@ -772,7 +772,7 @@ public partial class MusicVideoDownloader(
             || t.Contains("8d audio") || t.Contains("karaoke")
             || t.Contains("instrumental") || t.Contains("reaction")) score -= 25;
         // Whole-word-ish checks: a bare Contains would penalize "Alive", "Discover", "Recovery"…
-        if (System.Text.RegularExpressions.Regex.IsMatch(t, @"(^|[\s\(\[])(live|cover)([\s\)\]]|$)")) score -= 25;
+        if (LiveOrCoverRegex().IsMatch(t)) score -= 25;
 
         if (songDurationMs is > 0 && candidate.DurationSeconds is > 0)
         {

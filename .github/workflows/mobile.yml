@@ -33,6 +33,7 @@ jobs:
     # The same Xcode image as ios-testflight.yml, so a PR finds what the new SDK breaks before a
     # release does.
     runs-on: xcode-27
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
@@ -116,6 +117,7 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: mobile

@@ -23,6 +23,7 @@ jobs:
     # declares, or if the self-host compose is missing a provider/feature key — the failure mode
     # that shipped AI lyrics transcription invisible in prod. Pure bash, no toolchain needed.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,9 +38,11 @@ jobs:
           seconds: 30
 
   workflow-permissions:
-    # Fails if any workflow under .github/workflows/ omits top-level `permissions:` or grants
-    # top-level write scopes. Pure bash, no toolchain needed.
+    # Fails if any workflow under .github/workflows/ omits top-level `permissions:`, grants
+    # top-level write scopes, or omits/exceeds calibrated job `timeout-minutes`. Pure bash, no
+    # toolchain needed.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +52,9 @@ jobs:
       - name: Check workflow top-level permissions
         run: bash scripts/check-workflow-permissions.sh
 
+      - name: Check workflow job timeouts
+        run: bash scripts/check-workflow-timeouts.sh
+
       - uses: ./.github/actions/budget
         with:
           seconds: 30
@@ -57,6 +63,7 @@ jobs:
     # Runs shellcheck on repository shell scripts and actionlint (with shellcheck on inline `run:`
     # blocks) on all GitHub Actions workflows. Not path-filtered so it can be a required check.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -87,6 +94,7 @@ jobs:
 
   dotnet:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # For the few tests that need what only Postgres does ([PostgresFact]); the rest use EF InMemory.
     # Same major as the AppHost's image. Throwaway credentials, reachable only inside this job.
     services:
@@ -160,6 +168,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
@@ -185,6 +194,7 @@ jobs:
     # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
     # leave, so they run here, beside those jobs. Not a required check.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,6 +223,7 @@ jobs:
 
   spotiflac:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -238,6 +249,7 @@ jobs:
 
   perf:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: perf
@@ -265,6 +277,7 @@ jobs:
     # Maps changed files on pull_request events to affected Docker build targets; on pushes to
     # main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.changes.outputs.matrix }}
       has_targets: ${{ steps.changes.outputs.has_targets }}
@@ -358,6 +371,7 @@ jobs:
     needs: docker-changes
     if: needs.docker-changes.outputs.has_targets == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -388,6 +402,7 @@ jobs:
     # Stable status check over the dynamic docker-build matrix: passes when affected builds succeed
     # or when no Docker targets changed (matrix skipped); fails if detection or any build fails or cancels.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [docker-changes, docker-build]
     if: always()
     steps:

@@ -126,6 +126,7 @@
       <!-- Fixed columns: sized by content, they reflowed when a candidate's values and sources
            arrived, sliding the edit fields sideways under the pointer. -->
       <Table.Root class="table-fixed">
+        <Table.Caption visuallyHidden>Tag comparison</Table.Caption>
         <Table.Header>
           <Table.Row class="bg-muted text-muted-foreground hover:bg-muted text-[11px]">
             <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal"
@@ -145,7 +146,9 @@
         <Table.Body>
           {#each rows as row (row.key)}
             <Table.Row class="hover:bg-transparent">
-              <Table.Cell class="w-20 px-4 py-2.5 text-[13px] font-medium">{row.label}</Table.Cell>
+              <Table.Head scope="row" class="h-auto w-20 px-4 py-2.5 text-[13px] font-medium"
+                >{row.label}</Table.Head
+              >
               <Table.Cell class="px-4 py-2.5">
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span
