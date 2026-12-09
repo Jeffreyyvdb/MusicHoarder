@@ -31,6 +31,7 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read
@@ -60,6 +61,8 @@ jobs:
     # (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/).
     # Under that image SwiftPM's sandbox-exec fails with "Bad CPU type in executable".
     runs-on: macos-26
+    # Default setup's Swift scans took about 15 minutes before they failed.
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read
