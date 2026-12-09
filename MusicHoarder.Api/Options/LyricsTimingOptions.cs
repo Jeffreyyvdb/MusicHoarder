@@ -4,7 +4,7 @@ namespace MusicHoarder.Api.Options;
 
 /// <summary>
 /// Configuration for lyrics timing validation — deciding whether a stored LRC's timestamps actually belong
-/// to the audio we hold, and correcting them when they are merely shifted.
+/// to the audio we hold, and shifting them when the evidence that they merely sit at one offset is overwhelming.
 ///
 /// The free arithmetic checks (<c>LyricsTimingValidator</c>) always run and are not configurable. What this
 /// section governs is the paid half: a short Whisper window per suspect song, and the budget that keeps it
@@ -68,9 +68,9 @@ public class LyricsTimingOptions
     public double OkToleranceSeconds { get; set; } = 1.5;
 
     /// <summary>
-    /// How tightly the per-line errors must agree before we call the drift a single constant offset and
-    /// simply shift the LRC. Errors that scatter more widely than this mean the LRC does not merely start
-    /// late, it runs at a different pace (a sped-up or extended edit), and shifting it would not fix it.
+    /// How tightly the per-word and per-line errors must agree before the probe treats them as one constant
+    /// offset. Errors that scatter more widely than this mean the LRC does not merely start late, it runs at a
+    /// different pace (a sped-up or extended edit), and shifting it would not fix it.
     /// </summary>
     [Range(0.2, 10.0)]
     public double ConstantOffsetSpreadSeconds { get; set; } = 2.0;
@@ -78,6 +78,14 @@ public class LyricsTimingOptions
     /// <summary>Below this many matched words the window said nothing useful and no verdict is recorded.</summary>
     [Range(3, 100)]
     public int MinMatchedWords { get; set; } = 8;
+
+    /// <summary>
+    /// The least share of the first window's heard words that must match the lyrics before a measured offset
+    /// is even considered for a shift. Below it the lyrics may belong to a different recording, and some
+    /// words lining up by chance is not enough to rewrite every timestamp on.
+    /// </summary>
+    [Range(0.0, 1.0)]
+    public double MinCorrectionConfidence { get; set; } = 0.5;
 
     /// <summary>Give up probing a song after this many attempts, so an unfixable row stops costing budget.</summary>
     [Range(1, 10)]
@@ -92,8 +100,8 @@ public class LyricsTimingOptions
     public bool ProbeUnconfirmedSongs { get; set; } = true;
 
     /// <summary>
-    /// Whether the sweep re-syncs a song by itself once a probe has found its timing drifting (wrong in a way
-    /// no single shift fixes). It runs the same full transcription and forced alignment as the "Sync with AI"
+    /// Whether the sweep re-syncs a song by itself once a probe has found its timing wrong in a way it would
+    /// not shift (drifting, or an offset it could not prove). It runs the same full transcription and forced alignment as the "Sync with AI"
     /// button, which keeps the song's official words and only re-times them, and makes that the version the
     /// player shows. Off means those songs wait for the button.
     /// </summary>
@@ -111,7 +119,9 @@ public class LyricsTimingOptions
     /// Most audio the probe pass sends in a rolling day. The probes and the AI sync pass share the background
     /// ceiling, and a probe sweep through an unprobed back catalogue would otherwise take all of it, leaving
     /// songs with no LRC at all waiting behind songs whose LRC is most likely fine. The default is two hundred
-    /// thirty-second windows; whatever the probes leave goes to AI sync.
+    /// thirty-second windows; whatever the probes leave goes to AI sync. A song is only started while the share
+    /// still covers two windows (a probe may need a second one to prove a shift), so a share below twice
+    /// <see cref="ProbeWindowSeconds"/> runs no probes at all.
     /// </summary>
     [Range(0, 10_000_000)]
     public int ProbeAudioSecondsPerDay { get; set; } = 6000;

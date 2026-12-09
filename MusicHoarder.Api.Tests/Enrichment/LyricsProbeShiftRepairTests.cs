@@ -759,6 +759,34 @@ public class LyricsProbeShiftRepairTests
     }
 
     [Fact]
+    public async Task this_builds_probe_lets_the_repair_apply_and_its_own_shifts_are_kept()
+    {
+        // This build's probe proves a shift before making it, so the repair may run here, and a shift this
+        // probe writes is not one the repair takes back.
+        var name = Guid.NewGuid().ToString("N");
+        await using (var db = CreateDbContext(name: name))
+        {
+            db.Songs.Add(ShiftedSong(1, offsetSeconds: 63.8));
+            db.Songs.Add(ShiftedSong(2, offsetSeconds: 15, probeVersion: LyricsTimingProbe.ShiftVersion));
+            await db.SaveChangesAsync();
+        }
+        await using var services = CommandServices(name);
+        var output = new StringWriter();
+
+        var applied = await LyricsProbeShiftRepairCommand.RunAsync(
+            services, new(Apply: true, ReportPath: null), output, CancellationToken.None);
+
+        Assert.Equal(0, applied);
+        Assert.DoesNotContain("refusing to --apply", output.ToString());
+        await using (var db = CreateDbContext(name: name))
+        {
+            var songs = await Reload(db);
+            Assert.Equal(Original, songs[1].SyncedLyrics);
+            Assert.Equal(15000, songs[2].LyricsSyncOffsetMs);
+        }
+    }
+
+    [Fact]
     public async Task a_stopped_run_keeps_what_it_did_and_reports_it_is_incomplete()
     {
         await using var db = CreateDbContext();

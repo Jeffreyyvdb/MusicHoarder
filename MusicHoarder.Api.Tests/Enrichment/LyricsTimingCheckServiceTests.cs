@@ -442,13 +442,166 @@ public class LyricsTimingCheckServiceTests : IDisposable
             AddSong(db, id, LyricsSyncStatus.Suspect);
         await db.SaveChangesAsync();
 
+        // A song is only started while the share still covers a probe's second window, so 90 seconds pays
+        // for two one-window probes (these songs are instrumental) and stops before a third could overrun it.
         var transcriber = new FakeTranscriber();
-        var service = NewService(db, transcriber, new LyricsTimingOptions { ProbeAudioSecondsPerDay = 60, ProbeWindowSeconds = 30 });
+        var service = NewService(db, transcriber, new LyricsTimingOptions { ProbeAudioSecondsPerDay = 90, ProbeWindowSeconds = 30 });
 
         await service.RunProbePassAsync(CancellationToken.None);
         Assert.False(await service.RunProbePassAsync(CancellationToken.None));
 
         Assert.Equal(2, transcriber.ClipCalls.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task a_probe_pass_never_spends_audio_it_does_not_account_for(bool useProbeDailyCap)
+    {
+        // A song whose LRC runs 15s early, with room for exactly one probe window: either in the probe pass's
+        // own daily share, or in the background hour. The pass must stay inside the share, and any audio it
+        // does spend must be recorded as an attempt, or the same song is picked (and paid for) again forever.
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
+        var texts = Enumerable.Range(0, 40)
+            .Select(i => string.Join(' ', Enumerable.Range(0, 5).Select(w => $"w{i}x{w}")))
+            .ToArray();
+        song.SyncedLyrics = LrcBuilder.Format(texts.Select((line, i) => (10 + i * 5.0, line)).ToList());
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (start, length) => texts.SelectMany((text, i) =>
+                text.Split(' ').Select((word, j) =>
+                    new TimedWord(word, 25 + i * 5 + j * 0.4, 25 + i * 5 + (j + 1) * 0.4)))
+                .Where(word => word.Start >= start && word.Start < start + length).ToList(),
+        };
+        var opts = new LyricsTimingOptions();
+        if (useProbeDailyCap)
+            opts.ProbeAudioSecondsPerDay = 30;
+        else
+            opts.AudioSecondsPerHour = 30;
+        var service = NewService(db, transcriber, opts);
+
+        await service.RunProbePassAsync(CancellationToken.None);
+
+        var spend = await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds);
+        if (useProbeDailyCap)
+            Assert.InRange(spend, 0, 30);
+        else
+            Assert.True(spend == 0 || song.LyricsSyncProbeAttempts > 0,
+                $"Spent {spend}s on a probe with {song.LyricsSyncProbeAttempts} recorded attempts.");
+    }
+
+    /// <summary>Forty five-word lines at 0:10, 0:15, …, every word unique, as a 220s song's LRC.</summary>
+    private static readonly string[] ProbeTexts = Enumerable.Range(0, 40)
+        .Select(i => string.Join(' ', Enumerable.Range(0, 5).Select(w => $"w{i}x{w}")))
+        .ToArray();
+
+    private static string ProbeLrc() => LrcBuilder.Format(ProbeTexts.Select((line, i) => (10 + i * 5.0, line)).ToList());
+
+    /// <summary>The words of <see cref="ProbeTexts"/> sung 15s after the LRC says, inside one window.</summary>
+    private static List<TimedWord> SungLate(double start, double length)
+        => ProbeTexts.SelectMany((text, i) => text.Split(' ').Select((word, j) =>
+                new TimedWord(word, 25 + i * 5 + j * 0.4, 25 + i * 5 + (j + 1) * 0.4)))
+            .Where(word => word.Start >= start && word.Start < start + length).ToList();
+
+    [Fact]
+    public async Task the_probe_share_also_bounds_paid_re_uploads()
+    {
+        // Each clip upload fails twice before it goes through, and each retry is a paid upload of its own. The
+        // probe pass's daily share is a ceiling on all of it, not only on the first upload of each window.
+        await using var db = CreateDbContext();
+        AddSong(db, 1, LyricsSyncStatus.Suspect);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber { ClipRetryCount = 2 };
+        var service = NewService(db, transcriber, new LyricsTimingOptions { ProbeAudioSecondsPerDay = 60 });
+        await service.RunProbePassAsync(CancellationToken.None);
+
+        var spend = await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds);
+        Assert.InRange(spend, 0, 60);
+    }
+
+    [Fact]
+    public async Task a_throttled_second_window_still_records_a_bounded_attempt()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
+        song.SyncedLyrics = ProbeLrc();
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (start, length) => start != 99
+                ? throw new TranscriptionRateLimitedException("Second window is throttled.", TimeSpan.FromMinutes(10))
+                : SungLate(start, length),
+        };
+        var service = NewService(db, transcriber, new LyricsTimingOptions { EnableAutoResync = false });
+
+        Assert.True(await service.RunProbePassAsync(CancellationToken.None));
+        var stored = await db.Songs.AsNoTracking().SingleAsync();
+        Assert.Equal(LyricsSyncStatus.Suspect, stored.LyricsSyncStatus);
+        Assert.Equal(1, stored.LyricsSyncProbeAttempts);
+        Assert.Equal(30, await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds));
+    }
+
+    [Fact]
+    public async Task verdicts_already_paid_for_survive_a_cancelled_batch()
+    {
+        // Shutdown arrives just as the second song's window comes back. Both windows were listened to and
+        // paid for; both verdicts and attempts must be on disk, or they are bought again after the restart.
+        await using var db = CreateDbContext();
+        for (var id = 1; id <= 3; id++)
+            AddSong(db, id, LyricsSyncStatus.Suspect);
+        await db.SaveChangesAsync();
+
+        using var cts = new CancellationTokenSource();
+        var calls = 0;
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (_, _) =>
+            {
+                if (++calls == 2)
+                    cts.Cancel();
+                return [];
+            },
+        };
+        var service = NewService(db, transcriber, new LyricsTimingOptions());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunProbePassAsync(cts.Token));
+
+        var attempts = await db.Songs.AsNoTracking().Where(s => s.LyricsSyncProbeAttempts > 0).CountAsync();
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task a_shutdown_during_the_second_window_keeps_the_first_windows_verdict()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Ok, durationSeconds: 220);
+        song.SyncedLyrics = ProbeLrc();
+        await db.SaveChangesAsync();
+
+        using var cts = new CancellationTokenSource();
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (start, length) =>
+            {
+                if (start == 99)
+                    return SungLate(start, length);
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            },
+        };
+        var service = NewService(db, transcriber, new LyricsTimingOptions { EnableAutoResync = false });
+
+        try { await service.RunProbePassAsync(cts.Token); }
+        catch (OperationCanceledException) { }
+
+        var stored = await db.Songs.AsNoTracking().SingleAsync();
+        Assert.Equal(1, stored.LyricsSyncProbeAttempts);
+        Assert.Equal(LyricsSyncStatus.Suspect, stored.LyricsSyncStatus);
     }
 
     // --- AI sync pass ---
@@ -1123,6 +1276,9 @@ public class LyricsTimingCheckServiceTests : IDisposable
         public string? HeardPlain { get; init; }
         public Action<SongMetadata>? During { get; init; }
         public Exception? Throw { get; init; }
+        public Func<double, double, List<TimedWord>>? ClipWords { get; init; }
+        /// <summary>How many paid re-uploads each clip makes before it succeeds.</summary>
+        public int ClipRetryCount { get; init; }
         public List<string> ClipCalls { get; } = [];
         public List<string> FullCalls { get; } = [];
 
@@ -1141,12 +1297,14 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         // An instrumental window: the probe records an attempt with an inconclusive verdict, which is all the
         // probe-pass tests need to see which songs were listened to.
-        public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
+        public async Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
             string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
         {
             ClipCalls.Add(audioFilePath);
-            return Task.FromResult<IReadOnlyList<TimedWord>>([]);
+            for (var i = 0; i < ClipRetryCount; i++)
+                await beforeRetry!(ct);
+            return ClipWords?.Invoke(startSeconds, lengthSeconds) ?? [];
         }
     }
 }
