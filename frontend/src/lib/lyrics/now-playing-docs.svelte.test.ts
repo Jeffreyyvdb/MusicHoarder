@@ -1,0 +1,183 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createAiLyrics } from './ai-lyrics.svelte';
+import { createNowPlayingLyricsDocs } from './now-playing-docs.svelte';
+import type { ApiSong, TrackLyricsResponse } from '#lib/api-client.ts';
+
+vi.mock('svelte-sonner', () => ({ toast: vi.fn() }));
+
+/**
+ * Now Playing follows playback, so one panel, one AI state and two documents serve song after
+ * song. Its own effects and those of the LyricsPanels showing the documents all fire on a song
+ * change, and Svelte runs the child panel's first. Each test plays those effects by hand, in that
+ * order, and checks that what ends up on screen belongs to the song on screen.
+ */
+
+const flagsOnly = (id: number): ApiSong =>
+  ({
+    id,
+    fileName: `track-${id}.flac`,
+    title: `Track ${id}`,
+    hasSyncedLyrics: true,
+    lyricsStatus: 'Fetched'
+  }) as ApiSong;
+
+type Order = 'child first' | 'parent first';
+const orders: Order[] = ['child first', 'parent first'];
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+function setup(opts: {
+  fetch: (id: number) => Promise<TrackLyricsResponse>;
+  remembered?: (id: number) => TrackLyricsResponse | undefined;
+}) {
+  let song = $state(flagsOnly(1));
+  const fetchTrackLyrics = vi.fn(opts.fetch);
+  const ai = createAiLyrics({
+    song: () => song,
+    isOwner: () => true,
+    lyricsFeatureEnabled: () => true,
+    translationFeatureEnabled: () => true,
+    api: {
+      fetchTrackLyrics,
+      lastFetchedTrackLyrics: opts.remembered,
+      transcribeSongLyrics: vi.fn(),
+      translateSongLyrics: vi.fn(),
+      setPreferredLyricsSource: vi.fn()
+    }
+  });
+  const { lrclibDoc, aiDoc } = createNowPlayingLyricsDocs({
+    song: () => song,
+    ai,
+    api: {
+      fetchTrackLyrics,
+      lastFetchedTrackLyrics: opts.remembered,
+      recheckSongLyrics: vi.fn(),
+      verifyLyricsTiming: vi.fn()
+    }
+  });
+  /** The child LyricsPanels' effects, then TrackPanel's, in the order Svelte runs them. */
+  const songChanged = (next: ApiSong) => {
+    song = next;
+    lrclibDoc.syncToSong();
+    lrclibDoc.ensureLoaded();
+    aiDoc.syncToSong();
+    ai.syncToSong();
+    lrclibDoc.syncToSong();
+    lrclibDoc.ensureLoaded();
+    aiDoc.syncToSong();
+  };
+  /** The same effects with TrackPanel's first, as when nothing else is mounted yet. */
+  const openParentFirst = () => {
+    ai.syncToSong();
+    lrclibDoc.syncToSong();
+    lrclibDoc.ensureLoaded();
+    aiDoc.syncToSong();
+  };
+  /** Effects whose inputs changed when an answer landed. */
+  const rerun = () => {
+    lrclibDoc.syncToSong();
+    lrclibDoc.ensureLoaded();
+    aiDoc.syncToSong();
+  };
+  return {
+    ai,
+    lrclibDoc,
+    aiDoc,
+    fetchTrackLyrics,
+    songChanged,
+    rerun,
+    open: (order: Order) => (order === 'child first' ? songChanged(song) : openParentFirst())
+  };
+}
+
+describe('createNowPlayingLyricsDocs', () => {
+  it("shows each song's own LRCLIB lyrics when skipping, never the previous song's", async () => {
+    const synced: Record<number, string | undefined> = {
+      1: '[00:01.00] song one',
+      2: '[00:01.00] song two',
+      3: undefined,
+      4: '[00:01.00] song four'
+    };
+    const { lrclibDoc, songChanged, rerun, open } = setup({
+      fetch: async (id) => ({
+        id,
+        lyricsStatus: synced[id] ? 'Fetched' : 'NotFound',
+        synced: synced[id]
+      })
+    });
+    open('child first');
+    await flushMicrotasks();
+    expect(lrclibDoc.synced).toBe(synced[1]);
+    for (const id of [2, 3, 4]) {
+      songChanged(flagsOnly(id));
+      await flushMicrotasks();
+      rerun();
+      await flushMicrotasks();
+      expect(lrclibDoc.synced).toBe(synced[id]);
+    }
+  });
+
+  it("never puts the previous song's transcript under the next song, even one that looks the same", async () => {
+    // Same timestamp and same text lengths: the AI document's key would not tell them apart.
+    const transcript = (id: number): TrackLyricsResponse => ({
+      id,
+      lyricsStatus: 'Fetched',
+      synced: '[00:01.00] official',
+      transcribedSynced: id === 1 ? '[00:01.00] aaaa' : '[00:01.00] bbbb',
+      transcribedAtUtc: '2026-01-01T00:00:00Z',
+      preferredLyricsSource: 'Transcribed'
+    });
+    const { ai, aiDoc, songChanged, open } = setup({
+      fetch: async (id) => transcript(id),
+      remembered: (id) => (id === 2 ? transcript(2) : undefined)
+    });
+    open('child first');
+    await flushMicrotasks();
+    open('child first');
+    expect(aiDoc.synced).toBe('[00:01.00] aaaa');
+    songChanged(flagsOnly(2));
+    expect(ai.showAiInViewer).toBe(true);
+    expect(aiDoc.synced).toBe('[00:01.00] bbbb');
+  });
+
+  it.each(orders)(
+    'carries the fresh answer’s source and timing verdict after a remembered one (%s)',
+    async (order) => {
+      const answer: TrackLyricsResponse = {
+        id: 1,
+        lyricsStatus: 'Fetched',
+        synced: '[00:01.00] words',
+        lyricsOrigin: 'Genius',
+        geniusSongId: 42,
+        lyricsSyncStatus: 'Suspect',
+        lyricsSyncIssue: 'Lines run 4s early.'
+      };
+      const { lrclibDoc, open } = setup({
+        fetch: async () => answer,
+        remembered: () => ({ ...answer, lyricsSyncStatus: null, lyricsSyncIssue: null })
+      });
+      open(order);
+      expect(lrclibDoc.synced).toBe('[00:01.00] words');
+      await flushMicrotasks();
+      expect(lrclibDoc.origin).toBe('genius');
+      expect(lrclibDoc.geniusSongId).toBe(42);
+      expect(lrclibDoc.syncStatus).toBe('Suspect');
+      expect(lrclibDoc.syncIssue).toBe('Lines run 4s early.');
+    }
+  );
+
+  it.each(orders)('drops remembered lyrics once the fresh fetch is refused (%s)', async (order) => {
+    const { lrclibDoc, open } = setup({
+      fetch: async () => {
+        throw Object.assign(new Error('gone'), { status: 404 });
+      },
+      remembered: (id) => ({ id, lyricsStatus: 'Fetched', synced: '[00:01.00] remembered' })
+    });
+    open(order);
+    expect(lrclibDoc.synced).toBe('[00:01.00] remembered');
+    await flushMicrotasks();
+    expect(lrclibDoc.synced).toBeUndefined();
+  });
+});

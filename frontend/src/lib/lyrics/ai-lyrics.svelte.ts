@@ -92,6 +92,61 @@ const realApi: AiLyricsApi = {
 
 export type AiLyrics = ReturnType<typeof createAiLyrics>;
 
+/** What the AI state knows about one song. `songId` is null before the first song is synced. */
+type SongState = {
+  songId: number | null;
+  /** The song's own lyrics answer has arrived, or was refused. */
+  settled: boolean;
+  /**
+   * What the song's own lyrics response said about its official lyrics. It is fresher than the
+   * library row, which the background AI sync and the lyrics re-check can outdate, so it wins once
+   * it lands.
+   */
+  official: {
+    status: LyricsStatus | null;
+    hasLyrics: boolean;
+    synced: string | undefined;
+    plain: string | undefined;
+    isInstrumental: boolean | undefined;
+  } | null;
+  transcription: AiTranscription | null;
+  /** Non-null when the stored LRC's timestamps were repaired by a measured offset. */
+  syncOffsetMs: number | null;
+  /** Which version the big synced viewer shows when both exist. */
+  preferredSource: LyricsSource;
+  showCompare: boolean;
+  preferSaving: boolean;
+  translation: AiTranslation | null;
+  lyricsView: LyricsViewMode;
+  /**
+   * True when the stored translation was generated from lyrics that have since changed. Actions
+   * that change the display lyrics (a preferred-source flip) regenerate it.
+   */
+  translationStale: boolean;
+  /** Progress of the combined "Enhance with AI" run: the stage in flight, then the outcome banner. */
+  enhanceState: EnhanceState;
+  enhanceError: string | null;
+};
+
+/** A song's state before anything about it has been fetched: only its library row is known. */
+function freshState(song: ApiSong | null): SongState {
+  return {
+    songId: song?.id ?? null,
+    settled: false,
+    official: null,
+    transcription: null,
+    syncOffsetMs: null,
+    preferredSource: song?.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib',
+    showCompare: false,
+    preferSaving: false,
+    translation: null,
+    lyricsView: 'original',
+    translationStale: false,
+    enhanceState: 'idle',
+    enhanceError: null
+  };
+}
+
 /**
  * The AI-lyrics subsystem of the track panel: the "Enhance with AI" two-stage run
  * (transcribe/re-sync, then pronunciation + translation), which lyrics document the
@@ -120,18 +175,6 @@ export function createAiLyrics(opts: {
   const lyricsFeatureEnabled = $derived(opts.lyricsFeatureEnabled());
   const translationFeatureEnabled = $derived(opts.translationFeatureEnabled());
 
-  // --- AI lyrics: one action, two stages ---
-  //
-  // "Enhance with AI" runs the transcription (which re-times the song's own official lyrics when it
-  // has them, so it doubles as a re-sync) and then the pronunciation + translation, in one click.
-  // The two server calls stay separate so the first result lands on screen while the second runs.
-  let transcription = $state<AiTranscription | null>(null);
-  /** Non-null when the stored LRC's timestamps were repaired by a measured offset. */
-  let syncOffsetMs = $state<number | null>(null);
-  // Which version the big synced viewer shows when both exist, the compare-view toggle, and save state.
-  let preferredSource = $state<LyricsSource>('lrclib');
-  let showCompare = $state(false);
-  let preferSaving = $state(false);
   // Plain (non-reactive) guards so re-syncing on song change can't loop the caller's effect.
   let loadedForSongId: number | null = null;
   // The song and its lyric flags as last fetched for: a library refresh that changes the flags (the
@@ -140,45 +183,30 @@ export function createAiLyrics(opts: {
   // Bumped by every write of the AI lyrics from an action, so a load that was already in flight
   // (older than that write) does not put the previous state back. Plain, not $state.
   let edits = 0;
-
-  let translation = $state<AiTranslation | null>(null);
-  let lyricsView = $state<LyricsViewMode>('original');
-  // True when the stored translation was generated from lyrics that have since changed. Actions
-  // that change the display lyrics (a preferred-source flip) regenerate it.
-  let translationStale = $state(false);
-
-  // Shared progress for the combined run: which stage is in flight, plus the outcome banner.
-  let enhanceState = $state<EnhanceState>('idle');
-  let enhanceError = $state<string | null>(null);
   let enhanceTimer: ReturnType<typeof setTimeout> | null = null;
-  const enhanceBusy = $derived(enhanceState === 'transcribing' || enhanceState === 'translating');
+
+  // Everything known about one song lives in one object that names the song, and `syncToSong()`
+  // starts a fresh one when the song changes. `song` moves before that runs, and effects that run in
+  // between (a child LyricsPanel's, which Svelte runs before its owner's) copy what the getters say
+  // into the new song's documents. So the getters read `shown`, which is the clean state of the song
+  // on screen until its own state exists — never the previous song's.
+  let own = $state<SongState>(freshState(null));
+  const shown = $derived(own.songId === song.id ? own : freshState(song));
+  const fetchedOfficial = $derived(shown.official);
+  const enhanceBusy = $derived(
+    shown.enhanceState === 'transcribing' || shown.enhanceState === 'translating'
+  );
 
   /** Clears the success/error banner after a beat; cancels any pending reset first. */
   function settleEnhance(ms: number) {
     if (enhanceTimer) clearTimeout(enhanceTimer);
     enhanceTimer = setTimeout(() => {
       enhanceTimer = null;
-      enhanceState = 'idle';
-      enhanceError = null;
+      own.enhanceState = 'idle';
+      own.enhanceError = null;
     }, ms);
   }
 
-  // What this song's own lyrics response said about its official lyrics. It is fresher than the library row,
-  // which the background AI sync and the lyrics re-check can outdate, so it wins once it lands.
-  let fetchedOfficialState = $state<{
-    songId: number;
-    status: LyricsStatus | null;
-    hasLyrics: boolean;
-    synced: string | undefined;
-    plain: string | undefined;
-    isInstrumental: boolean | undefined;
-  } | null>(null);
-  // Only an answer for the song on screen counts. `song` moves before `syncToSong()` clears the old
-  // answer, and effects that run in between (a child LyricsPanel's, which Svelte runs before this
-  // panel's own) would otherwise copy the previous song's lyrics into the new song's document.
-  const fetchedOfficial = $derived(
-    fetchedOfficialState?.songId === song.id ? fetchedOfficialState : null
-  );
   const lyricsStatus = $derived(
     (fetchedOfficial?.status ?? song.lyricsStatus ?? 'NotFetched') as LyricsStatus
   );
@@ -193,8 +221,10 @@ export function createAiLyrics(opts: {
       : isConfirmedInstrumental(song)
   );
 
-  const translationIsEnglish = $derived(translation != null && isAlreadyEnglish(translation));
-  const hasTranslation = $derived(translation != null && !translationIsEnglish);
+  const translationIsEnglish = $derived(
+    shown.translation != null && isAlreadyEnglish(shown.translation)
+  );
+  const hasTranslation = $derived(shown.translation != null && !translationIsEnglish);
 
   // What the single AI action can actually do for this track. Translation needs lyrics to work from,
   // which stage 1 may itself have just produced — hence the `transcription` term, read fresh between
@@ -206,10 +236,10 @@ export function createAiLyrics(opts: {
     isOwner &&
       translationFeatureEnabled &&
       !confirmedInstrumental &&
-      (hasLyrics || transcription != null)
+      (hasLyrics || shown.transcription != null)
   );
   const canEnhance = $derived(canTranscribe || canTranslate);
-  const hasAiOutput = $derived(transcription != null || translation != null);
+  const hasAiOutput = $derived(shown.transcription != null || shown.translation != null);
 
   // The button says what this particular track will get, since either half can be unconfigured.
   const enhanceLabel = $derived.by(() => {
@@ -220,13 +250,13 @@ export function createAiLyrics(opts: {
   });
 
   // Comparison only makes sense once an AI transcription exists alongside LRCLIB lyrics.
-  const canCompare = $derived(lyricsFeatureEnabled && transcription != null && hasLyrics);
-  const comparing = $derived(showCompare && canCompare);
+  const canCompare = $derived(lyricsFeatureEnabled && shown.transcription != null && hasLyrics);
+  const comparing = $derived(shown.showCompare && canCompare);
   // The big synced viewer shows the AI version when it's the chosen default (or it's all we have).
   const showAiInViewer = $derived(
     lyricsFeatureEnabled &&
-      transcription != null &&
-      (!hasLyrics || preferredSource === 'transcribed')
+      shown.transcription != null &&
+      (!hasLyrics || shown.preferredSource === 'transcribed')
   );
 
   // Secondary document stacked under the original lines, picked by the current lyrics view. The
@@ -234,15 +264,15 @@ export function createAiLyrics(opts: {
   // split, and a STALE document (generated from since-changed lyrics) is never stacked — its lines
   // would misalign with what's on screen.
   const secondarySynced = $derived.by(() => {
-    if (comparing || !hasTranslation || translationStale) return undefined;
-    if (lyricsView === 'pronunciation') return translation?.romanizedSynced;
-    if (lyricsView === 'translation') return translation?.translatedSynced;
+    if (comparing || !hasTranslation || shown.translationStale) return undefined;
+    if (shown.lyricsView === 'pronunciation') return shown.translation?.romanizedSynced;
+    if (shown.lyricsView === 'translation') return shown.translation?.translatedSynced;
     return undefined;
   });
   const secondaryPlain = $derived.by(() => {
-    if (comparing || !hasTranslation || translationStale) return undefined;
-    if (lyricsView === 'pronunciation') return translation?.romanizedPlain;
-    if (lyricsView === 'translation') return translation?.translatedPlain;
+    if (comparing || !hasTranslation || shown.translationStale) return undefined;
+    if (shown.lyricsView === 'pronunciation') return shown.translation?.romanizedPlain;
+    if (shown.lyricsView === 'translation') return shown.translation?.translatedPlain;
     return undefined;
   });
 
@@ -252,9 +282,9 @@ export function createAiLyrics(opts: {
   const viewerProvenance = $derived(
     computeLyricsProvenance({
       showingTranscription: showAiInViewer,
-      alignedToReference: transcription?.alignedToReference === true,
+      alignedToReference: shown.transcription?.alignedToReference === true,
       hasSyncedLyrics: song.hasSyncedLyrics === true,
-      syncOffsetMs
+      syncOffsetMs: shown.syncOffsetMs
     })
   );
 
@@ -265,22 +295,24 @@ export function createAiLyrics(opts: {
       showingTranscription: false,
       alignedToReference: false,
       hasSyncedLyrics: song.hasSyncedLyrics === true,
-      syncOffsetMs
+      syncOffsetMs: shown.syncOffsetMs
     })
   );
   const aiProvenance = $derived(
     computeLyricsProvenance({
       showingTranscription: true,
-      alignedToReference: transcription?.alignedToReference === true,
+      alignedToReference: shown.transcription?.alignedToReference === true,
       hasSyncedLyrics: song.hasSyncedLyrics === true,
-      syncOffsetMs
+      syncOffsetMs: shown.syncOffsetMs
     })
   );
 
   // The mobile lyrics card / fullscreen overlay present the same source as the big viewer.
   const expandable = $derived(
     !confirmedInstrumental &&
-      (showAiInViewer ? Boolean(transcription?.synced || transcription?.plain) : hasLyrics)
+      (showAiInViewer
+        ? Boolean(shown.transcription?.synced || shown.transcription?.plain)
+        : hasLyrics)
   );
 
   // Every LyricsPanel showing "the viewer's lyrics" (mobile card, desktop theater, fullscreen
@@ -288,11 +320,11 @@ export function createAiLyrics(opts: {
   const viewerDoc = $derived.by<ViewerLyricsDoc>(() => {
     if (showAiInViewer) {
       return {
-        synced: transcription?.synced,
-        plain: transcription?.plain,
+        synced: shown.transcription?.synced,
+        plain: shown.transcription?.plain,
         status: 'Fetched',
-        hasSynced: Boolean(transcription?.synced),
-        hasPlain: Boolean(transcription?.plain)
+        hasSynced: Boolean(shown.transcription?.synced),
+        hasPlain: Boolean(shown.transcription?.plain)
       };
     }
     return {
@@ -306,20 +338,24 @@ export function createAiLyrics(opts: {
   // {#key} value for those panels: remounts when the shown source (or a fresh transcription's
   // timestamp) or the stacked view changes.
   const viewerKey = $derived(
-    `${showAiInViewer ? `ai-${transcription?.at}` : 'lrclib'}-${lyricsView}`
+    `${showAiInViewer ? `ai-${shown.transcription?.at}` : 'lrclib'}-${shown.lyricsView}`
   );
 
-  /** Stage 1 — transcribe/re-sync the audio and reflect the server's (possibly promoted) default. */
   /** Whether `id` is still the song on screen: the prop can move before `syncToSong` has run. */
   function showing(id: number): boolean {
     return song.id === id && loadedForSongId === id;
   }
 
+  // "Enhance with AI" runs the transcription (which re-times the song's own official lyrics when it
+  // has them, so it doubles as a re-sync) and then the pronunciation + translation, in one click.
+  // The two server calls stay separate so the first result lands on screen while the second runs.
+
+  /** Stage 1 — transcribe/re-sync the audio and reflect the server's (possibly promoted) default. */
   async function runTranscribe(id: number) {
     const r = await api.transcribeSongLyrics(id);
     if (!showing(id)) return; // another song is on screen now
     edits += 1;
-    transcription = {
+    own.transcription = {
       synced: r.synced ?? undefined,
       plain: r.plain ?? undefined,
       model: r.model ?? undefined,
@@ -329,11 +365,11 @@ export function createAiLyrics(opts: {
     // A re-sync of the song's own official lyrics is promoted server-side; mirror that here so the
     // viewer shows the freshly-timed version straight away.
     if (r.preferredLyricsSource) {
-      preferredSource = r.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
+      own.preferredSource = r.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
     }
     // The new lyrics may have replaced the text an existing pronunciation/translation was generated
     // from. Stage 2 regenerates it either way; this just keeps the mismatched doc off screen.
-    if (translation != null) translationStale = r.lyricsTranslationStale === true;
+    if (own.translation != null) own.translationStale = r.lyricsTranslationStale === true;
   }
 
   /** Stage 2 — pronunciation + English translation of whatever stage 1 left on screen. */
@@ -341,7 +377,7 @@ export function createAiLyrics(opts: {
     const r = await api.translateSongLyrics(id);
     if (!showing(id)) return;
     edits += 1;
-    translation = {
+    const translation: AiTranslation = {
       romanizedSynced: r.romanizedSynced ?? undefined,
       romanizedPlain: r.romanizedPlain ?? undefined,
       translatedSynced: r.translatedSynced ?? undefined,
@@ -350,44 +386,45 @@ export function createAiLyrics(opts: {
       model: r.model ?? undefined,
       at: r.lyricsTranslatedAtUtc ?? undefined
     };
-    if (lyricsView === 'original' && (r.romanizedSynced || r.romanizedPlain)) {
-      lyricsView = 'pronunciation'; // show the fresh result right away
+    own.translation = translation;
+    if (own.lyricsView === 'original' && (r.romanizedSynced || r.romanizedPlain)) {
+      own.lyricsView = 'pronunciation'; // show the fresh result right away
     }
-    translationStale = false;
+    own.translationStale = false;
     // Nothing to show for an English song, so the answer is a passing note, not a status line.
     if (isAlreadyEnglish(translation)) toast('Lyrics are already in English.');
   }
 
   return {
     get transcription() {
-      return transcription;
+      return shown.transcription;
     },
     get translation() {
-      return translation;
+      return shown.translation;
     },
     get translationStale() {
-      return translationStale;
+      return shown.translationStale;
     },
     get syncOffsetMs() {
-      return syncOffsetMs;
+      return shown.syncOffsetMs;
     },
     get preferredSource() {
-      return preferredSource;
+      return shown.preferredSource;
     },
     get lyricsView() {
-      return lyricsView;
+      return shown.lyricsView;
     },
     get showCompare() {
-      return showCompare;
+      return shown.showCompare;
     },
     get preferSaving() {
-      return preferSaving;
+      return shown.preferSaving;
     },
     get enhanceState() {
-      return enhanceState;
+      return shown.enhanceState;
     },
     get enhanceError() {
-      return enhanceError;
+      return shown.enhanceError;
     },
     get enhanceBusy() {
       return enhanceBusy;
@@ -399,6 +436,10 @@ export function createAiLyrics(opts: {
     /** The song is marked instrumental, by LRCLIB or the AI, by the freshest answer the app has. */
     get isInstrumental() {
       return fetchedOfficial?.isInstrumental ?? song.isInstrumental === true;
+    },
+    /** This song's own lyrics answer has arrived (or was refused), so `hasLyrics` is the server's word. */
+    get lyricsSettled() {
+      return shown.settled;
     },
     /**
      * The official lyrics from the song's own lyrics response, once it lands (null before, and for a guest,
@@ -471,11 +512,11 @@ export function createAiLyrics(opts: {
     },
 
     setLyricsView(view: LyricsViewMode) {
-      lyricsView = view;
+      own.lyricsView = view;
     },
 
     toggleCompare() {
-      showCompare = !showCompare;
+      own.showCompare = !own.showCompare;
     },
 
     /**
@@ -502,8 +543,8 @@ export function createAiLyrics(opts: {
       fetchedForKey = key;
       // Sets every field from the answer, so a fresh fetch also clears what a remembered one had.
       const apply = (d: TrackLyricsResponse) => {
-        fetchedOfficialState = {
-          songId: id,
+        own.settled = true;
+        own.official = {
           status: (d.lyricsStatus as LyricsStatus | undefined) ?? null,
           hasLyrics: Boolean(d.synced) || Boolean(d.plain) || d.lyricsStatus === 'Fetched',
           // The grantee response carries the displayed words, not the official ones; only the owner's does.
@@ -512,7 +553,7 @@ export function createAiLyrics(opts: {
           isInstrumental: d.isInstrumental ?? undefined
         };
         // LRCLIB's instrumental verdict outranks a transcript made before it, which the server keeps.
-        transcription =
+        own.transcription =
           d.lyricsStatus !== 'Instrumental' && (d.transcribedSynced || d.transcribedPlain)
             ? {
                 synced: d.transcribedSynced ?? undefined,
@@ -522,11 +563,11 @@ export function createAiLyrics(opts: {
                 alignedToReference: d.transcriptionAlignedToReference === true
               }
             : null;
-        syncOffsetMs = d.lyricsSyncOffsetMs ?? null;
+        own.syncOffsetMs = d.lyricsSyncOffsetMs ?? null;
         // Nothing is shown for an instrumental, so neither is a translation of it.
         const translated =
           d.lyricsTranslationStatus === 'Completed' && d.lyricsStatus !== 'Instrumental';
-        translation = translated
+        own.translation = translated
           ? {
               romanizedSynced: d.romanizedSynced ?? undefined,
               romanizedPlain: d.romanizedPlain ?? undefined,
@@ -537,28 +578,19 @@ export function createAiLyrics(opts: {
               at: d.lyricsTranslatedAtUtc ?? undefined
             }
           : null;
-        translationStale = translated && d.lyricsTranslationStale === true;
+        own.translationStale = translated && d.lyricsTranslationStale === true;
         // The server may have promoted or demoted the AI version since the library was loaded. A flip the
         // listener is saving right now wins.
-        if (d.preferredLyricsSource && !preferSaving)
-          preferredSource = d.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
+        if (d.preferredLyricsSource && !own.preferSaving)
+          own.preferredSource =
+            d.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
       };
       if (loadedForSongId !== id) {
         loadedForSongId = id;
-        fetchedOfficialState = null;
-        transcription = null;
-        syncOffsetMs = null;
-        showCompare = false;
-        translation = null;
-        lyricsView = 'original';
-        translationStale = false;
+        own = freshState(current);
         // A pending banner reset from the previous song must not fire onto this one's fresh state.
         if (enhanceTimer) clearTimeout(enhanceTimer);
         enhanceTimer = null;
-        enhanceState = 'idle';
-        enhanceError = null;
-        preferredSource =
-          current.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
         const last = api.lastFetchedTrackLyrics?.(id);
         if (last) apply(last);
       }
@@ -569,12 +601,17 @@ export function createAiLyrics(opts: {
         .fetchTrackLyrics(id)
         .then((d) => {
           if (stillWanted()) apply(d);
+          else if (loadedForSongId === id) own.settled = true;
         })
         .catch((err: unknown) => {
+          if (loadedForSongId === id) own.settled = true;
           if (!stillWanted() || !isRefusal(err)) return;
-          transcription = null;
-          translation = null;
-          translationStale = false;
+          // Gone, or no longer ours to read: nothing a remembered answer said still stands.
+          own.official = null;
+          own.transcription = null;
+          own.syncOffsetMs = null;
+          own.translation = null;
+          own.translationStale = false;
         });
     },
 
@@ -586,16 +623,17 @@ export function createAiLyrics(opts: {
      * pass/fail.
      */
     async enhance() {
-      if (enhanceBusy) return;
-      if (enhanceTimer) clearTimeout(enhanceTimer);
-      enhanceTimer = null;
-      enhanceError = null;
-
       // The run belongs to the song it started on: `song` follows whatever is on screen.
       const id = song.id;
+      if (enhanceBusy || !showing(id)) return;
+      const state = own;
+      if (enhanceTimer) clearTimeout(enhanceTimer);
+      enhanceTimer = null;
+      state.enhanceError = null;
+
       let transcribeFailure: string | null = null;
       if (canTranscribe) {
-        enhanceState = 'transcribing';
+        state.enhanceState = 'transcribing';
         try {
           await runTranscribe(id);
         } catch (err) {
@@ -606,7 +644,7 @@ export function createAiLyrics(opts: {
 
       let translateFailure: string | null = null;
       if (canTranslate) {
-        enhanceState = 'translating';
+        state.enhanceState = 'translating';
         try {
           await runTranslate(id);
         } catch (err) {
@@ -622,21 +660,23 @@ export function createAiLyrics(opts: {
         ? `Couldn't re-sync the lyrics. ${transcribeFailure}`
         : translateFailure;
       if (failure) {
-        enhanceState = 'error';
-        enhanceError = failure;
+        state.enhanceState = 'error';
+        state.enhanceError = failure;
         return;
       }
-      enhanceState = 'success';
+      state.enhanceState = 'success';
       settleEnhance(3000);
     },
 
     /** Choose the player default; optimistic, reverting on failure, regenerating a stale translation. */
     async setPreferred(source: LyricsSource) {
-      if (preferredSource === source || preferSaving) return;
-      const previous = preferredSource;
-      preferredSource = source; // optimistic
-      preferSaving = true;
       const id = song.id;
+      if (!showing(id)) return;
+      const state = own;
+      if (state.preferredSource === source || state.preferSaving) return;
+      const previous = state.preferredSource;
+      state.preferredSource = source; // optimistic
+      state.preferSaving = true;
       try {
         const r = await api.setPreferredLyricsSource(id, source);
         if (!showing(id)) return; // another song is on screen now
@@ -644,28 +684,28 @@ export function createAiLyrics(opts: {
         // The flip changed which lyrics are displayed — regenerate a now-stale translation so the
         // stacked pronunciation/translation always matches what's on screen. (False also syncs:
         // flipping back to the source the translation was generated from makes it fresh again.)
-        if (translation != null) {
-          translationStale = r.lyricsTranslationStale === true;
-          if (translationStale && !enhanceBusy) {
-            enhanceState = 'translating';
+        if (state.translation != null) {
+          state.translationStale = r.lyricsTranslationStale === true;
+          if (state.translationStale && !enhanceBusy) {
+            state.enhanceState = 'translating';
             void runTranslate(id)
               .then(() => {
                 if (!showing(id)) return;
-                enhanceState = 'success';
+                state.enhanceState = 'success';
                 settleEnhance(3000);
               })
               .catch((err) => {
                 if (!showing(id)) return;
-                enhanceState = 'error';
-                enhanceError = err instanceof Error ? err.message : 'Translation failed';
+                state.enhanceState = 'error';
+                state.enhanceError = err instanceof Error ? err.message : 'Translation failed';
                 settleEnhance(6000);
               });
           }
         }
       } catch {
-        if (showing(id)) preferredSource = previous; // revert on failure
+        if (showing(id)) state.preferredSource = previous; // revert on failure
       } finally {
-        preferSaving = false;
+        state.preferSaving = false;
       }
     }
   };

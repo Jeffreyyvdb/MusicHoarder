@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   fetchTrackLyrics,
   lastFetchedTrackLyrics,
+  resetTrackLyrics,
   transcribeSongLyrics,
   type TrackLyricsResponse
 } from './api-client';
@@ -94,5 +95,25 @@ describe('the remembered track lyrics', () => {
     refuseOld(json({ error: 'Forbidden' }, 403));
     await expect(old).rejects.toThrow();
     expect(lastFetchedTrackLyrics(4)?.synced).toBe('[00:01.00] new');
+  });
+
+  it('forgets every answer at sign-out, including a read still on its way', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(lyrics(5, '[00:01.00] previous account')))
+    );
+    await fetchTrackLyrics(5);
+    let answer!: (r: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    );
+    const pending = fetchTrackLyrics(6);
+
+    resetTrackLyrics();
+    expect(lastFetchedTrackLyrics(5)).toBeUndefined();
+    answer(json(lyrics(6, '[00:01.00] previous account')));
+    await pending;
+    expect(lastFetchedTrackLyrics(6)).toBeUndefined();
   });
 });
