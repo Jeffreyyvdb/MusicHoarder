@@ -8,7 +8,7 @@ vi.mock('#lib/api-client.ts', () => ({
   removePushSubscription: (...args: unknown[]) => removePushSubscription(...args)
 }));
 
-import { disablePush } from './web-push.ts';
+import { disablePush, forgetPushOnSignOut } from './web-push.ts';
 
 function makeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -63,5 +63,12 @@ describe('disablePush', () => {
     await disablePush('user-1');
     expect(removePushSubscription).toHaveBeenCalledWith('https://push.example/sub-1');
     expect(localStorage.getItem(prefKey)).toBe('off');
+  });
+
+  it('lets sign-out go ahead when the server cannot be told', async () => {
+    removePushSubscription.mockRejectedValueOnce(new Error('Server unreachable'));
+
+    await expect(forgetPushOnSignOut()).resolves.toBeUndefined();
+    expect(removePushSubscription).toHaveBeenCalledWith('https://push.example/sub-1');
   });
 });

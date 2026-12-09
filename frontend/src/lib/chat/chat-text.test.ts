@@ -9,6 +9,8 @@ import {
   linkSegments,
   mergeMessages,
   messagePreview,
+  quoteText,
+  replyCaption,
   seenMessageId,
   sharedLink,
   startsDay
@@ -88,6 +90,59 @@ describe('linkCaption', () => {
     expect(linkCaption({ url: 'https://www.example.com/a', provider: null, kind: null })).toBe(
       'example.com'
     );
+  });
+});
+
+describe('quoteText', () => {
+  it('quotes the words on one line, else names what was sent', () => {
+    expect(quoteText(message({ id: 1, text: 'Hello\n  there' }))).toBe('Hello there');
+    expect(
+      quoteText(
+        message({
+          id: 1,
+          kind: 'share',
+          text: '  ',
+          share: {
+            token: 't',
+            scope: 'Song',
+            songId: 1,
+            title: 'One More Time',
+            hasCover: true,
+            revoked: false,
+            ownedByViewer: false
+          }
+        })
+      )
+    ).toBe('Song: One More Time');
+    expect(
+      quoteText(
+        message({
+          id: 1,
+          kind: 'link',
+          text: null,
+          link: { url: 'https://youtu.be/x', provider: 'youtube', title: 'A video' }
+        })
+      )
+    ).toBe('A video');
+  });
+});
+
+describe('replyCaption', () => {
+  it('says who replied to whom, from your side of the chat', () => {
+    const quoted = (mine: boolean) => message({ id: 1, mine });
+    expect(replyCaption(message({ id: 2, mine: true, replyTo: quoted(false) }))).toBe(
+      'You replied'
+    );
+    expect(replyCaption(message({ id: 2, mine: true, replyTo: quoted(true) }))).toBe(
+      'You replied to yourself'
+    );
+    expect(replyCaption(message({ id: 2, mine: false, replyTo: quoted(true) }))).toBe(
+      'Replied to you'
+    );
+    expect(replyCaption(message({ id: 2, mine: false, replyTo: quoted(false) }))).toBe(
+      'Replied to themselves'
+    );
+    expect(replyCaption(message({ id: 2 }))).toBeNull();
   });
 });
 

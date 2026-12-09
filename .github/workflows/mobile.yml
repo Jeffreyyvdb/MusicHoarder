@@ -86,6 +86,19 @@ jobs:
               || echo "::warning title=Mobile::$(basename "$bundle") has no Metadata.appintents: the widget's buttons may not run."
           done
 
+      # No code registers a plugin: `bun run sync` lists the classes it finds in the plugin
+      # package (the first @objc(...) of each Swift file) and the bridge loads that list. A plugin
+      # that fell off it still compiles, and its page side just finds nothing to talk to.
+      - name: Check the app lists every plugin
+        run: |
+          set -euo pipefail
+          CONFIG="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app/capacitor.config.json"
+          [ -f "$CONFIG" ] || { echo "::error title=Mobile::The built app has no capacitor.config.json."; exit 1; }
+          for plugin in NativeAudioPlugin ShellServerPlugin WidgetsPlugin PushPlugin; do
+            jq -e --arg plugin "$plugin" 'any(.packageClassList[]; . == $plugin)' "$CONFIG" > /dev/null \
+              || { echo "::error title=Mobile::$plugin is missing from the app's plugin list, so the page would not find it."; exit 1; }
+          done
+
       # What the app and the widgets share (the stored documents, when a widget stops offering a
       # background button, which links are accepted) needs no device, so it is tested here.
       - name: Test the widgets' shared module

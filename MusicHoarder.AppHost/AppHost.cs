@@ -100,6 +100,21 @@ var qualityGradingBaseUrl = builder.AddParameter("quality-grading-base-url", bui
 var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.Configuration["Parameters:quality-grading-model"] ?? "deepseek/deepseek-v4-flash")
     .WithDescription("Cheap model id used for grading (provider namespace, e.g. deepseek/deepseek-v4-flash or google/gemini-2.0-flash-001).");
 
+// Notifications for the iPhone app go through Apple's push service, signed with an APNs auth key of
+// the Apple developer team that built the app (mobile/README.md, "Notifications"). All blank: the
+// app gets none and browsers are unaffected. Team id, key id and key are all-or-nothing.
+var apnsTeamId = builder.AddParameter("apns-team-id", builder.Configuration["Parameters:apns-team-id"] ?? "")
+    .WithDescription("Apple developer team id that signs the iPhone app. Optional — the app gets no notifications when blank.")
+    .AsOptional();
+var apnsKeyId = builder.AddParameter("apns-key-id", builder.Configuration["Parameters:apns-key-id"] ?? "")
+    .WithDescription("Key id of the APNs auth key (the XXXXXXXXXX in AuthKey_XXXXXXXXXX.p8).")
+    .AsOptional();
+var apnsBundleId = builder.AddParameter("apns-bundle-id", builder.Configuration["Parameters:apns-bundle-id"] ?? "com.musichoarder.app")
+    .WithDescription("Bundle id of the iPhone app the server pushes to. An app built under another id is refused.");
+var apnsPrivateKey = builder.AddParameter("apns-private-key", builder.Configuration["Parameters:apns-private-key"] ?? "", secret: true)
+    .WithDescription("Contents of the APNs auth key (.p8): the PEM with its line breaks written \\n, or its base64 body on one line.")
+    .AsOptional();
+
 // Experimental AI lyrics transcription hits an OpenAI-compatible /audio/transcriptions endpoint
 // (Groq Whisper recommended). With the key blank the whole feature is hidden. Provider-neutral param
 // names so the deployed env var is LYRICS_TRANSCRIPTION_API_KEY (matches the self-host/preview compose).
@@ -192,6 +207,10 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("QualityGrading__ApiKey", qualityGradingApiKey)
     .WithEnvironment("QualityGrading__BaseUrl", qualityGradingBaseUrl)
     .WithEnvironment("QualityGrading__Model", qualityGradingModel)
+    .WithEnvironment("Apns__TeamId", apnsTeamId)
+    .WithEnvironment("Apns__KeyId", apnsKeyId)
+    .WithEnvironment("Apns__BundleId", apnsBundleId)
+    .WithEnvironment("Apns__PrivateKey", apnsPrivateKey)
     .WithEnvironment("LyricsTranscription__ApiKey", lyricsTranscriptionApiKey)
     .WithEnvironment("LyricsTranscription__BaseUrl", lyricsTranscriptionBaseUrl)
     .WithEnvironment("LyricsTranscription__Model", lyricsTranscriptionModel)

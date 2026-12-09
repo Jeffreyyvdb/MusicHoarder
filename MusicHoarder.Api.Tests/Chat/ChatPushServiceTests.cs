@@ -6,6 +6,7 @@ using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Notifications;
 
 namespace MusicHoarder.Api.Tests.Chat;
 
@@ -23,19 +24,60 @@ public class ChatPushServiceTests
         await AddSubscriptionAsync(options, AliceId, "https://web.push.apple.com/ipad");
         await AddSubscriptionAsync(options, TestUsers.OwnerId, "https://fcm.googleapis.com/fcm/send/admin");
         var messageId = await SendAsync(options, conversationId, "Listen to this");
-        var sender = new RecordingSender();
+        var sender = new RecordingWebSender();
 
         await Service(options, sender).DeliverAsync(messageId, CancellationToken.None);
 
         Assert.Equal(
             ["https://fcm.googleapis.com/fcm/send/phone", "https://web.push.apple.com/ipad"],
             sender.Sent.Select(s => s.Endpoint).Order());
-        var payload = Assert.IsType<ChatPushPayload>(sender.Sent[0].Message.Payload);
+        var payload = Assert.IsType<WebPushPayload>(sender.Sent[0].Message.Payload);
+        Assert.Equal("chat", payload.Type);
         Assert.Equal("Owner", payload.Title);
         Assert.Equal("Listen to this", payload.Body);
         Assert.Equal($"/chats/{conversationId}", payload.Url);
         Assert.Equal(AliceId, payload.UserId);
         Assert.Equal(1, payload.Badge);
+        Assert.Equal(conversationId, payload.ConversationId);
+        Assert.Equal(WebPushTopic.For("c", conversationId), sender.Sent[0].Message.Topic);
+    }
+
+    [Fact]
+    public async Task An_unread_message_reaches_the_recipients_iphone_app_with_their_unread_total()
+    {
+        var (options, conversationId) = await SeedConversationAsync();
+        await AddDeviceAsync(options, AliceId, TestPush.Token('a'));
+        await AddDeviceAsync(options, TestUsers.OwnerId, TestPush.Token('b'));
+        await SendAsync(options, conversationId, "First");
+        var messageId = await SendAsync(options, conversationId, "Second");
+        var apns = new RecordingApnsSender();
+
+        await Service(options, new RecordingWebSender(), apns).DeliverAsync(messageId, CancellationToken.None);
+
+        var sent = Assert.Single(apns.Sent);
+        Assert.Equal(TestPush.Token('a'), sent.Token);
+        Assert.Equal("Owner (2)", sent.Notification.Title);
+        Assert.Equal("Second", sent.Notification.Body);
+        Assert.Equal($"/chats/{conversationId}", sent.Notification.Url);
+        Assert.Equal($"chat-{conversationId:N}", sent.Notification.Tag);
+        Assert.Equal(AliceId, sent.Notification.UserId);
+        Assert.Equal(2, sent.Notification.Badge);
+        Assert.True(sent.Notification.Urgent);
+    }
+
+    [Fact]
+    public async Task A_message_read_before_it_was_due_does_not_reach_the_app_either()
+    {
+        var (options, conversationId) = await SeedConversationAsync();
+        await AddDeviceAsync(options, AliceId, TestPush.Token('a'));
+        var messageId = await SendAsync(options, conversationId, "hello");
+        await using (var db = TestChat.Db(options))
+            await TestChat.Service(db).MarkReadAsync(Alice, conversationId, CancellationToken.None);
+        var apns = new RecordingApnsSender();
+
+        await Service(options, new RecordingWebSender(), apns).DeliverAsync(messageId, CancellationToken.None);
+
+        Assert.Empty(apns.Sent);
     }
 
     [Fact]
@@ -46,7 +88,7 @@ public class ChatPushServiceTests
         var messageId = await SendAsync(options, conversationId, "hello");
         await using (var db = TestChat.Db(options))
             await TestChat.Service(db).MarkReadAsync(Alice, conversationId, CancellationToken.None);
-        var sender = new RecordingSender();
+        var sender = new RecordingWebSender();
 
         await Service(options, sender).DeliverAsync(messageId, CancellationToken.None);
 
@@ -60,7 +102,7 @@ public class ChatPushServiceTests
         await AddSubscriptionAsync(options, AliceId, "https://fcm.googleapis.com/fcm/send/gone");
         await AddSubscriptionAsync(options, AliceId, "https://fcm.googleapis.com/fcm/send/live");
         var messageId = await SendAsync(options, conversationId, "hello");
-        var sender = new RecordingSender { Gone = { "https://fcm.googleapis.com/fcm/send/gone" } };
+        var sender = new RecordingWebSender { Gone = { "https://fcm.googleapis.com/fcm/send/gone" } };
 
         await Service(options, sender).DeliverAsync(messageId, CancellationToken.None);
 
@@ -79,11 +121,11 @@ public class ChatPushServiceTests
         long messageId;
         await using (var db = TestChat.Db(options))
             messageId = (await TestChat.Service(db).SendAsync(Admin, conversationId, new SendChatMessageRequest(null, null, 1, "album"), CancellationToken.None)).Value!.Id;
-        var sender = new RecordingSender();
+        var sender = new RecordingWebSender();
 
         await Service(options, sender).DeliverAsync(messageId, CancellationToken.None);
 
-        var payload = Assert.IsType<ChatPushPayload>(Assert.Single(sender.Sent).Message.Payload);
+        var payload = Assert.IsType<WebPushPayload>(Assert.Single(sender.Sent).Message.Payload);
         Assert.Equal("Sent you an album: Discovery · Daft Punk", payload.Body);
     }
 
@@ -104,7 +146,7 @@ public class ChatPushServiceTests
         long messageId;
         await using (var check = TestChat.Db(options))
             messageId = (await check.ChatMessages.IgnoreQueryFilters().SingleAsync(m => m.Kind == ChatMessageKind.ShareOpened)).Id;
-        var sender = new RecordingSender();
+        var sender = new RecordingWebSender();
 
         await Service(options, sender).DeliverAsync(messageId, CancellationToken.None);
 
@@ -113,16 +155,19 @@ public class ChatPushServiceTests
 
     // ── Plumbing ────────────────────────────────────────────────────────────────────────────
 
-    private static ChatPushService Service(DbContextOptions<MusicHoarderDbContext> options, IWebPushSender sender)
+    private static ChatPushService Service(
+        DbContextOptions<MusicHoarderDbContext> options, IWebPushSender sender, IApnsSender? apns = null)
     {
-        // What a hosted service gets: a scope whose context has no signed-in user.
+        // What a hosted service gets: a scope whose context has no signed-in user. The real
+        // dispatcher runs behind it, so these tests see what reaches a push service.
         var services = new ServiceCollection();
         services.AddScoped(_ => TestChat.Db(options));
+        services.AddScoped<IPushDispatcher>(sp =>
+            TestPush.Dispatcher(sp.GetRequiredService<MusicHoarderDbContext>(), sender, apns));
         var provider = services.BuildServiceProvider();
         return new ChatPushService(
             new ChatNotificationQueue(),
             provider.GetRequiredService<IServiceScopeFactory>(),
-            sender,
             Microsoft.Extensions.Options.Options.Create(new WebPushOptions()),
             TimeProvider.System,
             NullLogger<ChatPushService>.Instance);
@@ -172,26 +217,14 @@ public class ChatPushServiceTests
     private static async Task AddSubscriptionAsync(DbContextOptions<MusicHoarderDbContext> options, Guid userId, string endpoint)
     {
         await using var db = TestChat.Db(options);
-        db.WebPushSubscriptions.Add(new WebPushSubscription
-        {
-            UserId = userId,
-            Endpoint = endpoint,
-            P256dh = "key",
-            Auth = "auth",
-            CreatedAtUtc = DateTime.UtcNow,
-        });
+        db.WebPushSubscriptions.Add(TestPush.Subscription(userId, endpoint));
         await db.SaveChangesAsync();
     }
 
-    private sealed class RecordingSender : IWebPushSender
+    private static async Task AddDeviceAsync(DbContextOptions<MusicHoarderDbContext> options, Guid userId, string token)
     {
-        public List<(string Endpoint, WebPushMessage Message)> Sent { get; } = [];
-        public HashSet<string> Gone { get; } = [];
-
-        public Task<WebPushOutcome> SendAsync(string endpoint, string p256dh, string auth, WebPushMessage message, CancellationToken ct)
-        {
-            Sent.Add((endpoint, message));
-            return Task.FromResult(Gone.Contains(endpoint) ? WebPushOutcome.Gone : WebPushOutcome.Delivered);
-        }
+        await using var db = TestChat.Db(options);
+        db.ApnsDevices.Add(TestPush.Device(userId, token));
+        await db.SaveChangesAsync();
     }
 }
