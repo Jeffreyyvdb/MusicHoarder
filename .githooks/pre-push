@@ -36,6 +36,7 @@ done
 declare -A seen_paths=()
 declare -A dotnet_targets=()
 check_compose_drift=0
+check_action_pinning=0
 cs_sln=()
 cs_perf=()
 frontend=()
@@ -90,6 +91,12 @@ for file in "${changed[@]}"; do
     fi
   fi
 
+  case "$file" in
+    .github/workflows/*|.github/actions/*|scripts/check-action-pinning.sh)
+      check_action_pinning=1
+      ;;
+  esac
+
   if [[ -f $root/$file ]]; then
     case "$file" in
       *.sh|.githooks/pre-push|.githooks/commit-msg) shell_scripts+=("$file") ;;
@@ -98,7 +105,7 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
@@ -202,6 +209,10 @@ if ((${#shell_scripts[@]})); then
   else
     echo "pre-push: shellcheck not found on PATH; skipping shell script lint (CI will run it)" >&2
   fi
+fi
+
+if ((check_action_pinning)); then
+  step action-pinning bash "$root/scripts/check-action-pinning.sh" || true
 fi
 
 if ((${#workflows[@]})); then

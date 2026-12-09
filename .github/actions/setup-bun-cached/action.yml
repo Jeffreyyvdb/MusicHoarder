@@ -22,7 +22,7 @@ runs:
     - name: Setup Bun
       id: setup-bun
       continue-on-error: true
-      uses: oven-sh/setup-bun@v2
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
         bun-version: ${{ inputs.bun-version }}
 
@@ -103,7 +103,7 @@ runs:
         "$cache_dir/bun" --version
 
     - name: Cache Bun packages
-      uses: actions/cache@v6.1.0
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache/${{ inputs.working-directory }}
         key: bun-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory)) }}
