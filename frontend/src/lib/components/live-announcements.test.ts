@@ -211,3 +211,70 @@ describe('Global banners and announcement copy helpers', () => {
     expect(wishlistFilterAnnouncement('Pending', false, 3)).toBe('Pending filter: 3 items.');
   });
 });
+
+describe('LoadErrorState adoption and live status wiring across views', () => {
+  const srcRoot = resolve(import.meta.dirname, '..', '..');
+  const readSrc = (relPath: string) => readFileSync(resolve(srcRoot, relPath), 'utf8');
+
+  it('uses LoadErrorState with distinct channels for Spotify liked, playlists, and playlist track errors', () => {
+    const spotifyPage = readSrc('routes/(app)/spotify/+page.svelte');
+    expect(spotifyPage).toContain('announceChannel="spotify-liked-error"');
+    expect(spotifyPage).toContain('onRetry={() => loadLikedSongs(likedOffset)}');
+    expect(spotifyPage).toContain('announceChannel="spotify-playlists-error"');
+    expect(spotifyPage).toContain('onRetry={loadPlaylists}');
+
+    const playlistDetail = readSrc('lib/components/spotify/PlaylistDetailView.svelte');
+    expect(playlistDetail).toContain('<LoadErrorState');
+    expect(playlistDetail).toContain('variant="empty"');
+    expect(playlistDetail).toContain('announceChannel="spotify-playlist-tracks-error"');
+    expect(playlistDetail).toContain('onRetry={() => loadTracks(offset)}');
+  });
+
+  it('announces loading states politely and uses LoadErrorState in playlist and library views', () => {
+    const playlists = readSrc('lib/components/v2/PlaylistsV2.svelte');
+    expect(playlists).toContain('role="status"');
+    expect(playlists).toContain('<Loader2 class="size-4 animate-spin" aria-hidden="true" />');
+    expect(playlists).toContain("liveAnnouncer.announce('Loading playlists…'");
+    expect(playlists).toContain('<LoadErrorState');
+    expect(playlists).toContain('onRetry={() => playlistsStore.load()}');
+
+    const playlistDetail = readSrc('lib/components/v2/PlaylistDetailV2.svelte');
+    expect(playlistDetail.match(/role="status"/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(
+      playlistDetail.match(/<Loader2 class="size-4 animate-spin" aria-hidden="true" \/>/g)?.length
+    ).toBeGreaterThanOrEqual(2);
+    expect(playlistDetail).toContain("liveAnnouncer.announce('Loading playlist…'");
+    expect(playlistDetail).toContain("liveAnnouncer.announce('Loading tracks…'");
+    expect(playlistDetail).toContain('<LoadErrorState');
+    expect(playlistDetail).toContain('onRetry={() => playlistsStore.load()}');
+
+    const overview = readSrc('lib/components/v2/LibraryOverviewV2.svelte');
+    expect(overview).toContain('role="status"');
+    expect(overview).toContain("liveAnnouncer.announce('Loading your library…'");
+    expect(overview).toContain('announceChannel="library-overview-error"');
+  });
+
+  it('adopts LoadErrorState and live zero-result search status in following and discography views', () => {
+    const following = readSrc('lib/components/v2/FollowingV2.svelte');
+    expect(following).toContain('role="status"');
+    expect(following).toContain("channel: 'following-artist-search'");
+    expect(following).toContain('<LoadErrorState');
+    expect(following).toContain('announceChannel="following-load-error"');
+    expect(following).toContain('onRetry={() => load()}');
+
+    const discography = readSrc('lib/components/v2/ArtistDiscographyV2.svelte');
+    expect(discography.match(/<LoadErrorState/g)?.length).toBe(2);
+    expect(discography).toContain('announceChannel="artist-discography-error"');
+    expect(discography).toContain('announceChannel="artist-discography-unavailable"');
+    expect(discography).toContain('page.load(page.artist)');
+  });
+
+  it('announces spotifyError assertively and banner updates with matching politeness in PlaylistSyncV2', () => {
+    const sync = readSrc('lib/components/v2/PlaylistSyncV2.svelte');
+    expect(sync).toContain("channel: 'playlist-sync-spotify-error'");
+    expect(sync).toContain("channel: 'playlist-sync-banner'");
+    expect(sync).toContain("politeness: next.type === 'error' ? 'assertive' : 'polite'");
+    expect(sync).toContain('role="alert"');
+    expect(sync).toContain('aria-live="off"');
+  });
+});
