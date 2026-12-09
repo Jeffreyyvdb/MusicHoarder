@@ -95,13 +95,9 @@
   const showServerSection = $derived(admin || demo);
   const showRequestsSection = $derived(!showServerSection && canRequestMusic(user));
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
-  const pipelineSublabel = $derived.by(() => {
-    if (!pipelineRunning) return undefined;
-    const job = pipelineOverlay.overview?.job;
-    if (!job || !job.tracksDiscovered) return 'Running…';
-    const remaining = Math.max(0, job.tracksDiscovered - (job.tracksProcessed ?? 0));
-    return remaining > 0 ? `${remaining.toLocaleString()} remaining` : 'Running…';
-  });
+  // No count: the live stream's stage counters have different scopes, so none of them is an
+  // honest "tracks left".
+  const pipelineSublabel = $derived(pipelineRunning ? 'Running…' : undefined);
   const inboxPending = $derived(showServerSection ? (inboxBadgeCount() ?? 0) : 0);
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null

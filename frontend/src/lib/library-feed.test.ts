@@ -390,3 +390,36 @@ describe('persisted library view & sort preferences', () => {
     expect(readLibrarySort()).toBe('recents');
   });
 });
+
+describe('artist signals', () => {
+  it('credits a guest appearance to the guest artist, as buildArtistGroups does', () => {
+    const solo = song({ id: 10, artist: 'Alice', albumArtist: 'Alice', album: 'Solo' });
+    const guest = song({
+      id: 11,
+      artist: 'Bob feat. Alice',
+      artists: 'Bob;Alice',
+      albumArtist: 'Bob',
+      album: 'Duets',
+      originKind: 'Scanned',
+      lastPlayedAtUtc: '2026-03-01T00:00:00Z'
+    });
+    const feed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [solo, guest],
+      albums: [
+        album({ key: 'a', title: 'Solo', artist: 'Alice', songs: [solo] }),
+        album({ key: 'b', title: 'Duets', artist: 'Bob', songs: [guest] })
+      ],
+      artists: [artist({ key: 'Alice', label: 'Alice' }), artist({ key: 'Bob', label: 'Bob' })],
+      playlists: [],
+      songsById: new Map([
+        [10, solo],
+        [11, guest]
+      ]),
+      playStatsOf: defaultPlayStats
+    });
+    const alice = feed.items.find((i) => i.kind === 'artist' && i.title === 'Alice');
+    expect(alice?.hasLocal).toBe(true);
+    expect(alice?.lastPlayedAtMs).toBe(Date.parse('2026-03-01T00:00:00Z'));
+  });
+});

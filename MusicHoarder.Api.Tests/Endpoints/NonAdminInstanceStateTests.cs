@@ -101,14 +101,21 @@ public class NonAdminInstanceStateTests
         Assert.Contains(ProviderText, progress.Body);
     }
 
-    private static async Task<(int Status, string Body)> Get(CurrentUser caller, string path)
+    [Fact]
+    public async Task Overview_reports_a_build_only_run_as_running_to_the_admin()
+    {
+        Assert.Contains("\"status\":\"running\"", (await Get(Caller("admin"), "/overview", buildOnly: true)).Body);
+        Assert.Contains("\"status\":\"completed\"", (await Get(Caller("member"), "/overview", buildOnly: true)).Body);
+    }
+
+    private static async Task<(int Status, string Body)> Get(CurrentUser caller, string path, bool buildOnly = false)
     {
         var accessor = new TestCurrentUserAccessor(caller);
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
 
         var scan = new ScanProgressTracker();
-        scan.Start(Guid.NewGuid(), 7654);
+        if (!buildOnly) scan.Start(Guid.NewGuid(), 7654);
         var grading = new QualityGradingProgressTracker();
         grading.StartCycle(Guid.NewGuid(), 4321);
         grading.RecordError("out_of_credits", ProviderText);
@@ -124,7 +131,7 @@ public class NonAdminInstanceStateTests
         builder.Services.AddSingleton(new LibraryBuilderProgressTracker());
         builder.Services.AddSingleton(new DownloadProgressTracker());
         var jobs = new JobManager();
-        jobs.TryStartJob(JobType.Scan, out _, out _);
+        jobs.TryStartJob(buildOnly ? JobType.Build : JobType.Scan, out _, out _);
         builder.Services.AddSingleton(jobs);
         var purge = new PurgeStatusTracker();
         purge.Start("all", Guid.NewGuid());

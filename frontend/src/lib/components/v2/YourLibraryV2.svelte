@@ -1,6 +1,8 @@
 <script lang="ts" module>
-  // Survives the unmount while an album or artist is open, so Back restores the search.
+  // Survive the unmount while an album or artist is open, so Back restores the search and the
+  // scroll position. Scroll is kept per URL (the filter is in it): each view has its own place.
   let rememberedQuery = '';
+  const rememberedScrollTop = new Map<string, number>();
 </script>
 
 <script lang="ts">
@@ -100,6 +102,29 @@
   let query = $state(rememberedQuery);
   $effect(() => {
     rememberedQuery = query;
+  });
+
+  let viewport = $state<HTMLElement | null>(null);
+  let scrollRestored = false;
+  $effect(() => {
+    const el = viewport;
+    if (!el || isLoading || scrollRestored) return;
+    scrollRestored = true;
+    el.scrollTop = rememberedScrollTop.get(untrack(() => page.url.search)) ?? 0;
+  });
+  $effect(() => {
+    const el = viewport;
+    if (!el) return;
+    const save = () => rememberedScrollTop.set(page.url.search, el.scrollTop);
+    el.addEventListener('scroll', save, { passive: true });
+    return () => el.removeEventListener('scroll', save);
+  });
+  // A filter switch that lands at the top fires no scroll event, so record that view's position
+  // whenever the URL changes too.
+  $effect(() => {
+    const key = page.url.search;
+    const el = viewport;
+    if (el && scrollRestored) untrack(() => rememberedScrollTop.set(key, el.scrollTop));
   });
   let searchOpen = $state(false);
   let newPlaylistOpen = $state(false);
@@ -356,7 +381,7 @@
   {/each}
 {/snippet}
 
-<ScrollArea class="min-h-0 flex-1">
+<ScrollArea bind:viewportRef={viewport} class="min-h-0 flex-1">
   <PageToolbarV2
     title="Your Library"
     meta={toolbarMeta}
@@ -434,6 +459,22 @@
         {/if}
       </button>
     </div>
+
+    {#if !loadError && playlistsStore.error && !playlistsStore.hasLoaded}
+      <div
+        role="alert"
+        class="bg-muted mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+      >
+        <p class="text-destructive-text text-subheadline md:text-sm">
+          Couldn't load your playlists. {playlistsStore.error}
+        </p>
+        <Button
+          variant="gray"
+          class="shrink-0 rounded-full"
+          onclick={() => void playlistsStore.load()}>Retry</Button
+        >
+      </div>
+    {/if}
 
     {#if loadError}
       <LoadErrorState

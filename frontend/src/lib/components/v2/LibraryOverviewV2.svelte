@@ -116,14 +116,6 @@
 
   // Ambient live pipeline pill: admin only, visible ONLY while a pipeline job is running.
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
-  const pipelineStatusLabel = $derived.by(() => {
-    const job = pipelineOverlay.overview?.job;
-    if (!job || !job.tracksDiscovered) return 'Pipeline running';
-    const remaining = Math.max(0, job.tracksDiscovered - (job.tracksProcessed ?? 0));
-    return remaining > 0
-      ? `Pipeline running · ${remaining.toLocaleString()} left`
-      : 'Pipeline running';
-  });
 
   const libraryFeed = $derived(libraryFeedStore.feedFor(admin));
 
@@ -243,11 +235,24 @@
   );
 
   // Filter visibility helpers
-  const showQuickResume = $derived(effectiveFilter === 'all' && quickResumeTiles.length > 0);
+  // Playlists and scanned files awaiting review exist without any built song, so the empty state is
+  // only for a library with none of the three; each shelf below hides itself when it has nothing.
+  const libraryIsEmpty = $derived(
+    builtSongs.length === 0 && playlists.length === 0 && !(admin && libraryFeed.localTrackCount > 0)
+  );
+  const showQuickResume = $derived(
+    effectiveFilter === 'all' && builtSongs.length > 0 && quickResumeTiles.length > 0
+  );
   const showRecents = $derived(effectiveFilter === 'all' || effectiveFilter === 'recents');
   const showPlaylists = $derived(effectiveFilter === 'all' || effectiveFilter === 'playlists');
   const showDiscover = $derived(effectiveFilter === 'all' || effectiveFilter === 'discover');
-  const showLocal = $derived(admin && effectiveFilter === 'local');
+  // Under All, the Local summary stands in for the shelves while nothing is built yet, so an admin
+  // whose only files are awaiting review still sees them and the way to review them.
+  const showLocal = $derived(
+    admin &&
+      (effectiveFilter === 'local' ||
+        (effectiveFilter === 'all' && builtSongs.length === 0 && libraryFeed.localTrackCount > 0))
+  );
 
   // ── playback ────────────────────────────────────────────────────────────────
   function fallbackArtist(s: ApiSong): string {
@@ -354,7 +359,7 @@
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
             ></span>
-            <span class="truncate">{pipelineStatusLabel}</span>
+            <span class="truncate">Pipeline running</span>
             <ChevronRight class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
           </a>
         </div>
@@ -374,7 +379,7 @@
         >
           Loading your library…
         </div>
-      {:else if builtSongs.length === 0}
+      {:else if libraryIsEmpty}
         <EmptyState
           icon={Disc3}
           iconClass="size-12 text-muted-foreground-dim"

@@ -1,4 +1,5 @@
 import {
+  discreteArtistsForSong,
   isLocalFile,
   isSpotifyLiked,
   mapEnrichmentStatus,
@@ -240,32 +241,37 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
     });
   }
 
-  // Index album-level signals by normalized lead artist so artist items inherit last-played,
-  // added-date, and scanned-local presence in O(albums) instead of re-scanning songs per artist.
+  // Artist signals follow the same credited-song membership as buildArtistGroups: every artist
+  // credited on a song (guest spots included) inherits its plays and scanned-local presence, and
+  // the album's added date. One pass over the album songs, not a re-scan per artist.
   const artistMeta = new Map<
     string,
     { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
   >();
+  function credit(label: string, played: number, addedAtMs: number, local: boolean) {
+    const key = label.trim().toLowerCase();
+    const prev = artistMeta.get(key);
+    if (!prev) {
+      artistMeta.set(key, { lastPlayedAtMs: played, addedAtMs, hasLocal: local });
+      return;
+    }
+    if (played > prev.lastPlayedAtMs) prev.lastPlayedAtMs = played;
+    if (addedAtMs > prev.addedAtMs) prev.addedAtMs = addedAtMs;
+    if (local) prev.hasLocal = true;
+  }
 
   const albumItems: LibraryCollectionItem[] = albums.map((album) => {
     let lastPlayedAtMs = 0;
     let hasLocal = false;
+    const addedAtMs = parseUtcMs(album.addedAtUtc);
     for (const song of album.songs) {
       const played = parseUtcMs(playStatsOf(song).lastPlayedAtUtc);
+      const local = isLocalFile(song);
       if (played > lastPlayedAtMs) lastPlayedAtMs = played;
-      if (isLocalFile(song)) hasLocal = true;
+      if (local) hasLocal = true;
+      for (const label of discreteArtistsForSong(song)) credit(label, played, addedAtMs, local);
     }
-    const addedAtMs = parseUtcMs(album.addedAtUtc);
-
-    const artistKey = album.artist.trim().toLowerCase();
-    const prev = artistMeta.get(artistKey);
-    if (!prev) {
-      artistMeta.set(artistKey, { lastPlayedAtMs, addedAtMs, hasLocal });
-    } else {
-      if (lastPlayedAtMs > prev.lastPlayedAtMs) prev.lastPlayedAtMs = lastPlayedAtMs;
-      if (addedAtMs > prev.addedAtMs) prev.addedAtMs = addedAtMs;
-      if (hasLocal) prev.hasLocal = true;
-    }
+    credit(album.artist, lastPlayedAtMs, addedAtMs, hasLocal);
 
     return {
       kind: 'album',

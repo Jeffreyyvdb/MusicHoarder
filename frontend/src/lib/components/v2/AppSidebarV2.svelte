@@ -39,7 +39,6 @@
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
-  import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
   import { cn } from '#lib/utils.ts';
@@ -74,33 +73,6 @@
     playlistsStore.revalidate();
   });
 
-  // Bulk-fetch artist portraits for sidebar artist rows.
-  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
-  const artistLabelsKey = $derived(
-    sidebar.isMobile ? '' : songsStore.leadArtistGroups.map((g) => g.label).join('\u0001')
-  );
-  $effect(() => {
-    const key = artistLabelsKey;
-    if (key === '') {
-      artistPortraits = new Map();
-      return;
-    }
-    let cancelled = false;
-    // eslint-disable-next-line local/no-silent-fetch-catch -- sidebar artist portraits fall back to album art
-    void fetchArtistImages(key.split('\u0001'))
-      .then((map) => {
-        if (!cancelled) artistPortraits = map;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  function artistPortraitFor(label: string): string {
-    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
-  }
-
   // ── Library inside sidebar ─────────────────────────────────────────────────
   const SIDEBAR_FILTERS: readonly {
     id: Extract<LibraryFilter, 'playlists' | 'albums' | 'artists'>;
@@ -123,6 +95,39 @@
       query: ''
     })
   );
+  const SIDEBAR_ROW_CAP = 40;
+  const visibleRows = $derived(sidebarLibrary.items.slice(0, SIDEBAR_ROW_CAP));
+
+  // Bulk-fetch portraits for the artist rows the sidebar shows, not every artist in the library.
+  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
+  const artistLabelsKey = $derived(
+    sidebar.isMobile
+      ? ''
+      : visibleRows
+          .flatMap((item) => (item.kind === 'artist' ? [item.artist.label] : []))
+          .join('\u0001')
+  );
+  $effect(() => {
+    const key = artistLabelsKey;
+    if (key === '') {
+      artistPortraits = new Map();
+      return;
+    }
+    let cancelled = false;
+    // eslint-disable-next-line local/no-silent-fetch-catch -- sidebar artist portraits fall back to album art
+    void fetchArtistImages(key.split('\u0001'))
+      .then((map) => {
+        if (!cancelled) artistPortraits = map;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  function artistPortraitFor(label: string): string {
+    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
+  }
 
   async function createPlaylist(name: string) {
     const playlist = await playlistsStore.create(name);
@@ -154,11 +159,6 @@
 
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
   const indexing = $derived(admin && pipelineOverlay.isAnyRunning);
-  const queueRemaining = $derived.by(() => {
-    const job = pipelineOverlay.overview?.job;
-    if (!indexing || !job) return null;
-    return Math.max(0, (job.tracksDiscovered ?? 0) - (job.tracksProcessed ?? 0));
-  });
   const inbox = $derived(inboxCounts());
   const inboxPending = $derived(showServerFooter ? (inbox.total ?? 0) : 0);
 
@@ -445,7 +445,7 @@
           </a>
         {/each}
 
-        {#each sidebarLibrary.items.slice(0, 40) as item (item.id)}
+        {#each visibleRows as item (item.id)}
           {@const active = isHrefActive(item.href)}
           <a
             href={item.href}
@@ -603,11 +603,6 @@
                       class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
                       aria-hidden="true"
                     ></span>
-                    {#if queueRemaining}
-                      <span class="text-muted-foreground text-nav-count tabular-nums">
-                        {queueRemaining.toLocaleString()}
-                      </span>
-                    {/if}
                   {/if}
                 </a>
 
