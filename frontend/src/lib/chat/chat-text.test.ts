@@ -9,6 +9,7 @@ import {
   linkSegments,
   mergeMessages,
   messagePreview,
+  quoteText,
   seenMessageId,
   sharedLink,
   startsDay
@@ -88,6 +89,40 @@ describe('linkCaption', () => {
     expect(linkCaption({ url: 'https://www.example.com/a', provider: null, kind: null })).toBe(
       'example.com'
     );
+  });
+});
+
+describe('quoteText', () => {
+  it('quotes the words on one line, else names what was sent', () => {
+    expect(quoteText(message({ id: 1, text: 'Hello\n  there' }))).toBe('Hello there');
+    expect(
+      quoteText(
+        message({
+          id: 1,
+          kind: 'share',
+          text: '  ',
+          share: {
+            token: 't',
+            scope: 'Song',
+            songId: 1,
+            title: 'One More Time',
+            hasCover: true,
+            revoked: false,
+            ownedByViewer: false
+          }
+        })
+      )
+    ).toBe('Song: One More Time');
+    expect(
+      quoteText(
+        message({
+          id: 1,
+          kind: 'link',
+          text: null,
+          link: { url: 'https://youtu.be/x', provider: 'youtube', title: 'A video' }
+        })
+      )
+    ).toBe('A video');
   });
 });
 

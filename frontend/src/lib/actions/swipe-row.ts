@@ -9,7 +9,9 @@ import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
  * panel opens behind it on the side it came from, carrying the action's icon. Past the commit
  * distance the icon grows (and the haptic engine ticks where there is one); letting go there runs
  * `onswipe`. `leading` swipes spring back with a check in the panel, since the row stays where it
- * is; `trailing` ones (a removal) slide the row out first, since it is about to go.
+ * is; `trailing` ones (a removal) slide the row out first, since it is about to go. A `quiet` swipe
+ * (a chat message's swipe to reply) has no fill and no check: only the icon shows behind the row,
+ * and it springs straight back, since what it opens shows that it worked.
  *
  * A swipe is only ever a shortcut: every row that has one keeps a visible twin (a menu item, a
  * button), because a gesture is never discoverable alone and a screen reader cannot perform it.
@@ -30,11 +32,13 @@ import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
 export type SwipeRowParams = {
   /** `leading`: swipe right, the panel opens on the left. `trailing`: swipe left. */
   side: 'leading' | 'trailing';
-  /** The panel's fill: the app's accent, or destructive red. */
-  tone: 'primary' | 'destructive';
+  /** The panel's fill: the app's accent, destructive red, or none with a muted icon. */
+  tone: 'primary' | 'destructive' | 'quiet';
   /** The panel's icon, as an inline SVG string (aria-hidden; the action is announced elsewhere). */
   icon: string;
   onswipe: () => void;
+  /** The commit distance in pixels, where a quarter of the row is too far to travel. */
+  commitAt?: number;
   /** Off: no gesture and no styles. */
   disabled?: boolean;
 };
@@ -53,6 +57,12 @@ const CLICK_SWALLOW_MS = 600;
 
 const CHECK_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+const TONES = {
+  primary: { background: 'var(--primary)', color: 'var(--primary-foreground)' },
+  destructive: { background: 'var(--destructive)', color: 'white' },
+  quiet: { background: 'transparent', color: 'var(--muted-foreground)' }
+} satisfies Record<SwipeRowParams['tone'], { background: string; color: string }>;
 
 type Gesture = {
   id: number;
@@ -139,8 +149,8 @@ export function swipeRow(
     el.style.left = leading ? '0' : '';
     el.style.right = leading ? '' : '0';
     el.style.justifyContent = leading ? 'flex-start' : 'flex-end';
-    el.style.background = options.tone === 'destructive' ? 'var(--destructive)' : 'var(--primary)';
-    el.style.color = options.tone === 'destructive' ? 'white' : 'var(--primary-foreground)';
+    el.style.background = TONES[options.tone].background;
+    el.style.color = TONES[options.tone].color;
     if (iconEl) {
       iconEl.innerHTML = options.icon;
       iconEl.style.transform = 'scale(0.85)';
@@ -159,7 +169,7 @@ export function swipeRow(
   }
 
   function commitDistance(width: number) {
-    return Math.max(MIN_COMMIT, width * COMMIT_FRACTION);
+    return options.commitAt ?? Math.max(MIN_COMMIT, width * COMMIT_FRACTION);
   }
 
   /** The finger's travel, as how far the row shows it: 1:1 to the commit point, then resisted. */
@@ -195,6 +205,11 @@ export function swipeRow(
 
   function commit(g: Gesture) {
     swallowClick = true;
+    if (options.tone === 'quiet') {
+      options.onswipe();
+      settle();
+      return;
+    }
     if (options.side === 'leading') {
       // The row stays: show that it worked, then spring back.
       if (iconEl) {
