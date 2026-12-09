@@ -495,7 +495,8 @@ public class StorageUsageCalculatorTests
 
     private sealed class FakeProbe : IAudioFileProbe
     {
-        public AudioProbeResult? Probe(string path) => new(180_000);
+        public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
+            => Task.FromResult<AudioProbeResult?>(new(180_000));
     }
 
     private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>

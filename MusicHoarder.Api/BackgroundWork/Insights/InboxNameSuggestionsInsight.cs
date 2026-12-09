@@ -25,20 +25,23 @@ public sealed class InboxNameSuggestionsInsight(
 
     private sealed record Data(DateTime Now, DateTime? DetectedAtUtc, Dictionary<InboxNameSuggestionKind, int> PerKind);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
-        var detectedAt = await db.InboxNameSuggestionSets.AsNoTracking()
+        var detectedAt = await context.InboxNameSuggestionSets.AsNoTracking()
             .Select(s => (DateTime?)s.ComputedAtUtc)
             .FirstOrDefaultAsync(ct);
-        var perKind = await db.InboxNameSuggestions.AsNoTracking()
+        var perKind = await context.InboxNameSuggestions.AsNoTracking()
             .GroupBy(r => r.Kind)
             .Select(g => new { Kind = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Kind, g => g.Count, ct);
         return new Data(time.GetUtcNow().UtcDateTime, detectedAt, perKind);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
         => BackgroundJobSummaries.Build(
@@ -57,7 +60,7 @@ public sealed class InboxNameSuggestionsInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var panels = new List<BackgroundPanelDto>
         {
             new FiguresPanelDto("Stored suggestions", "What the Inbox's Artist names and Album names pages list.",
