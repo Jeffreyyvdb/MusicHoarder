@@ -532,8 +532,7 @@
   }
 
   /** The desktop row's glyph shows Play/Pause for its own song, so it is the one that toggles. */
-  function playTrack(s: ApiSong, e: MouseEvent) {
-    e.stopPropagation();
+  function playTrack(s: ApiSong) {
     if (!album) return;
     const queue = tracks.map((t) => toPlayerSong(t, album.artist));
     void playerStore.playSong(
@@ -542,15 +541,6 @@
       tracks.findIndex((t) => t.id === s.id),
       playbackSource
     );
-  }
-
-  /** Desktop rows are role=button; a key press on a control inside them is that control's. */
-  function onRowKeydown(e: KeyboardEvent, s: ApiSong) {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      selectTrack(s);
-    }
   }
 
   function trackBitrateLabel(s: ApiSong): string {
@@ -1145,228 +1135,238 @@
           <span aria-hidden="true"></span>
         </div>
 
-        {#each visibleRows as row (row.key)}
-          {@const numLabel = multiDisc ? `${row.disc}.${row.n}` : String(row.n)}
-          {#if row.kind === 'owned'}
-            {@const song = row.song}
-            {@const isSelected = selectedTrackId === song.id}
-            {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
-            {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
-            {@const matchValue = trackMatchValue(song)}
-            {@const artist = trackArtist(song)}
-            <div
-              role="button"
-              tabindex="0"
-              aria-current={isCurrentlyLoaded ? 'true' : undefined}
-              onclick={() => selectTrack(song)}
-              onkeydown={(e) => onRowKeydown(e, song)}
-              oncontextmenu={(e) => onRowContextMenu(e, song.id)}
-              use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
-              class={cn(
-                'group grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
-                DESKTOP_GRID,
-                'hover:bg-accent',
-                isSelected && 'bg-primary/12 hover:bg-primary/12',
-                isCurrentlyLoaded && 'text-primary'
-              )}
-            >
-              <span
-                class="text-muted-foreground relative grid h-full place-items-center text-right"
+        <div role="list" aria-label="Tracks">
+          {#each visibleRows as row (row.key)}
+            {@const numLabel = multiDisc ? `${row.disc}.${row.n}` : String(row.n)}
+            {#if row.kind === 'owned'}
+              {@const song = row.song}
+              {@const isSelected = selectedTrackId === song.id}
+              {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
+              {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
+              {@const matchValue = trackMatchValue(song)}
+              {@const artist = trackArtist(song)}
+              <div
+                role="listitem"
+                oncontextmenu={(e) => onRowContextMenu(e, song.id)}
+                use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
+                class={cn(
+                  'group relative grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
+                  DESKTOP_GRID,
+                  'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
+                  isSelected && 'bg-primary/12 hover:bg-primary/12',
+                  isCurrentlyLoaded && 'text-primary'
+                )}
               >
-                <!-- Button first so the index/equalizer can hide off its `peer` focus state:
-                     exactly one of the two is ever visible. The index/equalizer must stay
-                     `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
-                     stacking context and paints *over* the absolutely positioned button, so
-                     it would otherwise swallow the click — the press and release then resolve
-                     to different nodes and the browser retargets `click` to this wrapper,
-                     which reads as a row click and opens the detail panel instead of playing. -->
-                <button
-                  type="button"
-                  onclick={(e) => playTrack(song, e)}
-                  aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
-                  class={cn(
-                    'peer absolute inset-0 grid place-items-center opacity-0 transition-[opacity,scale] duration-100 ease-out group-hover:opacity-100 focus-visible:opacity-100 active:scale-[0.97] pointer-coarse:opacity-100',
-                    isCurrentlyLoaded ? 'text-primary' : 'text-foreground'
-                  )}
+                <span
+                  class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
-                  {#if isCurrentlyPlaying}
-                    <Pause class="size-4" fill="currentColor" />
+                  <!-- Button first so the index/equalizer can hide off its `peer` focus state:
+                       exactly one of the two is ever visible. The index/equalizer must stay
+                       `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
+                       stacking context and paints *over* the absolutely positioned button, so
+                       it would otherwise swallow the click. -->
+                  <button
+                    type="button"
+                    onclick={() => playTrack(song)}
+                    aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
+                    class={cn(
+                      'peer focus-visible:ring-ring absolute inset-0 grid place-items-center rounded opacity-0 transition-[opacity,scale] duration-100 ease-out group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97] pointer-coarse:opacity-100',
+                      isCurrentlyLoaded ? 'text-primary' : 'text-foreground'
+                    )}
+                  >
+                    {#if isCurrentlyPlaying}
+                      <Pause class="size-4" fill="currentColor" />
+                    {:else}
+                      <Play class="size-4" fill="currentColor" />
+                    {/if}
+                  </button>
+                  {#if isCurrentlyLoaded}
+                    {@render equalizer(
+                      isCurrentlyPlaying,
+                      'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
+                    )}
                   {:else}
-                    <Play class="size-4" fill="currentColor" />
-                  {/if}
-                </button>
-                {#if isCurrentlyLoaded}
-                  {@render equalizer(
-                    isCurrentlyPlaying,
-                    'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
-                  )}
-                {:else}
-                  <span
-                    class="pointer-events-none text-sm tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
-                  >
-                    {numLabel}
-                  </span>
-                {/if}
-              </span>
-
-              <div class="min-w-0">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  {#if song.likedAtUtc}
-                    <Heart
-                      class="text-primary size-3 shrink-0"
-                      fill="currentColor"
-                      role="img"
-                      aria-label="In favourites"
-                    />
-                  {/if}
-                  <span
-                    class={cn('truncate text-sm font-medium', isCurrentlyLoaded && 'text-primary')}
-                  >
-                    {#if isCurrentlyLoaded}<span class="sr-only">Now playing, </span>{/if}{(
-                      song.title ?? song.fileName
-                    ).trim() || song.fileName}
-                  </span>
-                </div>
-                <div class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[11.5px]">
-                  <span class="truncate">{artist ?? album.artist}</span>
-                  {#if showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
-                    <Badge
-                      variant="warning"
-                      class="min-h-0 px-1.5 py-px"
-                      title="Match uncertain — needs review">Review</Badge
-                    >
-                  {/if}
-                  <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->
-                  {#if song.hasSyncedLyrics || song.lrclibId}
                     <span
-                      class={cn(
-                        'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100',
-                        isSelected && 'opacity-100'
-                      )}
+                      class="pointer-events-none text-sm tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
                     >
-                      LRC
+                      {numLabel}
                     </span>
                   {/if}
+                </span>
+
+                <div class="min-w-0">
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    {#if song.likedAtUtc}
+                      <Heart
+                        class="text-primary size-3 shrink-0"
+                        fill="currentColor"
+                        role="img"
+                        aria-label="In favourites"
+                      />
+                    {/if}
+                    <button
+                      type="button"
+                      data-row-main=""
+                      onclick={() => selectTrack(song)}
+                      aria-current={isCurrentlyLoaded ? 'true' : undefined}
+                      aria-pressed={isSelected}
+                      class={cn(
+                        "focus-visible:ring-ring flex min-w-0 items-center rounded-sm text-left text-sm font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
+                        isCurrentlyLoaded && 'text-primary'
+                      )}
+                    >
+                      <span class="truncate">
+                        {#if isCurrentlyLoaded}<span class="sr-only">Now playing, </span>{/if}{(
+                          song.title ?? song.fileName
+                        ).trim() || song.fileName}
+                      </span>
+                    </button>
+                  </div>
+                  <div class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[11.5px]">
+                    <span class="truncate">{artist ?? album.artist}</span>
+                    {#if showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+                      <Badge
+                        variant="warning"
+                        class="min-h-0 px-1.5 py-px"
+                        title="Match uncertain — needs review">Review</Badge
+                      >
+                    {/if}
+                    <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->
+                    {#if song.hasSyncedLyrics || song.lrclibId}
+                      <span
+                        class={cn(
+                          'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
+                          isSelected && 'opacity-100'
+                        )}
+                      >
+                        LRC
+                      </span>
+                    {/if}
+                  </div>
                 </div>
-              </div>
 
-              <span
-                class="text-muted-foreground hidden truncate text-[11px] tabular-nums @xl:block"
-              >
-                {trackBitrateLabel(song)}
-              </span>
-              <span class="text-muted-foreground hidden text-[11px] tabular-nums @3xl:block">
-                {formatFileSize(song.fileSizeBytes)}
-              </span>
-              <span class="hidden items-center gap-2 @3xl:flex">
-                {#if matchValue != null}
-                  <span class="bg-secondary h-1 flex-1 overflow-hidden rounded-full">
+                <span
+                  class="text-muted-foreground hidden truncate text-[11px] tabular-nums @xl:block"
+                >
+                  {trackBitrateLabel(song)}
+                </span>
+                <span class="text-muted-foreground hidden text-[11px] tabular-nums @3xl:block">
+                  {formatFileSize(song.fileSizeBytes)}
+                </span>
+                <span class="hidden items-center gap-2 @3xl:flex">
+                  {#if matchValue != null}
+                    <span class="bg-secondary h-1 flex-1 overflow-hidden rounded-full">
+                      <span
+                        class="bg-muted-foreground block h-full rounded-full"
+                        style="width: {matchValue * 100}%;"
+                      ></span>
+                    </span>
                     <span
-                      class="bg-muted-foreground block h-full rounded-full"
-                      style="width: {matchValue * 100}%;"
-                    ></span>
-                  </span>
-                  <span
-                    class="text-muted-foreground min-w-[28px] text-right text-[11px] tabular-nums"
-                  >
-                    {matchValue.toFixed(2)}
-                  </span>
-                {:else}
-                  <span
-                    class="text-muted-foreground flex-1 text-right text-[11px]"
-                    title="No match confidence recorded for this track"
-                  >
-                    —
-                  </span>
-                {/if}
-              </span>
-              <span class="text-muted-foreground text-right text-[11px] tabular-nums">
-                {formatDuration(row.durationSeconds)}
-              </span>
+                      class="text-muted-foreground min-w-[28px] text-right text-[11px] tabular-nums"
+                    >
+                      {matchValue.toFixed(2)}
+                    </span>
+                  {:else}
+                    <span
+                      class="text-muted-foreground flex-1 text-right text-[11px]"
+                      title="No match confidence recorded for this track"
+                    >
+                      —
+                    </span>
+                  {/if}
+                </span>
+                <span class="text-muted-foreground text-right text-[11px] tabular-nums">
+                  {formatDuration(row.durationSeconds)}
+                </span>
 
-              <TrackRowMenu
-                bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
-                {song}
-                albumKey={album.key}
-                showAlbum={false}
-                onplay={() => playFrom(song)}
-                class="size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
-              />
-            </div>
-          {:else}
-            <!-- Canonical track the user is missing — greyed out, with a way to go find it. -->
-            <div class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}>
-              <span class="text-muted-foreground-dim text-right text-sm tabular-nums"
-                >{numLabel}</span
+                <TrackRowMenu
+                  bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
+                  {song}
+                  albumKey={album.key}
+                  showAlbum={false}
+                  onplay={() => playFrom(song)}
+                  class="relative z-10 size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+                />
+              </div>
+            {:else}
+              <!-- Canonical track the user is missing — greyed out, with a way to go find it. -->
+              <div
+                role="listitem"
+                class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
               >
-              <div class="min-w-0">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span class="text-muted-foreground truncate text-sm font-medium">{row.title}</span
-                  >
-                  <!-- Narrow table: the Missing / Bonus? tag rides with the title (its column is
+                <span class="text-muted-foreground-dim text-right text-sm tabular-nums"
+                  >{numLabel}</span
+                >
+                <div class="min-w-0">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="text-muted-foreground truncate text-sm font-medium"
+                      >{row.title}</span
+                    >
+                    <!-- Narrow table: the Missing / Bonus? tag rides with the title (its column is
                        hidden), so the state still reads in words. -->
+                    <span
+                      class="bg-muted text-foreground shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold @3xl:hidden"
+                    >
+                      {row.contested ? 'Bonus?' : 'Missing'}
+                    </span>
+                  </div>
+                  <div class="mt-0.5 flex items-center gap-1">
+                    {#if row.canonicalTrackId != null}
+                      {@const id = row.canonicalTrackId}
+                      {#if acquired.has(id)}
+                        <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
+                          <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
+                        </span>
+                      {:else}
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          disabled={acquiring.has(id)}
+                          aria-busy={acquiring.has(id) || undefined}
+                          onclick={() => onAcquire(id)}
+                          class="text-muted-foreground hover:text-primary -ml-2 h-6"
+                          title="Queue this track for download"
+                        >
+                          {#if acquiring.has(id)}
+                            <Loader2 class="animate-spin" /> Queueing…
+                          {:else}
+                            <Download /> Get this track
+                          {/if}
+                        </Button>
+                      {/if}
+                    {/if}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      href={findUrl(row.title)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-muted-foreground hover:text-primary h-6"
+                    >
+                      <Search /> Find this track
+                    </Button>
+                  </div>
+                </div>
+                <span class="text-muted-foreground-dim hidden text-[11px] @xl:block">—</span>
+                <span class="text-muted-foreground-dim hidden text-[11px] @3xl:block">—</span>
+                <span class="hidden items-center @3xl:flex">
                   <span
-                    class="bg-muted text-foreground shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold @3xl:hidden"
+                    class="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                    title={row.contested
+                      ? 'Only some providers list this track — it may be a bonus/edition-specific track'
+                      : 'Not in your library'}
                   >
                     {row.contested ? 'Bonus?' : 'Missing'}
                   </span>
-                </div>
-                <div class="mt-0.5 flex items-center gap-1">
-                  {#if row.canonicalTrackId != null}
-                    {@const id = row.canonicalTrackId}
-                    {#if acquired.has(id)}
-                      <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
-                        <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
-                      </span>
-                    {:else}
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={acquiring.has(id)}
-                        aria-busy={acquiring.has(id) || undefined}
-                        onclick={() => onAcquire(id)}
-                        class="text-muted-foreground hover:text-primary -ml-2 h-6"
-                        title="Queue this track for download"
-                      >
-                        {#if acquiring.has(id)}
-                          <Loader2 class="animate-spin" /> Queueing…
-                        {:else}
-                          <Download /> Get this track
-                        {/if}
-                      </Button>
-                    {/if}
-                  {/if}
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    href={findUrl(row.title)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-muted-foreground hover:text-primary h-6"
-                  >
-                    <Search /> Find this track
-                  </Button>
-                </div>
-              </div>
-              <span class="text-muted-foreground-dim hidden text-[11px] @xl:block">—</span>
-              <span class="text-muted-foreground-dim hidden text-[11px] @3xl:block">—</span>
-              <span class="hidden items-center @3xl:flex">
-                <span
-                  class="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                  title={row.contested
-                    ? 'Only some providers list this track — it may be a bonus/edition-specific track'
-                    : 'Not in your library'}
-                >
-                  {row.contested ? 'Bonus?' : 'Missing'}
                 </span>
-              </span>
-              <span class="text-muted-foreground-dim text-right text-[11px] tabular-nums">
-                {formatDuration(row.durationSeconds)}
-              </span>
-              <span></span>
-            </div>
-          {/if}
-        {/each}
+                <span class="text-muted-foreground-dim text-right text-[11px] tabular-nums">
+                  {formatDuration(row.durationSeconds)}
+                </span>
+                <span></span>
+              </div>
+            {/if}
+          {/each}
+        </div>
       </div>
     {/if}
 
