@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ExternalLink, Flag, RefreshCw, TriangleAlert } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { reportReasonLabel } from '#lib/components/v2/ReportDownloadSheet.svelte';
+  import { reportReasonLabel } from '#lib/report-reasons.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
