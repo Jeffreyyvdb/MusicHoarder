@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { ExternalLink, Flag, RefreshCw, TriangleAlert } from '@lucide/svelte';
+  import { ExternalLink, Flag, RefreshCw } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { reportReasonLabel } from '#lib/components/v2/ReportDownloadSheet.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { listSongReports, type SongReport } from '#lib/api-client.ts';
@@ -79,24 +80,12 @@
 
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load reports"
-            sublabel={error}
-          >
-            {#snippet trailing()}
-              <Button
-                variant="ghost"
-                class="text-primary hover:text-primary h-11 md:h-8"
-                onclick={load}
-              >
-                Retry
-              </Button>
-            {/snippet}
-          </GroupedList.Row>
-        </GroupedList.Section>
+        <LoadErrorState
+          title="Couldn't load reports"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+        />
       {:else if !loaded}
         <GroupedList.Section>
           {#each Array(4) as _, i (i)}

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
@@ -63,6 +64,19 @@ public class SummaryMatchesSheetTests
             AssertSame(row, (await postgres.DescribeAsync(job.Id)).Summary);
             AssertSame(await memory.SummarizeAsync(job.Id), row);
         }
+
+        using var scope = postgres.Scope();
+        var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<MusicHoarderDbContext>>();
+        var insights = scope.ServiceProvider.GetServices<IBackgroundJobInsight>().ToList();
+        var sequential = await BackgroundWorkEndpoints.ReadSummariesAsync(
+            factory, insights, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None, maxConcurrency: 1);
+        var parallel = await BackgroundWorkEndpoints.ReadSummariesAsync(
+            factory, insights, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+
+        Assert.Equal(BackgroundJobIds.All, parallel.Select(r => r.Summary.Id));
+        Assert.All(parallel, r => Assert.True(r.Readable));
+        for (var i = 0; i < sequential.Count; i++)
+            AssertSame(sequential[i].Summary, parallel[i].Summary);
     }
 
     private static void AssertSame(BackgroundJobSummaryDto expected, BackgroundJobSummaryDto actual)

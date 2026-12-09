@@ -1,0 +1,111 @@
+import { render } from 'svelte/server';
+import { describe, expect, it, vi } from 'vitest';
+import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+import { mediaFocusRingInsetClass } from '#lib/utils.ts';
+
+vi.mock('$app/state', () => ({
+  page: {
+    url: new URL('http://localhost/'),
+    data: { user: null }
+  }
+}));
+
+const { default: LyricsPanel } = await import('./LyricsPanel.svelte');
+
+const SAMPLE_PLAIN_LYRICS = 'First line of lyrics\nSecond line of lyrics\nThird line of lyrics';
+const SAMPLE_SYNCED_LYRICS =
+  '[00:05.00]First synced line\n[00:10.00]Second synced line\n[00:15.00]Third synced line';
+
+const FOCUS_RING_TOKENS = mediaFocusRingInsetClass.split(/\s+/).filter(Boolean);
+
+function createSyncedDoc(opts: { songId: number; synced?: string; plain?: string }) {
+  const doc = createLyricsDoc({
+    songId: () => opts.songId,
+    synced: () => opts.synced,
+    plain: () => opts.plain,
+    hasSynced: () => Boolean(opts.synced),
+    hasPlain: () => Boolean(opts.plain),
+    status: () => 'Fetched',
+    fetchable: false
+  });
+  doc.syncToSong();
+  return doc;
+}
+
+function getLyricsRegionTag(body: string): string {
+  const match = body.match(/<div\b[^>]*role="region"[^>]*>/);
+  expect(match).not.toBeNull();
+  return match![0];
+}
+
+function expectFocusableLyricsRegion(body: string, variant: 'panel' | 'theater'): void {
+  const regionTag = getLyricsRegionTag(body);
+  expect(regionTag).toContain('tabindex="0"');
+  expect(regionTag).toContain('role="region"');
+  expect(regionTag).toContain('aria-label="Lyrics"');
+  expect(regionTag).toContain(`data-lyrics-variant="${variant}"`);
+  expect(regionTag).toContain('overflow-y-auto');
+  for (const token of FOCUS_RING_TOKENS) {
+    expect(regionTag).toContain(token);
+  }
+}
+
+describe('LyricsPanel', () => {
+  it.each(['panel', 'theater'] as const)(
+    'makes the scroll region focusable with inset focus styling for plain lyrics (%s variant)',
+    (variant) => {
+      const doc = createSyncedDoc({ songId: 1, plain: SAMPLE_PLAIN_LYRICS });
+      const { body } = render(LyricsPanel, {
+        props: {
+          songId: 1,
+          doc,
+          variant
+        }
+      });
+
+      expectFocusableLyricsRegion(body, variant);
+      expect(body).toContain('First line of lyrics');
+      expect(body).not.toContain('role="button"');
+    }
+  );
+
+  it.each(['panel', 'theater'] as const)(
+    'makes the scroll region focusable with inset focus styling for non-seekable synced lyrics (%s variant)',
+    (variant) => {
+      const doc = createSyncedDoc({ songId: 2, synced: SAMPLE_SYNCED_LYRICS });
+      const { body } = render(LyricsPanel, {
+        props: {
+          songId: 2,
+          doc,
+          onSeek: undefined,
+          variant
+        }
+      });
+
+      expectFocusableLyricsRegion(body, variant);
+      expect(body).toContain('First synced line');
+      expect(body).not.toContain('role="button"');
+    }
+  );
+
+  it.each(['panel', 'theater'] as const)(
+    'keeps both the scroll region and seekable synced lines focusable (%s variant)',
+    (variant) => {
+      const doc = createSyncedDoc({ songId: 3, synced: SAMPLE_SYNCED_LYRICS });
+      const { body } = render(LyricsPanel, {
+        props: {
+          songId: 3,
+          doc,
+          onSeek: () => {},
+          variant
+        }
+      });
+
+      expectFocusableLyricsRegion(body, variant);
+      const firstLineMatch = body.match(/<div\b[^>]*data-lyric-line="0"[^>]*>/);
+      expect(firstLineMatch).not.toBeNull();
+      expect(firstLineMatch![0]).toContain('role="button"');
+      expect(firstLineMatch![0]).toContain('tabindex="0"');
+    }
+  );
+});
