@@ -11,7 +11,6 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
-    ApiError,
     fetchHistory,
     type HistoryCategory,
     type HistoryRawChange,
@@ -29,6 +28,7 @@
     type HistoryRangeKey
   } from '#lib/history.ts';
   import { cn } from '#lib/utils.ts';
+  import { createHistoryFeedLoader } from './history-feed-loader.ts';
 
   // The History feed. A desktop keeps its chip bands in the toolbar (range, Problems, the ten
   // categories — one click each). A phone cannot fit three sideways-scrolling rows of chips
@@ -113,29 +113,22 @@
     return groups;
   });
 
-  // Last-writer-wins guard: switching range and category in quick succession fires overlapping
-  // requests, and without this the slower one paints over the newer selection.
-  let reqSeq = 0;
-  let inFlight: AbortController | null = null;
-
-  async function load() {
-    const w = dateWindow;
-    if (w === null) {
-      summaries = [];
-      loading = false;
-      return;
-    }
-    const seq = ++reqSeq;
-    inFlight?.abort();
-    const controller = new AbortController();
-    inFlight = controller;
-    loading = true;
-    try {
-      const res = await fetchHistory(
-        { ...w, category: selected, problems: problemsOnly || undefined },
-        controller.signal
-      );
-      if (seq !== reqSeq) return;
+  // Last-writer-wins guard shared by load() and loadMore(): switching range/category in quick
+  // succession or while paginating aborts stale requests and discards late payloads/errors.
+  const historyLoader = createHistoryFeedLoader({
+    getDateWindow: () => dateWindow,
+    getSelectedCategories: () => selected,
+    getProblemsOnly: () => problemsOnly,
+    getSummaries: () => summaries,
+    getNextCursor: () => nextCursor,
+    fetchPage: fetchHistory,
+    onLoadingChange: (next) => {
+      loading = next;
+    },
+    onLoadingMoreChange: (next) => {
+      loadingMore = next;
+    },
+    onLoadSuccess: (res) => {
       summaries = res.summaries;
       counts = res.categoryCounts ?? {};
       nextCursor = res.nextCursor ?? null;
@@ -143,45 +136,33 @@
       expanded = new Set();
       error = null;
       forbidden = false;
-    } catch (e) {
-      if (seq !== reqSeq || (e instanceof DOMException && e.name === 'AbortError')) return;
-      if (e instanceof ApiError && e.status === 403) {
-        forbidden = true;
-        summaries = [];
-        error = null;
-      } else {
-        error = e instanceof Error ? e.message : 'Failed to load history';
-      }
-    } finally {
-      if (seq === reqSeq) loading = false;
+    },
+    onEmptyWindow: () => {
+      summaries = [];
+    },
+    onForbidden: () => {
+      forbidden = true;
+      summaries = [];
+      error = null;
+    },
+    onError: (message) => {
+      error = message;
+    },
+    onAppendPage: (nextSummaries, cursor) => {
+      summaries = nextSummaries;
+      nextCursor = cursor;
     }
+  });
+
+  function load() {
+    return historyLoader.load();
   }
 
-  async function loadMore() {
-    const w = dateWindow;
-    if (w === null || nextCursor == null) return;
-    loadingMore = true;
-    try {
-      const res = await fetchHistory({
-        ...w,
-        category: selected,
-        problems: problemsOnly || undefined,
-        cursor: nextCursor
-      });
-      // De-dupe on append. The feed merges ten sources into one timestamp-ordered list, and a
-      // duplicate key in the {#each} below is a white screen, not a cosmetic glitch — this repo has
-      // shipped that crash twice.
-      const seen = new Set(summaries.map((s) => s.id));
-      summaries = [...summaries, ...res.summaries.filter((s) => !seen.has(s.id))];
-      nextCursor = res.nextCursor ?? null;
-    } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) {
-        error = e instanceof Error ? e.message : 'Failed to load more';
-      }
-    } finally {
-      loadingMore = false;
-    }
+  function loadMore() {
+    return historyLoader.loadMore();
   }
+
+  $effect(() => () => historyLoader.abort());
 
   function toggleExpanded(id: string) {
     const next = new Set(expanded);

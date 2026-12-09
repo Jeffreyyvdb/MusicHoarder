@@ -140,6 +140,7 @@
   import { wishlistFilterAnnouncement } from '#lib/announcements.ts';
   import { retryFailedSummary, wishlistCountLabel } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
+  import { createWishlistItemsLoader } from './wishlist-items-loader.ts';
 
   type Filter = WishlistItemStatus | 'All';
 
@@ -334,31 +335,30 @@
     }
   }
 
-  async function loadItems(quiet = false, announceFilter = false) {
-    // Quiet reloads (live polling during a download) skip the spinner + error banner so the list
-    // updates in place without flicker; only an explicit load surfaces those.
-    if (!quiet) loading = true;
-    error = null;
-    errorIsPermission = false;
-    const activeFilter = statusFilter;
-    const status = activeFilter === 'All' ? undefined : activeFilter;
-    try {
-      // Two separate paged requests, not one list partitioned client-side: album-fill items can
-      // outnumber real wishlist rows by orders of magnitude and would consume every page.
-      const [mine, fill] = await Promise.all([
-        fetchWishlist(status, 0, 200, 'user'),
-        admin
-          ? fetchWishlist(status, 0, 200, 'albumfill')
-          : Promise.resolve({ items: [] as WishlistItem[], total: 0 })
-      ]);
-      items = mine.items;
-      total = mine.total;
-      albumFillItems = fill.items;
-      albumFillTotal = fill.total;
-      unfilteredInFlight = mine.hasOutstanding ?? hasRequestsInFlight(mine.items);
+  const wishlistLoader = createWishlistItemsLoader<Filter>({
+    getFilter: () => statusFilter,
+    isAdmin: () => admin,
+    fetchPage: fetchWishlist,
+    hasRequestsInFlight,
+    isPermissionError,
+    onLoadingChange: (next) => {
+      loading = next;
+    },
+    onErrorChange: (nextError, isPermission) => {
+      error = nextError;
+      errorIsPermission = isPermission;
+    },
+    onSuccess: (result, activeFilter, quiet, announceFilter) => {
+      items = result.items;
+      total = result.total;
+      albumFillItems = result.albumFillItems;
+      albumFillTotal = result.albumFillTotal;
+      unfilteredInFlight = result.hasOutstanding ?? false;
       if (announceFilter && !quiet) {
         const visibleCount =
-          mine.items.length === 0 && fill.total === 0 ? 0 : mine.total + fill.total;
+          result.items.length === 0 && result.albumFillTotal === 0
+            ? 0
+            : result.total + result.albumFillTotal;
         liveAnnouncer.announce(
           wishlistFilterAnnouncement(
             STATUS_LABEL[activeFilter],
@@ -368,19 +368,20 @@
           { politeness: 'polite', channel: 'wishlist-filter' }
         );
       }
-    } catch (err) {
-      if (!quiet) {
-        error = err instanceof Error ? err.message : 'Failed to load wishlist';
-        errorIsPermission = isPermissionError(err);
-        liveAnnouncer.announce(error, {
-          politeness: 'assertive',
-          channel: 'wishlist-error'
-        });
-      }
-    } finally {
-      if (!quiet) loading = false;
+    },
+    onErrorAnnounce: (message) => {
+      liveAnnouncer.announce(message, {
+        politeness: 'assertive',
+        channel: 'wishlist-error'
+      });
     }
+  });
+
+  function loadItems(quiet = false, announceFilter = false) {
+    return wishlistLoader.loadItems(quiet, announceFilter);
   }
+
+  $effect(() => () => wishlistLoader.abort());
 
   $effect(() => {
     void loadSources();

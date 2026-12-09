@@ -36,6 +36,7 @@
   import { EASE_OUT, easingOf, prefersReducedMotion } from '#lib/motion.ts';
   import { cn } from '#lib/utils.ts';
   import ChatMessageView from './ChatMessageView.svelte';
+  import { createChatThreadActions } from './chat-thread-actions.ts';
 
   // One conversation: its messages, oldest at the top, and the composer.
   //
@@ -88,6 +89,8 @@
     messages = [];
     hasMore = false;
     loading = true;
+    loadingOlder = false;
+    sending = false;
     notFound = false;
     error = null;
     replyTo = null;
@@ -190,26 +193,6 @@
     return () => document.removeEventListener('visibilitychange', onVisible);
   });
 
-  async function loadOlder() {
-    const first = messages[0]?.id;
-    if (first == null || loadingOlder) return;
-    loadingOlder = true;
-    const el = scroller;
-    const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
-    try {
-      const older = await fetchChatMessages(conversationId, { before: first });
-      messages = mergeMessages(older.messages, messages);
-      hasMore = older.hasMore;
-      await tick();
-      // Keep the message you were reading where it was.
-      if (el) el.scrollTop = el.scrollHeight - fromBottom;
-    } catch {
-      toast.error('Could not load earlier messages.');
-    } finally {
-      loadingOlder = false;
-    }
-  }
-
   // The field grows with its text up to 160px through CSS `field-sizing: content`. This sizes it by
   // hand only where that is unsupported (before Safari 26.2, Firefox 152 and Chrome 123).
   const fieldSizesItself = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
@@ -221,27 +204,51 @@
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }
 
-  async function send(event?: Event) {
-    event?.preventDefault();
-    const body = text.trim();
-    if (!body || sending) return;
-    sending = true;
-    try {
-      const sent = await sendChatMessage(conversationId, { text: body, replyToId: replyTo?.id });
-      text = '';
-      replyTo = null;
-      await tick();
-      resizeField();
-      messages = mergeMessages(messages, [sent]);
-      await tick();
-      scrollToBottom();
+  const threadActions = createChatThreadActions({
+    getConversationId: () => conversationId,
+    getMessages: () => messages,
+    setMessages: (next) => {
+      messages = next;
+    },
+    setHasMore: (next) => {
+      hasMore = next;
+    },
+    isLoadingOlder: () => loadingOlder,
+    setLoadingOlder: (next) => {
+      loadingOlder = next;
+    },
+    isSending: () => sending,
+    setSending: (next) => {
+      sending = next;
+    },
+    getText: () => text,
+    setText: (next) => {
+      text = next;
+    },
+    getReplyTo: () => replyTo,
+    setReplyTo: (next) => {
+      replyTo = next;
+    },
+    getScroller: () => scroller,
+    fetchMessages: fetchChatMessages,
+    sendMessage: sendChatMessage,
+    refreshConversations: () => {
       void chatStore.refresh();
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'invalid_reply') replyTo = null;
-      toast.error(e instanceof Error ? e.message : 'Could not send the message.');
-    } finally {
-      sending = false;
-    }
+    },
+    resizeField,
+    scrollToBottom,
+    toastError: (message) => {
+      toast.error(message);
+    },
+    waitTick: tick
+  });
+
+  function loadOlder() {
+    return threadActions.loadOlder();
+  }
+
+  function send(event?: Event) {
+    return threadActions.send(event);
   }
 
   function startReply(message: ChatMessage) {
@@ -253,11 +260,15 @@
 
   /** Scroll to the message a quote stands for, loading earlier pages until it is there. */
   async function showMessage(id: number) {
+    const threadId = conversationId;
     const target = () => document.getElementById(messageElementId(id));
-    for (let pages = 0; !target() && hasMore && pages < 20; pages++) {
+    for (let pages = 0; !target() && pages < 20; pages++) {
+      if (!hasMore) break;
       await loadOlder();
       await tick();
+      if (threadId !== conversationId) return;
     }
+    if (threadId !== conversationId) return;
     const el = target();
     if (!el) {
       toast.error('That message is no longer here.');

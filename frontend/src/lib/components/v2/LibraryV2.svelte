@@ -1458,7 +1458,7 @@
 {:else if tab === 'albums' && albumKey}
   <!-- Album drilldown. It renders its own nav bar; while the library loads (or when the key
        resolves to nothing) AlbumPage shows its own loading / not-found states. -->
-  <AlbumPage album={openAlbum} isLoading={isLoading || songCount === 0} />
+  <AlbumPage album={openAlbum} isLoading={isLoading || libraryPending} />
 {:else if isListTab}
   <!-- Tracks: the virtualized TrackList. The min-h-0 flex chain keeps its scroll viewport bounded
        so virtualization works. On a phone a row tap follows the tap rule; on desktop it toggles

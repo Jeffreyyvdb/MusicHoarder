@@ -17,6 +17,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -44,6 +45,7 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { createPlaylistPagination } from './playlist-pagination.svelte.ts';
 
   // A playlist's page (/playlists/[id]): the album page's shape — cover, name, Play / Shuffle — over
   // the songs in play order. A synced playlist lists its own tracks first, then "Added here"; only
@@ -84,21 +86,20 @@
 
   // Long playlists (a synced Liked Songs runs to thousands) render in pages as you scroll, rather
   // than mounting every row and its menu up front.
-  const PAGE = 150;
-  let shown = $state(PAGE);
+  const pagination = createPlaylistPagination(() => id);
   let sentinel = $state<HTMLElement | null>(null);
   $effect(() => {
     if (!sentinel) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) shown += PAGE;
+        if (entries.some((e) => e.isIntersecting)) pagination.loadMore();
       },
       { rootMargin: '600px' }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
   });
-  const visible = $derived(songs.slice(0, shown));
+  const visible = $derived(songs.slice(0, pagination.shown));
 
   // ── playback ────────────────────────────────────────────────────────────────
   function fallbackArtist(s: ApiSong): string {
@@ -395,7 +396,15 @@
 
     <div class="pt-4 pb-6 md:px-5">
       {#if songs.length === 0}
-        {#if songsStore.isLoading && songsStore.songs.length === 0}
+        {#if songsStore.error && songsStore.songs.length === 0}
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load tracks"
+            detail={songsStore.error}
+            retrying={songsStore.isLoading}
+            onRetry={() => void songsStore.loadSongs()}
+          />
+        {:else if songsStore.isLoading && songsStore.songs.length === 0}
           <p
             class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-12"
           >
