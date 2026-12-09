@@ -5,17 +5,6 @@ using System.Text.Json;
 
 namespace MusicHoarder.Api.Notifications;
 
-public enum WebPushOutcome
-{
-    Delivered,
-
-    /// <summary>The push service says the subscription no longer exists (404/410): delete it.</summary>
-    Gone,
-
-    /// <summary>Anything else: a transient failure, a rejected token, a rate limit.</summary>
-    Failed,
-}
-
 /// <summary>What is sent to one subscription. Serialised as JSON and encrypted.</summary>
 /// <param name="Topic">Replaces an undelivered message with the same topic at the push service
 /// (at most 32 base64url characters), so a burst of messages to an offline phone arrives as one.</param>
@@ -23,7 +12,7 @@ public sealed record WebPushMessage(object Payload, TimeSpan TimeToLive, bool Ur
 
 public interface IWebPushSender
 {
-    Task<WebPushOutcome> SendAsync(
+    Task<PushOutcome> SendAsync(
         string endpoint, string p256dh, string auth, WebPushMessage message, CancellationToken ct);
 }
 
@@ -70,12 +59,12 @@ public sealed class WebPushSender(
         return AllowedHostSuffixes.Any(s => host == s || host.EndsWith("." + s, StringComparison.Ordinal));
     }
 
-    public async Task<WebPushOutcome> SendAsync(
+    public async Task<PushOutcome> SendAsync(
         string endpoint, string p256dh, string auth, WebPushMessage message, CancellationToken ct)
     {
-        if (!IsAllowedEndpoint(endpoint)) return WebPushOutcome.Gone;
+        if (!IsAllowedEndpoint(endpoint)) return PushOutcome.Gone;
         var identity = await keys.GetAsync(ct);
-        if (identity is null) return WebPushOutcome.Failed;
+        if (identity is null) return PushOutcome.Failed;
 
         byte[] body;
         try
@@ -87,7 +76,7 @@ public sealed class WebPushSender(
         {
             // Keys a browser would never produce; the subscription can never be delivered to.
             logger.LogInformation(ex, "Dropping a push subscription whose keys cannot be used");
-            return WebPushOutcome.Gone;
+            return PushOutcome.Gone;
         }
 
         var uri = new Uri(endpoint);
@@ -111,18 +100,18 @@ public sealed class WebPushSender(
         try
         {
             using var response = await httpClients.CreateClient(HttpClientName).SendAsync(request, ct);
-            if (response.IsSuccessStatusCode) return WebPushOutcome.Delivered;
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return WebPushOutcome.Gone;
+            if (response.IsSuccessStatusCode) return PushOutcome.Delivered;
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return PushOutcome.Gone;
 
             var detail = await ReadDetailAsync(response, ct);
             logger.LogWarning("Push service {Host} refused a notification: {Status} {Detail}",
                 uri.Host, (int)response.StatusCode, detail);
-            return WebPushOutcome.Failed;
+            return PushOutcome.Failed;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not reach push service {Host}", uri.Host);
-            return WebPushOutcome.Failed;
+            return PushOutcome.Failed;
         }
     }
 

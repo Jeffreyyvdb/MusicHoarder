@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209211522_AddChatMessageReplies";
+    public override string LastMigrationId => "20261209215037_AddApnsDevices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -362,6 +362,42 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("LastAttemptAtUtc", "Status");
 
                 b.ToTable("AlbumCoverFetchAttempts");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.ApnsDevice", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Environment")
+                    .HasColumnType("integer");
+
+                b.Property<int>("FailureCount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("LastDeliveredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Token")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "Token")
+                    .IsUnique();
+
+                b.ToTable("ApnsDevices");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.ArtistAlias", b =>

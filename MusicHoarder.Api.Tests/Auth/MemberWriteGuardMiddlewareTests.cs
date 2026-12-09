@@ -124,6 +124,8 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/chat/conversations/7c9e6679-7425-40de-944b-e07fc1f90ae7/read")]
     [InlineData("POST", "/api/push/subscriptions")]
     [InlineData("POST", "/api/push/unsubscribe")]
+    [InlineData("POST", "/api/push/devices")]
+    [InlineData("POST", "/api/push/devices/remove")]
     [InlineData("POST", "/api/push/test")]
     public async Task Member_may_chat_and_manage_their_notifications_without_any_capability(string method, string path)
     {
