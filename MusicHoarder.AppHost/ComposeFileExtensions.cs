@@ -619,11 +619,6 @@ internal static class ComposeFileExtensions
     }
 
     /// <summary>
-    /// Bind-mounts the host music library into the API container at the same paths the app reads
-    /// (compose interpolates <c>${SOURCE_DIRECTORY}</c>/<c>${DESTINATION_DIRECTORY}</c> from the
-    /// deploy env; Docker creates the host dirs if missing).
-    /// </summary>
-    /// <summary>
     /// On musichoarder.app, downloads, synced-source and the destination library live on an rclone FUSE
     /// mount. Host bind mounts of its subdirectories (fstab binds onto a named volume's <c>_data</c>,
     /// local-driver bind opts) go stale once rclone reissues a directory node: runc then fails every new
@@ -653,6 +648,11 @@ internal static class ComposeFileExtensions
         mount.Source = $"${{{hostPathVariable}:?{hostPathVariable} must name the host directory to bind}}";
     }
 
+    /// <summary>
+    /// Bind-mounts the host music library into the API container at the same paths the app reads
+    /// (compose interpolates <c>${SOURCE_DIRECTORY}</c>/<c>${DESTINATION_DIRECTORY}</c> from the
+    /// deploy env). <see cref="BindStorageHostPaths"/> later points the destination's host side elsewhere.
+    /// </summary>
     private static void MountMusicLibrary(Service api)
     {
         api.AddVolume(new Volume { Name = "music-source", Type = "bind", Source = "${SOURCE_DIRECTORY}", Target = "${SOURCE_DIRECTORY}", ReadOnly = true });
