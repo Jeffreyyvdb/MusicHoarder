@@ -672,6 +672,13 @@ public class SongMetadata
     /// </summary>
     public int? LyricsSyncOffsetMs { get; set; }
 
+    /// <summary>
+    /// When the probe last shifted <see cref="SyncedLyrics"/> by <see cref="LyricsSyncOffsetMs"/>. Unlike
+    /// <see cref="LyricsSyncCheckedAtUtc"/>, a later verdict ("verify timing") leaves it alone, so it dates the
+    /// shift itself. Null on a shift from before this column existed.
+    /// </summary>
+    public DateTime? LyricsSyncShiftedAtUtc { get; set; }
+
     /// <summary>Fraction of probed reference words the transcript agreed with, 0-1. Diagnostics + label confidence.</summary>
     public double? LyricsSyncConfidence { get; set; }
 
@@ -1640,6 +1647,7 @@ public class SongMetadata
         LyricsSyncIssue = null;
         LyricsSyncCheckedAtUtc = null;
         LyricsSyncOffsetMs = null;
+        LyricsSyncShiftedAtUtc = null;
         LyricsSyncConfidence = null;
         LyricsSyncProbeAttempts = 0;
     }
@@ -1668,6 +1676,7 @@ public class SongMetadata
         // LRCLIB original is the sum, and that total is what the label reasons about.
         LyricsSyncOffsetMs = (LyricsSyncOffsetMs ?? 0) + offsetMs;
         ApplyLyricsSyncVerdict(LyricsSyncStatus.Corrected, null, confidence);
+        LyricsSyncShiftedAtUtc = LyricsSyncCheckedAtUtc;
     }
 
     /// <summary>
@@ -1680,20 +1689,6 @@ public class SongMetadata
         if (string.IsNullOrWhiteSpace(originalLrc))
             throw new ArgumentException("An LRC to restore is required.", nameof(originalLrc));
         SyncedLyrics = originalLrc;
-        ResetLyricsSyncCheck();
-    }
-
-    /// <summary>
-    /// Sends the song back to the lyrics backfill, which fetches it as if for the first time, while the lyrics
-    /// it holds stay on show until the new answer replaces them. Leaving the text alone also leaves a built
-    /// file alone: the backfill re-tags it once, with the new lyrics. The timing verdict is cleared with it.
-    /// </summary>
-    public void QueueLyricsRefetch()
-    {
-        LyricsStatus = LyricsStatus.NotFetched;
-        LyricsLastAttemptedAtUtc = null;
-        LyricsFetchAttempts = 0;
-        LyricsNextRecheckAfterUtc = null;
         ResetLyricsSyncCheck();
     }
 

@@ -242,6 +242,7 @@ public sealed partial class LyricsTimingCheckService(
         {
             ct.ThrowIfCancellationRequested();
 
+            var heardLrc = song.SyncedLyrics;
             LyricsProbeResult? result;
             try
             {
@@ -259,13 +260,9 @@ public sealed partial class LyricsTimingCheckService(
             if (result is null)
                 break;
 
-            song.RecordLyricsSyncProbeAttempt();
-            ApplyProbeResult(song, result, opts);
+            await SaveTimingVerdictAsync(db, song, heardLrc, free: null, result, opts, ct);
             probed++;
         }
-
-        if (probed > 0)
-            await db.SaveChangesAsync(ct);
 
         return probed > 0;
     }
@@ -586,6 +583,30 @@ public sealed partial class LyricsTimingCheckService(
             wait = TimeSpan.FromHours(1);
         return DateTime.UtcNow + wait;
     }
+
+    /// <summary>
+    /// Saves a timing verdict under the song's row lock: the free checks' (<paramref name="free"/>), then the
+    /// probe's (<paramref name="probe"/>), either of which may be absent. Nothing is saved when the LRC changed
+    /// since <paramref name="checkedLrc"/> was read: the verdict, and any offset the probe would apply, is about
+    /// the lines that were checked, and a shift applied to newer lines would move them by an offset nobody
+    /// measured for them. Returns whether it was saved. The sweep and the "verify timing" button both save here.
+    /// </summary>
+    internal static Task<bool> SaveTimingVerdictAsync(
+        MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
+        LyricsProbeResult? probe, LyricsTimingOptions opts, CancellationToken ct)
+        => db.UpdateLatestAsync(song, () =>
+        {
+            if (song.SyncedLyrics != checkedLrc)
+                return false;
+            if (free is not null)
+                song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
+            if (probe is not null)
+            {
+                song.RecordLyricsSyncProbeAttempt();
+                ApplyProbeResult(song, probe, opts);
+            }
+            return true;
+        }, ct);
 
     /// <summary>
     /// Writes a probe verdict onto the song, repairing the LRC when the drift turned out to be one constant

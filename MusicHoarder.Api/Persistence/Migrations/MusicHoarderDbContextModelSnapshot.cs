@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208162748_AddHistoryFeedIndexes";
+    public override string LastMigrationId => "20261209080504_AddLyricsSyncShiftedAtUtc";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -36,6 +36,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<DateTime?>("ConsumedAtUtc")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<Guid?>("ConsumedByUserId")
@@ -61,6 +62,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<DateTime?>("RevokedAtUtc")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<byte[]>("TokenHash")
@@ -86,6 +88,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<DateTime?>("ConsumedAtUtc")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<DateTime>("ExpiresAtUtc")
@@ -2238,6 +2241,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("LyricsSyncProbeAttempts")
                     .HasColumnType("integer");
+
+                b.Property<DateTime?>("LyricsSyncShiftedAtUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int>("LyricsSyncStatus")
                     .HasColumnType("integer");

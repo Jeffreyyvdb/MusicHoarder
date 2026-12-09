@@ -85,7 +85,6 @@ public static class WebApplicationExtensions
         app.MapAuthEndpoints();
         app.MapWebAuthnEndpoints();
         app.MapDebugEndpoints();
-        app.MapLyricsRepairEndpoints();
         return app;
     }
 }
