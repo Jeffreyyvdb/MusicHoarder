@@ -152,6 +152,13 @@ but App Review is stricter in places where this app currently falls short:
   (name, email), Identifiers (user ID, device ID), User Content (in-app messages, other user
   content), Usage Data (product interaction), Diagnostics (performance data). All *linked to the
   user*, none *used for tracking*, so no App Tracking Transparency prompt is needed.
+- **Notifications.** The iPhone app asks for notification permission (from a button in Chats,
+  never at launch) and registers with Apple's push service. Its device token is stored on the
+  server the user chose, beside their account, and deleted on sign-out or when they turn
+  notifications off; it goes to no third party other than Apple, which issued it. That is the
+  "device ID" already listed under Identifiers. Notifications carry chat messages and new
+  releases only, nothing promotional (guideline 4.5.4), and the app works the same without them.
+  The Android app does not register for push and asks for no notification permission of its own.
 - **Age rating.** Answer as on Play: frequent or intense profanity, mature or suggestive themes,
   drug references and realistic violence in the streamed catalogue; no unrestricted web access;
   user-generated content: yes. Expect a high rating (16+ or 18+ under Apple's tiers).

@@ -92,6 +92,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/playlists", "PATCH /api/playlists/{id:int}", "DELETE /api/playlists/{id:int}",
             "POST /api/playlists/{id:int}/songs", "PUT /api/playlists/{id:int}/songs",
             "DELETE /api/playlists/{id:int}/songs/{songId:int}",
+            "POST /api/push/devices", "POST /api/push/devices/remove",
             "POST /api/push/subscriptions", "POST /api/push/test", "POST /api/push/unsubscribe",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",

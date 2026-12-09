@@ -14,7 +14,9 @@
 # app and its widget extension share a folder through an App Group, so between archive and export
 # the bundles are signed ad hoc (no certificate) with theirs, and a first export that is only
 # inspected proves the group survived before anything is uploaded. Without the group the widgets
-# would be blank, and no build log would say why.
+# would be blank, and no build log would say why. The app's push entitlement (aps-environment)
+# travels the same way and is checked in the same export: the tracked file says "development",
+# an App Store export turns it into "production", and an app without it gets no notifications.
 #
 # Setup, once (see mobile/README.md, "iOS: TestFlight"):
 #
@@ -235,7 +237,7 @@ jobs:
 
       # The same export as the upload below, but to a folder, so the signed result can be read
       # before it goes anywhere: an upload export leaves nothing behind to inspect.
-      - name: Check the export keeps the App Group
+      - name: Check the export keeps the App Group and the push entitlement
         if: steps.preflight.outputs.ok == 'true'
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -277,8 +279,14 @@ jobs:
               || fail "codesign could not read the entitlements of the exported $bundle."
             grep -qF "$APP_GROUP" "$RUNNER_TEMP/check/entitlements" \
               || fail "The exported $bundle was signed without the App Group $APP_GROUP, so the widgets would be blank. Nothing was uploaded. See mobile/README.md, iOS: TestFlight."
+            cp "$RUNNER_TEMP/check/entitlements" "$RUNNER_TEMP/check/$(basename "$bundle").entitlements"
           done
           echo "Both bundles are signed with $APP_GROUP."
+          # Only the app registers for notifications; the widget extension has no such entitlement.
+          APS="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/check/App.app.entitlements" 2> /dev/null || true)"
+          [ "$APS" = production ] \
+            || fail "The exported app's aps-environment is '${APS:-missing}', not 'production', so it could never be sent a notification. Nothing was uploaded. The App ID needs the Push Notifications capability: see mobile/README.md, iOS: TestFlight, step 3."
+          echo "The app is signed for production push."
 
       # Export for App Store Connect with `destination: upload`: xcodebuild signs for distribution
       # and uploads in one step, with the same key. The build then shows in TestFlight after

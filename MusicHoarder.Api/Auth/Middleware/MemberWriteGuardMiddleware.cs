@@ -74,6 +74,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", ChatConversationRoute(@"read"), Capability.None),
         Exact("POST", "/api/push/subscriptions"),
         Exact("POST", "/api/push/unsubscribe"),
+        Exact("POST", "/api/push/devices"),
+        Exact("POST", "/api/push/devices/remove"),
         Exact("POST", "/api/push/test"),
 
         // NOTE: PATCH /api/auth/me (rename yourself) is deliberately NOT here, matching the
