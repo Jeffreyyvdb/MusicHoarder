@@ -142,13 +142,16 @@ const FETCHED_FOR_A_COLLECTION: Record<SongOriginSource, boolean> = {
  * pure narrowing of one stated base. It lives here (not in LibraryV2) so the Overview's Library rows
  * count exactly the list they open.
  */
-export function isTrackListSong(s: ApiSong): boolean {
+export function isTrackListSong(
+  s: ApiSong,
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): boolean {
   if (s.sharedByUserId) return isBuiltSong(s);
   if (isLocalFile(s)) {
     return isBuiltSong(s) || mapEnrichmentStatus(s.enrichmentStatus) === 'needsreview';
   }
   if (!isBuiltSong(s)) return false;
-  if (s.likedAtUtc || isSpotifyLiked(s)) return true;
+  if (likedAtOf(s) || isSpotifyLiked(s)) return true;
   if (s.originKind === 'Synced' || s.isAlbumFill || s.acquisitionIntent === 'AlbumFill')
     return false;
   return !FETCHED_FOR_A_COLLECTION[s.originSource ?? 'None'];
@@ -258,28 +261,37 @@ export function serializeChips(keys: readonly ChipKey[]): string {
 }
 
 /** Every active chip must match. See `countFor` for why a dead-end combination is still reachable. */
-function applyChips(songs: ApiSong[], keys: readonly ChipKey[]): ApiSong[] {
+function applyChips(
+  songs: ApiSong[],
+  keys: readonly ChipKey[],
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): ApiSong[] {
   let r = songs;
-  for (const key of keys) r = r.filter(CHIP_PREDICATES[key]);
+  for (const key of keys) {
+    r =
+      key === 'mh-liked' ? r.filter((s) => Boolean(likedAtOf(s))) : r.filter(CHIP_PREDICATES[key]);
+  }
   return r;
 }
 
 /**
- * Per-row caches, keyed by row object identity rather than id. `songsStore` only ever replaces a
- * row wholesale (`patchSong` swaps in a new object; a full refetch swaps in a new array of new
- * objects — see `#lib/stores/songs.svelte.ts`), never mutates one in place, so a cache entry can
- * never go stale while its key is still reachable: a changed row is simply a miss under its new
- * identity, same as a row from a fresh load.
+ * Per-row caches, keyed by row object identity rather than id. `songsStore` never mutates a row in
+ * place (a full refetch swaps in a new array of new objects — see `#lib/stores/songs.svelte.ts`),
+ * so `foldedFieldsCache` and `dateKeyCache` entries for `'added'` and `'spotify'` can never go
+ * stale while their key is still reachable.
  *
  * `foldedFieldsCache` holds the search index's per-row folded text: the Unicode normalisation in
  * `normalizeForSearch` is most of what folding the whole library costs, and it was being redone
  * from scratch every time `songs` changed, including the very first keystroke, where `searchIndex`
- * below is read for the first time. `dateKeyCache` holds the date-based sort keys for the same
- * reason — each is up to a few `Date.parse` calls, repeated for every row on every re-sort even
- * when the sort key itself hasn't changed.
+ * below is read for the first time. `dateKeyCache` holds the `'added'` and `'spotify'` sort keys
+ * for the same reason — each is up to a few `Date.parse` calls, repeated for every row on every
+ * re-sort even when the sort key itself hasn't changed. `'liked'` is cached beside its raw
+ * timestamp in `likedDateCache` because local like overrides live in a sidecar map without
+ * replacing the row object.
  */
 const foldedFieldsCache = new WeakMap<ApiSong, string[]>();
-const dateKeyCache = new WeakMap<ApiSong, Partial<Record<'added' | 'liked' | 'spotify', number>>>();
+const dateKeyCache = new WeakMap<ApiSong, Partial<Record<'added' | 'spotify', number>>>();
+const likedDateCache = new WeakMap<ApiSong, { raw: string | null | undefined; value: number }>();
 
 /** The search index's folded fields for one row, computed once and reused until it is replaced. */
 function cachedFields(s: ApiSong): string[] {
@@ -291,12 +303,8 @@ function cachedFields(s: ApiSong): string[] {
   return fields;
 }
 
-/** One of the date-based sort keys for one row, computed once and reused until it is replaced. */
-function cachedDateKey(
-  s: ApiSong,
-  field: 'added' | 'liked' | 'spotify',
-  compute: () => number
-): number {
+/** One of the immutable date-based sort keys for one row, computed once and reused until replaced. */
+function cachedDateKey(s: ApiSong, field: 'added' | 'spotify', compute: () => number): number {
   let entry = dateKeyCache.get(s);
   if (entry === undefined) {
     entry = {};
@@ -307,6 +315,19 @@ function cachedDateKey(
     value = compute();
     entry[field] = value;
   }
+  return value;
+}
+
+/** Liked sort key for one row, reusing the parsed timestamp whenever the effective ISO is unchanged. */
+function cachedLikedDateKey(
+  s: ApiSong,
+  likedAtOf: (song: ApiSong) => string | null | undefined
+): number {
+  const raw = likedAtOf(s);
+  const entry = likedDateCache.get(s);
+  if (entry !== undefined && entry.raw === raw) return entry.value;
+  const value = songLikedTime(s, () => raw);
+  likedDateCache.set(s, { raw, value });
   return value;
 }
 
@@ -365,9 +386,12 @@ export function createTrackListView(opts: {
   chips?: () => readonly ChipKey[];
   /** Called with the next chip set when one is pressed. The caller writes it to the URL. */
   onChipsChange?: (next: ChipKey[]) => void;
+  /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
+  likedAtOf?: (song: ApiSong) => string | null | undefined;
   initialSortKey?: SortKey;
 }) {
   const initialSortKey = opts.initialSortKey ?? 'added';
+  const likedAtOf = opts.likedAtOf ?? ((song: ApiSong) => song.likedAtUtc);
 
   let sortKey = $state<SortKey>(initialSortKey);
   let sortDir = $state<'asc' | 'desc'>('desc');
@@ -394,7 +418,7 @@ export function createTrackListView(opts: {
     return filterBySearch(searchIndex, terms);
   });
 
-  const filtered = $derived(applyChips(searched, chips));
+  const filtered = $derived(applyChips(searched, chips, likedAtOf));
 
   const sorted = $derived.by(() => {
     // Read once: a rune read inside the comparator is a tracked read per comparison.
@@ -418,7 +442,7 @@ export function createTrackListView(opts: {
         case 'match':
           return matchValue(s);
         case 'liked':
-          return cachedDateKey(s, 'liked', () => songLikedTime(s));
+          return cachedLikedDateKey(s, likedAtOf);
         case 'spotify':
           return cachedDateKey(s, 'spotify', () => spotifyAddedTime(s));
         case 'added':
@@ -493,7 +517,10 @@ export function createTrackListView(opts: {
      */
     countFor(key: ChipKey): number {
       const others = chips.filter((k) => k !== key);
-      return applyChips(searched, others).filter(CHIP_PREDICATES[key]).length;
+      const base = applyChips(searched, others, likedAtOf);
+      return key === 'mh-liked'
+        ? base.filter((s) => Boolean(likedAtOf(s))).length
+        : base.filter(CHIP_PREDICATES[key]).length;
     },
 
     isChipActive(key: ChipKey): boolean {

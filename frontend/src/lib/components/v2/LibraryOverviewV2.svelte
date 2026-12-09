@@ -196,10 +196,10 @@
   );
 
   const favoriteTracks = $derived(
-    sortSongsByRecentlyLiked(builtSongs.filter((s) => Boolean(s.likedAtUtc))).slice(
-      0,
-      FAVOURITE_ROWS * FAVOURITE_COLUMNS
-    )
+    sortSongsByRecentlyLiked(
+      builtSongs.filter((s) => Boolean(songsStore.likedAtOf(s))),
+      (s) => songsStore.likedAtOf(s)
+    ).slice(0, FAVOURITE_ROWS * FAVOURITE_COLUMNS)
   );
 
   const recentAlbums = $derived(sortAlbumsByRecency(allAlbums).slice(0, SHELF_SIZE));
@@ -219,7 +219,7 @@
     seededOrder(
       allAlbums.filter(
         (a) =>
-          a.songs.some((s) => s.acquisitionIntent === 'AlbumFill' && !s.likedAtUtc) &&
+          a.songs.some((s) => s.acquisitionIntent === 'AlbumFill' && !songsStore.likedAtOf(s)) &&
           neverPlayed(a)
       ),
       (a) => a.key,

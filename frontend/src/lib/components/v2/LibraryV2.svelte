@@ -548,7 +548,8 @@
     songs: () => tracksScoped,
     searchQuery: () => query,
     chips: () => chips,
-    onChipsChange: setChips
+    onChipsChange: setChips,
+    likedAtOf: (s) => songsStore.likedAtOf(s)
   });
   const isListTab = $derived(tab === 'tracks');
 
@@ -765,14 +766,14 @@
     return {
       plays: stats.playCount ?? 0,
       lastPlayed: stats.lastPlayedAtUtc ? Date.parse(stats.lastPlayedAtUtc) || 0 : 0,
-      liked: Boolean(song.likedAtUtc)
+      liked: Boolean(songsStore.likedAtOf(song))
     };
   }
   let popularExpanded = $state(false);
   let artistHeroTitle = $state<HTMLElement | null>(null);
   const popularAll = $derived(isArtistView ? popularSongs(artistSongs, statsFor, 10) : []);
   const popular = $derived(popularExpanded ? popularAll : popularAll.slice(0, 5));
-  const likedArtistSongs = $derived(artistSongs.filter((s) => s.likedAtUtc));
+  const likedArtistSongs = $derived(artistSongs.filter((s) => Boolean(songsStore.likedAtOf(s))));
   $effect(() => {
     // A new artist starts collapsed.
     void artistName;

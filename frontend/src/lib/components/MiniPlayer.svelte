@@ -79,7 +79,7 @@
     const id = playerStore.currentSong?.id;
     return id == null ? undefined : songsStore.songsById.get(id);
   });
-  const isLiked = $derived(Boolean(librarySong?.likedAtUtc));
+  const isLiked = $derived(librarySong ? Boolean(songsStore.likedAtOf(librarySong)) : false);
   const streamsFromCatalog = $derived(
     playerStore.currentSong !== null && isCatalogSong(playerStore.currentSong)
   );

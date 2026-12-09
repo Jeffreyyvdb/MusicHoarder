@@ -1031,7 +1031,7 @@
                   <!-- The heart LEADS the title here — most album rows have no second line for it
                        to lead, as it does in Tracks (TrackRowText). -->
                   <span class="flex min-w-0 items-center gap-1.5">
-                    {#if song.likedAtUtc}
+                    {#if songsStore.likedAtOf(song)}
                       <Heart
                         class="text-primary size-3.5 shrink-0"
                         fill="currentColor"
@@ -1211,7 +1211,7 @@
 
               <div class="min-w-0">
                 <div class="flex min-w-0 items-center gap-1.5">
-                  {#if song.likedAtUtc}
+                  {#if songsStore.likedAtOf(song)}
                     <Heart
                       class="text-primary size-3 shrink-0"
                       fill="currentColor"

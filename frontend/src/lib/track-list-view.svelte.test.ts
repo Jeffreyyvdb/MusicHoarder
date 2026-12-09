@@ -318,6 +318,47 @@ describe('the per-row search + sort caches', () => {
     });
     cleanup();
   });
+
+  it('reacts to sidecar likedAtOf changes for mh-liked chip, countFor, and liked sort without replacing rows', () => {
+    const cleanup = $effect.root(() => {
+      const a = song(1, { likedAtUtc: '2024-01-01T00:00:00Z' });
+      const b = song(2, { likedAtUtc: null });
+      const rows = [a, b];
+      let overrides = $state.raw<ReadonlyMap<number, string | null>>(new Map());
+      const chips = $state<ChipKey[]>(['mh-liked']);
+      const likedAtOf = (s: ApiSong) => {
+        const o = overrides.get(s.id);
+        return o !== undefined ? o : (s.likedAtUtc ?? null);
+      };
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        chips: () => chips,
+        initialSortKey: 'liked',
+        likedAtOf
+      });
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([1]);
+      expect(v.countFor('mh-liked')).toBe(1);
+
+      // Like song 2 in the sidecar: same row objects, but song 2 enters the filter and sorts first.
+      overrides = new Map([[2, '2026-01-01T00:00:00Z']]);
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([1, 2]);
+      expect(v.sorted.map((s) => s.id)).toEqual([2, 1]);
+      expect(v.countFor('mh-liked')).toBe(2);
+
+      // Unlike song 1 in the sidecar: drops out immediately.
+      overrides = new Map([
+        [1, null],
+        [2, '2026-01-01T00:00:00Z']
+      ]);
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([2]);
+      expect(v.countFor('mh-liked')).toBe(1);
+    });
+    cleanup();
+  });
 });
 
 describe('the sort menu', () => {
