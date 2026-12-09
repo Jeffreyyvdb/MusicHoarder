@@ -34,6 +34,8 @@
     type TrackListView
   } from '#lib/track-list-view.svelte.ts';
   import type { PlaybackSource } from '#lib/player-snapshot.ts';
+  import { trackSortAnnouncement } from '#lib/announcements.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -86,6 +88,11 @@
   }
 
   const sorted = $derived(view.sorted);
+
+  function handleSort(k: SortKey, label: string) {
+    view.toggleSort(k);
+    liveAnnouncer.announce(trackSortAnnouncement(label, view.sortDir));
+  }
 
   /** A row menu's Play: the visible list from `target`, never pausing it. */
   function playFrom(target: ApiSong) {
@@ -262,7 +269,8 @@
 {#snippet sortHead(k: SortKey, label: string)}
   <button
     type="button"
-    onclick={() => view.toggleSort(k)}
+    aria-pressed={view.sortKey === k}
+    onclick={() => handleSort(k, label)}
     class={cn(
       'relative flex min-h-5 items-center gap-1 text-[11px] font-medium transition-colors',
       // Text-hugging buttons in a short header row: grow the tap height invisibly on touch
@@ -273,9 +281,11 @@
   >
     <span class="truncate">{label}</span>
     {#if view.sortKey === k}
-      {#if view.sortDir === 'asc'}<ArrowUp class="size-3 shrink-0" />{:else}<ArrowDown
+      <span class="sr-only">, sorted {view.sortDir === 'asc' ? 'ascending' : 'descending'}</span>
+      {#if view.sortDir === 'asc'}<ArrowUp
           class="size-3 shrink-0"
-        />{/if}
+          aria-hidden="true"
+        />{:else}<ArrowDown class="size-3 shrink-0" aria-hidden="true" />{/if}
     {/if}
   </button>
 {/snippet}
@@ -322,20 +332,24 @@
         <span></span>
         <button
           type="button"
-          onclick={() => view.toggleSort('dur')}
+          aria-pressed={view.sortKey === 'dur'}
+          onclick={() => handleSort('dur', 'Duration')}
           class={cn(
             'relative flex min-h-5 items-center justify-end gap-1 transition-colors',
             "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
             view.sortKey === 'dur' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
           )}
-          aria-label="Sort by duration"
+          aria-label={view.sortKey === 'dur'
+            ? `Sort by duration, sorted ${view.sortDir === 'asc' ? 'ascending' : 'descending'}`
+            : 'Sort by duration'}
         >
           {#if view.sortKey === 'dur'}
-            {#if view.sortDir === 'asc'}<ArrowUp class="size-3" />{:else}<ArrowDown
+            {#if view.sortDir === 'asc'}<ArrowUp
                 class="size-3"
-              />{/if}
+                aria-hidden="true"
+              />{:else}<ArrowDown class="size-3" aria-hidden="true" />{/if}
           {/if}
-          <Clock class="size-3" />
+          <Clock class="size-3" aria-hidden="true" />
         </button>
         <span></span>
       </div>
