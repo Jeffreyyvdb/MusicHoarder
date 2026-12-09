@@ -1435,6 +1435,48 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
+    public async Task ProcessNextBatchAsync_LegacySharedPath_RetagOfEitherRow_FailsWithoutOverwritingTheOther()
+    {
+        // Legacy shape: two live, different songs built before the path guards both hold one file.
+        // Re-tagging either row must fail with a collision error naming the other row, and leave
+        // the file's bytes alone, rather than rewrite the other song's audio.
+        var sharedDestination = "/dest/Artist/2026 - Album/Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/track.mp3"] = new("AAAAA"),
+            ["/source/b/other.mp3"] = new("BBBBBBB"),
+            [sharedDestination] = new("BBBBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var retagged = CreateMatchedSong("/source/a/track.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
+        retagged.TrackNumber = null;
+        retagged.DestinationPath = sharedDestination;
+        var other = CreateMatchedSong("/source/b/other.mp3", 7, title: "Something Else", libraryBuildStatus: LibraryBuildStatus.Done);
+        other.TrackNumber = null;
+        other.DestinationPath = sharedDestination;
+        db.Songs.AddRange(retagged, other);
+        await db.SaveChangesAsync();
+        retagged.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        var tagWriter = new RecordingTagWriter();
+        var service = CreateService(db, fileSystem, tagWriter);
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedRetagged = await db.Songs.SingleAsync(s => s.Id == retagged.Id);
+        var storedOther = await db.Songs.SingleAsync(s => s.Id == other.Id);
+        Assert.Equal(0, result.Done);
+        Assert.Equal(LibraryBuildStatus.Failed, storedRetagged.LibraryBuildStatus);
+        Assert.Contains($"song {other.Id} already holds {sharedDestination}", storedRetagged.LibraryBuildError);
+        Assert.False(storedRetagged.IsDuplicate);
+        Assert.Equal(LibraryBuildStatus.Done, storedOther.LibraryBuildStatus);
+        Assert.Equal(sharedDestination, storedOther.DestinationPath);
+        Assert.Equal("BBBBBBB", fileSystem.File.ReadAllText(sharedDestination));
+        Assert.Empty(tagWriter.Paths);
+    }
+
+    [Fact]
     public async Task ProcessNextBatchAsync_CrossBatchPathCollision_SameTitle_RetiresCandidateAsDuplicate()
     {
         // Same title on the occupied path == the same recording acquired twice; the already-built
