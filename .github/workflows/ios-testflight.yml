@@ -49,6 +49,7 @@ jobs:
     # each year. macos-latest stays on the previous Xcode for months after a new one ships, so the
     # job names the Xcode image itself, and the SDK check below refuses an app built with an older one.
     runs-on: xcode-27
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
