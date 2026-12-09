@@ -650,10 +650,12 @@ public class MusicEnricherOptions
     /// <summary>
     /// Ask Genius for lyrics when LRCLIB has none for a song (never when LRCLIB has any, or knows the
     /// track is instrumental). Genius's lyrics are read from its public song pages, plain text only, so
-    /// they are never synced. Genius sits behind Cloudflare and may refuse a datacenter address; a
-    /// refusal leaves the song exactly as LRCLIB's answer left it. Set false to use LRCLIB alone. Default on.
+    /// they are never synced. Default off: genius.com sits behind Cloudflare, which answers datacenter
+    /// addresses with 403, so from a hosted server every request is refused. The official Genius API is no
+    /// way around that, since it returns no lyrics. Turn it on only where genius.com answers (a home
+    /// connection); a refusal leaves the song exactly as LRCLIB's answer left it.
     /// </summary>
-    public bool EnableGeniusLyrics { get; set; } = true;
+    public bool EnableGeniusLyrics { get; set; }
 
     /// <summary>
     /// Max Genius requests per second, across every worker. A song costs up to two (search, then its

@@ -256,7 +256,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 ProviderModuleIds.LyricsGenius,
                 ProviderCategory.Lyrics,
                 "Genius",
-                "Plain-text lyrics fallback when synced lyrics aren't available.",
+                "Plain-text lyrics fallback when synced lyrics aren't available. Off by default: genius.com refuses most hosted servers.",
                 () => 300,
                 () => opts.CurrentValue.EnableGeniusLyrics,
                 supportsOrdering: true);

@@ -106,8 +106,9 @@ a mock-up. The image above follows your GitHub light or dark theme.</sub>
   LRCLIB. When LRCLIB has no synced version it asks Apple Music, through the third-party Paxsenix
   proxy (`MusicEnricher:EnableAppleMusicLyrics`, on by default; iTunes search receives the song's
   title and artist to find its Apple catalog ID, Paxsenix receives only that ID, and it is
-  best-effort since Paxsenix is an unofficial service), and it falls back to Genius's plain lyrics
-  when neither has any (`MusicEnricher:EnableGeniusLyrics`, on by default). The lyrics
+  best-effort since Paxsenix is an unofficial service). It can fall back to Genius's plain lyrics
+  when neither has any (`MusicEnricher:EnableGeniusLyrics`, off by default, because genius.com
+  refuses datacenter addresses; turn it on only where the server reaches genius.com). The lyrics
   are embedded into the built file. *Optional, experimental:* when no lyrics exist
   anywhere, an OpenAI-compatible **Whisper** pass (default `whisper-1` outside Compose, `whisper-large-v3` in Compose on Groq; repoint it at OpenAI or a
   self-hosted model) transcribes the audio into a fresh synced `.lrc` — stored **separately** from
