@@ -3,6 +3,7 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { announceLoadError } from './announce.ts';
   import { cn } from '#lib/utils.ts';
 
   type Props = {
@@ -15,6 +16,10 @@
     secondaryLink?: { label: string; href: string };
     /** When false in the `row` variant, omits the outer `GroupedList.Section` wrapper. */
     grouped?: boolean;
+    /** Route the error announcement through the persistent assertive live region. Defaults to `true`. */
+    announce?: boolean;
+    /** Optional channel key passed to `liveAnnouncer.announce` to isolate throttling. */
+    announceChannel?: string;
     class?: string;
   };
 
@@ -27,8 +32,19 @@
     retryLabel = 'Retry',
     secondaryLink,
     grouped = true,
+    announce = true,
+    announceChannel,
     class: className
   }: Props = $props();
+
+  $effect(() => {
+    announceLoadError({
+      announce,
+      title,
+      detail,
+      channel: announceChannel
+    });
+  });
 
   let pending = $state(false);
   const busy = $derived(retrying || pending);
@@ -47,6 +63,7 @@
 {#snippet rowContent()}
   <GroupedList.Row
     role="alert"
+    aria-live={announce ? 'off' : undefined}
     icon={TriangleAlert}
     iconClass="bg-destructive/12 text-destructive-text"
     label={title}
@@ -76,6 +93,7 @@
 {:else if variant === 'banner'}
   <div
     role="alert"
+    aria-live={announce ? 'off' : undefined}
     class={cn(
       'bg-card text-card-foreground border-border mx-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 md:mx-0',
       className
@@ -107,6 +125,7 @@
 {:else}
   <div
     role="alert"
+    aria-live={announce ? 'off' : undefined}
     class={cn('flex flex-col items-center gap-2 px-6 py-10 text-center', className)}
   >
     <span

@@ -336,7 +336,7 @@
 <div class="flex min-h-0 flex-1 flex-col">
   <ScrollArea
     bind:viewportRef={pageScroller}
-    class="min-h-0 flex-1"
+    class="min-h-0 flex-1 [--mh-subheader-h:45px] md:[--mh-subheader-h:28px]"
     viewportClass="overscroll-contain"
   >
     <PageToolbarV2

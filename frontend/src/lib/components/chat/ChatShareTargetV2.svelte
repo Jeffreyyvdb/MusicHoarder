@@ -18,6 +18,7 @@
   } from '#lib/chat/pending-share.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import ChatComposerField from './ChatComposerField.svelte';
   import PeoplePicker from './PeoplePicker.svelte';
 
   // Where the phone's share sheet lands: "Share" in Spotify or YouTube, then MusicHoarder (the
@@ -120,17 +121,15 @@
               sublabel={linkCaption({ url, provider, kind: null })}
             />
           {/if}
-          <div class="px-4 py-2">
-            <textarea
+          <GroupedList.Row>
+            <ChatComposerField
               bind:value={note}
-              rows="2"
-              maxlength="4000"
+              surface="grouped"
+              rows={2}
               placeholder={url ? 'Add a message (optional)' : 'Message'}
               aria-label="Message"
-              autocapitalize="sentences"
-              class="placeholder:text-muted-foreground w-full resize-none bg-transparent py-1 text-[16px] focus-visible:outline-hidden md:text-sm"
-            ></textarea>
-          </div>
+            />
+          </GroupedList.Row>
         </GroupedList.Section>
 
         <PeoplePicker
