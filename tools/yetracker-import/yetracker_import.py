@@ -39,7 +39,7 @@ ParsedName = collections.namedtuple(
 
 # Sheets that contain individual songs. Everything else (Key, Template, Samples, Music Videos,
 # Groupbuys, Lost Media, Unwanted) is metadata, non-audio, or too small to be worth matching.
-# Art and Tracklists are songs-adjacent and get their own catalogs — see ART_SHEET/TRACKLIST_SHEET.
+# Tracklists is songs-adjacent and gets its own catalog — see TRACKLIST_SHEET.
 SONG_SHEETS = [
     "Unreleased",
     "Recent",
@@ -67,7 +67,6 @@ AI_SHEETS = {"ai"}
 SPOTIFY_ID_SHEETS = {"released", "remixes"}
 
 TRACKLIST_SHEET = "Tracklists"
-ART_SHEET = "Art"
 
 # Header label -> logical field. Mapped case-insensitively, trimmed. First match wins.
 ERA_HEADERS = {"era", "main era"}
@@ -82,10 +81,6 @@ ARTIST_HEADERS = {"artist(s)", "artists", "artist"}                     # Remixe
 TYPE_HEADERS = {"type"}                                                 # Released: Album Track / Feature / Production / …
 LINK_HEADERS = {"link(s)", "links", "link"}
 TRACKLIST_HEADERS = {"tracklist"}
-DESIGNER_HEADERS = {"designer"}
-ART_TYPE_HEADERS = {"art type"}
-PROJECT_TYPE_HEADERS = {"project type"}
-IMAGE_HEADERS = {"image"}
 
 # Era-banner rows put aggregate stats in column A, e.g. "45 Full1 Tagged5 Partial77 Unavailable".
 BANNER_RE = re.compile(
@@ -433,59 +428,6 @@ def parse_tracklist_sheet(path):
     return out
 
 
-def parse_art_sheet(path):
-    """Rows of the Art tab: cover art and imagery per project, with the image URL(s)."""
-    with open(path, newline="", encoding="utf-8") as fh:
-        raw_rows = list(csv.reader(fh))
-    if not raw_rows:
-        return []
-
-    header = raw_rows[0]
-    era_i = header_index(header, ERA_HEADERS)
-    name_i = header_index(header, NAME_HEADERS)
-    designer_i = header_index(header, DESIGNER_HEADERS)
-    art_type_i = header_index(header, ART_TYPE_HEADERS)
-    project_type_i = header_index(header, PROJECT_TYPE_HEADERS)
-    image_i = header_index(header, IMAGE_HEADERS)
-    link_i = header_index(header, LINK_HEADERS)
-    if name_i is None:
-        raise SheetParseError(
-            f"{ART_SHEET}: expected a name column, got {[normalize_header(c) for c in header]}"
-        )
-    # The Art tab's era column header is blank; it's still column A.
-    if era_i is None:
-        era_i = 0
-
-    def cell(row, i):
-        return row[i].strip() if (i is not None and i < len(row)) else ""
-
-    out = []
-    for row in raw_rows[1:]:
-        name = cell(row, name_i)
-        era = cell(row, era_i)
-        if not name or BANNER_RE.search(era):
-            continue
-
-        urls = []
-        for source in (cell(row, image_i), cell(row, link_i)):
-            for token in source.split("\n"):
-                token = token.strip()
-                if token.startswith("http") and token not in urls:
-                    urls.append(token)
-        if not urls:
-            continue
-
-        out.append({
-            "name": EMOJI_RE.sub("", name).strip(),
-            "era": era or None,
-            "designer": cell(row, designer_i) or None,
-            "artType": cell(row, art_type_i) or None,
-            "projectType": cell(row, project_type_i) or None,
-            "imageUrls": urls,
-        })
-    return out
-
-
 def discover_sheet_files(raw_dir):
     """Map lowercased sheet name -> CSV path for everything in raw_dir.
 
@@ -577,11 +519,9 @@ def main():
     write_json(out_path, deduped)
     print(f"\nWrote {len(deduped)} songs -> {out_path}")
 
-    # The songs-adjacent tabs get their own catalogs: a tracklist is an album, not a song, and
-    # artwork is neither.
+    # The Tracklists tab gets its own catalog: a tracklist is an album, not a song.
     for sheet, parser, suffix, label in (
         (TRACKLIST_SHEET, parse_tracklist_sheet, "-tracklists", "tracklists"),
-        (ART_SHEET, parse_art_sheet, "-art", "artworks"),
     ):
         path = available.get(sheet.lower())
         if path is None:

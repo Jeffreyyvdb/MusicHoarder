@@ -13,6 +13,7 @@
   import { toast } from 'svelte-sonner';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import * as Table from '#lib/components/ui/table/index.js';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -336,49 +337,64 @@
             header="Speed and price"
             footer="Per grade, retries included. Costs are what OpenRouter billed (usage.cost)."
           >
-            <div class="overflow-x-auto overflow-y-hidden" data-scroll-x>
-              <table class="w-full min-w-[520px] text-sm tabular-nums">
-                <thead>
-                  <tr class="text-muted-foreground text-left text-xs">
-                    <th class="px-4 py-2 font-medium">Grader</th>
-                    <th class="px-3 py-2 font-medium">p50</th>
-                    <th class="px-3 py-2 font-medium">p95</th>
-                    <th class="px-3 py-2 font-medium">Per 1,000</th>
-                    <th class="px-3 py-2 font-medium">No grade</th>
-                    <th class="px-3 py-2 font-medium">Attempts</th>
-                    <th class="px-3 py-2 font-medium">Flips</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-separator divide-y">
-                  {#each [incumbent, arm].filter((a) => a != null) as a (a.arm)}
-                    <tr>
-                      <td class="px-4 py-2.5">
-                        <span class="font-medium">{shortModel(a.model)}</span>
-                        <span class="text-muted-foreground block text-xs"
-                          >{a.answers.toLocaleString()} answers</span
-                        >
-                      </td>
-                      <td class="px-3 py-2.5">{ms(a.latencyP50Ms)}</td>
-                      <td class="px-3 py-2.5">{ms(a.latencyP95Ms)}</td>
-                      <td class="px-3 py-2.5">
-                        {usd(a.costPer1000Usd)}
-                        {#if a.costKnown < a.answers}<span
-                            class="text-muted-foreground block text-xs">{a.costKnown} priced</span
-                          >{/if}
-                      </td>
-                      <td class="px-3 py-2.5">{pct(a.noGradeRate)}</td>
-                      <td class="px-3 py-2.5">{num(a.averageAttempts)}</td>
-                      <td class="px-3 py-2.5">
-                        {a.stability.flipRate == null ? '—' : pct(a.stability.flipRate)}
-                        {#if a.stability.pairs > 0}<span class="text-muted-foreground block text-xs"
-                            >of {a.stability.pairs}</span
-                          >{/if}
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+            <Table.Root class="min-w-[520px] tabular-nums">
+              <Table.Caption visuallyHidden>Speed and price by grader</Table.Caption>
+              <Table.Header class="[&_tr]:border-0">
+                <Table.Row
+                  class="text-muted-foreground border-0 text-left text-xs hover:bg-transparent"
+                >
+                  <Table.Head class="text-muted-foreground h-auto px-4 py-2 font-medium"
+                    >Grader</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >p50</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >p95</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >Per 1,000</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >No grade</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >Attempts</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >Flips</Table.Head
+                  >
+                </Table.Row>
+              </Table.Header>
+              <Table.Body class="divide-separator divide-y">
+                {#each [incumbent, arm].filter((a) => a != null) as a (a.arm)}
+                  <Table.Row class="border-0 hover:bg-transparent">
+                    <Table.Head scope="row" class="h-auto px-4 py-2.5 font-normal">
+                      <span class="font-medium">{shortModel(a.model)}</span>
+                      <span class="text-muted-foreground block text-xs"
+                        >{a.answers.toLocaleString()} answers</span
+                      >
+                    </Table.Head>
+                    <Table.Cell class="px-3 py-2.5">{ms(a.latencyP50Ms)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">{ms(a.latencyP95Ms)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">
+                      {usd(a.costPer1000Usd)}
+                      {#if a.costKnown < a.answers}<span class="text-muted-foreground block text-xs"
+                          >{a.costKnown} priced</span
+                        >{/if}
+                    </Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">{pct(a.noGradeRate)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">{num(a.averageAttempts)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">
+                      {a.stability.flipRate == null ? '—' : pct(a.stability.flipRate)}
+                      {#if a.stability.pairs > 0}<span class="text-muted-foreground block text-xs"
+                          >of {a.stability.pairs}</span
+                        >{/if}
+                    </Table.Cell>
+                  </Table.Row>
+                {/each}
+              </Table.Body>
+            </Table.Root>
             {#if incumbent && arm}
               {@const faster = ratio(incumbent.latencyP95Ms, arm.latencyP95Ms)}
               {@const cheaper = ratio(incumbent.costPer1000Usd, arm.costPer1000Usd)}
@@ -412,39 +428,49 @@
               label="Mean score difference"
               value={c.scoreMae == null ? '—' : `${num(c.scoreMae, 1)} points`}
             />
-            <div class="overflow-x-auto overflow-y-hidden px-4 py-3" data-scroll-x>
-              <table class="min-w-[420px] text-xs tabular-nums">
-                <thead>
-                  <tr class="text-muted-foreground">
-                    <th class="py-1 pr-3 text-left font-medium"
-                      ><span class="sr-only">Chat grader verdict</span></th
+            <Table.Root
+              containerClass="px-4 py-3"
+              class="w-auto min-w-[420px] text-xs tabular-nums"
+            >
+              <Table.Caption visuallyHidden>
+                Agreement confusion matrix between chat grader and decision model verdicts
+              </Table.Caption>
+              <Table.Header class="[&_tr]:border-0">
+                <Table.Row class="text-muted-foreground border-0 hover:bg-transparent">
+                  <Table.Head
+                    class="text-muted-foreground h-auto px-0 py-1 pr-3 text-left font-medium"
+                    ><span class="sr-only">Chat grader verdict</span></Table.Head
+                  >
+                  {#each report.verdictOrder as v (v)}
+                    <Table.Head
+                      class="text-muted-foreground h-auto px-2 py-1 text-right font-medium"
+                      >{v}</Table.Head
                     >
-                    {#each report.verdictOrder as v (v)}
-                      <th class="px-2 py-1 text-right font-medium">{v}</th>
-                    {/each}
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each c.confusion as row, i (i)}
-                    <tr>
-                      <th class="text-muted-foreground py-1 pr-3 text-left font-medium"
-                        >{report.verdictOrder[i]}</th
-                      >
-                      {#each row as n, j (j)}
-                        <td
-                          class={cn(
-                            'px-2 py-1 text-right',
-                            i === j ? 'font-semibold' : n > 0 ? '' : 'text-muted-foreground-dim'
-                          )}
-                        >
-                          {n}
-                        </td>
-                      {/each}
-                    </tr>
                   {/each}
-                </tbody>
-              </table>
-            </div>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {#each c.confusion as row, i (i)}
+                  <Table.Row class="border-0 hover:bg-transparent">
+                    <Table.Head
+                      scope="row"
+                      class="text-muted-foreground h-auto px-0 py-1 pr-3 text-left font-medium"
+                      >{report.verdictOrder[i]}</Table.Head
+                    >
+                    {#each row as n, j (j)}
+                      <Table.Cell
+                        class={cn(
+                          'px-2 py-1 text-right',
+                          i === j ? 'font-semibold' : n > 0 ? '' : 'text-muted-foreground-dim'
+                        )}
+                      >
+                        {n}
+                      </Table.Cell>
+                    {/each}
+                  </Table.Row>
+                {/each}
+              </Table.Body>
+            </Table.Root>
           </GroupedList.Section>
 
           <GroupedList.Section

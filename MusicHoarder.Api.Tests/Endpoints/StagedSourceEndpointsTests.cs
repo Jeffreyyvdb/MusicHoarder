@@ -117,7 +117,8 @@ public class StagedSourceEndpointsTests
 
     private sealed class ConstantProbe(int durationMs) : IAudioFileProbe
     {
-        public AudioProbeResult? Probe(string path) => new AudioProbeResult(durationMs);
+        public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
+            => Task.FromResult<AudioProbeResult?>(new AudioProbeResult(durationMs));
     }
 
     private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>

@@ -32,16 +32,16 @@ public sealed class EnrichmentRetriesInsight(
         int DueAttempts,
         List<(DateTime Day, int Count, DateTime Last)> AttemptsPerDay);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var enabled = await orchestrator.GetEnabledProviderEnumsAsync(ct);
-        var due = db.SongProviderAttempts.AsNoTracking().WhereRetryableProviderAttempts(now, enabled);
+        var due = context.SongProviderAttempts.AsNoTracking().WhereRetryableProviderAttempts(now, enabled);
         var dueSongs = await due.Select(a => a.SongId).Distinct().CountAsync(ct);
         var dueAttempts = await due.CountAsync(ct);
 
         var since = TimeBuckets.Starts(now, hourly: false, TimeBuckets.TrendDays)[0];
-        var perDay = (await db.SongProviderAttempts.AsNoTracking()
+        var perDay = (await context.SongProviderAttempts.AsNoTracking()
                 .Where(a => a.AttemptedAtUtc >= since)
                 .GroupBy(a => a.AttemptedAtUtc.Date)
                 .Select(g => new { Day = g.Key, Count = g.Count(), Last = g.Max(a => a.AttemptedAtUtc) })
@@ -51,8 +51,11 @@ public sealed class EnrichmentRetriesInsight(
         return new Data(now, enabled, dueSongs, dueAttempts, perDay);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
         => BackgroundJobSummaries.Build(
@@ -66,7 +69,7 @@ public sealed class EnrichmentRetriesInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
 
         var firstHour = TimeBuckets.Starts(d.Now, hourly: true, HourlyBuckets)[0];
         var perHour = await db.SongProviderAttempts.AsNoTracking()
