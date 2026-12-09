@@ -823,12 +823,14 @@ public static class SongsEndpoints
         }
 
         // Saved only if the lines checked are still the song's: a verdict about older lines must not land on
-        // newer ones (another writer, or the probe-shift repair, may have replaced them meanwhile).
+        // newer ones (another writer, or the probe-shift repair, may have replaced them meanwhile). A paid
+        // verdict is saved even if the caller has gone: the audio is spent either way, and a lost verdict
+        // leaves the song first in line to be paid for again.
+        var probed = probeResult is not null;
         var saved = await LyricsTimingCheckService.SaveTimingVerdictAsync(
-            db, song, checkedLrc, free, probeResult, timingOptions.CurrentValue, ct);
+            db, song, checkedLrc, free, probeResult, timingOptions.CurrentValue, probed ? CancellationToken.None : ct);
         if (!saved)
             return Results.Conflict(new { message = "The lyrics changed while their timing was being checked. Check again." });
-        var probed = probeResult is not null;
 
         return Results.Ok(new
         {
