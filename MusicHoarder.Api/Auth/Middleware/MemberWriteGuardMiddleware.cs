@@ -43,38 +43,40 @@ public sealed partial class MemberWriteGuardMiddleware
     // the browser already holds.
     private static readonly WriteRule[] Rules =
     [
-        Exact("POST", "/api/auth/logout"),
-        Prefix("POST", "/api/auth/webauthn/authenticate"),
-        Prefix("POST", "/api/auth/webauthn/register"),
-        Prefix("POST", "/api/auth/webauthn/credentials"),
-        Prefix("DELETE", "/api/auth/webauthn/credentials"),
-        Exact("POST", "/api/invite/accept"),
+        new("POST", AuthLogoutPattern(), Capability.None),
+        new("POST", WebAuthnAuthenticatePattern(), Capability.None),
+        new("POST", WebAuthnRegisterPattern(), Capability.None),
+        new("POST", WebAuthnCredentialsPattern(), Capability.None),
+        new("DELETE", WebAuthnCredentialsPattern(), Capability.None),
+        new("POST", InviteAcceptPattern(), Capability.None),
         // Switch to another account already parked in this browser. Possession of the alts cookie
         // is the credential — see AccountSwitchService.
-        Prefix("POST", "/api/auth/switch"),
+        new("POST", AuthSwitchPattern(), Capability.None),
         // Sign in with an emailed link while still holding a session: "Add an account" (the
         // callback forwards the browser's cookies so the current account gets parked). The emailed
         // token is the credential; these grant nothing an anonymous caller lacks.
-        Exact("POST", "/api/auth/request-link"),
-        Exact("POST", "/api/auth/consume"),
+        new("POST", AuthRequestLinkPattern(), Capability.None),
+        new("POST", AuthConsumePattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
         // user id throughout, so it can never reach another account's session. Exact on purpose:
         // the rest of /api/playback is reads.
-        Exact("POST", "/api/playback/state"),
-        Exact("POST", "/api/playback/command"),
+        new("POST", PlaybackStatePattern(), Capability.None),
+        new("POST", PlaybackCommandPattern(), Capability.None),
 
         // Chat and its notifications. Every chat route acts on the caller's own conversations —
         // ChatService checks membership on each — and a push subscription is saved for the caller
         // only. Exact shapes, so a future chat route is not member-writable by accident.
-        Exact("POST", "/api/chat/conversations"),
-        Exact("POST", "/api/chat/send"),
-        new("POST", ChatConversationRoute(@"messages"), Capability.None),
-        new("POST", ChatConversationRoute(@"read"), Capability.None),
-        Exact("POST", "/api/push/subscriptions"),
-        Exact("POST", "/api/push/unsubscribe"),
-        Exact("POST", "/api/push/test"),
+        new("POST", ChatConversationsPattern(), Capability.None),
+        new("POST", ChatSendPattern(), Capability.None),
+        new("POST", ChatConversationMessagesPattern(), Capability.None),
+        new("POST", ChatConversationReadPattern(), Capability.None),
+        new("POST", PushSubscriptionsPattern(), Capability.None),
+        new("POST", PushUnsubscribePattern(), Capability.None),
+        new("POST", PushDevicesPattern(), Capability.None),
+        new("POST", PushDevicesRemovePattern(), Capability.None),
+        new("POST", PushTestPattern(), Capability.None),
 
         // NOTE: PATCH /api/auth/me (rename yourself) is deliberately NOT here, matching the
         // behaviour before this middleware was renamed. A member cannot set their own display
@@ -83,46 +85,46 @@ public sealed partial class MemberWriteGuardMiddleware
         // Listening state. These write a UserSongState row keyed to the caller, never the
         // grantor's song row — see SongsEndpoints.LikeSong. Note how narrow the patterns are:
         // "/songs/{id}/like" is allowed while "/songs/{id}" (soft-delete) is not.
-        Song("POST", "like", Capability.TrackListening),
-        Song("DELETE", "like", Capability.TrackListening),
-        Song("POST", "played", Capability.TrackListening),
-        new("POST", new Regex(@"^/api/listening/skips/?$", RegexOptions.IgnoreCase), Capability.TrackListening),
+        new("POST", SongLikePattern(), Capability.TrackListening),
+        new("DELETE", SongLikePattern(), Capability.TrackListening),
+        new("POST", SongPlayedPattern(), Capability.TrackListening),
+        new("POST", ListeningSkipsPattern(), Capability.TrackListening),
 
         // The caller's own playlists. Playlist rows are filtered to their owner, so an id that is not
         // the caller's is a 404, and every song added is checked against what the caller may read —
         // see PlaylistsEndpoints. One rule per verb and shape: nothing else under /api/playlists.
-        Exact("POST", "/api/playlists"),
-        Playlist("PATCH", ""),
-        Playlist("DELETE", ""),
-        Playlist("POST", "/songs"),
-        Playlist("PUT", "/songs"),
-        Playlist("DELETE", @"/songs/\d+"),
+        new("POST", PlaylistsPattern(), Capability.None),
+        new("PATCH", PlaylistByIdPattern(), Capability.None),
+        new("DELETE", PlaylistByIdPattern(), Capability.None),
+        new("POST", PlaylistSongsPattern(), Capability.None),
+        new("PUT", PlaylistSongsPattern(), Capability.None),
+        new("DELETE", PlaylistSongByIdPattern(), Capability.None),
 
         // Asking for music, for an account the admin has let download. Every one of these reads or
         // writes the caller's own wishlist, sources and follows through the per-user query filter, and
         // what it queues is fetched into the caller's own library. One rule per verb and shape, ids as
         // digits: the operator's neighbours (/api/wishlist/download, /complete-albums,
         // /api/artists/catalog-link, /api/albums/tracks/{id}/acquire) match none of them.
-        Request("POST", "/api/wishlist/sources"),
-        Request("PATCH", @"/api/wishlist/sources/\d+"),
-        Request("DELETE", @"/api/wishlist/sources/\d+"),
-        Request("POST", @"/api/wishlist/items/\d+/retry"),
-        Request("POST", "/api/wishlist/items/retry-failed"),
-        Request("DELETE", @"/api/wishlist/items/\d+"),
-        Request("POST", "/api/import/resolve"),
-        Request("POST", "/api/import"),
-        Request("POST", "/api/discover/resolve"),
-        Request("POST", "/api/artists/acquire"),
-        Request("POST", "/api/artists/following"),
-        Request("PATCH", @"/api/artists/following/\d+"),
-        Request("DELETE", @"/api/artists/following/\d+"),
-        Request("POST", @"/api/artists/following/\d+/check"),
+        new("POST", WishlistSourcesPattern(), Capability.DownloadMusic),
+        new("PATCH", WishlistSourceByIdPattern(), Capability.DownloadMusic),
+        new("DELETE", WishlistSourceByIdPattern(), Capability.DownloadMusic),
+        new("POST", WishlistItemRetryPattern(), Capability.DownloadMusic),
+        new("POST", WishlistItemsRetryFailedPattern(), Capability.DownloadMusic),
+        new("DELETE", WishlistItemByIdPattern(), Capability.DownloadMusic),
+        new("POST", ImportResolvePattern(), Capability.DownloadMusic),
+        new("POST", ImportPattern(), Capability.DownloadMusic),
+        new("POST", DiscoverResolvePattern(), Capability.DownloadMusic),
+        new("POST", ArtistsAcquirePattern(), Capability.DownloadMusic),
+        new("POST", ArtistsFollowingPattern(), Capability.DownloadMusic),
+        new("PATCH", ArtistsFollowingByIdPattern(), Capability.DownloadMusic),
+        new("DELETE", ArtistsFollowingByIdPattern(), Capability.DownloadMusic),
+        new("POST", ArtistsFollowingCheckPattern(), Capability.DownloadMusic),
 
         // A public share link's open/play beacons. Anyone on the internet holding the link may send
         // these, so a member who happens to be signed in when they open one must too — otherwise
         // their visit silently goes uncounted. They write a ShareVisit row and nothing else.
-        new("POST", ShareBeacon(@"visit"), Capability.None),
-        new("POST", ShareBeacon(@"songs/\d+/play"), Capability.None),
+        new("POST", ShareBeaconVisitPattern(), Capability.None),
+        new("POST", ShareBeaconSongPlayPattern(), Capability.None),
     ];
 
     private readonly RequestDelegate _next;
@@ -183,32 +185,123 @@ public sealed partial class MemberWriteGuardMiddleware
     private static bool IsSafeMethod(string method) =>
         HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
 
-    private static WriteRule Exact(string method, string path) =>
-        new(method, new Regex($"^{Regex.Escape(path)}/?$", RegexOptions.IgnoreCase), Capability.None);
+    [GeneratedRegex(@"^/api/auth/logout/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthLogoutPattern();
 
-    /// <summary>A route plus anything below it. Use only where every child is equally safe.</summary>
-    private static WriteRule Prefix(string method, string path) =>
-        new(method, new Regex($"^{Regex.Escape(path)}(/.*)?$", RegexOptions.IgnoreCase), Capability.None);
+    [GeneratedRegex(@"^/api/auth/webauthn/authenticate(/.*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WebAuthnAuthenticatePattern();
 
-    private static WriteRule Song(string method, string action, Capability required) =>
-        new(method, new Regex($@"^/songs/\d+/{Regex.Escape(action)}/?$", RegexOptions.IgnoreCase), required);
+    [GeneratedRegex(@"^/api/auth/webauthn/register(/.*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WebAuthnRegisterPattern();
 
-    /// <summary><c>/api/playlists/{id}</c> plus an exact tail (a regex fragment, e.g. <c>/songs/\d+</c>).</summary>
-    private static WriteRule Playlist(string method, string tailPattern) =>
-        new(method, new Regex($@"^/api/playlists/\d+{tailPattern}/?$", RegexOptions.IgnoreCase), Capability.None);
+    [GeneratedRegex(@"^/api/auth/webauthn/credentials(/.*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WebAuthnCredentialsPattern();
 
-    /// <summary>
-    /// One exact request route (a regex with literal slashes and <c>\d+</c> ids), for a holder of
-    /// <see cref="Capability.DownloadMusic"/>.
-    /// </summary>
-    private static WriteRule Request(string method, string pathPattern) =>
-        new(method, new Regex($"^{pathPattern}/?$", RegexOptions.IgnoreCase), Capability.DownloadMusic);
+    [GeneratedRegex(@"^/api/invite/accept/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex InviteAcceptPattern();
 
-    /// <summary><c>/api/share/{token}/{leaf}</c>, with the token one path segment.</summary>
-    private static Regex ShareBeacon(string leafPattern) =>
-        new($@"^/api/share/[^/]+/{leafPattern}/?$", RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"^/api/auth/switch(/.*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthSwitchPattern();
 
-    /// <summary><c>/api/chat/conversations/{guid}/{leaf}</c>.</summary>
-    private static Regex ChatConversationRoute(string leafPattern) =>
-        new($@"^/api/chat/conversations/[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}/{leafPattern}/?$", RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"^/api/auth/request-link/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthRequestLinkPattern();
+
+    [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthConsumePattern();
+
+    [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaybackStatePattern();
+
+    [GeneratedRegex(@"^/api/playback/command/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaybackCommandPattern();
+
+    [GeneratedRegex(@"^/api/chat/conversations/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ChatConversationsPattern();
+
+    [GeneratedRegex(@"^/api/chat/send/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ChatSendPattern();
+
+    [GeneratedRegex(@"^/api/chat/conversations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/messages/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ChatConversationMessagesPattern();
+
+    [GeneratedRegex(@"^/api/chat/conversations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/read/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ChatConversationReadPattern();
+
+    [GeneratedRegex(@"^/api/push/subscriptions/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushSubscriptionsPattern();
+
+    [GeneratedRegex(@"^/api/push/unsubscribe/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushUnsubscribePattern();
+
+    [GeneratedRegex(@"^/api/push/devices/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushDevicesPattern();
+
+    [GeneratedRegex(@"^/api/push/devices/remove/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushDevicesRemovePattern();
+
+    [GeneratedRegex(@"^/api/push/test/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushTestPattern();
+
+    [GeneratedRegex(@"^/songs/\d+/like/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongLikePattern();
+
+    [GeneratedRegex(@"^/songs/\d+/played/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongPlayedPattern();
+
+    [GeneratedRegex(@"^/api/listening/skips/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ListeningSkipsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistByIdPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/songs/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSongsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/songs/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSongByIdPattern();
+
+    [GeneratedRegex(@"^/api/wishlist/sources/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WishlistSourcesPattern();
+
+    [GeneratedRegex(@"^/api/wishlist/sources/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WishlistSourceByIdPattern();
+
+    [GeneratedRegex(@"^/api/wishlist/items/\d+/retry/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WishlistItemRetryPattern();
+
+    [GeneratedRegex(@"^/api/wishlist/items/retry-failed/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WishlistItemsRetryFailedPattern();
+
+    [GeneratedRegex(@"^/api/wishlist/items/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex WishlistItemByIdPattern();
+
+    [GeneratedRegex(@"^/api/import/resolve/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ImportResolvePattern();
+
+    [GeneratedRegex(@"^/api/import/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ImportPattern();
+
+    [GeneratedRegex(@"^/api/discover/resolve/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex DiscoverResolvePattern();
+
+    [GeneratedRegex(@"^/api/artists/acquire/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ArtistsAcquirePattern();
+
+    [GeneratedRegex(@"^/api/artists/following/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ArtistsFollowingPattern();
+
+    [GeneratedRegex(@"^/api/artists/following/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ArtistsFollowingByIdPattern();
+
+    [GeneratedRegex(@"^/api/artists/following/\d+/check/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ArtistsFollowingCheckPattern();
+
+    [GeneratedRegex(@"^/api/share/[^/]+/visit/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ShareBeaconVisitPattern();
+
+    [GeneratedRegex(@"^/api/share/[^/]+/songs/\d+/play/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ShareBeaconSongPlayPattern();
 }

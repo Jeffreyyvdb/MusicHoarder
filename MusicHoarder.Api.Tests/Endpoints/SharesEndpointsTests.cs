@@ -581,6 +581,275 @@ public class SharesEndpointsTests
     }
 
     [Fact]
+    public async Task AlbumScopePointLookups_ResolveInScopeTracks_AndRejectOutOfScopeDuplicatesAndBlankAlbum()
+    {
+        var tmpDir = Directory.CreateTempSubdirectory("mh-share-point-");
+        try
+        {
+            var audio1 = Path.Combine(tmpDir.FullName, "1.mp3");
+            var audio2 = Path.Combine(tmpDir.FullName, "2.mp3");
+            var video2 = Path.Combine(tmpDir.FullName, "2.mp4");
+            await File.WriteAllBytesAsync(audio1, [1, 2, 3]);
+            await File.WriteAllBytesAsync(audio2, [4, 5, 6]);
+            await File.WriteAllBytesAsync(video2, [7, 8, 9]);
+
+            var options = NewOptions();
+            await using (var seed = new MusicHoarderDbContext(options))
+            {
+                seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "One More Time", trackNumber: 1, sourcePath: audio1, syncedLyrics: "[00:01.00] one"));
+                seed.Songs.Add(Song(2, TestUsers.OwnerId, "discovery", "daft punk", title: "Aerodynamic", trackNumber: 2, sourcePath: audio2, syncedLyrics: "[00:02.00] aero"));
+                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, syncedLyrics: "[00:03.00] dup"));
+                seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, syncedLyrics: "[00:04.00] funk"));
+                seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, syncedLyrics: "[00:05.00] other"));
+                seed.Songs.Add(Song(6, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Anchor", sourcePath: audio1, syncedLyrics: "[00:06.00] blank"));
+                seed.Songs.Add(Song(7, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Other", sourcePath: audio2, syncedLyrics: "[00:07.00] blank2"));
+                seed.SongMusicVideos.Add(new SongMusicVideo { SongId = 2, Status = MusicVideoStatus.Ready, FilePath = video2 });
+                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "album-tok"));
+                seed.SongShares.Add(Share(2, songId: 1, ShareScope.Song, "song-tok"));
+                seed.SongShares.Add(Share(3, songId: 6, ShareScope.Album, "blank-album-tok"));
+                await seed.SaveChangesAsync();
+            }
+
+            await using var db = AnonymousContext(options);
+            var accessor = new TestCurrentUserAccessor(user: null);
+            using var tracker = new ShareVisitTracker();
+
+            // Non-anchor track in same album (case-insensitive) succeeds across all single-song handlers.
+            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSong("album-tok", 2, null, db, new FakePcmDecoder(), CancellationToken.None));
+            var lyrics = Value(await SharesEndpoints.GetSharedSongLyrics("album-tok", 2, db, CancellationToken.None));
+            Assert.Equal("[00:02.00] aero", GetProperty<string?>(lyrics, "Synced"));
+            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSongVideo("album-tok", 2, db, CancellationToken.None));
+            Assert.IsType<NoContent>(await SharesEndpoints.RecordSharePlay("album-tok", 2, Http(), db, accessor, tracker, CancellationToken.None));
+
+            // Duplicate, other album, and other owner tracks return uniform 404.
+            foreach (var badId in new[] { 3, 4, 5 })
+            {
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSong("album-tok", badId, null, db, new FakePcmDecoder(), CancellationToken.None)).StatusCode);
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("album-tok", badId, db, CancellationToken.None)).StatusCode);
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("album-tok", badId, db, CancellationToken.None)).StatusCode);
+                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("album-tok", badId, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+            }
+
+            // Song-scope rejects non-anchor tracks even in the same album.
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSong("song-tok", 2, null, db, new FakePcmDecoder(), CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("song-tok", 2, db, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("song-tok", 2, db, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("song-tok", 2, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+
+            // Album-scope share anchored on a blank-album track returns only the anchor track.
+            var blankPayload = Value(await SharesEndpoints.GetSharePayload("blank-album-tok", db, CancellationToken.None));
+            Assert.Equal(6, GetProperty<int>(Assert.Single(Tracks(blankPayload)), "Id"));
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("blank-album-tok", 7, db, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("blank-album-tok", 7, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+        }
+        finally
+        {
+            try { tmpDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task DuplicateAnchorTrack_RemainsReachableAcrossAllPublicShareEndpoints()
+    {
+        var tmpDir = Directory.CreateTempSubdirectory("mh-share-dup-anchor-");
+        try
+        {
+            var audioPath = Path.Combine(tmpDir.FullName, "anchor.mp3");
+            var videoPath = Path.Combine(tmpDir.FullName, "anchor.mp4");
+            await File.WriteAllBytesAsync(audioPath, [1, 2, 3]);
+            await File.WriteAllBytesAsync(videoPath, [4, 5, 6]);
+
+            var options = NewOptions();
+            await using (var seed = new MusicHoarderDbContext(options))
+            {
+                seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Anchor Dup", trackNumber: 1, sourcePath: audioPath, syncedLyrics: "[00:01.00] anchor", duplicate: true));
+                seed.Songs.Add(Song(2, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Clean Track", trackNumber: 2));
+                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Other Dup", trackNumber: 3, duplicate: true));
+                seed.SongMusicVideos.Add(new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Ready, FilePath = videoPath });
+                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "dup-tok"));
+                await seed.SaveChangesAsync();
+            }
+
+            await using var db = AnonymousContext(options);
+            var accessor = new TestCurrentUserAccessor(user: null);
+            using var tracker = new ShareVisitTracker();
+
+            var payload = Value(await SharesEndpoints.GetSharePayload("dup-tok", db, CancellationToken.None));
+            var trackIds = Tracks(payload).Select(t => GetProperty<int>(t, "Id")).ToArray();
+            Assert.Equal([1, 2], trackIds);
+
+            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSong("dup-tok", 1, null, db, new FakePcmDecoder(), CancellationToken.None));
+            var lyrics = Value(await SharesEndpoints.GetSharedSongLyrics("dup-tok", 1, db, CancellationToken.None));
+            Assert.Equal("[00:01.00] anchor", GetProperty<string?>(lyrics, "Synced"));
+            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSongVideo("dup-tok", 1, db, CancellationToken.None));
+            Assert.IsType<NoContent>(await SharesEndpoints.RecordSharePlay("dup-tok", 1, Http(), db, accessor, tracker, CancellationToken.None));
+
+            // Non-anchor duplicate remains hidden.
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("dup-tok", 3, db, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("dup-tok", 3, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+        }
+        finally
+        {
+            try { tmpDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task GetSharePayload_ProjectsTranscribedLyricsAndInstrumentalFlagsAccurately()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            // Track 1: official synced only.
+            var t1 = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Official", trackNumber: 1, syncedLyrics: "[00:01.00] hi");
+            t1.LyricsStatus = LyricsStatus.Fetched;
+
+            // Track 2: preferred transcribed plain only (official synced exists, so transcribed must win).
+            var t2 = Song(2, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Pref Transcribed", trackNumber: 2, syncedLyrics: "[00:01.00] official");
+            t2.LyricsStatus = LyricsStatus.Fetched;
+            t2.TranscribedPlainLyrics = "transcribed plain";
+            t2.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
+
+            // Track 3: LRCLIB says instrumental — outranks stored transcription.
+            var t3 = Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Lrclib Instrumental", trackNumber: 3);
+            t3.LyricsStatus = LyricsStatus.Instrumental;
+            t3.TranscribedSyncedLyrics = "[00:01.00] stray";
+
+            // Track 4: AI marked instrumental with no words.
+            var t4 = Song(4, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Ai Instrumental", trackNumber: 4);
+            t4.IsInstrumental = true;
+
+            seed.Songs.AddRange(t1, t2, t3, t4);
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "flags-tok"));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = AnonymousContext(options);
+        var payload = Value(await SharesEndpoints.GetSharePayload("flags-tok", db, CancellationToken.None));
+        var tracks = Tracks(payload);
+        Assert.Equal(4, tracks.Count);
+
+        Assert.True(GetProperty<bool>(tracks[0], "HasSyncedLyrics"));
+        Assert.False(GetProperty<bool>(tracks[0], "HasPlainLyrics"));
+        Assert.False(GetProperty<bool>(tracks[0], "IsInstrumental"));
+
+        Assert.False(GetProperty<bool>(tracks[1], "HasSyncedLyrics"));
+        Assert.True(GetProperty<bool>(tracks[1], "HasPlainLyrics"));
+        Assert.False(GetProperty<bool>(tracks[1], "IsInstrumental"));
+
+        Assert.False(GetProperty<bool>(tracks[2], "HasSyncedLyrics"));
+        Assert.False(GetProperty<bool>(tracks[2], "HasPlainLyrics"));
+        Assert.True(GetProperty<bool>(tracks[2], "IsInstrumental"));
+
+        Assert.False(GetProperty<bool>(tracks[3], "HasSyncedLyrics"));
+        Assert.False(GetProperty<bool>(tracks[3], "HasPlainLyrics"));
+        Assert.True(GetProperty<bool>(tracks[3], "IsInstrumental"));
+    }
+
+    [Fact]
+    public async Task GetSharedSongLyrics_ComputesProvenance_AndSuppressesStaleOrInstrumentalTranslations()
+    {
+        const string freshSynced = "[00:01.00] bonjour";
+        var freshHash = SongMetadata.ComputeLyricsFingerprint(freshSynced);
+
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            // Track 1: fresh translation + AI-enhanced LRCLIB shift.
+            var fresh = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Fresh", trackNumber: 1, syncedLyrics: freshSynced);
+            fresh.LyricsSyncOffsetMs = 250;
+            fresh.LyricsTranslationStatus = LyricsTranslationStatus.Completed;
+            fresh.LyricsTranslationSourceHash = freshHash;
+            fresh.RomanizedSyncedLyrics = "[00:01.00] bon-zhoor";
+            fresh.TranslatedSyncedLyrics = "[00:01.00] hello";
+            fresh.DetectedLyricsLanguage = "fr";
+
+            // Track 2: stale translation (hash does not match current lyrics) + AI-generated transcription.
+            var stale = Song(2, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Stale", trackNumber: 2);
+            stale.TranscribedSyncedLyrics = "[00:01.00] changed words";
+            stale.LyricsTranslationStatus = LyricsTranslationStatus.Completed;
+            stale.LyricsTranslationSourceHash = freshHash;
+            stale.RomanizedSyncedLyrics = "[00:01.00] old romaji";
+            stale.TranslatedSyncedLyrics = "[00:01.00] old translation";
+            stale.DetectedLyricsLanguage = "ja";
+
+            // Track 3: instrumental suppresses even a completed translation.
+            var inst = Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Instrumental", trackNumber: 3);
+            inst.LyricsStatus = LyricsStatus.Instrumental;
+            inst.LyricsTranslationStatus = LyricsTranslationStatus.Completed;
+            inst.LyricsTranslationSourceHash = null;
+            inst.TranslatedPlainLyrics = "should not appear";
+            inst.DetectedLyricsLanguage = "en";
+
+            seed.Songs.AddRange(fresh, stale, inst);
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "lyrics-tok"));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = AnonymousContext(options);
+
+        var okFresh = Value(await SharesEndpoints.GetSharedSongLyrics("lyrics-tok", 1, db, CancellationToken.None));
+        Assert.Equal("AiEnhanced", GetProperty<string>(okFresh, "LyricsProvenance"));
+        Assert.False(GetProperty<bool>(okFresh, "IsInstrumental"));
+        Assert.Equal("[00:01.00] bon-zhoor", GetProperty<string?>(okFresh, "RomanizedSynced"));
+        Assert.Equal("[00:01.00] hello", GetProperty<string?>(okFresh, "TranslatedSynced"));
+        Assert.Equal("fr", GetProperty<string?>(okFresh, "DetectedLanguage"));
+
+        var okStale = Value(await SharesEndpoints.GetSharedSongLyrics("lyrics-tok", 2, db, CancellationToken.None));
+        Assert.Equal("AiGenerated", GetProperty<string>(okStale, "LyricsProvenance"));
+        Assert.Null(GetProperty<string?>(okStale, "RomanizedSynced"));
+        Assert.Null(GetProperty<string?>(okStale, "TranslatedSynced"));
+        Assert.Null(GetProperty<string?>(okStale, "DetectedLanguage"));
+
+        var okInst = Value(await SharesEndpoints.GetSharedSongLyrics("lyrics-tok", 3, db, CancellationToken.None));
+        Assert.True(GetProperty<bool>(okInst, "IsInstrumental"));
+        Assert.Null(GetProperty<string?>(okInst, "TranslatedPlain"));
+        Assert.Null(GetProperty<string?>(okInst, "DetectedLanguage"));
+    }
+
+    [Fact]
+    public void ShareProjectionSql_ProjectsOnlyRequiredColumns_AndFiltersSingleRowById()
+    {
+        using var db = new MusicHoarderDbContext(
+            new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseNpgsql("Host=unused")
+                .Options);
+
+        var albumQuery = SharesEndpoints.WhereInAlbumShare(db, TestUsers.OwnerId, "discovery", "daft punk");
+
+        // 1. Tracklist projection omits Fingerprint, LastWrittenTagsJson, and raw lyric blobs,
+        //    and guards Transcribed* columns with CASE WHEN HasTranscribedLyrics.
+        var tracklistSql = SharesEndpoints.ProjectTracklist(albumQuery).ToQueryString();
+        foreach (var omitted in new[]
+        {
+            "Fingerprint", "LastWrittenTagsJson", "SyncedLyrics", "PlainLyrics",
+            "RomanizedSyncedLyrics", "RomanizedPlainLyrics", "TranslatedSyncedLyrics", "TranslatedPlainLyrics",
+        })
+        {
+            Assert.DoesNotContain($"\"{omitted}\"", tracklistSql, StringComparison.Ordinal);
+        }
+        Assert.Contains("\"HasTranscribedLyrics\"", tracklistSql, StringComparison.Ordinal);
+        Assert.Contains("CASE", tracklistSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(", s.\"TranscribedSyncedLyrics\"", tracklistSql, StringComparison.Ordinal);
+        Assert.DoesNotContain(", s.\"TranscribedPlainLyrics\"", tracklistSql, StringComparison.Ordinal);
+
+        // 2. Stream point lookup projects only DestinationPath and SourcePath and filters by s.Id.
+        var streamSql = SharesEndpoints.ProjectStreamPaths(albumQuery.Where(s => s.Id == 42)).ToQueryString();
+        Assert.Contains("\"DestinationPath\"", streamSql, StringComparison.Ordinal);
+        Assert.Contains("\"SourcePath\"", streamSql, StringComparison.Ordinal);
+        Assert.Contains("\"Id\" = 42", streamSql, StringComparison.Ordinal);
+        foreach (var omitted in new[] { "Fingerprint", "LastWrittenTagsJson", "SyncedLyrics", "PlainLyrics", "Title" })
+            Assert.DoesNotContain($"\"{omitted}\"", streamSql, StringComparison.Ordinal);
+
+        // 3. Lyrics point lookup omits heavy non-lyrics columns and filters by s.Id.
+        var lyricsSql = SharesEndpoints.ProjectLyrics(albumQuery.Where(s => s.Id == 42)).ToQueryString();
+        Assert.Contains("\"Id\" = 42", lyricsSql, StringComparison.Ordinal);
+        Assert.Contains("\"SyncedLyrics\"", lyricsSql, StringComparison.Ordinal);
+        foreach (var omitted in new[] { "Fingerprint", "LastWrittenTagsJson", "DestinationPath", "SourcePath" })
+            Assert.DoesNotContain($"\"{omitted}\"", lyricsSql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RevokeShare_DisablesTheLink()
     {
         var options = NewOptions();

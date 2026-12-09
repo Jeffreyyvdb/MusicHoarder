@@ -23,6 +23,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
         connectionOptions.urlContexts.forEach { open($0.url) }
+        // A tap on a notification that started the app. iOS promises it to the notification
+        // centre's delegate only when that was set before launch finished, and the bridge sets
+        // it just above, so the tap is also handed to the `Push` plugin from here (it listens
+        // under this name). The page takes it from the plugin, as it does a widget's tap.
+        if let response = connectionOptions.notificationResponse {
+            NotificationCenter.default.post(
+                name: Notification.Name("MusicHoarderNotificationOpened"), object: response)
+        }
     }
 
     private func loadBridge() {
