@@ -62,6 +62,11 @@ internal sealed class BackgroundWorkHarness : IDisposable
         services.AddScoped(_ => contexts?.Invoke() ?? (caller is null
             ? new MusicHoarderDbContext(inMemory)
             : new MusicHoarderDbContext(inMemory, new TestCurrentUserAccessor(caller))));
+        services.AddScoped<IDbContextFactory<MusicHoarderDbContext>>(_ =>
+            contexts is not null
+                ? new DelegateDbContextFactory(contexts)
+                : new ScopedMusicHoarderDbContextFactory(
+                    inMemory, caller is null ? null : new TestCurrentUserAccessor(caller)));
         services.AddBackgroundWork();
         _provider = services.BuildServiceProvider();
     }
@@ -144,6 +149,11 @@ internal sealed class BackgroundWorkHarness : IDisposable
         public T CurrentValue => value;
         public T Get(string? name) => value;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    private sealed class DelegateDbContextFactory(Func<MusicHoarderDbContext> create) : IDbContextFactory<MusicHoarderDbContext>
+    {
+        public MusicHoarderDbContext CreateDbContext() => create();
     }
 }
 

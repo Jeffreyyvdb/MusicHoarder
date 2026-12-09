@@ -1380,4 +1380,35 @@ describe('the queue', () => {
     expect(playerStore.shuffle).toBe(true);
     expect(playerStore.currentSong?.id).toBe(3);
   });
+
+  it('snapshots cleared hand-added songs and restores them at the head of the queue in order', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.startQueue(album, 0);
+    playerStore.addToQueue(song(9));
+    playerStore.addToQueue(song(10));
+    playerStore.addToQueue(song(11));
+
+    const cleared = playerStore.clearAddedToQueue();
+    expect(cleared.map((s) => s.id)).toEqual([9, 10, 11]);
+    expect(upNextIds(playerStore)).toEqual([2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(0);
+
+    // Clearing again when empty returns an empty snapshot.
+    expect(playerStore.clearAddedToQueue()).toEqual([]);
+
+    // Even if another song was added before Undo, restored songs return to the head in order.
+    playerStore.addToQueue(song(12));
+    expect(playerStore.restoreAddedToQueue(cleared)).toBe(true);
+    expect(upNextIds(playerStore)).toEqual([9, 10, 11, 12, 2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(4);
+  });
+
+  it('restoreAddedToQueue returns false when nothing is loaded or given an empty list', async () => {
+    const { playerStore } = await loadPlayer();
+    expect(playerStore.restoreAddedToQueue([song(9)])).toBe(false);
+
+    await playerStore.startQueue(album, 0);
+    expect(playerStore.restoreAddedToQueue([])).toBe(false);
+    expect(playerStore.upNextAdded).toBe(0);
+  });
 });

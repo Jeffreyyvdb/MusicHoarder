@@ -1,5 +1,7 @@
 using System.Diagnostics.Metrics;
+using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.BackgroundWork;
 
@@ -94,8 +96,12 @@ public sealed class BackgroundWorkMetrics
             await using var scope = _scopes.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<HttpContextCurrentUserAccessor>()
                 .ActAs(new CurrentUser(WellKnownUsers.OwnerId, "", UserRole.Admin, null));
+            var dbFactory = scope.ServiceProvider.GetService<IDbContextFactory<MusicHoarderDbContext>>();
             var jobs = await BackgroundWorkEndpoints.ReadSummariesAsync(
-                scope.ServiceProvider.GetServices<IBackgroundJobInsight>(), _logger, cts.Token);
+                dbFactory,
+                scope.ServiceProvider.GetServices<IBackgroundJobInsight>(),
+                _logger,
+                cts.Token);
             _snapshot = new Snapshot(jobs);
         }
         catch (Exception ex)

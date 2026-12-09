@@ -29,3 +29,11 @@ export function formatQueueMoveAnnouncement(
 export function formatQueueRemoveAnnouncement(title: string): string {
   return `${title} removed from the queue`;
 }
+
+export function formatQueueClearAnnouncement(count: number): string {
+  return `Cleared ${count} ${count === 1 ? 'song' : 'songs'} from the queue`;
+}
+
+export function formatQueueRestoreAnnouncement(count: number): string {
+  return `Restored ${count} ${count === 1 ? 'song' : 'songs'} to the queue`;
+}

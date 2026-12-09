@@ -6,8 +6,7 @@
     Library,
     Mic2,
     RefreshCw,
-    CircleCheck,
-    TriangleAlert
+    CircleCheck
   } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -15,6 +14,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { fetchInsights, type LibraryInsights } from '#lib/api-client.ts';
   import { cn } from '#lib/utils.ts';
@@ -192,24 +192,12 @@
 
     <div class="mx-auto flex w-full max-w-6xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load stats"
-            sublabel={error}
-          >
-            {#snippet trailing()}
-              <Button
-                variant="ghost"
-                class="text-primary hover:text-primary h-11 md:h-8"
-                onclick={load}
-              >
-                Retry
-              </Button>
-            {/snippet}
-          </GroupedList.Row>
-        </GroupedList.Section>
+        <LoadErrorState
+          title="Couldn't load stats"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+        />
       {:else if loading && !data}
         <GroupedList.Section>
           {#each Array(4) as _, i (i)}

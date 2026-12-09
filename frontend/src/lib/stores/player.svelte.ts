@@ -1550,10 +1550,31 @@ function moveInQueue(from: number, to: number) {
   applyQueueEdit(moveUpcoming(queue, queueIndex, queuedBlock, from, to));
 }
 
-/** Take the songs added by hand back out: what follows is the list again. */
-function clearAddedToQueue() {
-  if (!queueEditable() || queuedCount(queueIndex, queuedBlock) === 0) return;
+/**
+ * Take the songs added by hand back out: what follows is the list again.
+ * Returns the cleared songs in order so the caller can restore them on Undo.
+ */
+function clearAddedToQueue(): PlayerSong[] {
+  if (!queueEditable()) return [];
+  const cleared = queuedSongs(queue, queueIndex, queuedBlock);
+  if (cleared.length === 0) return [];
   applyQueueEdit(clearQueued(queue, queueIndex, queuedBlock));
+  return cleared;
+}
+
+/**
+ * Put previously cleared hand-added songs back at the head of the queue in their original order.
+ * Returns whether the songs were restored.
+ */
+function restoreAddedToQueue(songs: readonly PlayerSong[]): boolean {
+  if (!queueEditable() || songs.length === 0) return false;
+  const entries = songs.map((song) => {
+    const entry = { ...song };
+    addedByHand.add(entry);
+    return entry;
+  });
+  applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, entries, 'next'));
+  return true;
 }
 
 /**
@@ -2436,6 +2457,7 @@ export const playerStore = {
   removeFromQueue,
   moveInQueue,
   clearAddedToQueue,
+  restoreAddedToQueue,
   skipToInQueue,
   playSong,
   startQueue,

@@ -1259,8 +1259,18 @@ public static class SongsEndpoints
     /// reflection test that pins that DTO cannot see this code path.
     /// </para>
     /// </param>
-    internal static async Task<IResult> StreamSongFileAsync(
+    internal static Task<IResult> StreamSongFileAsync(
         SongMetadata song,
+        string? format,
+        IPcmDecoder decoder,
+        CancellationToken ct,
+        bool includePaths = false,
+        DecodePool decodePool = DecodePool.Library) =>
+        StreamSongFileAsync(song.DestinationPath, song.SourcePath, format, decoder, ct, includePaths, decodePool);
+
+    internal static async Task<IResult> StreamSongFileAsync(
+        string? destinationPath,
+        string? sourcePath,
         string? format,
         IPcmDecoder decoder,
         CancellationToken ct,
@@ -1270,15 +1280,15 @@ public static class SongsEndpoints
         if (!StreamFormats.TryParse(format, out var streamFormat))
             return Results.BadRequest(new { message = "Unknown stream format." });
 
-        var filePath = ResolveAudioFilePath(song);
+        var filePath = ResolveAudioFilePath(destinationPath, sourcePath);
 
         if (filePath is null)
             return includePaths
                 ? Results.NotFound(new
                 {
                     message = "Audio file not found on disk.",
-                    sourcePath = song.SourcePath,
-                    destinationPath = song.DestinationPath
+                    sourcePath,
+                    destinationPath
                 })
                 : Results.NotFound(new { message = "Audio file not found on disk." });
 
