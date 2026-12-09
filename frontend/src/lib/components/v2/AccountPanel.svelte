@@ -37,6 +37,7 @@
   import { setMode, userPrefersMode } from 'mode-watcher';
   import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
   import {
+    AudioLines,
     Bug,
     Check,
     ExternalLink,
@@ -56,6 +57,8 @@
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
   import { isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
+  import { curationLinksFor, type CurationLink } from '#lib/nav.ts';
+  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { canChangeServer, changeServer } from '#lib/native/shell.ts';
@@ -143,6 +146,25 @@
   function retryAccounts() {
     accountsError = false;
     loadAccounts();
+  }
+
+  // ── server & curation ───────────────────────────────────────────────────────
+  // Inbox, Pipeline, Add and Manage left the tab bar; this is their door on a phone (and a second
+  // one beside the desktop sidebar's footer). Live figures are admin-only: the demo has no
+  // pipeline stream, so a status there could only ever lie.
+  const curation = $derived(curationLinksFor(user));
+  const inboxBadge = $derived(inboxBadgeCount());
+  const running = $derived(admin && pipelineOverlay.isAnyRunning);
+
+  function curationDetail(link: CurationLink): string | undefined {
+    if (link.id === 'inbox' && inboxBadge) {
+      return `${inboxBadge.toLocaleString()} ${inboxBadge === 1 ? 'item needs' : 'items need'} a decision`;
+    }
+    if (link.id === 'pipeline' && admin) {
+      if (!running) return 'Idle';
+      return `Running · ${pipelineOverlay.processed.toLocaleString()} processed`;
+    }
+    return undefined;
   }
 
   // ── storage (admin) ─────────────────────────────────────────────────────────
@@ -234,6 +256,33 @@
         </div>
       </GroupedList.Section>
 
+      {#if curation.length}
+        <GroupedList.Section header="Server & Curation">
+          {#each curation as link (link.id)}
+            <GroupedList.Row
+              href={link.href}
+              onclick={close}
+              icon={link.icon}
+              label={link.label}
+              sublabel={curationDetail(link)}
+              chevron
+            >
+              {#snippet trailing()}
+                {#if link.id === 'inbox' && inboxBadge}
+                  <span
+                    class="bg-destructive text-destructive-foreground text-caption-1 grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-semibold tabular-nums"
+                    >{inboxBadge > 99 ? '99+' : inboxBadge}</span
+                  >
+                {:else if link.id === 'pipeline' && running}
+                  <span class="bg-primary mh-v2-pulse size-2.5 rounded-full" aria-hidden="true"
+                  ></span>
+                {/if}
+              {/snippet}
+            </GroupedList.Row>
+          {/each}
+        </GroupedList.Section>
+      {/if}
+
       <GroupedList.Section header="Accounts on this device">
         {#if accounts === null}
           {#if accountsError}
@@ -318,6 +367,13 @@
       {/if}
 
       <GroupedList.Section footer={admin && folders.length ? watchingFooter : undefined}>
+        <GroupedList.Row
+          href="/listening"
+          onclick={close}
+          icon={AudioLines}
+          label="Listening Stats"
+          chevron
+        />
         <GroupedList.Row
           href={settingsHref}
           onclick={close}
@@ -478,7 +534,37 @@
       </DropdownMenu.Item>
     {/if}
 
+    {#if curation.length}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Group>
+        <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
+          Server &amp; Curation
+        </DropdownMenu.GroupHeading>
+        {#each curation as link (link.id)}
+          <DropdownMenu.Item>
+            {#snippet child({ props })}
+              <a href={link.href} {...props}>
+                <link.icon />
+                <span class="flex-1">{link.label}</span>
+                {#if link.id === 'inbox' && inboxBadge}
+                  <span class="text-muted-foreground text-xs tabular-nums">{inboxBadge}</span>
+                {:else if link.id === 'pipeline' && running}
+                  <span class="bg-primary mh-v2-pulse size-2 rounded-full" aria-hidden="true"
+                  ></span>
+                {/if}
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/each}
+      </DropdownMenu.Group>
+    {/if}
+
     <DropdownMenu.Separator />
+    <DropdownMenu.Item>
+      {#snippet child({ props })}
+        <a href="/listening" {...props}><AudioLines /> Listening Stats</a>
+      {/snippet}
+    </DropdownMenu.Item>
     <DropdownMenu.Item>
       {#snippet child({ props })}
         <a href={settingsHref} {...props}><Settings /> Settings</a>

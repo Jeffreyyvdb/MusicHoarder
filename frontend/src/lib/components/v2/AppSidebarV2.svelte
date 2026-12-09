@@ -1,175 +1,152 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { ChevronDown } from '@lucide/svelte';
+  import { ChevronDown, Plus, Server } from '@lucide/svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import BrandMark from '#lib/components/BrandMark.svelte';
-  import { navGroupsFor, resolveNav, type NavGroupId, type NavItem } from '#lib/nav.ts';
+  import FilterChip from '#lib/components/v2/FilterChip.svelte';
+  import LibraryEntryV2 from '#lib/components/v2/LibraryEntryV2.svelte';
+  import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import {
+    curationLinksFor,
+    navGroupsFor,
+    resolveNav,
+    type CurationLink,
+    type NavItem
+  } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
+  import {
+    entryHref,
+    entryKey,
+    libraryFeed,
+    toggleFilter,
+    type LibraryEntry,
+    type LibraryFilter
+  } from '#lib/library-feed.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
-  import { songsStore } from '#lib/stores/songs.svelte.ts';
-  import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
+  import { createLibraryFeed } from '#lib/stores/library-feed.svelte.ts';
+  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
   import { cn } from '#lib/utils.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
 
-  // The running build's version (clean semver), warmed asynchronously after mount.
+  // The desktop sidebar, Spotify's: a few listening destinations on top, Your Library as the
+  // scrolling body (pinned Liked Songs and Local Files, then playlists, albums and artists), and
+  // the curation machinery folded into one quiet Server & Pipeline control in the footer. The
+  // routes, the guard and the Manage pages are unchanged — only where an admin reaches them is.
+  //
+  // Desktop only. Below md the tab bar and the account sheet carry all of this.
+  const sidebar = Sidebar.useSidebar();
+
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
 
-  // ── v2 information architecture ───────────────────────────────────────────
-  // Four groups — Listen / Inbox / Add / Manage — each with its items listed flush beneath
-  // (the shadcn "sidebar-04" docs style). The groups, their items and the active-route rules
-  // all live in $lib/nav; this component only renders them and attaches the live counts.
-  //
-  // Desktop only. Below md the tab bar, the hubs and each page's nav bar carry all of this, and the
-  // account lives behind the avatar in the top bar (AccountButton) at every width. The shell warms
-  // the data the counts read (songs, storage, the overview, the Inbox queue sizes), so nothing
-  // here fetches.
-  const sidebar = Sidebar.useSidebar();
-
   const user = $derived(page.data.user);
   const isFriend = $derived(!isAdmin(user));
-  // Members see only the Listen and Chats groups; the guard bounces them off everything else anyway.
-  const navGroups = $derived(navGroupsFor(user));
-  // Settings is pinned to the sidebar utility footer rather than listed at the bottom of Manage.
-  const settingsItem = $derived(
-    navGroups.flatMap((g) => g.items).find((item) => item.id === 'settings') ?? null
+  const navItems = $derived(navGroupsFor(user).flatMap((g) => g.items));
+  const item = (id: string): NavItem | null => navItems.find((i) => i.id === id) ?? null;
+
+  // ── top destinations ──────────────────────────────────────────────────────
+  // Home, Discover (if this account can request music), Chats (if it can chat) and Listening.
+  const topItems = $derived(
+    ['overview', 'discover', 'messages', 'listening']
+      .map(item)
+      .filter((i): i is NavItem => i !== null)
   );
+  const settingsItem = $derived(item('settings'));
 
-  // ── derived counts ────────────────────────────────────────────────────────
-  // Tracks, Albums and Artists are the store's shared figures: the Tracks list's, the Albums grid's
-  // and the Artists grid's own lists, so a badge cannot disagree with the page it opens (the
-  // artist badge once counted distinct album-artist strings, which reads "A & B" as an artist the
-  // grid splits in two). Null until the library has loaded.
-  const libraryCounts = $derived(songsStore.libraryCounts);
-  // Storage is measured on disk by the API (every managed folder, not the DB's source-size sum)
-  // and shown against the real volume capacity — the same figure and bar as the Manage hub and
-  // the account panel.
-  const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
+  const match = $derived(resolveNav(page.url));
+  function itemActive(navItem: NavItem): boolean {
+    return match?.item?.id === navItem.id;
+  }
 
-  // Live state has ONE source: the pipeline stream (the tab bar and the Manage hub read it too).
-  // The overview it carries is the shell's start-up copy until the live poll replaces it.
+  // ── Your Library ──────────────────────────────────────────────────────────
+  const feed = createLibraryFeed(() => page.data.user);
+  $effect(() => {
+    if (!sidebar.isMobile) feed.load();
+  });
+  const MINI_FILTERS: { id: LibraryFilter; label: string }[] = [
+    { id: 'playlists', label: 'Playlists' },
+    { id: 'albums', label: 'Albums' },
+    { id: 'artists', label: 'Artists' }
+  ];
+  let filter = $state<LibraryFilter | null>(null);
+  const entries = $derived<LibraryEntry[]>([
+    ...feed.pinned
+      .filter((p) => filter === null || (p.id === 'liked' && filter === 'playlists'))
+      .map((pinned) => ({ type: 'pinned' as const, pinned })),
+    ...libraryFeed(feed.items, { filter, sort: 'recents' }).map((libraryItem) => ({
+      type: 'item' as const,
+      item: libraryItem
+    }))
+  ]);
+  const here = $derived(page.url.pathname + page.url.search);
+  let newOpen = $state(false);
+  async function createPlaylist(name: string) {
+    const playlist = await playlistsStore.create(name);
+    void goto(`/playlists/${playlist.id}`);
+  }
+
+  // ── Server & Pipeline ─────────────────────────────────────────────────────
+  const curation = $derived(curationLinksFor(user));
+  // Live state has ONE source: the pipeline stream. Admin only — the demo has no stream.
   const indexing = $derived(!isFriend && pipelineOverlay.isAnyRunning);
   const queueRemaining = $derived.by(() => {
     const job = pipelineOverlay.overview?.job;
     if (!indexing || !job) return null;
     return Math.max(0, (job.tracksDiscovered ?? 0) - (job.tracksProcessed ?? 0));
   });
-
-  // The Inbox group's badge is the tab bar's badge, and each queue's count is its hub row's —
-  // one set of figures (nav-badges.svelte.ts), so no two surfaces disagree about a queue. A desktop
-  // never shows the Inbox hub (it opens on the first queue), so the sidebar is what asks for the
-  // name-merge counts here, while its Inbox group is expanded — a row with no figure next to rows
-  // with one reads as zero.
-  const inbox = $derived(inboxCounts());
-  $effect(() => {
-    // Admin only: the name-merge endpoints are admin-gated.
-    if (sidebar.isMobile || isFriend || collapsed.inbox) return;
-    void refreshInboxNameCounts();
-  });
-  // Counts stay here rather than in $lib/nav: that module is pure data with no store access,
-  // which is what lets the tests import it. Keyed by item id; a count shows once it is known (the
-  // name-merge queues' only after the Inbox hub has fetched them).
-  const COUNTS: Record<string, () => number | string | null> = {
-    albums: () => libraryCounts?.albums ?? null,
-    artists: () => libraryCounts?.artists ?? null,
-    tracks: () => libraryCounts?.tracks ?? null,
-    favourites: () => libraryCounts?.favourites ?? null,
-    review: () => inbox.review,
-    dupes: () => inbox.dupes,
-    aiflag: () => inbox.ai,
-    'dupe-artists': () => inbox.artists,
-    'dupe-albums': () => inbox.albums,
-    // Unread messages; nothing at all when everything is read, like the tab bar's badge.
-    messages: () => (chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null)
-  };
-  // The one group that carries a total on its header: the tab bar's badge figure.
-  const TOTALS: Partial<Record<NavGroupId, () => number | null>> = {
-    inbox: () => inbox.total,
-    chats: () => (chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null)
-  };
-
-  // Single matcher, shared with the tab bar and the browser-tab title.
-  const match = $derived(resolveNav(page.url));
-
-  function itemActive(item: NavItem): boolean {
-    return match?.item?.id === item.id;
-  }
-
-  function fmtCount(n: number | string): string {
-    return typeof n === 'number' ? n.toLocaleString() : n;
-  }
-
-  // ── collapsible groups ────────────────────────────────────────────────────
-  // Each group folds away behind a disclosure, the macOS sidebar way. Inbox starts folded so the
-  // five primary groups fit a 1440×900 sidebar column without scrolling while its header still
-  // shows the queue total. Remembered per viewer in this browser — storage failures (private mode)
-  // fall back to the defaults.
-  const COLLAPSE_KEY = 'mh:sidebar-collapsed';
-  const DEFAULT_COLLAPSED: Partial<Record<NavGroupId, boolean>> = { inbox: true };
-  function readCollapsed(): Partial<Record<NavGroupId, boolean>> {
+  const inboxBadge = $derived(isFriend ? null : inboxBadgeCount());
+  const curationOnPage = $derived(
+    match ? ['inbox', 'add', 'manage'].includes(match.group.id) : false
+  );
+  const SERVER_KEY = 'mh:sidebar-server-open';
+  function readServerOpen(): boolean {
     try {
-      const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(COLLAPSE_KEY);
-      if (raw === null) return { ...DEFAULT_COLLAPSED };
-      const parsed: unknown = JSON.parse(raw);
-      return parsed && typeof parsed === 'object'
-        ? (parsed as Record<NavGroupId, boolean>)
-        : { ...DEFAULT_COLLAPSED };
+      return typeof localStorage !== 'undefined' && localStorage.getItem(SERVER_KEY) === '1';
     } catch {
-      return { ...DEFAULT_COLLAPSED };
+      return false;
     }
   }
-  let collapsed = $state<Partial<Record<NavGroupId, boolean>>>(readCollapsed());
-  function toggleGroup(id: NavGroupId) {
-    collapsed = { ...collapsed, [id]: !collapsed[id] };
+  let serverOpen = $state(readServerOpen());
+  function toggleServer() {
+    serverOpen = !serverOpen;
     try {
-      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed));
+      localStorage.setItem(SERVER_KEY, serverOpen ? '1' : '0');
     } catch {
       /* not remembered — still toggles for this page load */
     }
   }
-
-  // ── scroll edge ───────────────────────────────────────────────────────────
-  // Nothing else says the list scrolls (the scrollbar is hidden), so while items continue below
-  // the fold the bottom edge fades out.
-  let contentEl = $state<HTMLElement | null>(null);
-  let moreBelow = $state(false);
-  function measureEdge() {
-    const el = contentEl;
-    moreBelow = el ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : false;
+  function curationActive(link: CurationLink): boolean {
+    if (!match) return false;
+    if (link.id === 'pipeline') return match.item?.id === 'pipeline';
+    if (link.id === 'manage') return match.group.id === 'manage' && match.item?.id !== 'pipeline';
+    return match.group.id === link.id;
   }
-  $effect(() => {
-    const el = contentEl;
-    if (!el) return;
-    // The observer's first callback measures, after layout and before the first paint.
-    const ro = new ResizeObserver(measureEdge);
-    ro.observe(el);
-    for (const child of el.children) ro.observe(child);
-    el.addEventListener('scroll', measureEdge, { passive: true });
-    return () => {
-      ro.disconnect();
-      el.removeEventListener('scroll', measureEdge);
-    };
-  });
-  // Folding a group changes the content height without resizing the scroller itself.
-  $effect(() => {
-    void collapsed;
-    requestAnimationFrame(measureEdge);
-  });
+
+  const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
+
+  const rowClass = cn(
+    'flex min-h-7 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
+    'text-sidebar-foreground hover:bg-sidebar-accent',
+    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
+    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
+  );
 </script>
 
 {#if !sidebar.isMobile}
   <Sidebar.Root collapsible="offcanvas" variant="floating">
-    <Sidebar.Header class="gap-0 px-2 pt-2 pb-1">
+    <Sidebar.Header class="gap-1 px-2 pt-2 pb-1">
       <Sidebar.Menu>
         <Sidebar.MenuItem>
           <Sidebar.MenuButton size="lg" tooltipContent="MusicHoarder">
             {#snippet child({ props })}
-              <a {...props} href={isFriend ? APP_HOME : '/pipeline'}>
+              <a {...props} href={APP_HOME}>
                 <!-- The one app mark: the same disc as the favicon, the Home Screen icon and the
                      sign-in, invite and error screens. -->
                 <BrandMark class="size-[30px]" aria-hidden="true" data-mh-decor="brand" />
@@ -184,217 +161,184 @@
           </Sidebar.MenuButton>
         </Sidebar.MenuItem>
       </Sidebar.Menu>
+
+      <nav aria-label="Primary" class="flex flex-col">
+        {#each topItems as navItem (navItem.id)}
+          {@const active = itemActive(navItem)}
+          {@const unread =
+            navItem.id === 'messages' && chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null}
+          <a
+            href={navItem.href}
+            data-mh-nav-item=""
+            data-active={active || undefined}
+            aria-current={active ? 'page' : undefined}
+            class={rowClass}
+          >
+            <navItem.icon
+              class={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted-foreground')}
+            />
+            <span class="text-nav flex-1 truncate"
+              >{navItem.id === 'messages' ? 'Chats' : navItem.label}</span
+            >
+            {#if unread}
+              <span class="text-nav-count text-muted-foreground tabular-nums">{unread}</span>
+            {/if}
+          </a>
+        {/each}
+      </nav>
     </Sidebar.Header>
 
-    <Sidebar.Content
-      bind:ref={contentEl}
-      data-more-below={moreBelow || undefined}
-      class="px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-32px),transparent)]"
-    >
-      <nav aria-label="Primary" class="flex flex-col gap-2">
-        {#each navGroups as group (group.id)}
-          {@const groupActive = match?.group.id === group.id}
-          <!-- Only one nav level carries emphasis at a time: when an item is active it alone is
-             highlighted and the group header stays neutral (it is already "expanded" by being
-             on that route). The header takes the emphasis only where the group matched but no
-             item did — a track page, or the library's source view. -->
-          {@const headerActive = groupActive && match?.item == null}
-          {@const isCollapsed = Boolean(collapsed[group.id])}
-          <!-- Expanded, the rows beneath carry every figure — and the Inbox total adds up only three
-             of its five rows — so a header shows its total only while folded, where it stands in
-             for the hidden rows (macOS Mail's collapsed-mailbox count). -->
-          {@const total = isCollapsed ? TOTALS[group.id]?.() : null}
-          {@const pulse = Boolean(group.live && indexing)}
-          {@const accessory = pulse || (total != null && total > 0)}
-          {@const itemsId = `sidebar-group-${group.id}`}
-          <!-- Settings is pinned in the footer rather than listed in the scrollable Manage body. -->
-          {@const bodyItems =
-            group.id === 'manage' ? group.items.filter((i) => i.id !== 'settings') : group.items}
-          <!-- A folded group still shows the page you are on, so the sidebar never loses "you are
-             here". -->
-          {@const shownItems = isCollapsed ? bodyItems.filter(itemActive) : bodyItems}
-          <Sidebar.Group class="p-0">
-            <div
-              data-mh-nav-heading=""
-              data-active={headerActive || undefined}
+    <section aria-labelledby="sidebar-library" class="flex min-h-0 flex-1 flex-col">
+      <div class="flex items-center gap-2 px-4 pt-2 pb-1">
+        <a
+          id="sidebar-library"
+          href="/library"
+          class="text-nav hover:text-primary focus-visible:ring-sidebar-ring flex-1 truncate rounded-sm font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
+          >Your Library</a
+        >
+        <button
+          type="button"
+          aria-label="New playlist"
+          title="New playlist"
+          class="text-muted-foreground hover:text-foreground hover:bg-sidebar-accent focus-visible:ring-sidebar-ring grid size-7 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+          onclick={() => (newOpen = true)}
+        >
+          <Plus class="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <div role="group" aria-label="Filter Your Library" class="flex gap-1.5 px-3 pb-1.5">
+        {#each MINI_FILTERS as pill (pill.id)}
+          <FilterChip
+            pressed={filter === pill.id}
+            onclick={() => (filter = toggleFilter(filter, pill.id))}
+            class="h-7 px-2.5 text-[12px]">{pill.label}</FilterChip
+          >
+        {/each}
+      </div>
+      <Sidebar.Content class="no-scrollbar px-1.5 pb-2">
+        <ul aria-label="Your Library" class="flex flex-col">
+          {#each entries as entry (entryKey(entry))}
+            <li><LibraryEntryV2 {entry} dense current={entryHref(entry) === here} /></li>
+          {/each}
+        </ul>
+      </Sidebar.Content>
+    </section>
+
+    <Sidebar.Footer class="border-sidebar-border gap-1 border-t px-2 pt-2 pb-2.5">
+      {#if curation.length}
+        <!-- Server & Pipeline: everything an admin curates, folded behind one quiet control. The
+             header keeps the two live signals visible while it is folded. -->
+        <div class="flex flex-col">
+          <button
+            type="button"
+            aria-expanded={serverOpen || curationOnPage}
+            aria-controls="sidebar-server"
+            data-mh-server-toggle=""
+            class={cn(rowClass, 'text-left')}
+            onclick={toggleServer}
+          >
+            <Server
+              class={cn('size-4 shrink-0', indexing ? 'text-primary' : 'text-muted-foreground')}
+              aria-hidden="true"
+            />
+            <span class="text-nav flex-1 truncate">Server &amp; Pipeline</span>
+            {#if indexing}
+              <span
+                class="bg-primary mh-v2-pulse size-[7px] shrink-0 rounded-full"
+                aria-hidden="true"
+              ></span>
+              <span class="sr-only">pipeline running</span>
+            {/if}
+            {#if inboxBadge}
+              <span
+                class="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-amber-400/15 px-1.5 text-[11px] font-semibold text-amber-400 tabular-nums"
+                aria-label="{inboxBadge} to review">{inboxBadge > 99 ? '99+' : inboxBadge}</span
+              >
+            {/if}
+            <ChevronDown
               class={cn(
-                'group/header relative flex w-full items-center rounded-md transition-colors',
-                'hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent'
+                'text-muted-foreground size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none',
+                !(serverOpen || curationOnPage) && '-rotate-90'
               )}
-            >
-              <a
-                href={group.href}
-                aria-current={headerActive ? 'page' : undefined}
-                class="focus-visible:ring-sidebar-ring flex min-h-5 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-0.5 text-left focus-visible:ring-2 focus-visible:outline-hidden"
-              >
-                <!-- A section label in the macOS sidebar style (small, secondary), still a link to
-                   the group's landing page. -->
-                <span
-                  class="text-nav-xs text-muted-foreground group-data-[active=true]/header:text-primary flex-1 font-semibold"
-                >
-                  {group.label}
-                </span>
-                {#if pulse}
-                  <span class="sr-only">pipeline running</span>
-                {/if}
-                {#if accessory}
-                  <!-- Ends on the rows' px-2 edge, so the total sits in the row counts' column, and
-                     is styled like them: the red capsule belongs to the tab bar, which has no rows
-                     beneath it to carry the figures. With a mouse the disclosure takes this slot
-                     over on hover or focus; on touch both stay, side by side. -->
-                  <span
-                    class="flex shrink-0 items-center gap-2 pointer-fine:group-hover/header:opacity-0 pointer-fine:group-has-[button:focus-visible]/header:opacity-0"
-                  >
-                    {#if pulse}
-                      <span
-                        class="bg-primary mh-v2-pulse size-[7px] shrink-0 rounded-full"
-                        aria-hidden="true"
-                      ></span>
-                    {/if}
-                    {#if total != null && total > 0}
-                      <span class="text-nav-count text-muted-foreground tabular-nums"
-                        >{fmtCount(total)}</span
-                      >
-                    {/if}
-                  </span>
-                {/if}
-              </a>
-              <!-- The disclosure: quiet at rest, like macOS's "Hide"/"Show" on a section header, and
-                 always shown while the group is folded so it can be found again — unless the
-                 header has an accessory to show at rest instead. With a mouse it overlays the
-                 header's trailing slot rather than taking a column of its own, which would push
-                 the header's figures out of line with the rows'. -->
-              <button
-                type="button"
-                aria-expanded={!isCollapsed}
-                aria-controls={itemsId}
-                aria-label={`${isCollapsed ? 'Show' : 'Hide'} ${group.label}`}
-                title={isCollapsed ? 'Show' : 'Hide'}
-                class={cn(
-                  'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-md focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-                  'absolute inset-y-0 right-0 my-auto pointer-coarse:static',
-                  (!isCollapsed || accessory) &&
-                    'opacity-0 group-hover/header:opacity-100 pointer-coarse:opacity-100'
-                )}
-                onclick={() => toggleGroup(group.id)}
-              >
-                <ChevronDown
-                  class={cn(
-                    'size-3.5 transition-transform duration-150 motion-reduce:transition-none',
-                    isCollapsed && '-rotate-90'
-                  )}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-            <Sidebar.GroupContent id={itemsId} class="flex flex-col">
-              {#each shownItems as item (item.id)}
-                {@const active = itemActive(item)}
-                {@const count = COUNTS[item.id]?.()}
-                {@const live = Boolean(item.live && indexing)}
+              aria-hidden="true"
+            />
+          </button>
+          {#if serverOpen || curationOnPage}
+            <div id="sidebar-server" class="flex flex-col pl-3">
+              {#each curation as link (link.id)}
+                {@const active = curationActive(link)}
                 <a
-                  href={item.href}
+                  href={link.href}
                   data-mh-nav-item=""
                   data-active={active || undefined}
                   aria-current={active ? 'page' : undefined}
-                  class={cn(
-                    // Compact 26px rows so Listen, Chats, folded Inbox, Add and Manage
-                    // fit a 900px-tall desktop sidebar above the pinned Settings/Storage footer.
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
+                  class={rowClass}
                 >
-                  <item.icon
-                    class={cn(
-                      'size-4 shrink-0',
-                      active || live ? 'text-primary' : 'text-muted-foreground'
-                    )}
+                  <link.icon
+                    class={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted-foreground')}
                   />
-                  <span class="text-nav flex-1 truncate">{item.label}</span>
-                  {#if live}
-                    <span
-                      class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="sr-only">running</span>
-                  {/if}
-                  {#if count != null}
+                  <span class="text-nav flex-1 truncate">{link.label}</span>
+                  {#if link.id === 'inbox' && inboxBadge}
                     <span class="text-nav-count text-muted-foreground tabular-nums"
-                      >{fmtCount(count)}</span
+                      >{inboxBadge}</span
+                    >
+                  {:else if link.id === 'pipeline' && queueRemaining}
+                    <span class="text-nav-count text-muted-foreground tabular-nums"
+                      >{queueRemaining.toLocaleString()} active</span
                     >
                   {/if}
                 </a>
               {/each}
-            </Sidebar.GroupContent>
-          </Sidebar.Group>
-        {/each}
-      </nav>
-    </Sidebar.Content>
-
-    <!-- Compact utility footer: pinned Settings row (shortening Manage in the scrollable body)
-         above the live Indexing indicator and Storage bar. -->
-    {#if settingsItem || (!isFriend && (queueRemaining || storage))}
-      <Sidebar.Footer class="border-sidebar-border gap-1.5 border-t px-2 pt-2 pb-2.5">
-        {#if settingsItem}
-          {@const settingsActive = itemActive(settingsItem)}
-          <a
-            href={settingsItem.href}
-            data-mh-nav-item=""
-            data-active={settingsActive || undefined}
-            aria-current={settingsActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
+            </div>
+          {/if}
+        </div>
+      {/if}
+      {#if settingsItem}
+        {@const settingsActive = itemActive(settingsItem)}
+        <a
+          href={settingsItem.href}
+          data-mh-nav-item=""
+          data-active={settingsActive || undefined}
+          aria-current={settingsActive ? 'page' : undefined}
+          class={rowClass}
+        >
+          <settingsItem.icon
+            class={cn('size-4 shrink-0', settingsActive ? 'text-primary' : 'text-muted-foreground')}
+          />
+          <span class="text-nav flex-1 truncate">{settingsItem.label}</span>
+        </a>
+      {/if}
+      {#if !isFriend && storage}
+        <button
+          type="button"
+          class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+          aria-label="Storage, {storage.label}. Show breakdown"
+          title="Storage breakdown"
+          onclick={() => (storageUsage.dialogOpen = true)}
+        >
+          <span
+            class="bg-muted flex h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
+            aria-hidden="true"
           >
-            <settingsItem.icon
-              class={cn(
-                'size-4 shrink-0',
-                settingsActive ? 'text-primary' : 'text-muted-foreground'
-              )}
-            />
-            <span class="text-nav flex-1 truncate">{settingsItem.label}</span>
-          </a>
-        {/if}
-        {#if !isFriend && queueRemaining}
-          <div class="text-nav-xs flex items-center gap-2 px-1.5">
-            <span class="bg-primary mh-v2-pulse size-[7px] shrink-0 rounded-full" aria-hidden="true"
-            ></span>
-            <span class="text-muted-foreground flex-1 whitespace-nowrap">Indexing</span>
-            <span class="text-foreground text-nav-count whitespace-nowrap tabular-nums">
-              {queueRemaining.toLocaleString()} active
-            </span>
-          </div>
-        {/if}
-        {#if !isFriend && storage}
-          <button
-            type="button"
-            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-            aria-label="Storage, {storage.label}. Show breakdown"
-            title="Storage breakdown"
-            onclick={() => (storageUsage.dialogOpen = true)}
+            {#each storage.segments as segment (segment.key)}
+              <span
+                class="{segment.color} h-full transition-[width] duration-300"
+                style="width: {segment.pct}%;"
+              ></span>
+            {/each}
+          </span>
+          <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums"
+            >{storage.label}</span
           >
-            <span
-              class="bg-muted flex h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
-              aria-hidden="true"
-            >
-              {#each storage.segments as segment (segment.key)}
-                <span
-                  class="{segment.color} h-full transition-[width] duration-300"
-                  style="width: {segment.pct}%;"
-                ></span>
-              {/each}
-            </span>
-            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums"
-              >{storage.label}</span
-            >
-          </button>
-        {/if}
-      </Sidebar.Footer>
-    {/if}
+        </button>
+      {/if}
+    </Sidebar.Footer>
   </Sidebar.Root>
+
+  <PlaylistNameSheet
+    bind:open={newOpen}
+    title="New Playlist"
+    actionLabel="Create"
+    onsubmit={createPlaylist}
+  />
 {/if}

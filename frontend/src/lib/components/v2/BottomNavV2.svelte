@@ -6,16 +6,13 @@
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
-  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
-  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
 
   // The compact tab bar: a floating glass capsule of tabs plus a separate search circle (iOS 26's
-  // "search tab, button appearance"). Always there below md — members included, whose tabs are
-  // Listen's own four pages — except under Now Playing (a modal that covers it) and while a pushed
+  // "search tab, button appearance"). Always there below md — Home, Library, Discover and Chats, the
+  // listening app; the curation machinery lives in the account sheet — except under Now Playing (a modal that covers it) and while a pushed
   // view owns the bottom slot (the Inbox decision toolbar, via the bottomBar store).
   //
   // Tabs come from $lib/nav (tabsFor), so this, the sidebar and the route guard agree on what an
@@ -33,15 +30,8 @@
   });
   const visible = $derived(!songDetail.covering && bottomBar.kind === 'tabs');
 
-  // Admins only: a demo session has no pipeline stream, so its dot could only ever lie.
-  const running = $derived(isAdmin(user) && pipelineOverlay.isAnyRunning);
-  // The same figure as the sidebar's Inbox badge and the sum of the Inbox hub's first section —
-  // see nav-badges.svelte.ts.
-  const inboxBadge = $derived(inboxBadgeCount());
-
   function badgeFor(tab: NavTab): number | null {
-    if (tab.badge === 'chats') return chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null;
-    return tab.badge === 'inbox' && inboxBadge != null && inboxBadge > 0 ? inboxBadge : null;
+    return tab.badge === 'chats' && chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null;
   }
 
   function onTabClick(event: MouseEvent, tab: NavTab) {
@@ -67,14 +57,9 @@
     >
       {#each tabs as tab (tab.id)}
         {@const isActive = tab.id === activeId}
-        {@const live = Boolean(tab.live && running)}
         {@const badge = badgeFor(tab)}
-        {@const extras = [
-          live ? 'pipeline running' : null,
-          badge != null
-            ? `${badge > 99 ? 'more than 99' : badge} ${tab.badge === 'chats' ? 'unread messages' : 'items need review'}`
-            : null
-        ].filter((s) => s != null)}
+        {@const extras =
+          badge != null ? [`${badge > 99 ? 'more than 99' : badge} unread messages`] : []}
         <a
           href={tabMemory.hrefFor(tab)}
           onclick={(e) => onTabClick(e, tab)}
@@ -101,12 +86,6 @@
               class="bg-destructive text-destructive-foreground text-caption-2 absolute top-[3px] left-[calc(50%+4px)] z-10 grid h-[18px] min-w-[18px] place-items-center rounded-full px-[5px] font-semibold tabular-nums"
               aria-hidden="true">{badge > 99 ? '99+' : badge}</span
             >
-          {/if}
-          {#if live}
-            <span
-              class="bg-primary mh-v2-pulse absolute top-[7px] left-[calc(50%+11px)] size-2 rounded-full"
-              aria-hidden="true"
-            ></span>
           {/if}
         </a>
       {/each}

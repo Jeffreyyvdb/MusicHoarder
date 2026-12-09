@@ -4,6 +4,9 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
+  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
   import AccountPanel, { avatar } from '#lib/components/v2/AccountPanel.svelte';
 
@@ -38,9 +41,40 @@
     event.preventDefault();
   }
 
-  const label = $derived(user ? `Account: ${user.displayName?.trim() || user.email}` : 'Account');
+  // The avatar carries what used to be the Inbox and Manage tabs' signals, for an admin only: a
+  // green pulse while the pipeline runs, else an amber dot while the Inbox holds decisions.
+  const admin = $derived(isAdmin(user));
+  const running = $derived(admin && pipelineOverlay.isAnyRunning);
+  const inboxPending = $derived(admin ? (inboxBadgeCount() ?? 0) : 0);
+  const indicator = $derived<'running' | 'inbox' | null>(
+    running ? 'running' : inboxPending > 0 ? 'inbox' : null
+  );
+  const status = $derived(
+    indicator === 'running'
+      ? ', pipeline running'
+      : indicator === 'inbox'
+        ? `, ${inboxPending} ${inboxPending === 1 ? 'item needs' : 'items need'} review`
+        : ''
+  );
+  const label = $derived(
+    user ? `Account: ${user.displayName?.trim() || user.email}${status}` : 'Account'
+  );
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
 </script>
+
+{#snippet dot(position: string)}
+  {#if indicator}
+    <span
+      data-mh-account-dot={indicator}
+      aria-hidden="true"
+      class={cn(
+        'ring-background absolute rounded-full ring-2',
+        indicator === 'running' ? 'bg-primary mh-v2-pulse' : 'bg-amber-400',
+        position
+      )}
+    ></span>
+  {/if}
+{/snippet}
 
 {#if user}
   {#if isMobile.current}
@@ -56,7 +90,10 @@
         className
       )}
     >
-      {@render avatar(name, user.email, 'size-8 text-[13px]')}
+      <span class="relative grid place-items-center">
+        {@render avatar(name, user.email, 'size-8 text-[13px]')}
+        {@render dot('-top-0.5 -right-0.5 size-2.5')}
+      </span>
     </button>
     <BottomSheet.Root bind:open title="Account" {onCloseAutoFocus}>
       {#snippet trailing()}
@@ -74,7 +111,10 @@
           className
         )}
       >
-        {@render avatar(name, user.email, 'size-7 text-[11px]')}
+        <span class="relative grid place-items-center">
+          {@render avatar(name, user.email, 'size-7 text-[11px]')}
+          {@render dot('-top-0.5 -right-0.5 size-2')}
+        </span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="w-72" {onCloseAutoFocus}>
         <AccountPanel presentation="menu" close={() => (open = false)} onstorage={openStorage} />

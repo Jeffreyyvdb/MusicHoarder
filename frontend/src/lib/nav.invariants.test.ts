@@ -230,7 +230,7 @@ describe('the route guard and the nav it is derived from', () => {
 
   it('files every allowed page under a tab the audience has, whatever tab is active', () => {
     const failures: string[] = [];
-    const ids = [null, 'listen', 'inbox', 'add', 'overview', 'albums', 'chats', 'manage', 'nope'];
+    const ids = [null, 'home', 'library', 'discover', 'chats', 'listen', 'inbox', 'manage', 'nope'];
     for (const user of CLASSES) {
       const tabs = tabsFor(user);
       for (const url of URLS) {

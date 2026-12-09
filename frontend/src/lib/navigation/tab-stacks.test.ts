@@ -86,8 +86,8 @@ describe('reduceTabStacks', () => {
       ['link', '/library?album=a'],
       ['link', '/library?artist=Bj%C3%B6rk']
     ]);
-    expect(s.activeTabId).toBe('listen');
-    expect(urls(s, 'listen')).toEqual([
+    expect(s.activeTabId).toBe('home');
+    expect(urls(s, 'home')).toEqual([
       '/overview',
       '/library?album=a',
       '/library?artist=Bj%C3%B6rk'
@@ -101,7 +101,7 @@ describe('reduceTabStacks', () => {
       ['link', '/library?album=a'],
       ['goto', '/overview']
     ]);
-    expect(urls(s, 'listen')).toEqual(['/overview']);
+    expect(urls(s, 'home')).toEqual(['/overview']);
   });
 
   it('keeps the root entry (and what it remembered) across a pop to root', () => {
@@ -115,7 +115,7 @@ describe('reduceTabStacks', () => {
       ],
       s
     );
-    expect(s.stacks.listen).toEqual([{ url: '/overview', scrollTop: 640 }]);
+    expect(s.stacks.home).toEqual([{ url: '/overview', scrollTop: 640 }]);
   });
 
   it('pops on a browser Back to the page below', () => {
@@ -125,7 +125,7 @@ describe('reduceTabStacks', () => {
       ['link', '/library?album=a'],
       ['popstate', '/tracks']
     ]);
-    expect(urls(s, 'listen')).toEqual(['/overview', '/tracks']);
+    expect(urls(s, 'home')).toEqual(['/overview', '/tracks']);
   });
 
   it('truncates a popstate that jumps several entries back', () => {
@@ -135,7 +135,8 @@ describe('reduceTabStacks', () => {
       ['link', '/inbox?tab=review&song=1'],
       ['popstate', '/inbox']
     ]);
-    expect(urls(s, 'inbox')).toEqual(['/inbox']);
+    // The Inbox is not a tab: opened cold, it starts on Home's stack.
+    expect(urls(s, 'home')).toEqual(['/inbox']);
   });
 
   it('treats a browser Forward (a popstate to a page not on the stack) as a push', () => {
@@ -143,7 +144,7 @@ describe('reduceTabStacks', () => {
       ['enter', '/overview'],
       ['popstate', '/tracks']
     ]);
-    expect(urls(s, 'listen')).toEqual(['/overview', '/tracks']);
+    expect(urls(s, 'home')).toEqual(['/overview', '/tracks']);
   });
 
   it('swaps the top on a replace instead of pushing', () => {
@@ -153,7 +154,7 @@ describe('reduceTabStacks', () => {
       ['goto', '/tracks?f=mh-liked', { replace: true }],
       ['goto', '/tracks?f=mh-liked%2Clyrics', { replace: true }]
     ]);
-    expect(urls(s, 'listen')).toEqual(['/overview', '/tracks?f=mh-liked%2Clyrics']);
+    expect(urls(s, 'home')).toEqual(['/overview', '/tracks?f=mh-liked%2Clyrics']);
     expect(s.lastNav?.type).toBe('replace');
   });
 
@@ -164,7 +165,7 @@ describe('reduceTabStacks', () => {
       ['link', '/inbox?tab=review&song=1'],
       ['goto', '/inbox?tab=review', { replace: true }]
     ]);
-    expect(urls(s, 'inbox')).toEqual(['/inbox', '/inbox?tab=review']);
+    expect(urls(s, 'home')).toEqual(['/inbox', '/inbox?tab=review']);
   });
 
   it('advances an Inbox detail in place, so Back still returns to the list', () => {
@@ -174,25 +175,25 @@ describe('reduceTabStacks', () => {
       ['link', '/inbox?tab=review&song=1'],
       ['goto', '/inbox?tab=review&song=2', { replace: true }]
     ]);
-    expect(urls(s, 'inbox')).toEqual(['/inbox', '/inbox?tab=review', '/inbox?tab=review&song=2']);
+    expect(urls(s, 'home')).toEqual(['/inbox', '/inbox?tab=review', '/inbox?tab=review&song=2']);
     expect(backTargetFor(s, u('/inbox?tab=review&song=2'), admin)?.href).toBe('/inbox?tab=review');
   });
 
-  it("keeps a track page opened from an Inbox detail on the Inbox's stack", () => {
+  it('keeps a track page opened from an Inbox detail on the stack the Inbox is on', () => {
     const s = replay(admin, [
       ['enter', '/inbox'],
       ['link', '/inbox?tab=review'],
       ['link', '/inbox?tab=review&song=7'],
       ['link', '/track/7']
     ]);
-    expect(s.activeTabId).toBe('inbox');
-    expect(urls(s, 'inbox')).toEqual([
+    expect(s.activeTabId).toBe('home');
+    expect(urls(s, 'home')).toEqual([
       '/inbox',
       '/inbox?tab=review',
       '/inbox?tab=review&song=7',
       '/track/7'
     ]);
-    expect(s.stacks.listen).toBeUndefined();
+    expect(s.stacks.library).toBeUndefined();
     expect(backTargetFor(s, u('/track/7'), admin)?.href).toBe('/inbox?tab=review&song=7');
   });
 
@@ -202,7 +203,7 @@ describe('reduceTabStacks', () => {
       ['link', '/tracks'],
       ['goto', '/tracks']
     ]);
-    expect(urls(s, 'listen')).toEqual(['/overview', '/tracks']);
+    expect(urls(s, 'home')).toEqual(['/overview', '/tracks']);
   });
 
   it('never records a one-shot param', () => {
@@ -210,12 +211,12 @@ describe('reduceTabStacks', () => {
       ['enter', '/overview'],
       ['link', '/tracks?song=5']
     ]);
-    expect(urls(s, 'listen')).toEqual(['/overview', '/tracks']);
+    expect(urls(s, 'home')).toEqual(['/overview', '/tracks']);
   });
 
   it('starts a deep link a stack of its own', () => {
     const s = replay(admin, [['enter', '/library?album=a']]);
-    expect(urls(s, 'listen')).toEqual(['/library?album=a']);
+    expect(urls(s, 'library')).toEqual(['/library?album=a']);
   });
 
   it('keeps a restored stack on a reload of its top page', () => {
@@ -226,21 +227,25 @@ describe('reduceTabStacks', () => {
     ]);
     const restored = parseTabMemory(serializeTabMemory(before));
     expect(restored).not.toBeNull();
-    const after = replay(admin, [['enter', '/library?album=a']], restored ?? EMPTY_TAB_MEMORY);
-    expect(urls(after, 'listen')).toEqual(['/overview', '/tracks', '/library?album=a']);
+    const after = replay(
+      admin,
+      [['enter', '/library?album=a', { tabId: 'home' }]],
+      restored ?? EMPTY_TAB_MEMORY
+    );
+    expect(urls(after, 'home')).toEqual(['/overview', '/tracks', '/library?album=a']);
   });
 
   it('keeps one stack per tab across a tab switch', () => {
     const s = replay(admin, [
       ['enter', '/overview'],
       ['link', '/library?album=a'],
-      ['goto', '/inbox'],
-      ['link', '/inbox?tab=dupes'],
-      ['goto', '/library?album=a']
+      ['goto', '/library'],
+      ['link', '/artists'],
+      ['goto', '/library?album=a', { tabId: 'home' }]
     ]);
-    expect(s.activeTabId).toBe('listen');
-    expect(urls(s, 'listen')).toEqual(['/overview', '/library?album=a']);
-    expect(urls(s, 'inbox')).toEqual(['/inbox', '/inbox?tab=dupes']);
+    expect(s.activeTabId).toBe('home');
+    expect(urls(s, 'home')).toEqual(['/overview', '/library?album=a']);
+    expect(urls(s, 'library')).toEqual(['/library', '/artists']);
   });
 
   it("keeps a member's push on the tab it was made from", () => {
@@ -248,33 +253,33 @@ describe('reduceTabStacks', () => {
       ['enter', '/overview'],
       ['link', '/library?album=a']
     ]);
-    expect(s.activeTabId).toBe('overview');
-    expect(urls(s, 'overview')).toEqual(['/overview', '/library?album=a']);
-    expect(s.stacks.albums).toBeUndefined();
+    expect(s.activeTabId).toBe('home');
+    expect(urls(s, 'home')).toEqual(['/overview', '/library?album=a']);
+    expect(s.stacks.library).toBeUndefined();
   });
 
   it('files a tab-bar switch under the tab it was made for', () => {
-    // A member's Albums stack ends on an album; switching back to it from the Overview must land
-    // on the Albums stack, not be claimed by the Overview (which could own any Listen page).
+    // The Library stack ends on an album; switching back to it from Home must land on the Library
+    // stack, not be claimed by Home (which can own any page pushed from it).
     let s = replay(member, [
       ['enter', '/library'],
       ['link', '/library?album=a'],
       ['goto', '/overview']
     ]);
-    s = replay(member, [['goto', '/library?album=a', { tabId: 'albums' }]], s);
-    expect(s.activeTabId).toBe('albums');
-    expect(urls(s, 'albums')).toEqual(['/library', '/library?album=a']);
-    expect(urls(s, 'overview')).toEqual(['/overview']);
+    s = replay(member, [['goto', '/library?album=a', { tabId: 'library' }]], s);
+    expect(s.activeTabId).toBe('library');
+    expect(urls(s, 'library')).toEqual(['/library', '/library?album=a']);
+    expect(urls(s, 'home')).toEqual(['/overview']);
   });
 
   it('does not record a page no tab owns, and keeps the active tab lit', () => {
     const s = replay(member, [
-      ['enter', '/tracks'],
-      ['link', '/settings?tab=account']
+      ['enter', '/library'],
+      ['link', '/share/abc']
     ]);
-    expect(s.activeTabId).toBe('tracks');
-    expect(urls(s, 'tracks')).toEqual(['/tracks']);
-    expect(s.lastNav).toEqual({ type: 'link', from: '/tracks', to: '/settings?tab=account' });
+    expect(s.activeTabId).toBe('library');
+    expect(urls(s, 'library')).toEqual(['/library']);
+    expect(s.lastNav).toEqual({ type: 'link', from: '/library', to: '/share/abc' });
   });
 
   it('ignores a navigation that leaves the app', () => {
@@ -287,7 +292,7 @@ describe('reduceTabStacks', () => {
   it('bounds a stack, keeping its root', () => {
     const steps: [string, string][] = [['enter', '/overview']];
     for (let i = 0; i < 40; i++) steps.push(['link', `/library?album=a${i}`]);
-    const stack = urls(replay(admin, steps), 'listen');
+    const stack = urls(replay(admin, steps), 'home');
     expect(stack.length).toBe(30);
     expect(stack[0]).toBe('/overview');
     expect(stack.at(-1)).toBe('/library?album=a39');
@@ -302,7 +307,7 @@ describe('backTargetFor', () => {
       ['link', '/library?album=a']
     ]);
     expect(backTargetFor(s, u('/library?album=a'), admin)).toEqual({
-      label: 'Listen',
+      label: 'Home',
       href: '/overview'
     });
   });
@@ -323,20 +328,21 @@ describe('backTargetFor', () => {
   it('falls back to the hierarchical parent on a deep link', () => {
     const s = replay(admin, [['enter', '/library?album=a']]);
     expect(backTargetFor(s, u('/library?album=a'), admin)).toEqual({
-      label: 'Albums',
+      label: 'Library',
       href: '/library'
     });
   });
 
   it('uses the parent while the page is not yet recorded (mid-navigation render)', () => {
     const s = replay(admin, [['enter', '/overview']]);
-    expect(backTargetFor(s, u('/tracks'), admin)).toEqual({ label: 'Listen', href: '/overview' });
+    expect(backTargetFor(s, u('/tracks'), admin)).toEqual({ label: 'Library', href: '/library' });
   });
 
   it('has no target on a tab root', () => {
     const s = replay(admin, [['enter', '/overview']]);
     expect(backTargetFor(s, u('/overview'), admin)).toBeNull();
-    expect(backTargetFor(s, u('/inbox'), admin)).toBeNull();
+    expect(backTargetFor(s, u('/library'), admin)).toBeNull();
+    expect(backTargetFor(s, u('/discover'), admin)).toBeNull();
   });
 
   it("returns an admin's Settings to the tab root the account sheet was opened on", () => {
@@ -344,9 +350,9 @@ describe('backTargetFor', () => {
       ['enter', '/overview'],
       ['link', '/settings']
     ]);
-    expect(s.activeTabId).toBe('listen');
+    expect(s.activeTabId).toBe('home');
     expect(backTargetFor(s, u('/settings'), admin)).toEqual({
-      label: 'Listen',
+      label: 'Home',
       href: '/overview'
     });
     // A cold load has no stack to return through: the hierarchical parent, the Manage hub.
@@ -366,10 +372,10 @@ describe('backTargetFor', () => {
       label: 'My tracks',
       href: '/tracks'
     });
-    // Reached any other way, it falls back to the Overview.
+    // Reached any other way, it falls back to Home.
     const cold = replay(member, [['enter', '/settings']]);
     expect(backTargetFor(cold, u('/settings'), member)).toEqual({
-      label: 'Overview',
+      label: 'Home',
       href: '/overview'
     });
   });
@@ -394,7 +400,7 @@ describe('decideBack', () => {
   });
 
   it('replaces instead after a tab switch in between', () => {
-    // Overview → album (Listen), Inbox tab, Listen tab: history's previous entry is the Inbox.
+    // Home → album, the Inbox from the account sheet, Home again: history's previous entry is the Inbox.
     expect(
       decideBack(push('/inbox', '/library?album=a', 'goto'), '/library?album=a', '/overview')
     ).toBe('goto');
@@ -418,8 +424,8 @@ describe('decideBack', () => {
 });
 
 describe('tab helpers', () => {
-  const listen = findTab('listen');
-  const albums = findTab('albums');
+  const listen = findTab('home');
+  const albums = findTab('library');
 
   it('opens a tab at the top of its stack, or at its root', () => {
     if (!listen || !albums) throw new Error('tabs missing');
@@ -439,9 +445,9 @@ describe('tab helpers', () => {
       ['link', '/tracks'],
       ['link', '/library?album=a']
     ]);
-    expect(urls(resetTabStack(s, listen), 'listen')).toEqual(['/overview']);
+    expect(urls(resetTabStack(s, listen), 'home')).toEqual(['/overview']);
     const deep = replay(admin, [['enter', '/library?album=a']]);
-    expect(urls(resetTabStack(deep, listen), 'listen')).toEqual([]);
+    expect(urls(resetTabStack(deep, listen), 'home')).toEqual([]);
     expect(resetTabStack(EMPTY_TAB_MEMORY, listen)).toBe(EMPTY_TAB_MEMORY);
   });
 
@@ -459,9 +465,10 @@ describe('tab helpers', () => {
 
 describe('labelFor', () => {
   it('names tab roots after their tab, drill-ins after what they are', () => {
-    expect(labelFor('/overview', admin)).toBe('Listen');
-    expect(labelFor('/overview', member)).toBe('Overview');
-    expect(labelFor('/inbox', admin)).toBe('Inbox');
+    expect(labelFor('/overview', admin)).toBe('Home');
+    expect(labelFor('/overview', member)).toBe('Home');
+    expect(labelFor('/library', member)).toBe('Library');
+    expect(labelFor('/inbox?tab=review', admin)).toBe('Tag review');
     expect(labelFor('/library?album=a', admin)).toBe('Album');
     expect(labelFor('/library?artist=Bj%C3%B6rk', admin)).toBe('Björk');
     expect(labelFor('/track/42', admin)).toBe('Track');
@@ -469,7 +476,7 @@ describe('labelFor', () => {
     expect(labelFor('/pipeline', admin)).toBe('Pipeline');
   });
 
-  // A member's Tracks tab root, narrowed to the heart chip, is the Favourites page they left.
+  // My tracks narrowed to the heart chip is the Favourites page they left.
   it('names the Favourites view Favourites, tab root or not', () => {
     expect(labelFor('/tracks?f=mh-liked', member)).toBe('Favourites');
     expect(labelFor('/tracks?f=mh-liked', admin)).toBe('Favourites');
@@ -484,7 +491,7 @@ describe('persistence', () => {
       ['link', '/tracks']
     ]);
     const back = parseTabMemory(serializeTabMemory(s));
-    expect(back).toEqual({ activeTabId: 'listen', stacks: s.stacks, lastNav: null });
+    expect(back).toEqual({ activeTabId: 'home', stacks: s.stacks, lastNav: null });
   });
 
   it('rejects anything that is not the shape it writes', () => {
@@ -497,7 +504,7 @@ describe('persistence', () => {
   it('drops entries that are not same-origin paths', () => {
     const raw = JSON.stringify({
       v: 1,
-      activeTabId: 'listen',
+      activeTabId: 'home',
       stacks: {
         listen: [
           { url: '/overview' },

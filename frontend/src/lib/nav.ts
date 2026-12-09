@@ -18,8 +18,8 @@ import Gauge from '@lucide/svelte/icons/gauge';
 import Gift from '@lucide/svelte/icons/gift';
 import Heart from '@lucide/svelte/icons/heart';
 import History from '@lucide/svelte/icons/history';
+import House from '@lucide/svelte/icons/house';
 import Inbox from '@lucide/svelte/icons/inbox';
-import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
 import ListMusic from '@lucide/svelte/icons/list-music';
@@ -178,17 +178,19 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         id: 'overview',
-        label: 'Overview',
+        label: 'Home',
         href: '/overview',
-        icon: LayoutGrid,
-        keywords: 'home dashboard summary recently added'
+        icon: House,
+        keywords: 'home overview dashboard summary recently added recents'
       },
       {
+        // Your Library: playlists, albums and artists in one list, with Liked Songs and Local Files
+        // pinned on top. Its drill-ins (an album, an artist) share the path.
         id: 'albums',
-        label: 'Albums',
+        label: 'Library',
         href: '/library',
-        icon: Disc3,
-        keywords: 'library home releases',
+        icon: Library,
+        keywords: 'your library albums releases collection playlists',
         // The source view lives at the same path but is deliberately NOT "Albums" — it lists
         // what's on the source share, not what the builder produced. Nor is an artist view.
         match: (url) =>
@@ -668,37 +670,43 @@ export function isInboxHub(url: ReadonlyURL): boolean {
 /**
  * One tab of the compact tab bar.
  *
- * `id` is the group id for a multi-group audience and the Listen item id for a member, so it is
- * stable per audience — tab-memory keys its per-tab stacks by it.
+ * `id` is stable per tab across every audience, so tab-memory can key its per-tab stacks by it.
  */
 export type NavTab = {
-  id: string;
+  id: NavTabId;
   label: string;
   icon: LucideIcon;
   /** Where the tab starts, and where re-tapping it pops back to. */
   root: string;
-  /** Show a live pulse dot while a pipeline job is running. */
-  live?: boolean;
-  /** Which count badges this tab: the Inbox's (nav-badges) or unread chats (the chat store). */
-  badge?: 'inbox' | 'chats';
+  /** Which count badges this tab: unread chats (the chat store). */
+  badge?: 'chats';
 };
 
-/** One tab per group, rooted at the group's hub. */
-const GROUP_TABS: NavTab[] = NAV_GROUPS.map((g) => ({
-  id: g.id,
-  label: g.label,
-  icon: g.icon,
-  root: g.hub,
-  ...(g.live ? { live: true } : {}),
-  ...(g.id === 'inbox' ? { badge: 'inbox' as const } : {}),
-  ...(g.id === 'chats' ? { badge: 'chats' as const } : {})
-}));
+export type NavTabId = 'home' | 'library' | 'discover' | 'chats';
 
-const CHATS_TAB = (() => {
-  const tab = GROUP_TABS.find((t) => t.id === 'chats');
-  if (!tab) throw new Error('nav: no Chats tab');
-  return tab;
-})();
+/**
+ * The phone tab bar is about listening, for every audience: Home, Library, Discover and Chats,
+ * Spotify's information architecture. The curation machinery (Inbox, Add, Manage) is not a tab:
+ * an admin reaches it from the account sheet's Server & Curation section, and the desktop sidebar
+ * keeps it in a collapsed footer. Those pages still belong to their nav groups (the sidebar, the
+ * hubs, the route guard and backFor read the groups), they just open on top of whichever tab
+ * pushed them, as Settings always has.
+ */
+const HOME_TAB: NavTab = { id: 'home', label: 'Home', icon: House, root: APP_HOME };
+const LIBRARY_TAB: NavTab = { id: 'library', label: 'Library', icon: Library, root: '/library' };
+const DISCOVER_TAB: NavTab = {
+  id: 'discover',
+  label: 'Discover',
+  icon: Compass,
+  root: '/discover'
+};
+const CHATS_TAB: NavTab = {
+  id: 'chats',
+  label: 'Chats',
+  icon: MessageCircle,
+  root: '/chats',
+  badge: 'chats'
+};
 
 const LISTEN = (() => {
   const group = NAV_GROUPS.find((g) => g.id === 'listen');
@@ -706,48 +714,34 @@ const LISTEN = (() => {
   return group;
 })();
 
-/** Listen's own pages as tabs, for an audience whose whole nav is Listen. */
-/**
- * The Listen pages that are a member's tabs: all but Favourites, Playlists and Listening. A phone
- * tab bar holds five (the HIG's limit, and all the width the search circle beside it leaves), and
- * a member's five are Overview · Albums · Artists · Tracks · Chats. Playlists and Listening are
- * rows on the Overview instead, as Albums, Artists and Tracks are for an admin, and Favourites is
- * a chip on the Tracks tab; the sidebar lists all three at md+.
- */
-const MEMBER_LISTEN_TABS = LISTEN.items.filter(
-  (item) => item.id !== 'favourites' && item.id !== 'playlists' && item.id !== 'listening'
-);
-
-const ITEM_TABS: NavTab[] = MEMBER_LISTEN_TABS.map((item) => ({
-  id: item.id,
-  label: item.label,
-  icon: item.icon,
-  root: item.href,
-  ...(item.live ? { live: true } : {})
-}));
-
-/** A member's tab bar: Listen's own pages, then Chats — the same tab an admin has. */
-const MEMBER_TABS: NavTab[] = [...ITEM_TABS, CHATS_TAB];
-
-/** A member who may request music: the admin's group tabs for Listen, Add and Chats. */
-const REQUESTER_TABS: NavTab[] = ['listen', 'add', 'chats'].map((id) => {
-  const tab = GROUP_TABS.find((t) => t.id === id);
-  if (!tab) throw new Error(`nav: no ${id} tab`);
-  return tab;
-});
-
-/** A demo account's tab bar: one tab per non-empty group in DEMO_GROUPS (Chats is hidden). */
-const DEMO_TABS: NavTab[] = DEMO_GROUPS.map((g) => {
-  const tab = GROUP_TABS.find((t) => t.id === g.id);
-  if (!tab) throw new Error(`nav: no ${g.id} tab`);
-  return tab;
-});
-
 function listenItem(id: string): NavItem {
   const item = LISTEN.items.find((i) => i.id === id);
   if (!item) throw new Error(`nav: no Listen item '${id}'`);
   return item;
 }
+
+/** Every tab any audience can have, for {@link findTab}. */
+const ALL_TABS: readonly NavTab[] = [HOME_TAB, LIBRARY_TAB, DISCOVER_TAB, CHATS_TAB];
+
+/**
+ * Per-audience tab arrays, derived from what the audience's nav groups can open: Discover needs
+ * the Add group's Discover page (an admin, the demo, a member who may request music), Chats needs
+ * the Chats group (everyone but the demo, which hides Messages).
+ */
+function tabsFromGroups(groups: NavGroup[]): NavTab[] {
+  const items = new Set(groups.flatMap((g) => g.items.map((i) => i.id)));
+  return [
+    HOME_TAB,
+    LIBRARY_TAB,
+    ...(items.has('discover') ? [DISCOVER_TAB] : []),
+    ...(items.has('messages') ? [CHATS_TAB] : [])
+  ];
+}
+
+const ADMIN_TABS = tabsFromGroups(NAV_GROUPS);
+const DEMO_TABS = tabsFromGroups(DEMO_GROUPS);
+const REQUESTER_TABS = tabsFromGroups(REQUESTER_GROUPS);
+const MEMBER_TABS = tabsFromGroups(NAV_GROUPS.filter((g) => g.id === 'listen' || g.id === 'chats'));
 
 /** A non-blank query parameter, trimmed — the same test LibraryV2 applies before acting on one. */
 function param(url: ReadonlyURL, name: string): string | null {
@@ -756,78 +750,84 @@ function param(url: ReadonlyURL, name: string): string | null {
 }
 
 /**
- * The tabs the compact tab bar shows.
- *
- * An audience that sees the whole nav (admin, demo) gets one tab per group, rooted at the hub. A
- * member sees Listen and Chats, and a Listen tab over a single hub would hide the pages that are
- * the whole of their app — so their tabs are Listen's own pages plus Chats. Playlists is the one
- * Listen page that is not a tab (see MEMBER_LISTEN_TABS). The arrays are module constants, so the
- * result is referentially stable per audience.
+ * The tabs the compact tab bar shows. The arrays are module constants, so the result is
+ * referentially stable per audience.
  */
 export function tabsFor(user: NavAudience): NavTab[] {
-  if (isAdmin(user)) return GROUP_TABS;
+  if (isAdmin(user)) return ADMIN_TABS;
   if (isDemo(user)) return DEMO_TABS;
   return canRequestMusic(user) ? REQUESTER_TABS : MEMBER_TABS;
 }
 
-/** True when the tab bar has one tab per group (admin, demo, a member who may request music). */
-export function usesGroupTabs(user: NavAudience): boolean {
-  return tabsFor(user) !== MEMBER_TABS;
+/** A tab by id, whatever the audience. */
+export function findTab(id: string): NavTab | null {
+  return ALL_TABS.find((t) => t.id === id) ?? null;
 }
 
 /**
- * A tab by id, whatever the audience. Group tab ids and Listen item ids never collide (the item
- * ids are unique across every group, and no group shares an id with an item), so one lookup
- * over both sets is unambiguous.
+ * True when the URL is the Your Library list itself, not one of the drill-ins that share its path
+ * (an album, an artist view, the source view).
  */
-export function findTab(id: string): NavTab | null {
-  return GROUP_TABS.find((t) => t.id === id) ?? ITEM_TABS.find((t) => t.id === id) ?? null;
+export function isLibraryRoot(url: ReadonlyURL): boolean {
+  return (
+    strip(url.pathname) === '/library' &&
+    !param(url, 'album') &&
+    !param(url, 'artist') &&
+    url.searchParams.get('view') !== 'source'
+  );
 }
 
 /** The tab whose root this URL is, or null when the URL is somewhere inside a tab. */
 function rootTabOf(url: ReadonlyURL, user: NavAudience): NavTab | null {
   const path = strip(url.pathname);
-  if (usesGroupTabs(user)) {
-    if (path === '/inbox' && !isInboxHub(url)) return null;
-    return tabsFor(user).find((t) => t.root === path) ?? null;
-  }
-  // /library is the Albums tab only as the grid: an album page, an artist view and the source
-  // view all live at the same path and are pushed on top of it.
-  if (
-    path === '/library' &&
-    (param(url, 'album') || param(url, 'artist') || url.searchParams.get('view') === 'source')
-  ) {
-    return null;
-  }
-  return MEMBER_TABS.find((t) => t.root === path) ?? null;
+  if (path === '/library' && !isLibraryRoot(url)) return null;
+  // A Discover playlist is pushed on top of Discover.
+  if (path === '/discover' && param(url, 'playlist')) return null;
+  return tabsFor(user).find((t) => t.root === path) ?? null;
 }
 
 /**
  * True when the URL is the root of a tab: the page a tab opens on, which has no back button.
- * The query is ignored — a filtered Tracks list is still the Tracks tab — except where it names
- * something pushed on top (an Inbox queue, an album, an artist).
+ * The query is ignored except where it names something pushed on top (an album, an artist, a
+ * Discover playlist).
  */
 export function isTabRoot(url: ReadonlyURL, user: NavAudience): boolean {
   return rootTabOf(url, user) !== null;
+}
+
+/** Listen pages that are part of the Library rather than Home. */
+const LIBRARY_PATHS: readonly string[] = [
+  '/library',
+  '/artists',
+  '/tracks',
+  '/liked',
+  '/playlists',
+  '/track',
+  CATALOG_PATH
+];
+
+/** The tab a URL hangs off when no tab pushed it (a deep link, a reload). */
+function naturalTab(url: ReadonlyURL, match: NavMatch, tabs: NavTab[]): NavTab {
+  const has = (tab: NavTab) => tabs.includes(tab);
+  if (match.group.id === 'chats' && has(CHATS_TAB)) return CHATS_TAB;
+  if (match.group.id === 'add' && has(DISCOVER_TAB)) return DISCOVER_TAB;
+  if (LIBRARY_PATHS.some((base) => under(base)(url))) return LIBRARY_TAB;
+  return HOME_TAB;
 }
 
 /**
  * Which tab a URL belongs to.
  *
  * 1. A tab root belongs to its tab.
- * 2. Otherwise the tab you are in keeps whatever you open from it, if it can own it — an album
- *    opened from the Overview stays on the Overview's stack rather than jumping to Albums, the
- *    way a pushed view stays in its tab on iOS. For a group audience "can own" means the URL is
- *    in that group, or is a shared destination every tab links to: a track page (an Inbox item's
- *    View timeline, a History entry) or Settings (the account sheet on every tab root). Those stay
- *    on the tab that pushed them and Back returns there — an admin who opens Settings from the
- *    Listen tab's avatar is not moved to Manage, exactly as a member is not. For a member every
- *    Listen page can live on any tab.
- * 3. Otherwise the URL's own tab: its group's (group audiences), or for a member the Listen page
- *    it hangs off — Artists for an artist view, Tracks for a track page.
+ * 2. A conversation belongs to Chats wherever it was opened from (a notification, Send to…).
+ * 3. Otherwise the tab you are in keeps whatever you open from it — an album opened from Home stays
+ *    on Home's stack, the Inbox opened from the account sheet stays on the tab under the sheet —
+ *    the way a pushed view stays in its tab on iOS.
+ * 4. Otherwise (a deep link, a reload) the URL's natural tab: Library for the library's pages,
+ *    Discover for the Add pages, Home for the rest.
  *
- * Null when no tab can own the URL (a member on /settings, a route outside the shell): the tab
- * bar keeps the last active tab lit, and tab-memory records nothing.
+ * Null for a route outside the shell: the tab bar keeps the last active tab lit, and tab-memory
+ * records nothing.
  */
 export function tabFor(
   url: ReadonlyURL,
@@ -840,31 +840,37 @@ export function tabFor(
   const match = resolveNav(url);
   if (!match) return null;
   const tabs = tabsFor(user);
+  if (match.group.id === 'chats' && tabs.includes(CHATS_TAB)) return CHATS_TAB;
   const active = activeTabId ? tabs.find((t) => t.id === activeTabId) : undefined;
-
-  if (usesGroupTabs(user)) {
-    if (active && (active.id === match.group.id || isSharedDestination(url))) return active;
-    return tabs.find((t) => t.id === match.group.id) ?? null;
-  }
-
-  // A conversation belongs to Chats wherever it was opened from (a notification, Send to…).
-  if (match.group.id === CHATS_TAB.id) return CHATS_TAB;
-  if (match.group.id !== LISTEN.id) return null;
   if (active) return active;
-  const path = strip(url.pathname);
-  const home =
-    path === '/library' && param(url, 'artist')
-      ? 'artists'
-      : under('/track')(url)
-        ? 'tracks'
-        : match.item?.id;
-  // A Listen page with no tab of its own (Playlists, Listening) sits on the Overview, which links to it.
-  return tabs.find((t) => t.id === home) ?? tabs.find((t) => t.id === 'overview') ?? null;
+  return naturalTab(url, match, tabs);
 }
 
-/** Pages every tab links to, which therefore stay on whichever tab pushed them (see tabFor). */
-function isSharedDestination(url: ReadonlyURL): boolean {
-  return under('/track')(url) || under('/settings')(url) || under(CATALOG_PATH)(url);
+/**
+ * The curation machinery as one short list: where the account sheet's Server & Curation section
+ * and the desktop sidebar's Server & Pipeline footer send an admin, now that Inbox, Add and
+ * Manage are not tabs. Derived from the audience's groups, so a member who may request music
+ * keeps a way into Add's pages and nobody is offered a page the route guard would refuse.
+ */
+export type CurationLink = {
+  id: 'inbox' | 'pipeline' | 'add' | 'manage';
+  label: string;
+  href: string;
+  icon: LucideIcon;
+};
+
+export function curationLinksFor(user: NavAudience): CurationLink[] {
+  const groups = new Set(navGroupsFor(user).map((g) => g.id));
+  const links: CurationLink[] = [];
+  if (groups.has('inbox'))
+    links.push({ id: 'inbox', label: 'Review Inbox', href: '/inbox', icon: Inbox });
+  if (groups.has('manage'))
+    links.push({ id: 'pipeline', label: 'Pipeline', href: '/pipeline', icon: Workflow });
+  if (groups.has('add'))
+    links.push({ id: 'add', label: 'Add & Sources', href: '/add', icon: Download });
+  if (groups.has('manage'))
+    links.push({ id: 'manage', label: 'Manage', href: '/manage', icon: SlidersHorizontal });
+  return links;
 }
 
 /** Where a back button goes and what it is called (the label is spoken, not shown, on a phone). */
@@ -905,11 +911,17 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   // A playlist's page goes back to the Playlists list.
   if (path !== '/playlists' && under('/playlists')(url)) return to(listenItem('playlists'));
 
-  // A member has no hubs: everything that is not a tab root sits on top of their Overview. That
-  // includes /settings, which is not in their nav at all.
-  if (!usesGroupTabs(user)) return to(listenItem('overview'));
-  // A page of a group this account does not have (Settings sits in Manage) hangs off the Overview.
-  if (!navGroupsFor(user).some((g) => g.id === match.group.id)) return to(listenItem('overview'));
+  const home: NavBack = { label: HOME_TAB.label, href: HOME_TAB.root };
+  // The library's own lists (Artists, My tracks, Playlists) sit inside Your Library.
+  if (match.group.id === LISTEN.id) {
+    return LIBRARY_PATHS.some((base) => under(base)(url))
+      ? { label: LIBRARY_TAB.label, href: LIBRARY_TAB.root }
+      : home;
+  }
+  // A page of a group this account does not have (a member's Settings) hangs off Home, and so do
+  // the hubs, which are opened from the account sheet rather than being a tab of their own.
+  if (!navGroupsFor(user).some((g) => g.id === match.group.id)) return home;
+  if (isInboxHub(url) || path === '/add' || path === '/manage') return home;
 
   // A pushed detail goes back to its list rather than to the hub: an Inbox item (selected by
   // ?song= or, for duplicates, ?group=) to its queue, a Discover playlist to Discover, a Settings

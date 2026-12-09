@@ -7,6 +7,7 @@
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
     ArrowUpDown,
+    ChevronRight,
     Disc3,
     FileText,
     HardDrive,
@@ -18,6 +19,7 @@
     Play,
     Search,
     Sparkles,
+    TriangleAlert,
     Users,
     Video,
     X
@@ -107,6 +109,7 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { localFilesNeedingReview } from '#lib/library-feed.ts';
 
   // The song-detail panel is the global SongDetailHost (mounted in the app shell), so Library
   // hosts no detail pane of its own — track selection just drives the shared store.
@@ -199,7 +202,14 @@
   const chips = $derived(parseChips(page.url.searchParams.get('f')));
   // The sidebar's Favourites item, so the page carries that name too.
   const favouritesView = $derived(isFavouritesView(page.url));
-  const tracksTitle = $derived(favouritesView ? CHIP_LABELS['mh-liked'] : 'My tracks');
+  // The two pinned Your Library rows open My tracks under one chip each and keep their names.
+  const tracksTitle = $derived(
+    favouritesView
+      ? 'Liked Songs'
+      : page.url.searchParams.get('f') === 'local' && !isFriend
+        ? 'Local Files'
+        : 'My tracks'
+  );
 
   function setChips(next: ChipKey[]) {
     const url = new URL(page.url.href);
@@ -540,6 +550,13 @@
     onChipsChange: setChips
   });
   const isListTab = $derived(tab === 'tracks');
+  // Local Files (My tracks narrowed to the Local chip) is an admin's watched folders: while scans
+  // left files whose tags need a decision, a quiet banner leads to the Tag review queue.
+  const localReviewCount = $derived(
+    isListTab && !isFriend && listView.isChipActive('local')
+      ? localFilesNeedingReview(songsStore.trackListSongs).length
+      : 0
+  );
 
   // ── album drilldown (reuses AlbumPage + TrackPanel) ─────────────────────────
   const openAlbum = $derived.by(() => {
@@ -1142,6 +1159,24 @@
       {@render tracksMenu()}
     {/snippet}
   </PageToolbarV2>
+  {#if localReviewCount > 0}
+    <a
+      href="/inbox?tab=review"
+      data-mh-local-review=""
+      class="focus-visible:ring-ring mx-4 mt-1 mb-2 flex min-h-11 items-center gap-3 rounded-xl bg-amber-400/10 px-3.5 py-2 ring-1 ring-amber-400/25 ring-inset focus-visible:ring-2 focus-visible:outline-hidden md:mx-7"
+    >
+      <TriangleAlert class="size-[18px] shrink-0 text-amber-400" aria-hidden="true" />
+      <span class="text-subheadline min-w-0 flex-1 md:text-[13px]">
+        {localReviewCount.toLocaleString()} local
+        {localReviewCount === 1 ? 'file needs' : 'files need'} tag review
+      </span>
+      <span
+        class="text-subheadline flex shrink-0 items-center gap-0.5 font-semibold text-amber-400 md:text-[13px]"
+      >
+        Review <ChevronRight class="size-4" aria-hidden="true" />
+      </span>
+    </a>
+  {/if}
   {#if compact && listView.hasFilters}
     <!-- Only while something narrows the list: one row of removable tokens. At rest, nothing. -->
     <div
