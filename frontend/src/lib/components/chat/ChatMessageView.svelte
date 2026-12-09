@@ -128,14 +128,14 @@
         {#if message.share}
           <ChatShareCard
             share={message.share}
-            class={cn('w-[min(100cqw,24rem)]', text && 'mt-1')}
+            class={cn('w-[min(100cqw,24rem)] max-w-full', text && 'mt-1')}
           />
         {/if}
         {#if message.link}
           <ChatLinkCard
             link={message.link}
             {onadd}
-            class={cn('w-[min(100cqw,24rem)]', text && 'mt-1')}
+            class={cn('w-[min(100cqw,24rem)] max-w-full', text && 'mt-1')}
           />
         {/if}
       </div>
