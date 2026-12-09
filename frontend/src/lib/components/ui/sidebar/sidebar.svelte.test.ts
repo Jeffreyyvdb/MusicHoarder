@@ -2,6 +2,8 @@ import { flushSync } from 'svelte';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SidebarState } from './context.svelte.js';
+import SidebarGroupAction from './sidebar-group-action.svelte';
+import SidebarGroupLabel from './sidebar-group-label.svelte';
 import SidebarProvider from './sidebar-provider.svelte';
 import SidebarTrigger from './sidebar-trigger.svelte';
 import Sidebar from './sidebar.svelte';
@@ -95,6 +97,20 @@ describe('Sidebar accessibility markup', () => {
   it('renders Sidebar.Provider with a sidebar wrapper and unique $props.id()', () => {
     const first = render(SidebarProvider);
     expect(first.body).toContain('data-slot="sidebar-wrapper"');
+  });
+
+  it('enforces 24x24px minimum target sizes on Sidebar.GroupLabel and Sidebar.GroupAction', () => {
+    const label = render(SidebarGroupLabel);
+    expect(label.body).toContain('data-slot="sidebar-group-label"');
+    expect(label.body).toContain('min-h-6');
+    expect(label.body).toContain('min-w-6');
+
+    const action = render(SidebarGroupAction);
+    expect(action.body).toContain('data-slot="sidebar-group-action"');
+    expect(action.body).toContain('min-h-6');
+    expect(action.body).toContain('min-w-6');
+    expect(action.body).toContain('size-6');
+    expect(action.body).not.toMatch(/\bw-5\b/);
   });
 });
 
