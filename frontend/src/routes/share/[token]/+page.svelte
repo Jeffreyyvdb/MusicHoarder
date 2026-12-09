@@ -744,6 +744,12 @@
     currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
     {secondarySynced}
     {secondaryPlain}
+    loading={lyricsLoading ||
+      (!lyricsReady &&
+        !lyricsError &&
+        Boolean(activeTrack?.hasSyncedLyrics || activeTrack?.hasPlainLyrics))}
+    error={lyricsError}
+    onRetry={retryLyrics}
   />
 {/snippet}
 
@@ -783,7 +789,7 @@
           )}
         >
           {#if activeTrack.isInstrumental || lyricsReady}
-            {#key `${activeTrack.id}-${lyricsView}`}
+            {#key activeTrack.id}
               <LyricsPanel
                 variant="theater"
                 readOnly
