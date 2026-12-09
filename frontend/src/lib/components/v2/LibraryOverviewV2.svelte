@@ -37,6 +37,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -100,6 +101,16 @@
   // ── data (shared songs & playlists stores) ──────────────────────────────────
   const songCount = $derived(songsStore.songs.length);
   const isLoading = $derived(songsStore.isLoading);
+  const isInitialLoading = $derived(!songsStore.error && isLoading && songCount === 0);
+
+  $effect(() => {
+    if (isInitialLoading) {
+      liveAnnouncer.announce('Loading your library…', {
+        politeness: 'polite',
+        channel: 'library-overview-loading'
+      });
+    }
+  });
 
   $effect(() => {
     songsStore.revalidate();
@@ -371,10 +382,12 @@
           title="Couldn't load your library"
           detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
           retrying={isLoading}
+          announceChannel="library-overview-error"
           onRetry={() => void songsStore.loadSongs()}
         />
       {:else if isLoading && songCount === 0}
         <div
+          role="status"
           class="text-muted-foreground text-subheadline flex items-center justify-center py-24 md:text-sm"
         >
           Loading your library…

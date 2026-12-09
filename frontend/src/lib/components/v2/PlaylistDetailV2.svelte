@@ -38,6 +38,7 @@
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
@@ -80,6 +81,30 @@
       ? allSongs
       : allSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
   );
+  const isLoadingPlaylist = $derived(
+    !playlist && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
+  );
+  const isLoadingTracks = $derived(
+    Boolean(playlist) && songs.length === 0 && songsStore.isLoading && songsStore.songs.length === 0
+  );
+
+  $effect(() => {
+    if (isLoadingPlaylist) {
+      liveAnnouncer.announce('Loading playlist…', {
+        politeness: 'polite',
+        channel: 'playlist-detail-loading'
+      });
+    }
+  });
+
+  $effect(() => {
+    if (isLoadingTracks) {
+      liveAnnouncer.announce('Loading tracks…', {
+        politeness: 'polite',
+        channel: 'playlist-detail-tracks-loading'
+      });
+    }
+  });
   const added = $derived(new Set(playlist?.addedSongIds ?? []));
   // Where "Added here" starts in a synced playlist (songs after it were added in MusicHoarder).
   const firstAddedIndex = $derived(playlist?.source ? songs.findIndex((s) => added.has(s.id)) : -1);
@@ -351,17 +376,20 @@
     <PageToolbarV2 title="Playlist" back={desktopBack} />
     {#if playlistsStore.isLoading || !playlistsStore.hasLoaded}
       <p
+        role="status"
         class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
       >
-        <Loader2 class="size-4 animate-spin" /> Loading playlist…
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlist…
       </p>
     {:else if playlistsStore.error}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{playlistsStore.error}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void playlistsStore.load()}
-          >Retry</Button
-        >
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load playlist"
+        detail={playlistsStore.error}
+        retrying={playlistsStore.isLoading}
+        announceChannel="playlist-detail-error"
+        onRetry={() => playlistsStore.load()}
+      />
     {:else}
       <EmptyState
         icon={ListVideo}
@@ -442,9 +470,10 @@
           />
         {:else if songsStore.isLoading && songsStore.songs.length === 0}
           <p
+            role="status"
             class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-12"
           >
-            <Loader2 class="size-4 animate-spin" /> Loading tracks…
+            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading tracks…
           </p>
         {:else if playlist.source}
           <EmptyState
