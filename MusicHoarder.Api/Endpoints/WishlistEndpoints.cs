@@ -382,7 +382,7 @@ public static class WishlistEndpoints
             {
                 var opts = options.Value;
                 if (!opts.EnableWishlistDownloads)
-                    return Results.Conflict(new { message = "Wishlist downloads are disabled (MusicEnricher:EnableWishlistDownloads)." });
+                    return Results.Conflict(new { message = "Wishlist downloads are turned off in server configuration." });
                 if (string.IsNullOrWhiteSpace(opts.DownloadDirectory))
                     return Results.Conflict(new { message = "No download directory is configured (MusicEnricher:DownloadDirectory)." });
 
