@@ -1422,6 +1422,10 @@ public class SongMetadata
         var previousSynced = SyncedLyrics;
         SyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
         PlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        // A timing verdict, and any offset applied, was about the old LRC.
+        if (SyncedLyrics != previousSynced)
+            ResetLyricsSyncCheck();
+
         var changed = (PlainLyrics is not null && PlainLyrics != previousPlain)
             || (SyncedLyrics is not null && SyncedLyrics != previousSynced);
         if (!changed)
@@ -1673,7 +1677,23 @@ public class SongMetadata
     /// </summary>
     public void RevertLyricsSyncOffset(string originalLrc)
     {
+        if (string.IsNullOrWhiteSpace(originalLrc))
+            throw new ArgumentException("An LRC to restore is required.", nameof(originalLrc));
         SyncedLyrics = originalLrc;
+        ResetLyricsSyncCheck();
+    }
+
+    /// <summary>
+    /// Sends the song back to the lyrics backfill, which fetches it as if for the first time, while the lyrics
+    /// it holds stay on show until the new answer replaces them. Leaving the text alone also leaves a built
+    /// file alone: the backfill re-tags it once, with the new lyrics. The timing verdict is cleared with it.
+    /// </summary>
+    public void QueueLyricsRefetch()
+    {
+        LyricsStatus = LyricsStatus.NotFetched;
+        LyricsLastAttemptedAtUtc = null;
+        LyricsFetchAttempts = 0;
+        LyricsNextRecheckAfterUtc = null;
         ResetLyricsSyncCheck();
     }
 
