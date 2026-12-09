@@ -29,7 +29,6 @@ export class SidebarState {
   readonly props: SidebarStateProps;
   readonly contentId: string;
   open = $derived.by(() => this.props.open());
-  openMobile = $state(false);
   setOpen: SidebarStateProps['setOpen'];
   triggerEl: HTMLElement | null = null;
   #isMobile: IsMobile;
@@ -56,10 +55,6 @@ export class SidebarState {
       e.preventDefault();
       this.toggle();
     }
-  };
-
-  setOpenMobile = (value: boolean) => {
-    this.openMobile = value;
   };
 
   // Desktop only. Below md the app has no sidebar at all — the tab bar and each page's nav bar
