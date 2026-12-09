@@ -650,17 +650,14 @@
 
       {#if spotifyTab === 'liked'}
         {#if likedError}
-          <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">{likedError}</p>
-            <Button
-              variant="outline"
-              class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-              onclick={() => loadLikedSongs(likedOffset)}
-            >
-              Retry
-            </Button>
-          </div>
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load liked songs"
+            detail={likedError}
+            retrying={isLoadingLiked}
+            announceChannel="spotify-liked-error"
+            onRetry={() => loadLikedSongs(likedOffset)}
+          />
         {:else if isLoadingLiked}
           <TrackListSkeleton />
         {:else}
@@ -723,17 +720,14 @@
           {/if}
         {/if}
       {:else if playlistsError}
-        <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{playlistsError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={loadPlaylists}
-          >
-            Retry
-          </Button>
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load playlists"
+          detail={playlistsError}
+          retrying={isLoadingPlaylists}
+          announceChannel="spotify-playlists-error"
+          onRetry={loadPlaylists}
+        />
       {:else if isLoadingPlaylists}
         <PlaylistGridSkeleton />
       {:else if filteredPlaylists.length === 0}
