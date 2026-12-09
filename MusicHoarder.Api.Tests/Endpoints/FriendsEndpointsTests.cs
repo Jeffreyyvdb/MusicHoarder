@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Update;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -103,6 +106,89 @@ public class FriendsEndpointsTests
         var list = (System.Collections.IEnumerable)Value(await FriendsEndpoints.ListInvites(db, CancellationToken.None));
         var item = Assert.Single(list.Cast<object>());
         Assert.Equal("a@example.com", GetProperty<string>(item, "Email"));
+    }
+
+    [Fact]
+    public async Task RevokeInvite_returns_409_when_a_concurrent_accept_wins_the_race()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        var inviteId = Guid.NewGuid();
+        var seedOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .Options;
+        await using (var seed = new MusicHoarderDbContext(seedOptions, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        {
+            seed.Users.Add(new User
+            {
+                Id = TestUsers.OwnerId,
+                Email = "owner@example.com",
+                EmailNormalized = User.Normalize("owner@example.com"),
+                DisplayName = "Owner",
+                Role = UserRole.Admin,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            seed.Invites.Add(new Invite
+            {
+                Id = inviteId,
+                CreatedByUserId = TestUsers.OwnerId,
+                Email = "pal@example.com",
+                EmailNormalized = User.Normalize("pal@example.com"),
+                TokenHash = AuthService.Sha256(AuthService.GenerateRawToken()),
+                CreatedAtUtc = DateTime.UtcNow,
+                ExpiresAtUtc = DateTime.UtcNow.AddHours(24),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .AddInterceptors(new ThrowConcurrencyOnSave())
+            .Options;
+        await using var db = OwnerContext(options);
+
+        var result = await FriendsEndpoints.RevokeInvite(inviteId, db, CancellationToken.None);
+
+        var status = (IStatusCodeHttpResult)result;
+        Assert.Equal(StatusCodes.Status409Conflict, status.StatusCode);
+        Assert.Equal("invite_state_changed", GetProperty<string>(Value(result), "error"));
+    }
+
+    [Fact]
+    public async Task CreateInvite_returns_409_when_rotate_loses_a_concurrency_race()
+    {
+        var (options, _) = Setup();
+        await using var db = OwnerContext(options);
+
+        var result = await FriendsEndpoints.CreateInvite(
+            new FriendsEndpoints.CreateInviteRequest("pal@example.com", SendEmail: null),
+            new DefaultHttpContext(), db, OwnerAccessor(), new ThrowingAuthService(), ConsoleSender(), Frontend(), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal("invite_state_changed", GetProperty<string>(Value(result), "error"));
+    }
+
+    private sealed class ThrowConcurrencyOnSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            => throw new DbUpdateConcurrencyException("simulated lost race", Array.Empty<IUpdateEntry>());
+    }
+
+    private sealed class ThrowingAuthService : IAuthService
+    {
+        public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
+            => throw new DbUpdateConcurrencyException("simulated lost race", Array.Empty<IUpdateEntry>());
+
+        public Task<RequestLinkResult?> RequestLinkAsync(string email, string frontendBaseUrl, string? client, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Session?> ConsumeLinkAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotImplementedException();
+        public void InvalidateSession(Guid sessionId) => throw new NotImplementedException();
+        public void InvalidateUser(Guid userId) => throw new NotImplementedException();
+        public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) => throw new NotImplementedException();
+        public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotImplementedException();
+        public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
     }
 
     [Fact]
