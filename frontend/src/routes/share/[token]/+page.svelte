@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import {
     Airplay,
@@ -48,6 +49,7 @@
   } from '#lib/hardware/hardware-mode.svelte.ts';
   import { SKIN_STYLESHEET_HREF } from '#lib/hardware/skin-stylesheet.ts';
   import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
@@ -230,13 +232,26 @@
   const isCurrentlyPlaying = $derived(isCurrentlyLoaded && playerStore.isPlaying);
   const artPlaying = $derived(!isCurrentlyLoaded || playerStore.isPlaying);
 
-  function playTrack(track: ShareTrack) {
+  // Local Shuffle preference before this share loads into `playerStore`. Keeping it local avoids
+  // mutating an active in-app library or Connect session until the visitor starts playback here.
+  let prePlayShuffle = $state(false);
+  $effect(() => {
+    void data.token;
+    prePlayShuffle = false;
+  });
+  const isShuffleActive = $derived(isCurrentlyLoaded ? playerStore.shuffle : prePlayShuffle);
+  const activeTrackIndex = $derived(
+    activeTrack ? tracks.findIndex((t) => t.id === activeTrack.id) : -1
+  );
+
+  function playTrack(track: ShareTrack, startTimeSeconds?: number) {
     const queue = tracks.map(toPlayerSong);
-    void playerStore.playSong(
-      toPlayerSong(track),
-      queue,
-      tracks.findIndex((t) => t.id === track.id)
-    );
+    const index = tracks.findIndex((t) => t.id === track.id);
+    const shuffle = isAlbumShare ? isShuffleActive : false;
+    void playerStore.playSong(toPlayerSong(track), queue, index, {
+      shuffle,
+      startTimeSeconds
+    });
   }
 
   function handlePlayToggle() {
@@ -246,6 +261,62 @@
       return;
     }
     playTrack(activeTrack);
+  }
+
+  function handleSeek(seconds: number) {
+    if (!activeTrack) return;
+    if (isCurrentlyLoaded) {
+      playerStore.seek(seconds);
+      return;
+    }
+    playTrack(activeTrack, seconds);
+  }
+
+  function handlePrePlayShuffleToggle() {
+    if (!isAlbumShare) return;
+    prePlayShuffle = !prePlayShuffle;
+  }
+
+  function handlePrePlayPrevious() {
+    if (!isAlbumShare || !activeTrack) return;
+    const prev = activeTrackIndex > 0 ? tracks[activeTrackIndex - 1] : activeTrack;
+    playTrack(prev);
+  }
+
+  function handlePrePlayNext() {
+    if (!isAlbumShare || !activeTrack) return;
+    if (prePlayShuffle) {
+      const others = tracks.filter((t) => t.id !== activeTrack.id);
+      const picked = others[Math.floor(Math.random() * others.length)] ?? activeTrack;
+      playTrack(picked);
+      return;
+    }
+    const next = activeTrackIndex >= 0 ? tracks[activeTrackIndex + 1] : undefined;
+    if (next) playTrack(next);
+  }
+
+  // Spacebar toggles playback on the share route (both pre-play and loaded) using the shared
+  // guard so interactive controls, menus, and capture-phase video watch mode keep ownership.
+  $effect(() => {
+    if (!payload || !activeTrack) return;
+    function onKeydown(e: KeyboardEvent) {
+      if (!canTogglePlaybackWithSpace(e)) return;
+      e.preventDefault();
+      handlePlayToggle();
+    }
+    window.addEventListener('keydown', onKeydown);
+    return () => window.removeEventListener('keydown', onKeydown);
+  });
+
+  let retryingShare = $state(false);
+  async function retryShareLoad() {
+    if (retryingShare) return;
+    retryingShare = true;
+    try {
+      await invalidateAll();
+    } finally {
+      retryingShare = false;
+    }
   }
 
   // ── Video (backdrop + watch mode) ───────────────────────────────────────────
@@ -731,6 +802,13 @@
     isPlaying={isCurrentlyPlaying}
     fallbackDuration={activeDurationSeconds}
     onPlayToggle={handlePlayToggle}
+    onSeek={handleSeek}
+    onPrevious={isAlbumShare ? handlePrePlayPrevious : undefined}
+    onNext={isAlbumShare && (prePlayShuffle || activeTrackIndex < tracks.length - 1)
+      ? handlePrePlayNext
+      : undefined}
+    shuffleActive={prePlayShuffle}
+    onShuffleToggle={isAlbumShare ? handlePrePlayShuffleToggle : undefined}
     format={wide.current ? null : formatCapsule}
     {layout}
     media
@@ -791,7 +869,7 @@
                 doc={lyricsDoc}
                 isInstrumental={activeTrack.isInstrumental}
                 currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
-                onSeek={isCurrentlyLoaded ? (timeMs) => playerStore.seek(timeMs / 1000) : undefined}
+                onSeek={(timeMs) => handleSeek(timeMs / 1000)}
                 {secondarySynced}
                 {secondaryPlain}
               />
@@ -844,33 +922,37 @@
           wide.current ? 'pt-0' : 'pt-1'
         )}
       >
-        <div class="flex min-h-11 items-end px-4 pt-2 pb-1.5">
+        <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-2 pb-1.5">
           <h2 class="text-headline md:text-[15px] md:font-semibold">
             {payload?.album.title ?? 'Tracklist'}
           </h2>
+          {#if isShuffleActive}
+            <span class="text-footnote font-medium text-[var(--np-liked,var(--primary))]">
+              Shuffled
+            </span>
+          {/if}
         </div>
-        <ol aria-label="Tracklist">
-          {#each tracks as track, i (track.id)}
-            {@const isRowActive = track.id === activeTrack.id}
+        {#if isCurrentlyLoaded && playerStore.shuffle}
+          {@const upNextTracks = playerStore.upNext}
+          <ol aria-label="Tracklist">
             <li class="flex h-16 items-center md:h-14">
               <button
                 type="button"
-                class={cn(
-                  'focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg px-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset active:bg-[var(--np-fill)]',
-                  isRowActive && 'bg-[var(--np-fill)]'
-                )}
-                aria-current={isRowActive ? 'true' : undefined}
-                onclick={() => playTrack(track)}
+                class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg bg-[var(--np-fill)] px-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset active:bg-[var(--np-fill)]"
+                aria-current="true"
+                onclick={handlePlayToggle}
               >
                 <span
                   class="text-footnote text-muted-foreground w-6 shrink-0 text-right tabular-nums"
                 >
-                  {track.trackNumber ?? i + 1}
+                  {activeTrack.trackNumber ?? activeTrackIndex + 1}
                 </span>
                 <Cover
-                  artist={track.artist ?? albumArtist}
-                  title={payload?.album.title ?? track.title}
-                  coverUrl={track.hasCoverArt ? shareCoverUrl(data.token, track.id, 160) : null}
+                  artist={activeTrack.artist ?? albumArtist}
+                  title={payload?.album.title ?? activeTrack.title}
+                  coverUrl={activeTrack.hasCoverArt
+                    ? shareCoverUrl(data.token, activeTrack.id, 160)
+                    : null}
                   size={44}
                   corner={6}
                   caption={false}
@@ -879,24 +961,120 @@
                 />
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span
-                    class={cn(
-                      'text-body truncate md:text-sm md:font-medium',
-                      isRowActive && 'font-semibold text-[var(--np-liked,var(--primary))]'
-                    )}
+                    class="text-body truncate font-semibold text-[var(--np-liked,var(--primary))] md:text-sm"
                   >
-                    {track.title}
+                    {activeTrack.title}
                   </span>
                   <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">
-                    {track.artist ?? albumArtist}
+                    {activeTrack.artist ?? albumArtist}
                   </span>
                 </span>
                 <span class="text-footnote text-muted-foreground shrink-0 tabular-nums">
-                  {formatDuration(track.durationMs ? track.durationMs / 1000 : null)}
+                  {formatDuration(activeTrack.durationMs ? activeTrack.durationMs / 1000 : null)}
                 </span>
               </button>
             </li>
-          {/each}
-        </ol>
+          </ol>
+          {#if upNextTracks.length > 0}
+            <div class="px-4 pt-4 pb-1.5">
+              <h3
+                class="text-caption-1 text-muted-foreground font-semibold tracking-wider uppercase"
+              >
+                Up next
+              </h3>
+            </div>
+            <ol aria-label="Up next">
+              {#each upNextTracks as entry, index (`${entry.id}-${index}`)}
+                {@const match = tracksById.get(entry.id)}
+                <li class="flex h-16 items-center md:h-14">
+                  <button
+                    type="button"
+                    class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg px-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset active:bg-[var(--np-fill)] pointer-fine:hover:bg-[var(--np-fill)]"
+                    onclick={() => playerStore.skipToInQueue(index)}
+                  >
+                    <span
+                      class="text-footnote text-muted-foreground w-6 shrink-0 text-right tabular-nums"
+                    >
+                      {match?.trackNumber ?? index + 1}
+                    </span>
+                    <Cover
+                      artist={match?.artist ?? entry.artist ?? albumArtist}
+                      title={payload?.album.title ?? entry.title}
+                      coverUrl={match?.hasCoverArt
+                        ? shareCoverUrl(data.token, match.id, 160)
+                        : null}
+                      size={44}
+                      corner={6}
+                      caption={false}
+                      dprCap={3}
+                      class="shrink-0 md:size-10!"
+                    />
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span class="text-body truncate md:text-sm md:font-medium">
+                        {entry.title}
+                      </span>
+                      <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">
+                        {match?.artist ?? entry.artist ?? albumArtist}
+                      </span>
+                    </span>
+                    <span class="text-footnote text-muted-foreground shrink-0 tabular-nums">
+                      {formatDuration(match?.durationMs ? match.durationMs / 1000 : null)}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+        {:else}
+          <ol aria-label="Tracklist">
+            {#each tracks as track, i (track.id)}
+              {@const isRowActive = track.id === activeTrack.id}
+              <li class="flex h-16 items-center md:h-14">
+                <button
+                  type="button"
+                  class={cn(
+                    'focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg px-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset active:bg-[var(--np-fill)]',
+                    isRowActive && 'bg-[var(--np-fill)]'
+                  )}
+                  aria-current={isRowActive ? 'true' : undefined}
+                  onclick={() => playTrack(track)}
+                >
+                  <span
+                    class="text-footnote text-muted-foreground w-6 shrink-0 text-right tabular-nums"
+                  >
+                    {track.trackNumber ?? i + 1}
+                  </span>
+                  <Cover
+                    artist={track.artist ?? albumArtist}
+                    title={payload?.album.title ?? track.title}
+                    coverUrl={track.hasCoverArt ? shareCoverUrl(data.token, track.id, 160) : null}
+                    size={44}
+                    corner={6}
+                    caption={false}
+                    dprCap={3}
+                    class="shrink-0 md:size-10!"
+                  />
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span
+                      class={cn(
+                        'text-body truncate md:text-sm md:font-medium',
+                        isRowActive && 'font-semibold text-[var(--np-liked,var(--primary))]'
+                      )}
+                    >
+                      {track.title}
+                    </span>
+                    <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">
+                      {track.artist ?? albumArtist}
+                    </span>
+                  </span>
+                  <span class="text-footnote text-muted-foreground shrink-0 tabular-nums">
+                    {formatDuration(track.durationMs ? track.durationMs / 1000 : null)}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ol>
+        {/if}
       </div>
     {/if}
   {/if}
@@ -906,11 +1084,32 @@
   <main
     class="bg-background text-foreground relative flex min-h-dvh flex-col items-center justify-center gap-3 px-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
   >
-    <Music class="text-muted-foreground size-10" />
-    <h1 class="text-title-3">This link isn’t available</h1>
-    <p class="text-subheadline text-muted-foreground max-w-sm text-center">
-      The share link doesn’t exist or has been revoked by the person who created it.
-    </p>
+    {#if data.errorKind === 'transient'}
+      <AlertCircle class="text-destructive-text size-10" />
+      <h1 class="text-title-3">Couldn’t load this share link</h1>
+      <p class="text-subheadline text-muted-foreground max-w-sm text-center">
+        MusicHoarder couldn’t be reached right now. Check your connection and try again.
+      </p>
+      <Button
+        variant="gray"
+        class="mt-1 h-9 rounded-full px-5 pointer-coarse:h-11"
+        disabled={retryingShare}
+        onclick={retryShareLoad}
+      >
+        {#if retryingShare}
+          <Loader2 class="mr-1.5 size-4 animate-spin" />
+          Retrying…
+        {:else}
+          Retry
+        {/if}
+      </Button>
+    {:else}
+      <Music class="text-muted-foreground size-10" />
+      <h1 class="text-title-3">This link isn’t available</h1>
+      <p class="text-subheadline text-muted-foreground max-w-sm text-center">
+        The share link doesn’t exist or has been revoked by the person who created it.
+      </p>
+    {/if}
   </main>
 {:else}
   <!-- Public share player: the exact same Now Playing surface, video backdrop, watch mode, lyrics,
