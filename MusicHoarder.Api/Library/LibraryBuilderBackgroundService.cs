@@ -183,8 +183,8 @@ public class LibraryBuilderBackgroundService(
                 return;
 
             logger.LogWarning(
-                "Library has {Count} destination paths held by more than one live song (showing at most {Limit}); a rebuild of any of these rows fails with a path collision until one row is retired",
-                shared.Count, SharedPathReportLimit);
+                "Library has {Count}{More} destination paths held by more than one live song; a rebuild of any of these rows fails with a path collision until one row is retired",
+                shared.Count, shared.Count >= SharedPathReportLimit ? " or more" : "");
             foreach (var entry in shared)
             {
                 logger.LogWarning(
