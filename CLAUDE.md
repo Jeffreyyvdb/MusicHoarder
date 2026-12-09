@@ -21,6 +21,9 @@ cd frontend && bun run format   # oxfmt in place
 cd frontend && bun run test     # vitest
 python -m unittest discover -s sidecars/spotiflac -p "test_*.py"  # spotiflac sidecar unit tests
 cd perf && bun run check && bun run test                          # perf type check + unit tests
+cd mobile && bun run check                                        # Capacitor config TypeScript check
+cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `bun run sync`)
+cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest         # Android plugin unit tests
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint (matches CI)
