@@ -439,6 +439,12 @@ internal static class ComposeFileExtensions
         api.Environment["LyricsTranscription__Model"] = "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}";
         api.Environment["LyricsTranscription__LlmModel"] = "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}";
         api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-2.5-flash}";
+        // Notifications for the iPhone app (APNs). All blank → the app gets none, which is every
+        // instance whose operator does not build the app themselves; the bundle id alone has a default.
+        api.Environment["Apns__TeamId"] = "${APNS_TEAM_ID:-}";
+        api.Environment["Apns__KeyId"] = "${APNS_KEY_ID:-}";
+        api.Environment["Apns__BundleId"] = "${APNS_BUNDLE_ID:-com.musichoarder.app}";
+        api.Environment["Apns__PrivateKey"] = "${APNS_PRIVATE_KEY:-}";
         // Soulseek via user-operated slskd. All blank → integration off; the "slskd" chain entry then
         // reports NotFound and every wishlist download falls through to yt-dlp, so these defaults are
         // safe on instances (e.g. the public VPS) that never configure slskd.

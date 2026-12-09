@@ -74,6 +74,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", ChatConversationReadPattern(), Capability.None),
         new("POST", PushSubscriptionsPattern(), Capability.None),
         new("POST", PushUnsubscribePattern(), Capability.None),
+        new("POST", PushDevicesPattern(), Capability.None),
+        new("POST", PushDevicesRemovePattern(), Capability.None),
         new("POST", PushTestPattern(), Capability.None),
 
         // NOTE: PATCH /api/auth/me (rename yourself) is deliberately NOT here, matching the
@@ -230,6 +232,12 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/push/unsubscribe/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PushUnsubscribePattern();
+
+    [GeneratedRegex(@"^/api/push/devices/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushDevicesPattern();
+
+    [GeneratedRegex(@"^/api/push/devices/remove/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PushDevicesRemovePattern();
 
     [GeneratedRegex(@"^/api/push/test/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PushTestPattern();

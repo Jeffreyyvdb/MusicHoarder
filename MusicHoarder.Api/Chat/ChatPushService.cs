@@ -27,38 +27,20 @@ public sealed class ChatNotificationQueue : IChatNotificationQueue
     public void Enqueue(long messageId, DateTime createdAtUtc) => _channel.Writer.TryWrite((messageId, createdAtUtc));
 }
 
-/// <summary>What a chat notification carries to the service worker, which turns it into the notification.</summary>
-/// <param name="UserId">The account it is for: a browser signed in to several accounts gets each one's.</param>
-/// <param name="Badge">The account's unread total, for the app icon badge.</param>
-public sealed record ChatPushPayload(
-    string Type,
-    Guid ConversationId,
-    long MessageId,
-    Guid UserId,
-    string Title,
-    string Body,
-    string Url,
-    string Tag,
-    int Badge);
-
 /// <summary>
-/// Sends chat notifications through Web Push. Each message waits
-/// <see cref="WebPushOptions.ChatDelaySeconds"/> first, and a recipient whose read mark has passed it
-/// by then — they had the conversation open, on any device — is not notified: an open chat does not
-/// buzz your phone. Notifications for one conversation replace each other (same tag and push topic),
-/// so a burst of messages to a phone that is offline arrives as one.
+/// Sends chat notifications to the recipients' browsers and phones (<see cref="IPushDispatcher"/>).
+/// Each message waits <see cref="WebPushOptions.ChatDelaySeconds"/> first, and a recipient whose read
+/// mark has passed it by then — they had the conversation open, on any device — is not notified: an
+/// open chat does not buzz your phone. Notifications for one conversation replace each other (same
+/// tag), so a burst of messages to a phone that is offline arrives as one.
 /// </summary>
 public sealed class ChatPushService(
     ChatNotificationQueue queue,
     IServiceScopeFactory scopes,
-    IWebPushSender sender,
     IOptions<WebPushOptions> options,
     TimeProvider time,
     ILogger<ChatPushService> logger) : BackgroundService
 {
-    /// <summary>Deliveries that fail without the push service saying "gone" before a subscription is dropped.</summary>
-    internal const int MaxConsecutiveFailures = 20;
-
     private const int MaxBodyLength = 180;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -105,55 +87,35 @@ public sealed class ChatPushService(
             .ToList();
         if (recipients.Count == 0) return;
 
-        var recipientIds = recipients.Select(r => r.UserId).ToList();
-        var subscriptions = await db.WebPushSubscriptions.IgnoreQueryFilters()
-            .Where(s => recipientIds.Contains(s.UserId))
-            .ToListAsync(ct);
-        if (subscriptions.Count == 0) return;
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IPushDispatcher>();
+        var reachable = await dispatcher.ReachableAsync(recipients.Select(r => r.UserId).ToList(), ct);
+        if (reachable.Count == 0) return;
 
         var senderUser = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == message.SenderUserId, ct);
         var senderName = senderUser is null ? "MusicHoarder" : ChatService.NameOf(senderUser);
         var body = await DescribeAsync(db, message, ct);
 
-        foreach (var recipient in recipients)
+        foreach (var recipient in recipients.Where(r => reachable.Contains(r.UserId)))
         {
-            var mine = subscriptions.Where(s => s.UserId == recipient.UserId).ToList();
-            if (mine.Count == 0) continue;
-
             var unread = await UnreadAsync(db, recipient.UserId, ct);
             var inThisChat = unread.GetValueOrDefault(message.ConversationId);
-            var payload = new ChatPushPayload(
-                "chat",
-                message.ConversationId,
-                message.Id,
-                recipient.UserId,
-                inThisChat > 1 ? $"{senderName} ({inThisChat})" : senderName,
-                body,
-                $"/chats/{message.ConversationId}",
-                $"chat-{message.ConversationId:N}",
-                unread.Values.Sum());
-            var push = new WebPushMessage(payload, TimeSpan.FromDays(2), Urgent: true, WebPushTopic.For("c", message.ConversationId));
-
-            foreach (var subscription in mine)
-            {
-                var outcome = await sender.SendAsync(subscription.Endpoint, subscription.P256dh, subscription.Auth, push, ct);
-                switch (outcome)
+            await dispatcher.SendAsync(
+                new PushNotification(
+                    "chat",
+                    recipient.UserId,
+                    inThisChat > 1 ? $"{senderName} ({inThisChat})" : senderName,
+                    body,
+                    $"/chats/{message.ConversationId}",
+                    $"chat-{message.ConversationId:N}",
+                    TimeSpan.FromDays(2),
+                    Urgent: true)
                 {
-                    case WebPushOutcome.Delivered:
-                        subscription.LastDeliveredAtUtc = time.GetUtcNow().UtcDateTime;
-                        subscription.FailureCount = 0;
-                        break;
-                    case WebPushOutcome.Gone:
-                        db.WebPushSubscriptions.Remove(subscription);
-                        break;
-                    default:
-                        if (++subscription.FailureCount >= MaxConsecutiveFailures)
-                            db.WebPushSubscriptions.Remove(subscription);
-                        break;
-                }
-            }
+                    Badge = unread.Values.Sum(),
+                    ConversationId = message.ConversationId,
+                    MessageId = message.Id,
+                },
+                ct);
         }
-        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>The notification's text: what was written, else what was sent.</summary>

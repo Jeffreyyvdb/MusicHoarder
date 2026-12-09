@@ -175,6 +175,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<ChatMessage> ChatMessages { get; set; } = null!;
     public DbSet<WebPushSubscription> WebPushSubscriptions { get; set; } = null!;
     public DbSet<WebPushKeys> WebPushKeys { get; set; } = null!;
+    public DbSet<ApnsDevice> ApnsDevices { get; set; } = null!;
     public DbSet<TranscriptionAudioSpend> TranscriptionAudioSpends { get; set; } = null!;
     public DbSet<TrackSyncState> TrackSyncStates { get; set; } = null!;
     public DbSet<UpgradeRequest> UpgradeRequests { get; set; } = null!;
@@ -1023,6 +1024,11 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            entity.HasOne<ChatMessage>()
+                .WithMany()
+                .HasForeignKey(e => e.ReplyToMessageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             // Shares are revoked, never deleted; SetNull only guards the FK.
             entity.HasOne(e => e.Share)
                 .WithMany()
@@ -1038,6 +1044,14 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.UserId, e.Endpoint }).IsUnique();
+
+            entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<ApnsDevice>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.UserId, e.Token }).IsUnique();
 
             entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
         });

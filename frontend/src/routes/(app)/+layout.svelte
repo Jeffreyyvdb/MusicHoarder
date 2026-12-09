@@ -27,6 +27,7 @@
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
+  import { onPushOpened } from '#lib/native/push.ts';
   import { watchNativeSkips } from '#lib/native/skips.ts';
   import { startSkipOutbox } from '#lib/skip-outbox.ts';
   import { runLaunchAction } from '#lib/native/widget-actions.ts';
@@ -291,7 +292,7 @@
   });
 
   // Chat: the account's conversations over the chat stream (the Chats badge, the list), and this
-  // browser's notification subscription kept current when the account turned notifications on.
+  // device's notification registration kept current when the account turned notifications on.
   // Neither runs for the demo account (chat is off for it).
   $effect(() => {
     const user = page.data.user;
@@ -320,6 +321,15 @@
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  });
+  // The same in the iPhone app, which has no service worker: the app keeps what was tapped until
+  // this page asks for it, so a tap that started the app is followed too.
+  $effect(() => {
+    const user = page.data.user;
+    return onPushOpened(
+      (path) => void goto(path),
+      (pathname) => isPathAllowedFor(pathname, user)
+    );
   });
 
   // Something shared into the app while signed out (the share sheet → /share-target → sign-in)

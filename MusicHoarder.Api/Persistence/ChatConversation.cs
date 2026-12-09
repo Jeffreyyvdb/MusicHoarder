@@ -125,5 +125,11 @@ public class ChatMessage
     /// <summary>Null: everyone in the conversation. Otherwise the one account that may see it.</summary>
     public Guid? VisibleToUserId { get; set; }
 
+    /// <summary>
+    /// The message this one answers (swipe to reply), in the same conversation and seen by everyone
+    /// in it. Cleared if that message is ever removed.
+    /// </summary>
+    public long? ReplyToMessageId { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 }

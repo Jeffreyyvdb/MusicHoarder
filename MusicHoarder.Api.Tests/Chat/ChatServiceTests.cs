@@ -193,6 +193,63 @@ public class ChatServiceTests
         Assert.Equal(["m4", "m5"], since.Messages.Select(m => m.Text));
     }
 
+    [Fact]
+    public async Task A_reply_quotes_the_message_it_answers_for_both_sides()
+    {
+        var options = await SeedAsync();
+        Guid conversationId;
+        long questionId;
+        await using (var adminDb = TestChat.Db(options))
+        {
+            var chat = TestChat.Service(adminDb);
+            conversationId = (await chat.StartAsync(Admin, AliceId, CancellationToken.None)).Value!.Id;
+            questionId = (await chat.SendAsync(Admin, conversationId, new SendChatMessageRequest("Coming tonight?", null, null, null), CancellationToken.None)).Value!.Id;
+        }
+
+        await using (var aliceDb = TestChat.Db(options))
+        {
+            var chat = TestChat.Service(aliceDb);
+            var reply = await chat.SendAsync(Alice, conversationId, new SendChatMessageRequest("Yes!", null, null, null, ReplyToId: questionId), CancellationToken.None);
+            Assert.Null(reply.Error);
+            Assert.Equal(questionId, reply.Value!.ReplyTo!.Id);
+            Assert.Equal("Coming tonight?", reply.Value.ReplyTo.Text);
+            Assert.False(reply.Value.ReplyTo.Mine);
+        }
+
+        await using var db = TestChat.Db(options);
+        var page = (await TestChat.Service(db).ListMessagesAsync(Admin, conversationId, null, null, null, CancellationToken.None)).Value!;
+        Assert.Null(page.Messages[0].ReplyTo);
+        var answer = page.Messages[1];
+        Assert.Equal("Yes!", answer.Text);
+        Assert.True(answer.ReplyTo!.Mine);
+        Assert.Null(answer.ReplyTo.ReplyTo);
+    }
+
+    [Fact]
+    public async Task A_reply_only_answers_a_message_everyone_in_the_conversation_sees()
+    {
+        var options = await SeedAsync(withSongs: true);
+        var share = await SeedShareAsync(options);
+        await using var db = TestChat.Db(options);
+        var chat = TestChat.Service(db);
+
+        // Opening the owner's link files a message in Alice's chat with them that only she sees.
+        Assert.True(await chat.RecordShareOpenedAsync(share, AliceId, CancellationToken.None));
+        var withOwner = Assert.Single(await chat.ListConversationsAsync(Alice, CancellationToken.None));
+        var opened = withOwner.LastMessage!;
+        Assert.Equal("shareOpened", opened.Kind);
+
+        var withBob = (await chat.StartAsync(Admin, BobId, CancellationToken.None)).Value!.Id;
+        var toBob = (await chat.SendAsync(Admin, withBob, new SendChatMessageRequest("for Bob", null, null, null), CancellationToken.None)).Value!.Id;
+
+        async Task<string?> ReplyTo(long id) =>
+            (await chat.SendAsync(Alice, withOwner.Id, new SendChatMessageRequest("re", null, null, null, ReplyToId: id), CancellationToken.None)).Error?.Code;
+
+        Assert.Equal("invalid_reply", await ReplyTo(opened.Id));
+        Assert.Equal("invalid_reply", await ReplyTo(toBob));
+        Assert.Equal("invalid_reply", await ReplyTo(999_999));
+    }
+
     // ── Songs and links ─────────────────────────────────────────────────────────────────────
 
     [Fact]
