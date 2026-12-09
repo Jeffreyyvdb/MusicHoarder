@@ -231,7 +231,10 @@ export function createLyricsDoc(opts: {
         loadedPlain = data.plain ?? undefined;
         applyLyricsMeta(data);
       };
-      const last = api.lastFetchedTrackLyrics?.(songId);
+      // A remembered answer stands in only when it has words to show; one without leaves the load
+      // (and its failure, with a Retry) visible rather than a blank page.
+      const remembered = api.lastFetchedTrackLyrics?.(songId);
+      const last = remembered?.synced || remembered?.plain ? remembered : undefined;
       if (last) apply(last);
       else loadState = 'loading';
       const editsBefore = edits;

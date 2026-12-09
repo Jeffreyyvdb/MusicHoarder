@@ -191,6 +191,24 @@ describe('createLyricsDoc', () => {
     expect(doc.syncIssue).toBeNull();
   });
 
+  it('loads, and can fail, past a remembered answer with no words in it', async () => {
+    const { doc, drive } = setup(
+      { songId: 7, hasSynced: true },
+      {
+        api: {
+          lastFetchedTrackLyrics: () => ({ id: 7, lyricsStatus: 'NotFound' }),
+          fetchTrackLyrics: vi.fn(async () => {
+            throw Object.assign(new Error('Unavailable'), { status: 503 });
+          }) as LyricsDocApi['fetchTrackLyrics']
+        }
+      }
+    );
+    drive();
+    expect(doc.loadState).toBe('loading');
+    await flush();
+    expect(doc.loadState).toBe('error');
+  });
+
   it('keeps a timing repair when an older load lands after it', async () => {
     let answerOld: (v: unknown) => void = () => {};
     let calls = 0;

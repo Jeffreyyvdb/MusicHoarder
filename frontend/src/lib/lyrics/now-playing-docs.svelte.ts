@@ -1,5 +1,5 @@
 import type { ApiSong } from '#lib/api-client.ts';
-import type { AiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
+import { lyricsFetchKey, type AiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
 import { createLyricsDoc, type LyricsDocApi } from '#lib/lyrics/lyrics-doc.svelte.ts';
 
 /**
@@ -18,12 +18,10 @@ export function createNowPlayingLyricsDocs(opts: {
   const { ai } = opts;
   const lrclibDoc = createLyricsDoc({
     songId: () => opts.song().id,
-    // A library refresh that changes the song's lyric flags means its lyrics changed on the server
-    // (or are no longer ours to read), so the document starts again and fetches, as the AI state does.
-    key: () => {
-      const s = opts.song();
-      return `${s.id}:${s.hasSyncedLyrics === true}:${s.hasPlainLyrics === true}:${s.lyricsStatus ?? ''}`;
-    },
+    // The AI state's fetch key: a library refresh that changes any of the song's lyric flags means
+    // its lyrics changed on the server (or are no longer ours to read), so the document starts again
+    // and fetches whenever the AI state does (one request while both are in flight).
+    key: () => lyricsFetchKey(opts.song()),
     // Never handed text: a document handed text keeps it and never fetches, so it would keep a
     // remembered answer past a refusal, and miss the source and timing verdict that only its own
     // fetch carries. It fetches the same endpoint as the AI state (one request while both are in

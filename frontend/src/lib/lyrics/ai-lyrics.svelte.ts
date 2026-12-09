@@ -92,6 +92,22 @@ const realApi: AiLyricsApi = {
 
 export type AiLyrics = ReturnType<typeof createAiLyrics>;
 
+/**
+ * The song and its lyric flags as the library row gives them. A change means the server's lyrics may
+ * have changed (or are no longer ours to read), so everything showing them fetches again. Now Playing's
+ * LRCLIB document keys on the same value as the AI state, so a refresh one sees, the other sees too.
+ */
+export function lyricsFetchKey(song: ApiSong): string {
+  return [
+    song.id,
+    song.hasTranscribedLyrics === true,
+    song.hasSyncedLyrics === true,
+    song.hasPlainLyrics === true,
+    song.preferredLyricsSource ?? '',
+    song.lyricsStatus ?? ''
+  ].join(':');
+}
+
 /** What the AI state knows about one song. `songId` is null before the first song is synced. */
 type SongState = {
   songId: number | null;
@@ -355,7 +371,7 @@ export function createAiLyrics(opts: {
   /** Stage 1 — transcribe/re-sync the audio and reflect the server's (possibly promoted) default. */
   async function runTranscribe(state: SongState, id: number) {
     const r = await api.transcribeSongLyrics(id);
-    if (!live(state)) return; // another song is on screen now
+    if (!wroteFor(state, id)) return; // another song, or a newer visit to this one, is on screen
     edits += 1;
     state.transcription = {
       synced: r.synced ?? undefined,
@@ -377,7 +393,7 @@ export function createAiLyrics(opts: {
   /** Stage 2 — pronunciation + English translation of whatever stage 1 left on screen. */
   async function runTranslate(state: SongState, id: number) {
     const r = await api.translateSongLyrics(id);
-    if (!live(state)) return;
+    if (!wroteFor(state, id)) return;
     edits += 1;
     const translation: AiTranslation = {
       romanizedSynced: r.romanizedSynced ?? undefined,
@@ -397,6 +413,91 @@ export function createAiLyrics(opts: {
     if (isAlreadyEnglish(translation)) toast('Lyrics are already in English.');
   }
 
+  // Sets every field from the answer, so a fresh fetch also clears what a remembered one had.
+  function apply(state: SongState, d: TrackLyricsResponse) {
+    state.fetched = {
+      status: (d.lyricsStatus as LyricsStatus | undefined) ?? null,
+      hasLyrics: Boolean(d.synced) || Boolean(d.plain) || d.lyricsStatus === 'Fetched',
+      synced: d.synced ?? undefined,
+      plain: d.plain ?? undefined,
+      isInstrumental: d.isInstrumental ?? undefined
+    };
+    // LRCLIB's instrumental verdict outranks a transcript made before it, which the server keeps.
+    state.transcription =
+      d.lyricsStatus !== 'Instrumental' && (d.transcribedSynced || d.transcribedPlain)
+        ? {
+            synced: d.transcribedSynced ?? undefined,
+            plain: d.transcribedPlain ?? undefined,
+            model: d.transcriptionModel ?? undefined,
+            at: d.transcribedAtUtc ?? undefined,
+            alignedToReference: d.transcriptionAlignedToReference === true
+          }
+        : null;
+    state.syncOffsetMs = d.lyricsSyncOffsetMs ?? null;
+    // Nothing is shown for an instrumental, so neither is a translation of it.
+    const translated =
+      d.lyricsTranslationStatus === 'Completed' && d.lyricsStatus !== 'Instrumental';
+    state.translation = translated
+      ? {
+          romanizedSynced: d.romanizedSynced ?? undefined,
+          romanizedPlain: d.romanizedPlain ?? undefined,
+          translatedSynced: d.translatedSynced ?? undefined,
+          translatedPlain: d.translatedPlain ?? undefined,
+          language: d.detectedLanguage ?? undefined,
+          model: d.lyricsTranslationModel ?? undefined,
+          at: d.lyricsTranslatedAtUtc ?? undefined
+        }
+      : null;
+    state.translationStale = translated && d.lyricsTranslationStale === true;
+    // The server may have promoted or demoted the AI version since the library was loaded. A flip the
+    // listener is saving right now wins.
+    if (d.preferredLyricsSource && !state.preferSaving)
+      state.preferredSource = d.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
+  }
+
+  // Each load takes a ticket, so an older load for the same song (one a write evicted from the
+  // request cache, then a flag change fetched again) never lands over a newer one. Plain, not $state.
+  let loads = 0;
+
+  /** Fetches song `id`'s lyrics into `state`, unless something newer overtakes the answer. */
+  function load(state: SongState, id: number) {
+    const ticket = ++loads;
+    const editsBefore = edits;
+    const newest = () => own === state && loads === ticket;
+    // Dropped as well when an action wrote newer lyrics while it was in flight.
+    const stillWanted = () => newest() && edits === editsBefore;
+    api
+      .fetchTrackLyrics(id)
+      .then((d) => {
+        if (!newest()) return;
+        state.settled = true;
+        if (stillWanted()) apply(state, d);
+      })
+      .catch((err: unknown) => {
+        // A failure that asking again may fix is no verdict on whether the song has lyrics, so the
+        // song stays unsettled (and Now Playing stays where it is) rather than trusting a remembered one.
+        if (!newest() || !isRefusal(err)) return;
+        state.settled = true;
+        if (!stillWanted()) return;
+        // Gone, or no longer ours to read: nothing a remembered answer said still stands.
+        state.fetched = null;
+        state.transcription = null;
+        state.syncOffsetMs = null;
+        state.translation = null;
+        state.translationStale = false;
+      });
+  }
+
+  /**
+   * After a write for song `id` succeeded: whether its state is still on screen to take the result.
+   * When it is not, but `id` is on screen again with a newer state (left and came back), that state
+   * fetches afresh, since its own load may predate the write.
+   */
+  function wroteFor(state: SongState, id: number): boolean {
+    if (live(state)) return true;
+    if (own.songId === id && song.id === id) load(own, id);
+    return false;
+  }
   return {
     get transcription() {
       return shown.transcription;
@@ -534,58 +635,9 @@ export function createAiLyrics(opts: {
     syncToSong() {
       const current = song;
       const id = current.id;
-      const key = [
-        id,
-        current.hasTranscribedLyrics === true,
-        current.hasSyncedLyrics === true,
-        current.hasPlainLyrics === true,
-        current.preferredLyricsSource ?? '',
-        current.lyricsStatus ?? ''
-      ].join(':');
+      const key = lyricsFetchKey(current);
       if (fetchedForKey === key) return;
       fetchedForKey = key;
-      // Sets every field from the answer, so a fresh fetch also clears what a remembered one had.
-      const apply = (state: SongState, d: TrackLyricsResponse) => {
-        state.fetched = {
-          status: (d.lyricsStatus as LyricsStatus | undefined) ?? null,
-          hasLyrics: Boolean(d.synced) || Boolean(d.plain) || d.lyricsStatus === 'Fetched',
-          synced: d.synced ?? undefined,
-          plain: d.plain ?? undefined,
-          isInstrumental: d.isInstrumental ?? undefined
-        };
-        // LRCLIB's instrumental verdict outranks a transcript made before it, which the server keeps.
-        state.transcription =
-          d.lyricsStatus !== 'Instrumental' && (d.transcribedSynced || d.transcribedPlain)
-            ? {
-                synced: d.transcribedSynced ?? undefined,
-                plain: d.transcribedPlain ?? undefined,
-                model: d.transcriptionModel ?? undefined,
-                at: d.transcribedAtUtc ?? undefined,
-                alignedToReference: d.transcriptionAlignedToReference === true
-              }
-            : null;
-        state.syncOffsetMs = d.lyricsSyncOffsetMs ?? null;
-        // Nothing is shown for an instrumental, so neither is a translation of it.
-        const translated =
-          d.lyricsTranslationStatus === 'Completed' && d.lyricsStatus !== 'Instrumental';
-        state.translation = translated
-          ? {
-              romanizedSynced: d.romanizedSynced ?? undefined,
-              romanizedPlain: d.romanizedPlain ?? undefined,
-              translatedSynced: d.translatedSynced ?? undefined,
-              translatedPlain: d.translatedPlain ?? undefined,
-              language: d.detectedLanguage ?? undefined,
-              model: d.lyricsTranslationModel ?? undefined,
-              at: d.lyricsTranslatedAtUtc ?? undefined
-            }
-          : null;
-        state.translationStale = translated && d.lyricsTranslationStale === true;
-        // The server may have promoted or demoted the AI version since the library was loaded. A flip the
-        // listener is saving right now wins.
-        if (d.preferredLyricsSource && !state.preferSaving)
-          state.preferredSource =
-            d.preferredLyricsSource === 'Transcribed' ? 'transcribed' : 'lrclib';
-      };
       if (loadedForSongId !== id) {
         loadedForSongId = id;
         own = freshState(current);
@@ -595,28 +647,7 @@ export function createAiLyrics(opts: {
         const last = api.lastFetchedTrackLyrics?.(id);
         if (last) apply(own, last);
       }
-      const state = own;
-      const editsBefore = edits;
-      // Dropped when the song changed, or an action wrote newer lyrics, while it was in flight.
-      const stillWanted = () => own === state && edits === editsBefore;
-      api
-        .fetchTrackLyrics(id)
-        .then((d) => {
-          if (own !== state) return;
-          state.settled = true;
-          if (stillWanted()) apply(state, d);
-        })
-        .catch((err: unknown) => {
-          if (own !== state) return;
-          state.settled = true;
-          if (!stillWanted() || !isRefusal(err)) return;
-          // Gone, or no longer ours to read: nothing a remembered answer said still stands.
-          state.fetched = null;
-          state.transcription = null;
-          state.syncOffsetMs = null;
-          state.translation = null;
-          state.translationStale = false;
-        });
+      load(own, id);
     },
 
     /**
@@ -683,7 +714,7 @@ export function createAiLyrics(opts: {
       state.preferSaving = true;
       try {
         const r = await api.setPreferredLyricsSource(id, source);
-        if (!live(state)) return; // another song is on screen now
+        if (!wroteFor(state, id)) return; // another song, or a newer visit to this one, is on screen
         edits += 1;
         // The flip changed which lyrics are displayed — regenerate a now-stale translation so the
         // stacked pronunciation/translation always matches what's on screen. (False also syncs:

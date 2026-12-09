@@ -579,6 +579,41 @@ describe('syncToSong', () => {
     expect(ai.hasLyrics).toBe(true);
   });
 
+  it('is not settled by a fresh fetch that failed for a reason asking again may fix', async () => {
+    const { ai } = setup({
+      song: makeSong({ id: 1 }),
+      api: {
+        lastFetchedTrackLyrics: () => ({ id: 1, lyricsStatus: 'NotFound' }),
+        fetchTrackLyrics: vi.fn(async () => {
+          throw Object.assign(new Error('unavailable'), { status: 503 });
+        })
+      }
+    });
+    ai.syncToSong();
+    await flushMicrotasks();
+    expect(ai.lyricsSettled).toBe(false);
+  });
+
+  it('keeps the newest answer when an older load for the same song lands after it', async () => {
+    const first = deferred<TrackLyricsResponse>();
+    const second = deferred<TrackLyricsResponse>();
+    const fetchTrackLyrics = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const { ai, setSong } = setup({ song: makeSong({ id: 1 }), api: { fetchTrackLyrics } });
+    ai.syncToSong();
+    // A library refresh changed the song's lyric flags: the song is fetched again.
+    setSong(makeSong({ id: 1, hasSyncedLyrics: true, lyricsStatus: 'Fetched' }));
+    ai.syncToSong();
+    second.resolve({ id: 1, lyricsStatus: 'Fetched', synced: '[00:01.00] newer' });
+    await flushMicrotasks();
+    first.resolve({ id: 1, lyricsStatus: 'NotFound' });
+    await flushMicrotasks();
+    expect(ai.fetchedLyrics?.synced).toBe('[00:01.00] newer');
+    expect(ai.lyricsStatus).toBe('Fetched');
+  });
+
   it('counts the words a guest’s answer carries, though it names no lyrics status', async () => {
     const { ai } = setup({
       song: makeSong({ id: 1 }),
@@ -737,6 +772,37 @@ describe('enhance — the two-stage run', () => {
 });
 
 describe('setPreferred', () => {
+  it('shows a saved choice made before leaving a song, once back on it', async () => {
+    // The return visit's load finished before the save did, so it holds the old default.
+    const saved = deferred<{ id: number; preferredLyricsSource: string }>();
+    let serverDefault = 'Lrclib';
+    const { ai, setSong } = setup({
+      api: {
+        fetchTrackLyrics: vi.fn(async (id: number) => ({
+          id,
+          lyricsStatus: 'Fetched',
+          transcribedSynced: '[00:01.00] ai',
+          preferredLyricsSource: serverDefault
+        })),
+        setPreferredLyricsSource: vi.fn(() => saved.promise)
+      }
+    });
+    ai.syncToSong();
+    await flushMicrotasks();
+    const flip = ai.setPreferred('transcribed');
+    setSong(songWithLyrics({ id: 2 }));
+    ai.syncToSong();
+    setSong(songWithLyrics({ id: 1 }));
+    ai.syncToSong();
+    await flushMicrotasks();
+    expect(ai.preferredSource).toBe('lrclib');
+    serverDefault = 'Transcribed';
+    saved.resolve({ id: 1, preferredLyricsSource: 'Transcribed' });
+    await flip;
+    await flushMicrotasks();
+    expect(ai.preferredSource).toBe('transcribed');
+  });
+
   it('does not regenerate a translation for a song that was left and came back to', async () => {
     const saved = deferred<{
       id: number;

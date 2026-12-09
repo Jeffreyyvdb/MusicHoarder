@@ -230,4 +230,36 @@ describe('createNowPlayingLyricsDocs', () => {
       expect(lrclibDoc.synced).toBe('[00:01.00] shared words');
     }
   );
+
+  it.each(orders)(
+    'drops the lyrics when any lyric flag change is refused, the AI ones too (%s)',
+    async (order) => {
+      let refused = false;
+      const { lrclibDoc, rowChanged, rerun, open } = setup({
+        fetch: async (id) => {
+          if (refused) throw Object.assign(new Error('forbidden'), { status: 403 });
+          return {
+            id,
+            lyricsStatus: 'Fetched',
+            synced: '[00:01.00] words',
+            lyricsOrigin: 'Genius',
+            lyricsSyncStatus: 'Suspect'
+          };
+        }
+      });
+      open(order);
+      await flushMicrotasks();
+      rerun();
+      expect(lrclibDoc.origin).toBe('genius');
+
+      refused = true;
+      rowChanged({ ...flagsOnly(1), hasTranscribedLyrics: true }, order);
+      await flushMicrotasks();
+      rerun();
+      await flushMicrotasks();
+      expect(lrclibDoc.synced).toBeUndefined();
+      expect(lrclibDoc.origin).toBe('lrclib');
+      expect(lrclibDoc.syncStatus).toBeNull();
+    }
+  );
 });
