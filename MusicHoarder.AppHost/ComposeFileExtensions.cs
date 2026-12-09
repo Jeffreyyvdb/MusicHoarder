@@ -635,7 +635,7 @@ internal static class ComposeFileExtensions
         BindHostPath(api, "/data/synced-source", "SYNCED_SOURCE_HOST_PATH");
         BindHostPath(api, "${DESTINATION_DIRECTORY}", "DESTINATION_HOST_PATH");
 
-        api.Volumes.RemoveAll(v => v.Target == "/data/downloads/content");
+        api.Volumes.Remove(api.Volumes.Single(v => v.Target == "/data/downloads/content"));
         file.Volumes.Remove("musichoarder-downloads");
         file.Volumes.Remove("musichoarder-content");
         file.Volumes.Remove("musichoarder-synced-source");
