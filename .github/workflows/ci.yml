@@ -277,6 +277,7 @@ jobs:
     # Maps changed files on pull_request events to affected Docker build targets; on pushes to
     # main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.changes.outputs.matrix }}
       has_targets: ${{ steps.changes.outputs.has_targets }}
@@ -370,6 +371,7 @@ jobs:
     needs: docker-changes
     if: needs.docker-changes.outputs.has_targets == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -400,6 +402,7 @@ jobs:
     # Stable status check over the dynamic docker-build matrix: passes when affected builds succeed
     # or when no Docker targets changed (matrix skipped); fails if detection or any build fails or cancels.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [docker-changes, docker-build]
     if: always()
     steps:
