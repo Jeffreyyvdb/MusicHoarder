@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mediaFocusRingClass } from '#lib/utils.ts';
@@ -118,21 +119,38 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
 
+function isAriaHidden(element: AST.RegularElement): boolean {
+  return element.attributes.some(
+    (attr) =>
+      attr.type === 'Attribute' &&
+      attr.name === 'aria-hidden' &&
+      Array.isArray(attr.value) &&
+      attr.value.length === 1 &&
+      attr.value[0]?.type === 'Text' &&
+      attr.value[0].data === 'true'
+  );
+}
+
+function collectVisibleText(nodes: AST.Fragment['nodes'], parts: string[]): void {
+  for (const node of nodes) {
+    if (node.type === 'Text') {
+      parts.push(node.data);
+    } else if (node.type === 'RegularElement' && !isAriaHidden(node)) {
+      collectVisibleText(node.fragment.nodes, parts);
+    }
+  }
+}
+
 /**
- * Computes the plain accessible text inside an HTML fragment by stripping comments,
- * `aria-hidden="true"` elements, and remaining tags, then normalizing whitespace.
+ * Computes the plain accessible text inside an HTML fragment by parsing the markup
+ * with `svelte/compiler`, skipping comments and `aria-hidden="true"` subtrees,
+ * and normalizing whitespace.
  */
 function textFromHtml(fragment: string): string {
-  // Remove simple aria-hidden="true" spans/divs/svgs before stripping remaining markup.
-  const withoutHidden = fragment.replace(
-    /<(span|div|svg)\b[^>]*\baria-hidden="true"[^>]*>[\s\S]*?<\/\1>/g,
-    ''
-  );
-  return withoutHidden
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const ast = parse(fragment, { modern: true });
+  const parts: string[] = [];
+  collectVisibleText(ast.fragment.nodes, parts);
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 describe('MiniPlayer accessible names, phrasing markup, and slider focus rings', () => {
