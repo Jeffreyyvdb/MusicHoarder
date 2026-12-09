@@ -18,16 +18,18 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Auto-merge is limited to the bun ecosystem (frontend deps).
-      # `dependabot/fetch-metadata` reports the highest semver bump in a
-      # grouped PR, so a group containing any major correctly reports
-      # `semver-major` and the merge step is skipped.
+      # Auto-merge is limited to the bun ecosystem in /frontend, where required CI
+      # checks gate every merge. `dependabot/fetch-metadata` reports the highest
+      # semver bump in a grouped PR, so a group containing any major correctly
+      # reports `semver-major` and the merge step is skipped.
       #
-      # Nuget bumps and github-actions bumps render this workflow run
-      # but skip the merge step — humans drive those merges.
-      - name: Enable auto-merge for bun patch + minor
+      # Non-frontend bun bumps (/mobile, /perf) and all other ecosystems (docker,
+      # pip, gradle, nuget, github-actions) render this workflow run but skip the
+      # merge step — humans drive those merges.
+      - name: Enable auto-merge for frontend bun patch + minor
         if: |
-          steps.meta.outputs.package-ecosystem == 'bun' && (
+          steps.meta.outputs.package-ecosystem == 'bun' &&
+          steps.meta.outputs.directory == '/frontend' && (
             steps.meta.outputs.update-type == 'version-update:semver-patch' ||
             steps.meta.outputs.update-type == 'version-update:semver-minor'
           )
