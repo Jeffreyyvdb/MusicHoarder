@@ -1,5 +1,6 @@
 using MusicHoarder.Api.BackgroundWork;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -100,6 +101,53 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.NotEqual(LyricsSyncStatus.NotChecked, members.LyricsSyncStatus);
         Assert.Equal(LyricsSyncStatus.NotChecked, demos.LyricsSyncStatus);
         Assert.Empty(transcriber.ClipCalls);
+    }
+
+    [Fact]
+    public async Task free_pass_does_not_judge_lyrics_that_changed_after_it_read_them()
+    {
+        // Song 2 is judged first; as its verdict is saved, other lyrics are stored on song 1 (a fetch, an edit,
+        // the shift repair). The verdict the pass worked out for song 1 is about its old lines.
+        var name = Guid.NewGuid().ToString("N");
+        var onSave = new OnSave();
+        await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(name).AddInterceptors(onSave).Options);
+        await using var other = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(name).Options);
+        AddSong(db, 1, LyricsSyncStatus.NotChecked);
+        AddSong(db, 2, LyricsSyncStatus.NotChecked);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        onSave.Once = async () =>
+        {
+            var song = await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
+            song.SetOfficialLyricsText("[00:03.00]new lines\n[00:09.00]sung later", song.PlainLyrics);
+            await other.SaveChangesAsync();
+        };
+
+        Assert.True(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        db.ChangeTracker.Clear();
+        var songs = await db.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(s => s.Id);
+        Assert.NotEqual(LyricsSyncStatus.NotChecked, songs[2].LyricsSyncStatus);
+        Assert.Equal("[00:03.00]new lines\n[00:09.00]sung later", songs[1].SyncedLyrics);
+        Assert.Equal(LyricsSyncStatus.NotChecked, songs[1].LyricsSyncStatus);
+    }
+
+    /// <summary>Runs <see cref="Once"/> the next time the context saves.</summary>
+    private sealed class OnSave : SaveChangesInterceptor
+    {
+        public Func<Task>? Once { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            var once = Once;
+            Once = null;
+            if (once is not null)
+                await once();
+            return result;
+        }
     }
 
     [Fact]

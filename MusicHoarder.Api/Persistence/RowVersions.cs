@@ -95,6 +95,8 @@ public static class RowVersions
         nameof(SongMetadata.LyricsSyncStatus),
         nameof(SongMetadata.LyricsSyncIssue),
         nameof(SongMetadata.LyricsSyncOffsetMs),
+        nameof(SongMetadata.LyricsSyncShiftedAtUtc),
+        nameof(SongMetadata.LyricsSyncShiftProbeVersion),
         nameof(SongMetadata.TranscribedSyncedLyrics),
         nameof(SongMetadata.TranscribedPlainLyrics),
         nameof(SongMetadata.HasTranscribedLyrics),

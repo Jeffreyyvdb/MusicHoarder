@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Persistence;
@@ -30,8 +31,9 @@ public interface ILrcLibService
 public interface ILrcLibEntryReader
 {
     /// <summary>
-    /// The entry, or null when LRCLIB no longer has it. A rate limit throws <see cref="LrcLibRateLimitedException"/>;
-    /// any other failure throws, an <see cref="HttpRequestException"/> when LRCLIB answered.
+    /// The entry, or null when LRCLIB no longer has it. A rate limit throws <see cref="LrcLibRateLimitedException"/>.
+    /// Any other answer that is not that entry (an error status, a body that is not the entry's JSON, another
+    /// entry) throws an <see cref="HttpRequestException"/>.
     /// </summary>
     Task<LyricsResult?> GetEntryAsync(int lrclibId, CancellationToken ct = default);
 }
@@ -58,8 +60,20 @@ public sealed class LrcLibService(
             throw new LrcLibRateLimitedException(retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow));
         }
         response.EnsureSuccessStatusCode();
-        var dto = await response.Content.ReadFromJsonAsync<LrcLibGetResponse>(cancellationToken: ct);
-        return dto is null ? null : BuildResult(dto.SyncedLyrics, dto.PlainLyrics, dto.Instrumental, dto.Id, dto.Duration);
+
+        LrcLibGetResponse? dto;
+        try
+        {
+            dto = await response.Content.ReadFromJsonAsync<LrcLibGetResponse>(cancellationToken: ct);
+        }
+        // A proxy's error page, or JSON of another shape, served with a 200.
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            throw new HttpRequestException($"LRCLIB answered entry {lrclibId} with a body that is not an entry", ex);
+        }
+        if (dto is null || dto.Id != lrclibId)
+            throw new HttpRequestException($"LRCLIB answered entry {lrclibId} with {(dto is null ? "no entry" : $"entry {dto.Id}")}");
+        return BuildResult(dto.SyncedLyrics, dto.PlainLyrics, dto.Instrumental, dto.Id, dto.Duration);
     }
 
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)

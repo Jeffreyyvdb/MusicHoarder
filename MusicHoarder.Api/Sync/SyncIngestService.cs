@@ -106,47 +106,64 @@ public sealed class SyncIngestService(
         var finalPath = await WriteFileAsync(payload, file, opts, ct);
         var fileInfo = new FileInfo(finalPath);
 
-        if (existing is null)
+        if (existing is not null && await ReplaceSourceAsync(existing, payload, finalPath, fileInfo, ct) is { } oldPath)
         {
-            var song = CreateSongRow(payload, finalPath, fileInfo);
-            db.Songs.Add(song);
-            await db.SaveChangesAsync(ct);
+            DeleteManagedSourceFile(oldPath, opts);
             TriggerBuild();
-            logger.LogInformation("Sync created song {SongId} '{Artist} - {Title}' at {Path}",
-                song.Id, LogSanitizer.ForLog(payload.Artist), LogSanitizer.ForLog(payload.Title),
-                LogSanitizer.ForLog(finalPath));
-            return new SyncUploadResponse(SyncUploadOutcome.Created, song.Id, candidateScore);
+            logger.LogInformation(
+                "Sync replaced source for song {SongId} '{Artist} - {Title}' (matched by {MatchedBy}): {Old} → {New}",
+                existing.Id, LogSanitizer.ForLog(payload.Artist), LogSanitizer.ForLog(payload.Title),
+                matchedBy, LogSanitizer.ForLog(oldPath), LogSanitizer.ForLog(finalPath));
+            return new SyncUploadResponse(SyncUploadOutcome.Replaced, existing.Id, candidateScore);
         }
 
-        // Replace in place: same row/Id, new source file. The old synced file (if any) is removed
-        // from disk; files outside the managed synced dir (scanned originals) are left alone.
-        var oldPath = existing.SourcePath;
-        existing.ApplySourceUpgrade(
-            NormalizePath(finalPath),
-            fileInfo.Length,
-            Path.GetFileName(finalPath),
-            payload.Extension.ToLowerInvariant(),
-            fileInfo.LastWriteTimeUtc,
-            payload.Bitrate,
-            payload.Fingerprint,
-            payload.DurationSeconds,
-            payload.DurationMs);
-        ApplyPayloadMetadata(existing, payload);
-        // Written even when the row was already Matched at load and EF sees no change: the enrichment
-        // refresh sweep may have flipped it to Pending since, and the lock alone would strand it there.
-        db.Entry(existing).Property(s => s.EnrichmentStatus).IsModified = true;
-        existing.ResetLibraryBuild();
-        await WishlistDownloadProcessor.FollowMovedSongAsync(db, existing, oldPath, ct);
+        // No row to replace, or it was deleted while the file was written.
+        var song = CreateSongRow(payload, finalPath, fileInfo);
+        db.Songs.Add(song);
         await db.SaveChangesAsync(ct);
-
-        DeleteManagedSourceFile(oldPath, opts);
         TriggerBuild();
-        logger.LogInformation(
-            "Sync replaced source for song {SongId} '{Artist} - {Title}' (matched by {MatchedBy}): {Old} → {New}",
-            existing.Id, LogSanitizer.ForLog(payload.Artist), LogSanitizer.ForLog(payload.Title),
-            matchedBy, LogSanitizer.ForLog(oldPath), LogSanitizer.ForLog(finalPath));
-        return new SyncUploadResponse(SyncUploadOutcome.Replaced, existing.Id, candidateScore);
+        logger.LogInformation("Sync created song {SongId} '{Artist} - {Title}' at {Path}",
+            song.Id, LogSanitizer.ForLog(payload.Artist), LogSanitizer.ForLog(payload.Title),
+            LogSanitizer.ForLog(finalPath));
+        return new SyncUploadResponse(SyncUploadOutcome.Created, song.Id, candidateScore);
     }
+
+    /// <summary>
+    /// Replaces the row's source file in place (same row and Id) and takes on the pusher's metadata. Returns the
+    /// old source path, whose file the caller removes when it is a managed synced copy, or null when the row is gone.
+    /// <para>
+    /// The row was read before the file was written, and others may have saved it since: the enrichment refresh
+    /// sweep flipping it to Pending, the timing probe shifting its old lyrics. A save from the copy read then
+    /// leaves out every column this upload sets back to what that copy held, because EF sees no change, so their
+    /// later values would outlive the upload: the song stranded in Pending, or a probe's offset left on the
+    /// pusher's new lyrics. So it is read again under its row lock, and the upload is applied to what is stored now.
+    /// </para>
+    /// </summary>
+    private Task<string?> ReplaceSourceAsync(
+        SongMetadata existing, SyncTrackPayload payload, string finalPath, FileInfo fileInfo, CancellationToken ct)
+        => db.WithSongLockedAsync<string?>(existing.Id, async () =>
+        {
+            var entry = db.Entry(existing);
+            await entry.ReloadAsync(ct);
+            if (entry.State == EntityState.Detached)
+                return null;
+            var oldPath = existing.SourcePath;
+            existing.ApplySourceUpgrade(
+                NormalizePath(finalPath),
+                fileInfo.Length,
+                Path.GetFileName(finalPath),
+                payload.Extension.ToLowerInvariant(),
+                fileInfo.LastWriteTimeUtc,
+                payload.Bitrate,
+                payload.Fingerprint,
+                payload.DurationSeconds,
+                payload.DurationMs);
+            ApplyPayloadMetadata(existing, payload);
+            existing.ResetLibraryBuild();
+            await WishlistDownloadProcessor.FollowMovedSongAsync(db, existing, oldPath, ct);
+            await db.SaveChangesAsync(ct);
+            return oldPath;
+        }, ct);
 
     public async Task<SyncLikeResponse> ApplyLikeAsync(SyncLikeRequest request, CancellationToken ct)
     {

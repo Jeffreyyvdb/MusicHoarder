@@ -46,6 +46,14 @@ public sealed class LyricsTimingProbe(
     IOptionsMonitor<LyricsTimingOptions> options,
     ILogger<LyricsTimingProbe> logger)
 {
+    /// <summary>
+    /// Recorded on every shift this probe makes (<see cref="SongMetadata.LyricsSyncShiftProbeVersion"/>). Raise it
+    /// whenever a change to how the probe decides on a shift means the shifts made before need looking at again:
+    /// <see cref="LyricsProbeShiftRepair"/> takes back the shifts of every version before
+    /// <see cref="LyricsProbeShiftRepair.FirstSoundProbeVersion"/>.
+    /// </summary>
+    public const int ShiftVersion = 1;
+
     /// <summary>True when the probe is switched on and transcription is configured.</summary>
     public bool IsAvailable => options.CurrentValue.EnableAiProbe && transcriber.IsConfigured;
 

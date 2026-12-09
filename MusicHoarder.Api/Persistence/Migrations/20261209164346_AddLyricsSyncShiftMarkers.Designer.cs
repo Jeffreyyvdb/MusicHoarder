@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261209080504_AddLyricsSyncShiftedAtUtc")]
-partial class _20261209080504_AddLyricsSyncShiftedAtUtc
+[Migration("20261209164346_AddLyricsSyncShiftMarkers")]
+partial class _20261209164346_AddLyricsSyncShiftMarkers
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2238,6 +2238,9 @@ partial class _20261209080504_AddLyricsSyncShiftedAtUtc
                     .HasColumnType("integer");
 
                 b.Property<int>("LyricsSyncProbeAttempts")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("LyricsSyncShiftProbeVersion")
                     .HasColumnType("integer");
 
                 b.Property<DateTime?>("LyricsSyncShiftedAtUtc")

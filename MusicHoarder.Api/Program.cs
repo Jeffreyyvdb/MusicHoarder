@@ -16,10 +16,16 @@ using Scalar.AspNetCore;
 
 // A one-off maintenance command runs against the same configuration and services, without starting the
 // web host or any background work. Its own arguments are not configuration.
-var maintenanceCommand = LyricsProbeShiftRepairCommand.Matches(args);
-var builder = WebApplication.CreateBuilder(maintenanceCommand ? [] : args);
-if (maintenanceCommand)
-    builder.Logging.SetMinimumLevel(LogLevel.Warning);
+LyricsProbeShiftRepairCommand.Arguments? maintenance = null;
+if (LyricsProbeShiftRepairCommand.Matches(args))
+{
+    if (!LyricsProbeShiftRepairCommand.TryParse(args, Console.Out, out var parsed))
+        return 2;
+    maintenance = parsed;
+}
+var builder = WebApplication.CreateBuilder(maintenance is null ? args : []);
+if (maintenance is not null)
+    LyricsProbeShiftRepairCommand.QuietLogging(builder.Services);
 
 // Raise the thread-pool floor before anything else starts. The pipeline workers run synchronous
 // TagLib file I/O (FileScanner, TagLibLibraryTagWriter) under high Parallel.ForEachAsync
@@ -73,10 +79,13 @@ builder.Services.AddOpenApi(options =>
 builder.Configuration.AddInstanceSettings();
 
 var app = builder.Build();
-if (maintenanceCommand)
+if (maintenance is not null)
 {
-    await app.LoadInstanceSettingsAsync();
-    return await LyricsProbeShiftRepairCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+    await using (app)
+    {
+        await app.LoadInstanceSettingsAsync();
+        return await LyricsProbeShiftRepairCommand.RunFromConsoleAsync(app.Services, maintenance);
+    }
 }
 
 // Observable instruments exist only once their owner is built, and nothing else asks for it.
