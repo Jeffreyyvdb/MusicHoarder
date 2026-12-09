@@ -1,5 +1,6 @@
 <script lang="ts">
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { isPlaybackBusy } from '#lib/playback-status.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { cn, mediaFocusRingClass } from '#lib/utils.ts';
@@ -29,6 +30,7 @@
       : 0
   );
   const canSeek = $derived(isActive && effectiveDuration > 0);
+  const isBuffering = $derived(isActive && isPlaybackBusy(playerStore.playbackStatus));
 
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
@@ -129,6 +131,12 @@
       class="bg-foreground absolute inset-0 origin-left rounded-full"
       style="transform: scaleX({progress})"
     ></div>
+    {#if isBuffering}
+      <span
+        aria-hidden="true"
+        class="mh-buffer-shimmer via-foreground/45 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-transparent to-transparent"
+      ></span>
+    {/if}
   </div>
   <div
     class={cn(

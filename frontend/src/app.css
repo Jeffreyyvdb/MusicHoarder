@@ -760,6 +760,29 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   }
 }
 
+/* Indeterminate buffering shimmer along the audio seek bar (MiniPlayer, Scrubber).
+   Under prefers-reduced-motion, replace the sweeping highlight with a static subtle opacity cue. */
+@keyframes mh-buffer-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.mh-buffer-shimmer {
+  animation: mh-buffer-shimmer 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mh-buffer-shimmer {
+    animation: none;
+    left: 0;
+    width: 100%;
+    transform: none;
+    opacity: 0.35;
+  }
+}
+
 /* Blend artwork/video into the document canvas that Safari uses for its chrome.
    This sits above the backdrop and below content, never over controls. */
 .mh-surface-edges {

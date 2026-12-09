@@ -1,11 +1,18 @@
 <script lang="ts">
-  import { FastForward, Pause, Play, Rewind, Shuffle } from '@lucide/svelte';
+  import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { mediaAppearance, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import Scrubber from './Scrubber.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import {
+    isPlaybackBusy,
+    playbackStatusLabel,
+    transportPlayAriaLabel,
+    type PlaybackStatus
+  } from '#lib/playback-status.ts';
   import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
 
   /**
@@ -75,6 +82,11 @@
   );
   const elapsed = $derived(isActive ? playerStore.currentTime : 0);
   const remaining = $derived(Math.max(0, duration - elapsed));
+  const effectiveStatus = $derived<PlaybackStatus>(
+    isActive ? playerStore.playbackStatus : isPlaying ? 'playing' : 'paused'
+  );
+  const isBusy = $derived(isPlaybackBusy(effectiveStatus));
+  const statusLabel = $derived(playbackStatusLabel(effectiveStatus));
 
   function formatTime(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -141,7 +153,18 @@
   >
     <span>{formatTime(elapsed)}</span>
     <span data-mh-capsules class="flex items-center justify-center gap-1.5">
-      {#if format}
+      {#if statusLabel}
+        <span
+          class={cn(
+            'inline-flex h-5 items-center rounded-full px-2 font-semibold',
+            effectiveStatus === 'failed'
+              ? 'bg-destructive/15 text-destructive-text'
+              : cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
+          )}
+        >
+          {statusLabel}
+        </span>
+      {:else if format}
         <!-- Label-colour text on the capsule: over Now Playing's coloured wash the 72% secondary
            tone on a 14% white fill lands near 4:1, short of what 12px text needs. -->
         <span
@@ -175,9 +198,13 @@
           blurAfterPointerClick(e);
           onPlayToggle();
         }}
-        aria-label={isPlaying ? 'Pause' : 'Play'}
+        aria-label={transportPlayAriaLabel(effectiveStatus)}
       >
-        {#if isPlaying}
+        {#if isBusy}
+          <PlaybackSpinner class="size-9" />
+        {:else if effectiveStatus === 'failed'}
+          <RotateCw class="size-9" strokeWidth={2} />
+        {:else if effectiveStatus === 'playing'}
           <Pause class="size-9" fill="currentColor" />
         {:else}
           <Play class="size-9 translate-x-0.5" fill="currentColor" />
@@ -240,9 +267,13 @@
           blurAfterPointerClick(e);
           onPlayToggle();
         }}
-        aria-label={isPlaying ? 'Pause' : 'Play'}
+        aria-label={transportPlayAriaLabel(effectiveStatus)}
       >
-        {#if isPlaying}
+        {#if isBusy}
+          <PlaybackSpinner class="size-11" />
+        {:else if effectiveStatus === 'failed'}
+          <RotateCw class="size-11" strokeWidth={2} />
+        {:else if effectiveStatus === 'playing'}
           <Pause class="size-11" fill="currentColor" />
         {:else}
           <Play class="size-11 translate-x-0.5" fill="currentColor" />
@@ -275,3 +306,6 @@
   {@render times()}
   {@render buttons()}
 {/if}
+<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+  {statusLabel ?? ''}
+</span>
