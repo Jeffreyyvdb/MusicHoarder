@@ -345,7 +345,10 @@ public class MusicEnricherOptions
     /// <summary>User-Agent sent to MusicBrainz (required by their policy). Include contact info.</summary>
     public string MusicBrainzUserAgent { get; set; } = "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)";
 
-    /// <summary>MusicBrainz rate limit (their policy is 1 request/second per app).</summary>
+    /// <summary>
+    /// MusicBrainz rate limit (their policy is 1 request/second per app). Requests go out strictly
+    /// spaced and slightly under this rate, because MusicBrainz enforces it with a sliding window.
+    /// </summary>
     [Range(1, 10)]
     public int MusicBrainzRequestsPerSecond { get; set; } = 1;
 
