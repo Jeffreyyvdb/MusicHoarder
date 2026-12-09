@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261209213333_AddSongNormalizedAlbumKeys")]
-partial class _20261209213333_AddSongNormalizedAlbumKeys
+[Migration("20261209215037_AddApnsDevices")]
+partial class _20261209215037_AddApnsDevices
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -360,6 +360,42 @@ partial class _20261209213333_AddSongNormalizedAlbumKeys
                 b.HasIndex("LastAttemptAtUtc", "Status");
 
                 b.ToTable("AlbumCoverFetchAttempts");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.ApnsDevice", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Environment")
+                    .HasColumnType("integer");
+
+                b.Property<int>("FailureCount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("LastDeliveredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Token")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "Token")
+                    .IsUnique();
+
+                b.ToTable("ApnsDevices");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.ArtistAlias", b =>
@@ -2299,12 +2335,6 @@ partial class _20261209213333_AddSongNormalizedAlbumKeys
                 b.Property<string>("NavidromeSongId")
                     .HasColumnType("text");
 
-                b.Property<string>("NormalizedAlbumKey")
-                    .HasColumnType("text");
-
-                b.Property<string>("NormalizedArtistKey")
-                    .HasColumnType("text");
-
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2518,8 +2548,6 @@ partial class _20261209213333_AddSongNormalizedAlbumKeys
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
-
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus", "NormalizedArtistKey", "NormalizedAlbumKey");
 
                 b.ToTable("Songs");
             });

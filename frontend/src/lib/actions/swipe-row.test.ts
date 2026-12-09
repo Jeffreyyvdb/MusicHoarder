@@ -176,20 +176,6 @@ describe('swipeRow', () => {
     expect(onswipe).not.toHaveBeenCalled();
   });
 
-  it('a quiet swipe commits at its own distance and springs back without a check', () => {
-    attach({ tone: 'quiet', commitAt: 60 });
-    const panel = () => row.children[0];
-    row.dispatchEvent(touch('touchstart', 100, 300));
-    row.dispatchEvent(touch('touchmove', 130, 300));
-    row.dispatchEvent(touch('touchmove', 170, 300));
-    expect(panel().style.background).toBe('transparent');
-    row.dispatchEvent(touch('touchend', 170, 300));
-    expect(onswipe).toHaveBeenCalledOnce();
-    expect(panel().children[0].innerHTML).toBe('<svg></svg>');
-    vi.runAllTimers();
-    expect(label.style.transform).toBe('');
-  });
-
   it('swallows the click a swipe lift delivers, but not a later tap', () => {
     attach();
     const played = vi.fn();

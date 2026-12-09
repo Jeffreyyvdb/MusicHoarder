@@ -65,6 +65,26 @@ public class RequestRateGateTests
     }
 
     [Fact]
+    public async Task A_caller_let_through_late_does_not_shorten_the_next_callers_wait()
+    {
+        var clock = new LateTimerClock();
+        var sut = new RequestRateGate(clock);
+        var interval = TimeSpan.FromSeconds(1);
+
+        await sut.WaitAsync(interval, CancellationToken.None);
+        var first = clock.GetUtcNow();
+        // The second caller's delay ends late, as it does on a busy machine.
+        clock.NextOvershoot = TimeSpan.FromMilliseconds(400);
+        await sut.WaitAsync(interval, CancellationToken.None);
+        var second = clock.GetUtcNow();
+        await sut.WaitAsync(interval, CancellationToken.None);
+        var third = clock.GetUtcNow();
+
+        Assert.Equal(TimeSpan.FromMilliseconds(1400), second - first);
+        Assert.True(third - second >= interval, $"the third caller went through {(third - second).TotalMilliseconds}ms after the second");
+    }
+
+    [Fact]
     public async Task Cancellation_WhileWaitingForASlot_Throws()
     {
         var sut = new RequestRateGate();
@@ -72,5 +92,30 @@ public class RequestRateGateTests
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.WaitAsync(requestsPerSecond: 1, cts.Token));
+    }
+
+    /// <summary>A clock that only moves when a delay runs: each delay moves it its full length, plus <see cref="NextOvershoot"/> once.</summary>
+    private sealed class LateTimerClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public TimeSpan NextOvershoot { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _now += dueTime + NextOvershoot;
+            NextOvershoot = TimeSpan.Zero;
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
+            return new FiredTimer();
+        }
+
+        private sealed class FiredTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }
