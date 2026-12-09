@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261209210053_AddSongNormalizedAlbumKeys")]
-partial class _20261209210053_AddSongNormalizedAlbumKeys
+[Migration("20261209213333_AddSongNormalizedAlbumKeys")]
+partial class _20261209213333_AddSongNormalizedAlbumKeys
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -764,6 +764,9 @@ partial class _20261209210053_AddSongNormalizedAlbumKeys
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
 
+                b.Property<long?>("ReplyToMessageId")
+                    .HasColumnType("bigint");
+
                 b.Property<Guid>("SenderUserId")
                     .HasColumnType("uuid");
 
@@ -778,6 +781,8 @@ partial class _20261209210053_AddSongNormalizedAlbumKeys
                     .HasColumnType("uuid");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
 
@@ -3746,6 +3751,11 @@ partial class _20261209210053_AddSongNormalizedAlbumKeys
                     .HasForeignKey("ConversationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("MusicHoarder.Api.Persistence.ChatMessage", null)
+                    .WithMany()
+                    .HasForeignKey("ReplyToMessageId")
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.HasOne("MusicHoarder.Api.Persistence.SongShare", "Share")
                     .WithMany()

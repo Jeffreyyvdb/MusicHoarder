@@ -1040,6 +1040,11 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            entity.HasOne<ChatMessage>()
+                .WithMany()
+                .HasForeignKey(e => e.ReplyToMessageId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             // Shares are revoked, never deleted; SetNull only guards the FK.
             entity.HasOne(e => e.Share)
                 .WithMany()
