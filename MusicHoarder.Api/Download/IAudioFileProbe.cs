@@ -21,13 +21,20 @@ public readonly record struct AudioProbeResult(int DurationMs);
 public interface IAudioFileProbe
 {
     /// <summary>Returns null when the file cannot be opened or parsed as audio.</summary>
-    AudioProbeResult? Probe(string path);
+    Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default);
 }
 
 public sealed class TagLibAudioFileProbe(ILogger<TagLibAudioFileProbe> logger) : IAudioFileProbe
 {
-    public AudioProbeResult? Probe(string path)
+    public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(() => ProbeSync(path, ct), ct);
+    }
+
+    private AudioProbeResult? ProbeSync(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         try
         {
             using var file = TagLib.File.Create(path);
@@ -38,7 +45,7 @@ public sealed class TagLibAudioFileProbe(ILogger<TagLibAudioFileProbe> logger) :
                 LogSanitizer.ForLog(path), file.MimeType);
             return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "TagLib could not read {Path}", LogSanitizer.ForLog(path));
             return null;
@@ -56,12 +63,12 @@ public sealed class FallbackAudioFileProbe(
     IAudioFileProbe fallback,
     ILogger<FallbackAudioFileProbe> logger) : IAudioFileProbe
 {
-    public AudioProbeResult? Probe(string path)
+    public async Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
     {
-        if (primary.Probe(path) is { DurationMs: > 0 } read)
+        if (await primary.ProbeAsync(path, ct) is { DurationMs: > 0 } read)
             return read;
 
-        if (fallback.Probe(path) is not { DurationMs: > 0 } second)
+        if (await fallback.ProbeAsync(path, ct) is not { DurationMs: > 0 } second)
             return null;
         logger.LogWarning("Audio probe: TagLib could not read {Path}, ffprobe reads it as {DurationMs} ms of audio",
             LogSanitizer.ForLog(path), second.DurationMs);
@@ -78,10 +85,12 @@ public sealed class FfprobeAudioFileProbe(IOptions<MusicEnricherOptions> options
     /// <summary>Longer than any track; a larger reading is a broken header, not a song.</summary>
     internal static readonly TimeSpan MaxPlausibleDuration = TimeSpan.FromHours(24);
 
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    internal TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    public AudioProbeResult? Probe(string path)
+    public async Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+
         var psi = new ProcessStartInfo(FfmpegPcmDecoder.FfprobePath(options.Value))
         {
             RedirectStandardOutput = true,
@@ -99,27 +108,49 @@ public sealed class FfprobeAudioFileProbe(IOptions<MusicEnricherOptions> options
 
         try
         {
-            using var process = Process.Start(psi)!;
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(Timeout))
+            using var process = Process.Start(psi);
+            if (process is null)
+                return null;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(ProbeTimeout);
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
+            try
             {
-                try { process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) { } // exited meanwhile
+                await process.WaitForExitAsync(timeoutCts.Token);
+                var stdout = await stdoutTask;
+                var stderr = await stderrTask;
+                var result = ResultFromProbe(stdout);
+                if (result is null)
+                    logger.LogWarning("ffprobe could not read {Path} as audio: {Errors}",
+                        LogSanitizer.ForLog(path), stderr.Trim());
+                return result;
+            }
+            catch (OperationCanceledException)
+            {
+                TryKill(process);
+                _ = stdoutTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                _ = stderrTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                if (ct.IsCancellationRequested)
+                    throw;
                 logger.LogWarning("ffprobe took too long reading {Path}", LogSanitizer.ForLog(path));
                 return null;
             }
-            var result = ResultFromProbe(stdout.GetAwaiter().GetResult());
-            if (result is null)
-                logger.LogWarning("ffprobe could not read {Path} as audio: {Errors}",
-                    LogSanitizer.ForLog(path), stderr.GetAwaiter().GetResult().Trim());
-            return result;
         }
         catch (Win32Exception ex)
         {
             logger.LogWarning(ex, "ffprobe not found; install ffmpeg or set MusicEnricher:FfmpegPath");
             return null;
         }
+    }
+
+    private static void TryKill(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { } // exited meanwhile
+        catch (Win32Exception) { } // already exiting or inaccessible
     }
 
     /// <summary>
