@@ -28,6 +28,12 @@
     /** Red label — a destructive action (put it last, in its own section). */
     destructive?: boolean;
     disabled?: boolean;
+    /**
+     * In-flight async action state: keeps the button focusable with `aria-disabled="true"` and
+     * `aria-busy="true"` instead of native `disabled`, so the browser does not drop focus to
+     * `document.body` while the request runs.
+     */
+    busy?: boolean;
     /** The current item of a list used as navigation (the md+ Settings pane list). */
     selected?: boolean;
   };
@@ -47,15 +53,21 @@
     chevron = false,
     destructive = false,
     disabled = false,
+    busy = false,
     selected = false,
     class: className,
     ...restProps
   }: Props = $props();
 
+  function suppressClick(event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   // <a> when it navigates, <button> when it acts, a plain <div> when it only shows something (a
   // switch row: the Switch in `trailing` is the control, not the row).
   const tag = $derived(href && !disabled ? 'a' : onclick ? 'button' : 'div');
-  const interactive = $derived(tag !== 'div' && !disabled);
+  const interactive = $derived(tag !== 'div' && !disabled && !busy);
 </script>
 
 <!--
@@ -74,20 +86,24 @@
   bind:this={ref}
   data-slot="grouped-list-row"
   data-selected={selected || undefined}
-  href={tag === 'a' ? href : undefined}
+  href={tag === 'a' && !busy ? href : undefined}
   type={tag === 'button' ? 'button' : undefined}
-  disabled={tag === 'button' ? disabled : undefined}
-  aria-disabled={disabled || undefined}
+  disabled={tag === 'button' ? (busy ? undefined : disabled) : undefined}
+  aria-disabled={busy || disabled ? 'true' : undefined}
+  aria-busy={busy ? 'true' : undefined}
   aria-current={selected && tag === 'a' ? 'page' : undefined}
-  onclick={disabled ? undefined : onclick}
+  onclick={disabled ? undefined : busy ? suppressClick : onclick}
   class={cn(
     'group/grouped-row relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left focus-visible:outline-hidden',
     sublabel ? 'min-h-14' : 'min-h-11',
     'after:bg-separator after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden',
-    interactive &&
-      'active:bg-accent focus-visible:ring-ring hover:bg-accent cursor-pointer transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-inset',
+    tag !== 'div' &&
+      !disabled &&
+      'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-inset',
+    interactive && 'active:bg-accent hover:bg-accent cursor-pointer transition-colors duration-100',
     selected && 'bg-sidebar-accent hover:bg-sidebar-accent',
-    disabled && 'cursor-not-allowed',
+    (disabled || busy) && 'cursor-not-allowed',
+    busy && 'opacity-50',
     className
   )}
   {...restProps}

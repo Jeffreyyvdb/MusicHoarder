@@ -32,6 +32,7 @@
   import { formatDate } from '#lib/formatters.ts';
   import { coverUrlForSongId } from './song-cover';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -57,6 +58,11 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
   let configured = $state(true);
+  let queueContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => queueContainer,
+    items: () => offenderIds
+  });
 
   // Invoke via untrack() so this effect tracks `loading`/`offenders` only, not
   // the `oncount` prop identity — see the note in InboxTagReviewV2 for why
@@ -188,6 +194,7 @@
   let reenriching = $state<number | null>(null);
   async function reenrich(songId: number) {
     if (reenriching != null) return;
+    queueFocus.capture({ itemKey: songId, control: 'resolve' });
     reenriching = songId;
     try {
       const r = await enrichSong(songId, true);
@@ -206,12 +213,14 @@
       });
     } finally {
       reenriching = null;
+      await queueFocus.restore();
     }
   }
 
   let dismissing = $state<number | null>(null);
   async function dismissFlag(item: QualitySongRow) {
     if (dismissing != null || reenriching != null) return;
+    queueFocus.capture({ itemKey: item.songId });
     dismissing = item.songId;
     try {
       await dismissQualitySongFlag(item.songId);
@@ -230,6 +239,7 @@
       });
     } finally {
       dismissing = null;
+      await queueFocus.restore();
     }
   }
 
@@ -319,6 +329,7 @@
     size="icon"
     aria-label="Refresh AI grades"
     title="Refresh"
+    data-queue-fallback=""
     onclick={() => void load()}
   >
     <RefreshCw />
@@ -343,14 +354,16 @@
      disabled, rather than offering one action and swapping it for the other. -->
 {#snippet resolveAction(songId: number, cls: string, iconCls: string)}
   {#if reviewable(songId)}
-    <Button href={reviewHref(songId)} class={cls}>
+    <Button href={reviewHref(songId)} class={cls} data-queue-focus="resolve">
       <span class="truncate">Open in review</span>
       <ChevronRight class={iconCls} />
     </Button>
   {:else}
     <Button
       class={cls}
-      disabled={!(songId in liveStatus) || reenriching != null}
+      data-queue-focus="resolve"
+      disabled={!(songId in liveStatus)}
+      busy={reenriching != null}
       onclick={() => void reenrich(songId)}
     >
       {#if reenriching === songId}<Loader2 class="{iconCls} animate-spin" />{:else}<RefreshCw
@@ -407,7 +420,11 @@
 {#if compact}
   {#if selected}
     <!-- ── Phone: the pushed verdict, a grouped page ─────────────────────────────── -->
-    <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
+    <div
+      bind:this={queueContainer}
+      data-queue-root=""
+      class="bg-background-grouped flex min-h-0 flex-1 flex-col"
+    >
       <ScrollArea
         bind:viewportRef={detailScroller}
         class="min-h-0 flex-1"
@@ -435,7 +452,11 @@
                 dprCap={3}
               />
               <div class="min-w-0 flex-1">
-                <h2 class="text-headline line-clamp-2 break-words">
+                <h2
+                  tabindex="-1"
+                  data-queue-detail-heading=""
+                  class="text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden"
+                >
                   {selected.title ?? selected.fileName}
                 </h2>
                 {#if selected.artist}
@@ -498,7 +519,8 @@
         <Button
           variant="ghost"
           class="text-body h-11 rounded-full px-3"
-          disabled={dismissing != null || reenriching != null}
+          busy={dismissing != null || reenriching != null}
+          data-queue-focus="dismiss"
           onclick={() => void dismissFlag(selected)}
         >
           {#if dismissing === selected.songId}
@@ -517,7 +539,7 @@
     </div>
   {:else}
     <!-- ── Phone: the list ───────────────────────────────────────────────────────── -->
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
       <ScrollArea
         bind:viewportRef={listScroller}
         class="min-h-0 flex-1"
@@ -534,7 +556,7 @@
   {/if}
 {:else}
   <!-- ── Desktop: list pane + detail pane ──────────────────────────────────────────── -->
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
     <PageToolbarV2 title="AI flagged" {meta} actions={refreshAction} />
     {#if !loading && (error || offenders.length === 0)}
       <ScrollArea class="min-h-0 flex-1">
@@ -569,7 +591,13 @@
             >
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                  <h2 class="text-[14px] font-semibold">AI flagged</h2>
+                  <h2
+                    tabindex="-1"
+                    data-queue-detail-heading=""
+                    class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
+                  >
+                    AI flagged
+                  </h2>
                   <span
                     class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums"
                   >
@@ -675,7 +703,8 @@
               </Button>
               <Button
                 variant="outline"
-                disabled={dismissing != null || reenriching != null}
+                busy={dismissing != null || reenriching != null}
+                data-queue-focus="dismiss"
                 onclick={() => void dismissFlag(selected)}
                 class="gap-1.5"
               >
