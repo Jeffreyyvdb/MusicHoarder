@@ -255,11 +255,23 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: sidecars/spotiflac/requirements.txt
+          cache-dependency-path: |
+            sidecars/spotiflac/requirements.txt
+            requirements-python-dev.txt
 
       - name: Install spotiflac dependencies
         if: steps.tree.outputs.exists != 'true'
-        run: pip install -r sidecars/spotiflac/requirements.txt
+        run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
+
+      - name: Lint and format check spotiflac (ruff)
+        if: steps.tree.outputs.exists != 'true'
+        run: |
+          ruff check sidecars/spotiflac
+          ruff format --check sidecars/spotiflac
+
+      - name: Type check spotiflac (mypy)
+        if: steps.tree.outputs.exists != 'true'
+        run: mypy sidecars/spotiflac
 
       - name: Test spotiflac
         if: steps.tree.outputs.exists != 'true'
