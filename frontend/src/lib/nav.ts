@@ -268,8 +268,8 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'inbox',
     label: 'Inbox',
     href: '/inbox',
-    // The same path as the Tag review queue: a bare /inbox is the hub list on a phone and the first
-    // queue on a desktop. isInboxHub() is what tells the two apart.
+    // A bare /inbox is the hub list of queues; each queue carries ?tab=. isInboxHub() tells the
+    // two apart.
     hub: '/inbox',
     icon: Inbox,
     items: [
@@ -650,13 +650,11 @@ export function resolveNav(url: ReadonlyURL): NavMatch | null {
 }
 
 /**
- * True when a URL is the Inbox hub — the list of queues a phone shows at a bare /inbox — rather
- * than one of the queues.
+ * True when a URL is the Inbox hub — the list of queues shown at a bare /inbox on every screen
+ * size — rather than one of the queues.
  *
  * `?song=` counts as a queue even without `?tab=`: `/inbox?song=<id>` is a live deep link into
  * Tag review (the track timeline builds one), and treating it as the hub would drop the song.
- * Desktop semantics are unchanged — resolveNav still reads a bare /inbox as Tag review, because a
- * desktop has room to open on the first queue itself.
  */
 export function isInboxHub(url: ReadonlyURL): boolean {
   return (
@@ -757,15 +755,6 @@ export function tabsFor(user: NavAudience): NavTab[] {
   return canRequestMusic(user) ? FULL_TABS : LISTENER_TABS;
 }
 
-/**
- * Legacy helper retained for callers/tests: under Option A no audience uses group-hub bottom tabs
- * (Inbox / Add / Manage live in the Account drawer on mobile and the Server & Pipeline footer on
- * desktop).
- */
-export function usesGroupTabs(_user: NavAudience): boolean {
-  return false;
-}
-
 /** A tab by id, whatever the audience. */
 export function findTab(id: string): NavTab | null {
   return ALL_TABS.find((t) => t.id === id) ?? null;
@@ -841,12 +830,10 @@ export function tabFor(
     return tabs.includes(CHATS_TAB) ? CHATS_TAB : null;
   }
 
-  // A route outside this account's visible nav groups (e.g. a member's /settings): keep the
-  // active tab if one pushed it, otherwise leave unowned (null).
+  // A route outside this account's visible nav groups (e.g. a member's /settings) stays unowned:
+  // no tab stack records it, and the tab that pushed it stays lit.
   const inVisibleGroup = navGroupsFor(user).some((g) => g.id === match.group.id);
-  if (!inVisibleGroup) {
-    return null;
-  }
+  if (!inVisibleGroup) return null;
 
   // Stay on the tab that pushed this view.
   if (active) return active;
@@ -970,12 +957,12 @@ export function surfaceFor(url: ReadonlyURL, isCompact: boolean): 'plain' | 'gro
 
   // The merge queues (artist names, albums) are decision cards on the grouped background at every
   // width. The other queues are plain lists — master-detail on a desktop — but on a phone their
-  // pushed detail (a song or a duplicate group) is a grouped page of its own, and the Inbox hub
-  // only exists on a phone at all.
+  // pushed detail (a song or a duplicate group) is a grouped page of its own. The Inbox hub is
+  // grouped at every width.
   const tab = url.searchParams.get('tab');
   if (tab === 'artists' || tab === 'albums') return 'grouped';
-  if (!isCompact) return 'plain';
   if (isInboxHub(url)) return 'grouped';
+  if (!isCompact) return 'plain';
   const detail = tab === 'dupes' ? param(url, 'group') : param(url, 'song');
   return detail ? 'grouped' : 'plain';
 }

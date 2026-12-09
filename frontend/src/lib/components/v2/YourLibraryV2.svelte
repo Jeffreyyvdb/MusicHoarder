@@ -33,7 +33,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     availableLibraryFilters,
-    buildLibraryFeed,
     isLibrarySort,
     LIBRARY_FILTER_LABELS,
     LIBRARY_SORT_KEYS,
@@ -52,6 +51,7 @@
   } from '#lib/library-feed.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -123,19 +123,7 @@
     return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
   }
 
-  // Build & query the unified Library feed. Touch `songsStore.playsShown` so live plays re-order Recents.
-  const feed = $derived.by(() => {
-    void songsStore.playsShown;
-    return buildLibraryFeed({
-      isAdmin: admin,
-      trackListSongs: songsStore.trackListSongs,
-      albums: songsStore.albums,
-      artists: songsStore.leadArtistGroups,
-      playlists: playlistsStore.playlists,
-      songsById: songsStore.songsById,
-      playStatsOf: (s) => songsStore.playStatsOf(s)
-    });
-  });
+  const feed = $derived(libraryFeedStore.feedFor(admin));
 
   const filterPills = $derived(
     availableLibraryFilters({ isAdmin: admin, hasSynced: feed.hasSynced })

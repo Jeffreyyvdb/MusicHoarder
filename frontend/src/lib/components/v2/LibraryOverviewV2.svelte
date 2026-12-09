@@ -30,7 +30,7 @@
   } from '#lib/api-client.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
-  import { buildLibraryFeed, compareLibraryItems } from '#lib/library-feed.ts';
+  import { compareLibraryItems } from '#lib/library-feed.ts';
   import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
   import { albumHref } from '#lib/library/last-played.ts';
   import { overviewDailySeed } from '#lib/library/overview-seed.ts';
@@ -41,6 +41,7 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -124,19 +125,7 @@
       : 'Pipeline running';
   });
 
-  // Shared Library feed powers Quick-Resume tiles & mixed Recents shelf without duplicating logic.
-  const libraryFeed = $derived.by(() => {
-    void songsStore.playsShown;
-    return buildLibraryFeed({
-      isAdmin: admin,
-      trackListSongs,
-      albums: allAlbums,
-      artists: artistGroups,
-      playlists,
-      songsById: songsStore.songsById,
-      playStatsOf: (s) => songsStore.playStatsOf(s)
-    });
-  });
+  const libraryFeed = $derived(libraryFeedStore.feedFor(admin));
 
   // ── daily deterministic order that stays stable across navigation & refetches ──
   const seed = $derived(overviewDailySeed(user?.id));

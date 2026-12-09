@@ -31,18 +31,14 @@
   import { navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-  import {
-    buildLibraryFeed,
-    queryLibraryFeed,
-    toggleLibraryFilter,
-    type LibraryFilter
-  } from '#lib/library-feed.ts';
+  import { queryLibraryFeed, toggleLibraryFilter, type LibraryFilter } from '#lib/library-feed.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { inboxCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
@@ -66,6 +62,7 @@
   const canDiscover = $derived(navGroups.some((g) => g.id === 'add'));
   const canChats = $derived(navGroups.some((g) => g.id === 'chats'));
   const showServerFooter = $derived(admin || demo);
+  const showRequestsLink = $derived(!showServerFooter && canAddFromLink);
 
   const settingsItem = $derived(
     navGroups.flatMap((g) => g.items).find((item) => item.id === 'settings') ?? null
@@ -117,18 +114,7 @@
   let libraryFilter = $state<LibraryFilter | null>(null);
   let newPlaylistOpen = $state(false);
 
-  const libraryFeed = $derived.by(() => {
-    void songsStore.playsShown;
-    return buildLibraryFeed({
-      isAdmin: admin,
-      trackListSongs: songsStore.trackListSongs,
-      albums: songsStore.albums,
-      artists: songsStore.leadArtistGroups,
-      playlists: playlistsStore.playlists,
-      songsById: songsStore.songsById,
-      playStatsOf: (s) => songsStore.playStatsOf(s)
-    });
-  });
+  const libraryFeed = $derived(libraryFeedStore.feedFor(admin));
 
   const sidebarLibrary = $derived(
     queryLibraryFeed(libraryFeed, {
@@ -519,7 +505,7 @@
     </Sidebar.Content>
 
     <!-- Footer: Collapsed Server & Pipeline control (Admin/Demo) + Storage + Settings -->
-    {#if showServerFooter || settingsItem}
+    {#if showServerFooter || showRequestsLink || settingsItem}
       <Sidebar.Footer class="border-sidebar-border gap-1.5 border-t px-2 pt-2 pb-2.5">
         {#if showServerFooter}
           <div class="flex flex-col gap-0.5">
@@ -675,6 +661,27 @@
               </div>
             {/if}
           </div>
+        {/if}
+
+        {#if showRequestsLink}
+          <a
+            href="/add"
+            data-mh-nav-item=""
+            data-active={addActive || undefined}
+            aria-current={addActive ? 'page' : undefined}
+            class={cn(
+              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
+              'text-sidebar-foreground hover:bg-sidebar-accent',
+              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
+              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
+            )}
+          >
+            <Download
+              class={cn('size-4 shrink-0', addActive ? 'text-primary' : 'text-muted-foreground')}
+              aria-hidden="true"
+            />
+            <span class="text-nav flex-1 truncate">Add &amp; Sources</span>
+          </a>
         {/if}
 
         {#if admin && storage}

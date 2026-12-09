@@ -13,7 +13,6 @@ import {
   surfaceFor,
   tabFor,
   tabsFor,
-  usesGroupTabs,
   type NavGroupId
 } from './nav';
 
@@ -449,15 +448,6 @@ describe('a member who may request music', () => {
     expect(tabsFor(user).map((t) => t.id)).toEqual(tabs);
   });
 
-  it.each([
-    ['admin', admin, false],
-    ['demo', demo, false],
-    ['member', member, false],
-    ['requester', requester, false]
-  ] as const)('%s: usesGroupTabs is %s', (_name, user, expected) => {
-    expect(usesGroupTabs(user)).toBe(expected);
-  });
-
   it('gets Discover, Following and Wishlist in Add, never Spotify or Playlist sync', () => {
     const add = navGroupsFor(requester).find((g) => g.id === 'add');
     expect(add?.items.map((i) => i.id)).toEqual(['discover', 'following', 'wishlist']);
@@ -808,9 +798,9 @@ describe('surfaceFor', () => {
     }
   });
 
-  it('groups the Inbox hub only where it exists: on a phone', () => {
+  it('groups the Inbox hub at every width', () => {
     expect(surfaceFor(url('/inbox'), true)).toBe('grouped');
-    expect(surfaceFor(url('/inbox'), false)).toBe('plain');
+    expect(surfaceFor(url('/inbox'), false)).toBe('grouped');
   });
 
   it("follows the Inbox queues' own backgrounds", () => {

@@ -60,7 +60,7 @@
     SegmentedControl,
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
-  import { isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { canChangeServer, changeServer } from '#lib/native/shell.ts';
@@ -93,6 +93,7 @@
   const admin = $derived(isAdmin(user));
   const demo = $derived(isDemo(user));
   const showServerSection = $derived(admin || demo);
+  const showRequestsSection = $derived(!showServerSection && canRequestMusic(user));
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
   const pipelineSublabel = $derived.by(() => {
     if (!pipelineRunning) return undefined;
@@ -303,6 +304,17 @@
             onclick={close}
             icon={SlidersHorizontal}
             label="Manage"
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
+      {#if showRequestsSection}
+        <GroupedList.Section header="Requests">
+          <GroupedList.Row
+            href="/add"
+            onclick={close}
+            icon={Download}
+            label="Add & Sources"
             chevron
           />
         </GroupedList.Section>
