@@ -1,17 +1,13 @@
+using MusicHoarder.Api.Jobs;
+
 namespace MusicHoarder.Api.Quality;
 
 /// <summary>Thread-safe snapshot of the current AI grading run (manual batch or auto sweep).</summary>
 public class QualityGradingProgressTracker
 {
-    private Guid _runId;
-    private int _total;
-    private int _processed;
+    private readonly RunProgressCore _core = new();
     private int _graded;
     private int _skipped;
-    private int _failed;
-    private bool _isComplete;
-    private DateTime _startedAt;
-    private DateTime? _completedAt;
 
     // Last grading error, kept independent of the per-cycle counters so it survives across runs
     // (the auto-sweep starts a new cycle each pass). Cleared on the next successful grade.
@@ -19,53 +15,32 @@ public class QualityGradingProgressTracker
 
     public QualityGradingState? GetCurrent()
     {
-        var id = _runId;
-        if (id == Guid.Empty) return null;
+        if (!_core.TryGetSnapshot(out var s)) return null;
         return new QualityGradingState(
-            id, _total, _processed, _graded, _skipped, _failed, _isComplete, _startedAt, _completedAt);
+            s.RunId, s.Total, s.Processed, _graded, _skipped, s.Failed, s.IsComplete, s.StartedAt, s.CompletedAt);
     }
 
     public void StartCycle(Guid runId, int total)
     {
-        _runId = runId;
-        _total = total;
-        _processed = 0;
+        _core.Start(runId, total);
         _graded = 0;
         _skipped = 0;
-        _failed = 0;
-        _isComplete = false;
-        _startedAt = DateTime.UtcNow;
-        _completedAt = null;
     }
 
-    public void AddToTotal(int count) => Interlocked.Add(ref _total, count);
+    public void AddToTotal(int count) => _core.AddToTotal(count);
 
     public void IncrementGraded()
     {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _graded);
+        _core.IncrementOutcome(ref _graded);
         // A fresh success means grading works again — clear any lingering error.
         Interlocked.Exchange(ref _lastError, null);
     }
 
-    public void IncrementSkipped()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _skipped);
-    }
+    public void IncrementSkipped() => _core.IncrementOutcome(ref _skipped);
 
-    public void IncrementFailed()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _failed);
-    }
+    public void IncrementFailed() => _core.IncrementFailed();
 
-    public void CompleteCycle(Guid runId)
-    {
-        if (_runId != runId) return;
-        _isComplete = true;
-        _completedAt = DateTime.UtcNow;
-    }
+    public void CompleteCycle(Guid runId) => _core.Complete(runId);
 
     /// <summary>Records the most recent grading failure so the UI can surface why grading stalled.</summary>
     public void RecordError(string code, string? message) =>

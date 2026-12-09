@@ -41,12 +41,12 @@ public static partial class MetadataQualityHeuristics
     }
 
     [GeneratedRegex(@"^(unknown(\s+(artist|album|title))?|untitled|various\s+artists|n/?a)$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase)]
+        RegexOptions.IgnoreCase)]
     private static partial Regex PlaceholderPattern();
 
-    [GeneratedRegex(@"^(track\s*)?\d{1,3}$", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(track\s*)?\d{1,3}$", RegexOptions.IgnoreCase)]
     private static partial Regex TrackNumberPattern();
 
-    [GeneratedRegex(@"(https?://|www\.)", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(https?://|www\.)", RegexOptions.IgnoreCase)]
     private static partial Regex UrlPattern();
 }
