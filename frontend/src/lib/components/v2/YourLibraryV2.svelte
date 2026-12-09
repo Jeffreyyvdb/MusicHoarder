@@ -1,8 +1,8 @@
 <script lang="ts" module>
   // Survive the unmount while an album or artist is open, so Back restores the search and the
-  // scroll position.
+  // scroll position. Scroll is kept per URL (the filter is in it): each view has its own place.
   let rememberedQuery = '';
-  let rememberedScrollTop = 0;
+  const rememberedScrollTop = new Map<string, number>();
 </script>
 
 <script lang="ts">
@@ -110,12 +110,12 @@
     const el = viewport;
     if (!el || isLoading || scrollRestored) return;
     scrollRestored = true;
-    el.scrollTop = rememberedScrollTop;
+    el.scrollTop = rememberedScrollTop.get(untrack(() => page.url.search)) ?? 0;
   });
   $effect(() => {
     const el = viewport;
     if (!el) return;
-    const save = () => (rememberedScrollTop = el.scrollTop);
+    const save = () => rememberedScrollTop.set(page.url.search, el.scrollTop);
     el.addEventListener('scroll', save, { passive: true });
     return () => el.removeEventListener('scroll', save);
   });

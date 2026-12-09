@@ -116,10 +116,6 @@
 
   // Ambient live pipeline pill: admin only, visible ONLY while a pipeline job is running.
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
-  const pipelineStatusLabel = $derived.by(() => {
-    const remaining = pipelineOverlay.activeStageRemaining;
-    return remaining ? `Pipeline running · ${remaining.toLocaleString()} left` : 'Pipeline running';
-  });
 
   const libraryFeed = $derived(libraryFeedStore.feedFor(admin));
 
@@ -250,7 +246,13 @@
   const showRecents = $derived(effectiveFilter === 'all' || effectiveFilter === 'recents');
   const showPlaylists = $derived(effectiveFilter === 'all' || effectiveFilter === 'playlists');
   const showDiscover = $derived(effectiveFilter === 'all' || effectiveFilter === 'discover');
-  const showLocal = $derived(admin && effectiveFilter === 'local');
+  // Under All, the Local summary stands in for the shelves while nothing is built yet, so an admin
+  // whose only files are awaiting review still sees them and the way to review them.
+  const showLocal = $derived(
+    admin &&
+      (effectiveFilter === 'local' ||
+        (effectiveFilter === 'all' && builtSongs.length === 0 && libraryFeed.localTrackCount > 0))
+  );
 
   // ── playback ────────────────────────────────────────────────────────────────
   function fallbackArtist(s: ApiSong): string {
@@ -357,7 +359,7 @@
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
             ></span>
-            <span class="truncate">{pipelineStatusLabel}</span>
+            <span class="truncate">Pipeline running</span>
             <ChevronRight class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
           </a>
         </div>

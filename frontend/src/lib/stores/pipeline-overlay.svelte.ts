@@ -131,26 +131,6 @@ function remainingTotal(): number {
   return Math.max(0, target - processedTotal());
 }
 
-/**
- * Tracks the first running stage still has to process, from the live stream's counters. Build
- * gets no number: only matched tracks are built, so discovered minus built is not what is left.
- */
-function activeStageRemainingValue(): number | null {
-  if (!snapshot) return null;
-  const counters = [
-    ['scan', snapshot.scanned],
-    ['fingerprint', snapshot.fingerprinted],
-    ['enrich', snapshot.enriched]
-  ] as const;
-  for (const [key, done] of counters) {
-    if (isStatusRunning(snapshot[key]?.status)) {
-      const left = snapshot.discovered - done;
-      return left > 0 ? left : null;
-    }
-  }
-  return null;
-}
-
 function etaSecondsValue(): number | null {
   const rate = overallRate();
   if (rate <= 0) return null;
@@ -439,10 +419,6 @@ export const pipelineOverlay = {
   /** Each file traverses 4 stages — remaining is (discovered * 4) - processed. */
   get remaining() {
     return remainingTotal();
-  },
-  /** Tracks left in the running scan, fingerprint or enrich stage; `null` when unknown. */
-  get activeStageRemaining(): number | null {
-    return activeStageRemainingValue();
   },
   /** Returns ETA in seconds, or `null` if rate is unknown or zero. */
   get etaSeconds(): number | null {

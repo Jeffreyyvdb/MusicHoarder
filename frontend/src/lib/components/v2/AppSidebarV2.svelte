@@ -159,7 +159,6 @@
 
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
   const indexing = $derived(admin && pipelineOverlay.isAnyRunning);
-  const queueRemaining = $derived(indexing ? pipelineOverlay.activeStageRemaining : null);
   const inbox = $derived(inboxCounts());
   const inboxPending = $derived(showServerFooter ? (inbox.total ?? 0) : 0);
 
@@ -604,11 +603,6 @@
                       class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
                       aria-hidden="true"
                     ></span>
-                    {#if queueRemaining}
-                      <span class="text-muted-foreground text-nav-count tabular-nums">
-                        {queueRemaining.toLocaleString()}
-                      </span>
-                    {/if}
                   {/if}
                 </a>
 
