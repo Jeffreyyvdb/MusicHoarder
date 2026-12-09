@@ -119,6 +119,17 @@ export function quoteText(message: ChatMessage): string {
   return 'Message';
 }
 
+/**
+ * The line over a reply's quote, said from where you sit in a one-to-one chat: "You replied",
+ * "Replied to you". Null for a message that quotes nothing.
+ */
+export function replyCaption(message: ChatMessage): string | null {
+  const quoted = message.replyTo;
+  if (!quoted) return null;
+  if (message.mine) return quoted.mine ? 'You replied to yourself' : 'You replied';
+  return quoted.mine ? 'Replied to you' : 'Replied to themselves';
+}
+
 /** A conversation's name: the other people in it, or who it was with once they are gone. */
 export function conversationTitle(conversation: Pick<ChatConversation, 'members'>): string {
   const names = conversation.members.map((m) => m.name);
