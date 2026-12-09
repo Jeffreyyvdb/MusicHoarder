@@ -144,8 +144,12 @@ describe('a catalog track', () => {
     expect(notePlayed).not.toHaveBeenCalled();
   });
 
-  it('never loads the decoded stream, whatever the browser says of its format', async () => {
+  it('never loads the decoded stream, whatever the browser says of its format', async ({
+    onTestFinished
+  }) => {
     const { playerStore, catalogSong, audio } = await loadPlayer();
+    // Cancel the scheduled recovery before it can claim another test's audio session.
+    onTestFinished(playerStore.pause);
     audio.canPlayType.mockReturnValue('');
 
     await playerStore.startQueue([{ ...catalogSong('101'), format: 'opus' }], 0);
