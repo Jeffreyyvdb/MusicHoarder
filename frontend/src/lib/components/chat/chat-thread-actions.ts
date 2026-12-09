@@ -24,7 +24,6 @@ export interface ChatThreadActionDeps {
     payload: { text: string; replyToId?: number }
   ) => Promise<ChatMessage>;
   refreshConversations: () => void;
-  resizeField: () => void;
   scrollToBottom: () => void;
   toastError: (message: string) => void;
   waitTick: () => Promise<void>;
@@ -75,7 +74,6 @@ export function createChatThreadActions(deps: ChatThreadActionDeps) {
       deps.setReplyTo(null);
       await deps.waitTick();
       if (id !== deps.getConversationId()) return;
-      deps.resizeField();
       deps.setMessages(mergeMessages(deps.getMessages(), [sent]));
       await deps.waitTick();
       if (id !== deps.getConversationId()) return;

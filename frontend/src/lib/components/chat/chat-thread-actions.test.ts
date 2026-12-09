@@ -58,7 +58,6 @@ describe('createChatThreadActions', () => {
       fetchMessages: () => olderReq.promise,
       sendMessage: vi.fn(),
       refreshConversations: vi.fn(),
-      resizeField: vi.fn(),
       scrollToBottom: vi.fn(),
       toastError,
       waitTick: async () => {}
@@ -94,7 +93,6 @@ describe('createChatThreadActions', () => {
     let replyTo: ChatMessage | null = makeMessage(9, 'conv-a', 'Quoted in A');
 
     const refreshConversations = vi.fn();
-    const resizeField = vi.fn();
     const scrollToBottom = vi.fn();
     const toastError = vi.fn();
     const sendReq = deferred<ChatMessage>();
@@ -124,7 +122,6 @@ describe('createChatThreadActions', () => {
       fetchMessages: vi.fn(),
       sendMessage: () => sendReq.promise,
       refreshConversations,
-      resizeField,
       scrollToBottom,
       toastError,
       waitTick: async () => {}
@@ -148,7 +145,6 @@ describe('createChatThreadActions', () => {
     expect(text).toBe('Draft for B');
     expect(replyTo?.id).toBe(20);
     expect(messages.map((m) => m.id)).toEqual([20]);
-    expect(resizeField).not.toHaveBeenCalled();
     expect(scrollToBottom).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();
     expect(sending).toBe(false);
@@ -179,7 +175,6 @@ describe('createChatThreadActions', () => {
       fetchMessages: vi.fn(),
       sendMessage: () => sendReq.promise,
       refreshConversations: vi.fn(),
-      resizeField: vi.fn(),
       scrollToBottom: vi.fn(),
       toastError,
       waitTick: async () => {}
