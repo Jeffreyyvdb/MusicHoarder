@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.RateLimiting;
@@ -82,7 +84,7 @@ public interface IMusicBrainzWebService
 
 /// <summary>
 /// Thin client over the MusicBrainz web service (musicbrainz.org/ws/2). JSON, rate-limited
-/// to honor the 1 request/second policy via a shared token bucket. A descriptive User-Agent
+/// to honor the 1 request/second policy via a shared, strictly smooth gate. A descriptive User-Agent
 /// is required by MusicBrainz; it is set on the injected <see cref="HttpClient"/>.
 /// Response payloads are turned into domain records by <see cref="MusicBrainzResponseMapper"/>.
 /// </summary>
@@ -91,7 +93,26 @@ public sealed class MusicBrainzWebService(
     IOptions<MusicEnricherOptions> options,
     ILogger<MusicBrainzWebService> logger) : IMusicBrainzWebService
 {
-    private static readonly ReconfigurableRateLimiter RateLimiter = new();
+    // Static: the service is transient (HttpClient-injected), but the budget and the cache belong to the app.
+    private static readonly RequestRateGate RateGate = new();
+    private static readonly ConcurrentDictionary<string, DateTime> MissingIsrcs = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// MusicBrainz enforces its rate with a sliding window, so requests spaced exactly at the limit
+    /// still draw 503s once scheduling jitter pulls two of them under it. Each request is spaced this
+    /// much wider than the configured rate asks for.
+    /// </summary>
+    private const double SlidingWindowMargin = 1.1;
+
+    /// <summary>How long an ISRC MusicBrainz answered 404 for is skipped, so a deferred song's retries don't re-ask.</summary>
+    internal static readonly TimeSpan MissingIsrcTtl = TimeSpan.FromHours(24);
+
+    /// <summary>Bound on the known-missing ISRC set; it is cleared when full rather than growing without limit.</summary>
+    internal const int MissingIsrcCapacity = 10_000;
+
+    /// <summary>The spacing between two MusicBrainz requests at the given rate (values below 1 count as 1).</summary>
+    internal static TimeSpan RequestInterval(int requestsPerSecond) =>
+        TimeSpan.FromSeconds(SlidingWindowMargin / Math.Max(1, requestsPerSecond));
 
     public async Task<MusicBrainzRecording?> LookupByRecordingIdAsync(string mbid, CancellationToken ct = default)
     {
@@ -108,7 +129,20 @@ public sealed class MusicBrainzWebService(
         // The isrc resource rejects release-groups, genres and labels with a 400, and returns no
         // releases even when asked for them, so it only names the recording; its release data comes
         // from the recording lookup.
-        var dto = await GetAsync<MusicBrainzIsrcDto>($"isrc/{Uri.EscapeDataString(normalized)}?fmt=json", ct);
+        if (MissingIsrcs.TryGetValue(normalized, out var missingSinceUtc))
+        {
+            if (DateTime.UtcNow - missingSinceUtc < MissingIsrcTtl)
+                return null;
+            MissingIsrcs.TryRemove(normalized, out _);
+        }
+
+        var (dto, status) = await SendAsync<MusicBrainzIsrcDto>($"isrc/{Uri.EscapeDataString(normalized)}?fmt=json", ct);
+        if (status == HttpStatusCode.NotFound)
+        {
+            if (MissingIsrcs.Count >= MissingIsrcCapacity)
+                MissingIsrcs.Clear();
+            MissingIsrcs[normalized] = DateTime.UtcNow;
+        }
         if (dto?.Recordings is null or { Count: 0 })
             return null;
 
@@ -161,13 +195,12 @@ public sealed class MusicBrainzWebService(
     }
 
     private async Task<T?> GetAsync<T>(string relativeUrl, CancellationToken ct) where T : class
+        => (await SendAsync<T>(relativeUrl, ct)).Value;
+
+    /// <summary>The parsed body (null on any failure) and the HTTP status, which is null when no response arrived.</summary>
+    private async Task<(T? Value, HttpStatusCode? Status)> SendAsync<T>(string relativeUrl, CancellationToken ct) where T : class
     {
-        using var lease = await RateLimiter.AcquireAsync(Math.Max(1, options.Value.MusicBrainzRequestsPerSecond), ct);
-        if (!lease.IsAcquired)
-        {
-            logger.LogWarning("MusicBrainz rate limiter rejected the request");
-            return null;
-        }
+        await RateGate.WaitAsync(RequestInterval(options.Value.MusicBrainzRequestsPerSecond), ct);
 
         try
         {
@@ -183,15 +216,15 @@ public sealed class MusicBrainzWebService(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("MusicBrainz HTTP {Status} for {Url}", (int)response.StatusCode, relativeUrl);
-                return null;
+                return (null, response.StatusCode);
             }
 
-            return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+            return (await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct), response.StatusCode);
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning(ex, "MusicBrainz request failed for {Url}", relativeUrl);
-            return null;
+            return (null, null);
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)
         {
