@@ -2,19 +2,20 @@ namespace MusicHoarder.Api.RateLimiting;
 
 /// <summary>
 /// Spaces the calls of every worker sharing one instance so that no more than the given
-/// requests-per-second pass, with no bursting: each caller claims the next free slot (the later of
-/// "now" and one interval after the previous slot) and waits until it. The rate is supplied per call,
-/// so a reloaded option takes effect on the next request without rebuilding anything.
+/// requests-per-second pass, with no bursting: each caller waits until one interval after the
+/// previous caller went through. The rate is supplied per call, so a reloaded option takes effect
+/// on the next request without rebuilding anything.
 /// <para>
 /// This is the strictly-smooth counterpart of <see cref="ReconfigurableRateLimiter"/> (a token bucket,
 /// which allows a burst of up to one period's budget). Budgets are per instance: two services that
 /// each hold their own gate do not share a limit, even when they read the same option.
 /// </para>
 /// </summary>
-public sealed class RequestRateGate
+public sealed class RequestRateGate(TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim _lock = new(1, 1);
-    private DateTime _nextSlotUtc = DateTime.MinValue;
+    private DateTimeOffset _nextSlotUtc = DateTimeOffset.MinValue;
 
     /// <summary>Waits for the next free slot at <paramref name="requestsPerSecond"/> (values below 1 are treated as 1).</summary>
     public Task WaitAsync(int requestsPerSecond, CancellationToken ct) =>
@@ -26,12 +27,12 @@ public sealed class RequestRateGate
         await _lock.WaitAsync(ct);
         try
         {
-            var now = DateTime.UtcNow;
-            var wait = _nextSlotUtc - now;
+            var wait = _nextSlotUtc - _time.GetUtcNow();
             if (wait > TimeSpan.Zero)
-                await Task.Delay(wait, ct);
-            var baseTime = now > _nextSlotUtc ? now : _nextSlotUtc;
-            _nextSlotUtc = baseTime + minInterval;
+                await Task.Delay(wait, _time, ct);
+            // Counted from when this caller really goes through, not from when its slot was due: a
+            // delay that ends late would otherwise shorten the next caller's wait by as much.
+            _nextSlotUtc = _time.GetUtcNow() + minInterval;
         }
         finally
         {
