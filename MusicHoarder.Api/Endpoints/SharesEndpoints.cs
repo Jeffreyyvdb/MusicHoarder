@@ -330,7 +330,7 @@ public static class SharesEndpoints
         if (share is null)
             return ShareNotFound();
 
-        var songs = await LoadSongsInScopeAsync(db, share, ct);
+        var songs = await LoadTracklistInScopeAsync(db, share, ct);
         if (songs.Count == 0)
             return ShareNotFound();
 
@@ -358,6 +358,20 @@ public static class SharesEndpoints
             Tracks = songs.Select(s =>
             {
                 videos.TryGetValue(s.Id, out var video);
+                var hasOfficialWords = s.HasNonBlankSyncedLyrics || s.HasNonBlankPlainLyrics;
+                var hasTranscribedWords = s.HasNonBlankTranscribedSyncedLyrics || s.HasNonBlankTranscribedPlainLyrics;
+                var useTranscribed = SongMetadata.ComputeUseTranscribedForDisplay(
+                    s.LyricsStatus,
+                    hasTranscribedWords,
+                    s.PreferredLyricsSource,
+                    hasOfficialWords);
+                var hasSyncedLyrics = useTranscribed ? s.HasNonBlankTranscribedSyncedLyrics : s.HasNonBlankSyncedLyrics;
+                var hasPlainLyrics = useTranscribed ? s.HasNonBlankTranscribedPlainLyrics : s.HasNonBlankPlainLyrics;
+                var isInstrumental = SongMetadata.ComputeShowsAsInstrumental(
+                    s.LyricsStatus,
+                    s.IsInstrumental,
+                    hasDisplayWords: hasSyncedLyrics || hasPlainLyrics);
+
                 return new
                 {
                     s.Id,
@@ -369,9 +383,9 @@ public static class SharesEndpoints
                     s.Extension,
                     BitRate = s.Bitrate,
                     s.HasCoverArt,
-                    HasSyncedLyrics = !string.IsNullOrWhiteSpace(s.DisplaySyncedLyrics),
-                    HasPlainLyrics = !string.IsNullOrWhiteSpace(s.DisplayPlainLyrics),
-                    IsInstrumental = s.ShowsAsInstrumental,
+                    HasSyncedLyrics = hasSyncedLyrics,
+                    HasPlainLyrics = hasPlainLyrics,
+                    IsInstrumental = isInstrumental,
                     HasVideo = video is not null,
                     VideoOffsetMs = video?.SyncOffsetMs,
                     VideoDurationSeconds = video?.DurationSeconds,
@@ -386,8 +400,10 @@ public static class SharesEndpoints
     internal static async Task<IResult> StreamSharedSong(
         string token, int id, string? format, MusicHoarderDbContext db, IPcmDecoder decoder, CancellationToken ct)
     {
-        var song = await ResolveSongInScopeAsync(db, token, id, ct);
-        return song is null ? ShareNotFound() : await SongsEndpoints.StreamSongFileAsync(song, format, decoder, ct, decodePool: DecodePool.Share);
+        var paths = await ResolveSongInScopeAsync(db, token, id, ProjectStreamPaths, ct);
+        return paths is null
+            ? ShareNotFound()
+            : await SongsEndpoints.StreamSongFileAsync(paths.DestinationPath, paths.SourcePath, format, decoder, ct, decodePool: DecodePool.Share);
     }
 
     internal static async Task<IResult> GetSharedSongCover(
@@ -425,7 +441,7 @@ public static class SharesEndpoints
 
     internal static async Task<IResult> GetSharedSongLyrics(string token, int id, MusicHoarderDbContext db, CancellationToken ct)
     {
-        var song = await ResolveSongInScopeAsync(db, token, id, ct);
+        var song = await ResolveSongInScopeAsync(db, token, id, ProjectLyrics, ct);
         if (song is null)
             return ShareNotFound();
 
@@ -436,20 +452,43 @@ public static class SharesEndpoints
         // Pronunciation/translation ride along only while FRESH: a stale doc was generated from
         // different lyrics, so stacking it under the current lines would misalign for anonymous
         // viewers who have no Regenerate button.
+        var hasOfficialWords = !string.IsNullOrWhiteSpace(song.SyncedLyrics) || !string.IsNullOrWhiteSpace(song.PlainLyrics);
+        var hasTranscribedWords = !string.IsNullOrWhiteSpace(song.TranscribedSyncedLyrics) || !string.IsNullOrWhiteSpace(song.TranscribedPlainLyrics);
+        var useTranscribed = SongMetadata.ComputeUseTranscribedForDisplay(
+            song.LyricsStatus,
+            hasTranscribedWords,
+            song.PreferredLyricsSource,
+            hasOfficialWords);
+
+        var displaySynced = useTranscribed ? song.TranscribedSyncedLyrics : song.SyncedLyrics;
+        var displayPlain = useTranscribed ? song.TranscribedPlainLyrics : song.PlainLyrics;
+        var showsAsInstrumental = SongMetadata.ComputeShowsAsInstrumental(
+            song.LyricsStatus,
+            song.IsInstrumental,
+            hasDisplayWords: !string.IsNullOrWhiteSpace(displaySynced) || !string.IsNullOrWhiteSpace(displayPlain));
+        var provenance = SongMetadata.ComputeLyricsProvenance(
+            useTranscribed,
+            song.TranscriptionAlignedToReference,
+            !string.IsNullOrWhiteSpace(song.SyncedLyrics),
+            song.LyricsSyncOffsetMs);
+        var currentLyricsForTranslation = !string.IsNullOrWhiteSpace(displaySynced) ? displaySynced : displayPlain;
+        var isTranslationStale = song.LyricsTranslationStatus == LyricsTranslationStatus.Completed
+            && song.LyricsTranslationSourceHash is not null
+            && SongMetadata.ComputeLyricsFingerprint(currentLyricsForTranslation) != song.LyricsTranslationSourceHash;
         var translationFresh =
             song.LyricsTranslationStatus == LyricsTranslationStatus.Completed
-            && !song.IsLyricsTranslationStale
+            && !isTranslationStale
             // No words are shown for an instrumental, so neither is a translation of them.
-            && !song.ShowsAsInstrumental;
+            && !showsAsInstrumental;
         return Results.Ok(new
         {
             song.Id,
-            Synced = song.DisplaySyncedLyrics,
-            Plain = song.DisplayPlainLyrics,
+            Synced = displaySynced,
+            Plain = displayPlain,
             // The AI disclosure travels with the lyrics onto the public share page — anyone reading these
             // words is entitled to know a machine wrote or re-timed them, signed in or not.
-            LyricsProvenance = song.LyricsProvenance.ToString(),
-            IsInstrumental = song.ShowsAsInstrumental,
+            LyricsProvenance = provenance.ToString(),
+            IsInstrumental = showsAsInstrumental,
             RomanizedSynced = translationFresh ? song.RomanizedSyncedLyrics : null,
             RomanizedPlain = translationFresh ? song.RomanizedPlainLyrics : null,
             TranslatedSynced = translationFresh ? song.TranslatedSyncedLyrics : null,
@@ -460,12 +499,12 @@ public static class SharesEndpoints
 
     internal static async Task<IResult> StreamSharedSongVideo(string token, int id, MusicHoarderDbContext db, CancellationToken ct)
     {
-        var song = await ResolveSongInScopeAsync(db, token, id, ct);
-        if (song is null)
+        var share = await ResolveShareAsync(db, token, ct);
+        if (share is null || !await IsSongInScopeAsync(db, share, id, ct))
             return ShareNotFound();
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == song.Id, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id, ct);
         return MusicVideoEndpoints.StreamVideoFile(video);
     }
 
@@ -528,8 +567,7 @@ public static class SharesEndpoints
         var share = await ResolveShareAsync(db, token, ct);
         if (share is null)
             return ShareNotFound();
-        var songs = await LoadSongsInScopeAsync(db, share, ct);
-        if (songs.All(s => s.Id != id))
+        if (!await IsSongInScopeAsync(db, share, id, ct))
             return ShareNotFound();
 
         var visitor = ShareVisitor.From(http, currentUser.User, referrer: null);
@@ -546,20 +584,20 @@ public static class SharesEndpoints
             .FirstOrDefaultAsync(s => s.Token == token && s.RevokedAtUtc == null, ct);
 
     /// <summary>
-    /// Every song the share's token may touch, in tracklist order. Song scope is just the shared
-    /// row; Album scope is the owner's tracks carrying the same (album-artist, album) tags — the
-    /// same grouping the album pages use. Year is deliberately not matched: per-track enrichment
-    /// can leave one album's tracks with inconsistent years.
+    /// Every song the share's token may touch, projected to tracklist columns in tracklist order.
+    /// Song scope is just the shared row; Album scope is the owner's tracks carrying the same
+    /// (album-artist, album) tags — the same grouping the album pages use. Year is deliberately not
+    /// matched: per-track enrichment can leave one album's tracks with inconsistent years.
     /// </summary>
-    private static async Task<List<SongMetadata>> LoadSongsInScopeAsync(
+    private static async Task<List<ProjectedShareTrack>> LoadTracklistInScopeAsync(
         MusicHoarderDbContext db,
         SongShare share,
         CancellationToken ct)
     {
-        var shared = await db.Songs.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(
-                s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null,
-                ct);
+        var shared = await ProjectTracklist(
+                db.Songs.IgnoreQueryFilters().AsNoTracking()
+                    .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
+            .FirstOrDefaultAsync(ct);
         if (shared is null)
             return [];
 
@@ -569,7 +607,7 @@ public static class SharesEndpoints
         var albumLower = shared.Album!.ToLower();
         var artistLower = ((shared.AlbumArtist ?? shared.Artist) ?? "").ToLower();
 
-        var tracks = await WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower)
+        var tracks = await ProjectTracklist(WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower))
             .ToListAsync(ct);
 
         // The shared song must stay reachable even if it is itself flagged a duplicate.
@@ -583,7 +621,7 @@ public static class SharesEndpoints
             .ToList();
     }
 
-    private static IQueryable<SongMetadata> WhereInAlbumShare(
+    internal static IQueryable<SongMetadata> WhereInAlbumShare(
         MusicHoarderDbContext db,
         Guid ownerUserId,
         string albumLower,
@@ -595,24 +633,200 @@ public static class SharesEndpoints
                 && s.Album != null && s.Album.ToLower() == albumLower
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower);
 
-    private static async Task<SongMetadata?> ResolveSongInScopeAsync(
+    private static Task<AnchorScope?> LoadAnchorScopeAsync(
+        MusicHoarderDbContext db,
+        SongShare share,
+        CancellationToken ct) =>
+        db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
+            .Select(s => new AnchorScope(s.Album, s.AlbumArtist, s.Artist))
+            .FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Fast point lookup for single-song share endpoints: 1-2 primary-key projections instead of
+    /// loading the entire album and all 148 columns of <see cref="SongMetadata"/>.
+    /// </summary>
+    private static async Task<TResult?> ResolveSongInScopeAsync<TResult>(
         MusicHoarderDbContext db,
         string token,
         int songId,
+        Func<IQueryable<SongMetadata>, IQueryable<TResult>> project,
         CancellationToken ct)
     {
         var share = await ResolveShareAsync(db, token, ct);
         if (share is null)
-            return null;
+            return default;
 
-        var songs = await LoadSongsInScopeAsync(db, share, ct);
-        return songs.FirstOrDefault(s => s.Id == songId);
+        // Check the shared anchor first so it stays reachable even when flagged IsDuplicate,
+        // without needing a second query or album-key columns.
+        if (songId == share.SongId)
+        {
+            return await project(
+                    db.Songs.IgnoreQueryFilters().AsNoTracking()
+                        .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        if (share.Scope == ShareScope.Song)
+            return default;
+
+        var anchor = await LoadAnchorScopeAsync(db, share, ct);
+        if (anchor is null || string.IsNullOrWhiteSpace(anchor.Album))
+            return default;
+
+        var albumLower = anchor.Album.ToLower();
+        var artistLower = ((anchor.AlbumArtist ?? anchor.Artist) ?? "").ToLower();
+
+        return await project(
+                WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower)
+                    .Where(s => s.Id == songId))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
+    /// Lightweight membership check for handlers that only need to verify <paramref name="songId"/>
+    /// is covered by <paramref name="share"/> without materializing any <see cref="SongMetadata"/> columns.
+    /// </summary>
+    private static async Task<bool> IsSongInScopeAsync(
+        MusicHoarderDbContext db,
+        SongShare share,
+        int songId,
+        CancellationToken ct)
+    {
+        if (songId == share.SongId)
+        {
+            return await db.Songs.IgnoreQueryFilters().AsNoTracking()
+                .AnyAsync(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null, ct);
+        }
+
+        if (share.Scope == ShareScope.Song)
+            return false;
+
+        var anchor = await LoadAnchorScopeAsync(db, share, ct);
+        if (anchor is null || string.IsNullOrWhiteSpace(anchor.Album))
+            return false;
+
+        var albumLower = anchor.Album.ToLower();
+        var artistLower = ((anchor.AlbumArtist ?? anchor.Artist) ?? "").ToLower();
+
+        return await WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower)
+            .AnyAsync(s => s.Id == songId, ct);
+    }
+
+    internal static IQueryable<ProjectedShareTrack> ProjectTracklist(IQueryable<SongMetadata> query) =>
+        query.Select(s => new ProjectedShareTrack
+        {
+            Id = s.Id,
+            Title = s.Title,
+            FileName = s.FileName,
+            Artist = s.Artist,
+            AlbumArtist = s.AlbumArtist,
+            Album = s.Album,
+            Year = s.Year,
+            TrackNumber = s.TrackNumber,
+            DiscNumber = s.DiscNumber,
+            DurationMs = s.DurationMs,
+            DurationSeconds = s.DurationSeconds,
+            Extension = s.Extension,
+            Bitrate = s.Bitrate,
+            HasCoverArt = s.HasCoverArt,
+            LyricsStatus = s.LyricsStatus,
+            IsInstrumental = s.IsInstrumental,
+            PreferredLyricsSource = s.PreferredLyricsSource,
+            HasNonBlankSyncedLyrics = s.HasNonBlankSyncedLyrics,
+            HasNonBlankPlainLyrics = s.HasNonBlankPlainLyrics,
+            // Guarded with HasTranscribedLyrics so PostgreSQL short-circuits and never detoasts
+            // Transcribed* text columns for rows without a stored transcription.
+            // Keep the ternary form so EF Core translates it to SQL CASE WHEN rather than AND.
+#pragma warning disable IDE0075
+            HasNonBlankTranscribedSyncedLyrics = s.HasTranscribedLyrics
+                ? !string.IsNullOrWhiteSpace(s.TranscribedSyncedLyrics)
+                : false,
+            HasNonBlankTranscribedPlainLyrics = s.HasTranscribedLyrics
+                ? !string.IsNullOrWhiteSpace(s.TranscribedPlainLyrics)
+                : false,
+#pragma warning restore IDE0075
+        });
+
+    internal static IQueryable<ProjectedShareStreamPaths> ProjectStreamPaths(IQueryable<SongMetadata> query) =>
+        query.Select(s => new ProjectedShareStreamPaths(s.DestinationPath, s.SourcePath));
+
+    internal static IQueryable<ProjectedShareLyrics> ProjectLyrics(IQueryable<SongMetadata> query) =>
+        query.Select(s => new ProjectedShareLyrics
+        {
+            Id = s.Id,
+            LyricsStatus = s.LyricsStatus,
+            IsInstrumental = s.IsInstrumental,
+            PreferredLyricsSource = s.PreferredLyricsSource,
+            SyncedLyrics = s.SyncedLyrics,
+            PlainLyrics = s.PlainLyrics,
+            TranscribedSyncedLyrics = s.TranscribedSyncedLyrics,
+            TranscribedPlainLyrics = s.TranscribedPlainLyrics,
+            TranscriptionAlignedToReference = s.TranscriptionAlignedToReference,
+            LyricsSyncOffsetMs = s.LyricsSyncOffsetMs,
+            LyricsTranslationStatus = s.LyricsTranslationStatus,
+            LyricsTranslationSourceHash = s.LyricsTranslationSourceHash,
+            RomanizedSyncedLyrics = s.RomanizedSyncedLyrics,
+            RomanizedPlainLyrics = s.RomanizedPlainLyrics,
+            TranslatedSyncedLyrics = s.TranslatedSyncedLyrics,
+            TranslatedPlainLyrics = s.TranslatedPlainLyrics,
+            DetectedLyricsLanguage = s.DetectedLyricsLanguage,
+        });
+
+    private sealed record AnchorScope(string? Album, string? AlbumArtist, string? Artist);
+
+    internal sealed record ProjectedShareTrack
+    {
+        public required int Id { get; init; }
+        public string? Title { get; init; }
+        public required string FileName { get; init; }
+        public string? Artist { get; init; }
+        public string? AlbumArtist { get; init; }
+        public string? Album { get; init; }
+        public int? Year { get; init; }
+        public int? TrackNumber { get; init; }
+        public int? DiscNumber { get; init; }
+        public int? DurationMs { get; init; }
+        public int? DurationSeconds { get; init; }
+        public required string Extension { get; init; }
+        public int? Bitrate { get; init; }
+        public bool HasCoverArt { get; init; }
+        public LyricsStatus LyricsStatus { get; init; }
+        public bool? IsInstrumental { get; init; }
+        public PreferredLyricsSource PreferredLyricsSource { get; init; }
+        public bool HasNonBlankSyncedLyrics { get; init; }
+        public bool HasNonBlankPlainLyrics { get; init; }
+        public bool HasNonBlankTranscribedSyncedLyrics { get; init; }
+        public bool HasNonBlankTranscribedPlainLyrics { get; init; }
+    }
+
+    internal sealed record ProjectedShareStreamPaths(string? DestinationPath, string? SourcePath);
+
+    internal sealed record ProjectedShareLyrics
+    {
+        public required int Id { get; init; }
+        public LyricsStatus LyricsStatus { get; init; }
+        public bool? IsInstrumental { get; init; }
+        public PreferredLyricsSource PreferredLyricsSource { get; init; }
+        public string? SyncedLyrics { get; init; }
+        public string? PlainLyrics { get; init; }
+        public string? TranscribedSyncedLyrics { get; init; }
+        public string? TranscribedPlainLyrics { get; init; }
+        public bool TranscriptionAlignedToReference { get; init; }
+        public int? LyricsSyncOffsetMs { get; init; }
+        public LyricsTranslationStatus LyricsTranslationStatus { get; init; }
+        public string? LyricsTranslationSourceHash { get; init; }
+        public string? RomanizedSyncedLyrics { get; init; }
+        public string? RomanizedPlainLyrics { get; init; }
+        public string? TranslatedSyncedLyrics { get; init; }
+        public string? TranslatedPlainLyrics { get; init; }
+        public string? DetectedLyricsLanguage { get; init; }
     }
 
     /// <summary>
     /// Fast point lookup for cover requests on a share link: 1-2 primary-key projections instead of
     /// scanning the entire owner's library and loading 100+ columns. Shares
-    /// <see cref="WhereInAlbumShare"/> with <see cref="LoadSongsInScopeAsync"/> so SQL case-folding
+    /// <see cref="WhereInAlbumShare"/> with <see cref="LoadTracklistInScopeAsync"/> so SQL case-folding
     /// membership rules can never diverge between tracklist, stream, and cover.
     /// </summary>
     internal static async Task<SongMediaRef?> ResolveSongMediaInScopeAsync(

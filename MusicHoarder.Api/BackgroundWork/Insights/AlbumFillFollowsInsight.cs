@@ -43,15 +43,15 @@ public sealed class AlbumFillFollowsInsight(
             => Groups.Where(g => g.Origin == origin && holds(g)).Sum(g => g.Count);
     }
 
-    private IQueryable<WishlistItem> Queued()
-        => db.WishlistItems.AsNoTracking()
+    private static IQueryable<WishlistItem> Queued(MusicHoarderDbContext context)
+        => context.WishlistItems.AsNoTracking()
             .Where(w => w.Origin == WishlistItemOrigin.AlbumCompletion || w.Origin == WishlistItemOrigin.ArtistMonitor);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var weekAgo = now.AddDays(-RateWindowDays);
-        var groups = await Queued()
+        var groups = await Queued(context)
             .GroupBy(w => new { w.Origin, w.Status, RetryScheduled = w.NextAttemptAtUtc != null })
             .Select(g => new Group(
                 g.Key.Origin, g.Key.Status, g.Key.RetryScheduled, g.Count(),
@@ -60,7 +60,7 @@ public sealed class AlbumFillFollowsInsight(
             .ToListAsync(ct);
 
         var since = TimeBuckets.Starts(now, hourly: false, TimeBuckets.TrendDays)[0];
-        var downloaded = await Queued()
+        var downloaded = await Queued(context)
             .Where(w => w.Status == WishlistItemStatus.Downloaded && w.UpdatedAtUtc >= since)
             .Select(w => w.UpdatedAtUtc)
             .ToListAsync(ct);
@@ -76,8 +76,11 @@ public sealed class AlbumFillFollowsInsight(
         return new Data(now, groups, downloaded, off);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
     {
@@ -107,7 +110,7 @@ public sealed class AlbumFillFollowsInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var monthAgo = d.Now.AddDays(-DailyBuckets);
 
         var segments = new List<BackgroundPanels.Segment>();
@@ -123,11 +126,11 @@ public sealed class AlbumFillFollowsInsight(
         }
 
         var firstDay = TimeBuckets.Starts(d.Now, hourly: false, DailyBuckets)[0];
-        var queuedThisMonth = await Queued()
+        var queuedThisMonth = await Queued(db)
             .Where(w => w.CreatedAtUtc >= firstDay)
             .Select(w => new { w.Origin, w.CreatedAtUtc })
             .ToListAsync(ct);
-        var downloadedThisMonth = await Queued()
+        var downloadedThisMonth = await Queued(db)
             .Where(w => w.Status == WishlistItemStatus.Downloaded && w.UpdatedAtUtc >= firstDay)
             .Select(w => new { w.Origin, w.UpdatedAtUtc })
             .ToListAsync(ct);

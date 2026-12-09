@@ -37,6 +37,7 @@ public class ModelRulesTests
     private static readonly Dictionary<string, string> NotACredential = new()
     {
         ["SongShare.Token"] = "a public capability: the token in the URL is the whole share, and it must be queryable",
+        ["ApnsDevice.Token"] = "an address, not a credential: Apple delivers to it only for a request signed with the server's APNs key, and it must be queryable",
     };
 
     // Tables created after encryption existed have no rows written in plain text to rewrite.

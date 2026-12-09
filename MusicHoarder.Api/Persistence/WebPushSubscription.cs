@@ -10,7 +10,7 @@ namespace MusicHoarder.Api.Persistence;
 /// there gets its own row. Deleted when the push service says the subscription is gone (404/410),
 /// or when the account turns notifications off or signs out on that browser.
 /// </summary>
-public class WebPushSubscription
+public class WebPushSubscription : IPushTarget
 {
     public long Id { get; set; }
 
@@ -31,7 +31,6 @@ public class WebPushSubscription
 
     public DateTime? LastDeliveredAtUtc { get; set; }
 
-    /// <summary>Consecutive failed deliveries that were not a definitive "gone"; pruned past a cap.</summary>
     public int FailureCount { get; set; }
 }
 
