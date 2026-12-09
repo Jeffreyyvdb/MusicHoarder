@@ -323,6 +323,7 @@ public sealed class NavidromeLikeReconciler(
     {
         var rows = await db.Songs.IgnoreQueryFilters().AsNoTracking()
             .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
+            .OrderBy(s => s.Id)
             .Select(s => new MhLikeRow(
                 s.Id, s.SourcePath, s.DestinationPath, s.MusicBrainzId,
                 s.Artist, s.Title, s.DurationSeconds,
