@@ -810,6 +810,21 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(15);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("MusicHoarder-WebPush");
         });
+        // The iPhone app is a web view without Web Push: it is reached through APNs, once the
+        // operator configures a key (Apns:*). One dispatcher sends every notification both ways.
+        services
+            .AddOptions<ApnsOptions>()
+            .BindConfiguration(ApnsOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<ApnsOptions>, ApnsOptionsValidator>();
+        services.AddSingleton<IApnsSender, ApnsSender>();
+        services.AddHttpClient(ApnsSender.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestVersion = System.Net.HttpVersion.Version20;
+            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact;
+        });
+        services.AddScoped<IPushDispatcher, PushDispatcher>();
         services.AddHttpClient(LinkPreviewService.HttpClientName, client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(10);

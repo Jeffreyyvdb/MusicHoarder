@@ -234,7 +234,7 @@ public sealed partial class AlbumDuplicateDetector(
         return true;
     }
 
-    [GeneratedRegex(@"\d+", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\d+")]
     private static partial Regex DigitRunPattern();
 
     private static bool IsDismissed(

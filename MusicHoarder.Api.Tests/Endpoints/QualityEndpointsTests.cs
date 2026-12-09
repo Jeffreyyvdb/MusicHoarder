@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -75,10 +77,11 @@ public class QualityEndpointsTests
     private static T Read<T>(object result, string prop)
     {
         var value = ((IValueHttpResult)result).Value!;
-        return (T)value.GetType().GetProperty(prop)!.GetValue(value)!;
+        return (T)value.GetType().GetProperty(prop, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)!.GetValue(value)!;
     }
 
-    private static T Prop<T>(object row, string prop) => (T)row.GetType().GetProperty(prop)!.GetValue(row)!;
+    private static T Prop<T>(object row, string prop) =>
+        (T)row.GetType().GetProperty(prop, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)!.GetValue(row)!;
 
     // Grades songs n..n+count-1 with one verdict, scores stepping from `score`; returns the next free n.
     private static int AddGraded(
@@ -135,8 +138,8 @@ public class QualityEndpointsTests
         var items = Read<List<object>>(
             await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, take: 500), "items");
 
-        bool Outdated(object row) => (bool)row.GetType().GetProperty("isOutdated")!.GetValue(row)!;
-        int IdOf(object row) => (int)row.GetType().GetProperty("songId")!.GetValue(row)!;
+        bool Outdated(object row) => Prop<bool>(row, "isOutdated");
+        int IdOf(object row) => Prop<int>(row, "songId");
         var byId = items.ToDictionary(IdOf, Outdated);
 
         Assert.False(byId[current.Id]);
@@ -159,7 +162,7 @@ public class QualityEndpointsTests
         // The superseded Wrong grade must not surface as a second row.
         Assert.Equal(1, Read<int>(result, "total"));
         var row = Read<List<object>>(result, "items").Single();
-        Assert.Equal("Good", (string)row.GetType().GetProperty("verdict")!.GetValue(row)!);
+        Assert.Equal("Good", Prop<string>(row, "verdict"));
     }
 
     [Fact]
@@ -175,9 +178,8 @@ public class QualityEndpointsTests
         var items = Read<List<object>>(
             await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None), "items");
 
-        int IdOf(object row) => (int)row.GetType().GetProperty("songId")!.GetValue(row)!;
-        List<GradingIssue> IssuesOf(object row) =>
-            (List<GradingIssue>)row.GetType().GetProperty("issues")!.GetValue(row)!;
+        int IdOf(object row) => Prop<int>(row, "songId");
+        List<GradingIssue> IssuesOf(object row) => Prop<List<GradingIssue>>(row, "issues");
         var byId = items.ToDictionary(IdOf, IssuesOf);
 
         Assert.Equal(["unsupported_identity", "low_confidence"], byId[graded.Id].Select(i => i.Code));
@@ -847,21 +849,96 @@ public class QualityEndpointsTests
         public string ResolvePath(SongMetadata song) => $"/dest/{song.FileName}";
     }
 
+    [Fact]
+    public async Task GetProgress_WhenEnabled_ReportsConfiguredEnabledAndLastError()
+    {
+        var tracker = new QualityGradingProgressTracker();
+        tracker.RecordError("rate_limit", "429 Too Many Requests");
+        var runId = Guid.NewGuid();
+        tracker.StartCycle(runId, total: 10);
+        tracker.IncrementGraded();
+        tracker.RecordError("provider_error", "Transient failure");
+
+        var result = await QualityEndpoints.GetProgress(
+            tracker, ConfiguredOpts(), new GradingSettings(enabled: true), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.True(Read<bool>(result, "active"));
+        Assert.True(Read<bool>(result, "aiGradingConfigured"));
+        Assert.True(Read<bool>(result, "aiGradingEnabled"));
+        Assert.Equal(runId, Read<Guid>(result, "runId"));
+        Assert.Equal(10, Read<int>(result, "total"));
+        Assert.Equal(1, Read<int>(result, "processed"));
+        var lastError = Read<object?>(result, "lastError");
+        Assert.NotNull(lastError);
+        Assert.Equal("provider_error", Prop<string>(lastError, "code"));
+        Assert.Equal("Transient failure", Prop<string>(lastError, "message"));
+    }
+
+    [Fact]
+    public async Task GetProgress_WhenDisabled_ReportsConfiguredSeparatelyAndSuppressesLastError()
+    {
+        var tracker = new QualityGradingProgressTracker();
+        tracker.RecordError("rate_limit", "429 Too Many Requests");
+
+        var result = await QualityEndpoints.GetProgress(
+            tracker, ConfiguredOpts(), new GradingSettings(enabled: false), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.False(Read<bool>(result, "active"));
+        Assert.True(Read<bool>(result, "aiGradingConfigured"));
+        Assert.False(Read<bool>(result, "aiGradingEnabled"));
+        Assert.Null(Read<object?>(result, "lastError"));
+    }
+
+    [Fact]
+    public async Task WorstOffenderAndSongRow_SerializeWithExpectedCamelCaseJsonKeys()
+    {
+        using var db = NewContext();
+        var song = AddSong(db, 1, EnrichmentStatus.Matched);
+        AddGrade(db, song.Id, SongQualityVerdict.Wrong, 25, "Matched");
+
+        var overview = await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None);
+        var songs = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None);
+
+        var webJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var worstEl = JsonSerializer.SerializeToElement(Read<List<object>>(overview, "worstOffenders").Single(), webJson);
+        var rowEl = JsonSerializer.SerializeToElement(Read<List<object>>(songs, "items").Single(), webJson);
+
+        string[] sharedKeys =
+        [
+            "songId", "fileName", "sourcePath", "artist", "title", "album", "score", "verdict",
+            "summary", "issues", "enrichmentStatusAtGrade", "destinationPathPreview", "gradedAtUtc",
+        ];
+        foreach (var key in sharedKeys)
+        {
+            Assert.True(worstEl.TryGetProperty(key, out _), $"worstOffender missing '{key}'");
+            Assert.True(rowEl.TryGetProperty(key, out _), $"songRow missing '{key}'");
+        }
+
+        Assert.False(worstEl.TryGetProperty("bucket", out _));
+        Assert.True(rowEl.TryGetProperty("dismissedAtUtc", out _));
+        Assert.True(rowEl.TryGetProperty("bucket", out _));
+        Assert.True(rowEl.TryGetProperty("isOutdated", out _));
+    }
+
     private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
         new TestOptionsMonitor(new QualityGradingOptions
         {
             Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
         });
 
-    private sealed class GradingOnSettings : IRuntimeSettingsService
+    private sealed class GradingOnSettings() : GradingSettings(enabled: true);
+
+    private class GradingSettings(bool enabled) : IRuntimeSettingsService
     {
-        private static readonly EffectiveSettings Settings = new(
+        private readonly EffectiveSettings _settings = new(
             true, true, true, true, true, true,
-            QualityGradingEnabled: true, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
+            QualityGradingEnabled: enabled, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
             ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
 
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(Settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(Settings);
+        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_settings);
+        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_settings);
     }
 
     private sealed class NeverGrades : IQualityGradingService

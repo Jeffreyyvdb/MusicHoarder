@@ -21,6 +21,10 @@ public static class WebApplicationExtensions
         dbContext.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
         await dbContext.Database.MigrateAsync();
 
+        var backfilledSongs = await SongNormalizedAlbumKeysBackfill.BackfillAsync(dbContext);
+        if (backfilledSongs > 0)
+            app.Logger.LogInformation("Backfilled normalized album keys for {Count} songs", backfilledSongs);
+
         var protectedRows = await LegacySecretColumns.ProtectAsync(
             scope.ServiceProvider.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>(),
             scope.ServiceProvider.GetRequiredService<ICurrentUserAccessor>(),
