@@ -226,10 +226,17 @@ public sealed class ChatService(
         if (!limiter.TryAcquire(me.Id))
             return new ChatError(429, "chat_rate_limited", "You are sending messages too quickly. Wait a moment.");
 
+        // A reply answers a message everyone in this conversation can see: never one from another
+        // chat, nor a share-link open only the replier was shown.
+        if (request.ReplyToId is { } replyToId
+            && !await VisibleMessages(me.Id).AnyAsync(m => m.Id == replyToId && m.ConversationId == conversationId && m.VisibleToUserId == null, ct))
+            return ChatError.Invalid("invalid_reply", "That message can no longer be replied to.");
+
         var built = await BuildAsync(me, request.Text, request.Url, request.SongId, request.Scope, request.Skin, ct);
         if (built.Error is { } error) return error;
 
         var message = built.Value!.CreateFor(conversationId, me.Id, Now());
+        message.ReplyToMessageId = request.ReplyToId;
         db.ChatMessages.Add(message);
         MarkReadOnSend(participants.First(p => p.UserId == me.Id), message.CreatedAtUtc);
         await TouchConversationAsync(conversationId, message.CreatedAtUtc, ct);
@@ -469,9 +476,24 @@ public sealed class ChatService(
         DateTime? SongDeletedAtUtc);
 
     /// <summary>Messages as <paramref name="me"/> sees them. The caller has already checked they may see them.</summary>
-    internal async Task<List<ChatMessageDto>> ProjectAsync(CurrentUser me, IReadOnlyList<ChatMessage> messages, CancellationToken ct)
+    internal async Task<List<ChatMessageDto>> ProjectAsync(
+        CurrentUser me, IReadOnlyList<ChatMessage> messages, CancellationToken ct, bool withReplies = true)
     {
         if (messages.Count == 0) return [];
+
+        // What the replies answer, one level deep. Send only lets a reply name a message everyone in
+        // its conversation sees, so whoever sees the reply may see what it quotes.
+        var replyIds = withReplies
+            ? messages.Where(m => m.ReplyToMessageId != null).Select(m => m.ReplyToMessageId!.Value).Distinct().ToList()
+            : [];
+        var replies = replyIds.Count == 0
+            ? new Dictionary<long, ChatMessageDto>()
+            : (await ProjectAsync(
+                    me,
+                    await db.ChatMessages.IgnoreQueryFilters().AsNoTracking().Where(m => replyIds.Contains(m.Id)).ToListAsync(ct),
+                    ct,
+                    withReplies: false))
+                .ToDictionary(r => r.Id);
 
         var shareIds = messages.Where(m => m.ShareId != null).Select(m => m.ShareId!.Value).Distinct().ToList();
         var shares = shareIds.Count == 0
@@ -554,7 +576,8 @@ public sealed class ChatService(
                 share,
                 link,
                 notice,
-                DateTime.SpecifyKind(m.CreatedAtUtc, DateTimeKind.Utc));
+                DateTime.SpecifyKind(m.CreatedAtUtc, DateTimeKind.Utc),
+                m.ReplyToMessageId is { } replyId ? replies.GetValueOrDefault(replyId) : null);
         }).ToList();
     }
 

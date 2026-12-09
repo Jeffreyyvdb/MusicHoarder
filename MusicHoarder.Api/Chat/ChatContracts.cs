@@ -50,6 +50,8 @@ public sealed record ChatLinkDto(
 /// <param name="Kind"><c>text</c>, <c>share</c>, <c>link</c> or <c>shareOpened</c>.</param>
 /// <param name="Notice">A server-written line shown with the message — for a share-link open, why it is
 /// there — so every client says the same thing.</param>
+/// <param name="ReplyTo">The message this one answers, as the viewer sees it (without its own
+/// <c>ReplyTo</c>): what the quote at the top of the bubble shows and scrolls back to.</param>
 public sealed record ChatMessageDto(
     long Id,
     Guid ConversationId,
@@ -60,7 +62,8 @@ public sealed record ChatMessageDto(
     ChatShareDto? Share,
     ChatLinkDto? Link,
     string? Notice,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    ChatMessageDto? ReplyTo = null);
 
 public sealed record ChatMessagePageDto(IReadOnlyList<ChatMessageDto> Messages, bool HasMore);
 
@@ -68,9 +71,9 @@ public sealed record ChatMessagePageDto(IReadOnlyList<ChatMessageDto> Messages, 
 /// What to send. Any combination of text and one attachment: a song or album of the sender's
 /// (<paramref name="SongId"/> + <paramref name="Scope"/>), or a link (<paramref name="Url"/>). With
 /// neither, the first link in the text becomes the attachment, the way a messaging app previews a
-/// pasted URL.
+/// pasted URL. <paramref name="ReplyToId"/> names a message in the same conversation this one answers.
 /// </summary>
-public sealed record SendChatMessageRequest(string? Text, string? Url, int? SongId, string? Scope, string? Skin = null);
+public sealed record SendChatMessageRequest(string? Text, string? Url, int? SongId, string? Scope, string? Skin = null, long? ReplyToId = null);
 
 /// <summary>Send the same thing to several people at once ("Send to…", the share sheet).</summary>
 public sealed record SendToPeopleRequest(IReadOnlyList<Guid> RecipientIds, string? Text, string? Url, int? SongId, string? Scope, string? Skin = null);

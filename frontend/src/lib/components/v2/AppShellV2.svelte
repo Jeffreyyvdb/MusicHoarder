@@ -135,6 +135,7 @@
 </script>
 
 <Sidebar.Provider
+  style={bottomBar.height ? `--mh-bar-h: ${bottomBar.height}px` : ''}
   data-mh-bar={bottomBar.kind}
   data-mh-player={playerShowing ? '1' : '0'}
   data-mh-drawer={drawerOpen ? '1' : '0'}

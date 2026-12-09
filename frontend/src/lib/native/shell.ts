@@ -79,3 +79,19 @@ export function hasMethod(plugin: string, method: string): boolean {
   const header = bridge()?.PluginHeaders?.find((entry) => entry.name === plugin);
   return header?.methods?.some((entry) => entry.name === method) === true;
 }
+
+/**
+ * The pathname of an in-app path the app handed back (a widget's tile, a tapped notification), or
+ * null when it is anything but a same-origin absolute path: `/x`, never `//host`, a scheme or a
+ * control character. What the app holds originated outside the page, so nothing else is followed.
+ */
+export function appPathname(path: string): string | null {
+  // eslint-disable-next-line no-control-regex -- control characters in a path are refused on purpose
+  if (!/^\/(?![/\\])/.test(path) || /[\u0000-\u001f]/.test(path)) return null;
+  try {
+    const url = new URL(path, 'http://app.invalid');
+    return url.origin === 'http://app.invalid' ? url.pathname : null;
+  } catch {
+    return null;
+  }
+}
