@@ -227,6 +227,34 @@ public class ApnsSenderTests
         Assert.NotEqual(ids[0], ids[1]);
     }
 
+    [Fact]
+    public async Task An_open_circuit_in_the_resilience_pipeline_is_a_failed_delivery_not_an_exception()
+    {
+        var apns = new Apns { Throws = new Polly.CircuitBreaker.BrokenCircuitException() };
+
+        var result = await apns.Sender.SendAsync(Device, ApnsEnvironment.Production, Chat(), CancellationToken.None);
+
+        Assert.Equal(PushOutcome.Failed, result.Outcome);
+    }
+
+    [Fact]
+    public async Task A_notification_built_from_a_very_long_name_stays_within_apns_4_kb()
+    {
+        var apns = new Apns();
+        var name = new string('音', 512);
+        var release = new PushNotification(
+            "release", TestUsers.FriendId, $"New from {name}", $"{name} (album)",
+            $"/library?artist={Uri.EscapeDataString(name)}", $"release-{name}", TimeSpan.FromDays(3), Urgent: false);
+
+        await apns.Sender.SendAsync(Device, ApnsEnvironment.Production, release, CancellationToken.None);
+
+        var request = Assert.Single(apns.Requests);
+        Assert.True(Encoding.UTF8.GetByteCount(request.Body) <= 4096, $"payload is {Encoding.UTF8.GetByteCount(request.Body)} bytes");
+        var aps = JsonDocument.Parse(request.Body).RootElement.GetProperty("aps");
+        Assert.StartsWith("New from 音", aps.GetProperty("alert").GetProperty("title").GetString());
+        Assert.True(Encoding.UTF8.GetByteCount(aps.GetProperty("thread-id").GetString()!) <= 64);
+    }
+
     private sealed record Sent(
         HttpMethod Method, string Uri, System.Version Version, HttpVersionPolicy VersionPolicy,
         Dictionary<string, string> Headers, string Body);
@@ -256,6 +284,7 @@ public class ApnsSenderTests
         public ApnsSender Sender { get; }
         public List<Sent> Requests { get; } = [];
         public bool Unreachable { get; init; }
+        public Exception? Throws { get; init; }
 
         public Apns Answer(HttpStatusCode status, string? reason = null)
         {
@@ -279,6 +308,7 @@ public class ApnsSenderTests
                 request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
                 await request.Content!.ReadAsStringAsync(ct)));
             if (Unreachable) throw new HttpRequestException("no route to host");
+            if (Throws is not null) throw Throws;
 
             var (status, reason) = _answers.Count > 0 ? _answers.Dequeue() : (HttpStatusCode.OK, null);
             var response = new HttpResponseMessage(status);

@@ -3590,14 +3590,20 @@ export async function savePushSubscription(subscription: PushSubscriptionJSON): 
   );
 }
 
+/** Throws when the server did not forget it, so "off" is never shown for a device still notified. */
 export async function removePushSubscription(endpoint: string): Promise<void> {
-  await fetch(`${API_PREFIX}/api/push/unsubscribe`, {
+  const response = await fetch(`${API_PREFIX}/api/push/unsubscribe`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ endpoint }),
     cache: 'no-store',
     keepalive: true
-  }).catch(() => {});
+  });
+  await throwIfFailed(
+    '/api/push/unsubscribe',
+    response,
+    'Could not turn off notifications. Try again in a moment.'
+  );
 }
 
 /** What the iPhone app's `Push` plugin got from Apple's push service when it registered. */
@@ -3622,14 +3628,20 @@ export async function savePushDevice(device: PushDevice): Promise<void> {
   );
 }
 
+/** Throws when the server did not forget it, as {@link removePushSubscription} does. */
 export async function removePushDevice(token: string): Promise<void> {
-  await fetch(`${API_PREFIX}/api/push/devices/remove`, {
+  const response = await fetch(`${API_PREFIX}/api/push/devices/remove`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ token }),
     cache: 'no-store',
     keepalive: true
-  }).catch(() => {});
+  });
+  await throwIfFailed(
+    '/api/push/devices/remove',
+    response,
+    'Could not turn off notifications. Try again in a moment.'
+  );
 }
 
 export async function sendTestPush(): Promise<{ subscriptions: number; delivered: number }> {

@@ -108,7 +108,9 @@ public sealed class WebPushSender(
                 uri.Host, (int)response.StatusCode, detail);
             return PushOutcome.Failed;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        // The shared resilience pipeline (ServiceDefaults) rejects with its own exceptions once its
+        // circuit opens or a timeout fires: a failed delivery like any other, not the end of the fan-out.
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Polly.ExecutionRejectedException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not reach push service {Host}", uri.Host);
             return PushOutcome.Failed;

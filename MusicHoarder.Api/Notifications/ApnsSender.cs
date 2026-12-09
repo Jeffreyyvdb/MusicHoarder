@@ -59,6 +59,13 @@ public sealed class ApnsSender(
     /// <summary>APNs refuses a longer <c>apns-collapse-id</c>.</summary>
     private const int MaxCollapseIdBytes = 64;
 
+    private const int MaxPayloadBytes = 4096;
+
+    /// <summary>More than a lock screen shows; the cap keeps the payload under APNs' 4 KB.</summary>
+    private const int MaxTitleLength = 120;
+
+    private const int MaxBodyLength = 400;
+
     private readonly Lock _tokenLock = new();
     private ECDsa? _key;
     private (string Jwt, DateTimeOffset IssuedAt)? _providerToken;
@@ -133,7 +140,9 @@ public sealed class ApnsSender(
                     host, (int)response.StatusCode, reason);
                 return Attempt.Failed;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            // The shared resilience pipeline (ServiceDefaults) rejects with its own exceptions once its
+            // circuit opens or a timeout fires: a failed delivery like any other, not the end of the fan-out.
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Polly.ExecutionRejectedException && !ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Could not reach APNs ({Host})", host);
                 return Attempt.Failed;
@@ -145,10 +154,10 @@ public sealed class ApnsSender(
     {
         var aps = new JsonObject
         {
-            ["alert"] = new JsonObject { ["title"] = notification.Title, ["body"] = notification.Body },
+            ["alert"] = new JsonObject { ["title"] = Clip(notification.Title, MaxTitleLength), ["body"] = Clip(notification.Body, MaxBodyLength) },
             ["sound"] = "default",
             // Groups a conversation's notifications in Notification Centre.
-            ["thread-id"] = notification.Tag,
+            ["thread-id"] = CollapseId(notification.Tag),
         };
         if (notification.Badge is { } badge) aps["badge"] = badge;
         var body = new JsonObject
@@ -158,6 +167,9 @@ public sealed class ApnsSender(
             ["userId"] = notification.UserId.ToString(),
             ["type"] = notification.Type,
         };
+        // APNs refuses a payload over 4 KB outright. Only a path built from a very long name can
+        // get there; without it a tap opens the app where it is, which beats no notification.
+        if (Encoding.UTF8.GetByteCount(body.ToJsonString()) > MaxPayloadBytes) body.Remove("url");
 
         // HttpClient's default version only reaches the requests it builds itself, and APNs
         // speaks nothing but HTTP/2.
@@ -175,6 +187,14 @@ public sealed class ApnsSender(
             "apns-expiration", (time.GetUtcNow() + notification.TimeToLive).ToUnixTimeSeconds().ToString());
         request.Headers.TryAddWithoutValidation("apns-collapse-id", CollapseId(notification.Tag));
         return request;
+    }
+
+    private static string Clip(string text, int max)
+    {
+        if (text.Length <= max) return text;
+        var cut = max - 1;
+        if (char.IsHighSurrogate(text[cut - 1])) cut--;
+        return text[..cut].TrimEnd() + "…";
     }
 
     /// <summary>The tag itself where it fits, else a digest of it: two long tags must not collapse into one.</summary>

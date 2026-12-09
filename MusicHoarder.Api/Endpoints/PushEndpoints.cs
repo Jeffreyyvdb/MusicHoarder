@@ -124,7 +124,7 @@ public static class PushEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same browser saved it twice at once; the other request's row stands.
         }
@@ -193,7 +193,7 @@ public static class PushEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same app saved it twice at once; the other request's row stands.
         }
@@ -230,6 +230,9 @@ public static class PushEndpoints
             ct);
         return Results.Ok(new { Subscriptions = result.Targets, result.Delivered });
     }
+
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 
     private static IResult Unauthenticated() =>
         Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);

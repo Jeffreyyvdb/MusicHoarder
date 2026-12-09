@@ -186,7 +186,11 @@ export async function syncPush(userId: string | null | undefined): Promise<void>
 
 /** Signing out of this device: this account's notifications must stop arriving here. */
 export async function forgetPushOnSignOut(): Promise<void> {
-  await channel().forget();
+  try {
+    await channel().forget();
+  } catch {
+    // Signing out goes ahead: revoking every session also drops the account's registrations.
+  }
 }
 
 /** Put the unread count on the app's icon (where the device supports it). */

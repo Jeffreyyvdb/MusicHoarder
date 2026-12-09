@@ -71,12 +71,13 @@ async function register(plugin: NativePlugin): Promise<PushState> {
   if (registration.permission === 'denied') return 'denied';
   if (registration.permission !== 'granted' || !registration.token) return 'off';
   if (!(await serverReaches(registration.bundleId))) return 'unavailable';
+  // Kept before the server has it, so a sign-out can always name what to remove.
+  storeToken(registration.token);
   await savePushDevice({
     token: registration.token,
     environment: registration.environment,
     bundleId: registration.bundleId ?? ''
   });
-  storeToken(registration.token);
   return 'on';
 }
 

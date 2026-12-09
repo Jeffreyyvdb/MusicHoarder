@@ -219,9 +219,12 @@ iPhone apps through APNs. The Android app has no `Push` plugin and gets none.
 
 **Who can turn this on.** APNs accepts a notification only from a server that holds an auth key
 of the Apple developer team that signed the app. So a server can notify an app its operator
-built and signed under their own team, and no other: an app from someone else's TestFlight shows
-no notification prompt on your server, and nothing else changes for it. It needs the paid
-developer program, since a free personal team cannot sign the push entitlement.
+built and signed under their own team, and no other. The app offers notifications only when its
+bundle id matches the server's `Apns:BundleId`, but the bundle id alone does not prove which team
+signed it: a server with its own key and the default `com.musichoarder.app` will still offer them
+to someone else's build, and Apple then refuses every send to it. Use an app signed by the team
+whose key the server holds. It needs the paid developer program, since a free personal team
+cannot sign the push entitlement.
 
 **Set up the server**, once per team:
 
