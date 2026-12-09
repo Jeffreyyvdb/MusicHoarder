@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'svelte-sonner';
 import { createAiLyrics, type AiLyricsApi } from './ai-lyrics.svelte';
+import { createLyricsDoc } from './lyrics-doc.svelte';
 import type { ApiSong, TrackLyricsResponse } from '#lib/api-client.ts';
 
 vi.mock('svelte-sonner', () => ({ toast: vi.fn() }));
@@ -413,6 +414,65 @@ describe('syncToSong', () => {
     expect(ai.transcription).toBeNull();
     expect(ai.syncOffsetMs).toBeNull();
     expect(ai.preferredSource).toBe('transcribed');
+  });
+
+  it("never offers the previous song's official lyrics before syncToSong has run for the next", async () => {
+    // Now Playing's LRCLIB document copies `officialLyrics` when the song changes, and the child
+    // LyricsPanel's effect does that before the panel's own effect calls `ai.syncToSong()`. Skipping
+    // through songs showed each one with the lyrics of the song before it.
+    const lyricsOf: Record<number, TrackLyricsResponse> = {
+      1: { id: 1, lyricsStatus: 'Fetched', synced: '[00:01.00] song one' },
+      2: { id: 2, lyricsStatus: 'Fetched', synced: '[00:01.00] song two' },
+      3: { id: 3, lyricsStatus: 'Instrumental' }
+    };
+    const fetchTrackLyrics = vi.fn(async (id: number) => lyricsOf[id]);
+    const flagsOnly = (id: number) =>
+      makeSong({ id, hasSyncedLyrics: true, lyricsStatus: 'Fetched' });
+    let song = flagsOnly(1);
+    const { ai, setSong: setAiSong } = setup({ song, api: { fetchTrackLyrics } });
+    const setSong = (next: ApiSong) => {
+      song = next;
+      setAiSong(next);
+    };
+    // Wired the way TrackPanel wires its LRCLIB document.
+    const doc = createLyricsDoc({
+      songId: () => song.id,
+      synced: () =>
+        ai.officialLyrics ? ai.officialLyrics.synced : (song.syncedLyrics ?? undefined),
+      plain: () => (ai.officialLyrics ? ai.officialLyrics.plain : (song.plainLyrics ?? undefined)),
+      hasSynced: () =>
+        ai.officialLyrics ? Boolean(ai.officialLyrics.synced) : (song.hasSyncedLyrics ?? false),
+      hasPlain: () =>
+        ai.officialLyrics ? Boolean(ai.officialLyrics.plain) : (song.hasPlainLyrics ?? false),
+      status: () => ai.lyricsStatus,
+      api: {
+        fetchTrackLyrics,
+        recheckSongLyrics: vi.fn(),
+        verifyLyricsTiming: vi.fn()
+      }
+    });
+    ai.syncToSong();
+    await flushMicrotasks();
+    expect(ai.officialLyrics?.synced).toBe('[00:01.00] song one');
+
+    setSong(flagsOnly(2));
+    // The order the effects run in on a song change: the document first, then the AI state.
+    expect(ai.officialLyrics).toBeNull();
+    doc.syncToSong();
+    doc.ensureLoaded();
+    ai.syncToSong();
+    await flushMicrotasks();
+    expect(doc.synced).toBe('[00:01.00] song two');
+    expect(ai.officialLyrics?.synced).toBe('[00:01.00] song two');
+
+    setSong(makeSong({ id: 3, isInstrumental: false }));
+    // Until song 3's own answer lands, nothing about song 2 describes it.
+    expect(ai.lyricsStatus).toBe('NotFetched');
+    expect(ai.hasLyrics).toBe(false);
+    expect(ai.confirmedInstrumental).toBe(false);
+    ai.syncToSong();
+    await flushMicrotasks();
+    expect(ai.confirmedInstrumental).toBe(true);
   });
 });
 

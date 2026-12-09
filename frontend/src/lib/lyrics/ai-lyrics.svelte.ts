@@ -165,13 +165,20 @@ export function createAiLyrics(opts: {
 
   // What this song's own lyrics response said about its official lyrics. It is fresher than the library row,
   // which the background AI sync and the lyrics re-check can outdate, so it wins once it lands.
-  let fetchedOfficial = $state<{
+  let fetchedOfficialState = $state<{
+    songId: number;
     status: LyricsStatus | null;
     hasLyrics: boolean;
     synced: string | undefined;
     plain: string | undefined;
     isInstrumental: boolean | undefined;
   } | null>(null);
+  // Only an answer for the song on screen counts. `song` moves before `syncToSong()` clears the old
+  // answer, and effects that run in between (a child LyricsPanel's, which Svelte runs before this
+  // panel's own) would otherwise copy the previous song's lyrics into the new song's document.
+  const fetchedOfficial = $derived(
+    fetchedOfficialState?.songId === song.id ? fetchedOfficialState : null
+  );
   const lyricsStatus = $derived(
     (fetchedOfficial?.status ?? song.lyricsStatus ?? 'NotFetched') as LyricsStatus
   );
@@ -495,7 +502,8 @@ export function createAiLyrics(opts: {
       fetchedForKey = key;
       // Sets every field from the answer, so a fresh fetch also clears what a remembered one had.
       const apply = (d: TrackLyricsResponse) => {
-        fetchedOfficial = {
+        fetchedOfficialState = {
+          songId: id,
           status: (d.lyricsStatus as LyricsStatus | undefined) ?? null,
           hasLyrics: Boolean(d.synced) || Boolean(d.plain) || d.lyricsStatus === 'Fetched',
           // The grantee response carries the displayed words, not the official ones; only the owner's does.
@@ -537,7 +545,7 @@ export function createAiLyrics(opts: {
       };
       if (loadedForSongId !== id) {
         loadedForSongId = id;
-        fetchedOfficial = null;
+        fetchedOfficialState = null;
         transcription = null;
         syncOffsetMs = null;
         showCompare = false;
