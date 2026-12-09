@@ -494,6 +494,42 @@ public class ProviderRegistryTests
         }
     }
 
+    // genius.com answers datacenter addresses with a Cloudflare 403, so a hosted instance must not ask it
+    // unless its operator turns it on.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("true", true)]
+    public async Task AddProviderModules_GeniusLyricsAreOffUnlessConfigured(string? configured, bool expected)
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["MusicEnricher:EnableGeniusLyrics"] = configured,
+                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
+            })
+            .Build();
+
+        services.AddSingleton<IConfiguration>(config);
+        services.AddLogging();
+        services.AddMusicHoarderServices();
+        foreach (var d in services
+            .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
+            .ToList())
+        {
+            services.Remove(d);
+        }
+        var dbName = Guid.NewGuid().ToString("N");
+        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+
+        await using var sp = services.BuildServiceProvider();
+        var registry = sp.GetRequiredService<IProviderRegistry>();
+
+        Assert.Equal(expected, await registry.IsEnabledAsync(ProviderModuleIds.LyricsGenius));
+    }
+
     [Fact]
     public async Task SettingsEndpoints_ProvidersCrudAndValidation()
     {

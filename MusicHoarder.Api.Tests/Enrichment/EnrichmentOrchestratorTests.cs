@@ -2217,6 +2217,7 @@ public class EnrichmentOrchestratorTests
             EnableMusicBrainzWebProvider = false,
             EnableSpotifyApiProvider = false,
             EnableTrackerProvider = false,
+            EnableGeniusLyrics = true,
         });
     }
 
