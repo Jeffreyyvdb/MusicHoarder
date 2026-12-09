@@ -302,6 +302,88 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
         Assert.Null(accessor.User);
     }
 
+    [Fact]
+    public async Task RefreshAsync_UsesDbContextFactoryConcurrentlyAndPreservesOwnerFilter()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
+        var other = Guid.NewGuid();
+        using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Songs.Add(BackgroundWorkTestData.NewSong(1, s => s.OwnerUserId = WellKnownUsers.OwnerId));
+            seed.Songs.Add(BackgroundWorkTestData.NewSong(2, s => s.OwnerUserId = other));
+            await seed.SaveChangesAsync();
+        }
+
+        var inFlight = 0;
+        var peakInFlight = 0;
+        var seenOwners = new System.Collections.Concurrent.ConcurrentBag<Guid>();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMetrics();
+        services.AddSingleton<TimeProvider>(_clock);
+        services.AddSingleton<IHostApplicationLifetime, ApplicationLifetime>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<HttpContextCurrentUserAccessor>();
+        services.AddScoped<ICurrentUserAccessor>(sp => sp.GetRequiredService<HttpContextCurrentUserAccessor>());
+        services.AddScoped(sp => new MusicHoarderDbContext(options, sp.GetRequiredService<ICurrentUserAccessor>()));
+        services.AddScoped<IDbContextFactory<MusicHoarderDbContext>>(sp =>
+            new ScopedMusicHoarderDbContextFactory(options, sp.GetRequiredService<ICurrentUserAccessor>()));
+        foreach (var id in BackgroundJobIds.All)
+        {
+            services.AddScoped<IBackgroundJobInsight>(_ => new IsolatedDbFakeInsight(id, async (db, ct) =>
+            {
+                var current = Interlocked.Increment(ref inFlight);
+                int observed;
+                do
+                {
+                    observed = peakInFlight;
+                } while (current > observed && Interlocked.CompareExchange(ref peakInFlight, current, observed) != observed);
+
+                try
+                {
+                    var songs = await db.Songs.AsNoTracking().ToListAsync(ct);
+                    foreach (var s in songs)
+                        seenOwners.Add(s.OwnerUserId);
+                    await Task.Delay(40, ct);
+                    return Row(id, BackgroundJobState.Idle, songs.Count);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref inFlight);
+                }
+            }));
+        }
+        services.AddSingleton<BackgroundWorkMetrics>();
+        _provider = services.BuildServiceProvider();
+
+        var metrics = _provider.GetRequiredService<BackgroundWorkMetrics>();
+        Collect(metrics);
+        await Refreshed(metrics);
+        var points = Collect(metrics);
+
+        Assert.InRange(peakInFlight, 2, BackgroundWorkEndpoints.DefaultMaxProviderConcurrency);
+        Assert.Equal(BackgroundJobIds.All.Count, seenOwners.Count);
+        Assert.All(seenOwners, owner => Assert.Equal(WellKnownUsers.OwnerId, owner));
+        Assert.Equal(BackgroundJobIds.All.Count, points.Count(p => p.Instrument == "mh.background.job.headline" && p.Value == 1));
+    }
+
+    private sealed class IsolatedDbFakeInsight(
+        string id,
+        Func<MusicHoarderDbContext, CancellationToken, Task<BackgroundJobSummaryDto>> run) : IBackgroundJobInsight
+    {
+        public string Id => id;
+
+        public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+            => throw new NotSupportedException("Expected isolated DbContext overload");
+
+        public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
+            => run(db, ct);
+
+        public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class MutableClock(DateTime now) : TimeProvider
     {
         private DateTimeOffset _now = new(now, TimeSpan.Zero);

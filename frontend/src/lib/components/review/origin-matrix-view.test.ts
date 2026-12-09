@@ -33,4 +33,24 @@ describe('OriginMatrixView', () => {
     // Only one winning cell should render the sr-only winner label
     expect(body.match(/Selected value/g)).toHaveLength(1);
   });
+
+  it('exposes a single focusable scroll region with a visually hidden caption and header scopes', () => {
+    const { body } = render(OriginMatrixView, { props: { matrix } });
+
+    expect(body.match(/overflow-x-auto/g)).toHaveLength(1);
+    const labelledBy = body.match(/data-slot="table-container"[^>]*aria-labelledby="([^"]+)"/)?.[1];
+    expect(labelledBy).toBeTruthy();
+    expect(body).toContain('role="region"');
+    expect(body).toContain('tabindex="0"');
+    expect(body).toContain('data-scroll-x');
+    expect(body).toContain('border-border');
+    expect(body).toContain('rounded-lg');
+    expect(body).toMatch(
+      new RegExp(
+        `<caption[^>]*id="${labelledBy}"[^>]*class="[^"]*sr-only[^"]*"[^>]*>(?:<!---->)?Provider origin matrix`
+      )
+    );
+    expect(body.match(/scope="col"/g)).toHaveLength(3);
+    expect(body.match(/scope="row"/g)).toHaveLength(1);
+  });
 });

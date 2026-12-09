@@ -44,7 +44,14 @@
   let title = $state('');
   let artist = $state('');
   let album = $state('');
-  let error = $state<{ kind: 'editorial' | 'generic'; message: string } | null>(null);
+  type ImportError = {
+    kind: 'editorial' | 'generic';
+    message: string;
+    field: 'url' | 'title' | null;
+  };
+
+  let error = $state<ImportError | null>(null);
+  const errorId = $props.id();
   let submitting = $state(false);
   let done = $state<string | null>(null);
   let downloadVideo = $state(false);
@@ -100,16 +107,14 @@
     });
   });
 
-  function toResolveError(
-    err: unknown,
-    fallback: string
-  ): { kind: 'editorial' | 'generic'; message: string } {
+  function toResolveError(err: unknown, fallback: string): ImportError {
     if (err instanceof ApiError && err.code === 'spotify_editorial_blocked') {
-      return { kind: 'editorial', message: err.message };
+      return { kind: 'editorial', message: err.message, field: 'url' };
     }
     return {
       kind: 'generic',
-      message: err instanceof Error ? err.message : fallback
+      message: err instanceof Error ? err.message : fallback,
+      field: 'url'
     };
   }
 
@@ -169,7 +174,8 @@
     } catch (err) {
       error = {
         kind: 'generic',
-        message: err instanceof Error ? err.message : 'Could not subscribe to the playlist.'
+        message: err instanceof Error ? err.message : 'Could not subscribe to the playlist.',
+        field: null
       };
     } finally {
       subscribing = false;
@@ -180,7 +186,7 @@
     const r = resolved;
     if (!r) return;
     if (!title.trim()) {
-      error = { kind: 'generic', message: 'A title is required.' };
+      error = { kind: 'generic', message: 'A title is required.', field: 'title' };
       return;
     }
     submitting = true;
@@ -211,7 +217,8 @@
     } catch (err) {
       error = {
         kind: 'generic',
-        message: err instanceof Error ? err.message : 'Could not queue the download.'
+        message: err instanceof Error ? err.message : 'Could not queue the download.',
+        field: null
       };
     } finally {
       submitting = false;
@@ -236,7 +243,8 @@
   const duration = $derived(resolved ? formatDuration(resolved.durationMs) : null);
   const canAdd = $derived(resolved != null && !submitting && title.trim().length > 0);
 
-  // A borderless field that fills its cell, as in an iOS form; the caret is its focus indicator.
+  // A borderless field that fills its cell, as in an iOS form; the enclosing GroupedList.Row draws
+  // the inset focus-visible and invalid rings.
   const cellInput =
     'placeholder:text-muted-foreground text-body min-w-0 flex-1 bg-transparent py-2.5 focus-visible:outline-hidden disabled:opacity-50 md:py-1.5 md:text-sm';
   const cellLabel = 'text-body w-16 shrink-0 md:text-sm';
@@ -244,7 +252,7 @@
 
 {#snippet status()}
   {#if error}
-    <span role="alert" class="text-destructive-text flex items-start gap-1.5">
+    <span id={errorId} role="alert" class="text-destructive-text flex items-start gap-1.5">
       <AlertTriangle class="mt-px size-4 shrink-0" />
       {#if error.kind === 'editorial'}
         <span class="min-w-0 flex-1">
@@ -320,6 +328,8 @@
             onkeydown={onKeydown}
             disabled={resolving}
             aria-label="Track or playlist link"
+            aria-invalid={error?.field === 'url' || undefined}
+            aria-describedby={error?.field === 'url' ? errorId : undefined}
           />
           <BottomSheet.Action
             onclick={onResolve}
@@ -427,6 +437,8 @@
               disabled={submitting}
               autocorrect="off"
               spellcheck={false}
+              aria-invalid={error?.field === 'title' || undefined}
+              aria-describedby={error?.field === 'title' ? errorId : undefined}
             />
           </span>
         </GroupedList.Row>

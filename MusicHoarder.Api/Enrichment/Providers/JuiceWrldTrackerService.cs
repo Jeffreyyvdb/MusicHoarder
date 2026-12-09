@@ -151,7 +151,7 @@ public sealed partial class JuiceWrldTrackerService(
         return match.Success && int.TryParse(match.Value, out var y) ? y : null;
     }
 
-    [GeneratedRegex(@"\b(?:19|20)\d{2}\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\b(?:19|20)\d{2}\b")]
     private static partial Regex YearPattern();
 
     // --- JSON DTOs ---
