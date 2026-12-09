@@ -570,7 +570,7 @@ describe('isTabRoot', () => {
     ['/overview?x=1', true, true, true],
     ['/library', true, true, true],
     ['/library?filter=albums', true, true, true],
-    ['/library?year=2019', true, true, true],
+    ['/library?year=2019', false, false, false],
     ['/library?album=abc', false, false, false],
     ['/library?artist=Björk', false, false, false],
     ['/library?view=source', false, false, false],

@@ -122,6 +122,20 @@ function isArtistView(url: ReadonlyURL): boolean {
   );
 }
 
+/**
+ * Your Library itself, the Library tab's root: `/library` with no album, artist, year filter or
+ * source view. Those render other views (LibraryV2's `isUnifiedLibraryRoot`), so they are pushed
+ * pages, not the root. The year rule mirrors parseBrowseFilter, which nav cannot import without
+ * pulling in the API client.
+ */
+export function isLibraryRoot(url: ReadonlyURL): boolean {
+  if (strip(url.pathname) !== '/library') return false;
+  if (param(url, 'album') || param(url, 'artist')) return false;
+  if (url.searchParams.get('view') === 'source') return false;
+  const year = url.searchParams.get('year')?.trim().toLowerCase();
+  return !year || (year !== 'unknown' && !Number.isFinite(Number.parseInt(year, 10)));
+}
+
 export type NavGroupId = 'listen' | 'chats' | 'inbox' | 'add' | 'manage';
 
 /** Explicit section placement for every Manage item on the Manage hub (`/manage`). */
@@ -767,13 +781,7 @@ function rootTabOf(url: ReadonlyURL, user: NavAudience): NavTab | null {
 
   if (path === HOME_TAB.root) return HOME_TAB;
 
-  // /library is the Library tab root except when drilling into an album, an artist, or source view.
-  if (path === LIBRARY_TAB.root) {
-    if (param(url, 'album') || param(url, 'artist') || url.searchParams.get('view') === 'source') {
-      return null;
-    }
-    return LIBRARY_TAB;
-  }
+  if (path === LIBRARY_TAB.root) return isLibraryRoot(url) ? LIBRARY_TAB : null;
 
   // /discover is the Discover tab root except when viewing a pushed playlist detail (?playlist=).
   if (path === DISCOVER_TAB.root && !param(url, 'playlist')) {

@@ -1,5 +1,11 @@
+<script lang="ts" module>
+  // Survives the unmount while an album or artist is open, so Back restores the search.
+  let rememberedQuery = '';
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -78,16 +84,23 @@
     'local',
     'synced'
   ]);
-  function initialFilterFromUrl(): LibraryFilter | null {
+  // The filter lives in ?filter= so Back from an album lands on the same pill.
+  const activeFilter = $derived.by<LibraryFilter | null>(() => {
     const raw = page.url.searchParams.get('filter');
-    if (raw && VALID_FILTERS.has(raw as LibraryFilter)) return raw as LibraryFilter;
-    return null;
+    return raw && VALID_FILTERS.has(raw as LibraryFilter) ? (raw as LibraryFilter) : null;
+  });
+  function setFilter(next: LibraryFilter | null) {
+    const url = new URL(page.url.href);
+    if (next) url.searchParams.set('filter', next);
+    else url.searchParams.delete('filter');
+    void replaceUrl(url.pathname + url.search);
   }
-
-  let activeFilter = $state<LibraryFilter | null>(untrack(initialFilterFromUrl));
   let sort = $state<LibrarySort>(untrack(readLibrarySort));
   let viewMode = $state<LibraryViewMode>(untrack(readLibraryViewMode));
-  let query = $state('');
+  let query = $state(rememberedQuery);
+  $effect(() => {
+    rememberedQuery = query;
+  });
   let searchOpen = $state(false);
   let newPlaylistOpen = $state(false);
 
@@ -162,7 +175,7 @@
   });
 
   function handleFilterClick(pill: LibraryFilter) {
-    activeFilter = toggleLibraryFilter(effectiveFilter, pill);
+    setFilter(toggleLibraryFilter(effectiveFilter, pill));
   }
 
   function toggleViewMode() {
@@ -317,7 +330,7 @@
   {#if effectiveFilter}
     <button
       type="button"
-      onclick={() => (activeFilter = null)}
+      onclick={() => setFilter(null)}
       aria-label="Clear filter"
       class="bg-secondary text-foreground hover:bg-secondary-hover focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.94]"
     >
@@ -451,7 +464,7 @@
             ? 'Nothing matches both the search and the active filter.'
             : 'Check the spelling or try another search.'}
           action={effectiveFilter
-            ? { label: 'Clear filter', onclick: () => (activeFilter = null) }
+            ? { label: 'Clear filter', onclick: () => setFilter(null) }
             : { label: 'Clear search', onclick: () => (query = '') }}
         />
       {:else if effectiveFilter}
@@ -459,7 +472,7 @@
           icon={LayoutGrid}
           title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
           hint="Try another filter or show everything in Your Library."
-          action={{ label: 'Show all', onclick: () => (activeFilter = null) }}
+          action={{ label: 'Show all', onclick: () => setFilter(null) }}
         />
       {:else}
         <EmptyState

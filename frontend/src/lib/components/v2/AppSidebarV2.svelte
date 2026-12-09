@@ -28,7 +28,7 @@
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
-  import { navGroupsFor, resolveNav } from '#lib/nav.ts';
+  import { isLibraryRoot, navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { queryLibraryFeed, toggleLibraryFilter, type LibraryFilter } from '#lib/library-feed.ts';
@@ -142,11 +142,7 @@
     match?.group.id === 'manage' && match?.item?.id !== 'pipeline' && match?.item?.id !== 'settings'
   );
   const currentUrlKey = $derived(`${page.url.pathname}${page.url.search}`);
-  const isLibraryRootActive = $derived(
-    page.url.pathname === '/library' &&
-      !page.url.searchParams.get('album') &&
-      !page.url.searchParams.get('artist')
-  );
+  const isLibraryRootActive = $derived(isLibraryRoot(page.url));
 
   function isHrefActive(href: string): boolean {
     if (href.includes('?')) return currentUrlKey === href;
@@ -360,7 +356,7 @@
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
-          {:else}
+          {:else if !demo}
             <button
               type="button"
               aria-label="New playlist"
