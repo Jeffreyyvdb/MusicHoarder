@@ -122,12 +122,11 @@
   const FAVOURITE_COLUMNS = 3;
 
   // ── sections ────────────────────────────────────────────────────────────────
-  const favoriteTracks = $derived(
-    sortSongsByRecentlyLiked(builtSongs.filter((s) => Boolean(s.likedAtUtc))).slice(
-      0,
-      FAVOURITE_ROWS * FAVOURITE_COLUMNS
-    )
+  /** Every favourite, most recently liked first: what a tap on the shelf plays (or shuffles). */
+  const allFavorites = $derived(
+    sortSongsByRecentlyLiked(builtSongs.filter((s) => Boolean(s.likedAtUtc)))
   );
+  const favoriteTracks = $derived(allFavorites.slice(0, FAVOURITE_ROWS * FAVOURITE_COLUMNS));
 
   const recentAlbums = $derived(sortAlbumsByRecency(allAlbums).slice(0, SHELF_SIZE));
 
@@ -229,8 +228,8 @@
   /** The favourites from `target`; never pauses (the phone's tap rule, a menu's Play). */
   function playFavorite(target: ApiSong) {
     void playerStore.startQueue(
-      favoriteTracks.map((s) => toPlayerSong(s, fallbackArtist(s))),
-      favoriteTracks.findIndex((s) => s.id === target.id),
+      allFavorites.map((s) => toPlayerSong(s, fallbackArtist(s))),
+      allFavorites.findIndex((s) => s.id === target.id),
       { source: favouritesSource }
     );
   }
@@ -243,8 +242,8 @@
       activateTrack(song.id, () => playFavorite(song));
       return;
     }
-    const queue = favoriteTracks.map((s) => toPlayerSong(s, fallbackArtist(s)));
-    const index = favoriteTracks.findIndex((s) => s.id === song.id);
+    const queue = allFavorites.map((s) => toPlayerSong(s, fallbackArtist(s)));
+    const index = allFavorites.findIndex((s) => s.id === song.id);
     void playerStore.playSong(
       toPlayerSong(song, fallbackArtist(song)),
       queue,
