@@ -226,10 +226,10 @@
       <caption>{panel.title}</caption>
       <thead>
         <tr>
-          <th>Slice of the library</th>
-          <th>{panel.doneLabel}</th>
-          <th>{panel.waitingLabel}</th>
-          <th>{panel.excludedLabel}</th>
+          <th scope="col">Slice of the library</th>
+          <th scope="col">{panel.doneLabel}</th>
+          <th scope="col">{panel.waitingLabel}</th>
+          <th scope="col">{panel.excludedLabel}</th>
         </tr>
       </thead>
       <tbody>

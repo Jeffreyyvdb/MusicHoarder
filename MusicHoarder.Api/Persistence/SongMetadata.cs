@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MusicHoarder.Api.Matching;
 
 namespace MusicHoarder.Api.Persistence;
 
@@ -93,9 +94,67 @@ public class SongMetadata
     public int? AudioAssetId { get; set; }
     public AudioAsset? AudioAsset { get; set; }
 
-    public string? Artist { get; set; }
-    public string? AlbumArtist { get; set; }
-    public string? Album { get; set; }
+    private string? _artist;
+    public string? Artist
+    {
+        get => _artist;
+        set
+        {
+            _artist = value;
+            UpdateNormalizedArtistKey();
+        }
+    }
+
+    private string? _albumArtist;
+    public string? AlbumArtist
+    {
+        get => _albumArtist;
+        set
+        {
+            _albumArtist = value;
+            UpdateNormalizedArtistKey();
+        }
+    }
+
+    private string? _album;
+    public string? Album
+    {
+        get => _album;
+        set
+        {
+            _album = value;
+            NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(value);
+        }
+    }
+
+    /// <summary>
+    /// Normalized album-artist key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
+    /// <c>AlbumArtist ?? Artist</c>), matching <see cref="CanonicalAlbum.ArtistKey"/> so album queries
+    /// can filter in PostgreSQL via a composite index instead of scanning the owner's library. Note:
+    /// private-setter columns are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
+    /// <c>SongColumnSet</c>, so do not read them on light-projected entities.
+    /// </summary>
+    public string? NormalizedArtistKey { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Normalized album-title key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
+    /// <see cref="Album"/>), matching <see cref="CanonicalAlbum.AlbumKey"/>.
+    /// </summary>
+    public string? NormalizedAlbumKey { get; private set; } = string.Empty;
+
+    private void UpdateNormalizedArtistKey() =>
+        NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
+
+    /// <summary>
+    /// Recomputes <see cref="NormalizedArtistKey"/> and <see cref="NormalizedAlbumKey"/> from the
+    /// current raw fields without marking those fields modified, so startup backfill populates legacy
+    /// rows without triggering <c>RebuildOnMetadataChangeInterceptor</c>.
+    /// </summary>
+    public void RefreshNormalizedAlbumKeys()
+    {
+        NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
+        NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(_album);
+    }
     public string? Title { get; set; }
     public int? Year { get; set; }
     public int? TrackNumber { get; set; }

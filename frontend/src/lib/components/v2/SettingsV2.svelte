@@ -2033,7 +2033,7 @@
       aria-label="Settings sections"
       class="border-separator flex w-[212px] shrink-0 flex-col border-r lg:w-[260px]"
     >
-      <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
+      <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:49px]" viewportClass="overscroll-contain">
         <div class="border-separator bg-background-grouped sticky top-0 z-10 shrink-0 border-b">
           <p class="flex h-12 items-center px-4 text-[17px] leading-[22px] font-semibold lg:px-5">
             Settings

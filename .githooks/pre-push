@@ -205,6 +205,7 @@ if ((${#shell_scripts[@]})); then
 fi
 
 if ((${#workflows[@]})); then
+  step workflow-timeouts bash "$root/scripts/check-workflow-timeouts.sh" || true
   if command -v actionlint >/dev/null 2>&1; then
     step actionlint actionlint "${workflows[@]}" || true
   else

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { BellRing, Ellipsis, RotateCw, TriangleAlert, UserPlus } from '@lucide/svelte';
+  import { BellRing, Ellipsis, TriangleAlert, UserPlus } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
@@ -35,6 +36,8 @@
     toggleReleaseKind
   } from '#lib/artist-discography.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { scheduleUndoableToast, type UndoableToastHandle } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
 
   // Following: the artists whose new releases MusicHoarder watches for, the releases it found, and a
@@ -88,9 +91,23 @@
     const timer = setTimeout(async () => {
       try {
         const found = await searchCatalogArtists(q);
-        if (token === searchToken) results = found;
+        if (token === searchToken) {
+          results = found;
+          if (found.length === 0) {
+            liveAnnouncer.announce(`No artist called “${q}”.`, {
+              politeness: 'polite',
+              channel: 'following-artist-search'
+            });
+          }
+        }
       } catch {
-        if (token === searchToken) results = [];
+        if (token === searchToken) {
+          results = [];
+          liveAnnouncer.announce(`No artist called “${q}”.`, {
+            politeness: 'polite',
+            channel: 'following-artist-search'
+          });
+        }
       } finally {
         if (token === searchToken) searching = false;
       }
@@ -98,9 +115,26 @@
     return () => clearTimeout(timer);
   });
 
-  const followedIds = $derived(new Set((data?.follows ?? []).map((f) => f.deezerArtistId)));
+  let pendingUnfollow = $state<ReadonlyMap<number, UndoableToastHandle>>(new Map());
+
+  function setPendingUnfollow(id: number, handle: UndoableToastHandle | null) {
+    const next = new Map(pendingUnfollow);
+    if (handle) next.set(id, handle);
+    else next.delete(id);
+    pendingUnfollow = next;
+  }
+
+  const visibleFollows = $derived((data?.follows ?? []).filter((f) => !pendingUnfollow.has(f.id)));
+  const followedIds = $derived(new Set(visibleFollows.map((f) => f.deezerArtistId)));
 
   function follow(artist: CatalogArtist) {
+    const pending = data?.follows.find(
+      (f) => f.deezerArtistId === artist.id && pendingUnfollow.has(f.id)
+    );
+    if (pending) {
+      pendingUnfollow.get(pending.id)?.undo();
+      return;
+    }
     void withBusy(artist.id, async () => {
       const created = await followArtist({ deezerArtistId: artist.id });
       toast.success(`Following ${created.name}`, {
@@ -111,12 +145,34 @@
     });
   }
 
-  function unfollow(f: FollowedArtist) {
-    void withBusy(f.id, async () => {
+  async function commitUnfollow(f: FollowedArtist) {
+    try {
       await unfollowArtist(f.id);
-      toast(`Unfollowed ${f.name}`);
-      await load();
+      if (data) {
+        data = { ...data, follows: data.follows.filter((x) => x.id !== f.id) };
+      }
+    } catch (err) {
+      toast.error(`Couldn't unfollow ${f.name}`, {
+        description: messageOf(err, 'That did not work.')
+      });
+    } finally {
+      setPendingUnfollow(f.id, null);
+    }
+  }
+
+  function unfollow(f: FollowedArtist) {
+    if (pendingUnfollow.has(f.id)) return;
+    const handle = scheduleUndoableToast({
+      message: `Unfollowed ${f.name}`,
+      description: followSummary(f.releaseKinds, f.autoDownload),
+      onUndo: () => {
+        setPendingUnfollow(f.id, null);
+      },
+      onCommit: () => {
+        void commitUnfollow(f);
+      }
     });
+    setPendingUnfollow(f.id, handle);
   }
 
   function patch(
@@ -151,15 +207,11 @@
     return `/library?artist=${encodeURIComponent(name)}`;
   }
 
-  const meta = $derived(
-    data
-      ? `${data.follows.length} artist${data.follows.length === 1 ? '' : 's'}`
-      : loading
-        ? null
-        : undefined
-  );
+  const followCount = $derived(visibleFollows.length);
 
-  const followCount = $derived(data?.follows.length ?? 0);
+  const meta = $derived(
+    data ? `${followCount} artist${followCount === 1 ? '' : 's'}` : loading ? null : undefined
+  );
 
   const FOLLOW_LABELS = ['Follow', 'Following'] as const;
 </script>
@@ -201,7 +253,10 @@
         {#if searching && results.length === 0}
           <div class="flex justify-center py-8"><Spinner class="size-5" /></div>
         {:else if results.length === 0}
-          <p class="text-muted-foreground text-subheadline px-4 py-4 md:px-0 md:text-sm">
+          <p
+            role="status"
+            class="text-muted-foreground text-subheadline px-4 py-4 md:px-0 md:text-sm"
+          >
             No artist called “{query.trim()}”.
           </p>
         {:else}
@@ -250,13 +305,15 @@
     {#if loading}
       <div class="flex justify-center py-16"><Spinner class="size-6" /></div>
     {:else if loadError}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{loadError}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void load()}
-          ><RotateCw /> Retry</Button
-        >
-      </div>
-    {:else if data && data.follows.length === 0}
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load followed artists"
+        detail={loadError}
+        retrying={loading}
+        announceChannel="following-load-error"
+        onRetry={() => load()}
+      />
+    {:else if data && visibleFollows.length === 0}
       {#if query.trim().length < 2}
         <EmptyState
           icon={UserPlus}
@@ -309,7 +366,7 @@
           Artists you follow
         </h2>
         <ul>
-          {#each data.follows as f (f.id)}
+          {#each visibleFollows as f (f.id)}
             <li class="flex min-h-[72px] items-center gap-1 pr-1 md:rounded-lg">
               <a
                 href={artistHref(f.name)}

@@ -88,6 +88,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { toast } from 'svelte-sonner';
   import {
     Heart,
@@ -505,8 +506,6 @@
   // the undo is faithful by never sending the DELETE until the window closes: the row hides now,
   // and the request goes out when the toast auto-closes or is dismissed. Undo just un-hides it.
   // A reload inside the window drops the removal, which fails safe — the item is still there.
-  // Ten seconds: long enough to notice the wrong row went, read the toast and reach Undo.
-  const UNDO_MS = 10_000;
   let pendingRemoval = $state(new Set<number>());
 
   function setPendingRemoval(id: number, pending: boolean) {
@@ -541,26 +540,15 @@
   function onRemoveItem(item: WishlistItem) {
     if (pendingRemoval.has(item.id)) return;
     setPendingRemoval(item.id, true);
-    // Exactly one of undo / commit ever runs, whichever of the toast's exits fires first.
-    let settled = false;
-    const commit = () => {
-      if (settled) return;
-      settled = true;
-      void commitRemoveItem(item);
-    };
-    toast('Removed from wishlist', {
+    scheduleUndoableToast({
+      message: 'Removed from wishlist',
       description: item.title,
-      duration: UNDO_MS,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          if (settled) return;
-          settled = true;
-          setPendingRemoval(item.id, false);
-        }
+      onUndo: () => {
+        setPendingRemoval(item.id, false);
       },
-      onAutoClose: commit,
-      onDismiss: commit
+      onCommit: () => {
+        void commitRemoveItem(item);
+      }
     });
   }
 

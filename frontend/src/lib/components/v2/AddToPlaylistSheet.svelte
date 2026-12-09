@@ -142,12 +142,13 @@
 
       {#if playlistsStore.isLoading && !playlistsStore.hasLoaded}
         <p
+          role="status"
           class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-6"
         >
-          <Loader2 class="size-4 animate-spin" /> Loading playlists…
+          <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlists…
         </p>
       {:else if playlistsStore.error && !playlistsStore.hasLoaded}
-        <p class="text-subheadline text-destructive-text px-4 py-6 text-center">
+        <p role="alert" class="text-subheadline text-destructive-text px-4 py-6 text-center">
           {playlistsStore.error}
         </p>
       {:else if recent.length > 0}

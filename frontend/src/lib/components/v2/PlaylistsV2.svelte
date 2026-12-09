@@ -3,6 +3,7 @@
   import { ListVideo, Loader2, Plus, Search } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -11,6 +12,7 @@
   import type { LibraryPlaylist } from '#lib/api-client.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
@@ -20,6 +22,16 @@
   $effect(() => {
     playlistsStore.revalidate();
     songsStore.revalidate();
+  });
+
+  const isInitialLoading = $derived(playlistsStore.isLoading && !playlistsStore.hasLoaded);
+  $effect(() => {
+    if (isInitialLoading) {
+      liveAnnouncer.announce('Loading playlists…', {
+        politeness: 'polite',
+        channel: 'playlists-loading'
+      });
+    }
   });
 
   let query = $state('');
@@ -101,19 +113,22 @@
   </PageToolbarV2>
 
   <div class="flex flex-col gap-7 px-3 pt-2 pb-6 md:px-6">
-    {#if playlistsStore.isLoading && !playlistsStore.hasLoaded}
+    {#if isInitialLoading}
       <p
+        role="status"
         class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
       >
-        <Loader2 class="size-4 animate-spin" /> Loading playlists…
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlists…
       </p>
     {:else if playlistsStore.error && !playlistsStore.hasLoaded}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{playlistsStore.error}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void playlistsStore.load()}
-          >Retry</Button
-        >
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load playlists"
+        detail={playlistsStore.error}
+        retrying={playlistsStore.isLoading}
+        announceChannel="playlists-load-error"
+        onRetry={() => playlistsStore.load()}
+      />
     {:else if total === 0}
       <EmptyState
         icon={ListVideo}

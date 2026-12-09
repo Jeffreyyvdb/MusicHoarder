@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Jobs;
+
 namespace MusicHoarder.Api.Download;
 
 /// <summary>
@@ -5,79 +7,45 @@ namespace MusicHoarder.Api.Download;
 /// </summary>
 public class DownloadProgressTracker
 {
-    private Guid _runId;
-    private int _totalItems;
-    private int _processed;
+    private readonly RunProgressCore _core = new();
     private int _downloaded;
     private int _skipped;
-    private int _failed;
     private int _notFound;
-    private bool _isComplete;
-    private DateTime _startedAt;
-    private DateTime? _completedAt;
 
     public DownloadState? GetCurrent()
     {
-        var id = _runId;
-        if (id == Guid.Empty) return null;
+        if (!_core.TryGetSnapshot(out var s)) return null;
 
         return new DownloadState(
-            id,
-            _totalItems,
-            _processed,
+            s.RunId,
+            s.Total,
+            s.Processed,
             _downloaded,
             _skipped,
-            _failed,
+            s.Failed,
             _notFound,
-            _isComplete,
-            _startedAt,
-            _completedAt);
+            s.IsComplete,
+            s.StartedAt,
+            s.CompletedAt);
     }
 
     public void StartRun(Guid runId, int totalItems)
     {
-        _runId = runId;
-        _totalItems = totalItems;
-        _processed = 0;
+        _core.Start(runId, totalItems);
         _downloaded = 0;
         _skipped = 0;
-        _failed = 0;
         _notFound = 0;
-        _isComplete = false;
-        _startedAt = DateTime.UtcNow;
-        _completedAt = null;
     }
 
-    public void IncrementDownloaded()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _downloaded);
-    }
+    public void IncrementDownloaded() => _core.IncrementOutcome(ref _downloaded);
 
-    public void IncrementSkipped()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _skipped);
-    }
+    public void IncrementSkipped() => _core.IncrementOutcome(ref _skipped);
 
-    public void IncrementFailed()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _failed);
-    }
+    public void IncrementFailed() => _core.IncrementFailed();
 
-    public void IncrementNotFound()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _notFound);
-    }
+    public void IncrementNotFound() => _core.IncrementOutcome(ref _notFound);
 
-    public void CompleteRun(Guid runId)
-    {
-        if (_runId != runId) return;
-        _isComplete = true;
-        _completedAt = DateTime.UtcNow;
-    }
+    public void CompleteRun(Guid runId) => _core.Complete(runId);
 }
 
 public record DownloadState(
