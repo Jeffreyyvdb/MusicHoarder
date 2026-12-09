@@ -109,24 +109,21 @@ services:
         read_only: true
       - type: "bind"
         target: "${DESTINATION_DIRECTORY}"
-        source: "${DESTINATION_DIRECTORY}"
+        source: "${DESTINATION_HOST_PATH:?DESTINATION_HOST_PATH must name the host directory to bind}"
       - type: "bind"
         target: "${DEMO_MEDIA_DIRECTORY:-/srv/demo-media}"
         source: "${DEMO_MEDIA_DIRECTORY:-/srv/demo-media}"
         read_only: true
-      - type: "volume"
+      - type: "bind"
         target: "/data/downloads"
-        source: "musichoarder-downloads"
+        source: "${DOWNLOADS_HOST_PATH:?DOWNLOADS_HOST_PATH must name the host directory to bind}"
       - type: "bind"
         target: "/data/cookies/youtube.txt"
         source: "${YTDLP_COOKIES_HOST_PATH:-/dev/null}"
         read_only: true
-      - type: "volume"
-        target: "/data/downloads/content"
-        source: "musichoarder-content"
-      - type: "volume"
+      - type: "bind"
         target: "/data/synced-source"
-        source: "musichoarder-synced-source"
+        source: "${SYNCED_SOURCE_HOST_PATH:?SYNCED_SOURCE_HOST_PATH must name the host directory to bind}"
     networks:
       - "aspire"
       - "observability"
@@ -212,9 +209,9 @@ services:
       SPOTIFLAC_QOBUZ_LOCAL_API_URL: "${SPOTIFLAC_QOBUZ_LOCAL_API_URL:-}"
       SPOTIFLAC_REGISTRIES: "${SPOTIFLAC_REGISTRIES:-}"
     volumes:
-      - type: "volume"
+      - type: "bind"
         target: "/data/downloads"
-        source: "musichoarder-downloads"
+        source: "${DOWNLOADS_HOST_PATH:?DOWNLOADS_HOST_PATH must name the host directory to bind}"
     networks:
       - "aspire"
     deploy:
@@ -256,10 +253,4 @@ volumes:
   musichoarder-dpkeys:
     driver: "local"
   musichoarder-cover-thumbs:
-    driver: "local"
-  musichoarder-downloads:
-    driver: "local"
-  musichoarder-content:
-    driver: "local"
-  musichoarder-synced-source:
     driver: "local"

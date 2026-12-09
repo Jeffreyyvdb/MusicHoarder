@@ -153,7 +153,9 @@ internal static class ComposeFileExtensions
         // stop-first: one task at a time. Two relays would race nothing (each acquire writes its own
         // GUID-stemmed file), but a single instance keeps upstream request volume predictable, and a
         // brief gap on redeploy only costs the in-flight track, which the chain retries.
-        file.AddStreamingFlacSidecar().WithStopFirstUpdate();
+        var sidecar = file.AddStreamingFlacSidecar().WithStopFirstUpdate();
+
+        file.BindStorageHostPaths(api, sidecar);
 
         ApplyProviderEnvDefaults(api);
 
@@ -621,6 +623,36 @@ internal static class ComposeFileExtensions
     /// (compose interpolates <c>${SOURCE_DIRECTORY}</c>/<c>${DESTINATION_DIRECTORY}</c> from the
     /// deploy env; Docker creates the host dirs if missing).
     /// </summary>
+    /// <summary>
+    /// On musichoarder.app, downloads, synced-source and the destination library live on an rclone FUSE
+    /// mount. Host bind mounts of its subdirectories (fstab binds onto a named volume's <c>_data</c>,
+    /// local-driver bind opts) go stale once rclone reissues a directory node: runc then fails every new
+    /// container with ENOENT on them, so deploys roll back and a crashed api cannot restart, while a bind
+    /// straight from the FUSE path keeps working. So the stack binds the host paths themselves, resolved
+    /// fresh at each container start. The content store is a subdirectory of the downloads path there, so
+    /// its nested mount is dropped. A deploy without these variables fails instead of starting on empty
+    /// directories.
+    /// </summary>
+    private static void BindStorageHostPaths(this ComposeFile file, Service api, Service sidecar)
+    {
+        BindHostPath(api, "/data/downloads", "DOWNLOADS_HOST_PATH");
+        BindHostPath(sidecar, "/data/downloads", "DOWNLOADS_HOST_PATH");
+        BindHostPath(api, "/data/synced-source", "SYNCED_SOURCE_HOST_PATH");
+        BindHostPath(api, "${DESTINATION_DIRECTORY}", "DESTINATION_HOST_PATH");
+
+        api.Volumes.RemoveAll(v => v.Target == "/data/downloads/content");
+        file.Volumes.Remove("musichoarder-downloads");
+        file.Volumes.Remove("musichoarder-content");
+        file.Volumes.Remove("musichoarder-synced-source");
+    }
+
+    private static void BindHostPath(Service service, string target, string hostPathVariable)
+    {
+        var mount = service.Volumes.Single(v => v.Target == target);
+        mount.Type = "bind";
+        mount.Source = $"${{{hostPathVariable}:?{hostPathVariable} must name the host directory to bind}}";
+    }
+
     private static void MountMusicLibrary(Service api)
     {
         api.AddVolume(new Volume { Name = "music-source", Type = "bind", Source = "${SOURCE_DIRECTORY}", Target = "${SOURCE_DIRECTORY}", ReadOnly = true });
