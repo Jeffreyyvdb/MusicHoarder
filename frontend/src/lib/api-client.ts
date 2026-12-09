@@ -3567,6 +3567,8 @@ export function openChatStream(
 export interface PushConfig {
   enabled: boolean;
   publicKey?: string | null;
+  /** The iPhone app the server can notify (by bundle id), or null when it can notify none. */
+  apns?: { bundleId: string } | null;
 }
 
 export async function fetchPushConfig(): Promise<PushConfig> {
@@ -3593,6 +3595,38 @@ export async function removePushSubscription(endpoint: string): Promise<void> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ endpoint }),
+    cache: 'no-store',
+    keepalive: true
+  }).catch(() => {});
+}
+
+/** What the iPhone app's `Push` plugin got from Apple's push service when it registered. */
+export interface PushDevice {
+  token: string;
+  environment: 'production' | 'development';
+  bundleId: string;
+}
+
+/** Saves the iPhone app's device token for the signed-in account. */
+export async function savePushDevice(device: PushDevice): Promise<void> {
+  const response = await fetch(`${API_PREFIX}/api/push/devices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(device),
+    cache: 'no-store'
+  });
+  await throwIfFailed(
+    '/api/push/devices',
+    response,
+    'Could not turn on notifications. Try again in a moment.'
+  );
+}
+
+export async function removePushDevice(token: string): Promise<void> {
+  await fetch(`${API_PREFIX}/api/push/devices/remove`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
     cache: 'no-store',
     keepalive: true
   }).catch(() => {});
