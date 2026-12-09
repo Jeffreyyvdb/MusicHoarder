@@ -1,5 +1,5 @@
 using CsCheck;
-using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.History;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
@@ -43,7 +43,7 @@ public class HistoryRollUpPropertyTests
     {
         Event.Array[1, 40].Sample(events =>
         {
-            var ids = HistoryEndpoints.RollUp(events, new Dictionary<int, string?>()).Select(s => s.Id).ToList();
+            var ids = LibraryWriteRollUp.RollUp(events, new Dictionary<int, string?>()).Select(s => s.Id).ToList();
             Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
         });
     }

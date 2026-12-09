@@ -7,6 +7,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Enrichment.AlbumTracklist;
+using MusicHoarder.Api.History;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
@@ -603,7 +604,7 @@ public static class AlbumsEndpoints
     /// Assembles the album's provenance timeline server-side (the inputs span five tables none of
     /// which the album page fetches raw). Per-track noise is rolled up: one event per enrichment
     /// provider ("matched x of y tracks"), one per write-event summary (via the History feed's
-    /// <see cref="HistoryEndpoints.RollUp"/>), one per AI grade row. All grouping happens in memory
+    /// <see cref="LibraryWriteRollUp.RollUp"/>), one per AI grade row. All grouping happens in memory
     /// after materializing (keeps the EF InMemory test provider happy and the queries trivial).
     /// </summary>
     internal static async Task<IResult> GetAlbumTimeline(
@@ -784,7 +785,7 @@ public static class AlbumsEndpoints
         if (writeEvents.Count > 0)
         {
             var titleById = members.ToDictionary(m => m.Id, m => m.Title);
-            foreach (var summary in HistoryEndpoints.RollUp(writeEvents, titleById))
+            foreach (var summary in LibraryWriteRollUp.RollUp(writeEvents, titleById))
             {
                 var (stage, tint) = summary.Kind switch
                 {

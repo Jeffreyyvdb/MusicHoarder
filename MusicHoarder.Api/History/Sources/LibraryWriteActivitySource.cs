@@ -22,8 +22,8 @@ public sealed class LibraryWriteActivitySource(MusicHoarderDbContext db) : IActi
     public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
         MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(context, window, ct);
-        var summaries = HistoryEndpoints.RollUp(events, titles);
+        var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(context, window, ct);
+        var summaries = LibraryWriteRollUp.RollUp(events, titles);
 
         // A first build also emits a tag diff against the source baseline, which the rollup labels
         // "Tags updated" — true, but it buries the thing the owner actually cares about. So the arrival
