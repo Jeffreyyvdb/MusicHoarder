@@ -213,7 +213,10 @@
     />
   </ScrollArea>
 {:else}
-  <ScrollArea bind:viewportRef={gridViewport} class="min-h-0 flex-1">
+  <ScrollArea
+    bind:viewportRef={gridViewport}
+    class="min-h-0 flex-1 max-md:[--mh-subheader-h:calc(8px_+_20px_*_var(--mh-dt,1))]"
+  >
     <PageToolbarV2
       title="Artists"
       meta={toolbarMeta}
