@@ -143,10 +143,9 @@
       disabled={saving === group.id}
       variant="gray"
       class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
-      aria-pressed={draft.clear}
       aria-label={draft.clear
-        ? `Keep the saved ${labelOf(s.key)}`
-        : `Remove the saved ${labelOf(s.key)}`}
+        ? `Undo removing ${labelOf(s.key)}`
+        : `Remove saved ${labelOf(s.key)}`}
       onclick={() => {
         draft.clear = !draft.clear;
         draft.text = '';

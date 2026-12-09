@@ -39,7 +39,12 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { formatDuration } from '#lib/formatters.ts';
-  import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
+  import {
+    blurAfterPointerClick,
+    cn,
+    mediaFocusRingClass,
+    transportGlyphClass
+  } from '#lib/utils.ts';
 
   // Two layouts. Compact (below md): an iOS mini player — a glass capsule docked above the tab bar
   // (or whatever owns the bottom slot), art · title/artist · play · next, the whole bar opening
@@ -314,7 +319,7 @@
             type="button"
             onclick={openNowPlaying}
             data-mh-np-opener
-            aria-label={`Open now playing: ${song.title} by ${song.artist}`}
+            aria-label={`${song.title} by ${song.artist} — Open now playing`}
             class="text-subheadline focus-visible:ring-ring flex min-w-0 items-end rounded-md text-left font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
           >
             <span class="truncate">{song.title}</span>
@@ -353,7 +358,6 @@
               type="button"
               onclick={openNowPlaying}
               data-mh-np-opener
-              aria-label="Open now playing"
               class="focus-visible:ring-ring col-start-1 row-start-1 flex min-w-0 items-center gap-3 rounded-full pl-3.5 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
             >
               <Cover
@@ -371,6 +375,7 @@
                 <span class="text-subheadline truncate font-semibold">{song.title}</span>
                 <span class="text-footnote text-muted-foreground truncate">{song.artist}</span>
               </span>
+              <span class="sr-only"> — Open now playing</span>
             </button>
           {/key}
         </div>
@@ -523,7 +528,6 @@
                 type="button"
                 onclick={openNowPlaying}
                 data-mh-np-opener
-                aria-label="Open now playing"
                 class="group/np focus-visible:ring-ring col-start-1 row-start-1 flex max-w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 py-0.5 text-left focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <!-- Album art with an Apple-Music-style enlarge affordance: the cover
@@ -549,10 +553,13 @@
                     />
                   </span>
                 </span>
-                <div data-mh-lcd class="min-w-0">
-                  <p class="truncate text-[13px] leading-tight font-medium">{song.title}</p>
-                  <p class="text-muted-foreground truncate text-[11px] leading-tight">{subtitle}</p>
-                </div>
+                <span data-mh-lcd class="flex min-w-0 flex-col">
+                  <span class="truncate text-[13px] leading-tight font-medium">{song.title}</span>
+                  <span class="text-muted-foreground truncate text-[11px] leading-tight">
+                    {subtitle}
+                  </span>
+                </span>
+                <span class="sr-only"> — Open now playing</span>
               </button>
             {/key}
           </div>
@@ -571,7 +578,10 @@
             aria-valuenow={Math.round(progress * 100)}
             aria-valuetext={`${formatDuration(playerStore.currentTime)} of ${formatDuration(playerStore.duration)}`}
             aria-label="Seek"
-            class="group/seek relative flex h-3 w-full max-w-[440px] cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-hidden"
+            class={cn(
+              "group/seek relative flex h-3 w-full max-w-[440px] cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']",
+              mediaFocusRingClass
+            )}
             onpointerdown={onSeekPointerDown}
             onpointermove={onSeekPointerMove}
             onpointerup={onSeekPointerUp}
@@ -677,19 +687,22 @@
                 aria-valuenow={Math.round(playerStore.volume * 100)}
                 aria-valuetext={`Volume ${Math.round(playerStore.volume * 100)}%`}
                 aria-label="Volume"
-                class="group relative flex h-3 w-16 shrink-0 cursor-pointer touch-none items-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"
+                class={cn(
+                  "group relative flex h-3 w-16 shrink-0 cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']",
+                  mediaFocusRingClass
+                )}
                 onpointerdown={onVolumePointerDown}
                 onpointermove={onVolumePointerMove}
                 onkeydown={onVolumeKeyDown}
               >
                 <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
                   <div
-                    class="bg-foreground/55 group-hover:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                    class="bg-foreground/55 group-hover:bg-primary group-focus-visible:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                     style="transform: scaleX({playerStore.volume})"
                   ></div>
                 </div>
                 <div
-                  class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100"
+                  class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
                   style="left: {playerStore.volume * 100}%"
                 ></div>
               </div>
