@@ -164,6 +164,7 @@ public class FriendsEndpointsTests
             new DefaultHttpContext(), db, OwnerAccessor(), new ThrowingAuthService(), ConsoleSender(), Frontend(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal("invite_state_changed", GetProperty<string>(Value(result), "error"));
     }
 
     private sealed class ThrowConcurrencyOnSave : SaveChangesInterceptor

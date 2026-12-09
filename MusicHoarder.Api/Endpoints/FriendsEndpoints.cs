@@ -219,7 +219,7 @@ public static class FriendsEndpoints
         }
         catch (DbUpdateConcurrencyException)
         {
-            // A concurrent accept consumed the invite row between our read and save.
+            // A concurrent accept or revoke changed the invite row between our read and save.
             return Results.Conflict(new { error = "invite_state_changed" });
         }
         if (minted is null)
@@ -282,7 +282,7 @@ public static class FriendsEndpoints
         }
         catch (DbUpdateConcurrencyException)
         {
-            // A concurrent accept consumed the invite between our read and save.
+            // A concurrent accept, revoke or rotate changed the invite between our read and save.
             return Results.Conflict(new { error = "invite_state_changed" });
         }
         return Results.NoContent();
