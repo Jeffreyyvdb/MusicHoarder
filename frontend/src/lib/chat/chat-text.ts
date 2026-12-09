@@ -110,6 +110,15 @@ export function messagePreview(message: ChatMessage | null | undefined): string 
   return who.trim();
 }
 
+/** One line of what a message holds, for the quote a reply carries: its words, else what it sent. */
+export function quoteText(message: ChatMessage): string {
+  if (message.text?.trim()) return message.text.trim().replace(/\s+/g, ' ');
+  if (message.share)
+    return `${message.share.scope === 'Album' ? 'Album' : 'Song'}: ${message.share.title}`;
+  if (message.link) return message.link.title ?? linkSource(message.link);
+  return 'Message';
+}
+
 /** A conversation's name: the other people in it, or who it was with once they are gone. */
 export function conversationTitle(conversation: Pick<ChatConversation, 'members'>): string {
   const names = conversation.members.map((m) => m.name);

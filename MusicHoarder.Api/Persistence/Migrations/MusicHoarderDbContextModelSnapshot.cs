@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209164346_AddLyricsSyncShiftMarkers";
+    public override string LastMigrationId => "20261209211522_AddChatMessageReplies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -766,6 +766,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
 
+                b.Property<long?>("ReplyToMessageId")
+                    .HasColumnType("bigint");
+
                 b.Property<Guid>("SenderUserId")
                     .HasColumnType("uuid");
 
@@ -780,6 +783,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ReplyToMessageId");
 
                 b.HasIndex("ConversationId", "CreatedAtUtc");
 
@@ -3740,6 +3745,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ConversationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("MusicHoarder.Api.Persistence.ChatMessage", null)
+                    .WithMany()
+                    .HasForeignKey("ReplyToMessageId")
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.HasOne("MusicHoarder.Api.Persistence.SongShare", "Share")
                     .WithMany()

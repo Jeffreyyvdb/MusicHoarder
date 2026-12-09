@@ -3367,6 +3367,8 @@ export interface ChatMessage {
   /** A server-written line shown with the message (why a share-link open is in your chats). */
   notice?: string | null;
   createdAtUtc: string;
+  /** The message this one answers, as you see it (without its own `replyTo`). */
+  replyTo?: ChatMessage | null;
 }
 
 export interface ChatConversation {
@@ -3393,6 +3395,8 @@ export interface ChatDraft {
   songId?: number | null;
   scope?: 'song' | 'album' | null;
   skin?: string | null;
+  /** A message in the same conversation this one answers (sending into one conversation only). */
+  replyToId?: number | null;
 }
 
 export async function fetchChatPeople(): Promise<ChatPerson[]> {

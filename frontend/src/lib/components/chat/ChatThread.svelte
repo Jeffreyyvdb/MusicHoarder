@@ -2,7 +2,7 @@
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';
-  import { ArrowUp, Loader2, MessageCircle, TriangleAlert } from '@lucide/svelte';
+  import { ArrowUp, Loader2, MessageCircle, TriangleAlert, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -21,6 +21,7 @@
     conversationTitle,
     dayLabel,
     mergeMessages,
+    quoteText,
     seenMessageId,
     startsDay
   } from '#lib/chat/chat-text.ts';
@@ -31,6 +32,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { incomingChatAnnouncement } from '#lib/announcements.ts';
+  import { prefersReducedMotion } from '#lib/motion.ts';
   import { cn } from '#lib/utils.ts';
   import ChatMessageView from './ChatMessageView.svelte';
 
@@ -62,6 +64,10 @@
   let sending = $state(false);
   let scroller = $state<HTMLElement | null>(null);
   let field = $state<HTMLTextAreaElement | null>(null);
+  /** The message the next send answers: picked by swiping it, shown over the composer. */
+  let replyTo = $state<ChatMessage | null>(null);
+  /** The message a quote just jumped to, lit for a moment. */
+  let highlightId = $state<number | null>(null);
 
   const title = $derived(conversation ? conversationTitle(conversation) : 'Chat');
   const meta = $derived(admin ? (conversation?.members[0]?.email ?? undefined) : undefined);
@@ -83,6 +89,8 @@
     loading = true;
     notFound = false;
     error = null;
+    replyTo = null;
+    highlightId = null;
     try {
       const [conv, firstPage] = await Promise.all([
         fetchChatConversation(id),
@@ -216,8 +224,9 @@
     if (!body || sending) return;
     sending = true;
     try {
-      const sent = await sendChatMessage(conversationId, { text: body });
+      const sent = await sendChatMessage(conversationId, { text: body, replyToId: replyTo?.id });
       text = '';
+      replyTo = null;
       await tick();
       resizeField();
       messages = mergeMessages(messages, [sent]);
@@ -225,13 +234,45 @@
       scrollToBottom();
       void chatStore.refresh();
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'invalid_reply') replyTo = null;
       toast.error(e instanceof Error ? e.message : 'Could not send the message.');
     } finally {
       sending = false;
     }
   }
 
+  function startReply(message: ChatMessage) {
+    replyTo = message;
+    field?.focus();
+  }
+
+  const messageElementId = (id: number) => `chat-message-${id}`;
+
+  /** Scroll to the message a quote stands for, loading earlier pages until it is there. */
+  async function showMessage(id: number) {
+    const target = () => document.getElementById(messageElementId(id));
+    for (let pages = 0; !target() && hasMore && pages < 20; pages++) {
+      await loadOlder();
+      await tick();
+    }
+    const el = target();
+    if (!el) {
+      toast.error('That message is no longer here.');
+      return;
+    }
+    el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    highlightId = id;
+    setTimeout(() => {
+      if (highlightId === id) highlightId = null;
+    }, 1200);
+  }
+
   function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && replyTo) {
+      event.preventDefault();
+      replyTo = null;
+      return;
+    }
     // A hardware keyboard sends with Return (Shift+Return for a new line); a phone's Return key is
     // a new line, and the Send button sends.
     if (isSubmitEnter(event) && !event.shiftKey && !compact) {
@@ -273,7 +314,7 @@
 {#snippet composer()}
   <form
     class={cn(
-      'flex items-end gap-2',
+      'flex flex-wrap items-end gap-2',
       compact
         ? 'mh-glass mh-chrome fixed right-[max(16px,env(safe-area-inset-right))] left-[max(16px,env(safe-area-inset-left))] z-40 min-h-(--mh-tabbar-h) rounded-[31px] p-2'
         : 'bg-background border-t px-7 py-3'
@@ -281,13 +322,43 @@
     style:bottom={compact ? composerBottom : undefined}
     onsubmit={send}
   >
+    {#if replyTo}
+      {@const author = replyTo.mine ? 'yourself' : title}
+      <div
+        class={cn(
+          'flex w-full min-w-0 items-center gap-2 rounded-2xl border-l-[3px] py-1.5 pr-1 pl-3',
+          replyTo.mine ? 'border-primary bg-primary/15' : 'border-muted-foreground bg-muted'
+        )}
+      >
+        <p class="min-w-0 flex-1">
+          <span class="text-caption-1 text-foreground block font-semibold md:text-xs">
+            Replying to {author}
+          </span>
+          <span class="text-footnote text-muted-foreground block truncate md:text-xs">
+            {quoteText(replyTo)}
+          </span>
+        </p>
+        <button
+          type="button"
+          aria-label="Cancel reply"
+          class="text-muted-foreground focus-visible:ring-ring hover:bg-secondary grid size-8 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+          onpointerdown={(e) => e.preventDefault()}
+          onclick={() => {
+            replyTo = null;
+            field?.focus();
+          }}
+        >
+          <X class="size-4" aria-hidden="true" />
+        </button>
+      </div>
+    {/if}
     <textarea
       bind:this={field}
       bind:value={text}
       rows="1"
       maxlength="4000"
-      placeholder="Message"
-      aria-label="Message"
+      placeholder={replyTo ? 'Reply' : 'Message'}
+      aria-label={replyTo ? `Reply to ${replyTo.mine ? 'your message' : title}` : 'Message'}
       enterkeyhint={compact ? 'enter' : 'send'}
       autocapitalize="sentences"
       class={cn(
@@ -367,10 +438,13 @@
                 {dayLabel(message.createdAtUtc)}
               </li>
             {/if}
-            <li>
+            <li id={messageElementId(message.id)}>
               <ChatMessageView
                 {message}
                 senderName={title}
+                onreply={conversation ? () => startReply(message) : undefined}
+                onquote={(id) => void showMessage(id)}
+                highlighted={highlightId === message.id}
                 continues={continuesRun(previous, message) && !startsDay(previous, message)}
                 lastOfRun={!next || !continuesRun(message, next) || startsDay(message, next)}
                 onadd={canRequest ? addToLibrary : undefined}
