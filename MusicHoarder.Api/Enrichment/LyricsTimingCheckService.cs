@@ -168,11 +168,15 @@ public sealed partial class LyricsTimingCheckService(
         if (songs.Count == 0)
             return false;
 
-        var suspect = 0;
+        var opts = options.CurrentValue;
+        int judged = 0, suspect = 0;
         foreach (var song in songs)
         {
+            var checkedLrc = song.SyncedLyrics;
             var verdict = LyricsTimingValidator.Check(song);
-            song.ApplyLyricsSyncVerdict(verdict.Status, verdict.Issue);
+            if (!await SaveTimingVerdictAsync(db, song, checkedLrc, verdict, probe: null, opts, ct))
+                continue;
+            judged++;
             if (verdict.Status == LyricsSyncStatus.Suspect)
             {
                 suspect++;
@@ -182,9 +186,8 @@ public sealed partial class LyricsTimingCheckService(
             }
         }
 
-        await db.SaveChangesAsync(ct);
         logger.LogInformation(
-            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", songs.Count, suspect);
+            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", judged, suspect);
         return true;
     }
 
@@ -242,6 +245,7 @@ public sealed partial class LyricsTimingCheckService(
         {
             ct.ThrowIfCancellationRequested();
 
+            var heardLrc = song.SyncedLyrics;
             LyricsProbeResult? result;
             try
             {
@@ -259,13 +263,9 @@ public sealed partial class LyricsTimingCheckService(
             if (result is null)
                 break;
 
-            song.RecordLyricsSyncProbeAttempt();
-            ApplyProbeResult(song, result, opts);
+            await SaveTimingVerdictAsync(db, song, heardLrc, free: null, result, opts, ct);
             probed++;
         }
-
-        if (probed > 0)
-            await db.SaveChangesAsync(ct);
 
         return probed > 0;
     }
@@ -588,6 +588,31 @@ public sealed partial class LyricsTimingCheckService(
     }
 
     /// <summary>
+    /// Saves a timing verdict under the song's row lock: the free checks' (<paramref name="free"/>), then the
+    /// probe's (<paramref name="probe"/>), either of which may be absent. Nothing is saved when the LRC changed
+    /// since <paramref name="checkedLrc"/> was read: the verdict, and any offset the probe would apply, is about
+    /// the lines that were checked, and a shift applied to newer lines would move them by an offset nobody
+    /// measured for them. Nor is it saved on a song deleted meanwhile. Returns whether it was saved. Every
+    /// timing verdict is saved here: the free pass, the probe sweep and the "verify timing" button.
+    /// </summary>
+    internal static Task<bool> SaveTimingVerdictAsync(
+        MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
+        LyricsProbeResult? probe, LyricsTimingOptions opts, CancellationToken ct)
+        => db.UpdateLatestAsync(song, () =>
+        {
+            if (song.IsDeleted || song.SyncedLyrics != checkedLrc)
+                return false;
+            if (free is not null)
+                song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
+            if (probe is not null)
+            {
+                song.RecordLyricsSyncProbeAttempt();
+                ApplyProbeResult(song, probe, opts);
+            }
+            return true;
+        }, ct);
+
+    /// <summary>
     /// Writes a probe verdict onto the song, repairing the LRC when the drift turned out to be one constant
     /// offset. Shared with the on-demand endpoint so the button and the sweep can never disagree.
     /// </summary>
@@ -598,7 +623,8 @@ public sealed partial class LyricsTimingCheckService(
             var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds);
             if (shifted is not null)
             {
-                song.ApplyLyricsSyncOffset(shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence);
+                song.ApplyLyricsSyncOffset(
+                    shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
                 return;
             }
 

@@ -672,6 +672,22 @@ public class SongMetadata
     /// </summary>
     public int? LyricsSyncOffsetMs { get; set; }
 
+    /// <summary>
+    /// When the probe last shifted <see cref="SyncedLyrics"/> by <see cref="LyricsSyncOffsetMs"/>. Unlike
+    /// <see cref="LyricsSyncCheckedAtUtc"/>, a later verdict ("verify timing") leaves it alone, so it dates the
+    /// shift itself. Null on a shift from before this column existed.
+    /// </summary>
+    public DateTime? LyricsSyncShiftedAtUtc { get; set; }
+
+    /// <summary>
+    /// Which version of the timing probe (<see cref="Enrichment.LyricsTimingProbe.ShiftVersion"/>) shifted
+    /// <see cref="SyncedLyrics"/>; after more than one shift, the oldest of them, since the offset holds them all.
+    /// It tells the shifts of a probe found to shift wrongly apart from those of the one that replaced it, which
+    /// their times cannot while both run side by side during a deploy. Null on a shift from before this column
+    /// existed.
+    /// </summary>
+    public int? LyricsSyncShiftProbeVersion { get; set; }
+
     /// <summary>Fraction of probed reference words the transcript agreed with, 0-1. Diagnostics + label confidence.</summary>
     public double? LyricsSyncConfidence { get; set; }
 
@@ -1422,6 +1438,10 @@ public class SongMetadata
         var previousSynced = SyncedLyrics;
         SyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
         PlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        // A timing verdict, and any offset applied, was about the old LRC.
+        if (SyncedLyrics != previousSynced)
+            ResetLyricsSyncCheck();
+
         var changed = (PlainLyrics is not null && PlainLyrics != previousPlain)
             || (SyncedLyrics is not null && SyncedLyrics != previousSynced);
         if (!changed)
@@ -1636,6 +1656,8 @@ public class SongMetadata
         LyricsSyncIssue = null;
         LyricsSyncCheckedAtUtc = null;
         LyricsSyncOffsetMs = null;
+        LyricsSyncShiftedAtUtc = null;
+        LyricsSyncShiftProbeVersion = null;
         LyricsSyncConfidence = null;
         LyricsSyncProbeAttempts = 0;
     }
@@ -1656,14 +1678,35 @@ public class SongMetadata
     /// Replaces <see cref="SyncedLyrics"/> with the same lines shifted by a measured constant offset. The
     /// words are untouched — only the timestamps move — so the result stays the human-written lyric with
     /// AI-derived timing, which <see cref="LyricsProvenance"/> reports as <see cref="LyricsProvenance.AiEnhanced"/>.
+    /// <paramref name="probeVersion"/> is the <see cref="Enrichment.LyricsTimingProbe.ShiftVersion"/> that measured it.
     /// </summary>
-    public void ApplyLyricsSyncOffset(string shiftedLrc, int offsetMs, double? confidence)
+    public void ApplyLyricsSyncOffset(string shiftedLrc, int offsetMs, double? confidence, int probeVersion)
     {
         SyncedLyrics = string.IsNullOrWhiteSpace(shiftedLrc) ? SyncedLyrics : shiftedLrc;
         // Accumulate: a second probe measures against the ALREADY-shifted text, so the total drift from the
         // LRCLIB original is the sum, and that total is what the label reasons about.
+        var shiftedBefore = LyricsSyncOffsetMs is not null;
         LyricsSyncOffsetMs = (LyricsSyncOffsetMs ?? 0) + offsetMs;
+        // The oldest probe in the sum, so an offset that holds an old probe's shift is never taken for a newer one's.
+        // An earlier shift with no version predates the column, and stays unversioned.
+        LyricsSyncShiftProbeVersion = !shiftedBefore ? probeVersion
+            : LyricsSyncShiftProbeVersion is { } earlier ? Math.Min(earlier, probeVersion)
+            : null;
         ApplyLyricsSyncVerdict(LyricsSyncStatus.Corrected, null, confidence);
+        LyricsSyncShiftedAtUtc = LyricsSyncCheckedAtUtc;
+    }
+
+    /// <summary>
+    /// Takes back <see cref="ApplyLyricsSyncOffset"/>: stores the LRC with its lines moved back and clears the
+    /// verdict, so the probe checks the song again. Like the shift, it bypasses <see cref="SetOfficialLyricsText"/>,
+    /// because the words did not change.
+    /// </summary>
+    public void RevertLyricsSyncOffset(string originalLrc)
+    {
+        if (string.IsNullOrWhiteSpace(originalLrc))
+            throw new ArgumentException("An LRC to restore is required.", nameof(originalLrc));
+        SyncedLyrics = originalLrc;
+        ResetLyricsSyncCheck();
     }
 
     /// <summary>Notes that the paid AI probe ran, whatever it concluded, so a hopeless row stops being retried.</summary>

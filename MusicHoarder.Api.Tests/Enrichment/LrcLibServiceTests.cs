@@ -157,6 +157,63 @@ public class LrcLibServiceTests
         DurationSeconds = durationSeconds,
     };
 
+    // --- One entry by its id ---
+
+    [Fact]
+    public async Task GetEntryAsync_ReadsTheEntryItWasAskedFor()
+    {
+        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath == "/api/get/36178369" ? Json(LyricsJson) : NotFound());
+
+        var entry = await CreateService(handler).GetEntryAsync(36178369);
+
+        Assert.NotNull(entry);
+        Assert.Equal(36178369, entry!.LrclibId);
+        Assert.Equal("[00:01.00] synced words", entry.SyncedLyrics);
+    }
+
+    [Fact]
+    public async Task GetEntryAsync_AnEntryLrclibNoLongerHasIsNull()
+        => Assert.Null(await CreateService(new RoutingHandler(_ => NotFound())).GetEntryAsync(1));
+
+    [Fact]
+    public async Task GetEntryAsync_ARateLimitSaysHowLongToWait()
+    {
+        var delta = new RoutingHandler(_ => RateLimited(r => r.Headers.RetryAfter = new(TimeSpan.FromSeconds(7))));
+        var date = new RoutingHandler(_ => RateLimited(r => r.Headers.RetryAfter = new(DateTimeOffset.UtcNow.AddSeconds(90))));
+        var none = new RoutingHandler(_ => RateLimited(_ => { }));
+
+        var byDelta = await Assert.ThrowsAsync<LrcLibRateLimitedException>(() => CreateService(delta).GetEntryAsync(1));
+        var byDate = await Assert.ThrowsAsync<LrcLibRateLimitedException>(() => CreateService(date).GetEntryAsync(1));
+        var unsaid = await Assert.ThrowsAsync<LrcLibRateLimitedException>(() => CreateService(none).GetEntryAsync(1));
+
+        Assert.Equal(TimeSpan.FromSeconds(7), byDelta.RetryAfter);
+        Assert.InRange(byDate.RetryAfter!.Value, TimeSpan.FromSeconds(80), TimeSpan.FromSeconds(90));
+        Assert.Null(unsaid.RetryAfter);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "{}")]
+    [InlineData(HttpStatusCode.OK, "<html><body>Bad gateway</body></html>")]
+    [InlineData(HttpStatusCode.OK, "{\"id\": \"not a number\"}")]
+    [InlineData(HttpStatusCode.OK, "null")]
+    [InlineData(HttpStatusCode.OK, "{\"id\": 999, \"syncedLyrics\": \"[00:01.00] someone else's\"}")]
+    public async Task GetEntryAsync_AnAnswerThatIsNotTheEntryIsAnHttpError(HttpStatusCode status, string body)
+    {
+        var handler = new RoutingHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body, Encoding.UTF8, body.StartsWith('<') ? "text/html" : "application/json"),
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => CreateService(handler).GetEntryAsync(36178369));
+    }
+
+    private static HttpResponseMessage RateLimited(Action<HttpResponseMessage> headers)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        headers(response);
+        return response;
+    }
+
     private static LrcLibService CreateService(RoutingHandler handler)
     {
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://lrclib.net/") };
