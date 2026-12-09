@@ -5,13 +5,16 @@
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { REMOVE_FROM_QUEUE_ICON } from '#lib/queue/queue-actions.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
+  import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
   import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
   import { untrack } from 'svelte';
   import QueueRowMenu from './QueueRowMenu.svelte';
   import {
+    formatQueueClearAnnouncement,
     formatQueueMoveAnnouncement,
-    formatQueueRemoveAnnouncement
+    formatQueueRemoveAnnouncement,
+    formatQueueRestoreAnnouncement
   } from './queue-row-actions.ts';
 
   /**
@@ -248,6 +251,22 @@
     announcement = formatQueueRemoveAnnouncement(song.title);
   }
 
+  function clearQueue() {
+    const cleared = playerStore.clearAddedToQueue();
+    if (cleared.length === 0) return;
+    const count = cleared.length;
+    announcement = formatQueueClearAnnouncement(count);
+    scheduleUndoableToast({
+      message: `Cleared ${count} ${count === 1 ? 'song' : 'songs'} from queue`,
+      description: count === 1 ? cleared[0].title : undefined,
+      onUndo: () => {
+        if (playerStore.restoreAddedToQueue(cleared)) {
+          announcement = formatQueueRestoreAnnouncement(count);
+        }
+      }
+    });
+  }
+
   const moreCount = $derived(upNext.length - shown);
 </script>
 
@@ -260,7 +279,7 @@
       <button
         type="button"
         class="text-subheadline text-muted-foreground focus-visible:ring-ring pointer-fine:hover:text-foreground relative rounded-full px-1 font-medium after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden"
-        onclick={() => playerStore.clearAddedToQueue()}
+        onclick={clearQueue}
       >
         Clear queue
       </button>
