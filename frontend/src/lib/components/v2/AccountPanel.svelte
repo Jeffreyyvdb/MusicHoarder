@@ -37,17 +37,22 @@
   import { setMode, userPrefersMode } from 'mode-watcher';
   import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
   import {
+    AudioLines,
     Bug,
     Check,
+    Download,
     ExternalLink,
     FolderSync,
     HardDrive,
+    Inbox,
     Loader2,
     LogOut,
     Plus,
     Server,
     Settings,
-    UserPlus
+    SlidersHorizontal,
+    UserPlus,
+    Workflow
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -55,11 +60,12 @@
     SegmentedControl,
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
-  import { isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { canChangeServer, changeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
+  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
@@ -85,6 +91,18 @@
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
+  const demo = $derived(isDemo(user));
+  const showServerSection = $derived(admin || demo);
+  const showRequestsSection = $derived(!showServerSection && canRequestMusic(user));
+  const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
+  const pipelineSublabel = $derived.by(() => {
+    if (!pipelineRunning) return undefined;
+    const job = pipelineOverlay.overview?.job;
+    if (!job || !job.tracksDiscovered) return 'Running…';
+    const remaining = Math.max(0, job.tracksDiscovered - (job.tracksProcessed ?? 0));
+    return remaining > 0 ? `${remaining.toLocaleString()} remaining` : 'Running…';
+  });
+  const inboxPending = $derived(showServerSection ? (inboxBadgeCount() ?? 0) : 0);
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
@@ -233,6 +251,74 @@
           </div>
         </div>
       </GroupedList.Section>
+
+      <!-- Listening stats shortcut for all users -->
+      <GroupedList.Section>
+        <GroupedList.Row
+          href="/listening"
+          onclick={close}
+          icon={AudioLines}
+          label="Listening stats"
+          chevron
+        />
+      </GroupedList.Section>
+
+      <!-- Server & Curation (Admin and Demo read-only) -->
+      {#if showServerSection}
+        <GroupedList.Section header="Server & Curation">
+          <GroupedList.Row href="/inbox" onclick={close} icon={Inbox} label="Review Inbox" chevron>
+            {#snippet trailing()}
+              {#if inboxPending > 0}
+                <span
+                  class="bg-warning/15 text-warning-text text-caption-1 rounded-full px-2 py-0.5 font-semibold tabular-nums"
+                >
+                  {inboxPending > 99 ? '99+' : inboxPending.toLocaleString()}
+                </span>
+              {/if}
+            {/snippet}
+          </GroupedList.Row>
+          <GroupedList.Row
+            href="/pipeline"
+            onclick={close}
+            icon={Workflow}
+            label="Pipeline"
+            sublabel={pipelineSublabel}
+            chevron
+          >
+            {#snippet trailing()}
+              {#if pipelineRunning}
+                <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
+                ></span>
+              {/if}
+            {/snippet}
+          </GroupedList.Row>
+          <GroupedList.Row
+            href="/add"
+            onclick={close}
+            icon={Download}
+            label="Add & Sources"
+            chevron
+          />
+          <GroupedList.Row
+            href="/manage"
+            onclick={close}
+            icon={SlidersHorizontal}
+            label="Manage"
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
+      {#if showRequestsSection}
+        <GroupedList.Section header="Requests">
+          <GroupedList.Row
+            href="/add"
+            onclick={close}
+            icon={Download}
+            label="Add & Sources"
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
 
       <GroupedList.Section header="Accounts on this device">
         {#if accounts === null}
@@ -479,6 +565,11 @@
     {/if}
 
     <DropdownMenu.Separator />
+    <DropdownMenu.Item>
+      {#snippet child({ props })}
+        <a href="/listening" {...props}><AudioLines /> Listening stats</a>
+      {/snippet}
+    </DropdownMenu.Item>
     <DropdownMenu.Item>
       {#snippet child({ props })}
         <a href={settingsHref} {...props}><Settings /> Settings</a>

@@ -2,7 +2,10 @@
   import { page } from '$app/state';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
+  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import AccountPanel, { avatar } from '#lib/components/v2/AccountPanel.svelte';
@@ -38,7 +41,20 @@
     event.preventDefault();
   }
 
-  const label = $derived(user ? `Account: ${user.displayName?.trim() || user.email}` : 'Account');
+  const admin = $derived(isAdmin(user));
+  const running = $derived(admin && pipelineOverlay.isAnyRunning);
+  const inboxPending = $derived(admin ? (inboxBadgeCount() ?? 0) : 0);
+
+  const label = $derived.by(() => {
+    const base = user ? `Account: ${user.displayName?.trim() || user.email}` : 'Account';
+    const extras = [
+      running ? 'pipeline running' : null,
+      inboxPending > 0
+        ? `${inboxPending > 99 ? 'more than 99' : inboxPending} items need review`
+        : null
+    ].filter((s) => s !== null);
+    return extras.length ? `${base}, ${extras.join(', ')}` : base;
+  });
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
 </script>
 
@@ -51,12 +67,25 @@
       aria-expanded={open}
       onclick={() => (open = true)}
       class={cn(
-        'mh-glass mh-chrome grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+        'mh-glass mh-chrome relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
         'focus-visible:ring-ring transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 active:scale-[0.94]',
         className
       )}
     >
       {@render avatar(name, user.email, 'size-8 text-[13px]')}
+      {#if running}
+        <span
+          data-mh-account-status="running"
+          class="bg-primary mh-v2-pulse ring-background absolute top-1 right-1 size-2.5 rounded-full ring-2"
+          aria-hidden="true"
+        ></span>
+      {:else if inboxPending > 0}
+        <span
+          data-mh-account-status="inbox"
+          class="bg-warning ring-background absolute top-1 right-1 size-2.5 rounded-full ring-2"
+          aria-hidden="true"
+        ></span>
+      {/if}
     </button>
     <BottomSheet.Root bind:open title="Account" {onCloseAutoFocus}>
       {#snippet trailing()}

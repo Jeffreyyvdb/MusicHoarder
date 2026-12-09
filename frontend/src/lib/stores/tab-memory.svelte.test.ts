@@ -82,15 +82,15 @@ describe('tabMemory', () => {
     vi.resetModules();
     memory = await load();
     memory.init('admin-1');
-    expect(memory.activeTabId).toBe('listen');
-    expect(memory.hrefFor(tab('listen'))).toBe('/library?album=a');
+    expect(memory.activeTabId).toBe('home');
+    expect(memory.hrefFor(tab('home'))).toBe('/library?album=a');
 
     // …and never hands it to the next account signed in in the same tab.
     vi.resetModules();
     memory = await load();
     memory.init('member-1');
     expect(memory.activeTabId).toBeNull();
-    expect(memory.hrefFor(tab('albums'))).toBe('/library');
+    expect(memory.hrefFor(tab('library'))).toBe('/library');
   });
 
   it('survives storage that throws', async () => {
@@ -106,7 +106,7 @@ describe('tabMemory', () => {
     expect(() =>
       memory.record({ type: 'enter', from: null, to: u('/overview') }, admin)
     ).not.toThrow();
-    expect(memory.activeTabId).toBe('listen');
+    expect(memory.activeTabId).toBe('home');
   });
 
   it('goes back through the history when the previous entry is the target', async () => {
@@ -116,7 +116,7 @@ describe('tabMemory', () => {
     back.mockImplementationOnce(() => nav(memory, admin, 'popstate', '/overview'));
 
     const target = memory.backTarget(u('/library?album=a'), admin);
-    expect(target).toEqual({ label: 'Listen', href: '/overview' });
+    expect(target).toEqual({ label: 'Home', href: '/overview' });
     await memory.goBack(target!);
     expect(back).toHaveBeenCalledOnce();
     expect(goto).not.toHaveBeenCalled();
@@ -164,8 +164,10 @@ describe('tabMemory', () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
     nav(memory, admin, 'link', '/library?album=a');
-    nav(memory, admin, 'goto', '/inbox');
-    nav(memory, admin, 'goto', '/library?album=a');
+    nav(memory, admin, 'goto', '/discover');
+    goto.mockImplementationOnce(async (url) => nav(memory, admin, 'goto', String(url)));
+    await memory.select(tab('home'), u('/discover'), admin);
+    goto.mockClear();
 
     const target = memory.backTarget(u('/library?album=a'), admin);
     expect(target?.href).toBe('/overview');
@@ -181,8 +183,8 @@ describe('tabMemory', () => {
     goto.mockImplementationOnce(async (url) => nav(memory, admin, 'goto', String(url)));
     await memory.goBack(memory.backTarget(u('/library?album=a'), admin)!);
     expect(here).toBe('/library');
-    expect(memory.backTarget(u('/library'), admin)).toEqual({ label: 'Listen', href: '/overview' });
-    expect(memory.hrefFor(tab('listen'))).toBe('/library');
+    expect(memory.backTarget(u('/library'), admin)).toBeNull();
+    expect(memory.hrefFor(tab('library'))).toBe('/library');
   });
 
   it('treats a replaceUrl navigation as a replace', async () => {
@@ -225,9 +227,9 @@ describe('tabMemory', () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
     nav(memory, admin, 'link', '/library?album=a');
-    nav(memory, admin, 'goto', '/inbox');
+    nav(memory, admin, 'goto', '/discover');
 
-    await memory.select(tab('listen'), u('/inbox'), admin);
+    await memory.select(tab('home'), u('/discover'), admin);
     expect(goto).toHaveBeenCalledWith('/library?album=a');
   });
 
@@ -237,9 +239,9 @@ describe('tabMemory', () => {
     nav(memory, admin, 'link', '/tracks');
     nav(memory, admin, 'link', '/library?album=a');
 
-    await memory.select(tab('listen'), u('/library?album=a'), admin);
+    await memory.select(tab('home'), u('/library?album=a'), admin);
     expect(goto).toHaveBeenCalledWith('/overview');
-    expect(memory.hrefFor(tab('listen'))).toBe('/overview');
+    expect(memory.hrefFor(tab('home'))).toBe('/overview');
   });
 
   it('scrolls to the top instead when the active tab is already at its root', async () => {
@@ -253,7 +255,7 @@ describe('tabMemory', () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
 
-    await memory.select(tab('listen'), u('/overview'), admin);
+    await memory.select(tab('home'), u('/overview'), admin);
     expect(goto).not.toHaveBeenCalled();
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
   });
@@ -281,7 +283,7 @@ describe('tabMemory', () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
 
-    await memory.select(tab('listen'), u('/overview'), admin);
+    await memory.select(tab('home'), u('/overview'), admin);
     expect(page.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
     expect(shelf.scrollTo).not.toHaveBeenCalled();
     expect(hidden.scrollTo).not.toHaveBeenCalled();
@@ -295,9 +297,9 @@ describe('tabMemory', () => {
     nav(memory, member, 'goto', '/overview');
 
     goto.mockImplementationOnce(async (url) => nav(memory, member, 'goto', String(url)));
-    await memory.select(tab('albums'), u('/overview'), member);
+    await memory.select(tab('library'), u('/overview'), member);
     expect(here).toBe('/library?album=a');
-    expect(memory.activeTabId).toBe('albums');
+    expect(memory.activeTabId).toBe('library');
     expect(memory.backTarget(u('/library?album=a'), member)?.href).toBe('/library');
   });
 
@@ -328,8 +330,8 @@ describe('tabMemory', () => {
 
     // And a tab switch away and back lands there again.
     scroller.scrollTop = 0;
-    nav(memory, admin, 'goto', '/inbox');
-    await memory.select(tab('listen'), u('/inbox'), admin);
+    nav(memory, admin, 'goto', '/discover');
+    await memory.select(tab('home'), u('/discover'), admin);
     expect(goto).toHaveBeenLastCalledWith('/library?album=a');
     rafs.shift()?.(0);
     expect(scroller.scrollTop).toBe(812);
