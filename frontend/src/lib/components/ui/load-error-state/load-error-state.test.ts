@@ -70,10 +70,38 @@ describe('LoadErrorState', () => {
     });
 
     expect(body).toContain('role="alert"');
+    expect(body).toContain('aria-live="off"');
     expect(body).toContain("Couldn't load this track");
     expect(body).toContain('Network offline');
     expect(body).toContain('Retry');
     expect(body).toContain('href="/library"');
     expect(body).toContain('Back to library');
+  });
+
+  it('sets aria-live="off" by default on all variants and omits it when announce is false', () => {
+    for (const variant of ['row', 'banner', 'empty'] as const) {
+      const announced = render(LoadErrorState, {
+        props: {
+          variant,
+          title: 'Failed to load',
+          detail: 'Timeout',
+          onRetry: vi.fn()
+        }
+      });
+      expect(announced.body).toContain('role="alert"');
+      expect(announced.body).toContain('aria-live="off"');
+
+      const manual = render(LoadErrorState, {
+        props: {
+          variant,
+          title: 'Failed to load',
+          detail: 'Timeout',
+          announce: false,
+          onRetry: vi.fn()
+        }
+      });
+      expect(manual.body).toContain('role="alert"');
+      expect(manual.body).not.toContain('aria-live="off"');
+    }
   });
 });

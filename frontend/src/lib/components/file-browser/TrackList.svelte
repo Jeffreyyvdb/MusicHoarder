@@ -292,7 +292,7 @@
        viewport the rows' offsetParent, so their offsetTop is the header height. -->
   <ScrollArea
     bind:viewportRef={scrollEl}
-    class="min-h-0 flex-1"
+    class={cn('min-h-0 flex-1', !compact && '[--mh-subheader-h:42px]')}
     viewportClass="relative overscroll-contain"
   >
     {@render header?.()}
