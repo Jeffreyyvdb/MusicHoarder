@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAiLyrics } from './ai-lyrics.svelte';
 import { createNowPlayingLyricsDocs } from './now-playing-docs.svelte';
+import type { LyricsDocApi } from './lyrics-doc.svelte';
 import type { ApiSong, TrackLyricsResponse } from '#lib/api-client.ts';
 
 vi.mock('svelte-sonner', () => ({ toast: vi.fn() }));
@@ -32,6 +33,7 @@ function setup(opts: {
   fetch: (id: number) => Promise<TrackLyricsResponse>;
   remembered?: (id: number) => TrackLyricsResponse | undefined;
   song?: ApiSong;
+  docApi?: Partial<LyricsDocApi>;
 }) {
   let song = $state(opts.song ?? flagsOnly(1));
   const fetchTrackLyrics = vi.fn(opts.fetch);
@@ -55,7 +57,8 @@ function setup(opts: {
       fetchTrackLyrics,
       lastFetchedTrackLyrics: opts.remembered,
       recheckSongLyrics: vi.fn(),
-      verifyLyricsTiming: vi.fn()
+      verifyLyricsTiming: vi.fn(),
+      ...opts.docApi
     }
   });
   /** The child LyricsPanels' effects, then TrackPanel's, in the order Svelte runs them. */
@@ -262,4 +265,111 @@ describe('createNowPlayingLyricsDocs', () => {
       expect(lrclibDoc.syncStatus).toBeNull();
     }
   );
+
+  const unavailable = () => Object.assign(new Error('unavailable'), { status: 503 });
+
+  it.each(orders)(
+    'offers Retry when the load fails behind a remembered answer with no words, and retries it (%s)',
+    async (order) => {
+      let down = true;
+      const { ai, lrclibDoc, rerun, open } = setup({
+        remembered: (id) => ({ id, lyricsStatus: 'NotFound' }),
+        fetch: async (id) => {
+          if (down) throw unavailable();
+          return { id, lyricsStatus: 'Fetched', synced: '[00:01.00] back' };
+        }
+      });
+      open(order);
+      await flushMicrotasks();
+      rerun();
+      expect(lrclibDoc.loadState).toBe('error');
+
+      down = false;
+      lrclibDoc.retry();
+      rerun();
+      await flushMicrotasks();
+      rerun();
+      expect(lrclibDoc.synced).toBe('[00:01.00] back');
+      expect(lrclibDoc.loadState).toBe('idle');
+      expect(ai.lyricsSettled).toBe(true);
+    }
+  );
+
+  it.each(orders)(
+    'settles on an empty answer after Retry, without asking again and again (%s)',
+    async (order) => {
+      let down = true;
+      const { ai, lrclibDoc, fetchTrackLyrics, rerun, open } = setup({
+        fetch: async (id) => {
+          if (down) throw unavailable();
+          return { id, lyricsStatus: 'NotFound' };
+        }
+      });
+      open(order);
+      await flushMicrotasks();
+      rerun();
+      expect(lrclibDoc.loadState).toBe('error');
+
+      down = false;
+      lrclibDoc.retry();
+      for (let i = 0; i < 5; i++) {
+        rerun();
+        await flushMicrotasks();
+      }
+      const calls = fetchTrackLyrics.mock.calls.length;
+      rerun();
+      await flushMicrotasks();
+      expect(fetchTrackLyrics.mock.calls.length).toBe(calls);
+      expect(lrclibDoc.loadState).toBe('idle');
+      expect(lrclibDoc.hasAny).toBe(false);
+      expect(ai.lyricsSettled).toBe(true);
+    }
+  );
+
+  it.each(orders)('offers Retry for a song whose row names no lyrics (%s)', async (order) => {
+    const { lrclibDoc, rerun, open } = setup({
+      song: { id: 1, fileName: 'track-1.flac', title: 'Track 1' } as ApiSong,
+      fetch: async () => {
+        throw unavailable();
+      }
+    });
+    open(order);
+    await flushMicrotasks();
+    rerun();
+    expect(lrclibDoc.loadState).toBe('error');
+  });
+
+  it('keeps what a re-check and a timing check wrote over the answer they replaced', async () => {
+    let text = '[00:01.00] before';
+    const { ai, lrclibDoc, rerun, open } = setup({
+      fetch: async (id) => ({ id, lyricsStatus: 'Fetched', synced: text }),
+      docApi: {
+        recheckSongLyrics: vi.fn(async (id: number) => ({
+          id,
+          updated: true,
+          lyricsStatus: 'Fetched',
+          hasSyncedLyrics: true,
+          hasPlainLyrics: false
+        })),
+        verifyLyricsTiming: vi.fn(async (id: number) => ({
+          id,
+          lyricsSyncStatus: 'Ok' as const,
+          repaired: false,
+          usedAi: false
+        }))
+      }
+    });
+    open('child first');
+    await flushMicrotasks();
+    rerun();
+    expect(lrclibDoc.synced).toBe('[00:01.00] before');
+
+    text = '[00:01.00] after the re-check';
+    await lrclibDoc.recheck();
+    await lrclibDoc.verifyTiming();
+    rerun();
+    expect(ai.lyricsAnswer?.synced).toBe('[00:01.00] before');
+    expect(lrclibDoc.synced).toBe('[00:01.00] after the re-check');
+    expect(lrclibDoc.syncStatus).toBe('Ok');
+  });
 });

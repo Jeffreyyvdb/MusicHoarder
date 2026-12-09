@@ -14,6 +14,7 @@ import { toast } from 'svelte-sonner';
 import { computeLyricsProvenance } from '#lib/lyrics/provenance.ts';
 import { isConfirmedInstrumental } from '#lib/lyrics/instrumental.ts';
 import type { LyricsProvenance, LyricsStatus } from '#lib/types.ts';
+import type { LyricsLoad } from '#lib/lyrics/lyrics-doc.svelte.ts';
 
 export type LyricsSource = 'lrclib' | 'transcribed';
 export type LyricsViewMode = 'original' | 'pronunciation' | 'translation';
@@ -111,8 +112,13 @@ export function lyricsFetchKey(song: ApiSong): string {
 /** What the AI state knows about one song. `songId` is null before the first song is synced. */
 type SongState = {
   songId: number | null;
-  /** The song's own lyrics answer has arrived, or was refused. */
-  settled: boolean;
+  /**
+   * Where the song's own fresh lyrics answer is: `loading`, `done` (it landed), `refused` (gone, or
+   * no longer ours to read) or `failed` (a failure that asking again may fix; `retry()` asks again).
+   */
+  load: LyricsLoad;
+  /** The song's lyrics answer as it came: the fresh one, or a remembered one until that lands. */
+  answer: TrackLyricsResponse | null;
   /**
    * What the song's own lyrics response said: its status, and the words it carries (the official
    * lyrics for the owner, the displayed ones for a guest, whose answer names no status). It is
@@ -149,7 +155,8 @@ type SongState = {
 function freshState(song: ApiSong | null): SongState {
   return {
     songId: song?.id ?? null,
-    settled: false,
+    load: 'loading',
+    answer: null,
     fetched: null,
     transcription: null,
     syncOffsetMs: null,
@@ -415,6 +422,7 @@ export function createAiLyrics(opts: {
 
   // Sets every field from the answer, so a fresh fetch also clears what a remembered one had.
   function apply(state: SongState, d: TrackLyricsResponse) {
+    state.answer = d;
     state.fetched = {
       status: (d.lyricsStatus as LyricsStatus | undefined) ?? null,
       hasLyrics: Boolean(d.synced) || Boolean(d.plain) || d.lyricsStatus === 'Fetched',
@@ -466,20 +474,27 @@ export function createAiLyrics(opts: {
     const newest = () => own === state && loads === ticket;
     // Dropped as well when an action wrote newer lyrics while it was in flight.
     const stillWanted = () => newest() && edits === editsBefore;
+    state.load = 'loading';
     api
       .fetchTrackLyrics(id)
       .then((d) => {
         if (!newest()) return;
-        state.settled = true;
+        state.load = 'done';
         if (stillWanted()) apply(state, d);
       })
       .catch((err: unknown) => {
+        if (!newest()) return;
         // A failure that asking again may fix is no verdict on whether the song has lyrics, so the
-        // song stays unsettled (and Now Playing stays where it is) rather than trusting a remembered one.
-        if (!newest() || !isRefusal(err)) return;
-        state.settled = true;
+        // song stays unsettled (and Now Playing stays where it is) rather than trusting a remembered
+        // one, and Retry asks again.
+        if (!isRefusal(err)) {
+          state.load = 'failed';
+          return;
+        }
+        state.load = 'refused';
         if (!stillWanted()) return;
         // Gone, or no longer ours to read: nothing a remembered answer said still stands.
+        state.answer = null;
         state.fetched = null;
         state.transcription = null;
         state.syncOffsetMs = null;
@@ -545,7 +560,18 @@ export function createAiLyrics(opts: {
      * server's word. A remembered answer shown meanwhile does not count: it can be out of date.
      */
     get lyricsSettled() {
-      return shown.settled;
+      return shown.load === 'done' || shown.load === 'refused';
+    },
+    /** Where the song's own fresh lyrics answer is (see `SongState.load`). */
+    get lyricsLoad() {
+      return shown.load;
+    },
+    /**
+     * The song's lyrics answer as it came, for a document that shows it rather than fetching its
+     * own: the fresh one, or a remembered one until that lands; null before either, or once refused.
+     */
+    get lyricsAnswer() {
+      return shown.answer;
     },
     /**
      * The words the song's own lyrics response carries, once it lands (null before): the official
@@ -613,6 +639,12 @@ export function createAiLyrics(opts: {
     },
     get viewerKey() {
       return viewerKey;
+    },
+
+    /** Asks again for the song on screen after its load failed or was refused. */
+    retry() {
+      const id = song.id;
+      if (own.songId === id && (own.load === 'failed' || own.load === 'refused')) load(own, id);
     },
 
     setLyricsView(view: LyricsViewMode) {
