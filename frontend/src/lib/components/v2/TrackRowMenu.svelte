@@ -291,7 +291,7 @@
       setOpen(true);
     }}
     onkeydown={(e) => {
-      // Rows handle Enter/Space themselves; keep the button's own key press from reaching them.
+      // Keep the menu trigger's key press from bubbling to any parent listeners.
       e.stopPropagation();
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -336,7 +336,7 @@
             (props.onclick as ((ev: MouseEvent) => void) | undefined)?.(e);
           }}
           onkeydown={(e: KeyboardEvent) => {
-            // Rows handle Enter/Space themselves; keep the trigger's own key press from reaching them.
+            // Keep the menu trigger's key press from bubbling to any parent listeners.
             e.stopPropagation();
             (props.onkeydown as ((ev: KeyboardEvent) => void) | undefined)?.(e);
           }}

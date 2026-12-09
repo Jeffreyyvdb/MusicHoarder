@@ -737,16 +737,15 @@
   letter-spacing: inherit;
   text-transform: inherit;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button'] {
+:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [data-mh-row] {
   border-bottom: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button']:hover {
+  :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [data-mh-row]:hover {
     background: var(--mh-tray-hover);
   }
 }
 /* The loaded track: the whole line in red, bold. */
-:root[data-mh-skin='hardware'] [data-mh-tracks] > [aria-current='true'],
 :root[data-mh-skin='hardware'] [data-mh-tracks] > [role='listitem']:has([aria-current='true']) {
   --foreground: var(--mh-tray-red);
   --muted-foreground: var(--mh-tray-red);
@@ -754,8 +753,12 @@
   font-weight: 700;
 }
 /* The loaded track: red, with a dash at each end of the line, as the kit marks a selection. */
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::before,
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::after {
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [data-mh-row]:has([aria-current='true'])::before,
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [data-mh-row]:has([aria-current='true'])::after {
   content: '—';
   position: absolute;
   top: 50%;
@@ -763,13 +766,17 @@
   color: var(--mh-tray-red);
   font-weight: 700;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::before {
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [data-mh-row]:has([aria-current='true'])::before {
   left: -10px;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::after {
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [data-mh-row]:has([aria-current='true'])::after {
   right: -10px;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button'] > .mh-cover {
+:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [data-mh-row] > .mh-cover {
   justify-self: center;
 }
 :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] [data-mh-track-title] > * {
@@ -2099,37 +2106,39 @@
   background: none;
   border-top: 1px dashed var(--mh-tray-rule);
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] :is([role='button'], li) {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] :is([data-mh-row], li) {
   position: relative;
 }
 :root[data-mh-skin='hardware']
   [data-mh-tray-list]
-  :is([role='button'][aria-current='true'], li:has(> [aria-current='true'])) {
+  :is([data-mh-row], li):has([aria-current='true']) {
   --foreground: var(--mh-tray-red);
   --muted-foreground: var(--mh-tray-red);
   color: var(--mh-tray-red);
   font-weight: 700;
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:active {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [data-mh-row]:active {
   background: var(--mh-tray-hover);
 }
 @media (hover: hover) and (pointer: fine) {
-  :root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:hover {
+  :root[data-mh-skin='hardware'] [data-mh-tray-list] [data-mh-row]:hover {
     background: var(--mh-tray-hover);
   }
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::before,
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::after {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [data-mh-row]:has([aria-current='true'])::before,
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [data-mh-row]:has([aria-current='true'])::after {
   content: '—';
   position: absolute;
   top: 50%;
   translate: 0 -50%;
   color: var(--mh-tray-red);
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::before {
+:root[data-mh-skin='hardware']
+  [data-mh-tray-list]
+  [data-mh-row]:has([aria-current='true'])::before {
   left: -8px;
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::after {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [data-mh-row]:has([aria-current='true'])::after {
   right: -8px;
 }
 
@@ -2147,9 +2156,8 @@
     [data-mh-nav-item],
     [data-mh-tabbar] > a,
     [data-mh-tabbar-search],
-    [data-mh-tracks] [role='button'],
     [data-mh-tracks] [data-row-main],
-    [data-mh-tray-list] [role='button'],
+    [data-mh-tray-list] [data-row-main],
     [data-mh-tray-list] a,
     [data-mh-np] :is(a, button, [role='slider']),
     .mh-chrome a,
@@ -2169,7 +2177,7 @@
   outline-offset: -2px;
 }
 /* Rows sit inside a clipped tray: their ring goes inside the row, or the first row's top is cut. */
-:root[data-mh-skin='hardware'] [data-mh-tracks] :is([role='button'], [data-row-main]):focus-visible,
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:focus-visible {
+:root[data-mh-skin='hardware'] [data-mh-tracks='compact'] [data-row-main]:focus-visible,
+:root[data-mh-skin='hardware'] [data-mh-tray-list] > li > [data-row-main]:focus-visible {
   outline-offset: -2px;
 }

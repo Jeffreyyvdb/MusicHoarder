@@ -126,14 +126,6 @@
     e.preventDefault();
     openMenu(id, { x: e.clientX, y: e.clientY });
   }
-  /** Desktop rows are role=button; a key press on a control inside them is that control's. */
-  function onRowKeydown(e: KeyboardEvent, song: ApiSong) {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onSelect(song);
-    }
-  }
 
   // ── Virtualization ────────────────────────────────────────────────────────
   // One DOM row per track is too heavy for large libraries (each row mounts a Cover). Render only
@@ -365,13 +357,13 @@
         {/if}
       </div>
     {:else}
-      <!-- On a phone the rows are a list of two-control items; on desktop each row is itself a
-           button (the table's row selection). -->
+      <!-- Both compact and desktop rows are semantic list items with sibling controls (never
+           nested interactive controls). -->
       <div
         bind:this={rowsEl}
         data-mh-tracks={compact ? 'compact' : 'wide'}
-        role={compact ? 'list' : undefined}
-        aria-label={compact ? 'Tracks' : undefined}
+        role="list"
+        aria-label="Tracks"
         class="relative"
         style="height: {sorted.length * rowH}px;"
       >
@@ -445,11 +437,10 @@
           {:else}
             {@const isSelected = selectedId === song.id}
             <div
-              role="button"
-              tabindex="0"
-              aria-current={isLoaded ? 'true' : undefined}
-              onclick={() => onSelect(song)}
-              onkeydown={(e) => onRowKeydown(e, song)}
+              role="listitem"
+              aria-setsize={sorted.length}
+              aria-posinset={i + 1}
+              data-mh-row=""
               use:longpress={{ onlongpress: (p) => openMenu(song.id, p) }}
               oncontextmenu={(e) => onRowContextMenu(e, song.id)}
               class={cn(
@@ -463,7 +454,7 @@
             >
               <!-- # / play -->
               <span
-                class="text-muted-foreground relative grid h-full place-items-center text-right"
+                class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
               >
                 <!-- Button first so the index/equalizer can hide off its `peer` focus state:
                      exactly one of the two is ever visible. The index/equalizer must stay
@@ -519,9 +510,21 @@
                 <!-- The Review badge is about the track, so it follows the title: in front of the
                      artist it read as part of the name once the artist had its own column. -->
                 <div class="flex min-w-0 items-center gap-2">
-                  <span class={cn('truncate text-[15px] font-medium', isLoaded && 'text-primary')}>
-                    {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
-                  </span>
+                  <button
+                    type="button"
+                    data-row-main=""
+                    onclick={() => onSelect(song)}
+                    aria-current={isLoaded ? 'true' : undefined}
+                    class={cn(
+                      'focus-visible:ring-ring flex max-w-full min-w-0 cursor-pointer items-center rounded-sm text-left text-[15px] font-medium focus-visible:ring-2 focus-visible:outline-hidden',
+                      "after:absolute after:inset-0 after:content-['']",
+                      isLoaded && 'text-primary'
+                    )}
+                  >
+                    <span class="truncate">
+                      {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
+                    </span>
+                  </button>
                   {#if needsReview}
                     <Badge
                       variant="warning"
@@ -536,7 +539,7 @@
                   <a
                     href={artistHref(song)}
                     onclick={(e) => e.stopPropagation()}
-                    class="hover:text-foreground truncate hover:underline"
+                    class="hover:text-foreground relative z-10 truncate hover:underline"
                   >
                     {artistOf(song)}
                   </a>
@@ -547,7 +550,7 @@
                   {#if hasLyrics(song)}
                     <span
                       class={cn(
-                        'bg-muted text-foreground shrink-0 rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100',
+                        'bg-muted text-foreground shrink-0 rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
                         isSelected && 'opacity-100'
                       )}
                     >
@@ -567,7 +570,7 @@
                 <a
                   href={albumHref(song)}
                   onclick={(e) => e.stopPropagation()}
-                  class="text-muted-foreground hover:text-foreground hidden truncate text-[13px] hover:underline @xl:block"
+                  class="text-muted-foreground hover:text-foreground relative z-10 hidden truncate text-[13px] hover:underline @xl:block"
                 >
                   {song.album}
                 </a>
@@ -585,7 +588,7 @@
                 aria-pressed={isLiked}
                 title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
                 class={cn(
-                  'relative grid h-7 place-items-center transition-[color,opacity,transform] duration-150 ease-out active:scale-90',
+                  'relative z-10 grid h-7 place-items-center transition-[color,opacity,transform] duration-150 ease-out active:scale-90',
                   // The column is only 28px wide and the icon 14px; on touch (an iPad) grow the hit
                   // region with an invisible pseudo-element rather than the visible column.
                   "pointer-coarse:after:absolute pointer-coarse:after:-inset-3 pointer-coarse:after:content-['']",
@@ -608,7 +611,7 @@
                 bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
                 {song}
                 onplay={() => playFrom(song)}
-                class="size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+                class="relative z-10 size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
               />
             </div>
           {/if}
