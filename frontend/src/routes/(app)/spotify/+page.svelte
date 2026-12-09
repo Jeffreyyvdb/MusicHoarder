@@ -12,6 +12,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import {
     fetchSpotifyStatus,
     fetchSpotifyConnectUrl,
@@ -402,6 +403,7 @@
     if (el && spotifyTab === 'playlists' && gridScrollTop > 0)
       requestAnimationFrame(() => (el.scrollTop = gridScrollTop));
   });
+  const tabIdPrefix = $props.id();
 </script>
 
 {#snippet oauthNotice()}
@@ -627,6 +629,7 @@
         tabs={SPOTIFY_TABS}
         activeTab={spotifyTab}
         onselectTab={selectTab}
+        {tabIdPrefix}
         actions={spotifyTab === 'liked' ? likedActions : undefined}
         more={moreItems}
       >
@@ -648,124 +651,126 @@
         <div class="px-4 pt-2 pb-2 md:px-7">{@render oauthNotice()}</div>
       {/if}
 
-      {#if spotifyTab === 'liked'}
-        {#if likedError}
+      <div {...tabpanelProps(tabIdPrefix, spotifyTab)}>
+        {#if spotifyTab === 'liked'}
+          {#if likedError}
+            <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
+              <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
+              <p class="text-body text-muted-foreground md:text-sm">{likedError}</p>
+              <Button
+                variant="outline"
+                class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
+                onclick={() => loadLikedSongs(likedOffset)}
+              >
+                Retry
+              </Button>
+            </div>
+          {:else if isLoadingLiked}
+            <TrackListSkeleton />
+          {:else}
+            <div
+              class="text-muted-foreground border-separator hidden items-center gap-3 border-b px-3 py-2 text-xs md:mx-4 md:flex"
+            >
+              <span class="w-8 text-right">#</span>
+              <span class="size-10"></span>
+              <span class="flex-1">Title</span>
+              <span class="hidden max-w-[200px] md:block">Album</span>
+              <span class="hidden w-24 text-right lg:block">Date added</span>
+              <span class="w-12 text-right"
+                ><Clock class="inline size-3.5" aria-label="Duration" /></span
+              >
+              <span class="w-[120px] shrink-0 text-right">Library</span>
+            </div>
+            <div class="py-1 md:px-4 md:py-2">
+              {#each filteredLikedSongs as track, i (`${track.spotifyId}-${i}`)}
+                <SpotifyTrackRow
+                  {track}
+                  index={likedOffset + i}
+                  showDateAdded
+                  expanded={expandedLikedMatchIds.has(track.spotifyId)}
+                  onToggleExpand={() => toggleExpandedLiked(track.spotifyId)}
+                />
+              {/each}
+            </div>
+            {#if filteredLikedSongs.length === 0}
+              <!-- On a phone the list's end follows, saying how far the search reached. -->
+              {#if !likedSearchQuery}
+                <EmptyState
+                  icon={Heart}
+                  title="No liked songs yet"
+                  hint="Songs you like on Spotify show up here."
+                />
+              {:else}
+                <EmptyState
+                  icon={Heart}
+                  title={compact ? 'No matches' : 'No matches on this page'}
+                  hint={compact
+                    ? `No loaded song matches “${likedSearchQuery}”.`
+                    : `The search covers this page only — try another page for “${likedSearchQuery}”.`}
+                  action={{ label: 'Clear search', onclick: () => (likedSearchQuery = '') }}
+                />
+              {/if}
+            {/if}
+            {#if compact}
+              {@render likedListEnd()}
+            {:else}
+              <!-- The pager hides itself when everything fits on one page (or there is nothing at
+                 all). It stays under a search miss: the search covers this page only, so the
+                 other pages are exactly where to look next. -->
+              <PaginationControls
+                offset={likedOffset}
+                limit={likedLimit}
+                total={likedTotal ?? 0}
+                onPageChange={loadLikedSongs}
+                isLoading={isLoadingLiked}
+              />
+            {/if}
+          {/if}
+        {:else if playlistsError}
           <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
             <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">{likedError}</p>
+            <p class="text-body text-muted-foreground md:text-sm">{playlistsError}</p>
             <Button
               variant="outline"
               class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-              onclick={() => loadLikedSongs(likedOffset)}
+              onclick={loadPlaylists}
             >
               Retry
             </Button>
           </div>
-        {:else if isLoadingLiked}
-          <TrackListSkeleton />
+        {:else if isLoadingPlaylists}
+          <PlaylistGridSkeleton />
+        {:else if filteredPlaylists.length === 0}
+          {#if playlistSearchQuery}
+            <EmptyState
+              icon={ListMusic}
+              title="No matching playlists"
+              hint={`Nothing matches “${playlistSearchQuery}”.`}
+              action={{ label: 'Clear search', onclick: () => (playlistSearchQuery = '') }}
+            />
+          {:else}
+            <EmptyState
+              icon={ListMusic}
+              title="No playlists yet"
+              hint="Playlists you make or follow on Spotify show up here."
+            />
+          {/if}
         {:else}
           <div
-            class="text-muted-foreground border-separator hidden items-center gap-3 border-b px-3 py-2 text-xs md:mx-4 md:flex"
+            class="grid grid-cols-2 gap-x-4 gap-y-5 px-4 pt-2 pb-4 sm:grid-cols-3 md:grid-cols-4 md:px-7 md:pt-4 lg:grid-cols-5"
           >
-            <span class="w-8 text-right">#</span>
-            <span class="size-10"></span>
-            <span class="flex-1">Title</span>
-            <span class="hidden max-w-[200px] md:block">Album</span>
-            <span class="hidden w-24 text-right lg:block">Date added</span>
-            <span class="w-12 text-right"
-              ><Clock class="inline size-3.5" aria-label="Duration" /></span
-            >
-            <span class="w-[120px] shrink-0 text-right">Library</span>
-          </div>
-          <div class="py-1 md:px-4 md:py-2">
-            {#each filteredLikedSongs as track, i (`${track.spotifyId}-${i}`)}
-              <SpotifyTrackRow
-                {track}
-                index={likedOffset + i}
-                showDateAdded
-                expanded={expandedLikedMatchIds.has(track.spotifyId)}
-                onToggleExpand={() => toggleExpandedLiked(track.spotifyId)}
+            {#each filteredPlaylists as playlist (playlist.spotifyId)}
+              <PlaylistCard
+                {playlist}
+                href="{PLAYLISTS_HREF}&playlist={encodeURIComponent(playlist.spotifyId)}"
+                onOpen={() => (gridScrollTop = scroller?.scrollTop ?? 0)}
+                onAddToWishlist={() => addPlaylistToWishlist(playlist)}
+                isAdding={addingPlaylistId === playlist.spotifyId}
               />
             {/each}
           </div>
-          {#if filteredLikedSongs.length === 0}
-            <!-- On a phone the list's end follows, saying how far the search reached. -->
-            {#if !likedSearchQuery}
-              <EmptyState
-                icon={Heart}
-                title="No liked songs yet"
-                hint="Songs you like on Spotify show up here."
-              />
-            {:else}
-              <EmptyState
-                icon={Heart}
-                title={compact ? 'No matches' : 'No matches on this page'}
-                hint={compact
-                  ? `No loaded song matches “${likedSearchQuery}”.`
-                  : `The search covers this page only — try another page for “${likedSearchQuery}”.`}
-                action={{ label: 'Clear search', onclick: () => (likedSearchQuery = '') }}
-              />
-            {/if}
-          {/if}
-          {#if compact}
-            {@render likedListEnd()}
-          {:else}
-            <!-- The pager hides itself when everything fits on one page (or there is nothing at
-                 all). It stays under a search miss: the search covers this page only, so the
-                 other pages are exactly where to look next. -->
-            <PaginationControls
-              offset={likedOffset}
-              limit={likedLimit}
-              total={likedTotal ?? 0}
-              onPageChange={loadLikedSongs}
-              isLoading={isLoadingLiked}
-            />
-          {/if}
         {/if}
-      {:else if playlistsError}
-        <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{playlistsError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={loadPlaylists}
-          >
-            Retry
-          </Button>
-        </div>
-      {:else if isLoadingPlaylists}
-        <PlaylistGridSkeleton />
-      {:else if filteredPlaylists.length === 0}
-        {#if playlistSearchQuery}
-          <EmptyState
-            icon={ListMusic}
-            title="No matching playlists"
-            hint={`Nothing matches “${playlistSearchQuery}”.`}
-            action={{ label: 'Clear search', onclick: () => (playlistSearchQuery = '') }}
-          />
-        {:else}
-          <EmptyState
-            icon={ListMusic}
-            title="No playlists yet"
-            hint="Playlists you make or follow on Spotify show up here."
-          />
-        {/if}
-      {:else}
-        <div
-          class="grid grid-cols-2 gap-x-4 gap-y-5 px-4 pt-2 pb-4 sm:grid-cols-3 md:grid-cols-4 md:px-7 md:pt-4 lg:grid-cols-5"
-        >
-          {#each filteredPlaylists as playlist (playlist.spotifyId)}
-            <PlaylistCard
-              {playlist}
-              href="{PLAYLISTS_HREF}&playlist={encodeURIComponent(playlist.spotifyId)}"
-              onOpen={() => (gridScrollTop = scroller?.scrollTop ?? 0)}
-              onAddToWishlist={() => addPlaylistToWishlist(playlist)}
-              isAdding={addingPlaylistId === playlist.spotifyId}
-            />
-          {/each}
-        </div>
-      {/if}
+      </div>
     </ScrollArea>
   </div>
 {/if}

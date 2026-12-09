@@ -8,6 +8,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import {
     ApiError,
@@ -97,6 +98,8 @@
     return `/shares?${params}`;
   }
 
+  const tabIdPrefix = $props.id();
+
   function rowSublabel(row: ShareStatsRow): string {
     const kind = shareKindLine(row);
     if (row.revokedAtUtc) return `${kind} · revoked ${formatRelativeTime(row.revokedAtUtc)}`;
@@ -133,6 +136,7 @@
         tabs={forbidden ? undefined : tabs}
         activeTab={view}
         onselectTab={selectView}
+        {tabIdPrefix}
         grouped
       >
         {#snippet actions()}
@@ -143,7 +147,10 @@
         {/snippet}
       </PageToolbarV2>
 
-      <div class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
+      <div
+        {...!forbidden ? tabpanelProps(tabIdPrefix, view) : {}}
+        class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6"
+      >
         {#if forbidden}
           {@render message(
             'Share links are for administrators',

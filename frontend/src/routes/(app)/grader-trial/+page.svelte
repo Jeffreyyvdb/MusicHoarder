@@ -14,6 +14,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import {
@@ -169,6 +170,7 @@
           ? null
           : undefined
   );
+  const tabIdPrefix = $props.id();
 </script>
 
 {#snippet answer(a: GraderTrialAnswer, title: string)}
@@ -213,6 +215,7 @@
       ]}
       activeTab={kind}
       onselectTab={selectKind}
+      {tabIdPrefix}
     >
       {#snippet actions()}
         <Button
@@ -255,6 +258,7 @@
     </PageToolbarV2>
 
     <div
+      {...tabpanelProps(tabIdPrefix, kind)}
       class="mx-auto flex w-full max-w-4xl flex-col gap-7 pt-2 pb-(--mh-content-pad) md:gap-6 md:px-7 md:pt-6"
     >
       {#if status && !status.configured}

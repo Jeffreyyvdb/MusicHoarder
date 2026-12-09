@@ -77,6 +77,11 @@
     tabs?: Tab[];
     activeTab?: string;
     onselectTab?: (id: string) => void;
+    /**
+     * Prefix for deterministic tab and tabpanel IDs. Forwarded to `SegmentedControl` and
+     * `SectionTabsV2` so the page can pair its content container with `tabpanelProps`.
+     */
+    tabIdPrefix?: string;
     /** Toggles (FilterChips). A sideways-scrolling band under the title / under the bar. */
     filters?: Snippet;
     /**
@@ -153,6 +158,7 @@
     tabs,
     activeTab,
     onselectTab,
+    tabIdPrefix,
     filters,
     filterRow,
     actions,
@@ -388,6 +394,7 @@
         value={activeTab}
         label="{title} sections"
         role="tablist"
+        idPrefix={tabIdPrefix}
         onValueChange={(id) => onselectTab?.(id)}
         class={segmentClass}
       />
@@ -397,6 +404,7 @@
         {tabs}
         active={activeTab ?? ''}
         label="{title} sections"
+        idPrefix={tabIdPrefix}
         onselect={onselectTab}
       />
     {/if}

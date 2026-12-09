@@ -27,7 +27,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import CandidateGrid from '#lib/components/review/CandidateGrid.svelte';
   import BeforeAfterView from '#lib/components/review/BeforeAfterView.svelte';
@@ -220,6 +220,7 @@
     }
   }
 
+  const dossierTabIdPrefix = $props.id();
   const noop = (_k: EditableFieldKey, _v: string) => {};
   const views = [
     { value: 'before' as const, label: 'Before → After' },
@@ -376,13 +377,18 @@
           bind:value={view}
           label="Dossier view"
           role="tablist"
+          idPrefix={dossierTabIdPrefix}
           class="w-full sm:w-auto"
         />
       </div>
 
       <!-- The review components are wide tables; they scroll sideways inside the page rather than
            widening it. -->
-      <div data-scroll-x="" class="min-w-0 space-y-3 overflow-x-auto overflow-y-hidden">
+      <div
+        {...tabpanelProps(dossierTabIdPrefix, view)}
+        data-scroll-x=""
+        class="min-w-0 space-y-3 overflow-x-auto overflow-y-hidden"
+      >
         {#if candidates.length > 0}
           <CandidateGrid {candidates} pickedKey={null} onpick={() => {}} readonly />
         {/if}
