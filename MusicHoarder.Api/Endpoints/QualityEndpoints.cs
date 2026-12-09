@@ -594,23 +594,88 @@ public static class QualityEndpoints
 
     // --- Export ---
 
+    private const int ExportChunkSize = 500;
+
     private static async Task<object?> BuildExportItemAsync(
         int songId, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         var song = await db.Songs
+            .AsNoTracking()
             .Include(s => s.ProviderAttempts)
             .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (song is null) return null;
 
-        var changes = await db.SongMetadataChanges.Where(c => c.SongId == songId).ToListAsync(ct);
+        var changes = await db.SongMetadataChanges
+            .AsNoTracking()
+            .Where(c => c.SongId == songId)
+            .ToListAsync(ct);
         var dossier = factory.Build(song, changes);
 
         var grade = await db.SongQualityGrades
+            .AsNoTracking()
             .Where(g => g.SongId == songId)
             .OrderByDescending(g => g.GradedAtUtc)
+            .ThenByDescending(g => g.Id)
             .FirstOrDefaultAsync(ct);
 
         return new { dossier, grade = GradeExport(grade) };
+    }
+
+    private static async Task<List<object>> BuildExportItemsAsync(
+        IReadOnlyList<int> songIds, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
+    {
+        if (songIds.Count == 0)
+            return [];
+
+        var items = new List<object>(songIds.Count);
+        foreach (var chunk in songIds.Chunk(ExportChunkSize))
+        {
+            var songs = await db.Songs
+                .AsNoTracking()
+                .Include(s => s.ProviderAttempts)
+                .Where(s => chunk.Contains(s.Id) && s.DeletedAtUtc == null)
+                .ToDictionaryAsync(s => s.Id, ct);
+
+            if (songs.Count == 0)
+                continue;
+
+            var changes = await db.SongMetadataChanges
+                .AsNoTracking()
+                .Where(c => chunk.Contains(c.SongId))
+                .ToListAsync(ct);
+
+            var changesBySong = changes
+                .GroupBy(c => c.SongId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<SongMetadataChange>)g.ToList());
+
+            var latestGrades = await db.SongQualityGrades
+                .AsNoTracking()
+                .Where(g => chunk.Contains(g.SongId))
+                .LatestPerSong()
+                .ToListAsync(ct);
+
+            // LatestPerSong() can return multiple rows per song when two grades tie on GradedAtUtc;
+            // resolve ties deterministically by picking the highest Id.
+            var gradeBySong = new Dictionary<int, SongQualityGrade>(latestGrades.Count);
+            foreach (var grade in latestGrades)
+            {
+                if (!gradeBySong.TryGetValue(grade.SongId, out var existing) || grade.Id > existing.Id)
+                    gradeBySong[grade.SongId] = grade;
+            }
+
+            foreach (var songId in chunk)
+            {
+                if (!songs.TryGetValue(songId, out var song))
+                    continue;
+
+                var songChanges = changesBySong.GetValueOrDefault(songId) ?? [];
+                var dossier = factory.Build(song, songChanges);
+                gradeBySong.TryGetValue(songId, out var grade);
+                items.Add(new { dossier, grade = GradeExport(grade) });
+            }
+        }
+
+        return items;
     }
 
     private static object? GradeExport(SongQualityGrade? g) => g is null ? null : new
@@ -626,7 +691,7 @@ public static class QualityEndpoints
         gradedAtUtc = g.GradedAtUtc,
     };
 
-    private static async Task<IResult> ExportSong(
+    internal static async Task<IResult> ExportSong(
         int id, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         var item = await BuildExportItemAsync(id, db, factory, ct);
@@ -634,25 +699,14 @@ public static class QualityEndpoints
         return Results.Ok(item);
     }
 
-    private static async Task<List<object>> BuildExportItemsAsync(
-        IEnumerable<int> songIds, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
-    {
-        var items = new List<object>();
-        foreach (var sid in songIds)
-        {
-            var item = await BuildExportItemAsync(sid, db, factory, ct);
-            if (item is not null) items.Add(item);
-        }
-        return items;
-    }
-
-    private static async Task<IResult> ExportDirectory(
+    internal static async Task<IResult> ExportDirectory(
         string path, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(path))
             return Results.BadRequest(new { message = "path query parameter is required." });
 
         var ids = await db.Songs
+            .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && s.SourcePath.StartsWith(path))
             .OrderBy(s => s.SourcePath)
             .Select(s => s.Id)
@@ -670,10 +724,11 @@ public static class QualityEndpoints
         });
     }
 
-    private static async Task<IResult> ExportLibrary(
+    internal static async Task<IResult> ExportLibrary(
         MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         var ids = await db.Songs
+            .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null)
             .OrderBy(s => s.SourcePath)
             .Select(s => s.Id)
