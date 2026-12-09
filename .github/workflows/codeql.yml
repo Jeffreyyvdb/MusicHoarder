@@ -1,0 +1,107 @@
+# CodeQL code scanning, replacing GitHub's default setup.
+#
+# Default setup builds Swift with CodeQL's autobuild, which runs a plain `xcodebuild build -target
+# App` (a macOS build, with none of the files `bun run sync` generates) and then tries the plugin
+# package on its own for macOS. Neither builds: the widget target cannot find its WidgetBridge
+# module and the plugin cannot find UIKit, so every Swift scan failed. The Swift job here builds
+# the app for the iOS simulator the same way mobile.yml does, and CodeQL traces that build.
+#
+# The other languages need no build (build-mode none), as under default setup. Default setup must
+# stay off (Settings > Code security > CodeQL analysis > Switch to advanced), or GitHub rejects the
+# uploads from this workflow.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, csharp, java-kotlin, javascript-typescript, python, ruby]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+
+  analyze-swift:
+    name: Analyze (swift)
+    # The same Xcode image as mobile.yml and ios-testflight.yml.
+    runs-on: xcode-27
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile
+
+      # Generated, untracked parts of the native project; the app does not build without them.
+      - run: bun run sync
+
+      - uses: github/codeql-action/init@v4.39.6
+        with:
+          languages: swift
+          build-mode: manual
+
+      # Builds the app target, which pulls in the plugin package and the widget extension, so all
+      # of the repo's Swift is compiled under CodeQL's tracer. The last three settings are the ones
+      # CodeQL's autobuild passes: a cached or integrated-driver compile bypasses the tracer and
+      # leaves the database empty.
+      - name: Build for the simulator
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            ARCHS="$(uname -m)" \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=NO \
+            SWIFT_ENABLE_COMPILE_CACHE=NO \
+            SWIFT_USE_INTEGRATED_DRIVER=NO
+
+      - uses: github/codeql-action/analyze@v4.39.6
+        with:
+          category: /language:swift
