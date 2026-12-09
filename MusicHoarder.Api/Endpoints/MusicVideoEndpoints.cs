@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Download;
@@ -15,7 +16,7 @@ namespace MusicHoarder.Api.Endpoints;
 /// owner-only fetch/offset/delete management. Reads rely on the per-user query filter (a foreign
 /// song id resolves to 404) so the demo account can watch; mutations are owner-only.
 /// </summary>
-public static class MusicVideoEndpoints
+public static partial class MusicVideoEndpoints
 {
     public static IEndpointRouteBuilder MapMusicVideoEndpoints(this IEndpointRouteBuilder app)
     {
@@ -273,7 +274,7 @@ public static class MusicVideoEndpoints
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        if (!System.Text.RegularExpressions.Regex.IsMatch(videoId, "^[A-Za-z0-9_-]{5,24}$"))
+        if (!YouTubeVideoIdRegex().IsMatch(videoId))
             return Results.BadRequest(new { message = "Not a YouTube video id." });
 
         var exists = await db.Songs.AsNoTracking()
@@ -304,7 +305,7 @@ public static class MusicVideoEndpoints
     internal static async Task<IResult> GetCandidateThumbnail(
         int id, string videoId, IHttpClientFactory httpClientFactory, CancellationToken ct)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(videoId, "^[A-Za-z0-9_-]{5,24}$"))
+        if (!YouTubeVideoIdRegex().IsMatch(videoId))
             return Results.BadRequest(new { message = "Not a YouTube video id." });
 
         var client = httpClientFactory.CreateClient();
@@ -327,6 +328,9 @@ public static class MusicVideoEndpoints
         }
         return Results.NotFound(new { message = "No thumbnail available." });
     }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{5,24}$")]
+    private static partial Regex YouTubeVideoIdRegex();
 
     /// <param name="ProbeLimit">
     /// How many of the leading candidates the caller should measure without being asked. The server

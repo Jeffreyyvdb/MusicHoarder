@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Jobs;
+
 namespace MusicHoarder.Api.Scanner;
 
 /// <summary>
@@ -5,61 +7,35 @@ namespace MusicHoarder.Api.Scanner;
 /// </summary>
 public class FingerprintProgressTracker
 {
-    private Guid _runId;
-    private int _totalTracks;
-    private int _processed;
+    private readonly RunProgressCore _core = new();
     private int _fingerprinted;
-    private int _failed;
-    private bool _isComplete;
-    private DateTime _startedAt;
-    private DateTime? _completedAt;
 
     public FingerprintState? GetCurrent()
     {
-        var id = _runId;
-        if (id == Guid.Empty) return null;
+        if (!_core.TryGetSnapshot(out var s)) return null;
 
         return new FingerprintState(
-            id,
-            _totalTracks,
-            _processed,
+            s.RunId,
+            s.Total,
+            s.Processed,
             _fingerprinted,
-            _failed,
-            _isComplete,
-            _startedAt,
-            _completedAt);
+            s.Failed,
+            s.IsComplete,
+            s.StartedAt,
+            s.CompletedAt);
     }
 
     public void StartRun(Guid runId, int totalTracks)
     {
-        _runId = runId;
-        _totalTracks = totalTracks;
-        _processed = 0;
+        _core.Start(runId, totalTracks);
         _fingerprinted = 0;
-        _failed = 0;
-        _isComplete = false;
-        _startedAt = DateTime.UtcNow;
-        _completedAt = null;
     }
 
-    public void IncrementFingerprinted()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _fingerprinted);
-    }
+    public void IncrementFingerprinted() => _core.IncrementOutcome(ref _fingerprinted);
 
-    public void IncrementFailed()
-    {
-        Interlocked.Increment(ref _processed);
-        Interlocked.Increment(ref _failed);
-    }
+    public void IncrementFailed() => _core.IncrementFailed();
 
-    public void CompleteRun(Guid runId)
-    {
-        if (_runId != runId) return;
-        _isComplete = true;
-        _completedAt = DateTime.UtcNow;
-    }
+    public void CompleteRun(Guid runId) => _core.Complete(runId);
 }
 
 public record FingerprintState(

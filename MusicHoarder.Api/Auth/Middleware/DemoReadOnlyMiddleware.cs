@@ -15,7 +15,7 @@ namespace MusicHoarder.Api.Auth.Middleware;
 /// <see cref="CurrentUser"/> is resolved.
 /// </para>
 /// </summary>
-public sealed class DemoReadOnlyMiddleware
+public sealed partial class DemoReadOnlyMiddleware
 {
     // The only non-safe requests a logged-in demo session legitimately makes: start a session, end
     // it, begin/finish a passkey login to switch into a real owner account (the browser carries
@@ -30,27 +30,23 @@ public sealed class DemoReadOnlyMiddleware
     // deliberately NOT here. Everything else that mutates state is off-limits.
     // Each is one whole path, never a prefix: a prefix would hand the demo any route added later
     // whose path merely starts like one of these.
-    private static readonly Regex LogoutPattern = Exact("/api/auth/logout");
-
     private static readonly Regex[] AllowlistedWritePatterns =
     [
-        Exact("/api/auth/demo-login"),
-        LogoutPattern,
-        Exact("/api/auth/switch"),
-        Exact("/api/auth/request-link"),
-        Exact("/api/auth/consume"),
-        Exact("/api/auth/webauthn/authenticate/begin"),
-        Exact("/api/auth/webauthn/authenticate/complete"),
-        Exact("/api/invite/accept"),
-    // A public share link's open/play beacons: someone who tried the demo on this instance and later
-    // opens a share link carries the demo cookie along. The token-scoped /api/share/ surface is
-    // anonymous (RequireAuthMiddleware), so allowing it here grants the demo nothing a stranger lacks.
-    // Anchored per shape: it must not also cover the owner-only /api/shares.
-        new(@"^/api/share/[^/]+/visit/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-        new(@"^/api/share/[^/]+/songs/\d+/play/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        DemoLoginPattern(),
+        LogoutPattern(),
+        AuthSwitchPattern(),
+        AuthRequestLinkPattern(),
+        AuthConsumePattern(),
+        WebAuthnAuthenticateBeginPattern(),
+        WebAuthnAuthenticateCompletePattern(),
+        InviteAcceptPattern(),
+        // A public share link's open/play beacons: someone who tried the demo on this instance and later
+        // opens a share link carries the demo cookie along. The token-scoped /api/share/ surface is
+        // anonymous (RequireAuthMiddleware), so allowing it here grants the demo nothing a stranger lacks.
+        // Anchored per shape: it must not also cover the owner-only /api/shares.
+        ShareVisitPattern(),
+        ShareSongPlayPattern(),
     ];
-
-    private static Regex Exact(string path) => new($"^{Regex.Escape(path)}/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private readonly RequestDelegate _next;
 
@@ -98,7 +94,7 @@ public sealed class DemoReadOnlyMiddleware
 
     private static bool IsLogoutAllRequest(HttpRequest request)
     {
-        if (!LogoutPattern.IsMatch(request.Path.Value ?? string.Empty))
+        if (!LogoutPattern().IsMatch(request.Path.Value ?? string.Empty))
             return false;
 
         if (!request.Query.TryGetValue("all", out var values))
@@ -111,4 +107,34 @@ public sealed class DemoReadOnlyMiddleware
         }
         return false;
     }
+
+    [GeneratedRegex(@"^/api/auth/demo-login/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DemoLoginPattern();
+
+    [GeneratedRegex(@"^/api/auth/logout/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LogoutPattern();
+
+    [GeneratedRegex(@"^/api/auth/switch/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthSwitchPattern();
+
+    [GeneratedRegex(@"^/api/auth/request-link/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthRequestLinkPattern();
+
+    [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthConsumePattern();
+
+    [GeneratedRegex(@"^/api/auth/webauthn/authenticate/begin/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WebAuthnAuthenticateBeginPattern();
+
+    [GeneratedRegex(@"^/api/auth/webauthn/authenticate/complete/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WebAuthnAuthenticateCompletePattern();
+
+    [GeneratedRegex(@"^/api/invite/accept/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InviteAcceptPattern();
+
+    [GeneratedRegex(@"^/api/share/[^/]+/visit/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ShareVisitPattern();
+
+    [GeneratedRegex(@"^/api/share/[^/]+/songs/\d+/play/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ShareSongPlayPattern();
 }

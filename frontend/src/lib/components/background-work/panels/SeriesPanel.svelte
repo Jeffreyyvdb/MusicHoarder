@@ -252,8 +252,8 @@
       <caption>{panel.title}</caption>
       <thead>
         <tr>
-          <th>{panel.bucket === 'hour' ? 'Hour' : 'Day'}</th>
-          {#each panel.series as s (s.key)}<th>{s.label}</th>{/each}
+          <th scope="col">{panel.bucket === 'hour' ? 'Hour' : 'Day'}</th>
+          {#each panel.series as s (s.key)}<th scope="col">{s.label}</th>{/each}
         </tr>
       </thead>
       <tbody>
