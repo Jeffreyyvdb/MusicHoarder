@@ -15,8 +15,7 @@
     Play,
     ScanLine,
     AudioLines,
-    PackageCheck,
-    TriangleAlert
+    PackageCheck
   } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import BackgroundWork from '#lib/components/background-work/BackgroundWork.svelte';
@@ -27,6 +26,7 @@
   import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import {
     fetchDuplicates,
     fetchQualityOverview,
@@ -789,24 +789,11 @@
 
     <div class="mx-auto flex w-full max-w-6xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
       {#if loadError}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Some figures failed to load"
-            sublabel="What's below may be missing or out of date."
-          >
-            {#snippet trailing()}
-              <Button
-                variant="ghost"
-                class="text-primary hover:text-primary h-11 md:h-8"
-                onclick={retryAll}
-              >
-                Retry
-              </Button>
-            {/snippet}
-          </GroupedList.Row>
-        </GroupedList.Section>
+        <LoadErrorState
+          title="Some figures failed to load"
+          detail="What's below may be missing or out of date."
+          onRetry={retryAll}
+        />
       {/if}
 
       <!-- Running now — what is moving, how long is left, and the controls to hold or stop it.

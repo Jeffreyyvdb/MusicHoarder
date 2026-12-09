@@ -42,11 +42,11 @@ public sealed class MusicVideoDownloadsInsight(
         public bool BelowFloor => FreeBytes is not { } free || free < FloorBytes;
     }
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
-        var videos = MusicVideoPrefetchScope.VideosOfEligible(db);
+        var videos = MusicVideoPrefetchScope.VideosOfEligible(context);
 
         var rows = (await videos
             .GroupBy(v => new { v.Status, v.Pick })
@@ -68,8 +68,11 @@ public sealed class MusicVideoDownloadsInsight(
         return new Data(now, opts, providerEnabled, automatic, free, opts.MusicVideoAutoDownloadMinFreeGb * Gib, clips, rows, ready);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
     {
@@ -103,7 +106,7 @@ public sealed class MusicVideoDownloadsInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var b = await backlog.LoadAsync(ct);
         var opts = d.Options;
 
