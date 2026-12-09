@@ -81,39 +81,39 @@ public static partial class VersionQualifier
     public static bool Compare(VersionQualifiers expected, VersionQualifiers candidate)
         => (expected & StrongMask) == (candidate & StrongMask);
 
-    [GeneratedRegex(@"\blive\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\blive\b")]
     private static partial Regex LivePattern();
 
-    [GeneratedRegex(@"\bre-?mix(ed|es)?\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bre-?mix(ed|es)?\b")]
     private static partial Regex RemixPattern();
 
-    [GeneratedRegex(@"\bre-?master(ed)?\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bre-?master(ed)?\b")]
     private static partial Regex RemasterPattern();
 
-    [GeneratedRegex(@"\bdeluxe\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bdeluxe\b")]
     private static partial Regex DeluxePattern();
 
-    [GeneratedRegex(@"\bac(ou)?stic\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bac(ou)?stic\b")]
     private static partial Regex AcousticPattern();
 
-    [GeneratedRegex(@"\binstrumental\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\binstrumental\b")]
     private static partial Regex InstrumentalPattern();
 
-    [GeneratedRegex(@"\bdemo\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bdemo\b")]
     private static partial Regex DemoPattern();
 
-    [GeneratedRegex(@"\bcover\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bcover\b")]
     private static partial Regex CoverPattern();
 
-    [GeneratedRegex(@"\b(radio|single|club|extended|short)?\s*edit\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\b(radio|single|club|extended|short)?\s*edit\b")]
     private static partial Regex EditPattern();
 
-    [GeneratedRegex(@"\bextended\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bextended\b")]
     private static partial Regex ExtendedPattern();
 
-    [GeneratedRegex(@"\bradio\s*(edit|version|mix)\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bradio\s*(edit|version|mix)\b")]
     private static partial Regex RadioPattern();
 
-    [GeneratedRegex(@"\bkaraoke\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\bkaraoke\b")]
     private static partial Regex KaraokePattern();
 }
