@@ -358,10 +358,9 @@ export function createAiLyrics(opts: {
     };
   });
   // {#key} value for those panels: remounts when the shown source (or a fresh transcription's
-  // timestamp) or the stacked view changes.
-  const viewerKey = $derived(
-    `${showAiInViewer ? `ai-${shown.transcription?.at}` : 'lrclib'}-${shown.lyricsView}`
-  );
+  // timestamp) changes. Switching the stacked view (original / pronunciation / translation) updates
+  // LyricsPanel in place so manual scroll position and follow-mode state are preserved.
+  const viewerKey = $derived(showAiInViewer ? `ai-${shown.transcription?.at}` : 'lrclib');
 
   /**
    * Whether an action's state is still the one on screen. A run belongs to the state it started on:
