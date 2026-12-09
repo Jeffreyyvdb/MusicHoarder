@@ -10,6 +10,7 @@ import {
   mergeMessages,
   messagePreview,
   quoteText,
+  replyCaption,
   seenMessageId,
   sharedLink,
   startsDay
@@ -123,6 +124,25 @@ describe('quoteText', () => {
         })
       )
     ).toBe('A video');
+  });
+});
+
+describe('replyCaption', () => {
+  it('says who replied to whom, from your side of the chat', () => {
+    const quoted = (mine: boolean) => message({ id: 1, mine });
+    expect(replyCaption(message({ id: 2, mine: true, replyTo: quoted(false) }))).toBe(
+      'You replied'
+    );
+    expect(replyCaption(message({ id: 2, mine: true, replyTo: quoted(true) }))).toBe(
+      'You replied to yourself'
+    );
+    expect(replyCaption(message({ id: 2, mine: false, replyTo: quoted(true) }))).toBe(
+      'Replied to you'
+    );
+    expect(replyCaption(message({ id: 2, mine: false, replyTo: quoted(false) }))).toBe(
+      'Replied to themselves'
+    );
+    expect(replyCaption(message({ id: 2 }))).toBeNull();
   });
 });
 
