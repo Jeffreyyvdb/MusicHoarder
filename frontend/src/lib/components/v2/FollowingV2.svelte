@@ -35,6 +35,7 @@
     toggleReleaseKind
   } from '#lib/artist-discography.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { scheduleUndoableToast, type UndoableToastHandle } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
 
   // Following: the artists whose new releases MusicHoarder watches for, the releases it found, and a
@@ -98,9 +99,26 @@
     return () => clearTimeout(timer);
   });
 
-  const followedIds = $derived(new Set((data?.follows ?? []).map((f) => f.deezerArtistId)));
+  let pendingUnfollow = $state<ReadonlyMap<number, UndoableToastHandle>>(new Map());
+
+  function setPendingUnfollow(id: number, handle: UndoableToastHandle | null) {
+    const next = new Map(pendingUnfollow);
+    if (handle) next.set(id, handle);
+    else next.delete(id);
+    pendingUnfollow = next;
+  }
+
+  const visibleFollows = $derived((data?.follows ?? []).filter((f) => !pendingUnfollow.has(f.id)));
+  const followedIds = $derived(new Set(visibleFollows.map((f) => f.deezerArtistId)));
 
   function follow(artist: CatalogArtist) {
+    const pending = data?.follows.find(
+      (f) => f.deezerArtistId === artist.id && pendingUnfollow.has(f.id)
+    );
+    if (pending) {
+      pendingUnfollow.get(pending.id)?.undo();
+      return;
+    }
     void withBusy(artist.id, async () => {
       const created = await followArtist({ deezerArtistId: artist.id });
       toast.success(`Following ${created.name}`, {
@@ -111,12 +129,34 @@
     });
   }
 
-  function unfollow(f: FollowedArtist) {
-    void withBusy(f.id, async () => {
+  async function commitUnfollow(f: FollowedArtist) {
+    try {
       await unfollowArtist(f.id);
-      toast(`Unfollowed ${f.name}`);
-      await load();
+      if (data) {
+        data = { ...data, follows: data.follows.filter((x) => x.id !== f.id) };
+      }
+    } catch (err) {
+      toast.error(`Couldn't unfollow ${f.name}`, {
+        description: messageOf(err, 'That did not work.')
+      });
+    } finally {
+      setPendingUnfollow(f.id, null);
+    }
+  }
+
+  function unfollow(f: FollowedArtist) {
+    if (pendingUnfollow.has(f.id)) return;
+    const handle = scheduleUndoableToast({
+      message: `Unfollowed ${f.name}`,
+      description: followSummary(f.releaseKinds, f.autoDownload),
+      onUndo: () => {
+        setPendingUnfollow(f.id, null);
+      },
+      onCommit: () => {
+        void commitUnfollow(f);
+      }
     });
+    setPendingUnfollow(f.id, handle);
   }
 
   function patch(
@@ -151,15 +191,11 @@
     return `/library?artist=${encodeURIComponent(name)}`;
   }
 
-  const meta = $derived(
-    data
-      ? `${data.follows.length} artist${data.follows.length === 1 ? '' : 's'}`
-      : loading
-        ? null
-        : undefined
-  );
+  const followCount = $derived(visibleFollows.length);
 
-  const followCount = $derived(data?.follows.length ?? 0);
+  const meta = $derived(
+    data ? `${followCount} artist${followCount === 1 ? '' : 's'}` : loading ? null : undefined
+  );
 
   const FOLLOW_LABELS = ['Follow', 'Following'] as const;
 </script>
@@ -256,7 +292,7 @@
           ><RotateCw /> Retry</Button
         >
       </div>
-    {:else if data && data.follows.length === 0}
+    {:else if data && visibleFollows.length === 0}
       {#if query.trim().length < 2}
         <EmptyState
           icon={UserPlus}
@@ -309,7 +345,7 @@
           Artists you follow
         </h2>
         <ul>
-          {#each data.follows as f (f.id)}
+          {#each visibleFollows as f (f.id)}
             <li class="flex min-h-[72px] items-center gap-1 pr-1 md:rounded-lg">
               <a
                 href={artistHref(f.name)}

@@ -17,7 +17,7 @@ public record TranscriptSegment(double Start, string? Text);
 /// tested in isolation — mirroring <see cref="ForcedLyricsAligner"/>. <see cref="LyricsTranscriptionService"/>
 /// owns the IO (transcode, upload, reference-lyric fetch) and delegates every LRC decision here.
 /// </summary>
-public static class LrcBuilder
+public static partial class LrcBuilder
 {
     /// <summary>
     /// Splits reference lyric text into non-empty lines, stripping any leading <c>[mm:ss.xx]</c> LRC tag so
@@ -28,7 +28,7 @@ public static class LrcBuilder
         if (string.IsNullOrWhiteSpace(text))
             return null;
         var lines = text.Replace("\r\n", "\n").Split('\n')
-            .Select(l => Regex.Replace(l.Trim(), @"^\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*", ""))
+            .Select(l => LeadingLrcTimestampRegex().Replace(l.Trim(), ""))
             .Where(l => l.Length > 0)
             .ToList();
         return lines.Count > 0 ? lines : null;
@@ -160,7 +160,13 @@ public static class LrcBuilder
     }
 
     private static string NormalizeLine(string text)
-        => Regex.Replace(text.Trim(), @"\s+", " ");
+        => WhitespaceRegex().Replace(text.Trim(), " ");
+
+    [GeneratedRegex(@"^\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*")]
+    private static partial Regex LeadingLrcTimestampRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRegex();
 
     /// <summary>Formats seconds as an LRC <c>[mm:ss.xx]</c> tag (centisecond precision).</summary>
     private static string FormatTimestamp(double seconds)
