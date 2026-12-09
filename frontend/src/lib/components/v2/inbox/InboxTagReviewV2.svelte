@@ -869,7 +869,7 @@
     <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
       <ScrollArea
         bind:viewportRef={listScroller}
-        class="min-h-0 flex-1"
+        class="min-h-0 flex-1 [--mh-subheader-h:calc(20px_+_18px_*_var(--mh-dt,1))]"
         viewportClass="overscroll-contain"
       >
         <PageToolbarV2 title="Tag review" meta={queueMeta} more={listMore} />
@@ -906,7 +906,7 @@
           aria-label="Tracks awaiting review"
           class="border-separator bg-surface-sunken flex min-h-0 flex-col border-r"
         >
-          <ScrollArea class="min-h-0 flex-1">
+          <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:28px]">
             <div class="px-1.5 pb-1.5">
               {#if loading}
                 {@render queueStates()}
