@@ -10,6 +10,7 @@
   import { shareSkin } from '#lib/hardware/hardware-mode.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
+  import ChatComposerField from './ChatComposerField.svelte';
   import PeoplePicker from './PeoplePicker.svelte';
 
   // "Send to…" — a song or album of yours, to one or more people on this MusicHoarder, each in their
@@ -122,17 +123,15 @@
             {/if}
           {/snippet}
         </GroupedList.Row>
-        <div class="px-4 py-2">
-          <textarea
+        <GroupedList.Row>
+          <ChatComposerField
             bind:value={note}
-            rows="2"
-            maxlength="4000"
+            surface="grouped"
+            rows={2}
             placeholder="Add a message (optional)"
             aria-label="Message"
-            autocapitalize="sentences"
-            class="placeholder:text-muted-foreground w-full resize-none bg-transparent py-1 text-[16px] focus-visible:outline-hidden md:text-sm"
-          ></textarea>
-        </div>
+          />
+        </GroupedList.Row>
       </GroupedList.Section>
     {/if}
 

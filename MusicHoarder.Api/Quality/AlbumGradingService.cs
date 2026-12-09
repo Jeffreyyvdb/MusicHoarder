@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality.Jev;
@@ -137,25 +136,22 @@ public sealed class AlbumGradingService(
     }
 
     /// <summary>The owner's Matched songs whose normalized (albumArtist??artist, album) identity is this album.</summary>
-    private static async Task<List<OwnedSongForGrading>> LoadOwnedSongsAsync(
-        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album, CancellationToken ct)
-    {
-        var candidates = await db.Songs
+    private static Task<List<OwnedSongForGrading>> LoadOwnedSongsAsync(
+        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album, CancellationToken ct) =>
+        QueryOwnedSongs(db, owner, album).ToListAsync(ct);
+
+    internal static IQueryable<OwnedSongForGrading> QueryOwnedSongs(
+        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album) =>
+        db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.OwnerUserId == owner && s.DeletedAtUtc == null && !s.IsSynthetic
                 && s.EnrichmentStatus == EnrichmentStatus.Matched
-                && s.Album != null && s.Album != "")
-            .Select(s => new { s.Id, s.AlbumArtist, s.Artist, s.Album, s.Title, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId })
-            .ToListAsync(ct);
-
-        return candidates
-            .Where(s => TitleNormalizer.NormalizeForSearch(s.AlbumArtist ?? s.Artist) == album.ArtistKey
-                && TitleNormalizer.NormalizeForSearch(s.Album) == album.AlbumKey)
+                && s.Album != null && s.Album != ""
+                && s.NormalizedArtistKey == album.ArtistKey
+                && s.NormalizedAlbumKey == album.AlbumKey)
             .Select(s => new OwnedSongForGrading(
-                s.Id, s.Title, s.Artist, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId))
-            .ToList();
-    }
+                s.Id, s.Title, s.Artist, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId));
 
     private static async Task<Dictionary<int, SongQualityVerdict>> LoadLatestSongVerdictsAsync(
         MusicHoarderDbContext db, List<OwnedSongForGrading> ownedSongs, CancellationToken ct)

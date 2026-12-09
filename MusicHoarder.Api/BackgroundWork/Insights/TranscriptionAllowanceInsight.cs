@@ -52,12 +52,12 @@ public sealed class TranscriptionAllowanceInsight(
         public TimeSpan Wait => HourWait > DayWait ? HourWait : DayWait;
     }
 
-    private async Task<Ledger> LoadAsync(CancellationToken ct)
+    private async Task<Ledger> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
         var since = now.AddDays(-TranscriptionAudioBudget.HistoryDays);
-        var spend = await db.TranscriptionAudioSpends.AsNoTracking()
+        var spend = await context.TranscriptionAudioSpends.AsNoTracking()
             .Where(e => e.AtUtc > since)
             .OrderBy(e => e.AtUtc)
             .ToListAsync(ct);
@@ -73,8 +73,11 @@ public sealed class TranscriptionAllowanceInsight(
             DayWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Day, opts.AudioSecondsPerDay, smallestRequest));
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Ledger l)
     {
@@ -113,7 +116,7 @@ public sealed class TranscriptionAllowanceInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var l = await LoadAsync(ct);
+        var l = await LoadAsync(db, ct);
         var o = l.Options;
 
         var seriesDefs = Series.Select(s => new SeriesDefinitionDto(s.Key, s.Label, s.Tone)).ToList();

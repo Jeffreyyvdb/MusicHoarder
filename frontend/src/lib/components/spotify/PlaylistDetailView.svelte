@@ -2,11 +2,11 @@
   import { page } from '$app/state';
   import type { SpotifyApiPlaylist, SpotifyApiTrack } from '#lib/api-client.ts';
   import { fetchSpotifyPlaylistTracks } from '#lib/api-client.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { Clock, AlertCircle, ListMusic } from '@lucide/svelte';
+  import { Clock, ListMusic } from '@lucide/svelte';
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatTotalDuration } from '#lib/formatters.ts';
   import SpotifyTrackRow from './SpotifyTrackRow.svelte';
@@ -173,17 +173,14 @@
     {/if}
 
     {#if error}
-      <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-        <p class="text-body text-muted-foreground md:text-sm">{error}</p>
-        <Button
-          variant="outline"
-          class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-          onclick={() => loadTracks(offset)}
-        >
-          Retry
-        </Button>
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load playlist tracks"
+        detail={error}
+        retrying={isLoading}
+        announceChannel="spotify-playlist-tracks-error"
+        onRetry={() => loadTracks(offset)}
+      />
     {:else if isLoading}
       <TrackListSkeleton />
     {:else}

@@ -471,7 +471,7 @@ describe('syncToSong', () => {
     expect(ai.viewerProvenance).toBe('Human');
     expect(ai.lrclibProvenance).toBe('Human');
     expect(ai.aiProvenance).toBe('AiGenerated');
-    expect(ai.viewerKey).toBe('lrclib-original');
+    expect(ai.viewerKey).toBe('lrclib');
     expect(ai.viewerDoc.synced).toBeUndefined();
 
     ai.syncToSong();
@@ -530,10 +530,10 @@ describe('syncToSong', () => {
     });
     ai.syncToSong();
     await flushMicrotasks();
-    expect(ai.viewerKey).toBe('lrclib-original');
+    expect(ai.viewerKey).toBe('lrclib');
     setSong(makeSong({ id: 2, lyricsStatus: 'NotFound' }));
     expect(ai.showAiInViewer).toBe(false);
-    expect(ai.viewerKey).toBe('lrclib-original');
+    expect(ai.viewerKey).toBe('lrclib');
   });
 
   it('forgets a remembered answer, and its timing repair, when the fresh fetch is refused', async () => {
@@ -1003,7 +1003,48 @@ describe('viewer document selection', () => {
       hasPlain: false
     });
     expect(ai.viewerProvenance).toBe('Human');
-    expect(ai.viewerKey).toBe('lrclib-original');
+    expect(ai.viewerKey).toBe('lrclib');
+  });
+
+  it('keeps viewerKey stable across lyrics view switches and changes it on source switches', async () => {
+    const { ai } = setup({
+      song: songWithLyrics({ hasTranscribedLyrics: true }),
+      api: {
+        fetchTrackLyrics: vi.fn(async () => ({
+          id: 1,
+          lyricsStatus: 'Fetched',
+          synced: '[00:01.00] こんにちは',
+          transcribedSynced: '[00:01.00] ai こんにちは',
+          transcribedAtUtc: '2026-01-02T00:00:00Z',
+          lyricsTranslationStatus: 'Completed',
+          romanizedSynced: '[00:01.00] konnichiwa',
+          translatedSynced: '[00:01.00] hello',
+          preferredLyricsSource: 'Lrclib'
+        })),
+        setPreferredLyricsSource: vi.fn(async () => ({
+          id: 1,
+          preferredLyricsSource: 'Transcribed'
+        }))
+      }
+    });
+    ai.syncToSong();
+    await flushMicrotasks();
+
+    expect(ai.viewerKey).toBe('lrclib');
+    ai.setLyricsView('pronunciation');
+    expect(ai.secondarySynced).toBe('[00:01.00] konnichiwa');
+    expect(ai.viewerKey).toBe('lrclib');
+
+    ai.setLyricsView('translation');
+    expect(ai.secondarySynced).toBe('[00:01.00] hello');
+    expect(ai.viewerKey).toBe('lrclib');
+
+    ai.setLyricsView('original');
+    expect(ai.secondarySynced).toBeUndefined();
+    expect(ai.viewerKey).toBe('lrclib');
+
+    await ai.setPreferred('transcribed');
+    expect(ai.viewerKey).toBe('ai-2026-01-02T00:00:00Z');
   });
 
   it('shows the AI version when it is the chosen default, labelled by whether words are its own', async () => {
@@ -1025,7 +1066,7 @@ describe('viewer document selection', () => {
     expect(ai.viewerDoc).toMatchObject({ synced: '[00:01.00] ai', status: 'Fetched' });
     // Words are the machine's own guess → fully AI-generated.
     expect(ai.viewerProvenance).toBe('AiGenerated');
-    expect(ai.viewerKey).toBe('ai-2026-01-02T00:00:00Z-original');
+    expect(ai.viewerKey).toBe('ai-2026-01-02T00:00:00Z');
   });
 
   it('shows the AI version when it is all there is, and a re-timed one reads AI-enhanced', async () => {

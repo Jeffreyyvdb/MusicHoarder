@@ -6,6 +6,7 @@
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -331,7 +332,7 @@
 {/snippet}
 
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
-  <ScrollArea class="min-h-0 flex-1">
+  <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:calc(10px_+_18px_*_var(--mh-dt,1))]">
     <!-- No filters for an account the feed refuses: there is nothing for them to narrow. -->
     <PageToolbarV2
       title="History"
@@ -370,24 +371,12 @@
           'This page shows everything MusicHoarder has done to a library — the account you are signed in with does not own one.'
         )}
       {:else if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load history"
-            sublabel={error}
-          >
-            {#snippet trailing()}
-              <Button
-                variant="ghost"
-                class="text-primary hover:text-primary h-11 md:h-8"
-                onclick={() => void load()}
-              >
-                Retry
-              </Button>
-            {/snippet}
-          </GroupedList.Row>
-        </GroupedList.Section>
+        <LoadErrorState
+          title="Couldn't load history"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+        />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
           {@render message('Pick a start and end date')}

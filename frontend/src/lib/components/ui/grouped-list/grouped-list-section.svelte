@@ -8,6 +8,10 @@
     header?: string | Snippet;
     /** Explanatory footnote under the section. */
     footer?: string | Snippet;
+    /** Stable id for the footer element so inputs can link it with `aria-describedby`. */
+    footerId?: string;
+    /** Live-region role for the footer (`'alert'` styles the text as destructive). */
+    footerRole?: 'alert' | 'status';
     /** The rows (GroupedList.Row) or any cell content. */
     children: Snippet;
     /** Classes for the rounded cell container (the section's outer box takes `class`). */
@@ -25,6 +29,8 @@
     ref = $bindable(null),
     header,
     footer,
+    footerId,
+    footerRole,
     children,
     class: className,
     contentClass,
@@ -66,7 +72,14 @@
     {@render children()}
   </div>
   {#if footer}
-    <div class="text-footnote text-muted-foreground px-4 pt-1.5">
+    <div
+      id={footerId}
+      role={footerRole}
+      class={cn(
+        'text-footnote px-4 pt-1.5',
+        footerRole === 'alert' ? 'text-destructive-text' : 'text-muted-foreground'
+      )}
+    >
       {#if typeof footer === 'string'}{footer}{:else}{@render footer()}{/if}
     </div>
   {/if}

@@ -98,7 +98,11 @@
   {#snippet table()}
     <table>
       <caption>{panel.title}</caption>
-      <thead><tr><th>Part</th><th>{panel.unit}</th><th>Share</th></tr></thead>
+      <thead
+        ><tr
+          ><th scope="col">Part</th><th scope="col">{panel.unit}</th><th scope="col">Share</th></tr
+        ></thead
+      >
       <tbody>
         {#each panel.segments as segment (segment.key)}
           <tr>
