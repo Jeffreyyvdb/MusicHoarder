@@ -31,8 +31,9 @@ const flushMicrotasks = async () => {
 function setup(opts: {
   fetch: (id: number) => Promise<TrackLyricsResponse>;
   remembered?: (id: number) => TrackLyricsResponse | undefined;
+  song?: ApiSong;
 }) {
-  let song = $state(flagsOnly(1));
+  let song = $state(opts.song ?? flagsOnly(1));
   const fetchTrackLyrics = vi.fn(opts.fetch);
   const ai = createAiLyrics({
     song: () => song,
@@ -75,6 +76,13 @@ function setup(opts: {
     lrclibDoc.ensureLoaded();
     aiDoc.syncToSong();
   };
+  /** A library refresh changed the row of the song on screen. */
+  const rowChanged = (next: ApiSong, order: Order) => {
+    song = next;
+    if (order === 'child first') rerun();
+    ai.syncToSong();
+    rerun();
+  };
   /** Effects whose inputs changed when an answer landed. */
   const rerun = () => {
     lrclibDoc.syncToSong();
@@ -87,6 +95,7 @@ function setup(opts: {
     aiDoc,
     fetchTrackLyrics,
     songChanged,
+    rowChanged,
     rerun,
     open: (order: Order) => (order === 'child first' ? songChanged(song) : openParentFirst())
   };
@@ -180,4 +189,45 @@ describe('createNowPlayingLyricsDocs', () => {
     await flushMicrotasks();
     expect(lrclibDoc.synced).toBeUndefined();
   });
+
+  it.each(orders)(
+    'drops the lyrics once a refresh of the same song is refused (%s)',
+    async (order) => {
+      let refused = false;
+      const { lrclibDoc, rowChanged, rerun, open } = setup({
+        fetch: async (id) => {
+          if (refused) throw Object.assign(new Error('forbidden'), { status: 403 });
+          return { id, lyricsStatus: 'Fetched', synced: '[00:01.00] words' };
+        }
+      });
+      open(order);
+      await flushMicrotasks();
+      rerun();
+      expect(lrclibDoc.synced).toBe('[00:01.00] words');
+
+      refused = true;
+      rowChanged({ ...flagsOnly(1), hasPlainLyrics: true }, order);
+      await flushMicrotasks();
+      rerun();
+      await flushMicrotasks();
+      expect(lrclibDoc.synced).toBeUndefined();
+    }
+  );
+
+  it.each(orders)(
+    'loads a shared song’s words though its row says it has none (%s)',
+    async (order) => {
+      // A guest's answer carries the words they are shown, and no lyrics status.
+      const { lrclibDoc, rerun, open } = setup({
+        song: { id: 1, fileName: 'track-1.flac', title: 'Track 1' } as ApiSong,
+        fetch: async (id) => ({ id, synced: '[00:01.00] shared words' })
+      });
+      open(order);
+      await flushMicrotasks();
+      rerun();
+      await flushMicrotasks();
+      expect(lrclibDoc.hasAny).toBe(true);
+      expect(lrclibDoc.synced).toBe('[00:01.00] shared words');
+    }
+  );
 });

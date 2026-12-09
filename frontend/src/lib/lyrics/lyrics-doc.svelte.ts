@@ -250,6 +250,8 @@ export function createLyricsDoc(opts: {
           if (last && !isRefusal(err)) return;
           loadedSynced = undefined;
           loadedPlain = undefined;
+          // Nor does anything a remembered answer said about those lyrics (source, timing verdict).
+          applyLyricsMeta({});
           loadState = 'error';
         });
     },

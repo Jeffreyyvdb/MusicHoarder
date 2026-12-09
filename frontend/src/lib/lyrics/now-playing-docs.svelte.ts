@@ -18,20 +18,26 @@ export function createNowPlayingLyricsDocs(opts: {
   const { ai } = opts;
   const lrclibDoc = createLyricsDoc({
     songId: () => opts.song().id,
+    // A library refresh that changes the song's lyric flags means its lyrics changed on the server
+    // (or are no longer ours to read), so the document starts again and fetches, as the AI state does.
+    key: () => {
+      const s = opts.song();
+      return `${s.id}:${s.hasSyncedLyrics === true}:${s.hasPlainLyrics === true}:${s.lyricsStatus ?? ''}`;
+    },
     // Never handed text: a document handed text keeps it and never fetches, so it would keep a
     // remembered answer past a refusal, and miss the source and timing verdict that only its own
     // fetch carries. It fetches the same endpoint as the AI state (one request while both are in
-    // flight), shows the remembered answer meanwhile, and drops a result for another song.
+    // flight), shows the remembered answer meanwhile, and drops a result for another song. Library
+    // rows carry lyric flags, never text, so there is no inline text to fall back on either.
     synced: () => undefined,
     plain: () => undefined,
     // Whether there is anything to fetch: the song's own lyrics response, once it lands, is fresher
-    // than the library row.
+    // than the library row. A row that says "none" for a song that has lyrics therefore costs a
+    // second request, sent once the AI state's answer says there is something to fetch.
     hasSynced: () =>
-      ai.officialLyrics
-        ? Boolean(ai.officialLyrics.synced)
-        : (opts.song().hasSyncedLyrics ?? false),
+      ai.fetchedLyrics ? Boolean(ai.fetchedLyrics.synced) : (opts.song().hasSyncedLyrics ?? false),
     hasPlain: () =>
-      ai.officialLyrics ? Boolean(ai.officialLyrics.plain) : (opts.song().hasPlainLyrics ?? false),
+      ai.fetchedLyrics ? Boolean(ai.fetchedLyrics.plain) : (opts.song().hasPlainLyrics ?? false),
     status: () => ai.lyricsStatus,
     provenance: () => ai.lrclibProvenance,
     trustProvidedProvenance: true,

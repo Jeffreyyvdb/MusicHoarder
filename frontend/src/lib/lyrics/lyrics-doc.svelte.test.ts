@@ -163,7 +163,15 @@ describe('createLyricsDoc', () => {
       { songId: 7, hasSynced: true },
       {
         api: {
-          lastFetchedTrackLyrics: () => ({ id: 7, lyricsStatus: 'Fetched', synced: lrc }),
+          lastFetchedTrackLyrics: () => ({
+            id: 7,
+            lyricsStatus: 'Fetched',
+            synced: lrc,
+            lyricsOrigin: 'Genius',
+            geniusSongId: 42,
+            lyricsSyncStatus: 'Suspect',
+            lyricsSyncIssue: 'Lines run 4s early.'
+          }),
           fetchTrackLyrics: vi.fn(async () => {
             throw Object.assign(new Error('Not found'), { status: 404 });
           }) as LyricsDocApi['fetchTrackLyrics']
@@ -172,9 +180,15 @@ describe('createLyricsDoc', () => {
     );
     drive();
     expect(doc.synced).toBe(lrc);
+    expect(doc.origin).toBe('genius');
     await flush();
     expect(doc.loadState).toBe('error');
     expect(doc.synced).toBeUndefined();
+    // Nothing the remembered answer said about those lyrics stands either.
+    expect(doc.origin).toBe('lrclib');
+    expect(doc.geniusSongId).toBeNull();
+    expect(doc.syncStatus).toBeNull();
+    expect(doc.syncIssue).toBeNull();
   });
 
   it('keeps a timing repair when an older load lands after it', async () => {

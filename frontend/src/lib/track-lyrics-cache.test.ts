@@ -116,4 +116,22 @@ describe('the remembered track lyrics', () => {
     await pending;
     expect(lastFetchedTrackLyrics(6)).toBeUndefined();
   });
+
+  it('ignores a write the previous account made, when it lands after sign-out', async () => {
+    let finishWrite: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.includes('/lyrics/transcribe')
+          ? new Promise<Response>((resolve) => (finishWrite = resolve))
+          : json(lyrics(7, '[00:01.00] next account'))
+      )
+    );
+    const write = transcribeSongLyrics(7);
+    resetTrackLyrics();
+    await fetchTrackLyrics(7);
+    finishWrite(json({ id: 7, synced: '[00:01.00] previous account' }));
+    await write;
+    expect(lastFetchedTrackLyrics(7)?.synced).toBe('[00:01.00] next account');
+  });
 });

@@ -2484,7 +2484,8 @@ export async function enrichFolder(path: string, reset = false): Promise<EnrichF
 
 export interface TrackLyricsResponse {
   id: number;
-  lyricsStatus: string;
+  /** Absent for a guest: a shared song's answer carries the words they are shown, not its status. */
+  lyricsStatus?: string;
   isInstrumental?: boolean | null;
   synced?: string | null;
   plain?: string | null;
@@ -2554,8 +2555,10 @@ function lyricsWritten(trackId: number): void {
 
 /** Runs a lyrics write and, once it has succeeded, tells the lyrics reads above. */
 async function writingLyrics<T>(trackId: number, write: Promise<T>): Promise<T> {
+  // A write the previous account made says nothing about what the next one has read.
+  const session = trackLyricsSession;
   const result = await write;
-  lyricsWritten(trackId);
+  if (session === trackLyricsSession) lyricsWritten(trackId);
   return result;
 }
 
