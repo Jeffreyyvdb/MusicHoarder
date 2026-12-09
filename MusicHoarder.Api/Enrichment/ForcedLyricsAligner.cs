@@ -120,16 +120,22 @@ public static class ForcedLyricsAligner
         if (ratio < (minMatchRatio ?? MinMatchRatio))
             return null;
 
-        // Each line's start = the start time of its first aligned word.
+        // Each line's start = the start time of its first aligned word. The alignment also pairs words that
+        // differ (a mismatch scores better than two gaps), which is fine for stamping a line but is no proof
+        // that the line was heard there; the anchors report only words that are the same on both sides.
         var lineStart = new double?[referenceLines.Count];
+        var anchored = new double?[referenceLines.Count];
         for (var k = 0; k < refTokens.Count; k++)
         {
             var line = refTokens[k].Line;
-            if (lineStart[line] is null && alignedHyp[k] >= 0)
-                lineStart[line] = words[alignedHyp[k]].Start;
+            if (alignedHyp[k] < 0)
+                continue;
+            lineStart[line] ??= words[alignedHyp[k]].Start;
+            if (refTokens[k].Norm == hyp[alignedHyp[k]])
+                anchored[line] ??= words[alignedHyp[k]].Start;
         }
 
-        return new ForcedAlignment(BuildLines(referenceLines, lineStart), lineStart, ratio);
+        return new ForcedAlignment(BuildLines(referenceLines, lineStart), anchored, ratio);
     }
 
     /// <summary>Stamps every line, interpolating unanchored lines across the gap and forcing non-decreasing times.</summary>

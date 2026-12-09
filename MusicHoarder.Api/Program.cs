@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Composition;
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.OpenApi;
 using MusicHoarder.Api.Options;
@@ -13,7 +14,18 @@ using MusicHoarder.ServiceDefaults;
 using OpenTelemetry.Logs;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args);
+// A one-off maintenance command runs against the same configuration and services, without starting the
+// web host or any background work. Its own arguments are not configuration.
+LyricsProbeShiftRepairCommand.Arguments? maintenance = null;
+if (LyricsProbeShiftRepairCommand.Matches(args))
+{
+    if (!LyricsProbeShiftRepairCommand.TryParse(args, Console.Out, out var parsed))
+        return 2;
+    maintenance = parsed;
+}
+var builder = WebApplication.CreateBuilder(maintenance is null ? args : []);
+if (maintenance is not null)
+    LyricsProbeShiftRepairCommand.QuietLogging(builder.Services);
 
 // Raise the thread-pool floor before anything else starts. The pipeline workers run synchronous
 // TagLib file I/O (FileScanner, TagLibLibraryTagWriter) under high Parallel.ForEachAsync
@@ -67,6 +79,15 @@ builder.Services.AddOpenApi(options =>
 builder.Configuration.AddInstanceSettings();
 
 var app = builder.Build();
+if (maintenance is not null)
+{
+    await using (app)
+    {
+        await app.LoadInstanceSettingsAsync();
+        return await LyricsProbeShiftRepairCommand.RunFromConsoleAsync(app.Services, maintenance);
+    }
+}
+
 // Observable instruments exist only once their owner is built, and nothing else asks for it.
 app.Services.GetRequiredService<MusicHoarder.Api.BackgroundWork.BackgroundWorkMetrics>();
 
@@ -132,3 +153,4 @@ app.UseMiddleware<MemberWriteGuardMiddleware>();
 app.MapMusicHoarderEndpoints();
 
 app.Run();
+return 0;

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Persistence;
@@ -26,10 +27,55 @@ public interface ILrcLibService
     Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default);
 }
 
+/// <summary>Reads one LRCLIB entry by its id, for a caller that already knows which entry it needs.</summary>
+public interface ILrcLibEntryReader
+{
+    /// <summary>
+    /// The entry, or null when LRCLIB no longer has it. A rate limit throws <see cref="LrcLibRateLimitedException"/>.
+    /// Any other answer that is not that entry (an error status, a body that is not the entry's JSON, another
+    /// entry) throws an <see cref="HttpRequestException"/>.
+    /// </summary>
+    Task<LyricsResult?> GetEntryAsync(int lrclibId, CancellationToken ct = default);
+}
+
+/// <summary>LRCLIB answered 429. <see cref="RetryAfter"/> is how long it asked us to wait, when it said.</summary>
+public sealed class LrcLibRateLimitedException(TimeSpan? retryAfter)
+    : Exception("LRCLIB is rate-limiting")
+{
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
 public sealed class LrcLibService(
     HttpClient httpClient,
-    ILogger<LrcLibService> logger) : ILrcLibService
+    ILogger<LrcLibService> logger) : ILrcLibService, ILrcLibEntryReader
 {
+    public async Task<LyricsResult?> GetEntryAsync(int lrclibId, CancellationToken ct = default)
+    {
+        using var response = await httpClient.GetAsync($"api/get/{lrclibId}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            var retry = response.Headers.RetryAfter;
+            throw new LrcLibRateLimitedException(retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow));
+        }
+        response.EnsureSuccessStatusCode();
+
+        LrcLibGetResponse? dto;
+        try
+        {
+            dto = await response.Content.ReadFromJsonAsync<LrcLibGetResponse>(cancellationToken: ct);
+        }
+        // A proxy's error page, or JSON of another shape, served with a 200.
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            throw new HttpRequestException($"LRCLIB answered entry {lrclibId} with a body that is not an entry", ex);
+        }
+        if (dto is null || dto.Id != lrclibId)
+            throw new HttpRequestException($"LRCLIB answered entry {lrclibId} with {(dto is null ? "no entry" : $"entry {dto.Id}")}");
+        return BuildResult(dto.SyncedLyrics, dto.PlainLyrics, dto.Instrumental, dto.Id, dto.Duration);
+    }
+
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist))

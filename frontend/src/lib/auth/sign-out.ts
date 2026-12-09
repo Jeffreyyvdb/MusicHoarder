@@ -10,7 +10,7 @@
  */
 
 import { goto } from '$app/navigation';
-import { resetFolderCovers, resetGrantors, signOut } from '#lib/api-client.ts';
+import { resetFolderCovers, resetGrantors, resetTrackLyrics, signOut } from '#lib/api-client.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -41,5 +41,6 @@ export async function signOutAndReset(allSessions = false): Promise<void> {
   chatStore.stop();
   resetGrantors();
   resetFolderCovers();
+  resetTrackLyrics();
   await goto('/login', { refreshAll: true });
 }

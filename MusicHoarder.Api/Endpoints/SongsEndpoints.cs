@@ -798,10 +798,10 @@ public static class SongsEndpoints
             return Results.UnprocessableEntity(new { message = "This song has no synced lyrics whose timing could be wrong." });
 
         // The free checks: decisive when they fire, free when they don't.
+        var checkedLrc = song.SyncedLyrics;
         var free = LyricsTimingValidator.Check(song);
-        song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
 
-        var probed = false;
+        LyricsProbeResult? probeResult = null;
         var deferred = false;
         // Paid AI timing probes belong to the library owner's library; the free structural check above still runs for any row.
         if (free.Status != LyricsSyncStatus.Ok && LibraryOwner.Owns(song.OwnerUserId) && await probe.IsAvailableAsync(ct))
@@ -811,13 +811,7 @@ public static class SongsEndpoints
             {
                 try
                 {
-                    var result = await probe.ProbeAsync(song, filePath, TranscriptionPurpose.ManualTimingProbe, ct);
-                    if (result is not null)
-                    {
-                        song.RecordLyricsSyncProbeAttempt();
-                        LyricsTimingCheckService.ApplyProbeResult(song, result, timingOptions.CurrentValue);
-                        probed = true;
-                    }
+                    probeResult = await probe.ProbeAsync(song, filePath, TranscriptionPurpose.ManualTimingProbe, ct);
                 }
                 catch (TranscriptionRateLimitedException)
                 {
@@ -828,7 +822,15 @@ public static class SongsEndpoints
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        // Saved only if the lines checked are still the song's: a verdict about older lines must not land on
+        // newer ones (another writer, or the probe-shift repair, may have replaced them meanwhile). A paid
+        // verdict is saved even if the caller has gone: the audio is spent either way, and a lost verdict
+        // leaves the song first in line to be paid for again.
+        var probed = probeResult is not null;
+        var saved = await LyricsTimingCheckService.SaveTimingVerdictAsync(
+            db, song, checkedLrc, free, probeResult, timingOptions.CurrentValue, probed ? CancellationToken.None : ct);
+        if (!saved)
+            return Results.Conflict(new { message = "The lyrics changed while their timing was being checked. Check again." });
 
         return Results.Ok(new
         {

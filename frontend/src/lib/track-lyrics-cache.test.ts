@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   fetchTrackLyrics,
   lastFetchedTrackLyrics,
+  resetTrackLyrics,
   transcribeSongLyrics,
   type TrackLyricsResponse
 } from './api-client';
@@ -94,5 +95,43 @@ describe('the remembered track lyrics', () => {
     refuseOld(json({ error: 'Forbidden' }, 403));
     await expect(old).rejects.toThrow();
     expect(lastFetchedTrackLyrics(4)?.synced).toBe('[00:01.00] new');
+  });
+
+  it('forgets every answer at sign-out, including a read still on its way', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(lyrics(5, '[00:01.00] previous account')))
+    );
+    await fetchTrackLyrics(5);
+    let answer!: (r: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    );
+    const pending = fetchTrackLyrics(6);
+
+    resetTrackLyrics();
+    expect(lastFetchedTrackLyrics(5)).toBeUndefined();
+    answer(json(lyrics(6, '[00:01.00] previous account')));
+    await pending;
+    expect(lastFetchedTrackLyrics(6)).toBeUndefined();
+  });
+
+  it('ignores a write the previous account made, when it lands after sign-out', async () => {
+    let finishWrite: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.includes('/lyrics/transcribe')
+          ? new Promise<Response>((resolve) => (finishWrite = resolve))
+          : json(lyrics(7, '[00:01.00] next account'))
+      )
+    );
+    const write = transcribeSongLyrics(7);
+    resetTrackLyrics();
+    await fetchTrackLyrics(7);
+    finishWrite(json({ id: 7, synced: '[00:01.00] previous account' }));
+    await write;
+    expect(lastFetchedTrackLyrics(7)?.synced).toBe('[00:01.00] next account');
   });
 });

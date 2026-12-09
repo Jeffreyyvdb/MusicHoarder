@@ -604,6 +604,7 @@ public static class ServiceCollectionExtensions
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
+        services.AddSingleton<ILrcLibEntryReader>(sp => (LrcLibService)sp.GetRequiredService<ILrcLibService>());
 
         services.AddSingleton<IGeniusLyricsService>(sp =>
         {

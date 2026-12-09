@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lyricsAvailability, videoAvailability } from './media-availability.ts';
+import { lyricsAvailability, lyricsOnNextSong, videoAvailability } from './media-availability.ts';
 
 const noLyrics = {
   hasLyrics: false,
@@ -50,5 +50,20 @@ describe('videoAvailability', () => {
 
   it('is disabled for an account that cannot manage videos', () => {
     expect(videoAvailability({ playable: false, settled: true, canManage: false })).toBe('none');
+  });
+});
+
+describe('lyricsOnNextSong', () => {
+  it('waits for the next song’s own lyrics answer before leaving Lyrics', () => {
+    // A cached library row can say "no lyrics" for a song the server has lyrics for.
+    expect(lyricsOnNextSong({ lyrics: 'offer', settled: false })).toBe('wait');
+    expect(lyricsOnNextSong({ lyrics: 'none', settled: false })).toBe('wait');
+    expect(lyricsOnNextSong({ lyrics: 'ready', settled: false })).toBe('wait');
+  });
+
+  it('stays for a song that has lyrics, and leaves for one that has none', () => {
+    expect(lyricsOnNextSong({ lyrics: 'ready', settled: true })).toBe('stay');
+    expect(lyricsOnNextSong({ lyrics: 'offer', settled: true })).toBe('leave');
+    expect(lyricsOnNextSong({ lyrics: 'none', settled: true })).toBe('leave');
   });
 });

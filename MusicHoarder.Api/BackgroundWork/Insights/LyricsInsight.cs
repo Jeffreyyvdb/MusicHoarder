@@ -239,7 +239,7 @@ public sealed class LyricsInsight(
                     opts.EnableProbeSweep
                         ? $"{BackgroundText.Count(suspectIds.Count)} flagged first, then {BackgroundText.Count(unconfirmedIds.Count)} nobody has heard"
                         : "the probe sweep is switched off"),
-                BackgroundPanels.Duration("Probe audio", probeCount * opts.ProbeWindowSeconds, $"{BackgroundText.Duration(opts.ProbeWindowSeconds)} listened to per song"),
+                BackgroundPanels.Duration("Probe audio", probeCount * opts.ProbeWindowSeconds, $"at least {BackgroundText.Duration(opts.ProbeWindowSeconds)} per song, a second window to prove a shift"),
                 BackgroundPanels.Count("Probes given up", givenUp, $"heard {opts.MaxProbeAttempts} times and still suspect", givenUp > 0 ? BackgroundTone.Warning : BackgroundTone.Neutral),
                 BackgroundPanels.Count("Re-sync queue", resync.Count, opts.EnableAutoResync ? "heard drifting, words to align to" : "automatic re-sync is switched off"),
                 BackgroundPanels.Duration("Re-sync audio", Audio(resync)),

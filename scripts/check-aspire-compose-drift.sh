@@ -79,9 +79,26 @@ check_generated "$PROD_COMPOSE"    "aspire-output (swarm/prod)"        "$PREVIEW
 check_generated "$PREVIEW_COMPOSE" "aspire-output-preview (preview)"   "$SELFHOST_ONLY"
 check_generated "$SELFHOST_COMPOSE" "docker-compose.yml (self-host)"   "$PREVIEW_ONLY $SELFHOST_DROPS"
 
+# The prod stack must bind its rclone-backed paths straight from the host (BindStorageHostPaths in
+# ComposeFileExtensions.cs). A named volume or nested mount there brings back stale-bind ENOENT on
+# every deploy, or puts the content store on an empty local volume.
+for var in DOWNLOADS_HOST_PATH SYNCED_SOURCE_HOST_PATH DESTINATION_HOST_PATH; do
+  grep -qF "\${${var}:?" "$PROD_COMPOSE" || {
+    echo "::error file=$PROD_COMPOSE::prod compose does not bind the required \${${var}:?...} host path; regenerate it (DEPLOY_TARGET=swarm)"
+    fail=1
+  }
+done
+for name in musichoarder-downloads musichoarder-content musichoarder-synced-source; do
+  if grep -qE "^[[:space:]]+(source: \"${name}\"|${name}:)" "$PROD_COMPOSE"; then
+    echo "::error file=$PROD_COMPOSE::prod compose still uses the named volume ${name}; regenerate it (DEPLOY_TARGET=swarm)"
+    fail=1
+  fi
+done
+
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
 echo "compose drift check passed ✓"
 echo "  - all three generated composes carry their AppHost-declared env keys"
+echo "  - the prod compose binds its storage host paths directly"

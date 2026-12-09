@@ -24,9 +24,10 @@ namespace MusicHoarder.Api.Enrichment;
 /// alone: the point of the budget is that an unfixable track cannot quietly consume the allowance the fixable
 /// ones need.
 ///
-/// The <b>re-sync pass</b> acts on what the probe found. A probe that measures one constant offset repairs the
-/// LRC on the spot; one that finds the timing drifting leaves the song Suspect, and this pass then runs the
-/// same full transcription and forced alignment as the "Sync with AI" button. It costs a whole song's audio,
+/// The <b>re-sync pass</b> acts on what the probe found. A probe that proves one constant offset repairs the
+/// LRC on the spot; one that finds the timing wrong in any way it cannot prove is fixed by a shift leaves the
+/// song Suspect, and this pass then runs the same full transcription and forced alignment as the "Sync with
+/// AI" button. It costs a whole song's audio,
 /// so it is capped per day and draws on the same budget.
 ///
 /// The <b>AI sync pass</b> transcribes songs that have no LRC at all, taking the newest and the oldest
@@ -168,11 +169,15 @@ public sealed partial class LyricsTimingCheckService(
         if (songs.Count == 0)
             return false;
 
-        var suspect = 0;
+        var opts = options.CurrentValue;
+        int judged = 0, suspect = 0;
         foreach (var song in songs)
         {
+            var checkedLrc = song.SyncedLyrics;
             var verdict = LyricsTimingValidator.Check(song);
-            song.ApplyLyricsSyncVerdict(verdict.Status, verdict.Issue);
+            if (!await SaveTimingVerdictAsync(db, song, checkedLrc, verdict, probe: null, opts, ct))
+                continue;
+            judged++;
             if (verdict.Status == LyricsSyncStatus.Suspect)
             {
                 suspect++;
@@ -182,15 +187,14 @@ public sealed partial class LyricsTimingCheckService(
             }
         }
 
-        await db.SaveChangesAsync(ct);
         logger.LogInformation(
-            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", songs.Count, suspect);
+            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", judged, suspect);
         return true;
     }
 
     /// <summary>
     /// Probes a bounded batch of songs — flagged ones first, then ones only the free checks have vouched for —
-    /// applying a repair when one is measurable.
+    /// and records each verdict.
     /// </summary>
     internal async Task<bool> RunProbePassAsync(CancellationToken ct)
     {
@@ -201,10 +205,13 @@ public sealed partial class LyricsTimingCheckService(
         if (DateTime.UtcNow < _probeDeferredUntilUtc)
             return false;
 
+        // A probe listens to a second window when it has a shift to prove, so a song is only started while
+        // the share still covers that; otherwise the pass could spend up to twice its share.
+        var probeCost = LyricsTimingProbe.MaxWindowsPerProbe * opts.ProbeWindowSeconds;
         var shareLeft = opts.ProbeAudioSecondsPerDay
             - await budget.SecondsLastDayAsync(TranscriptionPurpose.TimingProbe, ct);
         var batchSize = Math.Min(opts.SweepBatchSize, (int)(shareLeft / opts.ProbeWindowSeconds));
-        if (batchSize <= 0)
+        if (shareLeft < probeCost || batchSize <= 0)
             return false;
 
         using var scope = scopeFactory.CreateScope();
@@ -242,6 +249,11 @@ public sealed partial class LyricsTimingCheckService(
         {
             ct.ThrowIfCancellationRequested();
 
+            if (probed > 0 && opts.ProbeAudioSecondsPerDay
+                    - await budget.SecondsLastDayAsync(TranscriptionPurpose.TimingProbe, ct) < probeCost)
+                break;
+
+            var heardLrc = song.SyncedLyrics;
             LyricsProbeResult? result;
             try
             {
@@ -259,13 +271,11 @@ public sealed partial class LyricsTimingCheckService(
             if (result is null)
                 break;
 
-            song.RecordLyricsSyncProbeAttempt();
-            ApplyProbeResult(song, result, opts);
+            // Saved song by song, and even while shutting down: the audio is paid for, and a verdict lost with
+            // the rest of the batch would be bought again after the restart.
+            await SaveTimingVerdictAsync(db, song, heardLrc, free: null, result, opts, CancellationToken.None);
             probed++;
         }
-
-        if (probed > 0)
-            await db.SaveChangesAsync(ct);
 
         return probed > 0;
     }
@@ -588,8 +598,33 @@ public sealed partial class LyricsTimingCheckService(
     }
 
     /// <summary>
-    /// Writes a probe verdict onto the song, repairing the LRC when the drift turned out to be one constant
-    /// offset. Shared with the on-demand endpoint so the button and the sweep can never disagree.
+    /// Saves a timing verdict under the song's row lock: the free checks' (<paramref name="free"/>), then the
+    /// probe's (<paramref name="probe"/>), either of which may be absent. Nothing is saved when the LRC changed
+    /// since <paramref name="checkedLrc"/> was read: the verdict, and any offset the probe would apply, is about
+    /// the lines that were checked, and a shift applied to newer lines would move them by an offset nobody
+    /// measured for them. Nor is it saved on a song deleted meanwhile. Returns whether it was saved. Every
+    /// timing verdict is saved here: the free pass, the probe sweep and the "verify timing" button.
+    /// </summary>
+    internal static Task<bool> SaveTimingVerdictAsync(
+        MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
+        LyricsProbeResult? probe, LyricsTimingOptions opts, CancellationToken ct)
+        => db.UpdateLatestAsync(song, () =>
+        {
+            if (song.IsDeleted || song.SyncedLyrics != checkedLrc)
+                return false;
+            if (free is not null)
+                song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
+            if (probe is not null)
+            {
+                song.RecordLyricsSyncProbeAttempt();
+                ApplyProbeResult(song, probe, opts);
+            }
+            return true;
+        }, ct);
+
+    /// <summary>
+    /// Writes a probe verdict onto the song, repairing the LRC when the probe proved one constant offset.
+    /// Shared with the on-demand endpoint so the button and the sweep can never disagree.
     /// </summary>
     internal static void ApplyProbeResult(SongMetadata song, LyricsProbeResult result, LyricsTimingOptions opts)
     {
@@ -598,7 +633,8 @@ public sealed partial class LyricsTimingCheckService(
             var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds);
             if (shifted is not null)
             {
-                song.ApplyLyricsSyncOffset(shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence);
+                song.ApplyLyricsSyncOffset(
+                    shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
                 return;
             }
 
@@ -672,8 +708,8 @@ public static class LyricsTimingQueries
         s => s.AcquiredAtUtc ?? s.IndexedAtUtc;
 
     /// <summary>
-    /// Songs the re-sync pass should transcribe: a probe heard the timing drift (a probe only leaves a song
-    /// Suspect when no single shift fixes it), the song has official lyric text to align to, and it has never
+    /// Songs the re-sync pass should transcribe: a probe heard the timing go wrong in a way it would not fix by
+    /// shifting (drifting, or an offset it could not prove), the song has official lyric text to align to, and it has never
     /// been transcribed — so a transcription someone asked for, kept or declined is never overwritten, and a
     /// failed one is not retried in a loop.
     /// </summary>

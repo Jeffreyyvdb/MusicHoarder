@@ -69,7 +69,7 @@ public class LyricsProvenanceTests
     {
         var song = Song();
         song.ApplyLyricsResult("[00:01.00]a line", "a line", instrumental: false);
-        song.ApplyLyricsSyncOffset("[00:16.00]a line", offsetMs: 15000, confidence: 0.9);
+        song.ApplyLyricsSyncOffset("[00:16.00]a line", offsetMs: 15000, confidence: 0.9, probeVersion: 1);
 
         Assert.Equal(LyricsProvenance.AiEnhanced, song.LyricsProvenance);
     }
@@ -91,7 +91,7 @@ public class LyricsProvenanceTests
     {
         var song = Song();
         song.ApplyLyricsResult("[00:01.00]a line", "a line", instrumental: false);
-        song.ApplyLyricsSyncOffset("[00:16.00]a line", offsetMs: 15000, confidence: 0.9);
+        song.ApplyLyricsSyncOffset("[00:16.00]a line", offsetMs: 15000, confidence: 0.9, probeVersion: 1);
 
         // New text from LRCLIB: the old offset described the old lines and means nothing now.
         song.ApplyLyricsResult("[00:02.00]a different line", "a different line", instrumental: false);
@@ -108,8 +108,8 @@ public class LyricsProvenanceTests
         // drift from LRCLIB's original, not just the latest nudge.
         var song = Song();
         song.ApplyLyricsResult("[00:01.00]a line", "a line", instrumental: false);
-        song.ApplyLyricsSyncOffset("[00:11.00]a line", offsetMs: 10000, confidence: 0.9);
-        song.ApplyLyricsSyncOffset("[00:13.00]a line", offsetMs: 2000, confidence: 0.9);
+        song.ApplyLyricsSyncOffset("[00:11.00]a line", offsetMs: 10000, confidence: 0.9, probeVersion: 1);
+        song.ApplyLyricsSyncOffset("[00:13.00]a line", offsetMs: 2000, confidence: 0.9, probeVersion: 1);
 
         Assert.Equal(12000, song.LyricsSyncOffsetMs);
     }

@@ -162,6 +162,14 @@ public sealed class TranscriptionAudioBudget(
                 var wait = Max(
                     WaitForRoom(spend, now, Hour, opts.AudioSecondsPerHour, audioSeconds),
                     WaitForRoom(spend, now, Day, opts.AudioSecondsPerDay, audioSeconds));
+
+                // The probes' own share is held here too, not only by the pass that starts them, so a re-upload
+                // after a failed request cannot carry the probes past it.
+                if (purpose == TranscriptionPurpose.TimingProbe)
+                {
+                    wait = Max(wait, WaitForRoom(
+                        spend.Where(e => e.Purpose == purpose).ToList(), now, Day, opts.ProbeAudioSecondsPerDay, audioSeconds));
+                }
                 if (wait > TimeSpan.Zero)
                 {
                     logger.LogDebug(
