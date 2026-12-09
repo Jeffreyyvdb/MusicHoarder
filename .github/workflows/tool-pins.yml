@@ -112,6 +112,30 @@ jobs:
             echo "branch=deps/tool-pins-$slug"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Set up Docker Buildx
+        if: steps.find.outputs.changed == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Validate Dockerfile build
+        if: steps.find.outputs.changed == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          cache-from: type=gha,scope=ci-docker-api
+          cache-to: type=gha,mode=max,scope=ci-docker-api
+
+      - name: Validate Dockerfile.api-base build
+        if: steps.find.outputs.changed == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.api-base
+          push: false
+          cache-from: type=gha,scope=ci-docker-api-base
+          cache-to: type=gha,mode=max,scope=ci-docker-api-base
+
       - name: Open a pull request
         if: steps.find.outputs.changed == 'true'
         shell: bash

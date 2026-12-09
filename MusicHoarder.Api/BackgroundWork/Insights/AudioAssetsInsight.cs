@@ -22,24 +22,27 @@ public sealed class AudioAssetsInsight(
 
     private sealed record Data(DateTime Now, int Waiting, DateTime? LastCreated, List<(DateTime Day, int Count, DateTime Last)> AssetsPerDay);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        var waiting = await db.Songs.AsNoTracking().WhereAdoptable(options.Value, db.UpgradeRequests).CountAsync(ct);
+        var waiting = await context.Songs.AsNoTracking().WhereAdoptable(options.Value, context.UpgradeRequests).CountAsync(ct);
         var since = TimeBuckets.Starts(now, hourly: false, TimeBuckets.TrendDays)[0];
-        var perDay = (await db.AudioAssets.AsNoTracking()
+        var perDay = (await context.AudioAssets.AsNoTracking()
                 .Where(a => a.CreatedAtUtc >= since)
                 .GroupBy(a => a.CreatedAtUtc.Date)
                 .Select(g => new { Day = g.Key, Count = g.Count(), Last = g.Max(a => a.CreatedAtUtc) })
                 .ToListAsync(ct))
             .Select(g => (g.Day, g.Count, g.Last))
             .ToList();
-        var lastCreated = await db.AudioAssets.AsNoTracking().MaxAsync(a => (DateTime?)a.CreatedAtUtc, ct);
+        var lastCreated = await context.AudioAssets.AsNoTracking().MaxAsync(a => (DateTime?)a.CreatedAtUtc, ct);
         return new Data(now, waiting, lastCreated, perDay);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
         => BackgroundJobSummaries.Build(
@@ -55,7 +58,7 @@ public sealed class AudioAssetsInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var songs = db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null && !s.IsSynthetic).ExcludingDemoTenant();
         var linked = await songs.CountAsync(s => s.AudioAssetId != null, ct);
         var total = await songs.CountAsync(ct);

@@ -1,5 +1,6 @@
-# Restore, build, and test the .NET solution and the SvelteKit frontend, plus static checks on
-# repository shell scripts, GitHub Actions workflows, and Aspire compose drift.
+# Restore, build, and test the .NET solution and the SvelteKit frontend, validate affected
+# Dockerfiles with Buildx, plus static checks on repository shell scripts, GitHub Actions
+# workflows, and Aspire compose drift.
 # Image publishing lives in aspire-deploy.yml; the Capacitor app shell has mobile.yml.
 name: CI
 
@@ -271,3 +272,151 @@ jobs:
       - uses: ./.github/actions/budget
         with:
           seconds: 60
+
+  docker-changes:
+    # Maps changed files on pull_request events to affected Docker build targets; on pushes to
+    # main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.changes.outputs.matrix }}
+      has_targets: ${{ steps.changes.outputs.has_targets }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+      - uses: ./.github/actions/budget
+
+      - name: Detect affected Docker targets
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          build_api=false
+          build_api_base=false
+          build_frontend=false
+          build_spotiflac=false
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            build_api=true
+            build_api_base=true
+            build_frontend=true
+            build_spotiflac=true
+          else
+            if [ -z "$BASE_SHA" ]; then
+              echo "::error::pull_request base SHA is empty."
+              exit 1
+            fi
+            while IFS= read -r -d '' file; do
+              [ -n "$file" ] || continue
+              case "$file" in
+                Dockerfile|docker/api-entrypoint.sh|Directory.Build.props|.github/workflows/ci.yml|MusicHoarder.Api/*|MusicHoarder.ServiceDefaults/*)
+                  build_api=true
+                  ;;
+              esac
+              case "$file" in
+                Dockerfile.api-base|docker/api-entrypoint.sh|.github/workflows/ci.yml)
+                  build_api_base=true
+                  ;;
+              esac
+              case "$file" in
+                frontend/*|.github/workflows/ci.yml)
+                  build_frontend=true
+                  ;;
+              esac
+              case "$file" in
+                sidecars/spotiflac/*|.github/workflows/ci.yml)
+                  build_spotiflac=true
+                  ;;
+              esac
+            done < <(git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD")
+          fi
+
+          targets=()
+          if [ "$build_api" = true ]; then
+            targets+=('{"name":"api","context":".","file":"Dockerfile"}')
+          fi
+          if [ "$build_api_base" = true ]; then
+            targets+=('{"name":"api-base","context":".","file":"Dockerfile.api-base"}')
+          fi
+          if [ "$build_frontend" = true ]; then
+            targets+=('{"name":"frontend","context":"./frontend","file":"frontend/Dockerfile"}')
+          fi
+          if [ "$build_spotiflac" = true ]; then
+            targets+=('{"name":"spotiflac","context":"./sidecars/spotiflac","file":"sidecars/spotiflac/Dockerfile"}')
+          fi
+
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "has_targets=false" >> "$GITHUB_OUTPUT"
+            echo "No Docker build targets affected."
+          else
+            matrix=$(printf '%s\n' "${targets[@]}" | jq -cs '.')
+            echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+            echo "has_targets=true" >> "$GITHUB_OUTPUT"
+            echo "Selected Docker build targets: ${matrix}"
+          fi
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
+  docker-build:
+    # Validates affected Dockerfiles with Buildx (push: false) using read-only permissions and
+    # zero secrets so fork PRs execute safely against warm main GHA layer caches.
+    name: docker-build (${{ matrix.target.name }})
+    needs: docker-changes
+    if: needs.docker-changes.outputs.has_targets == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.docker-changes.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build ${{ matrix.target.name }} image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.target.context }}
+          file: ${{ matrix.target.file }}
+          push: false
+          cache-from: type=gha,scope=ci-docker-${{ matrix.target.name }}
+          cache-to: type=gha,mode=max,scope=ci-docker-${{ matrix.target.name }}
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 600
+
+  docker-builds-gate:
+    # Stable status check over the dynamic docker-build matrix: passes when affected builds succeed
+    # or when no Docker targets changed (matrix skipped); fails if detection or any build fails or cancels.
+    runs-on: ubuntu-latest
+    needs: [docker-changes, docker-build]
+    if: always()
+    steps:
+      - name: Check Docker build results
+        env:
+          CHANGES_RESULT: ${{ needs.docker-changes.result }}
+          BUILD_RESULT: ${{ needs.docker-build.result }}
+        run: |
+          set -euo pipefail
+          echo "docker-changes: ${CHANGES_RESULT}"
+          echo "docker-build: ${BUILD_RESULT}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "::error::docker-changes did not succeed (result: ${CHANGES_RESULT})."
+            exit 1
+          fi
+          if [ "${BUILD_RESULT}" != "success" ] && [ "${BUILD_RESULT}" != "skipped" ]; then
+            echo "::error::docker-build did not succeed or skip cleanly (result: ${BUILD_RESULT})."
+            exit 1
+          fi
+
