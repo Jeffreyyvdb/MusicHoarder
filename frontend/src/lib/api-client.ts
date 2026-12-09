@@ -3575,12 +3575,15 @@ export async function fetchPushConfig(): Promise<PushConfig> {
   return requestJson<PushConfig>('/api/push/config');
 }
 
-/** Saves this browser's subscription (the shape of `PushSubscription.toJSON()`) for the signed-in account. */
-export async function savePushSubscription(subscription: PushSubscriptionJSON): Promise<void> {
+/** Saves this browser's subscription (the shape of `PushSubscription.toJSON()`) for `userId`, which must still be the one signed in. */
+export async function savePushSubscription(
+  subscription: PushSubscriptionJSON,
+  userId: string
+): Promise<void> {
   const response = await fetch(`${API_PREFIX}/api/push/subscriptions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(subscription),
+    body: JSON.stringify({ ...subscription, userId }),
     cache: 'no-store'
   });
   await throwIfFailed(
@@ -3611,6 +3614,8 @@ export interface PushDevice {
   token: string;
   environment: 'production' | 'development';
   bundleId: string;
+  /** The account it is meant for; the server refuses it when another one is signed in by then. */
+  userId: string;
 }
 
 /** Saves the iPhone app's device token for the signed-in account. */

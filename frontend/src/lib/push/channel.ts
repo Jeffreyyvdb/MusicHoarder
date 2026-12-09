@@ -23,10 +23,14 @@ export interface PushChannel {
    * here: without it the answer is never `'on'`.
    */
   state(wanted: boolean): Promise<PushState>;
-  /** Ask for permission if needed, register this device and save it for the signed-in account. */
-  enable(): Promise<PushState>;
-  /** Save this device's current registration again. Never prompts. */
-  sync(): Promise<void>;
+  /**
+   * Ask for permission if needed, register this device and save it for `userId`. The server
+   * refuses the save when another account is signed in by the time it arrives (an account switch
+   * while the device was registering): that one never asked to be notified here.
+   */
+  enable(userId: string): Promise<PushState>;
+  /** Save this device's current registration again, for `userId` as `enable` does. Never prompts. */
+  sync(userId: string): Promise<void>;
   /** Make the server forget this device for the signed-in account. */
   forget(): Promise<void>;
   setBadge(count: number): void;

@@ -137,7 +137,8 @@ describe('turning notifications on in the iPhone app', () => {
     expect(api.savePushDevice).toHaveBeenCalledWith({
       token: TOKEN,
       environment: 'development',
-      bundleId: BUNDLE
+      bundleId: BUNDLE,
+      userId: USER
     });
     expect(app.phone.permission).toBe('granted');
     expect(await pushState(USER)).toBe('on');
@@ -197,7 +198,10 @@ describe('keeping the app registered', () => {
 
     await syncPush(USER);
 
-    expect(api.savePushDevice).toHaveBeenCalledWith(expect.objectContaining({ token: TOKEN }));
+    // Named, so a save that arrives after a switch to another account is refused by the server.
+    expect(api.savePushDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ token: TOKEN, userId: USER })
+    );
   });
 
   it('never prompts on start', async () => {

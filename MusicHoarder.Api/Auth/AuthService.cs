@@ -397,17 +397,6 @@ public sealed class AuthService : IAuthService
                 .Where(s => s.UserId == session.UserId && s.RevokedAtUtc == null)
                 .ToListAsync(ct).ConfigureAwait(false);
             foreach (var s in all) s.RevokedAtUtc = nowUtc;
-
-            // Push subscriptions and app device tokens are keyed by account, not session; drop
-            // them so signed-out browsers and phones stop receiving notification previews.
-            var pushes = await db.WebPushSubscriptions.IgnoreQueryFilters()
-                .Where(p => p.UserId == session.UserId)
-                .ToListAsync(ct).ConfigureAwait(false);
-            db.WebPushSubscriptions.RemoveRange(pushes);
-            var devices = await db.ApnsDevices.IgnoreQueryFilters()
-                .Where(d => d.UserId == session.UserId)
-                .ToListAsync(ct).ConfigureAwait(false);
-            db.ApnsDevices.RemoveRange(devices);
         }
         else
         {
@@ -416,6 +405,24 @@ public sealed class AuthService : IAuthService
         // A row that went while this request held it (a demo session trimmed past the limit) is
         // ended just as well, and must not undo the other rows of this save.
         await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+
+        if (revokeAll)
+        {
+            // Push subscriptions and app device tokens are keyed by account, not session; drop
+            // them so signed-out browsers and phones stop receiving notification previews. Read
+            // only after the revocation above is committed: a registration that saves later
+            // finds its session revoked and takes its own row back (PushEndpoints), so between
+            // the two no row outlives this.
+            var pushes = await db.WebPushSubscriptions.IgnoreQueryFilters()
+                .Where(p => p.UserId == session.UserId)
+                .ToListAsync(ct).ConfigureAwait(false);
+            db.WebPushSubscriptions.RemoveRange(pushes);
+            var devices = await db.ApnsDevices.IgnoreQueryFilters()
+                .Where(d => d.UserId == session.UserId)
+                .ToListAsync(ct).ConfigureAwait(false);
+            db.ApnsDevices.RemoveRange(devices);
+            await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        }
 
         // A revoked session must stop working on its very next request, not after the cache TTL.
         InvalidateSession(sessionId);
