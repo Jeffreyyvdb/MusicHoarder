@@ -380,9 +380,9 @@
         />
       </div>
 
-      <!-- The review components are wide tables; they scroll sideways inside the page rather than
-           widening it. -->
-      <div data-scroll-x="" class="min-w-0 space-y-3 overflow-x-auto overflow-y-hidden">
+      <!-- Each review table owns its own focusable horizontal scroll region so it scrolls sideways
+           inside the page without nested scroll containers. -->
+      <div class="min-w-0 space-y-3">
         {#if candidates.length > 0}
           <CandidateGrid {candidates} pickedKey={null} onpick={() => {}} readonly />
         {/if}
