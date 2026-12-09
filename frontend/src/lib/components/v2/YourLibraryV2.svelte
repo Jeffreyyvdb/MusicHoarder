@@ -119,6 +119,13 @@
     el.addEventListener('scroll', save, { passive: true });
     return () => el.removeEventListener('scroll', save);
   });
+  // A filter switch that lands at the top fires no scroll event, so record that view's position
+  // whenever the URL changes too.
+  $effect(() => {
+    const key = page.url.search;
+    const el = viewport;
+    if (el && scrollRestored) untrack(() => rememberedScrollTop.set(key, el.scrollTop));
+  });
   let searchOpen = $state(false);
   let newPlaylistOpen = $state(false);
 
