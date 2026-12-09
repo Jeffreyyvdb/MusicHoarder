@@ -107,16 +107,17 @@ public static class PushEndpoints
             return Results.BadRequest(new { error = "invalid_subscription", message = "The subscription is missing its keys." });
 
         var existing = await db.WebPushSubscriptions.FirstOrDefaultAsync(s => s.UserId == me.Id && s.Endpoint == endpoint, ct);
+        WebPushSubscription? added = null;
         if (existing is null)
         {
-            db.WebPushSubscriptions.Add(new WebPushSubscription
+            added = db.WebPushSubscriptions.Add(new WebPushSubscription
             {
                 UserId = me.Id,
                 Endpoint = endpoint!,
                 P256dh = p256dh,
                 Auth = auth,
                 CreatedAtUtc = DateTime.UtcNow,
-            });
+            }).Entity;
         }
         else
         {
@@ -132,14 +133,12 @@ public static class PushEndpoints
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same browser saved it twice at once; the other request's row stands.
+            added = null;
         }
 
         if (!await SessionStillActiveAsync(db, http, ct))
         {
-            db.ChangeTracker.Clear();
-            db.WebPushSubscriptions.RemoveRange(
-                await db.WebPushSubscriptions.Where(s => s.UserId == me.Id && s.Endpoint == endpoint).ToListAsync(ct));
-            await db.SaveChangesAsync(ct);
+            if (added is not null) await TakeBackAsync(db, added, ct);
             return Unauthenticated();
         }
         return Results.NoContent();
@@ -189,15 +188,16 @@ public static class PushEndpoints
             return Results.BadRequest(new { error = "invalid_device", message = "The app's notification token is not valid." });
 
         var existing = await db.ApnsDevices.FirstOrDefaultAsync(d => d.UserId == me.Id && d.Token == token, ct);
+        ApnsDevice? added = null;
         if (existing is null)
         {
-            db.ApnsDevices.Add(new ApnsDevice
+            added = db.ApnsDevices.Add(new ApnsDevice
             {
                 UserId = me.Id,
                 Token = token,
                 Environment = service,
                 CreatedAtUtc = DateTime.UtcNow,
-            });
+            }).Entity;
         }
         else
         {
@@ -212,14 +212,12 @@ public static class PushEndpoints
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same app saved it twice at once; the other request's row stands.
+            added = null;
         }
 
         if (!await SessionStillActiveAsync(db, http, ct))
         {
-            db.ChangeTracker.Clear();
-            db.ApnsDevices.RemoveRange(
-                await db.ApnsDevices.Where(d => d.UserId == me.Id && d.Token == token).ToListAsync(ct));
-            await db.SaveChangesAsync(ct);
+            if (added is not null) await TakeBackAsync(db, added, ct);
             return Unauthenticated();
         }
         return Results.NoContent();
@@ -258,8 +256,8 @@ public static class PushEndpoints
 
     /// <summary>
     /// Whether the session this request came in on still stands, read from the database after the
-    /// registration was saved. Signing out everywhere commits the revocation before it reads the
-    /// account's registrations (<see cref="AuthService.RevokeAsync"/>), so a registration either
+    /// registration was saved. Signing out everywhere reads the account's registrations again once
+    /// its revocation is committed (<see cref="AuthService.RevokeAsync"/>), so a registration either
     /// saved in time to be read and removed there, or saved late enough to see its session revoked
     /// here and take its own row back. The cached session the request was let in with cannot
     /// answer this: it predates the revocation.
@@ -270,6 +268,24 @@ public static class PushEndpoints
         var nowUtc = DateTime.UtcNow;
         return await db.Sessions.IgnoreQueryFilters().AsNoTracking()
             .AnyAsync(s => s.Id == sessionId && s.RevokedAtUtc == null && s.ExpiresAtUtc > nowUtc, ct);
+    }
+
+    /// <summary>
+    /// Delete the row this request inserted, and only that one: a row it merely refreshed was
+    /// there before the revocation, so signing out everywhere read and removed it itself, and the
+    /// same browser or app may have registered again since on a new sign-in. Gone already is fine.
+    /// </summary>
+    private static async Task TakeBackAsync(MusicHoarderDbContext db, object added, CancellationToken ct)
+    {
+        db.Remove(added);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Signing out everywhere removed it first.
+        }
     }
 
     /// <summary>

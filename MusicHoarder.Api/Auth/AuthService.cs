@@ -397,6 +397,10 @@ public sealed class AuthService : IAuthService
                 .Where(s => s.UserId == session.UserId && s.RevokedAtUtc == null)
                 .ToListAsync(ct).ConfigureAwait(false);
             foreach (var s in all) s.RevokedAtUtc = nowUtc;
+
+            // Push subscriptions and app device tokens are keyed by account, not session; drop
+            // them so signed-out browsers and phones stop receiving notification previews.
+            await RemovePushRegistrationsAsync(db, session.UserId, ct).ConfigureAwait(false);
         }
         else
         {
@@ -406,28 +410,27 @@ public sealed class AuthService : IAuthService
         // ended just as well, and must not undo the other rows of this save.
         await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
 
-        if (revokeAll)
-        {
-            // Push subscriptions and app device tokens are keyed by account, not session; drop
-            // them so signed-out browsers and phones stop receiving notification previews. Read
-            // only after the revocation above is committed: a registration that saves later
-            // finds its session revoked and takes its own row back (PushEndpoints), so between
-            // the two no row outlives this.
-            var pushes = await db.WebPushSubscriptions.IgnoreQueryFilters()
-                .Where(p => p.UserId == session.UserId)
-                .ToListAsync(ct).ConfigureAwait(false);
-            db.WebPushSubscriptions.RemoveRange(pushes);
-            var devices = await db.ApnsDevices.IgnoreQueryFilters()
-                .Where(d => d.UserId == session.UserId)
-                .ToListAsync(ct).ConfigureAwait(false);
-            db.ApnsDevices.RemoveRange(devices);
-            await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
-        }
-
         // A revoked session must stop working on its very next request, not after the cache TTL.
         InvalidateSession(sessionId);
-        if (revokeAll)
-            InvalidateUser(session.UserId);
+        if (!revokeAll) return;
+        InvalidateUser(session.UserId);
+
+        // Once more, now the revocation is committed: a registration that saved after the read
+        // above, but checked its session before this commit, is found here. One that saves after
+        // this read finds its session revoked and takes its own row back (PushEndpoints), so
+        // between the three no registration outlives this.
+        await RemovePushRegistrationsAsync(db, session.UserId, ct).ConfigureAwait(false);
+        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+    }
+
+    private static async Task RemovePushRegistrationsAsync(MusicHoarderDbContext db, Guid userId, CancellationToken ct)
+    {
+        db.WebPushSubscriptions.RemoveRange(await db.WebPushSubscriptions.IgnoreQueryFilters()
+            .Where(p => p.UserId == userId)
+            .ToListAsync(ct).ConfigureAwait(false));
+        db.ApnsDevices.RemoveRange(await db.ApnsDevices.IgnoreQueryFilters()
+            .Where(d => d.UserId == userId)
+            .ToListAsync(ct).ConfigureAwait(false));
     }
 
     public async Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)

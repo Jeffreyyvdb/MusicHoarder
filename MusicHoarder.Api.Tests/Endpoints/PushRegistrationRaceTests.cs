@@ -52,6 +52,23 @@ public class PushRegistrationRaceTests
     }
 
     [Fact]
+    public async Task A_revoked_session_refreshing_a_row_it_did_not_write_leaves_that_row_alone()
+    {
+        var options = TestChat.NewOptions();
+        var live = await AddSessionAsync(options, Owner.Id, revoked: false);
+        var revoked = await AddSessionAsync(options, Owner.Id, revoked: true);
+        // The same phone signed in again and registered on its new session.
+        await RouteHarness.SendAsync(Owner, "POST", "/api/push/devices", Services(options), Device(), live);
+
+        var stale = await RouteHarness.SendAsync(
+            Owner, "POST", "/api/push/devices", Services(options), Device(), revoked);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, stale.Status);
+        await using var check = TestChat.Db(options);
+        Assert.Equal(Owner.Id, (await check.ApnsDevices.SingleAsync()).UserId);
+    }
+
+    [Fact]
     public async Task A_registration_on_a_live_session_is_kept()
     {
         var options = TestChat.NewOptions();
