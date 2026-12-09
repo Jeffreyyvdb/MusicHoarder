@@ -111,20 +111,7 @@ public static class AlbumQualityEndpoints
             // but is no longer one the caller owns tracks of.
             coverage = fetchedTotal == 0 ? 0d : Math.Min(1d, Math.Round((double)rows.Count / fetchedTotal, 3)),
             outdatedCount,
-            library = new
-            {
-                graded = agg.Graded,
-                averageScore = agg.AverageScore,
-                verdicts = new
-                {
-                    excellent = agg.Verdicts.Excellent,
-                    good = agg.Verdicts.Good,
-                    questionable = agg.Verdicts.Questionable,
-                    wrong = agg.Verdicts.Wrong,
-                    ungradeable = agg.Verdicts.Ungradeable,
-                },
-                topIssues = agg.TopIssues.Select(i => new { code = i.Code, count = i.Count }),
-            },
+            library = QualityEndpointHelpers.AggregateToDto(agg),
             wrongCount = agg.Verdicts.Wrong,
             worstOffenders = worst,
         });
@@ -168,15 +155,15 @@ public static class AlbumQualityEndpoints
         string artist, string album, MusicHoarderDbContext db, IAlbumGradingService grader,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        if (!options.CurrentValue.HasCredentials) return NotConfiguredProblem();
-        if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return GradingDisabledProblem();
+        if (!options.CurrentValue.HasCredentials) return QualityEndpointHelpers.NotConfiguredProblem();
+        if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return QualityEndpointHelpers.GradingDisabledProblem("albums");
 
         var albumId = await ResolveAlbumIdAsync(artist, album, db, ct);
         if (albumId is null)
             return Results.NotFound(new { message = "Album is not linked to a provider album yet." });
 
         var result = await grader.GradeAlbumAsync(albumId.Value, force: true, ct);
-        if (result.Outcome == GradeOutcome.NotConfigured) return NotConfiguredProblem();
+        if (result.Outcome == GradeOutcome.NotConfigured) return QualityEndpointHelpers.NotConfiguredProblem();
         if (result.Outcome == GradeOutcome.Failed)
             return Results.Problem(title: "Grading failed", detail: result.Error, statusCode: 502,
                 extensions: new Dictionary<string, object?> { ["errorCode"] = result.ErrorCode });
@@ -198,8 +185,8 @@ public static class AlbumQualityEndpoints
         MusicHoarderDbContext db, AlbumGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        if (!options.CurrentValue.HasCredentials) return NotConfiguredProblem();
-        if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return GradingDisabledProblem();
+        if (!options.CurrentValue.HasCredentials) return QualityEndpointHelpers.NotConfiguredProblem();
+        if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return QualityEndpointHelpers.GradingDisabledProblem("albums");
 
         var ids = await db.CanonicalAlbums
             .WhereGradeable()
@@ -214,8 +201,8 @@ public static class AlbumQualityEndpoints
         MusicHoarderDbContext db, AlbumGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings, CancellationToken ct)
     {
-        if (!options.CurrentValue.HasCredentials) return NotConfiguredProblem();
-        if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return GradingDisabledProblem();
+        if (!options.CurrentValue.HasCredentials) return QualityEndpointHelpers.NotConfiguredProblem();
+        if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled) return QualityEndpointHelpers.GradingDisabledProblem("albums");
 
         var currentModel = options.CurrentValue.Model;
 
@@ -232,35 +219,10 @@ public static class AlbumQualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
-    private static async Task<IResult> GetProgress(
+    internal static Task<IResult> GetProgress(
         AlbumGradingProgressTracker tracker, IOptionsMonitor<QualityGradingOptions> options,
-        IRuntimeSettingsService runtimeSettings, CancellationToken ct)
-    {
-        var configured = options.CurrentValue.HasCredentials
-            && (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
-        var err = tracker.GetLastError();
-        object? lastError = err is not null ? new { code = err.Code, message = err.Message, atUtc = err.AtUtc } : null;
-
-        var state = tracker.GetCurrent();
-        if (state is null)
-            return Results.Ok(new { active = false, aiGradingConfigured = configured, lastError });
-
-        return Results.Ok(new
-        {
-            active = !state.IsComplete,
-            aiGradingConfigured = configured,
-            lastError,
-            runId = state.RunId,
-            total = state.Total,
-            processed = state.Processed,
-            graded = state.Graded,
-            skipped = state.Skipped,
-            failed = state.Failed,
-            isComplete = state.IsComplete,
-            startedAt = state.StartedAt,
-            completedAt = state.CompletedAt,
-        });
-    }
+        IRuntimeSettingsService runtimeSettings, CancellationToken ct) =>
+        QualityEndpointHelpers.GetProgressAsync(tracker, options, runtimeSettings, ct);
 
     private static async Task<IResult> ExportAlbum(
         string artist, string album, MusicHoarderDbContext db, IAlbumGradingService grader, CancellationToken ct)
@@ -308,14 +270,4 @@ public static class AlbumQualityEndpoints
             .Select(a => (int?)a.Id)
             .FirstOrDefaultAsync(ct);
     }
-
-    private static IResult NotConfiguredProblem() =>
-        Results.Problem(title: "AI grading not configured",
-            detail: "Set QualityGrading:ApiKey (and optionally BaseUrl/Model) to enable grading.",
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    private static IResult GradingDisabledProblem() =>
-        Results.Problem(title: "AI grading disabled",
-            detail: "AI quality grading is turned off in Settings. Enable it to grade albums.",
-            statusCode: StatusCodes.Status503ServiceUnavailable);
 }
