@@ -132,6 +132,49 @@ public class LrcLibServiceTests
         Assert.Null(result!.DurationSeconds);
     }
 
+    private const string NullDurationEntry = """
+        {"id":7,"trackName":"RUBBERZ","artistName":"Fenix Flexin","instrumental":false,
+         "duration":null,"plainLyrics":"plain words","syncedLyrics":"[00:01.00] no length"}
+        """;
+
+    [Fact]
+    public async Task FetchLyricsAsync_ASearchEntryWithNullDuration_DoesNotDiscardTheOthers()
+    {
+        // LRCLIB answers "duration": null on some entries. One of those must not sink the whole list.
+        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
+            ? Json($"[{NullDurationEntry},{Entry(2, 175, "[00:01.00] ours")}]")
+            : NotFound());
+
+        var result = await CreateService(handler).FetchLyricsAsync(Song("RUBBERZ", "Fenix Flexin", 174));
+
+        Assert.Equal(2, result!.LrclibId);
+        Assert.Equal(175, result.DurationSeconds);
+    }
+
+    [Fact]
+    public async Task FetchLyricsAsync_SearchEntriesThatAllHaveNullDuration_AreTreatedAsUntimed()
+    {
+        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
+            ? Json($"[{NullDurationEntry}]")
+            : NotFound());
+
+        var result = await CreateService(handler).FetchLyricsAsync(Song("RUBBERZ", "Fenix Flexin", 174));
+
+        Assert.Equal(7, result!.LrclibId);
+        Assert.Null(result.DurationSeconds);
+    }
+
+    [Fact]
+    public async Task GetEntryAsync_AnEntryWithNullDurationIsRead()
+    {
+        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath == "/api/get/7" ? Json(NullDurationEntry) : NotFound());
+
+        var entry = await CreateService(handler).GetEntryAsync(7);
+
+        Assert.Equal("[00:01.00] no length", entry!.SyncedLyrics);
+        Assert.Null(entry.DurationSeconds);
+    }
+
     [Fact]
     public async Task FetchLyricsAsync_CarriesTheMatchedEntrysDurationForTheTimingCheck()
     {
