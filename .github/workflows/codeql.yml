@@ -56,8 +56,10 @@ jobs:
 
   analyze-swift:
     name: Analyze (swift)
-    # The same Xcode image as mobile.yml and ios-testflight.yml.
-    runs-on: xcode-27
+    # Not the xcode-27 image mobile.yml uses: CodeQL cannot trace builds on macOS 27 or Xcode 27
+    # (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/).
+    # Under that image SwiftPM's sandbox-exec fails with "Bad CPU type in executable".
+    runs-on: macos-26
     permissions:
       actions: read
       contents: read
@@ -78,15 +80,14 @@ jobs:
       # Generated, untracked parts of the native project; the app does not build without them.
       - run: bun run sync
 
-      # Package resolution runs SwiftPM under /usr/bin/sandbox-exec, which will not start with
-      # CodeQL's tracer injected ("Bad CPU type in executable"). So packages are resolved here,
-      # before CodeQL starts tracing, and the traced build below must not resolve or sandbox again.
-      - name: Resolve Swift packages
+      # The runner image may make a newer Xcode its default; tracing needs 26 or earlier.
+      - name: Select Xcode 26
         run: |
-          xcodebuild -resolvePackageDependencies \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -derivedDataPath "$RUNNER_TEMP/derived"
+          set -euo pipefail
+          XCODE="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -n 1)"
+          [ -n "$XCODE" ] || { echo "::error title=CodeQL::This runner has no Xcode 26."; exit 1; }
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
 
       - uses: github/codeql-action/init@v4.39.6
         with:
@@ -106,9 +107,6 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/derived" \
-            -disableAutomaticPackageResolution \
-            -IDEPackageSupportDisableManifestSandbox=YES \
-            -IDEPackageSupportDisablePluginExecutionSandbox=YES \
             ARCHS="$(uname -m)" \
             CODE_SIGNING_ALLOWED=NO \
             COMPILATION_CACHE_ENABLE_CACHING=NO \
