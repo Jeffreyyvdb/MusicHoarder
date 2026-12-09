@@ -44,6 +44,7 @@ jobs:
   preflight:
     name: Preflight & validate PR
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: {}
     # Skip on PR close (that's the teardown job). Run for manual dispatch, or for non-close PR
     # events whose head branch lives in THIS repo (not a fork). workflow_dispatch is an unguarded
@@ -99,6 +100,7 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.configured == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
@@ -150,6 +152,7 @@ jobs:
     name: Deploy preview stack
     needs: [preflight, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
@@ -265,6 +268,7 @@ jobs:
     needs: [preflight, deploy]
     if: needs.deploy.outputs.preview_url != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -290,6 +294,7 @@ jobs:
   teardown:
     name: Tear down preview
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
