@@ -93,6 +93,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `DEMO_USER_EMAIL` | — | Read-only demo account (defaults to `demo@musichoarder.local`). |
 | `RESEND_API_KEY` / `RESEND_FROM_ADDRESS` | — | Send magic-link emails. Blank → link printed to logs. |
 | `QUALITY_GRADING_*` | — | Optional AI quality grading (OpenAI-compatible). |
+| `APNS_TEAM_ID` / `APNS_KEY_ID` / `APNS_PRIVATE_KEY` / `APNS_BUNDLE_ID` | — | Notifications for the iPhone app, for an operator who builds the app under their own Apple developer team. See [`mobile/README.md`](../mobile/README.md#notifications). Blank → the app gets none; browsers are unaffected. |
 | `LYRICS_TRANSCRIPTION_API_KEY` | — | Experimental AI lyrics transcription + compare. **Blank → the feature is hidden in the UI.** Groq recommended; see below. |
 | `LYRICS_TRANSCRIPTION_BASE_URL` / `_MODEL` / `_LLM_MODEL` | — | Transcription endpoint, Whisper model, and (optional) cleanup LLM for the above. |
 | `PUBLIC_UMAMI_*` | — | Optional self-hosted Umami analytics. |

@@ -22,7 +22,7 @@ to a page reaches the apps with the next deploy of the frontend, with no app rel
 | Path | What |
 | --- | --- |
 | `capacitor.config.ts` | The shell's config. Reads the optional `MH_SERVER_URL`. |
-| `plugin/ios` | The plugins for iOS (Swift): `NativeAudio` (an `AVQueuePlayer`), `ShellServer` and `Widgets`. `Sources/WidgetBridge` is the part the app shares with its Home Screen widgets. |
+| `plugin/ios` | The plugins for iOS (Swift): `NativeAudio` (an `AVQueuePlayer`), `ShellServer`, `Widgets` and `Push`. `Sources/WidgetBridge` is the part the app shares with its Home Screen widgets. |
 | `plugin/android` | The plugins for Android (Java): `NativeAudio` (Media3 in a media session service) and `ShellServer`. |
 | `ios/` | The Xcode project. `ios/App/App.xcodeproj` is what you open. `ios/App/Widgets` is the widget extension, and `ios/App/Shared` the one file both it and the app compile. |
 | `scripts/add-widget-target.rb` | Wrote the widget extension into the Xcode project, without Xcode. Kept so the change can be read and made again. |
@@ -72,6 +72,12 @@ In Xcode: select the **App** project (not a target) → **Build Settings**, and 
 edit a target's bundle identifier directly. Then pick your team under **Signing & Capabilities**
 for both targets, **App** and **MusicHoarderWidgets**, and run it on your phone.
 
+A free Apple ID (a personal team) cannot sign the app's push entitlement, and the build stops on
+it. Remove it for such a build: on the **App** target's **Signing & Capabilities** tab, delete
+**Push Notifications**, or delete the `aps-environment` key and its value from
+`ios/App/App/App.entitlements`. Do not commit that change. The app then runs as before, without
+[notifications](#notifications).
+
 ### iOS: TestFlight
 
 `.github/workflows/ios-testflight.yml` builds the app on a macOS runner, signs it, and uploads it to
@@ -84,7 +90,8 @@ the run before anything is uploaded. `release.yml` starts it on every release, a
 you can start it by hand: **Actions → iOS TestFlight → Run workflow**, or
 `gh workflow run ios-testflight.yml` (blank version: the latest `v*` tag). Without its secrets it
 skips itself. It needs the paid Apple Developer Program, and this setup once (an account set up
-before the app had widgets needs only step 2, before its next run):
+before the app had widgets needs step 2 before its next run, and one set up before it had
+notifications needs step 3):
 
 1. **Register the bundle ID.** On developer.apple.com: Certificates, Identifiers & Profiles →
    Identifiers → **+** → App IDs → App. Explicit bundle ID `com.musichoarder.app`. If that is
@@ -99,13 +106,17 @@ before the app had widgets needs only step 2, before its next run):
 
    With your own bundle ID the names are `group.<id>` and `<id>.widgets`. The extension needs no
    app record of its own in App Store Connect.
-3. **Create the app.** In App Store Connect: Apps → **+** → New App. Platform iOS, the bundle ID
+3. **Turn on push for the app.** Open the App ID from step 1 again → tick **Push Notifications**
+   → Save. It needs no certificate: leave **Configure** alone. The widget extension's App ID does
+   not need it. This only lets the build be signed to receive notifications; sending them is set
+   up on the server, under [Notifications](#notifications).
+4. **Create the app.** In App Store Connect: Apps → **+** → New App. Platform iOS, the bundle ID
    from step 1, any SKU. The name must be unique on the App Store; it is only a label for TestFlight.
-4. **Make an API key.** In App Store Connect: Users and Access → Integrations → App Store Connect
+5. **Make an API key.** In App Store Connect: Users and Access → Integrations → App Store Connect
    API → Team Keys → **+**, role **Admin** (cloud signing needs it). Download the `.p8` file: it
    can be downloaded only once. Note the key ID, and the issuer ID above the list.
-5. **Find the team ID** on developer.apple.com → Account → Membership details.
-6. **Store them as secrets**, from the repo root:
+6. **Find the team ID** on developer.apple.com → Account → Membership details.
+7. **Store them as secrets**, from the repo root:
 
    ```bash
    gh secret set APP_STORE_CONNECT_API_KEY_P8 < ~/Downloads/AuthKey_XXXXXXXXXX.p8
@@ -114,8 +125,8 @@ before the app had widgets needs only step 2, before its next run):
    gh secret set APPLE_TEAM_ID                 # paste the team id
    ```
 
-7. **Run the workflow**, then wait for Apple's processing (5–30 minutes, and an email).
-8. **Add yourself as a tester.** In App Store Connect: the app → TestFlight → Internal Testing →
+8. **Run the workflow**, then wait for Apple's processing (5–30 minutes, and an email).
+9. **Add yourself as a tester.** In App Store Connect: the app → TestFlight → Internal Testing →
    **+** a group, add your Apple ID, and enable the build. Install the **TestFlight** app on the
    iPhone and accept the invitation. A build lasts 90 days; each release brings a new one.
 
@@ -128,6 +139,12 @@ bundles ad hoc (no certificate) with their App Group. It then exports once to a 
 the result: unless both the app and the widget extension are signed with the group, the run fails
 before anything is uploaded, naming the bundle. Widgets without the group would be blank, with no
 error anywhere. The usual cause is step 2 not done, or done for another bundle ID.
+
+The same export is read for the app's push entitlement. The tracked `App.entitlements` says
+`aps-environment` = `development`, and an App Store export rewrites it to `production` when the
+App ID has Push Notifications. Unless the exported app holds `production`, the run fails before
+anything is uploaded: an app without it would install and run, and never receive a notification.
+The usual cause is step 3 not done.
 
 The version is the release's (`MARKETING_VERSION`), the
 build number the workflow's run number, which always grows. `ITSAppUsesNonExemptEncryption` is
@@ -191,6 +208,66 @@ gh attestation verify musichoarder-<version>.aab --owner Jeffreyyvdb
   the app (`isPasskeySupported()`; the login page also words its sign-in without them, from the
   `MusicHoarderApp` user agent). Android could do it (Digital Asset Links served by each server,
   plus a web-view setting), but it is not built: it needs a phone with a Google account to test.
+
+## Notifications
+
+Chat messages and new releases reach the iPhone app as notifications from Apple's push service
+(APNs). A web view has no Web Push, so the app registers with APNs itself (the `Push` plugin),
+and the page saves the device token on the server it is signed in to (`POST /api/push/devices`).
+The server then sends each notification to the account's browsers through Web Push and to its
+iPhone apps through APNs. The Android app has no `Push` plugin and gets none.
+
+**Who can turn this on.** APNs accepts a notification only from a server that holds an auth key
+of the Apple developer team that signed the app. So a server can notify an app its operator
+built and signed under their own team, and no other. The app offers notifications only when its
+bundle id matches the server's `Apns:BundleId`, but the bundle id alone does not prove which team
+signed it: a server with its own key and the default `com.musichoarder.app` will still offer them
+to someone else's build, and Apple then refuses every send to it. Use an app signed by the team
+whose key the server holds. It needs the paid developer program, since a free personal team
+cannot sign the push entitlement.
+
+**Set up the server**, once per team:
+
+1. On developer.apple.com: Certificates, Identifiers & Profiles → **Keys** → **+**. Name it,
+   tick **Apple Push Notifications service (APNs)** → Continue → Register. Download the
+   `AuthKey_XXXXXXXXXX.p8` file: it can be downloaded only once. One key serves every app of the
+   team, in development and production; if Apple asks which environment the key is for, choose
+   **Sandbox & Production**.
+2. Note the **Key ID** (the `XXXXXXXXXX` in the file's name) and the **Team ID** (Account →
+   Membership details).
+3. Give the API these four settings. With the published compose files they are the environment
+   variables on the left:
+
+   | Variable | API setting | Value |
+   | --- | --- | --- |
+   | `APNS_TEAM_ID` | `Apns__TeamId` | The Team ID. |
+   | `APNS_KEY_ID` | `Apns__KeyId` | The Key ID. |
+   | `APNS_PRIVATE_KEY` | `Apns__PrivateKey` | The contents of the `.p8` file. A secret: never commit it. |
+   | `APNS_BUNDLE_ID` | `Apns__BundleId` | The app's bundle ID. Leave it out for `com.musichoarder.app`. |
+
+   An environment file wants the key on one line. Either form works: the file with its line breaks
+   written `\n` (`awk 'NF {printf "%s\\n", $0}' AuthKey_XXXXXXXXXX.p8`), or only the base64 lines
+   between `BEGIN` and `END`, joined (`grep -v -- ----- AuthKey_XXXXXXXXXX.p8 | tr -d '\n'`).
+4. Restart the API. Team ID, Key ID and key go together: with only some of them set, or a key
+   that cannot be read, the API refuses to start and says which setting is wrong.
+
+The app must be built under the bundle ID the server names. A build under another one shows no
+notification prompt, as does any build while the settings are empty, and the server keeps no
+token from it.
+
+**What only an iPhone proves.** The plugin was written without a Mac. CI compiles it and checks
+that the app lists it, and the server's and the page's sides are tested against fakes. These need
+a phone with a signed build, and a server set up as above:
+
+| Do | Expect | If not |
+| --- | --- | --- |
+| Open Chats in the app | A "Turn on notifications" row | The server has no APNs settings, or names another bundle ID: `GET /api/push/config` shows `apns` |
+| Tap **Turn on**, allow the prompt | "Notifications are on" | The API log names what APNs or the server refused |
+| Chats → the More menu → **Send a test notification** | A banner within a few seconds, also with the app open | An Xcode build is a development build: the server tries production first and then the sandbox, and its log says which refused |
+| Have another account send a message, with the app closed | A notification with the sender and the text, and the unread count on the icon | |
+| Tap it, with the app closed and with it open | The app opens on that conversation, without a reload when it was open | |
+| Read the conversation | The icon's number goes down | |
+| Turn notifications off in the app, or sign out | No more notifications for that account | |
 
 ## How playback works
 
@@ -461,6 +538,9 @@ first install trust the developer under Settings → General → VPN & Device Ma
 - The iOS Home Screen widgets were written without a Mac and have not been run on a device or a
   simulator yet. [What only an iPhone proves](#what-only-an-iphone-proves) is the list to go
   through on the first TestFlight build that has them.
+- The iPhone app's notifications (the `Push` plugin, the push entitlement in the TestFlight
+  export, and delivery through APNs) were written without a Mac and have not been run on a device
+  yet. [Notifications](#notifications) has the list to go through on the first signed build.
 - CI builds the iOS app but never starts it. A start-time failure (such as the missing
   `www/overview` that once made every launch exit) shows up only on a device or a simulator.
 - A reload shows a black (or white) frame for about a second and closes Now Playing, as it does in

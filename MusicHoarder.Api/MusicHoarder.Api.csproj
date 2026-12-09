@@ -75,7 +75,6 @@
              the native asset must move together — a mismatch fails the native-lib version check. -->
         <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
         <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
-        <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="23.1.0" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
     </ItemGroup>
 
@@ -92,8 +91,6 @@
              YeTrackerCatalogService from AppContext.BaseDirectory. Regenerate via tools/yetracker-import. -->
         <Content Update="Data\yetracker.json" CopyToOutputDirectory="PreserveNewest" />
         <Content Update="Data\yetracker-tracklists.json" CopyToOutputDirectory="PreserveNewest" />
-        <!-- Artwork catalog: no runtime consumer yet, kept alongside the others for later use. -->
-        <Content Update="Data\yetracker-art.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>
