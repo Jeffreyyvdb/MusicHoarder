@@ -35,6 +35,7 @@
   import { incomingChatAnnouncement } from '#lib/announcements.ts';
   import { EASE_OUT, easingOf, prefersReducedMotion } from '#lib/motion.ts';
   import { cn } from '#lib/utils.ts';
+  import ChatComposerField from './ChatComposerField.svelte';
   import ChatMessageView from './ChatMessageView.svelte';
 
   // One conversation: its messages, oldest at the top, and the composer.
@@ -210,17 +211,6 @@
     }
   }
 
-  // The field grows with its text up to 160px through CSS `field-sizing: content`. This sizes it by
-  // hand only where that is unsupported (before Safari 26.2, Firefox 152 and Chrome 123).
-  const fieldSizesItself = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
-
-  function resizeField() {
-    const el = field;
-    if (!el || fieldSizesItself) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }
-
   async function send(event?: Event) {
     event?.preventDefault();
     const body = text.trim();
@@ -231,7 +221,6 @@
       text = '';
       replyTo = null;
       await tick();
-      resizeField();
       messages = mergeMessages(messages, [sent]);
       await tick();
       scrollToBottom();
@@ -349,7 +338,7 @@
     class={cn(
       'flex flex-col justify-end',
       compact
-        ? 'mh-glass mh-chrome fixed right-[max(16px,env(safe-area-inset-right))] left-[max(16px,env(safe-area-inset-left))] z-40 min-h-(--mh-tabbar-h) rounded-[31px] p-2'
+        ? 'mh-glass mh-chrome has-[textarea:focus-visible]:ring-ring fixed right-[max(16px,env(safe-area-inset-right))] left-[max(16px,env(safe-area-inset-left))] z-40 min-h-(--mh-tabbar-h) rounded-[31px] p-2 has-[textarea:focus-visible]:ring-2'
         : 'bg-background border-t px-7 py-3'
     )}
     style:bottom={compact ? composerBottom : undefined}
@@ -390,22 +379,17 @@
       </div>
     {/if}
     <div class="flex items-end gap-2">
-      <textarea
-        bind:this={field}
+      <ChatComposerField
+        bind:ref={field}
         bind:value={text}
-        rows="1"
-        maxlength="4000"
+        surface={compact ? 'glass' : 'pill'}
+        rows={1}
         placeholder={replyTo ? 'Reply' : 'Message'}
         aria-label={replyTo ? `Reply to ${replyTo.mine ? 'your message' : title}` : 'Message'}
         enterkeyhint={compact ? 'enter' : 'send'}
-        autocapitalize="sentences"
-        class={cn(
-          'placeholder:text-muted-foreground field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-[16px] leading-6 focus-visible:outline-hidden md:min-h-9 md:py-1.5 md:text-sm',
-          !compact && 'bg-secondary rounded-[18px]'
-        )}
-        oninput={resizeField}
         onkeydown={onKeydown}
-        disabled={!conversation}></textarea>
+        disabled={!conversation}
+      />
       <button
         type="submit"
         aria-label="Send"

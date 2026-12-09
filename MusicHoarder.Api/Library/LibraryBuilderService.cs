@@ -172,7 +172,8 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
     /// <summary>
     /// What TagLib throws when the bytes it is reading do not hold together. Its readers trust the
     /// sizes, offsets and ids they find without validating them first, so a broken file comes out of
-    /// them as an argument, overflow or missing-key error as often as a <see cref="TagLib.CorruptFileException"/>.
+    /// them as an argument, overflow, index or missing-key error as often as a <see cref="TagLib.CorruptFileException"/>
+    /// (an Ogg Opus with one flipped header byte reads past the end of an array).
     /// Every one of these fails the same way on every attempt. An IO error (a locked or missing file)
     /// is none of them, so it stays transient and keeps its bounded retries.
     /// </summary>
@@ -181,6 +182,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         or TagLib.UnsupportedFormatException
         or ArgumentException
         or OverflowException
+        or IndexOutOfRangeException
         or KeyNotFoundException;
 
     private static void SetIfPresent(string? value, Action<string> set)
