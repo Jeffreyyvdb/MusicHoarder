@@ -1294,7 +1294,9 @@
   index: number,
   list: ApiSong[] = artistSongs,
   ranked = false,
-  virtual = false
+  virtual = false,
+  /** Rows on screen, when fewer than `list` (Popular before See more): the last one has no hairline. */
+  shown = list.length
 )}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const plays = ranked ? (songsStore.playStatsOf(song).playCount ?? 0) : 0}
@@ -1316,9 +1318,9 @@
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent flex items-center pr-1 transition-colors duration-100 md:rounded-lg',
       virtual ? 'absolute inset-x-0' : 'relative min-h-16 md:min-h-14',
-      index < list.length - 1 &&
+      index < shown - 1 &&
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]",
-      ranked && index < list.length - 1 && 'after:left-[104px] md:after:left-[96px]'
+      ranked && index < shown - 1 && 'after:left-[104px] md:after:left-[96px]'
     )}
   >
     <button
@@ -1516,7 +1518,7 @@
               </h2>
               <ul id="artist-popular-list">
                 {#each popular as song, index (song.id)}
-                  {@render artistSongRow(song, index, popular, true)}
+                  {@render artistSongRow(song, index, popularAll, true, false, popular.length)}
                 {/each}
               </ul>
               {#if popularAll.length > 5}
