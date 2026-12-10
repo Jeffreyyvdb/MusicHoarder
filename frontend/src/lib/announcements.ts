@@ -91,3 +91,7 @@ export function wishlistFilterAnnouncement(
   }
   return `${filterLabel} filter: ${count} ${count === 1 ? 'item' : 'items'}.`;
 }
+
+export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'desc'): string {
+  return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
+}
