@@ -26,7 +26,9 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
+  import { qualityGradingErrorAnnouncement } from '#lib/announcements.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
@@ -67,6 +69,23 @@
   // Assume configured until the API tells us otherwise, so the button doesn't flash disabled.
   let gradingConfigured = $state(true);
   let gradingError = $state<QualityProgress['lastError']>(null);
+  let lastGradingErrorKey: string | null = null;
+  $effect(() => {
+    if (!gradingError) {
+      lastGradingErrorKey = null;
+      return;
+    }
+    const key = `${gradingError.code ?? ''}:${gradingError.message ?? ''}`;
+    if (key === lastGradingErrorKey) return;
+    lastGradingErrorKey = key;
+    const message = qualityGradingErrorAnnouncement(gradingError);
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'assertive',
+        channel: 'quality-grading-error'
+      });
+    }
+  });
   /** The running grade pass, for a determinate bar while it drains. */
   let gradeProgress = $state<{ processed: number; total: number } | null>(null);
 
@@ -348,7 +367,12 @@
   {/if}
   {#if gradingError}
     <GroupedList.Section>
-      <GroupedList.Row icon={TriangleAlert} iconClass="bg-destructive/12 text-destructive-text">
+      <GroupedList.Row
+        role="alert"
+        aria-live="off"
+        icon={TriangleAlert}
+        iconClass="bg-destructive/12 text-destructive-text"
+      >
         <span class="text-subheadline md:text-[12.5px]">
           {#if gradingError.code === 'out_of_credits'}
             AI quality grading is paused — your OpenRouter account is out of credits. Add credits at

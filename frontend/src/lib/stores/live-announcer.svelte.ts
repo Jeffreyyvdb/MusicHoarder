@@ -1,7 +1,7 @@
 import { untrack } from 'svelte';
 
 /**
- * Shared screen-reader live-region store mounted once in `AppShellV2` via `<LiveAnnouncer />`.
+ * Shared screen-reader live-region store mounted once in the root layout via `<LiveAnnouncer />`.
  *
  * Keeping two persistent, empty `sr-only` regions in the DOM from initial render avoids the
  * mount-before-populate bug (NVDA, JAWS and VoiceOver often ignore text inside newly inserted

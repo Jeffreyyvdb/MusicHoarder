@@ -55,6 +55,7 @@
   import { SKIN_STYLESHEET_HREF } from '#lib/hardware/skin-stylesheet.ts';
   import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { trackUmamiEvent } from '#lib/analytics/umami.ts';
@@ -397,6 +398,33 @@
   const lyricsReady = $derived(
     lyrics !== null && activeLyricsKey !== null && lyricsForKey === activeLyricsKey
   );
+
+  let lastShareLyricsStatus: 'loading' | 'error' | null = null;
+  $effect(() => {
+    const showingShareLyricsFallback =
+      content === 'lyrics' && Boolean(activeTrack) && !activeTrack?.isInstrumental && !lyricsReady;
+    const nextStatus = !showingShareLyricsFallback
+      ? null
+      : lyricsLoading
+        ? 'loading'
+        : lyricsError
+          ? 'error'
+          : null;
+    if (nextStatus !== lastShareLyricsStatus) {
+      if (nextStatus === 'loading') {
+        liveAnnouncer.announce('Loading lyrics…', {
+          politeness: 'polite',
+          channel: 'share-lyrics-load'
+        });
+      } else if (nextStatus === 'error') {
+        liveAnnouncer.announce('Couldn’t load lyrics.', {
+          politeness: 'assertive',
+          channel: 'share-lyrics-error'
+        });
+      }
+      lastShareLyricsStatus = nextStatus;
+    }
+  });
   const lyricsDoc = createLyricsDoc({
     songId: () => activeTrack?.id ?? null,
     key: () =>
@@ -742,11 +770,11 @@
             <div
               class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
             >
-              <Loader2 class="size-4 animate-spin" /> Loading lyrics…
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
             </div>
           {:else if lyricsError}
             <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
-              <AlertCircle class="text-destructive-text size-8" />
+              <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
               <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
               <Button
                 variant="gray"

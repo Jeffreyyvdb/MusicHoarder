@@ -15,7 +15,9 @@
     VolumeX
   } from '@lucide/svelte';
   import { fade } from 'svelte/transition';
+  import { videoSkipAnnouncement, videoVolumeAnnouncement } from '#lib/announcements.ts';
   import { formatElapsed } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
   // What the video player says on the picture, as YouTube does: the volume level after Arrow
@@ -37,6 +39,63 @@
     resumedAt: number | null;
     onStartOver: () => void;
   } = $props();
+
+  let lastVolumeKey: number | null = null;
+  $effect(() => {
+    if (!volume) {
+      lastVolumeKey = null;
+      return;
+    }
+    if (volume.key === lastVolumeKey) return;
+    lastVolumeKey = volume.key;
+    liveAnnouncer.announce(videoVolumeAnnouncement(volume.level), {
+      politeness: 'polite',
+      channel: 'video-osd-volume',
+      throttleMs: 250
+    });
+  });
+
+  let lastSkipKey: number | null = null;
+  $effect(() => {
+    if (!skip || skip.total === 0) {
+      lastSkipKey = null;
+      return;
+    }
+    if (skip.key === lastSkipKey) return;
+    lastSkipKey = skip.key;
+    const message = videoSkipAnnouncement(skip.total);
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'video-osd-skip',
+        throttleMs: 250
+      });
+    }
+  });
+
+  let wasHolding = false;
+  $effect(() => {
+    if (holding && !wasHolding) {
+      liveAnnouncer.announce('2× speed', {
+        politeness: 'polite',
+        channel: 'video-osd-state',
+        throttleMs: 400
+      });
+    }
+    wasHolding = holding;
+  });
+
+  let wasLoading = false;
+  $effect(() => {
+    if (loading && !wasLoading) {
+      liveAnnouncer.announce('Loading video…', {
+        politeness: 'polite',
+        channel: 'video-osd-state',
+        throttleMs: 400
+      });
+    }
+    wasLoading = loading;
+  });
 </script>
 
 {#if holding}
@@ -57,7 +116,6 @@
     <div
       out:fade={{ duration: 200 }}
       class="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex -translate-y-1/2 justify-center"
-      role="status"
     >
       <span
         class="text-subheadline flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 font-semibold text-white tabular-nums"
@@ -91,7 +149,6 @@
           ? 'left-0 rounded-r-[50%] bg-linear-to-r from-white/20 to-transparent'
           : 'right-0 rounded-l-[50%] bg-linear-to-l from-white/20 to-transparent'
       )}
-      role="status"
     >
       <span class="flex flex-col items-center gap-0.5 text-white [text-shadow:0_1px_4px_#000]">
         {#if skip.total < 0}
@@ -111,8 +168,7 @@
   <div
     in:fade={{ duration: 150 }}
     class="pointer-events-none absolute inset-0 z-[15] flex items-center justify-center"
-    role="status"
-    aria-label="Loading"
+    aria-hidden="true"
   >
     <span
       class="size-12 animate-spin rounded-full border-4 border-white/25 border-t-white motion-reduce:animate-none"

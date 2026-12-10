@@ -30,6 +30,7 @@
   import { personHref } from '#lib/components/settings/sections.ts';
   import { avatar } from '#lib/components/v2/AccountPanel.svelte';
   import { formatDate } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     createFriendGrant,
     createFriendInvite,
@@ -104,6 +105,17 @@
     void refresh();
   });
 
+  let wasLoading = false;
+  $effect(() => {
+    if (isLoading && !wasLoading) {
+      liveAnnouncer.announce(personId ? 'Loading person…' : 'Loading people…', {
+        politeness: 'polite',
+        channel: 'people-loading'
+      });
+    }
+    wasLoading = isLoading;
+  });
+
   function nameOf(friend: FriendView): string {
     return friend.displayName?.trim() || friend.email;
   }
@@ -160,9 +172,17 @@
     if (!url) return;
     if (!(await copyText(url))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'people-copy'
+      });
       return;
     }
     copiedId = inviteId;
+    liveAnnouncer.announce('Invite link copied.', {
+      politeness: 'polite',
+      channel: 'people-copy'
+    });
     setTimeout(() => (copiedId = null), 2000);
   }
 
@@ -703,9 +723,9 @@
                 onclick={() => copyLink(invite.id)}
               >
                 {#if copiedId === invite.id}
-                  <Check class="text-primary size-4" />
+                  <Check class="text-primary size-4" aria-hidden="true" />
                 {:else}
-                  <Copy class="size-4" />
+                  <Copy class="size-4" aria-hidden="true" />
                 {/if}
               </Button>
             </div>

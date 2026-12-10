@@ -30,6 +30,7 @@
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
@@ -848,9 +849,17 @@
   async function copyRedirectUri() {
     if (!(await copyText(redirectUri))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'settings-copy'
+      });
       return;
     }
     redirectCopied = true;
+    liveAnnouncer.announce('Redirect URI copied.', {
+      politeness: 'polite',
+      channel: 'settings-copy'
+    });
     setTimeout(() => (redirectCopied = false), 2000);
   }
 
@@ -861,9 +870,17 @@
   async function copyUpdateCommand() {
     if (!(await copyText(UPDATE_CMD))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'settings-copy'
+      });
       return;
     }
     updateCmdCopied = true;
+    liveAnnouncer.announce('Update command copied.', {
+      politeness: 'polite',
+      channel: 'settings-copy'
+    });
     setTimeout(() => (updateCmdCopied = false), 2000);
   }
 
@@ -892,12 +909,8 @@
   }
 
   // ── progress announcements ─────────────────────────────────────────────────────
-  // One polite live region for the page, mounted from the start and outside the {#key} below, so
-  // a section change never re-creates it: a status region inserted already holding its text is
-  // not announced, which is why the banners' own could only ever say how a job ended. Only
-  // changes seen on this visit are spoken — a purge that finished last week, loaded with the
-  // page, is not news.
-  let liveMessage = $state('');
+  // Only changes seen on this visit are spoken — a purge that finished last week, loaded with the
+  // page, is not news. Routed through the root LiveAnnouncer so section switches never recreate it.
   let purgeSeen: string | null = null;
   let stagedSeen: string | null = null;
 
@@ -906,7 +919,10 @@
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
     if (purgeSeen !== null && status !== purgeSeen && snapshot) {
-      liveMessage = purgeAnnouncement(snapshot) || liveMessage;
+      const msg = purgeAnnouncement(snapshot);
+      if (msg) {
+        liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
+      }
     }
     purgeSeen = status;
   });
@@ -916,7 +932,10 @@
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
     if (stagedSeen !== null && status !== stagedSeen && snapshot) {
-      liveMessage = releaseAnnouncement(snapshot) || liveMessage;
+      const msg = releaseAnnouncement(snapshot);
+      if (msg) {
+        liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
+      }
     }
     stagedSeen = status;
   });
@@ -965,9 +984,9 @@
     title={label}
   >
     {#if copied}
-      <Check class="text-primary size-4" />
+      <Check class="text-primary size-4" aria-hidden="true" />
     {:else}
-      <Copy class="size-4" />
+      <Copy class="size-4" aria-hidden="true" />
     {/if}
   </Button>
 {/snippet}
@@ -996,7 +1015,7 @@
 
 {#snippet loadingSection()}
   <div class="flex items-center justify-center py-16" role="status" aria-label="Loading">
-    <Loader2 class="text-muted-foreground size-6 animate-spin" />
+    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
   </div>
 {/snippet}
 
@@ -1439,7 +1458,7 @@
       for (const mod of updated.providers) syncSettingsForModule(mod);
     }}
     onAnnounce={(message) => {
-      liveMessage = message;
+      liveAnnouncer.announce(message, { politeness: 'polite', channel: 'settings-status' });
     }}
   />
 
@@ -2026,7 +2045,6 @@
 <!-- ───────────────────────────────── the page ───────────────────────────────── -->
 
 <div class="bg-background-grouped flex min-h-0 flex-1" bind:clientWidth={pageWidth}>
-  <p class="sr-only" role="status">{liveMessage}</p>
   {#if showPaneList}
     <!-- Desktop: the pane list, like macOS System Settings' sidebar. Its own scroller; its
          header lines up with the nav bar's 48px row and hairline across the split. -->

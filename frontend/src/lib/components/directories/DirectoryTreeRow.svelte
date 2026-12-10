@@ -15,6 +15,7 @@
     Tag
   } from '@lucide/svelte';
   import { cleanDisplayName } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -96,11 +97,19 @@
 
   async function loadFiles() {
     filesState = 'loading';
+    liveAnnouncer.announce(`Loading files in ${name}…`, {
+      politeness: 'polite',
+      channel: `directory-files-${node.path}`
+    });
     try {
       files = await fetchFolderFiles(node.path);
       filesState = 'idle';
     } catch {
       filesState = 'error';
+      liveAnnouncer.announce(`Couldn't load files in ${name}.`, {
+        politeness: 'assertive',
+        channel: `directory-files-error-${node.path}`
+      });
     }
   }
 

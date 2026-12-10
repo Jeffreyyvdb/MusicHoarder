@@ -8,7 +8,6 @@
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import LibraryOfflineBanner from '#lib/components/LibraryOfflineBanner.svelte';
-  import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
   import QualityGradingErrorBanner from '#lib/components/QualityGradingErrorBanner.svelte';
   import VersionUpdateBanner from '#lib/components/VersionUpdateBanner.svelte';
   import { beforeNavigate } from '$app/navigation';
@@ -155,7 +154,6 @@
     )}
   >
     <AppTopBarV2 />
-    <LiveAnnouncer />
     {#if !isFriend}
       <LibraryOfflineBanner bind:visible={offlineVisible} />
       <QualityGradingErrorBanner bind:visible={gradingErrorVisible} suppressed={offlineVisible} />
