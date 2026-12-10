@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchSongsIfChanged = vi.fn();
 const fetchAlbumsIfChanged = vi.fn();
@@ -68,9 +68,14 @@ const libraryCounts = fc.array(fc.option(fc.integer({ min: 0, max: 50 }), { nil:
   maxLength: 8
 });
 
-// Each property runs 40 iterations of vi.resetModules() + importing client-compiled songs.svelte.ts,
-// which can exceed Vitest's 5s default timeout under parallel ci-checks.sh CPU contention.
-describe('songs store', { timeout: 15_000 }, () => {
+// Every generated case re-imports the store after vi.resetModules(), so one property is 40 module
+// evaluations: under a second here, but past the 5s default on a CI runner that lints, type checks and
+// builds beside the tests. The first import also transforms the whole graph, so pay for that up front.
+describe('songs store', { timeout: 20_000 }, () => {
+  beforeAll(async () => {
+    await freshStore();
+  }, 30_000);
+
   it('counts plays beside the rows: the list is never replaced, and each count is the server’s plus the plays noted (dc185c82)', async () => {
     await fc.assert(
       fc.asyncProperty(

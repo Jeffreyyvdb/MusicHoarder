@@ -307,7 +307,8 @@ public sealed partial class LyricsTimingCheckService(
                 .IgnoreQueryFilters()
                 .WhereDueForAutoResync()
                 .WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds)
-                .OrderByDescending(s => s.Id),
+                .OrderBy(s => s.PreferredLyricsSource)
+                .ThenByDescending(s => s.Id),
             Math.Min(remaining, ResyncSongsPerPass),
             ct);
 
@@ -369,10 +370,11 @@ public sealed partial class LyricsTimingCheckService(
                 {
                     var applied = LyricsResync.Apply(song, result, wordsStamp);
                     logger.LogInformation(
-                        "Lyrics auto re-sync for {Track} (SongId={SongId}): {Outcome}.",
+                        "Lyrics auto re-sync for {Track} (SongId={SongId}): {Shown}, line timing {Verdict}.",
                         song.TrackLabel,
                         song.Id,
-                        applied.Promoted ? "official lyrics re-timed and now shown" : "transcribed, but the lyrics could not be aligned, so the LRCLIB version stays");
+                        song.PreferredLyricsSource == PreferredLyricsSource.Transcribed ? "AI version shown" : "LRCLIB version shown",
+                        result.LineTiming?.Verdict.ToString() ?? "not run");
                 }
 
                 await db.SaveChangesAsync(ct);
@@ -722,15 +724,29 @@ public static class LyricsTimingQueries
     /// shifting (drifting, or an offset it could not prove), the song has official lyric text to align to, and it has never
     /// been transcribed — so a transcription someone asked for, kept or declined is never overwritten, and a
     /// failed one is not retried in a loop.
+    ///
+    /// <para>
+    /// Also, once each, songs already showing a re-sync of their LRC made before the line timer existed: that
+    /// re-sync timed every line, guessing the unheard ones. A new one lets the timer decide whether the AI
+    /// version stays or the LRC comes back (<see cref="LyricsResync.Apply"/>), and either way stores a timing, so
+    /// the song is not due again. They come after the songs a probe heard drifting.
+    /// </para>
     /// </summary>
     public static IQueryable<SongMetadata> WhereDueForAutoResync(this IQueryable<SongMetadata> query)
         => query
-            .WhereEligibleForLyricsTimingProbe()
-            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Suspect)
-            .Where(s => s.LyricsSyncProbeAttempts > 0)
-            .Where(s => s.TranscriptionStatus == TranscriptionStatus.NotRequested)
+            .WhereEligibleForLyricsTimingCheck()
+            .OnlyLibraryOwner()
             .Where(s => s.IsInstrumental != true)
-            .Where(s => s.PlainLyrics != null && s.PlainLyrics != string.Empty);
+            .Where(s =>
+                (s.PreferredLyricsSource == PreferredLyricsSource.Lrclib
+                    && s.LyricsSyncStatus == LyricsSyncStatus.Suspect
+                    && s.LyricsSyncProbeAttempts > 0
+                    && s.TranscriptionStatus == TranscriptionStatus.NotRequested
+                    && s.PlainLyrics != null && s.PlainLyrics != string.Empty)
+                || (s.PreferredLyricsSource == PreferredLyricsSource.Transcribed
+                    && s.TranscriptionStatus == TranscriptionStatus.Completed
+                    && s.TranscriptionAlignedToReference
+                    && s.LyricsLineTimingJson == null));
 
     /// <summary>
     /// Songs the AI sync pass should transcribe: the library owner's, live, not a duplicate, no LRC, a known

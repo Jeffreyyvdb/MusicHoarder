@@ -35,31 +35,54 @@ public static class LyricsResync
         }
 
         var wasAligned = song.TranscriptionAlignedToReference;
+        var timesTheseWords = result.AlignedToReference && song.LyricsTextChangedAtUtc == wordsStampUtc;
+        var hasOfficialLrc = !string.IsNullOrWhiteSpace(song.SyncedLyrics);
+        // An LRC the timer could not read counts as heard too little, so a stored timing still marks the song as
+        // timed and the backfill (LyricsTimingQueries.WhereDueForAutoResync) does not take it again.
+        var timing = result.LineTiming
+            ?? (timesTheseWords && hasOfficialLrc ? new LyricsLineTiming(LineTimingVerdict.Insufficient, []) : null);
+        var verdict = timesTheseWords && hasOfficialLrc ? timing?.Verdict : null;
+
+        // A retimed song keeps its heard lines at their heard times for players and files too; the other lines
+        // keep the aligner's estimate. The app's viewer shows only the heard times (StoredLineTiming.PartialLrcFor).
+        var synced = verdict == LineTimingVerdict.Retimed
+            ? LyricsLineTimer.FormatWithFallback(timing!.Lines, LyricsTimingValidator.ParseLrc(result.SyncedLyrics))
+            : result.SyncedLyrics;
         // Stored separately from SyncedLyrics/PlainLyrics so it never clobbers the LRCLIB version.
-        song.ApplyTranscriptionResult(result.SyncedLyrics, result.PlainLyrics, result.Model, result.AlignedToReference);
+        song.ApplyTranscriptionResult(
+            synced, result.PlainLyrics, result.Model, result.AlignedToReference,
+            StoredLineTiming.ToJson(timing, result.Model));
         song.TranscriptionWordsStampUtc = wordsStampUtc;
 
-        // A re-sync of the song's OWN official lyrics (forced alignment against the LRCLIB text) is the same
-        // words with better timing, so it becomes the default automatically — that is the entire point of a
-        // re-sync on a track that already has lyrics. A transcription with no reference text is the AI's
-        // guess at the words and is never promoted; the user picks that one from the compare view.
-        var timesTheseWords = result.AlignedToReference && song.LyricsTextChangedAtUtc == wordsStampUtc;
+        // The LRC was heard where it stands: the audio confirms it, as a probe would have. A probe's shift
+        // keeps its own verdict.
+        if (verdict == LineTimingVerdict.Confirmed && song.LyricsSyncStatus != LyricsSyncStatus.Corrected)
+        {
+            song.RecordLyricsSyncProbeAttempt();
+            song.ApplyLyricsSyncVerdict(LyricsSyncStatus.Ok, null);
+        }
+
+        // A re-sync of the song's OWN official words (forced alignment against the LRCLIB text) is the same
+        // words with better timing, so it becomes the default automatically, unless the line timer heard the
+        // LRC already in place: then the LRC is as good and stays. A transcription with no reference text is the
+        // AI's guess at the words and is never promoted; the user picks that one from the compare view.
+        var showAi = timesTheseWords
+            && !string.IsNullOrWhiteSpace(song.TranscribedSyncedLyrics)
+            && verdict != LineTimingVerdict.Confirmed;
         var promoted = false;
         var demoted = false;
-        if (timesTheseWords
-            && !string.IsNullOrWhiteSpace(song.TranscribedSyncedLyrics)
-            && song.PreferredLyricsSource != PreferredLyricsSource.Transcribed)
+        if (showAi && song.PreferredLyricsSource != PreferredLyricsSource.Transcribed)
         {
             song.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
             promoted = true;
         }
-        else if (!timesTheseWords && wasAligned
+        else if (!showAi && (wasAligned || timesTheseWords)
             && song.PreferredLyricsSource == PreferredLyricsSource.Transcribed
-            && (!string.IsNullOrWhiteSpace(song.SyncedLyrics) || !string.IsNullOrWhiteSpace(song.PlainLyrics)))
+            && (hasOfficialLrc || !string.IsNullOrWhiteSpace(song.PlainLyrics)))
         {
-            // The AI version was chosen because it was the official words re-timed. This one is not (the
-            // alignment failed, or the words changed meanwhile), so the official words take its place rather
-            // than the AI's guess at them.
+            // The AI version stood for the official words re-timed. This one does not improve on them (the
+            // alignment failed, the words changed meanwhile, or the audio heard the LRC in place), so the
+            // official words take its place.
             song.PreferredLyricsSource = PreferredLyricsSource.Lrclib;
             demoted = true;
         }

@@ -53,7 +53,9 @@ public sealed class CanonicalAlbumConsolidator(
         var ownedSongs = await db.Songs
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
-            .Where(s => s.Album != null && s.Album.ToLower() == albumLower
+            .Where(s => s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
+                && s.Album != null && s.Album.ToLower() == albumLower
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower)
             .ToListAsync(ct);
 
