@@ -1343,6 +1343,47 @@ describe('the queue', () => {
     expect(playerStore.hasPrevious).toBe(true);
   });
 
+  it('applies startTimeSeconds on loadedmetadata for playSong and startQueue and clamps to duration', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    await playerStore.playSong(song(1), album, 0, { startTimeSeconds: 42.5 });
+    expect(playerStore.currentTime).toBe(42.5);
+
+    audio.duration = 180;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(42.5);
+    expect(playerStore.currentTime).toBe(42.5);
+
+    // Subsequent loadedmetadata does not re-apply the consumed start time.
+    audio.currentTime = 90;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(90);
+
+    // startQueue clamps startTimeSeconds past the track's duration.
+    await playerStore.startQueue(album, 1, { startTimeSeconds: 999 });
+    audio.duration = 120;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(120);
+    expect(playerStore.currentTime).toBe(120);
+  });
+
+  it('preserves shuffle when playSong passes { shuffle: true } and keeps shuffle active on skipToInQueue', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(album[0], album, 0, { shuffle: true });
+    expect(playerStore.shuffle).toBe(true);
+    expect(playerStore.currentSong?.id).toBe(1);
+    expect(upNextIds(playerStore).toSorted((a, b) => a - b)).toEqual([2, 3, 4, 5]);
+
+    const firstUpNextId = playerStore.upNext[0].id;
+    playerStore.skipToInQueue(0);
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(firstUpNextId));
+    expect(playerStore.shuffle).toBe(true);
+
+    // Switching to another track with { shuffle: true } keeps shuffle enabled.
+    await playerStore.playSong(album[2], album, 2, { shuffle: true });
+    expect(playerStore.shuffle).toBe(true);
+    expect(playerStore.currentSong?.id).toBe(3);
+  });
+
   it('snapshots cleared hand-added songs and restores them at the head of the queue in order', async () => {
     const { playerStore } = await loadPlayer();
     await playerStore.startQueue(album, 0);

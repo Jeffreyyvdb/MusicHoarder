@@ -244,7 +244,9 @@ public static class SettingsEndpoints
             SupportsOrdering: state.SupportsOrdering,
             Ready: state.Readiness.IsReady,
             ReadinessReason: state.Readiness.Reason,
-            UpdatedAtUtc: state.UpdatedAtUtc);
+            UpdatedAtUtc: state.UpdatedAtUtc,
+            SettingsTab: state.Readiness.SettingsTab,
+            SettingsGroup: state.Readiness.SettingsGroup);
 }
 
 public sealed record SettingsResponse(
@@ -300,7 +302,9 @@ public sealed record ProviderModuleDto(
     bool SupportsOrdering,
     bool Ready,
     string? ReadinessReason,
-    DateTime? UpdatedAtUtc);
+    DateTime? UpdatedAtUtc,
+    string? SettingsTab = null,
+    string? SettingsGroup = null);
 
 public sealed record UpdateProviderModuleRequest(bool? Enabled);
 

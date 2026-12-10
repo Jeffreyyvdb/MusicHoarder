@@ -11,6 +11,12 @@
     /** Optional fixed duration (seconds) override when no audio is loaded. */
     fallbackDuration?: number;
     /**
+     * Optional seek handler used when `isActive` is false (e.g. starting playback at a scrubbed
+     * timestamp on `/share/[token]` before first play). When omitted, scrubbing stays disabled
+     * until `isActive` is true.
+     */
+    onSeek?: (seconds: number) => void;
+    /**
      * Where a scrub is pointing: the time under a hovering mouse, or under a dragging finger or
      * mouse, as the share of the bar it sits at; null when it leaves. The video player hangs its
      * frame preview on it.
@@ -18,23 +24,34 @@
     onscrub?: (at: { time: number; ratio: number } | null) => void;
   };
 
-  const { isActive, fallbackDuration = 0, onscrub }: Props = $props();
-
-  const effectiveDuration = $derived(
-    isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
-  );
-  const effectiveCurrentTime = $derived(isActive ? playerStore.currentTime : 0);
-  const progress = $derived(
-    isActive && effectiveDuration > 0
-      ? Math.max(0, Math.min(1, playerStore.currentTime / effectiveDuration))
-      : 0
-  );
-  const canSeek = $derived(isActive && effectiveDuration > 0);
-  const isBuffering = $derived(isActive && isPlaybackBusy(playerStore.playbackStatus));
+  const { isActive, fallbackDuration = 0, onSeek, onscrub }: Props = $props();
 
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
   let dragging = $state(false);
+  // Pre-play drag preview ratio when `isActive` is false: shown live while dragging and committed
+  // once via `onSeek` on pointer release so dragging doesn't fire a load per pointermove.
+  let previewRatio = $state<number | null>(null);
+
+  const effectiveDuration = $derived(
+    isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
+  );
+  const effectiveCurrentTime = $derived(
+    isActive
+      ? playerStore.currentTime
+      : previewRatio !== null
+        ? previewRatio * effectiveDuration
+        : 0
+  );
+  const progress = $derived(
+    isActive && effectiveDuration > 0
+      ? Math.max(0, Math.min(1, playerStore.currentTime / effectiveDuration))
+      : previewRatio !== null
+        ? previewRatio
+        : 0
+  );
+  const canSeek = $derived((isActive || onSeek != null) && effectiveDuration > 0);
+  const isBuffering = $derived(isActive && isPlaybackBusy(playerStore.playbackStatus));
 
   function ratioAt(target: HTMLElement, clientX: number): number | null {
     const rect = target.getBoundingClientRect();
@@ -45,7 +62,11 @@
   function seekToClientX(target: HTMLElement, clientX: number) {
     const ratio = ratioAt(target, clientX);
     if (ratio === null) return;
-    playerStore.seek(ratio * effectiveDuration);
+    if (isActive) {
+      playerStore.seek(ratio * effectiveDuration);
+    } else {
+      previewRatio = ratio;
+    }
     onscrub?.({ time: ratio * effectiveDuration, ratio });
   }
 
@@ -71,17 +92,26 @@
 
   function onPointerUp(e: PointerEvent) {
     if (dragging) (e.currentTarget as HTMLElement).blur();
+    const pendingRatio = previewRatio;
     dragging = false;
+    previewRatio = null;
+    if (!isActive && pendingRatio !== null && e.type === 'pointerup') {
+      onSeek?.(pendingRatio * effectiveDuration);
+    }
     // A mouse is still over the bar after a drag, so its hover preview stays.
     if (e.pointerType !== 'mouse' || e.type === 'pointercancel') onscrub?.(null);
   }
 
   function onKeyDown(e: KeyboardEvent) {
     if (!canSeek) return;
-    const next = seekTargetForKey(e.key, playerStore.currentTime, effectiveDuration);
+    const next = seekTargetForKey(e.key, effectiveCurrentTime, effectiveDuration);
     if (next === null) return;
     e.preventDefault();
-    playerStore.seek(next);
+    if (isActive) {
+      playerStore.seek(next);
+    } else {
+      onSeek?.(next);
+    }
   }
 </script>
 

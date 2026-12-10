@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { page } from '$app/state';
   import { Loader2 } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { prefersReducedMotion } from '#lib/motion.ts';
   import {
     fetchInstanceSettings,
     saveInstanceSettings,
@@ -42,8 +44,40 @@
   let drafts = $state<Record<string, Draft>>({});
   let saving = $state<string | null>(null);
   let outcomes = $state<Record<string, Outcome>>({});
+  let highlightedGroup = $state<string | null>(null);
+  let lastScrolledGroup: string | null = null;
 
   const groups = $derived(data ? groupSettings(data.settings) : []);
+  const targetGroup = $derived(page.url.searchParams.get('group'));
+
+  $effect(() => {
+    const target = targetGroup;
+    if (!target || groups.length === 0) return;
+    if (lastScrolledGroup === target) return;
+    if (!groups.some((g) => g.id === target)) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void tick().then(() => {
+      if (cancelled) return;
+      const el = document.getElementById(`instance-group-${target}`);
+      if (!el) return;
+      lastScrolledGroup = target;
+      el.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start'
+      });
+      highlightedGroup = target;
+      timer = setTimeout(() => {
+        if (highlightedGroup === target) highlightedGroup = null;
+      }, 2200);
+    });
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  });
 
   const problemKeys = $derived(new Set(data?.problems.flatMap((p) => p.keys)));
 
@@ -264,7 +298,17 @@
       </div>
     {/snippet}
 
-    <GroupedList.Section headingLevel={2} header={group.title} {footer}>
+    <GroupedList.Section
+      id={`instance-group-${group.id}`}
+      data-instance-group={group.id}
+      headingLevel={2}
+      header={group.title}
+      {footer}
+      class="scroll-mt-20"
+      contentClass={highlightedGroup === group.id
+        ? 'ring-2 ring-primary/60 transition-shadow duration-500'
+        : 'transition-shadow duration-500'}
+    >
       {#each group.settings as s (s.key)}
         {#if isEditable(s)}
           {@render editable(group, s)}

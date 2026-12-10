@@ -17,6 +17,8 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
+  import { instanceGroupHref } from '#lib/components/settings/sections.ts';
   import {
     fetchGraderTrialQueue,
     fetchGraderTrialReport,
@@ -259,14 +261,15 @@
       class="mx-auto flex w-full max-w-4xl flex-col gap-7 pt-2 pb-(--mh-content-pad) md:gap-6 md:px-7 md:pt-6"
     >
       {#if status && !status.configured}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-warning/15 text-warning-text"
-            label="The trial is off"
-            sublabel="It needs JevGrading:Enabled and the QualityGrading OpenRouter key. Answers recorded so far are still shown."
-          />
-        </GroupedList.Section>
+        <FeatureSetupNotice
+          title="The grader trial is off"
+          description="Add your OpenRouter API key in Keys and integrations to run the decision-model trial. Answers recorded so far are still shown."
+          nonAdminDescription="The grader trial is turned off on this server. Answers recorded so far are still shown."
+          serverNote="Also requires JevGrading:Enabled to be turned on in server configuration."
+          actionLabel="Configure AI grading in Settings"
+          settingsHref={instanceGroupHref('ai-grading')}
+          settingsLocation="Keys and integrations · AI grading"
+        />
       {/if}
 
       {#if error}
