@@ -36,6 +36,13 @@ public class CanonicalAlbum
     public DateTime? FetchedAtUtc { get; set; }
     public DateTime? NextRetryAfterUtc { get; set; }
 
+    /// <summary>
+    /// Deterministic signature of the <see cref="Matching.CanonicalAlbumMatch"/> rule version and
+    /// identity thresholds under which this row was validated. Null or mismatched on a
+    /// <see cref="CanonicalAlbumStatus.Fetched"/> row triggers a one-time re-validation on the next sweep.
+    /// </summary>
+    public string? ValidationSignature { get; set; }
+
     public ICollection<CanonicalAlbumTrack> Tracks { get; set; } = new List<CanonicalAlbumTrack>();
 }
 

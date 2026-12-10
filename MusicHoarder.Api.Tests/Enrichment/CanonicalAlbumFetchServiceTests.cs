@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Enrichment.AlbumTracklist;
+using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -279,6 +280,173 @@ public class CanonicalAlbumFetchServiceTests
         Assert.Equal(CanonicalAlbumStatus.Fetched, (await db.CanonicalAlbums.SingleAsync()).Status);
     }
 
+    [Fact]
+    public async Task Sweep_FetchedRowWithNullSignature_IsValidatedOnceStampedAndSkippedOnSecondSweep()
+    {
+        await using var db = NewContext();
+        db.Songs.Add(MatchedSong("/a.mp3", "Daft Punk", "Discovery", title: "One More Time"));
+        db.CanonicalAlbums.Add(new CanonicalAlbum
+        {
+            ArtistKey = "daft punk",
+            AlbumKey = "discovery",
+            DisplayTitle = "Discovery",
+            DisplayArtist = "Daft Punk",
+            Status = CanonicalAlbumStatus.Fetched,
+            FetchedAtUtc = DateTime.UtcNow,
+            ValidationSignature = null,
+        });
+        await db.SaveChangesAsync();
+
+        var called = false;
+        var providers = new IAlbumTracklistProvider[]
+        {
+            new StubProvider(EnrichmentProvider.Deezer, _ => { called = true; return null; }),
+        };
+
+        var expectedSignature = CanonicalAlbumMatch.ComputeValidationSignature(85, 85);
+
+        // First sweep validates and stamps the row.
+        Assert.Equal(0, await CreateService(db, providers).RunSweepAsync(CancellationToken.None));
+        var stamped = await db.CanonicalAlbums.AsNoTracking().SingleAsync();
+        Assert.Equal(CanonicalAlbumStatus.Fetched, stamped.Status);
+        Assert.Equal(expectedSignature, stamped.ValidationSignature);
+        Assert.False(called);
+
+        // Mutate DisplayTitle to a mismatch while keeping the stamped signature.
+        // If the second sweep re-validated the row, it would retire it to NotFound.
+        var tracked = await db.CanonicalAlbums.SingleAsync();
+        tracked.DisplayTitle = "Completely Different Album";
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // Second sweep skips the already-stamped row completely and tracks zero entities.
+        Assert.Equal(0, await CreateService(db, providers).RunSweepAsync(CancellationToken.None));
+        Assert.Empty(db.ChangeTracker.Entries());
+        var afterSecond = await db.CanonicalAlbums.AsNoTracking().SingleAsync();
+        Assert.Equal(CanonicalAlbumStatus.Fetched, afterSecond.Status);
+        Assert.Equal(expectedSignature, afterSecond.ValidationSignature);
+        Assert.False(called);
+    }
+
+    [Theory]
+    [InlineData(98, 85)] // IdentityTitleThreshold tightened
+    [InlineData(85, 98)] // IdentityArtistThreshold tightened
+    public async Task Sweep_ChangingIdentityThresholds_InvalidatesSignatureAndTriggersRevalidation(
+        double newTitleThreshold, double newArtistThreshold)
+    {
+        await using var db = NewContext();
+        // "Discover" vs "Discovery" and "Daft Pnk" vs "Daft Punk" both score ~94 (pass at 85, fail at 98).
+        db.Songs.Add(MatchedSong("/a.mp3", "Daft Punk", "Discovery", title: "One More Time"));
+        var row = new CanonicalAlbum
+        {
+            ArtistKey = "daft punk",
+            AlbumKey = "discovery",
+            DisplayTitle = newTitleThreshold > 85 ? "Discover" : "Discovery",
+            DisplayArtist = newArtistThreshold > 85 ? "Daft Pnk" : "Daft Punk",
+            Status = CanonicalAlbumStatus.Fetched,
+            FetchedAtUtc = DateTime.UtcNow,
+            ValidationSignature = CanonicalAlbumMatch.ComputeValidationSignature(85, 85),
+        };
+        row.Tracks.Add(new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 1, Title = "Unrelated Track" });
+        db.CanonicalAlbums.Add(row);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // Sweep with original thresholds (85, 85) skips the row.
+        Assert.Equal(0, await CreateService(db, []).RunSweepAsync(CancellationToken.None));
+        Assert.Empty(db.ChangeTracker.Entries());
+
+        // Sweep with updated threshold invalidates the signature and re-validates (retiring the row).
+        var stricterOptions = new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+            IdentityTitleThreshold = newTitleThreshold,
+            IdentityArtistThreshold = newArtistThreshold,
+        };
+        Assert.Equal(0, await CreateService(db, [], stricterOptions).RunSweepAsync(CancellationToken.None));
+
+        var updated = await db.CanonicalAlbums.AsNoTracking().SingleAsync();
+        Assert.Equal(CanonicalAlbumStatus.NotFound, updated.Status);
+        Assert.Null(updated.ValidationSignature);
+    }
+
+    [Fact]
+    public async Task Sweep_UnvalidatedCompilation_LoadsTracksWhenArtistDiffersAndStampsValidRow()
+    {
+        await using var db = NewContext();
+        db.Songs.Add(MatchedSong("/a.mp3", "Drake", "Relapse: Refill", title: "Forever"));
+        var row = new CanonicalAlbum
+        {
+            ArtistKey = "drake",
+            AlbumKey = "relapse refill",
+            DisplayTitle = "Relapse: Refill",
+            DisplayArtist = "Eminem",
+            Status = CanonicalAlbumStatus.Fetched,
+            FetchedAtUtc = DateTime.UtcNow,
+            ValidationSignature = null,
+        };
+        row.Tracks.Add(new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 1, Title = "Forever" });
+        db.CanonicalAlbums.Add(row);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(0, await CreateService(db, []).RunSweepAsync(CancellationToken.None));
+
+        var validated = await db.CanonicalAlbums.AsNoTracking().SingleAsync();
+        Assert.Equal(CanonicalAlbumStatus.Fetched, validated.Status);
+        Assert.Equal(CanonicalAlbumMatch.ComputeValidationSignature(85, 85), validated.ValidationSignature);
+    }
+
+    [Fact]
+    public async Task Sweep_IdlePopulatedLibrary_ExecutesZeroMatchChecksAndTracksZeroEntities()
+    {
+        await using var db = NewContext();
+        var signature = CanonicalAlbumMatch.ComputeValidationSignature(85, 85);
+
+        for (var i = 0; i < 25; i++)
+        {
+            var artist = $"Artist {i:D2}";
+            var album = $"Album {i:D2}";
+            db.Songs.Add(MatchedSong($"/lib/a{i:D2}.mp3", artist, album, title: $"Track 1 of {i:D2}"));
+
+            var canonical = new CanonicalAlbum
+            {
+                ArtistKey = TitleNormalizer.NormalizeForSearch(artist),
+                AlbumKey = TitleNormalizer.NormalizeForSearch(album),
+                // First row carries a deliberately mismatched display title under the current signature:
+                // any CanonicalAlbumMatch check during an idle sweep would retire it to NotFound.
+                DisplayTitle = i == 0 ? "Completely Different Unrelated Album" : album,
+                DisplayArtist = artist,
+                Status = CanonicalAlbumStatus.Fetched,
+                FetchedAtUtc = DateTime.UtcNow,
+                ValidationSignature = signature,
+            };
+            for (var t = 1; t <= 4; t++)
+                canonical.Tracks.Add(new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = t, Title = $"Track {t}" });
+            db.CanonicalAlbums.Add(canonical);
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var providerCalled = false;
+        var providers = new IAlbumTracklistProvider[]
+        {
+            new StubProvider(EnrichmentProvider.Deezer, _ => { providerCalled = true; return null; }),
+        };
+
+        var fetched = await CreateService(db, providers).RunSweepAsync(CancellationToken.None);
+
+        Assert.Equal(0, fetched);
+        Assert.False(providerCalled);
+        Assert.Empty(db.ChangeTracker.Entries());
+
+        var sentinel = await db.CanonicalAlbums.AsNoTracking()
+            .SingleAsync(a => a.ArtistKey == "artist 00" && a.AlbumKey == "album 00");
+        Assert.Equal(CanonicalAlbumStatus.Fetched, sentinel.Status);
+    }
+
     private static AlbumTracklistCandidate Candidate(EnrichmentProvider source, string title)
         => new(source, $"id-{source}", title, "Daft Punk", 2001, null,
             [
@@ -286,9 +454,10 @@ public class CanonicalAlbumFetchServiceTests
                 new CandidateTrack(1, 2, "Aerodynamic", 210000, null),
             ]);
 
-    private static CanonicalAlbumFetchService CreateService(MusicHoarderDbContext db, IAlbumTracklistProvider[] providers)
+    private static CanonicalAlbumFetchService CreateService(
+        MusicHoarderDbContext db, IAlbumTracklistProvider[] providers, MusicEnricherOptions? customOptions = null)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = Microsoft.Extensions.Options.Options.Create(customOptions ?? new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
