@@ -85,7 +85,7 @@ jobs:
           expect "The extension point" com.apple.widgetkit-extension "$(value NSExtension:NSExtensionPointIdentifier "$APPEX")"
           expect "The app's App Group" group.com.musichoarder.app "$(value MHAppGroup "$APP")"
           expect "The extension's App Group" group.com.musichoarder.app "$(value MHAppGroup "$APPEX")"
-          expect "The app's minimum iOS" 15.0 "$(value MinimumOSVersion "$APP")"
+          expect "The app's minimum iOS" 16.0 "$(value MinimumOSVersion "$APP")"
           # A widget button's intent runs in the app, so both bundles must hold its metadata.
           for bundle in "$APP" "$APPEX"; do
             [ -d "$bundle/Metadata.appintents" ] \
