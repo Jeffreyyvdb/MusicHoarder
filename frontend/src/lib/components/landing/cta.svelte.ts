@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
-import { signInAsDemo } from '#lib/api-client.ts';
+import { signInAsDemo } from '#lib/auth/demo-login.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import type { SessionRole } from '#lib/auth/session-types.ts';
 

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261210172338_ReorderSongsNormalizedAlbumKeyIndex")]
-partial class _20261210172338_ReorderSongsNormalizedAlbumKeyIndex
+[Migration("20261210172449_AddCanonicalAlbumValidationSignature")]
+partial class _20261210172449_AddCanonicalAlbumValidationSignature
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -612,6 +612,9 @@ partial class _20261210172338_ReorderSongsNormalizedAlbumKeyIndex
                 b.Property<bool>("TrackCountContested")
                     .HasColumnType("boolean");
 
+                b.Property<string>("ValidationSignature")
+                    .HasColumnType("text");
+
                 b.Property<int?>("Year")
                     .HasColumnType("integer");
 
@@ -621,6 +624,8 @@ partial class _20261210172338_ReorderSongsNormalizedAlbumKeyIndex
                     .IsUnique();
 
                 b.HasIndex("Status", "NextRetryAfterUtc");
+
+                b.HasIndex("Status", "ValidationSignature");
 
                 b.ToTable("CanonicalAlbums");
             });
@@ -2555,7 +2560,7 @@ partial class _20261210172338_ReorderSongsNormalizedAlbumKeyIndex
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
 
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedAlbumKey", "NormalizedArtistKey", "EnrichmentStatus");
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus", "NormalizedArtistKey", "NormalizedAlbumKey");
 
                 b.ToTable("Songs");
             });

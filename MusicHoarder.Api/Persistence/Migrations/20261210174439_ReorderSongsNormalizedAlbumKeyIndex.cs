@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261210172338_ReorderSongsNormalizedAlbumKeyIndex : Migration
+public partial class _20261210174439_ReorderSongsNormalizedAlbumKeyIndex : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -922,6 +922,257 @@ public class QualityEndpointsTests
         Assert.True(rowEl.TryGetProperty("isOutdated", out _));
     }
 
+    [Fact]
+    public async Task GetSongs_SupportsEveryCategoryAndUnknownFallback()
+    {
+        using var db = NewContext();
+        var t = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // Flagged (NeedsReview + any verdict)
+        var sFlaggedWrong = AddSong(db, 1, EnrichmentStatus.NeedsReview);
+        AddGrade(db, sFlaggedWrong.Id, SongQualityVerdict.Wrong, 15, "NeedsReview", at: t);
+
+        var sFlaggedGood = AddSong(db, 2, EnrichmentStatus.NeedsReview);
+        AddGrade(db, sFlaggedGood.Id, SongQualityVerdict.Good, 75, "NeedsReview", at: t);
+
+        // Silent (Matched + Wrong/Questionable)
+        var sSilentWrong = AddSong(db, 3, EnrichmentStatus.Matched);
+        AddGrade(db, sSilentWrong.Id, SongQualityVerdict.Wrong, 20, "Matched", at: t);
+
+        var sSilentQuestionable = AddSong(db, 4, EnrichmentStatus.Matched);
+        AddGrade(db, sSilentQuestionable.Id, SongQualityVerdict.Questionable, 55, "Matched", at: t);
+
+        // Dismissed Silent Questionable — still in silent & questionable, excluded from wrong-or-questionable
+        var sSilentDismissed = AddSong(db, 5, EnrichmentStatus.Matched);
+        db.SongQualityGrades.Add(new SongQualityGrade
+        {
+            SongId = sSilentDismissed.Id,
+            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+            Score = 50,
+            Verdict = SongQualityVerdict.Questionable,
+            EnrichmentStatusAtGrade = "Matched",
+            PromptVersion = QualityGradingPrompt.Version,
+            Model = CurrentModel,
+            GradedAtUtc = t,
+            DismissedAtUtc = t.AddHours(1),
+        });
+        db.SaveChanges();
+
+        // Verified (Matched + Excellent)
+        var sVerified = AddSong(db, 6, EnrichmentStatus.Matched);
+        AddGrade(db, sVerified.Id, SongQualityVerdict.Excellent, 96, "Matched", at: t);
+
+        // Other (Matched + Good, Matched + Ungradeable)
+        var sGood = AddSong(db, 7, EnrichmentStatus.Matched);
+        AddGrade(db, sGood.Id, SongQualityVerdict.Good, 82, "Matched", at: t);
+
+        var sUngradeable = AddSong(db, 8, EnrichmentStatus.Matched);
+        AddGrade(db, sUngradeable.Id, SongQualityVerdict.Ungradeable, 0, "Matched", at: t);
+
+        // Soft-deleted song must be excluded from every category and total.
+        var sDeleted = AddSong(db, 9, EnrichmentStatus.Matched);
+        sDeleted.DeletedAtUtc = t;
+        db.SaveChanges();
+        AddGrade(db, sDeleted.Id, SongQualityVerdict.Wrong, 5, "Matched", at: t);
+
+        async Task<(int Total, int[] SongIds)> Query(string? category)
+        {
+            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: category, take: 500);
+            var ids = Read<List<object>>(res, "items").Select(r => Prop<int>(r, "songId")).ToArray();
+            return (Read<int>(res, "total"), ids);
+        }
+
+        var (allTotal, allIds) = await Query("all");
+        Assert.Equal(8, allTotal);
+        Assert.Equal(8, allIds.Length);
+        Assert.DoesNotContain(sDeleted.Id, allIds);
+
+        var (unknownTotal, unknownIds) = await Query("unknown-category");
+        Assert.Equal(allTotal, unknownTotal);
+        Assert.Equal(allIds, unknownIds);
+
+        var (flaggedTotal, flaggedIds) = await Query("flagged");
+        Assert.Equal(2, flaggedTotal);
+        Assert.Equal([sFlaggedWrong.Id, sFlaggedGood.Id], flaggedIds);
+
+        var (silentTotal, silentIds) = await Query("silent");
+        Assert.Equal(3, silentTotal);
+        Assert.Equal([sSilentWrong.Id, sSilentDismissed.Id, sSilentQuestionable.Id], silentIds);
+
+        var (verifiedTotal, verifiedIds) = await Query("verified");
+        Assert.Equal(1, verifiedTotal);
+        Assert.Equal([sVerified.Id], verifiedIds);
+
+        var (wrongTotal, wrongIds) = await Query("wrong");
+        Assert.Equal(2, wrongTotal);
+        Assert.Equal([sFlaggedWrong.Id, sSilentWrong.Id], wrongIds);
+
+        var (questionableTotal, questionableIds) = await Query("questionable");
+        Assert.Equal(2, questionableTotal);
+        Assert.Equal([sSilentDismissed.Id, sSilentQuestionable.Id], questionableIds);
+
+        var (goodTotal, goodIds) = await Query("good");
+        Assert.Equal(2, goodTotal);
+        Assert.Equal([sFlaggedGood.Id, sGood.Id], goodIds);
+
+        var (excellentTotal, excellentIds) = await Query("excellent");
+        Assert.Equal(1, excellentTotal);
+        Assert.Equal([sVerified.Id], excellentIds);
+
+        var (ungradeableTotal, ungradeableIds) = await Query("ungradeable");
+        Assert.Equal(1, ungradeableTotal);
+        Assert.Equal([sUngradeable.Id], ungradeableIds);
+
+        var (aiFlaggedTotal, aiFlaggedIds) = await Query("wrong-or-questionable");
+        Assert.Equal(3, aiFlaggedTotal);
+        Assert.Equal([sFlaggedWrong.Id, sSilentWrong.Id, sSilentQuestionable.Id], aiFlaggedIds);
+        Assert.DoesNotContain(sSilentDismissed.Id, aiFlaggedIds);
+    }
+
+    [Fact]
+    public async Task GetSongs_HandlesCaseInsensitiveAndNullEnrichmentStatusAtGrade()
+    {
+        using var db = NewContext();
+        var sFlaggedLower = AddSong(db, 1, EnrichmentStatus.NeedsReview);
+        AddGrade(db, sFlaggedLower.Id, SongQualityVerdict.Good, 75, "needsreview");
+
+        var sFlaggedUpper = AddSong(db, 2, EnrichmentStatus.NeedsReview);
+        AddGrade(db, sFlaggedUpper.Id, SongQualityVerdict.Wrong, 20, "NEEDSREVIEW");
+
+        var sSilentMixed = AddSong(db, 3, EnrichmentStatus.Matched);
+        AddGrade(db, sSilentMixed.Id, SongQualityVerdict.Questionable, 50, "MaTcHeD");
+
+        var sVerifiedUpper = AddSong(db, 4, EnrichmentStatus.Matched);
+        AddGrade(db, sVerifiedUpper.Id, SongQualityVerdict.Excellent, 98, "MATCHED");
+
+        var sNullStatus = AddSong(db, 5, EnrichmentStatus.Matched);
+        db.SongQualityGrades.Add(new SongQualityGrade
+        {
+            SongId = sNullStatus.Id,
+            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
+            Score = 30,
+            Verdict = SongQualityVerdict.Wrong,
+            EnrichmentStatusAtGrade = null,
+            PromptVersion = QualityGradingPrompt.Version,
+            Model = CurrentModel,
+            GradedAtUtc = DateTime.UtcNow,
+        });
+        db.SaveChanges();
+
+        var flagged = Read<List<object>>(
+            await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "flagged"), "items");
+        Assert.Equal([sFlaggedUpper.Id, sFlaggedLower.Id], flagged.Select(r => Prop<int>(r, "songId")));
+
+        var silent = Read<List<object>>(
+            await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "silent"), "items");
+        Assert.Equal([sSilentMixed.Id], silent.Select(r => Prop<int>(r, "songId")));
+
+        var verified = Read<List<object>>(
+            await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "verified"), "items");
+        Assert.Equal([sVerifiedUpper.Id], verified.Select(r => Prop<int>(r, "songId")));
+
+        var all = Read<List<object>>(
+            await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "all"), "items");
+        Assert.Equal(5, all.Count);
+        Assert.Contains(all, r => Prop<int>(r, "songId") == sNullStatus.Id && Prop<string>(r, "bucket") == "other");
+    }
+
+    [Fact]
+    public async Task GetSongs_ShortCircuitsPageQuery_WhenTotalIsZeroOrOffsetExceedsTotal()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var root = new InMemoryDatabaseRoot();
+        using (var seed = NewContext(dbName, root))
+        {
+            var s1 = AddSong(seed, 1, EnrichmentStatus.Matched);
+            AddGrade(seed, s1.Id, SongQualityVerdict.Good, 80, "Matched");
+            var s2 = AddSong(seed, 2, EnrichmentStatus.Matched);
+            AddGrade(seed, s2.Id, SongQualityVerdict.Excellent, 95, "Matched");
+        }
+
+        // total == 0 (no matching category) -> only 1 query (CountAsync), no page query
+        var emptyQueries = 0;
+        using (var db = NewLoggedContext(dbName, root, () => emptyQueries++))
+        {
+            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "flagged", skip: 0, take: 50);
+            Assert.Equal(0, Read<int>(res, "total"));
+            Assert.Empty(Read<List<object>>(res, "items"));
+            Assert.Equal(1, emptyQueries);
+        }
+
+        // offset >= total -> only 1 query (CountAsync), no page query
+        var pastEndQueries = 0;
+        using (var db = NewLoggedContext(dbName, root, () => pastEndQueries++))
+        {
+            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "all", skip: 2, take: 50);
+            Assert.Equal(2, Read<int>(res, "total"));
+            Assert.Equal(2, Read<int>(res, "skip"));
+            Assert.Empty(Read<List<object>>(res, "items"));
+            Assert.Equal(1, pastEndQueries);
+        }
+
+        // offset < total -> 2 queries (CountAsync + page query)
+        var inBoundsQueries = 0;
+        using (var db = NewLoggedContext(dbName, root, () => inBoundsQueries++))
+        {
+            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "all", skip: 0, take: 1);
+            Assert.Equal(2, Read<int>(res, "total"));
+            Assert.Single(Read<List<object>>(res, "items"));
+            Assert.Equal(2, inBoundsQueries);
+        }
+    }
+
+    [Fact]
+    public async Task GetSongs_MultiPageWalk_IsDeterministicAcrossTiedScoresAndTimestamps()
+    {
+        using var db = NewContext();
+        var tiedTime = new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
+        var expectedSongIds = new List<int>();
+        for (var i = 1; i <= 11; i++)
+        {
+            var song = AddSong(db, i, EnrichmentStatus.Matched);
+            AddGrade(db, song.Id, SongQualityVerdict.Wrong, 25, "Matched", at: tiedTime);
+            expectedSongIds.Add(song.Id);
+        }
+
+        var walkedIds = new List<int>();
+        for (var skip = 0; skip < 11; skip += 3)
+        {
+            var page = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "wrong", skip: skip, take: 3);
+            Assert.Equal(11, Read<int>(page, "total"));
+            walkedIds.AddRange(Read<List<object>>(page, "items").Select(r => Prop<int>(r, "songId")));
+        }
+
+        Assert.Equal(expectedSongIds, walkedIds);
+        Assert.Equal(walkedIds.Count, walkedIds.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("flagged")]
+    [InlineData("silent")]
+    [InlineData("verified")]
+    [InlineData("wrong-or-questionable")]
+    public void BuildSongsPageQuery_TranslatesFilteringSortingAndPaginationToPostgresSql(string category)
+    {
+        using var db = new MusicHoarderDbContext(
+            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseNpgsql("Host=unused").Options);
+
+        var sql = QualityEndpoints.BuildSongsPageQuery(db, category: category, skip: 50, take: 100).ToQueryString();
+
+        Assert.Contains("WHERE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ORDER BY", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("CASE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("LIMIT", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("OFFSET", sql, StringComparison.OrdinalIgnoreCase);
+
+        if (category is "flagged" or "silent" or "verified")
+            Assert.Contains("lower(", sql, StringComparison.OrdinalIgnoreCase);
+
+        if (category == "wrong-or-questionable")
+            Assert.Contains("DismissedAtUtc", sql, StringComparison.Ordinal);
+    }
+
     private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
         new TestOptionsMonitor(new QualityGradingOptions
         {

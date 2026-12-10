@@ -155,6 +155,23 @@ public class CoverArtResolverTests
         Assert.Same(expected, actual);
     }
 
+    [Fact]
+    public void ProbeDirectoryCover_UsesSingleEnumerationWithoutDirectoryExists()
+    {
+        var fs = new CountingDirectoryFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/covered/cover.jpg"] = new(new byte[] { 0xFF, 0xD8, 0xFF, 1 }),
+            ["/empty/track.mp3"] = new("audio"),
+        });
+        var resolver = new CoverArtResolver(fs, new StubReader(null));
+
+        Assert.Equal(FolderCoverState.HasCover, resolver.ProbeDirectoryCover("/covered"));
+        Assert.Equal(FolderCoverState.MissingCover, resolver.ProbeDirectoryCover("/empty"));
+        Assert.Equal(FolderCoverState.NotFound, resolver.ProbeDirectoryCover("/missing"));
+        Assert.Equal(0, fs.DirectoryExistsCalls);
+        Assert.Equal(3, fs.DirectoryEnumerateCalls);
+    }
+
     private sealed class StubReader(EmbeddedPicture? picture) : IEmbeddedPictureReader
     {
         public EmbeddedPicture? ReadFront(string filePath) => picture;
@@ -168,25 +185,54 @@ public class CoverArtResolverTests
 
     private sealed class CountingDirectoryFileSystem : MockFileSystem
     {
+        private readonly ThreadLocal<int> _depth = new(() => 0);
         private readonly CountingDirectory? _dir;
+        public int DirectoryExistsCalls => _dir?.ExistsCalls ?? 0;
         public int DirectoryEnumerateCalls => _dir?.EnumerateCalls ?? 0;
 
         public CountingDirectoryFileSystem(IDictionary<string, MockFileData> files) : base(files)
         {
-            _dir = new CountingDirectory(this, base.Directory.GetCurrentDirectory());
+            _dir = new CountingDirectory(this, _depth, base.Directory.GetCurrentDirectory());
         }
 
         public override System.IO.Abstractions.IDirectory Directory => _dir ?? base.Directory;
 
-        private sealed class CountingDirectory(MockFileSystem mockFileSystem, string currentDirectory)
+        private sealed class CountingDirectory(MockFileSystem mockFileSystem, ThreadLocal<int> depth, string currentDirectory)
             : MockDirectory(mockFileSystem, currentDirectory)
         {
+            public int ExistsCalls { get; private set; }
             public int EnumerateCalls { get; private set; }
+
+            public override bool Exists(string? path)
+            {
+                if (depth.Value == 0)
+                    ExistsCalls++;
+
+                depth.Value++;
+                try
+                {
+                    return base.Exists(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
 
             public override IEnumerable<string> EnumerateFiles(string path)
             {
-                EnumerateCalls++;
-                return base.EnumerateFiles(path);
+                if (depth.Value == 0)
+                    EnumerateCalls++;
+
+                depth.Value++;
+                try
+                {
+                    return base.EnumerateFiles(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
             }
         }
     }

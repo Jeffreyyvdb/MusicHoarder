@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ExternalLink } from '@lucide/svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import CommandBlock from '#lib/components/landing/CommandBlock.svelte';
   import LandingSection from '#lib/components/landing/LandingSection.svelte';
   import { createPrimaryCta } from '#lib/components/landing/cta.svelte.ts';
@@ -23,10 +23,16 @@
   />
 
   <div class="mt-9 flex flex-wrap justify-center gap-3">
-    <Button size="pill" onclick={cta.activate} disabled={cta.busy}>{cta.label}</Button>
-    <Button size="pill" variant="tinted" href={githubUrl} target="_blank" rel="noopener noreferrer">
+    <PublicButton size="pill" onclick={cta.activate} disabled={cta.busy}>{cta.label}</PublicButton>
+    <PublicButton
+      size="pill"
+      variant="tinted"
+      href={githubUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
       <ExternalLink aria-hidden="true" />
       View on GitHub
-    </Button>
+    </PublicButton>
   </div>
 </LandingSection>

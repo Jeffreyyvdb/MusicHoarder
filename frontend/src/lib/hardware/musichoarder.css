@@ -1,9 +1,6 @@
 /* MusicHoarder's additions to the vendored SPEC-01 skin (./skin, MIT, Shu Ding). Kept apart so the
    skin stays a verbatim copy that can be refreshed from upstream. */
 
-/* Spec Mono's faces live in fonts.css, shared with the app-wide skin. */
-@import './fonts.css';
-
 /* The screen's pixel grid, without a blend mode: multiplying black at 2.5% looks the same as laying
    it over, and Safari mispaints a blend group over a changing picture. */
 [data-skin='hardware'] [data-device] [data-kit='display-screen']:not(#_)::before {

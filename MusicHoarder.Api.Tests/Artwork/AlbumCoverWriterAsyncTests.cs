@@ -258,6 +258,81 @@ public class AlbumCoverWriterAsyncTests
         Assert.Equal(Png, fs.File.ReadAllBytes("/dest/Album/cover.png"));
     }
 
+    [Fact]
+    public async Task WriteIfMissingAsync_UsesAsyncFileIo_AndSkipsDestinationCheckWhenVerified()
+    {
+        var fs = new CountingIoFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/track.mp3"] = new("audio"),
+            ["/source/folder.png"] = new(Png),
+            ["/dest/Album/track.mp3"] = new("audio"),
+        });
+        var fetcher = new StubExternalCoverArtFetcher();
+        var writer = CreateWriter(fs, fetcher);
+
+        var result = await writer.WriteIfMissingAsync(
+            "/dest/Album", "/source/track.mp3", Query, destinationVerified: true);
+
+        Assert.True(result.Written);
+        Assert.Equal("source", result.Source);
+        Assert.Equal(0, fs.ReadAllBytesCalls);
+        Assert.Equal(1, fs.ReadAllBytesAsyncCalls);
+        Assert.Equal(0, fs.WriteAllBytesCalls);
+        Assert.Equal(1, fs.WriteAllBytesAsyncCalls);
+        Assert.Equal(0, fs.DirectoryExistsCalls);
+        Assert.Equal(0, fs.DestinationEnumerateCalls);
+    }
+
+    [Fact]
+    public async Task ReplaceWithSpotifyAsync_UsesAsyncFileIo_AndSkipsDirectoryExistsWhenVerified()
+    {
+        var jpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4 };
+        var fs = new CountingIoFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/dest/Album/track.mp3"] = new("audio"),
+            ["/dest/Album/cover.png"] = new(Png),
+        });
+        var fetcher = new StubExternalCoverArtFetcher
+        {
+            SpotifyResult = new ExternalCoverArtFetchResult(new FetchedCoverArt(jpeg, "image/jpeg", "spotify"), false),
+        };
+        var writer = CreateWriter(fs, fetcher);
+
+        var result = await writer.ReplaceWithSpotifyAsync("/dest/Album", Query, destinationVerified: true);
+
+        Assert.True(result.Written);
+        Assert.Equal(0, fs.WriteAllBytesCalls);
+        Assert.Equal(1, fs.WriteAllBytesAsyncCalls);
+        Assert.Equal(0, fs.DirectoryExistsCalls);
+        Assert.False(fs.File.Exists("/dest/Album/cover.png"));
+    }
+
+    [Fact]
+    public async Task AsyncMethodsRespectCancellationToken()
+    {
+        var fs = new CountingIoFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/track.mp3"] = new("audio"),
+            ["/source/cover.png"] = new(Png),
+            ["/dest/Album/track.mp3"] = new("audio"),
+        });
+        var fetcher = new StubExternalCoverArtFetcher
+        {
+            SpotifyResult = new ExternalCoverArtFetchResult(new FetchedCoverArt(Png, "image/png", "spotify"), false),
+        };
+        var writer = CreateWriter(fs, fetcher);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => writer.WriteIfMissingAsync("/dest/Album", "/source/track.mp3", Query, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => writer.ReplaceWithSpotifyAsync("/dest/Album", Query, cts.Token));
+
+        Assert.Equal(0, fs.WriteAllBytesCalls);
+        Assert.Equal(0, fs.WriteAllBytesAsyncCalls);
+    }
+
     private static AlbumCoverWriter CreateWriter(
         MockFileSystem fs,
         StubExternalCoverArtFetcher fetcher,
@@ -284,5 +359,152 @@ public class AlbumCoverWriterAsyncTests
     private sealed class FixedEmbeddedPictureReader(EmbeddedPicture? picture = null) : IEmbeddedPictureReader
     {
         public EmbeddedPicture? ReadFront(string filePath) => picture;
+    }
+
+    private sealed class CountingIoFileSystem : MockFileSystem
+    {
+        private readonly ThreadLocal<int> _depth = new(() => 0);
+        private readonly CountingDirectory? _dir;
+        private readonly CountingFile? _file;
+
+        public int DirectoryExistsCalls => _dir?.ExistsCalls ?? 0;
+        public int DestinationEnumerateCalls => _dir?.DestinationEnumerateCalls ?? 0;
+        public int ReadAllBytesCalls => _file?.ReadAllBytesCalls ?? 0;
+        public int ReadAllBytesAsyncCalls => _file?.ReadAllBytesAsyncCalls ?? 0;
+        public int WriteAllBytesCalls => _file?.WriteAllBytesCalls ?? 0;
+        public int WriteAllBytesAsyncCalls => _file?.WriteAllBytesAsyncCalls ?? 0;
+
+        public CountingIoFileSystem(IDictionary<string, MockFileData> files) : base(files)
+        {
+            _dir = new CountingDirectory(this, _depth, base.Directory.GetCurrentDirectory());
+            _file = new CountingFile(this, _depth);
+        }
+
+        public override System.IO.Abstractions.IDirectory Directory => _dir ?? base.Directory;
+        public override System.IO.Abstractions.IFile File => _file ?? base.File;
+
+        private sealed class CountingDirectory(MockFileSystem fs, ThreadLocal<int> depth, string currentDirectory)
+            : MockDirectory(fs, currentDirectory)
+        {
+            public int ExistsCalls;
+            public int DestinationEnumerateCalls;
+
+            public override bool Exists(string? path)
+            {
+                if (depth.Value == 0)
+                    Interlocked.Increment(ref ExistsCalls);
+
+                depth.Value++;
+                try
+                {
+                    return base.Exists(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+
+            public override IEnumerable<string> EnumerateFiles(string path)
+            {
+                if (depth.Value == 0 && path.StartsWith("/dest/", StringComparison.Ordinal))
+                    Interlocked.Increment(ref DestinationEnumerateCalls);
+
+                depth.Value++;
+                try
+                {
+                    return base.EnumerateFiles(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+        }
+
+        private sealed class CountingFile(MockFileSystem fs, ThreadLocal<int> depth) : MockFile(fs)
+        {
+            public int ReadAllBytesCalls;
+            public int ReadAllBytesAsyncCalls;
+            public int WriteAllBytesCalls;
+            public int WriteAllBytesAsyncCalls;
+
+            public override byte[] ReadAllBytes(string path)
+            {
+                if (depth.Value == 0)
+                    Interlocked.Increment(ref ReadAllBytesCalls);
+
+                depth.Value++;
+                try
+                {
+                    return base.ReadAllBytes(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+
+            public override Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken = default)
+            {
+                if (depth.Value == 0)
+                    Interlocked.Increment(ref ReadAllBytesAsyncCalls);
+
+                depth.Value++;
+                try
+                {
+                    return base.ReadAllBytesAsync(path, cancellationToken);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+
+            public override void WriteAllBytes(string path, byte[] bytes)
+            {
+                if (depth.Value == 0)
+                    Interlocked.Increment(ref WriteAllBytesCalls);
+
+                depth.Value++;
+                try
+                {
+                    base.WriteAllBytes(path, bytes);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+
+            public override Task WriteAllBytesAsync(string path, byte[] bytes, CancellationToken cancellationToken = default)
+            {
+                if (depth.Value == 0)
+                    Interlocked.Increment(ref WriteAllBytesAsyncCalls);
+
+                depth.Value++;
+                try
+                {
+                    return base.WriteAllBytesAsync(path, bytes, cancellationToken);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+
+            public override void Delete(string path)
+            {
+                depth.Value++;
+                try
+                {
+                    base.Delete(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+        }
     }
 }

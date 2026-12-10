@@ -114,7 +114,7 @@ public static class QualityEndpoints
         return app;
     }
 
-    private record GradeRowDto(
+    internal record GradeRowDto(
         int SongId,
         string SourcePath,
         string FileName,
@@ -149,17 +149,10 @@ public static class QualityEndpoints
         GradeOverviewRowDto Row,
         IReadOnlyList<string> IssueCodes);
 
-    private static async Task<List<GradeRowDto>> LoadGradeRowsAsync(MusicHoarderDbContext db, CancellationToken ct)
+    private sealed class GradedSongJoin
     {
-        return await db.SongQualityGrades.AsNoTracking().LatestPerSong()
-            .Join(db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null),
-                g => g.SongId, s => s.Id,
-                (g, s) => new GradeRowDto(
-                    s.Id, s.SourcePath, s.FileName, s.Artist, s.Title, s.Album,
-                    g.Score, g.Verdict, g.Summary, g.IssuesJson,
-                    g.EnrichmentStatusAtGrade, g.DestinationPathPreview, g.GradedAtUtc,
-                    g.PromptVersion, g.Model, g.DismissedAtUtc))
-            .ToListAsync(ct);
+        public required SongQualityGrade Grade { get; init; }
+        public required SongMetadata Song { get; init; }
     }
 
     private static async Task<List<GradeOverviewRowDto>> LoadOverviewGradeRowsAsync(MusicHoarderDbContext db, CancellationToken ct)
@@ -221,27 +214,68 @@ public static class QualityEndpoints
     // The worst-offender shape plus the workbench bucket, for the AI-quality master list.
     private static object ToSongRow(GradeRowDto r, string currentModel) => new SongRowResponse(r, currentModel);
 
-    // Maps the `category` query value to a predicate over the latest grade rows.
-    private static bool MatchesCategory(GradeRowDto r, string category) => category switch
-    {
-        "flagged" => QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict) == QualityBucket.Flagged,
-        "silent" => QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict) == QualityBucket.Silent,
-        "verified" => QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict) == QualityBucket.Verified,
-        "wrong" => r.Verdict == SongQualityVerdict.Wrong,
-        "questionable" => r.Verdict == SongQualityVerdict.Questionable,
-        "good" => r.Verdict == SongQualityVerdict.Good,
-        "excellent" => r.Verdict == SongQualityVerdict.Excellent,
-        "ungradeable" => r.Verdict == SongQualityVerdict.Ungradeable,
-        "wrong-or-questionable" => VerdictSeverity.IsAiFlagged(r.Verdict) && r.DismissedAtUtc is null,
-        _ => true, // "all" / unknown
-    };
+    private static (string Category, int Offset, int PageSize) NormalizeSongsPaging(
+        string? category, int skip, int take) =>
+        (string.IsNullOrWhiteSpace(category) ? "all" : category.Trim().ToLowerInvariant(),
+         Math.Max(skip, 0),
+         take <= 0 ? 100 : Math.Min(take, 500));
 
-    // Worst first: Wrong → Questionable → Good → Excellent → Ungradeable (see VerdictSeverity), then
-    // lowest score, then most recently graded.
-    private static IOrderedEnumerable<GradeRowDto> OrderWorstFirst(IEnumerable<GradeRowDto> rows) => rows
-        .OrderBy(r => VerdictSeverity.WorstFirstRank(r.Verdict))
-        .ThenBy(r => r.Score)
-        .ThenByDescending(r => r.GradedAtUtc);
+    // EF Core-translatable mirror of QualityBuckets.Classify and VerdictSeverity.IsAiFlagged.
+    // Lowercasing EnrichmentStatusAtGrade matches StringComparison.OrdinalIgnoreCase in both Npgsql and InMemory.
+    private static IQueryable<SongQualityGrade> FilterByCategory(
+        IQueryable<SongQualityGrade> grades, string category) => category switch
+        {
+            "flagged" => grades.Where(g =>
+                g.EnrichmentStatusAtGrade != null && g.EnrichmentStatusAtGrade.ToLower() == "needsreview"),
+            "silent" => grades.Where(g =>
+                g.EnrichmentStatusAtGrade != null && g.EnrichmentStatusAtGrade.ToLower() == "matched"
+                && (g.Verdict == SongQualityVerdict.Wrong || g.Verdict == SongQualityVerdict.Questionable)),
+            "verified" => grades.Where(g =>
+                g.EnrichmentStatusAtGrade != null && g.EnrichmentStatusAtGrade.ToLower() == "matched"
+                && g.Verdict == SongQualityVerdict.Excellent),
+            "wrong" => grades.Where(g => g.Verdict == SongQualityVerdict.Wrong),
+            "questionable" => grades.Where(g => g.Verdict == SongQualityVerdict.Questionable),
+            "good" => grades.Where(g => g.Verdict == SongQualityVerdict.Good),
+            "excellent" => grades.Where(g => g.Verdict == SongQualityVerdict.Excellent),
+            "ungradeable" => grades.Where(g => g.Verdict == SongQualityVerdict.Ungradeable),
+            "wrong-or-questionable" => grades.Where(g =>
+                (g.Verdict == SongQualityVerdict.Wrong || g.Verdict == SongQualityVerdict.Questionable)
+                && g.DismissedAtUtc == null),
+            _ => grades, // "all" / unknown
+        };
+
+    private static IQueryable<GradedSongJoin> BuildFilteredSongsQuery(
+        MusicHoarderDbContext db, string normalizedCategory) =>
+        FilterByCategory(db.SongQualityGrades.AsNoTracking().LatestPerSong(), normalizedCategory)
+            .Join(
+                db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null),
+                g => g.SongId,
+                s => s.Id,
+                (g, s) => new GradedSongJoin { Grade = g, Song = s });
+
+    // Worst first: Wrong → Questionable → Good → Excellent → Ungradeable (mirrors VerdictSeverity.WorstFirstRank),
+    // then lowest score, most recently graded, and grade Id ascending for deterministic multi-page walks.
+    internal static IQueryable<GradeRowDto> BuildSongsPageQuery(
+        MusicHoarderDbContext db, string? category = null, int skip = 0, int take = 100)
+    {
+        var (cat, offset, pageSize) = NormalizeSongsPaging(category, skip, take);
+        return BuildFilteredSongsQuery(db, cat)
+            .OrderBy(x =>
+                x.Grade.Verdict == SongQualityVerdict.Wrong ? 0 :
+                x.Grade.Verdict == SongQualityVerdict.Questionable ? 1 :
+                x.Grade.Verdict == SongQualityVerdict.Good ? 2 :
+                x.Grade.Verdict == SongQualityVerdict.Excellent ? 3 : 4)
+            .ThenBy(x => x.Grade.Score)
+            .ThenByDescending(x => x.Grade.GradedAtUtc)
+            .ThenBy(x => x.Grade.Id)
+            .Skip(offset)
+            .Take(pageSize)
+            .Select(x => new GradeRowDto(
+                x.Song.Id, x.Song.SourcePath, x.Song.FileName, x.Song.Artist, x.Song.Title, x.Song.Album,
+                x.Grade.Score, x.Grade.Verdict, x.Grade.Summary, x.Grade.IssuesJson,
+                x.Grade.EnrichmentStatusAtGrade, x.Grade.DestinationPathPreview, x.Grade.GradedAtUtc,
+                x.Grade.PromptVersion, x.Grade.Model, x.Grade.DismissedAtUtc));
+    }
 
     internal static async Task<IResult> GetOverview(
         MusicHoarderDbContext db, IOptionsMonitor<QualityGradingOptions> options, CancellationToken ct)
@@ -352,18 +386,17 @@ public static class QualityEndpoints
         int skip = 0,
         int take = 100)
     {
-        var cat = string.IsNullOrWhiteSpace(category) ? "all" : category.Trim().ToLowerInvariant();
-        var pageSize = take <= 0 ? 100 : Math.Min(take, 500);
-        var offset = Math.Max(skip, 0);
+        var (cat, offset, pageSize) = NormalizeSongsPaging(category, skip, take);
         var currentModel = options.CurrentValue.Model;
 
-        var rows = await LoadGradeRowsAsync(db, ct);
+        var total = await BuildFilteredSongsQuery(db, cat).CountAsync(ct);
+        if (total == 0 || offset >= total)
+            return Results.Ok(new { total, skip = offset, take = pageSize, items = new List<object>() });
 
-        var filtered = OrderWorstFirst(rows.Where(r => MatchesCategory(r, cat))).ToList();
+        var pageRows = await BuildSongsPageQuery(db, cat, offset, pageSize).ToListAsync(ct);
+        var items = pageRows.Select(r => ToSongRow(r, currentModel)).ToList();
 
-        var items = filtered.Skip(offset).Take(pageSize).Select(r => ToSongRow(r, currentModel)).ToList();
-
-        return Results.Ok(new { total = filtered.Count, skip = offset, take = pageSize, items });
+        return Results.Ok(new { total, skip = offset, take = pageSize, items });
     }
 
     private static IEnumerable<object> BuildDirectoryRollups(IEnumerable<ParsedOverviewRow> rows)
