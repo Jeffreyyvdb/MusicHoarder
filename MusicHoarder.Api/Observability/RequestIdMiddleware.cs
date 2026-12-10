@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -45,7 +46,7 @@ public sealed partial class RequestIdMiddleware(RequestDelegate next, ILogger<Re
         incoming is not null && ValidId().IsMatch(incoming) ? incoming : NewId();
 
     private static string NewId() =>
-        Convert.ToBase64String(RandomNumberGenerator.GetBytes(9)).Replace('+', '-').Replace('/', '_');
+        Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(9));
 
     // The same shape the frontend's helper accepts: no spaces or separators that could forge a log
     // line. ASCII only, and `\z` rather than `$`, which in .NET also matches before a final newline.

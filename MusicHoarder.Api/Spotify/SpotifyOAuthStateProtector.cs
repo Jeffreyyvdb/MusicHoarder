@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -33,7 +34,7 @@ public static class SpotifyOAuthStateProtector
         [property: JsonPropertyName("n")] string Nonce,
         [property: JsonPropertyName("iat")] long IssuedAtUnix);
 
-    private static readonly string ProcessSigningKey = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+    private static readonly string ProcessSigningKey = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
     /// <summary>
     /// The key states are signed and checked with: the configured <see cref="SpotifyOptions.OAuthStateSigningKey"/>,
@@ -53,11 +54,11 @@ public static class SpotifyOAuthStateProtector
 
         var payload = new StatePayload(
             returnOrigin,
-            Base64UrlEncode(RandomNumberGenerator.GetBytes(16)),
+            Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)),
             DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
-        var payloadSegment = Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(payload));
-        var signatureSegment = Base64UrlEncode(ComputeHmac(signingKey, payloadSegment));
+        var payloadSegment = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(payload));
+        var signatureSegment = Base64Url.EncodeToString(ComputeHmac(signingKey, payloadSegment));
         return $"{payloadSegment}.{signatureSegment}";
     }
 
@@ -81,7 +82,7 @@ public static class SpotifyOAuthStateProtector
         byte[] providedSignature;
         try
         {
-            providedSignature = Base64UrlDecode(signatureSegment);
+            providedSignature = Base64Url.DecodeFromChars(signatureSegment);
         }
         catch (FormatException)
         {
@@ -95,7 +96,7 @@ public static class SpotifyOAuthStateProtector
         StatePayload? payload;
         try
         {
-            payload = JsonSerializer.Deserialize<StatePayload>(Base64UrlDecode(payloadSegment));
+            payload = JsonSerializer.Deserialize<StatePayload>(Base64Url.DecodeFromChars(payloadSegment));
         }
         catch (Exception ex) when (ex is FormatException or JsonException)
         {
@@ -116,18 +117,4 @@ public static class SpotifyOAuthStateProtector
 
     private static byte[] ComputeHmac(string key, string message)
         => HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.ASCII.GetBytes(message));
-
-    private static string Base64UrlEncode(byte[] bytes)
-        => Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-
-    private static byte[] Base64UrlDecode(string value)
-    {
-        var s = value.Replace('-', '+').Replace('_', '/');
-        switch (s.Length % 4)
-        {
-            case 2: s += "=="; break;
-            case 3: s += "="; break;
-        }
-        return Convert.FromBase64String(s);
-    }
 }
