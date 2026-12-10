@@ -122,8 +122,6 @@ export type LibraryCollectionItem =
       searchTerms: string[];
     };
 
-export type LibraryFeedItem = LibraryPinnedItem | LibraryCollectionItem;
-
 export type BuildLibraryFeedInput = {
   /** Whether the active user is an admin (controls Local Files and Spotify Liked visibility). */
   isAdmin: boolean;
