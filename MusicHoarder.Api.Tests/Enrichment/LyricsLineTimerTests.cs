@@ -329,4 +329,38 @@ public class LyricsLineTimerTests
         }
         return result;
     }
+
+    [Fact]
+    public void With_fallback_keeps_heard_times_and_takes_the_aligners_time_for_the_rest()
+    {
+        TimedLyricLine L(string text, double provider, double? heard) => new(text, provider, heard, 0, 0, 1);
+        var lrc = LyricsLineTimer.FormatWithFallback(
+            [
+                L("intro", 1.0, null),       // the aligner's 2.0
+                L("one", 5.0, 7.0),
+                L("two", 10.0, null),        // the aligner's 11.0
+                L("three", 15.0, 14.0),
+                L("four", 20.0, null),       // the aligner's 25.0 is past "five": held at 21.5
+                L("five", 30.0, 21.5),
+                L("extra", 33.0, null),      // the aligner lacks it: the offset before it (-8.5)
+            ],
+            LyricsTimingValidator.ParseLrc(
+                "[00:02.00]Intro\n[00:06.00]one\n[00:11.00]two!\n[00:13.00]three\n[00:25.00]four\n[00:26.00]five"));
+
+        Assert.Equal(
+            "[00:02.00]intro\n[00:07.00]one\n[00:11.00]two\n[00:14.00]three\n[00:21.50]four\n[00:21.50]five\n[00:24.50]extra",
+            lrc);
+    }
+
+    [Fact]
+    public void With_fallback_pairs_a_repeated_line_with_its_own_repetition()
+    {
+        TimedLyricLine L(string text, double provider) => new(text, provider, null, 0, 0, 1);
+        var lrc = LyricsLineTimer.FormatWithFallback(
+            [L("hook", 1.0), L("verse", 5.0), L("hook", 9.0), L("bridge", 12.0), L("hook", 15.0)],
+            // The aligner's LRC without the bridge: the third hook is still the third.
+            LyricsTimingValidator.ParseLrc("[00:03.00]hook\n[00:07.00]verse\n[00:11.00]hook\n[00:20.00]hook"));
+
+        Assert.Equal("[00:03.00]hook\n[00:07.00]verse\n[00:11.00]hook\n[00:14.00]bridge\n[00:20.00]hook", lrc);
+    }
 }

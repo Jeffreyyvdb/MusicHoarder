@@ -687,6 +687,23 @@ describe('enhance — the two-stage run', () => {
     expect(ai.preferredSource).toBe('transcribed');
   });
 
+  it('shows only the heard lines timed straight after a re-sync the line timer retimed', async () => {
+    const { ai } = setup({
+      api: {
+        transcribeSongLyrics: vi.fn(async () => ({
+          id: 1,
+          synced: '[00:01.20] heard\n[00:04.00] not heard',
+          lineTimedSynced: '[mh:untimed-lines]\n[00:01.20] heard\nnot heard',
+          resynced: true,
+          preferredLyricsSource: 'Transcribed'
+        }))
+      }
+    });
+    ai.syncToSong();
+    await ai.enhance();
+    expect(ai.transcription?.synced).toBe('[mh:untimed-lines]\n[00:01.20] heard\nnot heard');
+  });
+
   it('still translates when the re-sync is refused, but reports the run as failed until the next one', async () => {
     const { ai, api } = setup({
       api: {

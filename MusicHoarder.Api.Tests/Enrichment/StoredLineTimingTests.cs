@@ -90,14 +90,18 @@ public class StoredLineTimingTests
     }
 
     [Fact]
-    public void a_new_transcription_without_timing_or_a_reset_clears_it()
+    public void a_new_transcription_without_timing_or_a_reset_replaces_it()
     {
         var song = Song();
         ApplyResync(song, Retimed());
 
         LyricsResync.Apply(
             song, new TranscriptionResult("[00:15.20]first line", song.PlainLyrics, "whisper-test", AlignedToReference: true), song.LyricsTextChangedAtUtc);
-        Assert.Null(song.LyricsLineTimingJson);
+        // Recorded as heard too little, so the old timing is gone and the backfill does not take the song again.
+        var stored = StoredLineTiming.FromJson(song.LyricsLineTimingJson);
+        Assert.Equal(LineTimingVerdict.Insufficient, stored?.Verdict);
+        Assert.Empty(stored!.Lines);
+        Assert.Null(StoredLineTiming.PartialLrcFor(song));
 
         ApplyResync(song, Retimed());
         song.ResetTranscription();

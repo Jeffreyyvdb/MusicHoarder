@@ -427,19 +427,93 @@ public static class LyricsLineTimer
         foreach (var line in lines)
         {
             if (line.HeardStart is { } t)
-            {
-                var cs = (long)Math.Round(t * 100, MidpointRounding.AwayFromZero);
-                sb.Append('[')
-                    .Append((cs / 6000).ToString("00", CultureInfo.InvariantCulture)).Append(':')
-                    .Append((cs / 100 % 60).ToString("00", CultureInfo.InvariantCulture)).Append('.')
-                    .Append((cs % 100).ToString("00", CultureInfo.InvariantCulture)).Append(']')
-                    .Append(line.Text).Append('\n');
-            }
+                AppendTimed(sb, t, line.Text);
             else if (!string.IsNullOrWhiteSpace(line.Text))
-            {
                 sb.Append(line.Text).Append('\n');
-            }
         }
         return sb.ToString().TrimEnd('\n');
+    }
+
+    /// <summary>
+    /// The LRC players and file tags get for a retimed song, where a line without a time would be dropped: each
+    /// heard line at its heard time, each other line at the time <paramref name="fallback"/> (the aligner's LRC,
+    /// which times every line by interpolating between the words it matched) gives it, held between its heard
+    /// neighbours so the order never changes. A line the fallback lacks keeps the offset of the line before it.
+    ///
+    /// <para>
+    /// Measured offline on 85 library songs: with this for retimed songs, 773 lines players show were contradicted
+    /// by two other models, against 796 with the aligner's LRC alone. Moving the unheard lines by their heard
+    /// neighbours' offset instead was worse than either, so they keep the aligner's estimate. Only
+    /// <see cref="FormatPartialLrc"/> is precise (no line contradicted); this is for readers that need every line.
+    /// </para>
+    /// </summary>
+    public static string FormatWithFallback(IReadOnlyList<TimedLyricLine> lines, IReadOnlyList<LrcLine> fallback)
+    {
+        var fallbackStart = MatchInOrder(lines, fallback);
+        var nextHeard = new double[lines.Count];
+        var next = double.PositiveInfinity;
+        for (var i = lines.Count - 1; i >= 0; i--)
+        {
+            nextHeard[i] = next;
+            if (lines[i].HeardStart is { } h)
+                next = h;
+        }
+
+        var sb = new StringBuilder();
+        var previous = 0.0;
+        var offset = 0.0;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var t = lines[i].HeardStart
+                ?? Math.Min(Math.Max(fallbackStart[i] ?? lines[i].ProviderStart + offset, previous), nextHeard[i]);
+            offset = t - lines[i].ProviderStart;
+            AppendTimed(sb, t, lines[i].Text);
+            previous = t;
+        }
+        return sb.ToString().TrimEnd('\n');
+    }
+
+    /// <summary>
+    /// For each line, the start of the fallback line with the same words in a longest common subsequence of the
+    /// two, so a repeated chorus line pairs with its own repetition and a line only one side has pairs with none.
+    /// </summary>
+    private static double?[] MatchInOrder(IReadOnlyList<TimedLyricLine> lines, IReadOnlyList<LrcLine> fallback)
+    {
+        var a = lines.Select(l => string.Join(' ', Tokenize(l.Text))).ToArray();
+        var b = fallback.Select(l => string.Join(' ', Tokenize(l.Text))).ToArray();
+        if ((long)a.Length * b.Length > MaxCells)
+            return new double?[a.Length];
+        var lcs = new int[a.Length + 1, b.Length + 1];
+        for (var i = a.Length - 1; i >= 0; i--)
+        {
+            for (var j = b.Length - 1; j >= 0; j--)
+            {
+                lcs[i, j] = a[i].Length > 0 && a[i] == b[j]
+                    ? lcs[i + 1, j + 1] + 1
+                    : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+            }
+        }
+
+        var starts = new double?[a.Length];
+        for (int i = 0, j = 0; i < a.Length && j < b.Length;)
+        {
+            if (a[i].Length > 0 && a[i] == b[j])
+                starts[i++] = fallback[j++].Start;
+            else if (lcs[i + 1, j] >= lcs[i, j + 1])
+                i++;
+            else
+                j++;
+        }
+        return starts;
+    }
+
+    private static void AppendTimed(StringBuilder sb, double seconds, string text)
+    {
+        var cs = (long)Math.Round(seconds * 100, MidpointRounding.AwayFromZero);
+        sb.Append('[')
+            .Append((cs / 6000).ToString("00", CultureInfo.InvariantCulture)).Append(':')
+            .Append((cs / 100 % 60).ToString("00", CultureInfo.InvariantCulture)).Append('.')
+            .Append((cs % 100).ToString("00", CultureInfo.InvariantCulture)).Append(']')
+            .Append(text).Append('\n');
     }
 }

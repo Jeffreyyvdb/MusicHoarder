@@ -926,6 +926,8 @@ public static class SongsEndpoints
             {
                 song.Id,
                 Synced = song.TranscribedSyncedLyrics,
+                // Only the heard lines timed, for the app's viewer; null unless the line timer retimed the song.
+                LineTimedSynced = StoredLineTiming.PartialLrcFor(song),
                 Plain = song.TranscribedPlainLyrics,
                 TranscriptionStatus = song.TranscriptionStatus.ToString(),
                 song.TranscribedAtUtc,

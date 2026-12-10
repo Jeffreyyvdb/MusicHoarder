@@ -380,7 +380,7 @@ export function createAiLyrics(opts: {
     if (!wroteFor(state, id)) return; // another song, or a newer visit to this one, is on screen
     edits += 1;
     state.transcription = {
-      synced: r.synced ?? undefined,
+      synced: r.lineTimedSynced ?? r.synced ?? undefined,
       plain: r.plain ?? undefined,
       model: r.model ?? undefined,
       at: r.transcribedAtUtc ?? undefined,

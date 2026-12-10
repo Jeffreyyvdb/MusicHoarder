@@ -2740,6 +2740,8 @@ export async function setPreferredLyricsSource(
 export interface TranscribeLyricsResponse {
   id: number;
   synced?: string | null;
+  /** The official lines with only the heard ones timed; null unless the line timer retimed the song. */
+  lineTimedSynced?: string | null;
   plain?: string | null;
   transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
