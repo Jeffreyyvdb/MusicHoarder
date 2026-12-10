@@ -42,7 +42,7 @@ describe('scroll-padding tokens (WCAG 2.4.11 / Technique C43)', () => {
       'routes/(app)/directories/+page.svelte',
       'lib/components/v2/HistoryV2.svelte',
       'lib/components/file-browser/TrackList.svelte',
-      'lib/components/v2/LibraryV2.svelte',
+      'lib/components/v2/LibraryArtistsViewV2.svelte',
       'lib/components/v2/inbox/InboxTagReviewV2.svelte',
       'lib/components/v2/SettingsV2.svelte'
     ];

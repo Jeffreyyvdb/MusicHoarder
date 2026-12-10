@@ -61,7 +61,7 @@ describe('landmark, skip-link, and heading structure', () => {
   it('artist views render hero title as h2[data-mh-hero-title] so PageToolbarV2 owns the single h1', () => {
     for (const file of [
       'lib/components/catalog/CatalogArtistPage.svelte',
-      'lib/components/v2/LibraryV2.svelte'
+      'lib/components/v2/LibraryArtistDetailV2.svelte'
     ]) {
       const source = readSrc(file);
       expect(source).not.toContain('<h1');
