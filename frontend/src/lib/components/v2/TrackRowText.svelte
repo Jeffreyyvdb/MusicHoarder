@@ -49,7 +49,7 @@
   const needsReview = $derived(
     hasReviewQueue(page.data.user) && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'
   );
-  const liked = $derived(heart && Boolean(song.likedAtUtc));
+  const liked = $derived(heart && Boolean(songsStore.likedAtOf(song)));
   const line = $derived(secondary ?? `${artistOf(song)}${song.album ? ` · ${song.album}` : ''}`);
 </script>
 

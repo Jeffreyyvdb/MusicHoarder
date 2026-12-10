@@ -12,7 +12,8 @@ function build(isAdmin: boolean): LibraryFeed {
     artists: songsStore.leadArtistGroups,
     playlists: playlistsStore.playlists,
     songsById: songsStore.songsById,
-    playStatsOf: (s) => songsStore.playStatsOf(s)
+    playStatsOf: (s) => songsStore.playStatsOf(s),
+    likedAtOf: (s) => songsStore.likedAtOf(s)
   });
 }
 

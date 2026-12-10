@@ -128,7 +128,8 @@
     songs: () => tracksScoped,
     searchQuery: () => query,
     chips: () => chips,
-    onChipsChange: setChips
+    onChipsChange: setChips,
+    likedAtOf: (s) => songsStore.likedAtOf(s)
   });
 
   const playbackSource = $derived.by(() => {
