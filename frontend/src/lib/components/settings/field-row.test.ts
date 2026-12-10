@@ -5,12 +5,17 @@ import { createRawSnippet, type Component, type Snippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('$app/state', () => ({
+  page: { data: {} }
+}));
+
 vi.mock('#lib/components/v2/AccountPanel.svelte', () => ({
   avatar: createRawSnippet(() => ({ render: () => '<span></span>' }))
 }));
 
 import FieldRow from './FieldRow.svelte';
 import PeopleCard from './PeopleCard.svelte';
+import ProviderModulesPanel from './ProviderModulesPanel.svelte';
 import StatusLine from './StatusLine.svelte';
 import {
   joinDescribedBy,
@@ -262,5 +267,108 @@ describe('Settings forms ARIA wiring', () => {
     expect(src).toContain('<StatusLine id="passkey-name-error" tone="error">');
     expect(src).toContain('oninput={() => (nameError = null)}');
     expect(src).toContain('oninput={() => (passkeyError = null)}');
+  });
+
+  it('renders Configure links in ProviderModulesPanel for admins and omits them for non-admins', () => {
+    const categories = [
+      {
+        id: 'enrichment',
+        label: 'Enrichment',
+        description: 'Metadata lookup sources.',
+        supportsOrdering: true,
+        providers: [
+          {
+            id: 'enrichment:acoustid',
+            category: 'enrichment',
+            displayName: 'AcoustID',
+            description: 'Audio fingerprint lookup.',
+            enabled: true,
+            defaultEnabled: true,
+            enabledOverridden: false,
+            priority: 100,
+            defaultPriority: 100,
+            priorityOverridden: false,
+            supportsOrdering: true,
+            ready: false,
+            readinessReason: 'Add your AcoustID API key in Keys and integrations.',
+            settingsTab: 'instance',
+            settingsGroup: 'acoustid',
+            updatedAtUtc: null
+          },
+          {
+            id: 'enrichment:spotify',
+            category: 'enrichment',
+            displayName: 'Spotify',
+            description: 'Spotify catalog matching.',
+            enabled: true,
+            defaultEnabled: true,
+            enabledOverridden: false,
+            priority: 200,
+            defaultPriority: 200,
+            priorityOverridden: false,
+            supportsOrdering: true,
+            ready: false,
+            readinessReason: 'Add your Spotify Client ID and Client Secret in Sources.',
+            settingsTab: 'sources',
+            settingsGroup: null,
+            updatedAtUtc: null
+          }
+        ]
+      },
+      {
+        id: 'integrations',
+        label: 'Integrations',
+        description: 'External services.',
+        supportsOrdering: false,
+        providers: [
+          {
+            id: 'integration:navidrome',
+            category: 'integrations',
+            displayName: 'Navidrome',
+            description: 'Two-way like sync.',
+            enabled: false,
+            defaultEnabled: false,
+            enabledOverridden: false,
+            priority: 200,
+            defaultPriority: 200,
+            priorityOverridden: false,
+            supportsOrdering: false,
+            ready: false,
+            readinessReason:
+              'Add your Navidrome server URL, username, and password in Keys and integrations.',
+            settingsTab: 'instance',
+            settingsGroup: 'navidrome',
+            updatedAtUtc: null
+          }
+        ]
+      }
+    ];
+
+    const adminBody = html(ProviderModulesPanel, {
+      categories,
+      admin: true,
+      demo: false,
+      onCategoriesChange: () => {}
+    });
+    expect(adminBody).toContain('Open Keys and integrations');
+    expect(adminBody).toContain('href="/settings?tab=instance"');
+    expect(adminBody).toContain('href="/settings?tab=instance&amp;group=acoustid"');
+    expect(adminBody).toContain('Configure in Keys and integrations · AcoustID');
+    expect(adminBody).toContain('href="/settings?tab=sources"');
+    expect(adminBody).toContain('Configure in Sources');
+    expect(adminBody).toContain('href="/settings?tab=instance&amp;group=navidrome"');
+    expect(adminBody).toContain('Configure in Keys and integrations · Navidrome');
+
+    const nonAdminBody = html(ProviderModulesPanel, {
+      categories,
+      admin: false,
+      demo: false,
+      onCategoriesChange: () => {}
+    });
+    expect(nonAdminBody).toContain('Add your AcoustID API key in Keys and integrations.');
+    expect(nonAdminBody).not.toContain('href="/settings?tab=instance"');
+    expect(nonAdminBody).not.toContain('href="/settings?tab=instance&amp;group=acoustid"');
+    expect(nonAdminBody).not.toContain('href="/settings?tab=sources"');
+    expect(nonAdminBody).not.toContain('Open Keys and integrations');
   });
 });

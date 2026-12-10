@@ -274,6 +274,12 @@
     <Loader2 class="text-muted-foreground size-6 animate-spin" aria-label="Loading" />
   </div>
 {:else}
+  <div
+    class="bg-card text-subheadline text-muted-foreground mx-4 rounded-xl px-4 py-3.5 md:mx-0 md:text-xs"
+  >
+    Values saved here apply immediately without restarting your server. Values set in
+    <code class="bg-muted rounded px-1 font-mono">.env</code> take precedence and appear read-only.
+  </div>
   {#each groups as group (group.id)}
     {@const problems = problemsFor(data.problems, group.settings)}
     {@const outcome = outcomes[group.id]}

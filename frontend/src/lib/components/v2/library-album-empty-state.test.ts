@@ -45,9 +45,25 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: mockSongsState
 }));
 
-const { default: LibraryV2 } = await import('./LibraryV2.svelte');
+const { default: AlbumPage } = await import('#lib/components/file-browser/AlbumPage.svelte');
 
-describe('LibraryV2 album route on empty library', () => {
+vi.mock('#lib/components/LazyOverlay.svelte', () => ({
+  default: (
+    renderer: unknown,
+    props: {
+      active?: boolean;
+      children?: (r: unknown, component: typeof AlbumPage) => void;
+    }
+  ) => {
+    if (props.active && props.children) {
+      props.children(renderer, AlbumPage);
+    }
+  }
+}));
+
+const { default: LibraryAlbumsViewV2 } = await import('./LibraryAlbumsViewV2.svelte');
+
+describe('LibraryAlbumsViewV2 album route on empty library', () => {
   it('renders Album not found and Back to all albums when songsStore is loaded with zero songs', () => {
     mockSongsState.loaded = true;
     mockSongsState.hasLoaded = true;
@@ -55,7 +71,7 @@ describe('LibraryV2 album route on empty library', () => {
     mockSongsState.error = null;
     mockSongsState.songs = [];
 
-    const { body } = render(LibraryV2, { props: { tab: 'albums' } });
+    const { body } = render(LibraryAlbumsViewV2);
 
     expect(body).toContain('Album not found in your library.');
     expect(body).toContain('Back to all albums');
@@ -69,7 +85,7 @@ describe('LibraryV2 album route on empty library', () => {
     mockSongsState.error = null;
     mockSongsState.songs = [];
 
-    const { body } = render(LibraryV2, { props: { tab: 'albums' } });
+    const { body } = render(LibraryAlbumsViewV2);
 
     expect(body).toContain('Loading album…');
     expect(body).not.toContain('Album not found in your library.');
