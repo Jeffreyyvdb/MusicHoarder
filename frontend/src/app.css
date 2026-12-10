@@ -851,6 +851,47 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   --separator: rgb(255 255 255 / 0.14);
   --border: rgb(255 255 255 / 0.16);
   --segmented-thumb: rgb(255 255 255 / 0.28);
+  /* Shared video scrim contrast floor tokens (0.73 matches DIM_UNKNOWN in cover-dim.ts,
+     keeping pure white frames at <= 69/255 equivalent grey so white clears 9.4:1, secondary
+     5.8:1, tertiary 4.6:1, and inactive theater lyrics 4.2:1). */
+  --np-video-scrim-edge: 0.85;
+  --np-video-scrim-mid: 0.73;
+  --np-video-lyrics-scrim-floor: 0.73;
+  --np-video-lyrics-scrim-bottom: 0.88;
+}
+.np-dim {
+  background: rgb(0 0 0 / var(--np-dim, 0.6));
+}
+/* Ambient video backdrop scrim: no backdrop-filter over moving video. */
+.mh-video-scrim {
+  background: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / var(--np-video-scrim-edge, 0.85)) 0%,
+    rgb(0 0 0 / var(--np-video-scrim-mid, 0.73)) 50%,
+    rgb(0 0 0 / var(--np-video-scrim-edge, 0.85)) 100%
+  );
+}
+/* Bounded watch-mode lyrics scrim: keeps the entire text and scroll area at or above the 0.73
+   floor, with a soft feather positioned outside the box above bottom: 100%. */
+.mh-video-lyrics-scrim {
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / var(--np-video-lyrics-scrim-bottom, 0.88)) 0%,
+    rgb(0 0 0 / var(--np-video-lyrics-scrim-floor, 0.73)) 100%
+  );
+}
+.mh-video-lyrics-scrim::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 1rem;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / var(--np-video-lyrics-scrim-floor, 0.73)),
+    transparent
+  );
 }
 @media (prefers-contrast: more) {
   .dark.mh-np {
@@ -859,5 +900,50 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     --np-fill: rgb(255 255 255 / 0.2);
     --separator: rgb(255 255 255 / 0.4);
     --border: rgb(255 255 255 / 0.45);
+  }
+}
+/* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:
+   deepen the shared cover dim and video scrim floors rather than blurring more. */
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .dark.mh-np {
+    --np-video-scrim-edge: 0.9;
+    --np-video-scrim-mid: 0.8;
+    --np-video-lyrics-scrim-floor: 0.88;
+    --np-video-lyrics-scrim-bottom: 0.94;
+  }
+  .np-dim {
+    background: rgb(0 0 0 / max(var(--np-dim, 0.6), 0.8));
+  }
+  .mh-video-scrim {
+    background: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / max(var(--np-video-scrim-edge, 0.85), 0.9)) 0%,
+      rgb(0 0 0 / max(var(--np-video-scrim-mid, 0.73), 0.8)) 50%,
+      rgb(0 0 0 / max(var(--np-video-scrim-edge, 0.85), 0.9)) 100%
+    );
+  }
+  .mh-video-lyrics-scrim {
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / max(var(--np-video-lyrics-scrim-bottom, 0.88), 0.94)) 0%,
+      rgb(0 0 0 / max(var(--np-video-lyrics-scrim-floor, 0.73), 0.88)) 100%
+    );
+  }
+  .mh-video-lyrics-scrim::before {
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / max(var(--np-video-lyrics-scrim-floor, 0.73), 0.88)),
+      transparent
+    );
+  }
+}
+@media (forced-colors: active) {
+  .mh-video-lyrics-scrim {
+    background: Canvas;
+    color: CanvasText;
+    border-top: 1px solid CanvasText;
+  }
+  .mh-video-lyrics-scrim::before {
+    display: none;
   }
 }

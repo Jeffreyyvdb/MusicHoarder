@@ -66,6 +66,8 @@ describe('VideoLyricsOverlay', () => {
     expect(body).toContain('Couldn’t load lyrics.');
     expect(body).toContain('Retry');
     expect(body).toContain('pointer-events-auto');
+    expect(body).toContain('border-white/60');
+    expect(body).not.toContain('backdrop-blur');
     expect(body).not.toContain('No lyrics available for this song.');
   });
 
@@ -96,6 +98,8 @@ describe('VideoLyricsOverlay', () => {
 
     expect(body).toContain('Second line');
     expect(body).toContain('Sub two');
+    expect(body).toContain('text-white/90');
+    expect(body).not.toContain('text-white/80');
     expect(body).not.toContain('Loading lyrics…');
     expect(body).not.toContain('No lyrics available for this song.');
   });
@@ -110,6 +114,8 @@ describe('VideoLyricsOverlay', () => {
     expect(body).toContain('pointer-events-auto');
     expect(body).toContain('Plain verse one');
     expect(body).toContain('Translation line');
+    expect(body).toContain('text-white/90');
+    expect(body).not.toContain('text-white/80');
     expect(body).not.toContain('No lyrics available for this song.');
   });
 
@@ -120,6 +126,8 @@ describe('VideoLyricsOverlay', () => {
     });
 
     expect(body).toContain('No lyrics available for this song.');
+    expect(body).toContain('text-white/90');
+    expect(body).not.toContain('text-white/80');
     expect(body).not.toContain('Loading lyrics…');
     expect(body).not.toContain('Couldn’t load lyrics.');
   });
