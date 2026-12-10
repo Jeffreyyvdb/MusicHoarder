@@ -224,8 +224,8 @@
       await playlistsStore.setExport(playlist.id, on);
       toast.success(on ? 'Exporting to your library' : 'No longer exported', {
         description: on
-          ? 'Written as an .m3u8 in the library’s Playlists folder within a minute, for Navidrome, Plex and Jellyfin.'
-          : 'Its .m3u8 was removed from the library’s Playlists folder.'
+          ? 'Written as a playlist file in the library’s Playlists folder within a minute, for Navidrome, Plex and Jellyfin.'
+          : 'Its playlist file was removed from the library’s Playlists folder.'
       });
     } catch (err) {
       toast.error('Could not change the export', {

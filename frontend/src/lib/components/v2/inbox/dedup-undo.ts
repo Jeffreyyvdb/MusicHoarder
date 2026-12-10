@@ -74,7 +74,7 @@ export async function toastWithUndo(
 ): Promise<void> {
   const batch = await resolveNewAction(before, source);
   if (!batch) {
-    toast.success(message, { description: 'To undo it, use Revert in Recent dedup actions.' });
+    toast.success(message, { description: 'To undo it, use Revert in Recent cleanup actions.' });
     return;
   }
   // Ten seconds, like every Undo toast: time to read it and reach the button.
