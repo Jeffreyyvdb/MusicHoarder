@@ -15,45 +15,33 @@ import type { Attachment } from 'svelte/attachments';
 import {
   followGlass,
   glass,
+  GLASS_CARD_OPTICS,
+  GLASS_PANE_DARK_OPTICS,
+  GLASS_PANE_OPTICS,
+  GLASS_TOAST_BLUR,
+  GLASS_TOAST_OPTICS,
+  GLASS_TOAST_TINT,
   SURFACE_CARD,
-  type GlassLayerProps,
-  type GlassOptics
+  type GlassLayerProps
 } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
 
 /**
- * GlassDialog's pane: a GlassCard in the glass of every surface that opens over the page
- * (SURFACE_CARD: a 60% tint, white or black, a 10.25 px frost, a 0.3 px line). The library exports
- * neither GlassCard's own optics (a radial bend, no light, no shadow) nor the pane's, so the card's
- * are written out here from GlassCard.svelte at the pinned commit; the pane's are SURFACE_CARD.
+ * GlassDialog's pane: a GlassCard in the glass of every surface that opens over the page. Dark
+ * glass keeps the card's faint black outline on its very edge (17%), which the library leaves
+ * private to GlassCard.
  */
-const PANE_OPTICS: GlassOptics = {
-  bendMode: 'radial',
-  outlineColor: '#000000',
-  outlineAlpha: 0,
-  outlineWidth: 0.1,
-  refraction: 1,
-  dispersion: 0,
-  magnify: 0,
-  light: 0,
-  cursorLight: false,
-  shadow: 0,
-  ...SURFACE_CARD.optics,
-  dark: {
-    tint: SURFACE_CARD.tint,
-    outlineColor: '#000000',
-    outlineAlpha: 0.17,
-    ...SURFACE_CARD.optics.dark
-  }
-};
-
 const PANE: GlassLayerProps = {
   material: 'clear',
   tint: SURFACE_CARD.tint,
   blur: SURFACE_CARD.blur,
   swell: false,
   pull: false,
-  optics: PANE_OPTICS
+  optics: {
+    ...GLASS_CARD_OPTICS,
+    ...GLASS_PANE_OPTICS,
+    dark: { tint: SURFACE_CARD.tint, outlineAlpha: 0.17, ...GLASS_PANE_DARK_OPTICS }
+  }
 };
 
 /**
@@ -61,7 +49,15 @@ const PANE: GlassLayerProps = {
  * as the stack opens, aside under a swipe), so its picture of the page has the room around it that
  * the library's GlassToast gives its own (SLACK in glass-toast.svelte.ts).
  */
-const TOAST: GlassLayerProps = { ...PANE, slack: { x: 96, y: 240, fixedWidth: true } };
+const TOAST: GlassLayerProps = {
+  material: 'clear',
+  tint: GLASS_TOAST_TINT,
+  blur: GLASS_TOAST_BLUR,
+  swell: false,
+  pull: false,
+  slack: { x: 96, y: 240, fixedWidth: true },
+  optics: { ...GLASS_TOAST_OPTICS, dark: { tint: GLASS_TOAST_TINT, ...GLASS_PANE_DARK_OPTICS } }
+};
 
 /** Whether the overlays are glass: for the classes a pane changes while they are. */
 export const glassOverlay = {
