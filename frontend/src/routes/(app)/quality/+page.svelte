@@ -17,6 +17,8 @@
   import QualityFixesRow from '#lib/components/quality/QualityFixesRow.svelte';
   import QualityList from '#lib/components/quality/QualityList.svelte';
   import QualityDetail from '#lib/components/quality/QualityDetail.svelte';
+  import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
+  import { instanceGroupHref } from '#lib/components/settings/sections.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -335,14 +337,14 @@
 <!-- Configuration, credit and failure notices, and a running pass's progress. -->
 {#snippet notices()}
   {#if !gradingConfigured}
-    <GroupedList.Section>
-      <GroupedList.Row icon={TriangleAlert} iconClass="bg-warning/15 text-warning-text">
-        <span class="text-subheadline md:text-[12.5px]">
-          AI quality grading is not turned on for this server. Ask your server administrator to
-          enable it.
-        </span>
-      </GroupedList.Row>
-    </GroupedList.Section>
+    <FeatureSetupNotice
+      title="AI quality grading is not configured"
+      description="Add your OpenRouter API key in Keys and integrations to start grading tracks."
+      nonAdminDescription="AI quality grading is not turned on for this server. Ask your server administrator to configure it."
+      actionLabel="Configure AI grading in Settings"
+      settingsHref={instanceGroupHref('ai-grading')}
+      settingsLocation="Keys and integrations · AI grading"
+    />
   {/if}
   {#if gradingError}
     <GroupedList.Section>
