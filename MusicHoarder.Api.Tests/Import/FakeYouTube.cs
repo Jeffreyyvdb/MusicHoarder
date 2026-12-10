@@ -31,6 +31,8 @@ public sealed class FakeYouTubePlaylistReader : IYouTubePlaylistReader
 /// <summary>A single-video probe that answers from a map keyed by watch URL; unknown videos fail.</summary>
 public sealed class FakeYouTubeMetadataResolver : IYouTubeMetadataResolver
 {
+    private readonly Lock _probeLock = new();
+
     public Dictionary<string, YouTubeProbeResult> Videos { get; } = new(StringComparer.Ordinal);
 
     public List<string> Probes { get; } = [];
@@ -40,7 +42,8 @@ public sealed class FakeYouTubeMetadataResolver : IYouTubeMetadataResolver
 
     public async Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default)
     {
-        Probes.Add(url);
+        lock (_probeLock)
+            Probes.Add(url);
         if (OnProbe is not null) await OnProbe(url);
         return Videos.TryGetValue(url, out var result)
             ? YouTubeProbeOutcome.Success(result)
