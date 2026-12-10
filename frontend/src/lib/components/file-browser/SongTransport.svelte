@@ -34,8 +34,18 @@
     speedAlways?: boolean;
     /** Inside Now Playing: its menus take the dark media appearance and open above its z-60. */
     media?: boolean;
-    /** Show the Shuffle toggle (Now Playing; the share page has no queue to shuffle). */
+    /** Show the Shuffle toggle (Now Playing and multi-track album shares). */
     shuffle?: boolean;
+    /** Optional pre-play seek handler forwarded to Scrubber when `isActive` is false. */
+    onSeek?: (seconds: number) => void;
+    /** Optional pre-play Previous handler when `isActive` is false. */
+    onPrevious?: () => void;
+    /** Optional pre-play Next handler when `isActive` is false. */
+    onNext?: () => void;
+    /** Pre-play Shuffle state when `isActive` is false. */
+    shuffleActive?: boolean;
+    /** Optional pre-play Shuffle toggle handler when `isActive` is false. */
+    onShuffleToggle?: () => void;
     layout?: Snippet<[scrubber: Snippet, times: Snippet, buttons: Snippet]>;
   };
   const {
@@ -48,18 +58,27 @@
     speedAlways = false,
     media = false,
     shuffle = false,
+    onSeek,
+    onPrevious,
+    onNext,
+    shuffleActive = false,
+    onShuffleToggle,
     layout
   }: Props = $props();
 
   // Prev/next walk the active playback queue, so they only act while this track is the one loaded
-  // in the player; a browsed song has no queue position to move within. Previous is otherwise
-  // always live (it restarts the first item), next while the queue or the radio can supply.
+  // in the player unless the parent supplies pre-play callbacks (e.g. an album share before first
+  // play). Previous is otherwise always live (it restarts the first item), next while the queue or
+  // the radio can supply.
   const skinForced = useSkinOverride();
-  const canGoPrevious = $derived(isActive && playerStore.hasPrevious);
-  const canGoNext = $derived(isActive && playerStore.hasNext);
-  // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track.
-  const canShuffle = $derived(isActive && playerStore.shuffleAvailable);
-  const shuffleOn = $derived(canShuffle && playerStore.shuffle);
+  const canGoPrevious = $derived(isActive ? playerStore.hasPrevious : onPrevious != null);
+  const canGoNext = $derived(isActive ? playerStore.hasNext : onNext != null);
+  // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track
+  // unless the parent supplies a pre-play toggle.
+  const canShuffle = $derived(isActive ? playerStore.shuffleAvailable : onShuffleToggle != null);
+  const shuffleOn = $derived(
+    isActive ? canShuffle && playerStore.shuffle : Boolean(onShuffleToggle && shuffleActive)
+  );
 
   // Playback-speed presets (pitch-preserved — for singing/playing along, the slow end is
   // deliberately finer-grained than the fast end).
@@ -132,7 +151,7 @@
 {/snippet}
 
 {#snippet scrubber()}
-  <Scrubber {isActive} fallbackDuration={duration} />
+  <Scrubber {isActive} fallbackDuration={duration} {onSeek} />
 {/snippet}
 
 {#snippet times()}
@@ -203,7 +222,8 @@
           )}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            playerStore.toggleShuffle();
+            if (isActive) playerStore.toggleShuffle();
+            else onShuffleToggle?.();
           }}
           disabled={!canShuffle}
           aria-label="Shuffle"
@@ -225,7 +245,8 @@
         class={cn(transportGlyphClass, 'size-14 disabled:opacity-30')}
         onclick={(e) => {
           blurAfterPointerClick(e);
-          playerStore.playPrevious();
+          if (isActive) playerStore.playPrevious();
+          else onPrevious?.();
         }}
         disabled={!canGoPrevious}
         aria-label="Previous track"
@@ -254,7 +275,8 @@
         class={cn(transportGlyphClass, 'size-14 disabled:opacity-30')}
         onclick={(e) => {
           blurAfterPointerClick(e);
-          playerStore.playNext();
+          if (isActive) playerStore.playNext();
+          else onNext?.();
         }}
         disabled={!canGoNext}
         aria-label="Next track"

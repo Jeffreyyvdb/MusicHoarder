@@ -57,6 +57,33 @@ export interface ShareLyrics {
   detectedLanguage?: string | null;
 }
 
+export type ShareLoadErrorKind = 'not_found' | 'transient';
+
+export class ShareLoadError extends Error {
+  readonly kind: ShareLoadErrorKind;
+  readonly status: number | null;
+
+  constructor(kind: ShareLoadErrorKind, message: string, status: number | null = null) {
+    super(message);
+    this.name = 'ShareLoadError';
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+export function classifyShareLoadError(error: unknown): ShareLoadErrorKind {
+  if (error instanceof ShareLoadError) return error.kind;
+  const status =
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    typeof error.status === 'number'
+      ? error.status
+      : null;
+  if (status === 404 || status === 410) return 'not_found';
+  return 'transient';
+}
+
 /**
  * Load a share's playable tracklist + display metadata. Takes the caller's `fetch` so the
  * page load works during SSR (SvelteKit resolves the relative proxy route internally).
@@ -65,13 +92,30 @@ export async function fetchSharePayload(
   fetchFn: typeof fetch,
   token: string
 ): Promise<SharePayload> {
-  const response = await fetchFn(`${API_PREFIX}/api/share/${encodeURIComponent(token)}`, {
-    cache: 'no-store'
-  });
-  if (!response.ok) {
-    throw Object.assign(new Error('This share link does not exist or has been revoked.'), {
-      status: response.status
+  let response: Response;
+  try {
+    response = await fetchFn(`${API_PREFIX}/api/share/${encodeURIComponent(token)}`, {
+      cache: 'no-store'
     });
+  } catch {
+    throw new ShareLoadError(
+      'transient',
+      'Could not reach MusicHoarder right now. Check your connection and try again.'
+    );
+  }
+  if (!response.ok) {
+    if (response.status === 404 || response.status === 410) {
+      throw new ShareLoadError(
+        'not_found',
+        'This share link does not exist or has been revoked.',
+        response.status
+      );
+    }
+    throw new ShareLoadError(
+      'transient',
+      `Could not load this share link (${response.status}).`,
+      response.status
+    );
   }
   return (await response.json()) as SharePayload;
 }
