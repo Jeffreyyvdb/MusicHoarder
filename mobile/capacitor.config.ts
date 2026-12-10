@@ -4,7 +4,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
  * The shell has no pages of its own: it loads a MusicHoarder instance, the same pages a browser
  * gets. Which one is the user's choice: the app starts on the one bundled page (www/index.html),
  * which asks for the server's address, and the app loads it from then on (the `ShellServer`
- * plugin stores it; `SceneDelegate.swift` and `MainActivity.java` read it).
+ * plugin stores it; `CapacitorView.swift` and `MainActivity.java` read it).
  *
  * A build can name a default instead, with `MH_SERVER_URL` (that instance's public address, the
  * frontend's origin: https://music.example.com). The app then opens on it at once and the page

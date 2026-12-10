@@ -23,7 +23,7 @@ public class PushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtoco
         CAPPluginMethod(name: "takeOpened", returnType: CAPPluginReturnPromise)
     ]
 
-    /// Posted by the app's SceneDelegate with the `UNNotificationResponse` a cold start came
+    /// Posted by the app's AppShell (App.swift) with the `UNNotificationResponse` a cold start came
     /// with, under the same name: change both together.
     static let launchedFromNotification = Notification.Name("MusicHoarderNotificationOpened")
 
