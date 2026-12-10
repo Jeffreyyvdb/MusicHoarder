@@ -13,6 +13,19 @@ public sealed record ResolvedCover
     public required string ContentType { get; init; }
 }
 
+/// <summary>
+/// Result of probing a directory for a <c>cover/folder/front.*</c> image in a single filesystem call.
+/// </summary>
+public enum FolderCoverState
+{
+    /// <summary>The directory does not exist or could not be read.</summary>
+    NotFound,
+    /// <summary>The directory exists but contains no matching cover image.</summary>
+    MissingCover,
+    /// <summary>The directory exists and contains a matching cover image.</summary>
+    HasCover,
+}
+
 public interface ICoverArtResolver
 {
     /// <summary>
@@ -37,6 +50,13 @@ public interface ICoverArtResolver
 
     /// <summary>True when <paramref name="directory"/> contains a <c>cover/folder/front.*</c> image.</summary>
     bool DirectoryHasCoverImage(string? directory);
+
+    /// <summary>
+    /// Probes <paramref name="directory"/> in a single filesystem enumeration to distinguish a
+    /// missing/inaccessible directory from an existing directory with or without a cover image.
+    /// </summary>
+    FolderCoverState ProbeDirectoryCover(string? directory)
+        => DirectoryHasCoverImage(directory) ? FolderCoverState.HasCover : FolderCoverState.MissingCover;
 }
 
 public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader embeddedReader) : ICoverArtResolver
@@ -87,15 +107,21 @@ public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader emb
 
     public bool DirectoryHasCoverImage(string? directory) => FindCoverImage(directory) is not null;
 
-    private string? FindCoverImage(string? directory)
+    public FolderCoverState ProbeDirectoryCover(string? directory) => ProbeCoverImage(directory).State;
+
+    private string? FindCoverImage(string? directory) => ProbeCoverImage(directory).Match;
+
+    private (FolderCoverState State, string? Match) ProbeCoverImage(string? directory)
     {
-        if (string.IsNullOrWhiteSpace(directory) || !fileSystem.Directory.Exists(directory))
+        if (string.IsNullOrWhiteSpace(directory))
         {
-            return null;
+            return (FolderCoverState.NotFound, null);
         }
 
         // List the directory once into a case-insensitive name lookup, then probe by priority —
         // case-insensitive matching covers "Cover.JPG", "Folder.png", etc. the way Navidrome does.
+        // Skip a leading Directory.Exists check and catch DirectoryNotFoundException so each probe
+        // executes a single filesystem syscall.
         var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -104,13 +130,17 @@ public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader emb
                 byName.TryAdd(fileSystem.Path.GetFileName(path), path);
             }
         }
+        catch (DirectoryNotFoundException)
+        {
+            return (FolderCoverState.NotFound, null);
+        }
         catch (IOException)
         {
-            return null;
+            return (FolderCoverState.NotFound, null);
         }
         catch (UnauthorizedAccessException)
         {
-            return null;
+            return (FolderCoverState.NotFound, null);
         }
 
         foreach (var baseName in CoverBaseNames)
@@ -119,12 +149,12 @@ public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader emb
             {
                 if (byName.TryGetValue(baseName + ext, out var match))
                 {
-                    return match;
+                    return (FolderCoverState.HasCover, match);
                 }
             }
         }
 
-        return null;
+        return (FolderCoverState.MissingCover, null);
     }
 
     public static string ContentTypeForExtension(string? extension) => extension?.ToLowerInvariant() switch

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from '#lib/utils.ts';
+  import { clsx } from 'clsx';
   import type { Feature } from '#lib/components/landing/landing-content.ts';
 
   /**
@@ -28,7 +28,7 @@
 </script>
 
 <ul
-  class={cn(
+  class={clsx(
     'grid grid-cols-1 sm:grid-cols-2 sm:gap-4',
     'max-sm:overflow-hidden max-sm:rounded-[18px]',
     columns === 3 && 'lg:grid-cols-3',
@@ -39,7 +39,7 @@
   {#each items as feature (feature.title)}
     {@const Icon = feature.icon}
     <li
-      class={cn(
+      class={clsx(
         'relative flex gap-4 px-4 py-4 sm:block sm:rounded-[22px] sm:p-6 md:p-7',
         // The row separator, inset to the text like a grouped list's (16px padding + 44px icon +
         // 16px gap).

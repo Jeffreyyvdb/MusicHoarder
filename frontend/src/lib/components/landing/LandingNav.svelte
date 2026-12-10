@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { createPrimaryCta } from '#lib/components/landing/cta.svelte.ts';
@@ -70,11 +70,11 @@
       </a>
       <ThemeToggle class="hidden md:inline-flex pointer-coarse:size-11" />
       {#if !signedIn}
-        <Button variant="ghost" size="sm" href="/login" class="h-11 rounded-full px-3 md:h-7">
+        <PublicButton variant="ghost" size="sm" href="/login" class="h-11 rounded-full px-3 md:h-7">
           Sign in
-        </Button>
+        </PublicButton>
       {/if}
-      <Button
+      <PublicButton
         size="sm"
         onclick={cta.activate}
         disabled={cta.busy}
@@ -82,7 +82,7 @@
       >
         <span class="sm:hidden">{cta.shortLabel}</span>
         <span class="hidden sm:inline">{cta.label}</span>
-      </Button>
+      </PublicButton>
     </div>
   </nav>
 </header>

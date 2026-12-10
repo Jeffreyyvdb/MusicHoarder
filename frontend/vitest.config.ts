@@ -20,7 +20,8 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // budget allows, so they run on their own: `bun run test:invariants`, and the `invariants` CI job.
 const invariants = process.env.MH_INVARIANTS === '1';
 
-const SONGS_CLIENT_RE = /\/songs(?:\.svelte(?:\.test)?|\.toggle-like\.bench\.test)\.ts$/;
+const SONGS_CLIENT_RE =
+  /\/(?:songs|library-feed|playlists)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
 const SVELTE_CLIENT_ENTRY = join(import.meta.dirname, 'node_modules/svelte/src/index-client.js');
 
 export default defineConfig({

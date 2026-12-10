@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261210172939_AddSongNormalizedArtistCredits")]
-partial class _20261210172939_AddSongNormalizedArtistCredits
+[Migration("20261210172449_AddCanonicalAlbumValidationSignature")]
+partial class _20261210172449_AddCanonicalAlbumValidationSignature
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -612,6 +612,9 @@ partial class _20261210172939_AddSongNormalizedArtistCredits
                 b.Property<bool>("TrackCountContested")
                     .HasColumnType("boolean");
 
+                b.Property<string>("ValidationSignature")
+                    .HasColumnType("text");
+
                 b.Property<int?>("Year")
                     .HasColumnType("integer");
 
@@ -621,6 +624,8 @@ partial class _20261210172939_AddSongNormalizedArtistCredits
                     .IsUnique();
 
                 b.HasIndex("Status", "NextRetryAfterUtc");
+
+                b.HasIndex("Status", "ValidationSignature");
 
                 b.ToTable("CanonicalAlbums");
             });
@@ -2338,9 +2343,6 @@ partial class _20261210172939_AddSongNormalizedArtistCredits
                 b.Property<string>("NormalizedAlbumKey")
                     .HasColumnType("text");
 
-                b.PrimitiveCollection<string[]>("NormalizedArtistCredits")
-                    .HasColumnType("text[]");
-
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
@@ -2506,10 +2508,6 @@ partial class _20261210172939_AddSongNormalizedArtistCredits
 
                 b.HasIndex("Isrc");
 
-                var index0 = b.HasIndex("NormalizedArtistCredits");
-
-                NpgsqlIndexBuilderExtensions.HasMethod(index0, "gin");
-
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
                 b.HasIndex("DeletedAtUtc", "LastModifiedUtc");
@@ -2557,8 +2555,6 @@ partial class _20261210172939_AddSongNormalizedArtistCredits
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "LibraryBuildStatus");
-
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
 
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 
