@@ -1,4 +1,9 @@
-import { EDGE } from '#lib/actions/edge-swipe-back.ts';
+import {
+  contentChildren,
+  createHorizontalSwipe,
+  resistedTravel,
+  vibrateTick
+} from '#lib/actions/horizontal-swipe.ts';
 import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
 
 /**
@@ -14,15 +19,10 @@ import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
  * A swipe is only ever a shortcut: every row that has one keeps a visible twin (a menu item, a
  * button), because a gesture is never discoverable alone and a screen reader cannot perform it.
  *
- * The gesture never fights the page: the row takes `touch-action: pan-y pinch-zoom`, so a vertical
- * drag scrolls the list as before and only a sideways one is ours, and a touch that starts in the
- * left-edge strip is left to the installed app's edge swipe back (`edgeSwipeBack`). It swallows the
- * click a swipe's lift would otherwise deliver, so a swipe never also plays the row.
- *
- * Touch events rather than pointer events, for the reason `edgeSwipeBack` gives: `pan-y` still lets
- * iOS scroll a sideways swipe that drifts a little down, and once it does it cancels the pointer
- * from under us, so the row snapped back halfway. A non-passive touchmove holds the list still
- * from the moment the move reads as sideways.
+ * The gesture never fights the page: shared touch handling in `createHorizontalSwipe` sets
+ * `touch-action: pan-y pinch-zoom`, leaves touches in the left-edge strip to `edgeSwipeBack`, locks
+ * vertical scrolling once the move reads as sideways, and swallows the click a swipe's lift would
+ * otherwise deliver so a swipe never also plays the row.
  *
  * Nothing is added to the row until it is first swiped: lists build one of these per row.
  */
@@ -39,8 +39,6 @@ export type SwipeRowParams = {
   disabled?: boolean;
 };
 
-/** Movement before the gesture decides whether it is sideways (ours) or a scroll. */
-const SLOP = 10;
 /** The commit distance: a quarter of the row, never less than this. */
 const MIN_COMMIT = 80;
 const COMMIT_FRACTION = 0.25;
@@ -49,56 +47,21 @@ const RESISTANCE = 0.35;
 const SETTLE_MS = 220;
 /** How long the check rests in a committed leading panel before the row springs back. */
 const CONFIRM_MS = 280;
-const CLICK_SWALLOW_MS = 600;
 
 const CHECK_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-
-type Gesture = {
-  id: number;
-  x0: number;
-  y0: number;
-  decided: boolean;
-  dx: number;
-  width: number;
-  armed: boolean;
-};
 
 export function swipeRow(
   node: HTMLElement,
   params: SwipeRowParams
 ): { update(params: SwipeRowParams): void; destroy(): void } {
   let options = params;
-  let gesture: Gesture | null = null;
   let panel: HTMLElement | null = null;
   let iconEl: HTMLElement | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
-  let swallowClick = false;
-  let swallowTimer: ReturnType<typeof setTimeout> | null = null;
-  let savedTouchAction = '';
-  let styled = false;
+  let width = 0;
 
   const sign = () => (options.side === 'leading' ? 1 : -1);
-
-  function applyStyles() {
-    if (styled || options.disabled) return;
-    styled = true;
-    savedTouchAction = node.style.touchAction;
-    node.style.touchAction = 'pan-y pinch-zoom';
-  }
-
-  function restoreStyles() {
-    if (!styled) return;
-    styled = false;
-    node.style.touchAction = savedTouchAction;
-  }
-
-  /** The row's own children: what slides. The panel stays put behind them. */
-  function content(): HTMLElement[] {
-    return Array.from(node.children).filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && child !== panel
-    );
-  }
 
   function ensurePanel(): HTMLElement {
     if (panel) return panel;
@@ -148,7 +111,7 @@ export function swipeRow(
   }
 
   function setOffset(px: number, transition: string) {
-    for (const child of content()) {
+    for (const child of contentChildren(node, panel)) {
       child.style.transition = transition;
       child.style.transform = px === 0 ? '' : `translateX(${px}px)`;
     }
@@ -158,23 +121,8 @@ export function swipeRow(
     }
   }
 
-  function commitDistance(width: number) {
+  function commitDistance() {
     return Math.max(MIN_COMMIT, width * COMMIT_FRACTION);
-  }
-
-  /** The finger's travel, as how far the row shows it: 1:1 to the commit point, then resisted. */
-  function shown(travel: number, width: number) {
-    const commit = commitDistance(width);
-    const t = Math.max(0, travel);
-    return t <= commit ? t : commit + (t - commit) * RESISTANCE;
-  }
-
-  function tick() {
-    try {
-      navigator.vibrate?.(10);
-    } catch {
-      // without a user activation some browsers throw; the swipe matters, not the tick
-    }
   }
 
   function settle(after?: () => void) {
@@ -185,7 +133,7 @@ export function swipeRow(
     settleTimer = setTimeout(
       () => {
         settleTimer = null;
-        for (const child of content()) child.style.transition = '';
+        for (const child of contentChildren(node, panel)) child.style.transition = '';
         if (panel) panel.style.transition = '';
         after?.();
       },
@@ -193,8 +141,7 @@ export function swipeRow(
     );
   }
 
-  function commit(g: Gesture) {
-    swallowClick = true;
+  function commit() {
     if (options.side === 'leading') {
       // The row stays: show that it worked, then spring back.
       if (iconEl) {
@@ -214,7 +161,7 @@ export function swipeRow(
       options.onswipe();
       return;
     }
-    setOffset(-g.width, `transform ${SETTLE_MS}ms ${EASE_OUT}`);
+    setOffset(-width, `transform ${SETTLE_MS}ms ${EASE_OUT}`);
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
       settleTimer = null;
@@ -223,127 +170,39 @@ export function swipeRow(
     }, SETTLE_MS);
   }
 
-  function track(touches: TouchList, id: number): Touch | null {
-    for (const t of touches) if (t.identifier === id) return t;
-    return null;
-  }
-
-  function cancel() {
-    const g = gesture;
-    gesture = null;
-    if (g?.decided) settle();
-  }
-
-  function onTouchStart(e: TouchEvent) {
-    if (gesture) {
-      // A second finger: a pinch or a scroll, not a swipe.
-      cancel();
-      return;
-    }
-    if (options.disabled || e.touches.length !== 1) return;
-    if (settleTimer) return; // still settling from the last one
-    const touch = e.touches[0];
-    // The installed app's edge swipe back owns a touch that starts at the left edge.
-    if (options.side === 'leading' && touch.clientX <= EDGE) return;
-    swallowClick = false;
-    gesture = {
-      id: touch.identifier,
-      x0: touch.clientX,
-      y0: touch.clientY,
-      decided: false,
-      dx: 0,
-      width: node.getBoundingClientRect().width,
-      armed: false
-    };
-  }
-
-  function onTouchMove(e: TouchEvent) {
-    const g = gesture;
-    if (!g) return;
-    const touch = track(e.changedTouches, g.id);
-    if (!touch) return;
-    const dx = touch.clientX - g.x0;
-    const dy = touch.clientY - g.y0;
-    if (!g.decided) {
-      // Ours only when it moves sideways, the right way, before it moves down.
-      const sideways = Math.sign(dx) === sign() && Math.abs(dx) > Math.abs(dy);
-      // iOS settles whether the whole touch may scroll on its first touchmove, so holding the list
-      // still before the gesture decides is only safe for a move that is unmistakably sideways: a
-      // vertical scroll whose first sample jitters a pixel the right way must still scroll.
-      const clearlySideways = dx * sign() >= 4 && Math.abs(dx) >= 2 * Math.abs(dy);
-      if (clearlySideways && e.cancelable) e.preventDefault();
-      if (Math.hypot(dx, dy) < SLOP) return;
-      if (!sideways) {
-        gesture = null;
-        return;
-      }
-      g.decided = true;
-      dressPanel();
-    }
-    if (e.cancelable) e.preventDefault();
-    g.dx = dx;
-    const travel = dx * sign();
-    const armed = travel >= commitDistance(g.width);
-    if (armed !== g.armed) {
-      g.armed = armed;
+  const swipe = createHorizontalSwipe(node, {
+    sign,
+    commitDistance,
+    isDisabled: () => Boolean(options.disabled),
+    isBusy: () => settleTimer !== null,
+    onStart() {
+      width = node.getBoundingClientRect().width;
+    },
+    onDecide: dressPanel,
+    onArmedChange(armed) {
       if (iconEl) iconEl.style.transform = armed ? 'scale(1.15)' : 'scale(0.85)';
-      if (armed) tick();
+      if (armed) vibrateTick();
+    },
+    onMove({ travel, sign: direction }) {
+      setOffset(resistedTravel(travel, commitDistance(), RESISTANCE) * direction, '');
+    },
+    onEnd({ armed, cancelled }) {
+      if (armed && !cancelled) commit();
+      else settle();
+    },
+    onCancel() {
+      settle();
     }
-    setOffset(shown(travel, g.width) * sign(), '');
-  }
-
-  function onTouchEnd(e: TouchEvent) {
-    const g = gesture;
-    if (!g || !track(e.changedTouches, g.id)) return;
-    gesture = null;
-    if (!g.decided) return;
-    swallowClick = true;
-    armSwallowExpiry();
-    if (g.armed && e.type === 'touchend') commit(g);
-    else settle();
-  }
-
-  function armSwallowExpiry() {
-    if (swallowTimer) clearTimeout(swallowTimer);
-    swallowTimer = setTimeout(() => {
-      swallowClick = false;
-      swallowTimer = null;
-    }, CLICK_SWALLOW_MS);
-  }
-
-  function onClick(e: MouseEvent) {
-    if (!swallowClick) return;
-    swallowClick = false;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }
-
-  node.addEventListener('touchstart', onTouchStart, { passive: true });
-  node.addEventListener('touchmove', onTouchMove, { passive: false });
-  node.addEventListener('touchend', onTouchEnd);
-  node.addEventListener('touchcancel', onTouchEnd);
-  node.addEventListener('click', onClick, true);
-  applyStyles();
+  });
 
   return {
     update(next) {
       options = next;
-      if (next.disabled) {
-        cancel();
-        restoreStyles();
-      } else {
-        applyStyles();
-      }
+      swipe.update();
     },
     destroy() {
       if (settleTimer) clearTimeout(settleTimer);
-      if (swallowTimer) clearTimeout(swallowTimer);
-      node.removeEventListener('touchstart', onTouchStart);
-      node.removeEventListener('touchmove', onTouchMove);
-      node.removeEventListener('touchend', onTouchEnd);
-      node.removeEventListener('touchcancel', onTouchEnd);
-      node.removeEventListener('click', onClick, true);
-      restoreStyles();
+      swipe.destroy();
     }
   };
 }
