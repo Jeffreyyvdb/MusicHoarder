@@ -3,9 +3,10 @@ using Microsoft.EntityFrameworkCore;
 namespace MusicHoarder.Api.Persistence;
 
 /// <summary>
-/// Populates <see cref="SongMetadata.NormalizedArtistKey"/> and
-/// <see cref="SongMetadata.NormalizedAlbumKey"/> on rows created before those columns existed.
-/// Runs at startup after migrations in keyset-paged batches; a no-op once every row has both keys.
+/// Populates <see cref="SongMetadata.NormalizedArtistKey"/>,
+/// <see cref="SongMetadata.NormalizedAlbumKey"/>, and
+/// <see cref="SongMetadata.NormalizedArtistCredits"/> on rows created before those columns existed.
+/// Runs at startup after migrations in keyset-paged batches; a no-op once every row has all keys.
 /// </summary>
 public static class SongNormalizedAlbumKeysBackfill
 {
@@ -26,7 +27,7 @@ public static class SongNormalizedAlbumKeysBackfill
         {
             var batch = await db.Songs
                 .IgnoreQueryFilters()
-                .Where(s => s.Id > lastId && (s.NormalizedArtistKey == null || s.NormalizedAlbumKey == null))
+                .Where(s => s.Id > lastId && (s.NormalizedArtistKey == null || s.NormalizedAlbumKey == null || s.NormalizedArtistCredits == null))
                 .OrderBy(s => s.Id)
                 .Take(batchSize)
                 .ToListAsync(ct);

@@ -142,25 +142,61 @@ public class SongMetadata
     /// </summary>
     public string? NormalizedAlbumKey { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Normalized artist-credit keys (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to each
+    /// ';'-separated entry of <see cref="Artists"/>), stored as PostgreSQL <c>text[]</c> with a GIN index
+    /// so artist discography queries can match featured/multi-artist credits in SQL without scanning the library.
+    /// </summary>
+    public string[]? NormalizedArtistCredits { get; private set; } = [];
+
     private void UpdateNormalizedArtistKey() =>
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
 
+    internal static string[] ComputeNormalizedArtistCredits(string? artists)
+    {
+        if (string.IsNullOrWhiteSpace(artists))
+            return [];
+
+        var parts = artists.Split(';');
+        var unique = new HashSet<string>(StringComparer.Ordinal);
+        List<string>? credits = null;
+        foreach (var part in parts)
+        {
+            var normalized = TitleNormalizer.NormalizeForSearch(part);
+            if (normalized.Length > 0 && unique.Add(normalized))
+                (credits ??= new List<string>(parts.Length)).Add(normalized);
+        }
+
+        return credits is null ? [] : credits.ToArray();
+    }
+
     /// <summary>
-    /// Recomputes <see cref="NormalizedArtistKey"/> and <see cref="NormalizedAlbumKey"/> from the
-    /// current raw fields without marking those fields modified, so startup backfill populates legacy
-    /// rows without triggering <c>RebuildOnMetadataChangeInterceptor</c>.
+    /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>, and
+    /// <see cref="NormalizedArtistCredits"/> from the current raw fields without marking those fields
+    /// modified, so startup backfill populates legacy rows without triggering
+    /// <c>RebuildOnMetadataChangeInterceptor</c>.
     /// </summary>
     public void RefreshNormalizedAlbumKeys()
     {
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
         NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(_album);
+        NormalizedArtistCredits = ComputeNormalizedArtistCredits(_artists);
     }
     public string? Title { get; set; }
     public int? Year { get; set; }
     public int? TrackNumber { get; set; }
 
+    private string? _artists;
     /// <summary>Discrete track-artist names, ';'-joined (incl. featured), display order. See <see cref="Metadata.MultiValue"/>.</summary>
-    public string? Artists { get; set; }
+    public string? Artists
+    {
+        get => _artists;
+        set
+        {
+            _artists = value;
+            NormalizedArtistCredits = ComputeNormalizedArtistCredits(value);
+        }
+    }
 
     /// <summary>Per-artist MusicBrainz IDs, ';'-joined, positionally aligned with <see cref="Artists"/>.</summary>
     public string? ArtistMusicBrainzIds { get; set; }
