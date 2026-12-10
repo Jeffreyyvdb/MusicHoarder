@@ -70,6 +70,9 @@
           document
             .querySelector('meta[name="theme-color"]')
             .setAttribute('content', dark ? '#22221f' : '#f3f2ee');
+        } else if (localStorage.getItem('mh:glass') === 'on') {
+          // The Glass theme (#lib/glass/glass-mode), which gives way to the hardware skin.
+          document.documentElement.setAttribute('data-mh-glass', '');
         }
       } catch (_) {}
       // Marks the installed iOS app (the same test as isHomeScreenWebApp + isIosDevice) before the
