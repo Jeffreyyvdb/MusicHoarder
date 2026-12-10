@@ -1453,7 +1453,6 @@ public class WishlistServiceTests
     public async Task SyncSource_DeezerPlaylist_200Tracks_RunsChunkedParallelWithSingleSettingsQueryAndBatchCommits()
     {
         const int trackCount = 200;
-        const int lookupDelayMs = 50;
         var saveCounter = new SaveChangesCountingInterceptor();
         var dbName = Guid.NewGuid().ToString("N");
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -1476,7 +1475,8 @@ public class WishlistServiceTests
         var tracks = Enumerable.Range(0, trackCount)
             .Select(i => new DeezerPlaylistTrack($"d{i:D3}", $"Song {i}", "Artist", "Album", 200_000, null))
             .ToList();
-        var deezer = new DelayedDeezerCatalogService(lookupDelayMs)
+        var barrier = new ConcurrencyBarrier(WishlistService.DeezerMaxConcurrency);
+        var deezer = new DelayedDeezerCatalogService(delayMs: 0, barrier)
         {
             Playlist = new DeezerPlaylistSummary("pl1", "Big Deezer", null, null, trackCount, null, "chk-200"),
             Tracks = tracks,
@@ -1494,7 +1494,6 @@ public class WishlistServiceTests
         var batches = new List<int>();
         var service = CreateService(db, new FakeSpotifyApi(), deezer, isrcResolver);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = await service.SyncSourceAsync(
             Owner,
             source,
@@ -1504,15 +1503,10 @@ public class WishlistServiceTests
                 batches.Add(count);
                 return Task.CompletedTask;
             });
-        sw.Stop();
-
-        var sequentialBaselineMs = Math.Max(trackCount * lookupDelayMs, deezer.CumulativeLookupMs);
-        var speedup = sequentialBaselineMs / Math.Max(1.0, sw.Elapsed.TotalMilliseconds);
 
         Assert.Equal(trackCount, result.Added);
-        Assert.True(speedup >= 2.5, $"Expected >= 2.5x speedup over {sequentialBaselineMs:F0}ms sequential baseline, got {speedup:F2}x ({sw.Elapsed.TotalMilliseconds:F0}ms).");
-        Assert.True(deezer.MaxInFlight > 1 && deezer.MaxInFlight <= WishlistService.DeezerMaxConcurrency,
-            $"Expected bounded parallelism in (1, {WishlistService.DeezerMaxConcurrency}], got {deezer.MaxInFlight}.");
+        Assert.False(barrier.WaitedAlone, $"Expected {WishlistService.DeezerMaxConcurrency} lookups to run at the same time, but they ran one after another.");
+        Assert.Equal(WishlistService.DeezerMaxConcurrency, deezer.MaxInFlight);
         // SpotifySettings queried exactly once via one DI scope for all 200 tracks.
         Assert.Equal(1, scopeFactory.ScopeCount);
         // 200 / 25 = 8 chunk commits + 2 finalization saves (RecordSourceTracksAsync + LastSyncedAtUtc).
@@ -1526,7 +1520,6 @@ public class WishlistServiceTests
     public async Task SyncSource_YouTubePlaylist_60Videos_RunsChunkedParallelWithBatchedPreProbeAndBatchCommits()
     {
         const int videoCount = 60;
-        const int probeDelayMs = 50;
         var saveCounter = new SaveChangesCountingInterceptor();
         var wishlistItemQueries = 0;
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -1554,23 +1547,20 @@ public class WishlistServiceTests
 
         var inFlight = 0;
         var maxInFlight = 0;
-        long cumulativeProbeTicks = 0;
+        var barrier = new ConcurrencyBarrier(WishlistService.YouTubeMaxConcurrency);
         var videos = new FakeYouTubeMetadataResolver
         {
             OnProbe = async _ =>
             {
-                var callSw = System.Diagnostics.Stopwatch.StartNew();
                 var current = Interlocked.Increment(ref inFlight);
                 UpdateMax(ref maxInFlight, current);
                 try
                 {
-                    await Task.Delay(probeDelayMs);
+                    await barrier.ArriveAsync();
                 }
                 finally
                 {
                     Interlocked.Decrement(ref inFlight);
-                    callSw.Stop();
-                    Interlocked.Add(ref cumulativeProbeTicks, callSw.ElapsedTicks);
                 }
             },
         };
@@ -1580,7 +1570,6 @@ public class WishlistServiceTests
         var batches = new List<int>();
         var service = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader, youTubeVideos: videos);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = await service.SyncSourceAsync(
             Owner,
             source,
@@ -1590,16 +1579,10 @@ public class WishlistServiceTests
                 batches.Add(count);
                 return Task.CompletedTask;
             });
-        sw.Stop();
-
-        var cumulativeProbeMs = Volatile.Read(ref cumulativeProbeTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        var sequentialBaselineMs = Math.Max(videoCount * probeDelayMs, cumulativeProbeMs);
-        var speedup = sequentialBaselineMs / Math.Max(1.0, sw.Elapsed.TotalMilliseconds);
 
         Assert.Equal(videoCount, result.Added);
-        Assert.True(speedup >= 2.0, $"Expected >= 2.0x speedup over {sequentialBaselineMs:F0}ms sequential baseline, got {speedup:F2}x ({sw.Elapsed.TotalMilliseconds:F0}ms).");
-        Assert.True(maxInFlight > 1 && maxInFlight <= WishlistService.YouTubeMaxConcurrency,
-            $"Expected bounded parallelism in (1, {WishlistService.YouTubeMaxConcurrency}], got {maxInFlight}.");
+        Assert.False(barrier.WaitedAlone, $"Expected {WishlistService.YouTubeMaxConcurrency} probes to run at the same time, but they ran one after another.");
+        Assert.Equal(WishlistService.YouTubeMaxConcurrency, maxInFlight);
         // 60 / 10 = 6 chunk commits + 2 finalization saves.
         Assert.Equal(6, batches.Count);
         Assert.True(saveCounter.Count <= 8, $"Expected <= 8 SaveChangesAsync calls (batched per chunk), got {saveCounter.Count}.");
@@ -1857,13 +1840,40 @@ public class WishlistServiceTests
             Task.FromResult(SpotifyIsrcLookup.Found($"sp-{isrc}"));
     }
 
-    private sealed class DelayedDeezerCatalogService(int delayMs) : IDeezerCatalogService
+    /// <summary>
+    /// Holds the first <c>size</c> callers until all of them are running at once, then lets everyone through.
+    /// Only concurrent callers get there; run one after another, the first waits out the timeout alone and
+    /// <see cref="WaitedAlone"/> reports it. This proves parallelism without a wall-clock bound, which a busy
+    /// CI runner failed (a 1.62x "speedup" against a 2x floor).
+    /// </summary>
+    private sealed class ConcurrencyBarrier(int size)
+    {
+        private readonly TaskCompletionSource _full = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrived;
+        private int _waitedAlone;
+        public bool WaitedAlone => Volatile.Read(ref _waitedAlone) == 1;
+
+        public async Task ArriveAsync(CancellationToken ct = default)
+        {
+            var arrived = Interlocked.Increment(ref _arrived);
+            if (arrived == size) _full.TrySetResult();
+            if (arrived > size) return;
+            try
+            {
+                await _full.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            }
+            catch (TimeoutException)
+            {
+                Interlocked.Exchange(ref _waitedAlone, 1);
+            }
+        }
+    }
+
+    private sealed class DelayedDeezerCatalogService(int delayMs, ConcurrencyBarrier? barrier = null) : IDeezerCatalogService
     {
         private int _inFlight;
         private int _maxInFlight;
-        private long _cumulativeLookupTicks;
         public int MaxInFlight => Volatile.Read(ref _maxInFlight);
-        public double CumulativeLookupMs => Volatile.Read(ref _cumulativeLookupTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         public DeezerPlaylistSummary? Playlist { get; set; }
         public List<DeezerPlaylistTrack> Tracks { get; set; } = [];
 
@@ -1881,19 +1891,17 @@ public class WishlistServiceTests
 
         public async Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default)
         {
-            var callSw = System.Diagnostics.Stopwatch.StartNew();
             var current = Interlocked.Increment(ref _inFlight);
             UpdateMax(ref _maxInFlight, current);
             try
             {
+                if (barrier is not null) await barrier.ArriveAsync(ct);
                 await Task.Delay(delayMs, ct);
                 return new DeezerCatalogTrack(id, "Title", "Artist", "Album", 2024, 1, 200_000, $"ISRC-{id}");
             }
             finally
             {
                 Interlocked.Decrement(ref _inFlight);
-                callSw.Stop();
-                Interlocked.Add(ref _cumulativeLookupTicks, callSw.ElapsedTicks);
             }
         }
 
