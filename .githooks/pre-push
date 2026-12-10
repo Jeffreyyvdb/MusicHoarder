@@ -37,6 +37,7 @@ declare -A seen_paths=()
 declare -A dotnet_targets=()
 check_compose_drift=0
 check_action_pinning=0
+check_dockerfile_pinning=0
 cs_sln=()
 cs_perf=()
 frontend=()
@@ -99,6 +100,14 @@ for file in "${changed[@]}"; do
       ;;
   esac
 
+  if [[ $file != *.dockerignore ]]; then
+    case "$file" in
+      Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|*.Dockerfile|scripts/check-dockerfile-pinning.sh)
+        check_dockerfile_pinning=1
+        ;;
+    esac
+  fi
+
   if [[ -f $root/$file ]]; then
     case "$file" in
       *.py) python_files+=("$file") ;;
@@ -109,7 +118,7 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
@@ -240,6 +249,10 @@ fi
 
 if ((check_action_pinning)); then
   step action-pinning bash "$root/scripts/check-action-pinning.sh" || true
+fi
+
+if ((check_dockerfile_pinning)); then
+  step dockerfile-pinning bash "$root/scripts/check-dockerfile-pinning.sh" || true
 fi
 
 if ((${#workflows[@]})); then
