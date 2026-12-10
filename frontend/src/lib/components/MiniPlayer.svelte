@@ -11,6 +11,7 @@
     Play,
     Quote,
     Rewind,
+    RotateCw,
     FastForward,
     Volume2,
     VolumeX,
@@ -38,7 +39,13 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration } from '#lib/formatters.ts';
+  import {
+    isPlaybackBusy,
+    playbackStatusLabel,
+    transportPlayAriaLabel
+  } from '#lib/playback-status.ts';
   import {
     blurAfterPointerClick,
     cn,
@@ -68,6 +75,9 @@
   );
 
   const canSeek = $derived(Number.isFinite(playerStore.duration) && playerStore.duration > 0);
+  const playbackStatus = $derived(playerStore.playbackStatus);
+  const isBusy = $derived(isPlaybackBusy(playbackStatus));
+  const statusLabel = $derived(playbackStatusLabel(playbackStatus));
 
   // Apple-Music-style subtitle: "Artist — Album" when the album is known, artist
   // alone otherwise (em dash, matching the macOS now-playing bar).
@@ -84,7 +94,7 @@
     const id = playerStore.currentSong?.id;
     return id == null ? undefined : songsStore.songsById.get(id);
   });
-  const isLiked = $derived(Boolean(librarySong?.likedAtUtc));
+  const isLiked = $derived(librarySong ? Boolean(songsStore.likedAtOf(librarySong)) : false);
   const streamsFromCatalog = $derived(
     playerStore.currentSong !== null && isCatalogSong(playerStore.currentSong)
   );
@@ -373,7 +383,14 @@
                    line of LCD; it styles nothing otherwise. -->
               <span data-mh-lcd class="flex min-w-0 flex-col">
                 <span class="text-subheadline truncate font-semibold">{song.title}</span>
-                <span class="text-footnote text-muted-foreground truncate">{song.artist}</span>
+                <span
+                  class={cn(
+                    'text-footnote truncate',
+                    playbackStatus === 'failed' ? 'text-destructive-text' : 'text-muted-foreground'
+                  )}
+                >
+                  {statusLabel ?? song.artist}
+                </span>
               </span>
               <span class="sr-only"> — Open now playing</span>
             </button>
@@ -388,9 +405,13 @@
           blurAfterPointerClick(e);
           playerStore.togglePlay();
         }}
-        aria-label={playerStore.isPlaying ? 'Pause' : 'Play'}
+        aria-label={transportPlayAriaLabel(playbackStatus)}
       >
-        {#if playerStore.isPlaying}
+        {#if isBusy}
+          <PlaybackSpinner class="size-6" />
+        {:else if playbackStatus === 'failed'}
+          <RotateCw class="size-6" strokeWidth={2} />
+        {:else if playbackStatus === 'playing'}
           <Pause class="size-6" fill="currentColor" strokeWidth={1.5} />
         {:else}
           <Play class="size-6 translate-x-px" fill="currentColor" strokeWidth={1.5} />
@@ -492,9 +513,13 @@
               blurAfterPointerClick(e);
               playerStore.togglePlay();
             }}
-            aria-label={playerStore.isPlaying ? 'Pause' : 'Play'}
+            aria-label={transportPlayAriaLabel(playbackStatus)}
           >
-            {#if playerStore.isPlaying}
+            {#if isBusy}
+              <PlaybackSpinner class="size-5.5" />
+            {:else if playbackStatus === 'failed'}
+              <RotateCw class="size-5.5" strokeWidth={2} />
+            {:else if playbackStatus === 'playing'}
               <Pause class="size-5.5" fill="currentColor" />
             {:else}
               <Play class="size-5.5 translate-x-px" fill="currentColor" />
@@ -555,8 +580,15 @@
                 </span>
                 <span data-mh-lcd class="flex min-w-0 flex-col">
                   <span class="truncate text-[13px] leading-tight font-medium">{song.title}</span>
-                  <span class="text-muted-foreground truncate text-[11px] leading-tight">
-                    {subtitle}
+                  <span
+                    class={cn(
+                      'truncate text-[11px] leading-tight',
+                      playbackStatus === 'failed'
+                        ? 'text-destructive-text'
+                        : 'text-muted-foreground'
+                    )}
+                  >
+                    {statusLabel ?? subtitle}
                   </span>
                 </span>
                 <span class="sr-only"> — Open now playing</span>
@@ -599,6 +631,12 @@
                 class="bg-foreground/45 group-hover/seek:bg-primary group-focus-visible/seek:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                 style="transform: scaleX({progress})"
               ></div>
+              {#if isBusy}
+                <span
+                  aria-hidden="true"
+                  class="mh-buffer-shimmer via-foreground/40 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-transparent to-transparent"
+                ></span>
+              {/if}
             </div>
             <div
               class={cn(
@@ -749,6 +787,9 @@
       </div>
     </div>
   {/if}
+  <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+    {statusLabel ?? ''}
+  </span>
 {/if}
 
 <style>

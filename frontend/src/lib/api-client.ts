@@ -308,11 +308,15 @@ export function spotifyAddedTime(s: ApiSong): number {
  * earlier `spotifyAddedAtUtc` is the real like moment, so it wins — same rule as
  * {@link songAddedIso}, and hearts you clicked here (no Spotify save, or a later one) are untouched.
  */
-export function songLikedTime(s: ApiSong): number {
-  if (!s.likedAtUtc) return 0;
+export function songLikedTime(
+  s: ApiSong,
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): number {
+  const likedAt = likedAtOf(s);
+  if (!likedAt) return 0;
   // The Liked Songs date first: a collected playlist's add date is not a like moment, so it must not
   // be allowed to pull a song's "when did I like this" earlier than it really was.
-  const iso = oldestIso([s.spotifyLikedAtUtc ?? s.spotifyAddedAtUtc, s.likedAtUtc]);
+  const iso = oldestIso([s.spotifyLikedAtUtc ?? s.spotifyAddedAtUtc, likedAt]);
   const ms = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(ms) ? 0 : ms;
 }
@@ -957,9 +961,13 @@ export function sortAlbumsByLastPlayed(
 }
 
 /** Songs ordered by most recently liked first — the Overview's "Favourite tracks" shelf. */
-export function sortSongsByRecentlyLiked(songs: readonly ApiSong[]): ApiSong[] {
+export function sortSongsByRecentlyLiked(
+  songs: readonly ApiSong[],
+  // The row's own stamp goes stale on a local like; a caller that knows of overrides says so.
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): ApiSong[] {
   return songs
-    .map((song) => ({ song, at: Date.parse(song.likedAtUtc ?? '') }))
+    .map((song) => ({ song, at: Date.parse(likedAtOf(song) ?? '') }))
     .sort((a, b) => b.at - a.at)
     .map((d) => d.song);
 }
@@ -4139,12 +4147,13 @@ export async function fetchWishlist(
   status?: WishlistItemStatus,
   offset = 0,
   limit = 50,
-  source?: WishlistSourceFilter
+  source?: WishlistSourceFilter,
+  signal?: AbortSignal
 ): Promise<WishlistItemsResponse> {
   const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   if (status) params.set('status', status);
   if (source) params.set('source', source);
-  return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`);
+  return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`, { signal });
 }
 
 export interface AlbumCompletionRunResult {

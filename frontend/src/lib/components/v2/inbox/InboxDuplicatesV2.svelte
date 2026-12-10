@@ -22,6 +22,7 @@
   import { publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { formatFileSize, formatDuration, formatBitrate } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -49,6 +50,11 @@
   let error = $state<string | null>(null);
   let acting = $state(false);
   let actionError = $state<string | null>(null);
+  let queueContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => queueContainer,
+    items: () => groupIds
+  });
 
   // Invoke via untrack() so this effect tracks `loading`/`groups` only, not the
   // `oncount` prop identity — see the note in InboxTagReviewV2 for why tracking
@@ -100,6 +106,7 @@
     undoneMessage: string
   ) {
     if (acting) return;
+    queueFocus.capture({ itemKey: group.groupId });
     try {
       acting = true;
       actionError = null;
@@ -130,6 +137,7 @@
       actionError = err instanceof Error ? err.message : 'Failed to resolve the duplicate group';
     } finally {
       acting = false;
+      await queueFocus.restore();
     }
   }
 
@@ -289,6 +297,7 @@
     size="icon"
     aria-label="Refresh duplicates"
     title="Refresh"
+    data-queue-fallback=""
     onclick={() => void load()}
   >
     <RefreshCw />
@@ -333,7 +342,11 @@
   {#if selectedGroup}
     {@const head = groupLabel(selectedGroup)}
     <!-- ── Phone: the pushed cluster, one section per copy ───────────────────────── -->
-    <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
+    <div
+      bind:this={queueContainer}
+      data-queue-root=""
+      class="bg-background-grouped flex min-h-0 flex-1 flex-col"
+    >
       <ScrollArea
         bind:viewportRef={detailScroller}
         class="min-h-0 flex-1"
@@ -362,7 +375,13 @@
                 dprCap={3}
               />
               <div class="min-w-0 flex-1">
-                <h2 class="text-headline line-clamp-2 break-words">{head.title}</h2>
+                <h2
+                  tabindex="-1"
+                  data-queue-detail-heading=""
+                  class="text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden"
+                >
+                  {head.title}
+                </h2>
                 <p class="text-subheadline text-muted-foreground truncate">{head.artist}</p>
                 <div class="mt-1">{@render confidenceBadge(selectedGroup)}</div>
               </div>
@@ -408,7 +427,7 @@
                 {m.sourcePath}
               </div>
               {#if !m.isKeeper}
-                <GroupedList.Row disabled={acting} onclick={() => keep(selectedGroup, m.id)}>
+                <GroupedList.Row busy={acting} onclick={() => keep(selectedGroup, m.id)}>
                   <span class="text-body text-primary">Keep this one</span>
                 </GroupedList.Row>
               {/if}
@@ -431,7 +450,8 @@
         <Button
           variant="ghost"
           class="text-body h-11 rounded-full px-3"
-          disabled={acting}
+          busy={acting}
+          data-queue-focus="dismiss"
           onclick={() => dismiss(selectedGroup)}
         >
           <Unlink class="hidden size-5 in-data-tight:block" aria-hidden="true" />
@@ -439,7 +459,8 @@
         </Button>
         <Button
           class="text-headline ml-auto h-11 gap-1.5 rounded-full px-3.5 in-data-tight:min-w-0 in-data-tight:shrink"
-          disabled={acting}
+          busy={acting}
+          data-queue-focus="keep-recommended"
           onclick={() => keep(selectedGroup, selectedGroup.keeper.id)}
         >
           {#if acting}<Loader2 class="size-5 animate-spin" />{/if}
@@ -449,7 +470,7 @@
     </div>
   {:else}
     <!-- ── Phone: the list of clusters ───────────────────────────────────────────── -->
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
       <ScrollArea
         bind:viewportRef={listScroller}
         class="min-h-0 flex-1"
@@ -472,7 +493,7 @@
   {/if}
 {:else}
   <!-- ── Desktop: list pane + detail pane ──────────────────────────────────────────── -->
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
     <PageToolbarV2
       title="Duplicate tracks"
       meta={loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`}
@@ -511,7 +532,13 @@
             >
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <h2 class="text-[14px] font-semibold">Duplicate group</h2>
+                  <h2
+                    tabindex="-1"
+                    data-queue-detail-heading=""
+                    class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
+                  >
+                    Duplicate group
+                  </h2>
                   {@render confidenceBadge(selectedGroup)}
                 </div>
                 <div class="text-muted-foreground truncate text-[12px]">
@@ -555,7 +582,7 @@
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={acting}
+                          busy={acting}
                           onclick={() => keep(selectedGroup, m.id)}
                         >
                           Keep this one
@@ -611,7 +638,8 @@
             >
               <Button
                 size="sm"
-                disabled={acting}
+                busy={acting}
+                data-queue-focus="keep-recommended"
                 onclick={() => keep(selectedGroup, selectedGroup.keeper.id)}
               >
                 {#if acting}<Loader2 class="mr-1 size-3.5 animate-spin" />{/if}
@@ -620,7 +648,8 @@
               <Button
                 variant="outline"
                 size="sm"
-                disabled={acting}
+                busy={acting}
+                data-queue-focus="dismiss"
                 onclick={() => dismiss(selectedGroup)}
               >
                 Not duplicates

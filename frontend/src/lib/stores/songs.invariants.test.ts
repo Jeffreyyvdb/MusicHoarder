@@ -248,9 +248,9 @@ async function run(sequence: Event[]): Promise<Outcome> {
           );
       }
       const row = songsStore.songs.find((r) => r.id === 1);
-      if (row && Boolean(row.likedAtUtc) !== s.liked && sequence.includes('like'))
+      if (row && Boolean(songsStore.likedAtOf(row)) !== s.liked && sequence.includes('like'))
         s.violations.push(
-          `LIKE: heart shows ${Boolean(row.likedAtUtc)} while the server holds ${s.liked}`
+          `LIKE: heart shows ${Boolean(songsStore.likedAtOf(row))} while the server holds ${s.liked}`
         );
     }
   }

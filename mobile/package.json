@@ -7,6 +7,7 @@
     "plugin"
   ],
   "scripts": {
+    "check": "tsc --noEmit",
     "sync": "node scripts/prepare-www.mjs && cap sync",
     "open:ios": "cap open ios",
     "open:android": "cap open android"
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.0.0",
+    "@types/node": "^26.6.5",
     "typescript": "^5.7.0"
   }
 }

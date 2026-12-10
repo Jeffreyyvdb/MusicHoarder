@@ -14,6 +14,7 @@
     SkipForward
   } from '@lucide/svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
   import {
     fetchReviewQueue,
@@ -99,7 +100,13 @@
 
   // Bulk-approve: approves every NeedsReview row at/above the chosen confidence.
   let bulkOpen = $state(false);
+  let bulkConfirming = false;
   let bulkThreshold = $state(0.9);
+  let queueContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => queueContainer,
+    items: () => orderedIds
+  });
   const BULK_THRESHOLDS = [0.95, 0.9, 0.85, 0.8, 0.75] as const;
   function countAtOrAbove(threshold: number): number {
     return tracks.filter((t) => t.matchConfidence != null && t.matchConfidence >= threshold).length;
@@ -356,6 +363,7 @@
   async function handleAccept() {
     const track = selectedTrack;
     if (!track || actionLoading) return;
+    queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
       error = null;
@@ -374,6 +382,7 @@
       error = err instanceof Error ? err.message : 'Failed to accept track';
     } finally {
       actionLoading = false;
+      await queueFocus.restore();
     }
   }
 
@@ -395,6 +404,7 @@
   async function handleReject() {
     const track = selectedTrack;
     if (!track || actionLoading) return;
+    queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
       error = null;
@@ -411,6 +421,7 @@
       error = err instanceof Error ? err.message : 'Failed to reject track';
     } finally {
       actionLoading = false;
+      await queueFocus.restore();
     }
   }
 
@@ -445,10 +456,12 @@
 
   async function handleBulkApprove() {
     if (actionLoading) return;
+    queueFocus.capture({ force: true });
     try {
       actionLoading = true;
       error = null;
       const res = await bulkApprove(bulkThreshold);
+      bulkConfirming = true;
       bulkOpen = false;
       toast.success(
         `Approved ${res.approvedCount} track${res.approvedCount === 1 ? '' : 's'}` +
@@ -456,10 +469,12 @@
       );
       await loadQueue();
     } catch (err) {
+      bulkConfirming = false;
       error = err instanceof Error ? err.message : 'Failed to bulk approve';
       toast.error(error);
     } finally {
       actionLoading = false;
+      await queueFocus.restore();
     }
   }
 
@@ -628,7 +643,8 @@
     variant="outline"
     size="sm"
     class="h-8 gap-1.5 px-2.5"
-    disabled={actionLoading || tracks.length === 0}
+    disabled={tracks.length === 0}
+    busy={actionLoading}
     onclick={() => (bulkOpen = true)}
   >
     <CheckCheck class="size-4" />
@@ -639,6 +655,7 @@
     size="icon"
     aria-label="Refresh review queue"
     title="Refresh"
+    data-queue-fallback=""
     onclick={() => void loadQueue()}
   >
     <RefreshCw />
@@ -709,7 +726,11 @@
 {#if compact}
   {#if compactDetail && selectedTrack && banner && original && guess}
     <!-- ── Phone: the pushed detail, a grouped form ──────────────────────────────── -->
-    <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
+    <div
+      bind:this={queueContainer}
+      data-queue-root=""
+      class="bg-background-grouped flex min-h-0 flex-1 flex-col"
+    >
       <ScrollArea
         bind:viewportRef={detailScroller}
         class="min-h-0 flex-1"
@@ -740,8 +761,10 @@
               />
               <div class="min-w-0 flex-1">
                 <h2
+                  tabindex="-1"
+                  data-queue-detail-heading=""
                   class={cn(
-                    'text-headline line-clamp-2 break-words',
+                    'text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden',
                     original.titleFromFilename && 'font-mono'
                   )}
                 >
@@ -811,7 +834,8 @@
           variant="ghost"
           class="text-destructive-text hover:text-destructive-text text-body h-11 rounded-full px-4 in-data-tight:px-3"
           onclick={handleReject}
-          disabled={actionLoading}
+          busy={actionLoading}
+          data-queue-focus="reject"
         >
           <X class="hidden size-5 in-data-tight:block" aria-hidden="true" />
           <span class="in-data-tight:sr-only">Reject</span>
@@ -820,7 +844,8 @@
           variant="ghost"
           class="text-body h-11 rounded-full px-4 in-data-tight:px-3"
           onclick={handleSkip}
-          disabled={actionLoading}
+          busy={actionLoading}
+          data-queue-focus="skip"
         >
           <SkipForward class="hidden size-5 in-data-tight:block" aria-hidden="true" />
           <span class="in-data-tight:sr-only">Skip</span>
@@ -828,7 +853,8 @@
         <Button
           class="text-headline ml-auto h-11 gap-1.5 rounded-full px-5 in-data-tight:min-w-0 in-data-tight:shrink"
           onclick={handleAccept}
-          disabled={actionLoading}
+          busy={actionLoading}
+          data-queue-focus="accept"
         >
           {#if actionLoading}<Loader2 class="size-5 animate-spin" />{:else}<Check
               class="size-5"
@@ -840,7 +866,7 @@
     </div>
   {:else}
     <!-- ── Phone: the queue list ─────────────────────────────────────────────────── -->
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
       <ScrollArea
         bind:viewportRef={listScroller}
         class="min-h-0 flex-1 [--mh-subheader-h:calc(20px_+_18px_*_var(--mh-dt,1))]"
@@ -860,7 +886,7 @@
   {/if}
 {:else}
   <!-- ── Desktop: list pane + detail pane ──────────────────────────────────────────── -->
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
     <PageToolbarV2
       title="Tag review"
       meta={queueMeta}
@@ -912,8 +938,10 @@
                 <div class="text-muted-foreground text-[11px]">Original file</div>
                 <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
                   <h2
+                    tabindex="-1"
+                    data-queue-detail-heading=""
                     class={cn(
-                      'my-0.5 max-w-full min-w-0 truncate text-[20px] font-semibold tracking-tight',
+                      'focus-visible:ring-ring my-0.5 max-w-full min-w-0 truncate rounded-sm text-[20px] font-semibold tracking-tight focus-visible:ring-2 focus-visible:outline-hidden',
                       original.titleFromFilename && 'font-mono text-[16px]'
                     )}
                   >
@@ -1090,7 +1118,8 @@
                 <Button
                   variant="outline"
                   onclick={handleReject}
-                  disabled={actionLoading}
+                  busy={actionLoading}
+                  data-queue-focus="reject"
                   class="text-destructive-text hover:text-destructive-text gap-1.5"
                 >
                   {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<X
@@ -1098,9 +1127,18 @@
                     />{/if}
                   Reject
                 </Button>
-                <Button variant="outline" onclick={handleSkip} disabled={actionLoading}>Skip</Button
+                <Button
+                  variant="outline"
+                  onclick={handleSkip}
+                  busy={actionLoading}
+                  data-queue-focus="skip">Skip</Button
                 >
-                <Button onclick={handleAccept} disabled={actionLoading} class="gap-1.5">
+                <Button
+                  onclick={handleAccept}
+                  busy={actionLoading}
+                  data-queue-focus="accept"
+                  class="gap-1.5"
+                >
                   {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<Check
                       class="size-3.5"
                       strokeWidth={2}
@@ -1121,18 +1159,24 @@
      dialog on desktop, the same content. -->
 <BottomSheet.Root
   bind:open={bulkOpen}
+  onCloseAutoFocus={(e) => {
+    if (!bulkConfirming) return;
+    bulkConfirming = false;
+    e.preventDefault();
+  }}
   title="Bulk approve"
   description="Approves every track whose top match is at or above the chosen confidence, applying its winning candidate. This writes to the library and can’t be undone in bulk."
 >
   {#snippet leading()}
-    <BottomSheet.Action disabled={actionLoading} onclick={() => (bulkOpen = false)}
+    <BottomSheet.Action busy={actionLoading} onclick={() => (bulkOpen = false)}
       >Cancel</BottomSheet.Action
     >
   {/snippet}
   {#snippet trailing()}
     <BottomSheet.Action
       prominent
-      disabled={actionLoading || bulkAffectedCount === 0}
+      disabled={bulkAffectedCount === 0}
+      busy={actionLoading}
       onclick={() => void handleBulkApprove()}
     >
       {#if actionLoading}<Loader2 class="size-4 animate-spin" />{/if}

@@ -25,6 +25,8 @@ ruff format sidecars/spotiflac invariants tools/yetracker-import          # auto
 mypy sidecars/spotiflac invariants tools/yetracker-import                 # Python type check (matches CI)
 python -m unittest discover -s sidecars/spotiflac -p "test_*.py"          # spotiflac sidecar unit tests
 cd perf && bun run check && bun run test                          # perf type check + unit tests
+cd mobile && bun run check                                        # Capacitor config TypeScript check
+cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `cd mobile && bun run sync`)
 cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest  # Android native audio plugin unit tests (run `cd mobile && bun run sync` first)
 cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' shared module unit tests (macOS/Xcode)
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys

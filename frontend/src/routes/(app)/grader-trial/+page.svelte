@@ -15,6 +15,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import * as Table from '#lib/components/ui/table/index.js';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
@@ -48,6 +49,7 @@
     usd
   } from '#lib/grader-trial.ts';
   import { cn } from '#lib/utils.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
 
   // The grader trial: the chat grader and the decision models (Jev) grade the same dossiers, the
   // decision models in shadow. This page shows what the trial has measured and asks for the one
@@ -63,6 +65,11 @@
   /** Per queue item: the "no source supports this identity" box, ticked before pressing Wrong. */
   let unsupported = $state<Record<string, boolean>>({});
   let saving = $state<string | null>(null);
+  let labelSectionEl = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => labelSectionEl,
+    items: () => queue.map(key)
+  });
 
   async function load() {
     // A tab switch mid-load must not let the slower, older kind land on the newer tab.
@@ -129,6 +136,8 @@
 
   async function label(item: GraderTrialQueueItem, value: GraderTrialLabelValue) {
     const k = key(item);
+    if (saving === k) return;
+    queueFocus.capture({ itemKey: k });
     saving = k;
     try {
       await saveGraderTrialLabel(item, kind, value, value === 'wrong' && !!unsupported[k]);
@@ -150,6 +159,7 @@
       });
     } finally {
       saving = null;
+      await queueFocus.restore();
     }
   }
 
@@ -172,6 +182,7 @@
           ? null
           : undefined
   );
+  const tabIdPrefix = $props.id();
 </script>
 
 {#snippet answer(a: GraderTrialAnswer, title: string)}
@@ -216,6 +227,7 @@
       ]}
       activeTab={kind}
       onselectTab={selectKind}
+      {tabIdPrefix}
     >
       {#snippet actions()}
         <Button
@@ -258,6 +270,7 @@
     </PageToolbarV2>
 
     <div
+      {...tabpanelProps(tabIdPrefix, kind)}
       class="mx-auto flex w-full max-w-4xl flex-col gap-7 pt-2 pb-(--mh-content-pad) md:gap-6 md:px-7 md:pt-6"
     >
       {#if status && !status.configured}
@@ -511,18 +524,24 @@
         {/each}
 
         <GroupedList.Section
+          bind:ref={labelSectionEl}
+          data-queue-root=""
           headingLevel={2}
           header="Label"
           footer={`Is this ${kind}'s metadata right? ${report.labels.disagreementsLabelled} of ${report.labels.disagreements} disagreements and ${report.labels.agreementsLabelled} of ${report.labels.agreements} agreements labelled. About 200 labels is enough.`}
         >
           {#if queue.length === 0}
-            <p class="text-body text-muted-foreground px-4 py-8 text-center md:text-sm">
+            <p
+              tabindex="-1"
+              data-queue-empty=""
+              class="text-body text-muted-foreground focus-visible:ring-ring rounded-sm px-4 py-8 text-center focus-visible:ring-2 focus-visible:outline-hidden md:text-sm"
+            >
               Nothing to label right now.
             </p>
           {:else}
             {#each queue as item (key(item))}
               {@const k = key(item)}
-              <div class="flex flex-col gap-3 px-4 py-3.5">
+              <div data-queue-item={k} class="flex flex-col gap-3 px-4 py-3.5">
                 <div class="flex min-w-0 items-baseline justify-between gap-3">
                   <a href={subjectHref(item)} class="min-w-0 hover:underline">
                     <span class="text-body block truncate font-medium md:text-sm">
@@ -546,19 +565,22 @@
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={saving === k}
+                    busy={saving === k}
+                    data-queue-focus="right"
                     onclick={() => label(item, 'right')}>Right</Button
                   >
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={saving === k}
+                    busy={saving === k}
+                    data-queue-focus="wrong"
                     onclick={() => label(item, 'wrong')}>Wrong</Button
                   >
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={saving === k}
+                    busy={saving === k}
+                    data-queue-focus="unsure"
                     onclick={() => label(item, 'unsure')}>Unsure</Button
                   >
                   {#if kind === 'song'}

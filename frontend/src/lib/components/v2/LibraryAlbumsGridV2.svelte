@@ -99,12 +99,6 @@
     });
   }
 
-  function playFirst(album: AlbumSummary, e: MouseEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    playAlbum(album);
-  }
-
   // ── tile menu ─────────────────────────────────────────────────────────────
   // One menu for the whole grid, anchored at the finger (or pointer) of whichever tile opened it,
   // the way an iOS context menu grows out of the thing held.
@@ -129,11 +123,17 @@
   }
   /** The tile link under a long-press point (the hold is on its inner box). */
   function tileOf(point: LongPressPoint): HTMLElement | null {
-    return document.elementFromPoint(point.x, point.y)?.closest<HTMLElement>('a[href]') ?? null;
+    const el = document.elementFromPoint(point.x, point.y);
+    return (
+      el?.closest<HTMLElement>('a[href]') ??
+      el?.closest<HTMLElement>('[data-album-tile]')?.querySelector<HTMLElement>('a[href]') ??
+      null
+    );
   }
   function onTileContextMenu(e: MouseEvent, album: AlbumSummary) {
     e.preventDefault();
-    const tile = e.currentTarget as HTMLElement;
+    const wrapper = e.currentTarget as HTMLElement;
+    const tile = wrapper.querySelector<HTMLElement>('a[href]') ?? wrapper;
     // The keyboard's Menu key (or Shift+F10) sends a contextmenu with no pointer position: open it
     // under the tile's art instead of at the corner of the window.
     if (e.clientX === 0 && e.clientY === 0) {
@@ -266,78 +266,94 @@
 
 {#snippet tile(album: AlbumSummary, shelf: boolean, filled: boolean, deferred: boolean)}
   {@const badge = filled ? badgeFor(album) : null}
-  <a
-    href={hrefFor(album)}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    data-album-tile=""
     data-album-key={shelf ? undefined : album.key}
     oncontextmenu={menu ? (e) => onTileContextMenu(e, album) : undefined}
     class={cn(
-      'group focus-visible:ring-ring flex flex-col rounded-lg focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden',
+      'group relative flex flex-col rounded-lg',
       shelf
         ? 'w-[150px] shrink-0 snap-start md:w-[168px]'
         : 'p-1 transition-transform hover:-translate-y-0.5',
       !shelf && deferred && 'mh-deferred-tile'
     )}
-    aria-label={`Open album ${album.title} by ${album.artist}`}
   >
-    {#if !filled}
-      <!-- Not built yet (see `builtKeys`): the link is already a working tile of the right size. -->
-      <div class="flex flex-col gap-2">
-        <div class="bg-muted aspect-square w-full rounded-lg" aria-hidden="true"></div>
-        {#if searchablePlaceholders.current}
-          {@render tileMeta(album)}
-        {:else}
-          <div class="h-9" aria-hidden="true"></div>
-        {/if}
-      </div>
-    {:else}
-      <!-- The hold (and its 97% press feedback) lives on this inner box, not on the link: on a shelf
-         the link is the snap target, and scaling it made Chromium re-snap the row, which read as
-         a scroll and cancelled the hold on the first tile. -->
-      <div
-        class="flex flex-col gap-2"
-        use:longpress={{
-          onlongpress: (p) => openMenu(album, p, tileOf(p)),
-          disabled: !menu
-        }}
-      >
-        <div class="relative">
-          <Cover
-            eager
-            artist={album.artist}
-            title={album.title}
-            coverUrl={album.coverUrl}
-            size={176}
-            corner={8}
-            interactive
-            class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
-          />
-          {#if badge}
-            <span
-              role="img"
-              aria-label={badge.label}
-              title={badge.label}
-              class={cn(
-                'absolute top-1.5 left-1.5 grid size-2.5 place-items-center rounded-full ring-2 ring-black/35',
-                badge.kind === 'wrong' && 'border-destructive bg-destructive/30 border-2',
-                badge.kind === 'localOnly' && 'border-2 border-white/80 bg-transparent'
-              )}
-            ></span>
+    <a
+      href={hrefFor(album)}
+      aria-label={`Open album ${album.title} by ${album.artist}`}
+      class="focus-visible:ring-ring flex flex-col rounded-lg after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+    >
+      {#if !filled}
+        <!-- Not built yet (see `builtKeys`): the link is already a working tile of the right size. -->
+        <div class="flex flex-col gap-2">
+          <div class="bg-muted aspect-square w-full rounded-lg" aria-hidden="true"></div>
+          {#if searchablePlaceholders.current}
+            {@render tileMeta(album)}
+          {:else}
+            <div class="h-9" aria-hidden="true"></div>
           {/if}
-          <!-- Desktop only: a hover play button. A phone has no hover, so there the tile's single
-           action is opening the album (Play lives on the album page and in the hold menu). -->
-          <button
-            type="button"
-            aria-label={`Play ${album.title}`}
-            onclick={(e) => playFirst(album, e)}
-            class="bg-primary text-primary-foreground absolute right-2 bottom-2 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 pointer-coarse:hidden"
-          >
-            <Play class="size-4" fill="currentColor" />
-          </button>
         </div>
-        {@render tileMeta(album)}
+      {:else}
+        <!-- The hold (and its 97% press feedback) lives on this inner box, not on the outer tile:
+             on a shelf the tile is the snap target, and scaling it made Chromium re-snap the row,
+             which read as a scroll and cancelled the hold on the first tile. -->
+        <div
+          class="flex flex-col gap-2"
+          use:longpress={{
+            onlongpress: (p) => openMenu(album, p, tileOf(p)),
+            disabled: !menu
+          }}
+        >
+          <div class="relative">
+            <Cover
+              eager
+              artist={album.artist}
+              title={album.title}
+              coverUrl={album.coverUrl}
+              size={176}
+              corner={8}
+              interactive
+              class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] group-hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:group-hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
+            />
+            {#if badge}
+              <span
+                role="img"
+                aria-label={badge.label}
+                title={badge.label}
+                class={cn(
+                  'absolute top-1.5 left-1.5 grid size-2.5 place-items-center rounded-full ring-2 ring-black/35',
+                  badge.kind === 'wrong' && 'border-destructive bg-destructive/30 border-2',
+                  badge.kind === 'localOnly' && 'border-2 border-white/80 bg-transparent'
+                )}
+              ></span>
+            {/if}
+          </div>
+          {@render tileMeta(album)}
+        </div>
+      {/if}
+    </a>
+    {#if filled}
+      <!-- Desktop only: a hover play button. Sibling of the album link (never nested inside <a>),
+           placed in an aspect-square overlay matching the cover box so corner alignment stays
+           fixed even when edition metadata adds a third text line. -->
+      <div
+        class={cn(
+          'pointer-events-none absolute aspect-square',
+          shelf ? 'inset-x-0 top-0' : 'inset-x-1 top-1'
+        )}
+      >
+        <button
+          type="button"
+          aria-label={`Play ${album.title}`}
+          onclick={() => playAlbum(album)}
+          class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
+        >
+          <Play class="size-4" fill="currentColor" />
+        </button>
       </div>
     {/if}
-  </a>
+  </div>
 {/snippet}
 
 {#if isLoading && albums.length === 0}

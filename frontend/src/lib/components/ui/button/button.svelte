@@ -5,7 +5,7 @@
 
   export const buttonVariants = tv(
     {
-      base: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 active:not-aria-[haspopup]:scale-[0.97] aria-invalid:ring-3 [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[120ms] ease-out focus-visible:outline-hidden select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+      base: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 active:not-aria-[haspopup]:scale-[0.97] aria-invalid:ring-3 [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[120ms] ease-out focus-visible:outline-hidden select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
       variants: {
         variant: {
           // Prominent (iOS "filled"): the one or two most likely actions in a view.
@@ -77,6 +77,12 @@
     WithElementRef<HTMLAnchorAttributes> & {
       variant?: ButtonVariant;
       size?: ButtonSize;
+      /**
+       * In-flight async action state: keeps the button focusable with `aria-disabled="true"` and
+       * `aria-busy="true"` instead of native `disabled`, so the browser does not drop focus to
+       * `document.body` while the request runs.
+       */
+      busy?: boolean;
     };
 </script>
 
@@ -89,9 +95,16 @@
     href = undefined,
     type = 'button',
     disabled,
+    busy = false,
+    onclick,
     children,
     ...restProps
   }: ButtonProps = $props();
+
+  function suppressClick(event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 </script>
 
 {#if href}
@@ -100,10 +113,12 @@
     data-slot="button"
     data-variant={variant}
     class={cn(buttonVariants({ variant, size }), className)}
-    href={disabled ? undefined : href}
-    aria-disabled={disabled}
-    role={disabled ? 'link' : undefined}
-    tabindex={disabled ? -1 : undefined}
+    href={disabled || busy ? undefined : href}
+    aria-disabled={disabled || busy ? 'true' : undefined}
+    aria-busy={busy ? 'true' : undefined}
+    role={disabled && !busy ? 'link' : undefined}
+    tabindex={disabled && !busy ? -1 : undefined}
+    onclick={disabled || busy ? suppressClick : onclick}
     {...restProps}
   >
     {@render children?.()}
@@ -115,7 +130,10 @@
     data-variant={variant}
     class={cn(buttonVariants({ variant, size }), className)}
     {type}
-    {disabled}
+    disabled={busy ? undefined : disabled}
+    aria-disabled={busy ? 'true' : undefined}
+    aria-busy={busy ? 'true' : undefined}
+    onclick={busy ? suppressClick : onclick}
     {...restProps}
   >
     {@render children?.()}

@@ -226,7 +226,7 @@ describe('the skin contract', () => {
       }
       :root[data-mh-skin='hardware'] [data-x]:not([data-mh-decor]) { opacity: 0; }
       [data-skin='hardware'] [data-mh-video-key] { & > small { font-size: 0; } }
-      :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button'] {
+      :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='listitem'] {
         grid-template-columns: 40px 1fr;
       }
       :root[data-mh-skin='hardware'] [data-slot='button'] { pointer-events: none; }
@@ -250,7 +250,7 @@ describe('the skin contract', () => {
         `fixture.css:11 hides ":root[data-mh-skin='hardware'] [data-slot='button']"`,
         `fixture.css:12 hides ":root[data-mh-skin='hardware'] [data-slot='badge']"`,
         `fixture.css:16 hides "[data-skin='hardware'] [data-kit='lcd-body']"`,
-        `fixture.css:9 sets grid-template-columns on ":root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button']". TrackList's GRID is the only definition of the tracks table; a skin that needs room changes type or spacing, never the columns.`
+        `fixture.css:9 sets grid-template-columns on ":root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='listitem']". TrackList's GRID is the only definition of the tracks table; a skin that needs room changes type or spacing, never the columns.`
       ].sort()
     );
   });
