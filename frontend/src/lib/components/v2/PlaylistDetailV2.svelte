@@ -6,6 +6,7 @@
     FolderDown,
     ListVideo,
     Loader2,
+    Menu,
     Pencil,
     Play,
     Trash2
@@ -48,6 +49,15 @@
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
   import { createPlaylistPagination } from './playlist-pagination.svelte.ts';
+  import {
+    applyPendingOrder,
+    computePlaylistReorder,
+    createPlaylistReorderQueue,
+    formatPlaylistMoveAnnouncement,
+    playlistReorderBounds,
+    playlistRowMoveCapabilities,
+    type PendingPlaylistOrder
+  } from './playlist-reorder.ts';
 
   // A playlist's page (/playlists/[id]): the album page's shape — cover, name, Play / Shuffle — over
   // the songs in play order. A synced playlist lists its own tracks first, then "Added here"; only
@@ -67,6 +77,7 @@
 
   const playlist = $derived(playlistsStore.byId.get(id) ?? null);
   let pendingRemoval = $state(new Set<string>());
+  let pendingOrder = $state<PendingPlaylistOrder | null>(null);
   const removalKey = (playlistId: number, songId: number) => `${playlistId}:${songId}`;
   function setPendingRemoval(key: string, pending: boolean) {
     const next = new Set(pendingRemoval);
@@ -76,10 +87,13 @@
   }
 
   const allSongs = $derived(playlist ? playlistSongs(playlist, songsStore.songsById) : []);
+  const orderedSongs = $derived(
+    playlist ? applyPendingOrder(allSongs, pendingOrder, playlist.id) : []
+  );
   const songs = $derived(
     !playlist || pendingRemoval.size === 0
-      ? allSongs
-      : allSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
+      ? orderedSongs
+      : orderedSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
   );
   const isLoadingPlaylist = $derived(
     !playlist && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
@@ -140,6 +154,172 @@
     return () => observer.disconnect();
   });
   const visible = $derived(songs.slice(0, pagination.shown));
+  const reorderBounds = $derived(playlistReorderBounds(playlist, songs, visible.length));
+
+  // ── Reorder (drag, keyboard & menu) ─────────────────────────────────────────
+  const reorderQueue = createPlaylistReorderQueue(
+    (playlistId, songIds) => playlistsStore.reorder(playlistId, songIds),
+    {
+      setPending: (next) => {
+        pendingOrder = next;
+      },
+      getPending: () => pendingOrder,
+      onError: (err) => {
+        toast.error('Couldn’t reorder playlist', {
+          description: err instanceof Error ? err.message : undefined
+        });
+      }
+    }
+  );
+
+  let scroller = $state<HTMLElement | null>(null);
+  let drag = $state<{
+    pos: number;
+    start: number;
+    end: number;
+    pointerId: number;
+    y0: number;
+    scroll0: number;
+    clientY: number;
+    rowH: number;
+  } | null>(null);
+
+  /** Bumped when an edge scroll moves the list under a still finger (scrollTop is not reactive). */
+  let scrollTick = $state(0);
+  /** How far the dragged row has travelled: the finger, plus what the list scrolled under it. */
+  const dragDy = $derived.by(() => {
+    void scrollTick;
+    return drag ? drag.clientY - drag.y0 + ((scroller?.scrollTop ?? 0) - drag.scroll0) : 0;
+  });
+  const dragTarget = $derived.by(() => {
+    if (!drag) return -1;
+    const raw = drag.pos + Math.round(dragDy / drag.rowH);
+    return Math.min(drag.end - 1, Math.max(drag.start, raw));
+  });
+
+  /** How far a row is moved while a drag is on: the dragged one follows the finger. */
+  function offsetFor(pos: number): number {
+    if (!drag) return 0;
+    const { rowH } = drag;
+    if (pos === drag.pos) {
+      const min = (drag.start - drag.pos) * rowH;
+      const max = (drag.end - 1 - drag.pos) * rowH;
+      return Math.min(max, Math.max(min, dragDy));
+    }
+    if (dragTarget > drag.pos && pos > drag.pos && pos <= dragTarget) return -rowH;
+    if (dragTarget < drag.pos && pos < drag.pos && pos >= dragTarget) return rowH;
+    return 0;
+  }
+
+  function startDrag(e: PointerEvent, pos: number) {
+    const bounds = reorderBounds;
+    if (!bounds || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const handle = e.currentTarget as HTMLElement;
+    const row = handle.closest('li');
+    if (!row || row.offsetHeight <= 0) return;
+    e.preventDefault();
+    // The row's swipe-to-queue and long-press listen on the row; a drag by the handle is neither.
+    e.stopPropagation();
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      return;
+    }
+    drag = {
+      pos,
+      start: bounds.start,
+      end: bounds.end,
+      pointerId: e.pointerId,
+      y0: e.clientY,
+      scroll0: scroller?.scrollTop ?? 0,
+      clientY: e.clientY,
+      rowH: row.offsetHeight
+    };
+  }
+
+  function moveDrag(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    drag.clientY = e.clientY;
+    edgeScroll();
+  }
+
+  function endDrag(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const from = drag.pos;
+    const to = dragTarget;
+    drag = null;
+    stopEdgeScroll();
+    if (e.type === 'pointerup' && to >= 0 && to !== from) {
+      const song = songs[from];
+      if (song) moveRow(from, to, song);
+    }
+  }
+
+  // Near the scroller's top or bottom edge a drag scrolls the list, so a row can travel further
+  // than the screen. Frames are asked for only while that is happening.
+  const EDGE_ZONE = 56;
+  const EDGE_SPEED = 10;
+  let edgeFrame: number | null = null;
+  function edgeScroll() {
+    if (edgeFrame !== null || !drag || !scroller) return;
+    const step = () => {
+      edgeFrame = null;
+      if (!drag || !scroller) return;
+      const rect = scroller.getBoundingClientRect();
+      const y = drag.clientY;
+      let delta = 0;
+      if (y < rect.top + EDGE_ZONE) delta = -EDGE_SPEED;
+      else if (y > rect.bottom - EDGE_ZONE) delta = EDGE_SPEED;
+      if (delta === 0) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop = before + delta;
+      if (scroller.scrollTop === before) return;
+      scrollTick += 1;
+      edgeFrame = requestAnimationFrame(step);
+    };
+    edgeFrame = requestAnimationFrame(step);
+  }
+  function stopEdgeScroll() {
+    if (edgeFrame !== null) cancelAnimationFrame(edgeFrame);
+    edgeFrame = null;
+  }
+  $effect(() => () => stopEdgeScroll());
+
+  function moveRow(
+    from: number,
+    to: number,
+    song: ApiSong,
+    focusAttr?: 'data-playlist-handle' | 'data-playlist-menu'
+  ) {
+    const currentPlaylist = playlist;
+    const bounds = reorderBounds;
+    if (!currentPlaylist || !bounds) return;
+    const computed = computePlaylistReorder(currentPlaylist, songs, from, to, bounds);
+    if (!computed) return;
+    void reorderQueue.enqueue(
+      currentPlaylist.id,
+      computed.nextDisplayedIds,
+      computed.payloadSongIds
+    );
+    liveAnnouncer.announce(formatPlaylistMoveAnnouncement(titleOf(song), to, bounds), {
+      politeness: 'polite',
+      channel: 'playlist-detail-reorder'
+    });
+    if (focusAttr) {
+      // Keep focus on the moved song's control, which is now at another row index.
+      requestAnimationFrame(() => {
+        scroller?.querySelector<HTMLElement>(`[${focusAttr}="${to}"]`)?.focus();
+      });
+    }
+  }
+
+  function onHandleKeydown(e: KeyboardEvent, pos: number, song: ApiSong) {
+    if (!reorderBounds) return;
+    const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    moveRow(pos, pos + step, song, 'data-playlist-handle');
+  }
 
   // ── playback ────────────────────────────────────────────────────────────────
   function fallbackArtist(s: ApiSong): string {
@@ -303,13 +483,19 @@
 
 {#snippet songRow(song: ApiSong, index: number)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
+  {@const isReorderable =
+    reorderBounds !== null && index >= reorderBounds.start && index < reorderBounds.end}
+  {@const moveCaps = playlistRowMoveCapabilities(index, reorderBounds)}
+  {@const dragging = drag?.pos === index}
+  {@const offset = offsetFor(index)}
   <li
-    use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
+    use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p), disabled: drag !== null }}
     use:swipeRow={{
       side: 'leading',
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
-      onswipe: () => queueSong(song)
+      onswipe: () => queueSong(song),
+      disabled: drag !== null
     }}
     oncontextmenu={(e) => {
       e.preventDefault();
@@ -317,10 +503,15 @@
     }}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-16 items-center pr-1 transition-colors duration-100 md:min-h-14 md:rounded-lg',
-      index < songs.length - 1 &&
+      dragging
+        ? 'bg-background/95 z-10 rounded-lg shadow-lg backdrop-blur-xl'
+        : drag && 'transition-transform duration-200 ease-out',
+      !drag &&
+        index < songs.length - 1 &&
         index + 1 !== firstAddedIndex &&
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]"
     )}
+    style:transform={offset ? `translateY(${offset}px)` : undefined}
   >
     <button
       type="button"
@@ -366,7 +557,39 @@
       {song}
       onplay={() => playQueue(songs, index)}
       onremove={added.has(song.id) ? () => void removeSong(song) : undefined}
+      onmoveup={moveCaps.canMoveUp
+        ? () => moveRow(index, index - 1, song, 'data-playlist-menu')
+        : undefined}
+      onmovedown={moveCaps.canMoveDown
+        ? () => moveRow(index, index + 1, song, 'data-playlist-menu')
+        : undefined}
+      onmovetotop={moveCaps.canMoveToTop && reorderBounds
+        ? () => moveRow(index, reorderBounds.start, song, 'data-playlist-menu')
+        : undefined}
+      triggerProps={isReorderable
+        ? { 'data-playlist-menu': index, 'data-drag-ignore': '' }
+        : undefined}
     />
+    {#if isReorderable}
+      <button
+        type="button"
+        data-playlist-handle={index}
+        data-drag-ignore
+        class={cn(
+          'text-muted-foreground focus-visible:ring-ring grid size-11 shrink-0 touch-none place-items-center rounded-full select-none focus-visible:ring-2 focus-visible:outline-hidden',
+          dragging ? 'text-foreground cursor-grabbing' : 'cursor-grab'
+        )}
+        aria-label={`Reorder ${titleOf(song)}`}
+        aria-describedby="mh-playlist-reorder-hint"
+        onpointerdown={(e) => startDrag(e, index)}
+        onpointermove={moveDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onkeydown={(e) => onHandleKeydown(e, index, song)}
+      >
+        <Menu class="size-5" />
+      </button>
+    {/if}
   </li>
 {/snippet}
 
@@ -399,7 +622,7 @@
     {/if}
   </ScrollArea>
 {:else}
-  <ScrollArea class="min-h-0 flex-1">
+  <ScrollArea bind:viewportRef={scroller} class="min-h-0 flex-1">
     <!-- No large title: the hero carries the name, and the bar's inline title fades in once it
          scrolls under the bar (the album page's pattern). -->
     <PageToolbarV2
@@ -504,6 +727,11 @@
         </ul>
         {#if visible.length < songs.length}
           <div bind:this={sentinel} class="h-px" aria-hidden="true"></div>
+        {/if}
+        {#if reorderBounds}
+          <span id="mh-playlist-reorder-hint" class="sr-only">
+            Use the up and down arrow keys to move it.
+          </span>
         {/if}
       {/if}
     </div>
