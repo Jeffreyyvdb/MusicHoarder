@@ -106,20 +106,20 @@ jobs:
       packages: write
     steps:
       # Check out the PR head ref (never granted Dokploy, OAuth, or AI secrets).
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', needs.preflight.outputs.pr) }}
           persist-credentials: false
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4.8.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Same Dockerfiles production uses — context `.` for the API (it bundles fpcalc + curl) and
       # ./frontend for the SvelteKit/Bun server. Built via buildx with a GitHub Actions layer cache
@@ -127,7 +127,7 @@ jobs:
       # expensive `dotnet restore` / `bun install` stages. provenance:false keeps a plain single-image
       # manifest (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
       - name: Build & push API image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
@@ -138,7 +138,7 @@ jobs:
           provenance: false
 
       - name: Build & push frontend image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./frontend
           file: frontend/Dockerfile
@@ -160,7 +160,7 @@ jobs:
       preview_url: ${{ steps.provision.outputs.preview_url }}
     steps:
       # Always run provisioning scripts from the trusted default branch, never the PR head.
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -208,7 +208,7 @@ jobs:
 
       - name: Comment preview URL + label PR
         if: github.event_name == 'pull_request' && steps.provision.outputs.preview_url != ''
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           # Full head SHA of what was just built+deployed. The comment shows the short form so a
           # glance tells you whether the live preview matches the latest push.
@@ -272,7 +272,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', needs.preflight.outputs.pr) }}
           persist-credentials: false
@@ -280,7 +280,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: perf
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - name: Check the preview
@@ -321,7 +321,7 @@ jobs:
             echo "::notice::Dokploy preview secrets not set — nothing to tear down."
           fi
 
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.pre.outputs.configured == 'true'
         with:
           ref: main
@@ -366,7 +366,7 @@ jobs:
 
       - name: Comment teardown + unlabel PR
         if: steps.pre.outputs.configured == 'true' && steps.destroy.outputs.kept != 'true'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const marker = "<!-- mh-preview -->";

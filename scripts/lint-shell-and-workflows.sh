@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs shellcheck on all repository shell scripts and actionlint (with shellcheck on inline `run:`
-# blocks) on all GitHub Actions workflows. Generated third-party wrappers (e.g. mobile/android/gradlew)
-# are intentionally excluded.
+# Runs shellcheck on all repository shell scripts, actionlint (with shellcheck on inline `run:`
+# blocks) on all GitHub Actions workflows, and the action SHA pinning guardrail. Generated
+# third-party wrappers (e.g. mobile/android/gradlew) are intentionally excluded.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,6 +21,7 @@ fi
 
 shell_scripts=(
   scripts/dokploy-preview.sh
+  scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
   scripts/check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
@@ -39,4 +40,7 @@ echo "Running shellcheck on ${#shell_scripts[@]} shell scripts..."
 echo "Running actionlint on .github/workflows/..."
 "$actionlint_bin" -shellcheck "$shellcheck_bin"
 
-echo "shellcheck and actionlint passed"
+echo "Checking GitHub Actions commit SHA pinning..."
+bash "$ROOT/scripts/check-action-pinning.sh"
+
+echo "shellcheck, actionlint, and action pinning check passed"
