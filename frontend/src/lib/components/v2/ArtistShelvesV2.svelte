@@ -119,7 +119,7 @@
   const TILE =
     'flex w-[120px] shrink-0 snap-start flex-col items-center gap-2 rounded-lg md:w-[136px]';
   const PORTRAIT =
-    'aspect-square !h-auto !w-full !rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]';
+    'aspect-square h-auto! w-full! rounded-full! shadow-[0_2px_10px_rgba(0,0,0,0.15)]';
 </script>
 
 {#snippet header(title: string, id: string, subtitle: string, href: string | null)}

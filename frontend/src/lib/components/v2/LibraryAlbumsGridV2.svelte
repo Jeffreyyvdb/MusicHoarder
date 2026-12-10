@@ -314,7 +314,7 @@
               size={176}
               corner={8}
               interactive
-              class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] group-hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:group-hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
+              class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] group-hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:group-hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
             />
             {#if badge}
               <span

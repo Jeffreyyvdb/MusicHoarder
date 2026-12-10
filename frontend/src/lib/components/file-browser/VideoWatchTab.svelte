@@ -990,7 +990,7 @@
     {#if lyricsVisible && lyricsOverlay}
       <div
         class={cn(
-          'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pt-5 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-10 sm:pb-6',
+          'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col bg-linear-to-t from-black/85 via-black/55 to-transparent px-4 pt-5 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-10 sm:pb-6',
           controlsVisible && (expanded ? 'bottom-28' : 'bottom-14')
         )}
       >
@@ -1057,7 +1057,7 @@
       <!-- Fullscreen title card, so the frame still says what is playing once the app is hidden. -->
       <div
         class={cn(
-          'pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/70 to-transparent pt-[max(1rem,env(safe-area-inset-top))] pr-16 pb-10 pl-5 transition-opacity duration-200',
+          'pointer-events-none absolute inset-x-0 top-0 z-10 bg-linear-to-b from-black/70 to-transparent pt-[max(1rem,env(safe-area-inset-top))] pr-16 pb-10 pl-5 transition-opacity duration-200',
           controlsVisible ? 'opacity-100' : 'opacity-0'
         )}
       >

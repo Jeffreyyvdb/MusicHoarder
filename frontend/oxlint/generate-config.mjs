@@ -6,7 +6,7 @@
 //   bun oxlint/generate-config.mjs
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
-import { OPACITY_EXEMPT_FILE } from './local.mjs';
+import { OPACITY_EXEMPT_FILE, TAILWIND_V3_EXEMPT_PREFIX } from './local.mjs';
 
 const OUTPUT = '.oxlintrc.json';
 const OXLINT = 'node_modules/.bin/oxlint';
@@ -169,6 +169,11 @@ function buildConfig(off) {
         files: SOURCES,
         excludeFiles: [OPACITY_EXEMPT_FILE, ...TESTS],
         rules: { 'local/no-class-opacity': 'error' }
+      },
+      {
+        files: SOURCES,
+        excludeFiles: [`${TAILWIND_V3_EXEMPT_PREFIX}**`, 'src/**/*.spec.ts', ...TESTS],
+        rules: { 'local/no-tailwind-v3-utilities': 'error' }
       },
       { files: TESTS, rules: { 'local/no-global-assignment-in-tests': 'error' } },
       {

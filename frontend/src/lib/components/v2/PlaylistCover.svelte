@@ -59,7 +59,7 @@
         size={size / 2}
         corner={0}
         {dprCap}
-        class="aspect-square !h-auto !w-full shadow-none"
+        class="aspect-square h-auto! w-full! shadow-none"
       />
     {/each}
   </div>

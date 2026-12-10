@@ -110,7 +110,7 @@
       coverUrl={release.coverUrl}
       size={180}
       corner={8}
-      class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgb(0_0_0/0.15)]"
+      class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgb(0_0_0/0.15)]"
     />
     <span class="min-w-0">
       <span class="text-subheadline block truncate font-semibold group-hover:underline md:text-sm">
