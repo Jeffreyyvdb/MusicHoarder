@@ -49,6 +49,8 @@ type OverlayProbe = {
   rafs: number
   draws: number
   images: number
+  /** Every WebGL2 context that has drawn. */
+  gls: Set<WebGL2RenderingContext>
 }
 declare global {
   interface Window {
@@ -90,6 +92,7 @@ async function open(run: Run, phone = false, dark = false): Promise<{ page: Page
       rafs: 0,
       draws: 0,
       images: 0,
+      gls: new Set(),
     }
     // What the glass costs whatever the GPU: its WebGL draw calls, and the page's pictures it takes
     // (each one draws the page's images that lie under the glass into a canvas).
@@ -97,6 +100,7 @@ async function open(run: Run, phone = false, dark = false): Promise<{ page: Page
       const draw = WebGL2RenderingContext.prototype[name] as (...a: unknown[]) => void
       ;(WebGL2RenderingContext.prototype[name] as unknown) = function (this: WebGL2RenderingContext, ...a: unknown[]) {
         window.__overlays.draws++
+        window.__overlays.gls.add(this)
         return draw.apply(this, a)
       }
     }
@@ -135,7 +139,7 @@ const TOAST = '[data-sonner-toast]'
 const gone = (page: Page, sel: string) => until(page, (s) => !document.querySelector(s), sel)
 const isOpen = (page: Page, sel: string) => until(page, (s) => document.querySelector(s)?.getAttribute('data-state') === 'open', sel)
 /** The pane is liquid glass: its canvas first and painted, its own fill gone. */
-const glassReady = (page: Page, sel: string, timeout?: number) =>
+const glassReady = (page: Page, sel: string) =>
   until(
     page,
     (s) => {
@@ -147,7 +151,6 @@ const glassReady = (page: Page, sel: string, timeout?: number) =>
       )
     },
     sel,
-    timeout,
   )
 const shot = (page: Page, run: Run, name: string) => page.screenshot({ path: join(out, `${run}-${name}.png`) })
 
@@ -171,7 +174,12 @@ const recordClose = (page: Page, sel: string) =>
   }, sel)
 const closeOrder = (page: Page) => until(page, () => window.__overlays.close.includes('left'), '').then(() => page.evaluate(() => window.__overlays.close.join(', ')))
 
-/** Frame times while `act` opens or closes something, until `settled`: the longest frame and how many ran past 50 ms. */
+/**
+ * Frame times while `act` opens or closes something, until `settled`: the longest frame and how many
+ * ran past 50 ms. Then the GPU work the step left queued, drained so the next step does not pay for
+ * it: SwiftShader runs draws on its own threads and nothing in a frame waits for them, so a phone
+ * sheet dragged down leaves about half a minute of them for whatever reads pixels next.
+ */
 async function frames(page: Page, act: () => Promise<unknown>, settled: () => Promise<unknown>): Promise<string> {
   await page.evaluate(() => {
     window.__overlays.draws = window.__overlays.images = 0
@@ -191,10 +199,15 @@ async function frames(page: Page, act: () => Promise<unknown>, settled: () => Pr
     window.__overlays.frames = null
     return { times: t, draws: window.__overlays.draws, images: window.__overlays.images }
   })
+  const queued = await page.evaluate(() => {
+    const start = performance.now()
+    for (const gl of window.__overlays.gls) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    return performance.now() - start
+  })
   const gaps = times.slice(1).map((t, i) => t - times[i]!)
   const max = Math.max(0, ...gaps)
   const long = gaps.filter((g) => g > 50).length
-  return `${gaps.length} frames, longest ${max.toFixed(0)} ms, ${long} over 50 ms; ${draws} WebGL draws, ${images} page images pictured`
+  return `${gaps.length} frames, longest ${max.toFixed(0)} ms, ${long} over 50 ms; ${draws} WebGL draws, ${images} page images pictured; then ${queued.toFixed(0)} ms of its GPU work still queued`
 }
 
 /** Every element under `sel` with its glass marks: a canvas or a data-glass / data-mh-glass attribute. */
@@ -273,8 +286,7 @@ async function openPane(page: Page, run: Run, name: string, trigger: string, sel
       }),
     async () => {
       await isOpen(page, sel)
-      // (A pane the size of a phone's screen takes SwiftShader a while to draw at twice the pixels.)
-      ready = run === 'on' ? await glassReady(page, sel, 60_000) : true
+      ready = run === 'on' ? await glassReady(page, sel) : true
     },
   )
   info(`${run}: ${name} opens over the page scrolled to ${await page.evaluate(() => scrollY)} px: ${opening}`)
