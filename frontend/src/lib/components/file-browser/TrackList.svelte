@@ -428,7 +428,6 @@
                     fallbackUrl={rowCoverFallbackForSong(song)}
                     size={48}
                     corner={6}
-                    caption={false}
                     dprCap={3}
                   />
                   {#if isLoaded}
@@ -508,7 +507,6 @@
                 fallbackUrl={rowCoverFallbackForSong(song)}
                 size={40}
                 corner={4}
-                caption={false}
               />
 
               <!-- title + sub. From @4xl the wrapper drops out of the box tree, so the title and

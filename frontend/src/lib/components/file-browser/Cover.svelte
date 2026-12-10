@@ -12,8 +12,6 @@
     coverUrl?: string | null;
     /** Second-chance image when `coverUrl` errors (e.g. artist portrait 404 → album cover). */
     fallbackUrl?: string | null;
-    /** Unused — retained for caller compatibility; artist text sits beside each cover. */
-    caption?: boolean;
     /** Show subtle hover-elevation. */
     interactive?: boolean;
     /**

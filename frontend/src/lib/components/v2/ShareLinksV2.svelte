@@ -213,7 +213,6 @@
                     size={44}
                     corner={6}
                     dprCap={3}
-                    caption={false}
                   />
                 {/snippet}
               </GroupedList.Row>

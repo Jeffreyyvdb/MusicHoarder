@@ -156,7 +156,6 @@
             coverUrl={coverUrlForSongId(s.songId)}
             size={44}
             corner={6}
-            caption={false}
             dprCap={3}
           />
         {/snippet}
@@ -194,7 +193,6 @@
               coverUrl={coverUrlForSongId(s.songId)}
               size={36}
               corner={4}
-              caption={false}
             />
             <span class="flex min-w-0 flex-col">{@render rowBody(s)}</span>
           </button>

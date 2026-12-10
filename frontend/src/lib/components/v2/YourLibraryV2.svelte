@@ -325,7 +325,6 @@
       coverUrl={item.album.coverUrl}
       {size}
       {corner}
-      caption={false}
       dprCap={mode === 'list' ? 3 : 2}
       class={mode === 'grid'
         ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
@@ -339,7 +338,6 @@
       fallbackUrl={item.artist.coverUrl}
       {size}
       corner={mode === 'list' ? 28 : 90}
-      caption={false}
       dprCap={mode === 'list' ? 3 : 2}
       class={cn(
         '!rounded-full',

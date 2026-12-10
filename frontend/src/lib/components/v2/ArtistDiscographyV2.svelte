@@ -234,7 +234,6 @@
     coverUrl={candidate.pictureUrl}
     size={40}
     corner={20}
-    caption={false}
   />
   <span class="min-w-0 flex-1">
     <span class="text-body block truncate md:text-sm">{candidate.name}</span>
@@ -325,7 +324,6 @@
     coverUrl={release.coverUrl}
     size={180}
     corner={8}
-    caption={false}
     class={cn(
       'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgb(0_0_0/0.15)]',
       state === 'missing' && 'opacity-90'
