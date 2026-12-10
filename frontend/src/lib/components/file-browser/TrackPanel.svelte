@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    Airplay,
     ChevronRight,
     Heart,
     Info,
@@ -9,7 +8,7 @@
     MonitorPlay,
     MonitorSpeaker
   } from '@lucide/svelte';
-  import { untrack, type Component, type Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -21,9 +20,11 @@
   } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import { skinHousing } from '#lib/hardware/hardware-mode.svelte.ts';
   import NowPlayingInfo from '#lib/components/file-browser/now-playing/NowPlayingInfo.svelte';
+  import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
   import NowPlayingLayout, {
     type QueuePreviewEntry
   } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
   import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
   import NowPlayingLyrics from '#lib/components/file-browser/now-playing/NowPlayingLyrics.svelte';
   import NowPlayingMoreMenu from '#lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte';
@@ -35,8 +36,7 @@
     lyricsAvailability,
     lyricsOnNextSong,
     mediaPress,
-    videoAvailability,
-    type MediaAvailability
+    videoAvailability
   } from '#lib/components/file-browser/now-playing/media-availability.ts';
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
@@ -589,64 +589,22 @@
   {/if}
 {/snippet}
 
-<!-- Lyrics and video can stay pressed together. -->
-{#snippet modeButton(
-  target: DetailMode,
-  label: string,
-  Icon: Component<{ class?: string }>,
-  availability: MediaAvailability = 'ready',
-  why = '',
-  onpress: () => void = () => toggleMode(target)
-)}
-  {@const mediaToggle = target === 'lyrics' || target === 'video'}
-  {@const active = content === target || (content === 'lyrics-video' && mediaToggle)}
-  {@const none = availability === 'none' && !active}
-  {@const name = none ? `${label} — ${why}` : label}
-  <button
-    type="button"
-    class={cn(
-      'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-      none
-        ? 'text-muted-foreground-dim'
-        : active
-          ? 'text-foreground'
-          : 'text-muted-foreground pointer-fine:hover:text-foreground'
-    )}
-    aria-pressed={mediaToggle || !wide.current ? active : undefined}
-    aria-current={!mediaToggle && wide.current && active ? 'true' : undefined}
-    aria-label={name}
-    title={name}
-    aria-disabled={none || undefined}
-    onclick={onpress}
-  >
-    <span
-      class={cn(
-        'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
-        active && 'bg-[var(--np-fill)]'
-      )}
-    >
-      <Icon class="size-[22px]" />
-    </span>
-  </button>
-{/snippet}
-
 <!-- Lyrics · AirPlay (only where Safari reports a receiver) · Devices (signed in, not the demo) ·
      Video (when watchable) · Info · Queue (while a queue is loaded here). While the music plays on
      another device, the line under the row says where, and opens the same picker. -->
 {#snippet bottomRow()}
   <div class="flex items-center justify-evenly" data-mh-rocker>
-    {@render modeButton('lyrics', 'Lyrics', MessageSquareQuote, lyrics, lyricsWhy, pressLyrics)}
-    {#if playerStore.airPlayAvailable && isCurrentlyLoaded}
-      <button
-        type="button"
-        class="text-muted-foreground focus-visible:ring-ring flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
-        aria-label="AirPlay"
-        title="AirPlay"
-        onclick={() => playerStore.showAirPlayPicker()}
-      >
-        <Airplay class="size-[22px]" />
-      </button>
-    {/if}
+    <NowPlayingModeButton
+      label="Lyrics"
+      icon={MessageSquareQuote}
+      active={content === 'lyrics' || content === 'lyrics-video'}
+      mediaToggle
+      wide={wide.current}
+      availability={lyrics}
+      why={lyricsWhy}
+      onclick={pressLyrics}
+    />
+    <AirPlayButton visible={isCurrentlyLoaded} />
     {#if showDevices}
       <DevicePicker nested>
         {#snippet trigger(props)}
@@ -675,17 +633,31 @@
         {/snippet}
       </DevicePicker>
     {/if}
-    {@render modeButton(
-      'video',
-      'Video',
-      MonitorPlay,
-      videoState,
-      'none for this song',
-      pressVideo
-    )}
-    {@render modeButton('info', 'Info', Info)}
+    <NowPlayingModeButton
+      label="Video"
+      icon={MonitorPlay}
+      active={content === 'video' || content === 'lyrics-video'}
+      mediaToggle
+      wide={wide.current}
+      availability={videoState}
+      why="none for this song"
+      onclick={pressVideo}
+    />
+    <NowPlayingModeButton
+      label="Info"
+      icon={Info}
+      active={content === 'info'}
+      wide={wide.current}
+      onclick={() => toggleMode('info')}
+    />
     {#if queueAvailable}
-      {@render modeButton('queue', 'Queue', ListMusic)}
+      <NowPlayingModeButton
+        label="Queue"
+        icon={ListMusic}
+        active={content === 'queue'}
+        wide={wide.current}
+        onclick={() => toggleMode('queue')}
+      />
     {/if}
   </div>
   {#if deviceLine}
