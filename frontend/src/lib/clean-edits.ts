@@ -1,8 +1,5 @@
 import type { CleanEditItem, CleanEditProgress, CleanEditVerdict } from '#lib/api-client.ts';
 
-/** The verdicts that mean a file is not the explicit original: the ones the page lists. */
-export const FOUND_VERDICTS: readonly CleanEditVerdict[] = ['cleanMaster', 'mutedWords'];
-
 interface VerdictInfo {
   label: string;
   /** What the verdict says about the file, for the summary row's second line. */

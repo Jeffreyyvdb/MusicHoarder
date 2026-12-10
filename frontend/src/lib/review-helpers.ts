@@ -163,24 +163,6 @@ export function providerAttemptRows(
     });
 }
 
-export interface EmbeddedTag {
-  key: string;
-  value: string;
-}
-
-/** The file's embedded id3 tags as ordered key/value rows for display. */
-export function embeddedTags(
-  track: Pick<ApiSong, 'title' | 'artist' | 'album' | 'year' | 'trackNumber'>
-): EmbeddedTag[] {
-  return [
-    { key: 'title', value: track.title ?? '' },
-    { key: 'artist', value: track.artist ?? '' },
-    { key: 'album', value: track.album ?? '' },
-    { key: 'year', value: track.year != null ? String(track.year) : '' },
-    { key: 'track', value: track.trackNumber != null ? String(track.trackNumber) : '' }
-  ];
-}
-
 /** Where the file lands once written, previewed live from the edited fields. */
 export function buildDestinationPath(
   fields: { artist?: string; album?: string; year?: string | number; title?: string },

@@ -44,5 +44,3 @@ export const albumViewPrefs = {
     this.setHideMissing(!hideMissing);
   }
 };
-
-export type AlbumViewPrefs = typeof albumViewPrefs;

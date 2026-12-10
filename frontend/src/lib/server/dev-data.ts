@@ -11,8 +11,6 @@
 export const DEV_DATASETS = ['demo', 'worst', 'empty', 'one', 'huge'] as const;
 export type DevDataset = (typeof DEV_DATASETS)[number];
 
-export const DEV_DATA_COOKIE = 'mh-dev-data';
-
 export function devDatasetFrom(cookieHeader: string | null): DevDataset {
   const match = /(?:^|;\s*)mh-dev-data=([a-z]+)/.exec(cookieHeader ?? '');
   const value = match?.[1] as DevDataset | undefined;
