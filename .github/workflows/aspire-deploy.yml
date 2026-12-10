@@ -137,6 +137,21 @@ jobs:
           subject-digest: ${{ steps.api_base.outputs.digest }}
           push-to-registry: true
 
+      # `aspire do push` builds frontend/Dockerfile with a plain `docker buildx build` on the default
+      # builder, which starts empty on a runner. Every deploy then gave the apk and node_modules
+      # layers new digests, ~190 MB that the host pulled and kept as a dangling image even when no
+      # dependency changed. Building the same Dockerfile here first, from the previous run's inline
+      # cache, leaves those layers in the local cache, where Aspire's build finds them: its image is
+      # this one, and only the app layer changes per commit.
+      - name: Warm frontend layer cache
+        run: |
+          set -euo pipefail
+          IMG="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/frontend:buildcache"
+          docker buildx build -f frontend/Dockerfile --platform linux/amd64 \
+            --cache-from "$IMG" --build-arg BUILDKIT_INLINE_CACHE=1 \
+            -t "$IMG" frontend
+          docker push "$IMG"
+
       # The AppHost models config as parameters; the pipeline resolves them before the push even
       # though none are baked into the images (they're runtime ${...} placeholders in the compose,
       # filled in Dokploy). Supply throwaway values so --non-interactive never prompts.
