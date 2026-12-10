@@ -393,7 +393,7 @@
           {@const i = startIndex + vi}
           {@const isLoaded = playerStore.currentSong?.id === song.id}
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
-          {@const isLiked = Boolean(song.likedAtUtc)}
+          {@const isLiked = Boolean(songsStore.likedAtOf(song))}
           {@const needsReview =
             showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
           {#if compact}

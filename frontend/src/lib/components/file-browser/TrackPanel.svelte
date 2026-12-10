@@ -433,7 +433,7 @@
       .join(' · ')
   );
 
-  const isLiked = $derived(Boolean(song.likedAtUtc));
+  const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
   async function toggleLike() {
     try {
       await songsStore.toggleLike(song.id);

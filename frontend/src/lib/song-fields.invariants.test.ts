@@ -98,4 +98,31 @@ describe(`song fields across ${FILES.length} source files`, () => {
       'row play stats read only through playStatsOf'
     ).toEqual([]);
   });
+
+  it('reads likedAtUtc off a row only in the store and default helper accessors', () => {
+    const allowed = [
+      'lib/api-client.ts: (song) => song.likedAtUtc',
+      'lib/library-feed.ts: (song: ApiSong) => song.likedAtUtc',
+      'lib/stores/songs.svelte.ts: result.likedAtUtc',
+      'lib/stores/songs.svelte.ts: song.likedAtUtc',
+      'lib/stores/songs.svelte.ts: s.likedAtUtc',
+      'lib/track-list-view.svelte.ts: (song) => song.likedAtUtc',
+      'lib/track-list-view.svelte.ts: (song: ApiSong) => song.likedAtUtc',
+      'lib/track-list-view.svelte.ts: (s) => Boolean(s.likedAtUtc',
+      'lib/webmcp/listen-tools.ts: (song) => song.likedAtUtc'
+    ];
+    const hits: string[] = [];
+    for (const file of FILES) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(
+        /(?:\(song(?:: ApiSong)?\) => song|\(s\) => Boolean\(s|[\w$)?]+)\??\.likedAtUtc\b/g
+      )) {
+        hits.push(`${relative(SRC, file)}: ${m[0]}`);
+      }
+    }
+    expect(
+      hits.filter((h) => !allowed.includes(h)),
+      'row likedAtUtc read only through likedAtOf'
+    ).toEqual([]);
+  });
 });

@@ -4,6 +4,8 @@
     label: string;
     /** Shown after the label in a lighter weight, e.g. "Playlists 12". */
     count?: number | string;
+    /** Optional explicit ID for the tab button when role="tablist". */
+    id?: string;
     /** Optional ID of the controlled tabpanel when role="tablist". */
     controls?: string;
     disabled?: boolean;
@@ -11,7 +13,9 @@
 </script>
 
 <script lang="ts" generics="T extends string">
+  import { untrack } from 'svelte';
   import { cn } from '#lib/utils.js';
+  import { findTablistWiringWarning, segmentedPanelId, segmentedTabId } from './ids.ts';
 
   type Props = {
     items: SegmentedControlItem<T>[];
@@ -20,6 +24,11 @@
     label: string;
     /** Use "radiogroup" for value pickers and "tablist" for panel switchers. */
     role?: 'radiogroup' | 'tablist';
+    /**
+     * Prefix for deterministic tab and tabpanel IDs when role="tablist". Pair with
+     * `tabpanelProps(idPrefix, activeValue)` on the controlled panel container.
+     */
+    idPrefix?: string;
     onValueChange?: (value: T) => void;
     class?: string;
   };
@@ -29,18 +38,34 @@
     value = $bindable(),
     label,
     role = 'tablist',
+    idPrefix,
     onValueChange,
     class: className
   }: Props = $props();
 
+  const fallbackId = $props.id();
+  const prefix = $derived(idPrefix ?? fallbackId);
+
   // iOS's rule for a segmented control: two to five short, equal-weight choices. More than that
   // (Settings' seven sections, say) wants a list or a tab strip — say so loudly while developing.
+  // Also warn when a tablist omits idPrefix and per-item controls, since screen readers need a
+  // linked role="tabpanel".
+  if (import.meta.env.DEV && typeof window === 'undefined') {
+    untrack(() => {
+      const warning = findTablistWiringWarning(label, role, items, idPrefix);
+      if (warning) console.error(warning);
+    });
+  }
+
   $effect(() => {
-    if (import.meta.env.DEV && items.length > 5) {
+    if (!import.meta.env.DEV) return;
+    if (items.length > 5) {
       console.error(
         `SegmentedControl "${label}": ${items.length} segments — use at most 5 (a list or SectionTabsV2 for more).`
       );
     }
+    const warning = findTablistWiringWarning(label, role, items, idPrefix);
+    if (warning) console.error(warning);
   });
 
   const selectedIndex = $derived(items.findIndex((item) => item.value === value));
@@ -115,10 +140,14 @@
       <button
         bind:this={buttons[i]}
         type="button"
+        id={role === 'tablist' ? (item.id ?? segmentedTabId(prefix, item.value)) : item.id}
         role={role === 'radiogroup' ? 'radio' : 'tab'}
         aria-checked={role === 'radiogroup' ? selected : undefined}
         aria-selected={role === 'tablist' ? selected : undefined}
-        aria-controls={role === 'tablist' ? item.controls : undefined}
+        aria-controls={role === 'tablist'
+          ? (item.controls ??
+            (idPrefix && selected ? segmentedPanelId(prefix, item.value) : undefined))
+          : undefined}
         tabindex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
         disabled={item.disabled}
         data-state={selected ? 'active' : 'inactive'}
