@@ -1,10 +1,19 @@
 <script lang="ts">
   import { flushSync } from 'svelte';
-  import { ArrowDown, ArrowUp, GripVertical, Loader2, RotateCcw } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import {
+    ArrowDown,
+    ArrowUp,
+    ChevronRight,
+    GripVertical,
+    Loader2,
+    RotateCcw
+  } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { settingsTargetHref, settingsTargetLabel } from '#lib/components/settings/sections.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import {
     applyOrderToCategory,
@@ -49,6 +58,19 @@
     onCategoryReset,
     onAnnounce
   }: Props = $props();
+
+  const user = $derived(page.data.user);
+
+  function providerSetupLink(provider: ProviderModuleDto): { href: string; label: string } | null {
+    if (provider.ready || demo) return null;
+    const href = settingsTargetHref(provider.settingsTab, provider.settingsGroup, user);
+    if (!href) return null;
+    const destination = settingsTargetLabel(provider.settingsTab, provider.settingsGroup);
+    return {
+      href,
+      label: destination ? `Configure in ${destination}` : 'Configure in Settings'
+    };
+  }
 
   // Serialized write queue so rapid toggles or priority moves always settle in user order.
   let writeQueue: Promise<unknown> = Promise.resolve();
@@ -515,6 +537,7 @@
             {@const isDragging = drag?.categoryId === category.id && drag?.moduleId === provider.id}
             {@const transform = dragRowTransform(category.id, idx)}
             {@const moduleBusy = (savingModules[provider.id] ?? 0) > 0 || orderBusy}
+            {@const setup = providerSetupLink(provider)}
 
             <li
               data-slot="grouped-list-row"
@@ -548,19 +571,27 @@
                 >
               </button>
 
-              <!-- Switch label + description + readiness note -->
-              <label
-                for={switchId}
-                class="flex min-w-0 flex-1 cursor-pointer flex-col justify-center py-0.5 select-none"
-              >
-                <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
-                <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
-                  {provider.description}
-                  {#if !provider.ready && provider.readinessReason}
-                    <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
-                  {/if}
-                </span>
-              </label>
+              <!-- Switch label + description + readiness note; setup link stays outside <label>. -->
+              <div class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+                <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
+                  <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
+                  <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
+                    {provider.description}
+                    {#if !provider.ready && provider.readinessReason}
+                      <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+                    {/if}
+                  </span>
+                </label>
+                {#if setup}
+                  <a
+                    href={setup.href}
+                    class="text-primary focus-visible:outline-ring mt-1 inline-flex w-fit items-center gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <span>{setup.label}</span>
+                    <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+                {/if}
+              </div>
 
               <!-- Explicit always-visible Move Up / Move Down buttons (keyboard + touch friendly) -->
               <div class="flex shrink-0 items-center gap-0.5">
@@ -630,20 +661,67 @@
       {/if}
 
       {#each split.fixed as provider (provider.id)}
-        <SwitchRow
-          label={provider.displayName}
-          ariaLabel={`${provider.displayName} (${category.label})`}
-          checked={provider.enabled}
-          busy={(savingModules[provider.id] ?? 0) > 0}
-          onCheckedChange={(v) => void toggleModule(category.id, provider.id, v)}
-        >
-          {#snippet sublabel()}
-            {provider.description}
-            {#if !provider.ready && provider.readinessReason}
-              <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+        {@const setup = providerSetupLink(provider)}
+        {@const moduleBusy = (savingModules[provider.id] ?? 0) > 0}
+        {#if setup}
+          {@const switchId = safeId(provider.id)}
+          {@const descId = `${switchId}-desc`}
+          <div
+            data-slot="grouped-list-row"
+            class="after:bg-separator relative grid min-h-14 w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden"
+          >
+            <div class="col-start-2 row-start-1 flex min-w-0 flex-col justify-center py-0.5">
+              <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
+                <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
+                <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
+                  {provider.description}
+                  {#if !provider.ready && provider.readinessReason}
+                    <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+                  {/if}
+                </span>
+              </label>
+              <a
+                href={setup.href}
+                class="text-primary focus-visible:outline-ring mt-1 inline-flex w-fit items-center gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <span>{setup.label}</span>
+                <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+              </a>
+            </div>
+            {#if moduleBusy}
+              <span class="col-start-3 row-start-1 ml-3 flex items-center">
+                <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+                <span class="sr-only">Saving</span>
+              </span>
             {/if}
-          {/snippet}
-        </SwitchRow>
+            <span class="col-start-4 row-start-1 ml-3 flex items-center">
+              <Switch
+                id={switchId}
+                bind:checked={
+                  () => provider.enabled, (v) => void toggleModule(category.id, provider.id, v)
+                }
+                aria-label={`${provider.displayName} (${category.label})`}
+                aria-describedby={descId}
+                aria-busy={moduleBusy || undefined}
+              />
+            </span>
+          </div>
+        {:else}
+          <SwitchRow
+            label={provider.displayName}
+            ariaLabel={`${provider.displayName} (${category.label})`}
+            checked={provider.enabled}
+            busy={moduleBusy}
+            onCheckedChange={(v) => void toggleModule(category.id, provider.id, v)}
+          >
+            {#snippet sublabel()}
+              {provider.description}
+              {#if !provider.ready && provider.readinessReason}
+                <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+              {/if}
+            {/snippet}
+          </SwitchRow>
+        {/if}
       {/each}
     </GroupedList.Section>
   {/each}
