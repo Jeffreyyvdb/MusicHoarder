@@ -245,7 +245,8 @@ public static class SettingsEndpoints
             Ready: state.Readiness.IsReady,
             ReadinessReason: state.Readiness.Reason,
             UpdatedAtUtc: state.UpdatedAtUtc,
-            ConfigureHref: state.Readiness.ConfigureHref);
+            SettingsTab: state.Readiness.SettingsTab,
+            SettingsGroup: state.Readiness.SettingsGroup);
 }
 
 public sealed record SettingsResponse(
@@ -302,7 +303,8 @@ public sealed record ProviderModuleDto(
     bool Ready,
     string? ReadinessReason,
     DateTime? UpdatedAtUtc,
-    string? ConfigureHref = null);
+    string? SettingsTab = null,
+    string? SettingsGroup = null);
 
 public sealed record UpdateProviderModuleRequest(bool? Enabled);
 

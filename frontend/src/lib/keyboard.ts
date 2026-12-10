@@ -33,6 +33,38 @@ const OPEN_DIALOG_SELECTOR =
   '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 const OPEN_MENU_SELECTOR = '[role="menu"][data-state="open"]';
 
+/**
+ * Elements that claim Space themselves (activating a control, typing a space, adjusting a slider).
+ * Shared by the in-app layout and the public share player so Spacebar toggles playback only when
+ * no interactive control owns the keystroke.
+ */
+export const SPACE_OWNERS =
+  'a[href], button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), ' +
+  '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"], ' +
+  '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], ' +
+  '[role="slider"], [role="textbox"], [role="combobox"], [role="spinbutton"]';
+
+/**
+ * True when an uncaptured Spacebar keydown should toggle audio playback. Rejects repeats,
+ * modifier chords, already-handled events (such as VideoWatchTab's capture-phase Space handler),
+ * fullscreen elements, interactive controls, and open menus.
+ */
+export function canTogglePlaybackWithSpace(event: KeyboardEvent): boolean {
+  if (event.key !== ' ' || event.defaultPrevented || event.repeat) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+  if (typeof document !== 'undefined' && document.fullscreenElement) return false;
+  const target = event.target as TargetLike | null;
+  if (target && typeof target.closest === 'function' && target.closest(SPACE_OWNERS)) return false;
+  if (
+    typeof document !== 'undefined' &&
+    typeof document.querySelector === 'function' &&
+    document.querySelector(OPEN_MENU_SELECTOR)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export interface CharacterShortcutOptions {
   /** Override the global single-key shortcut preference (defaults to `shortcutPrefs.enabled`). */
   enabled?: boolean;

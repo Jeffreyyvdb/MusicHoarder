@@ -9,7 +9,6 @@ import {
   reorderList,
   replaceCategoryInCatalog,
   replaceModuleInCatalog,
-  resolveConfigureLink,
   sameOrder,
   splitCategoryProviders
 } from './provider-order.ts';
@@ -175,34 +174,5 @@ describe('provider-order', () => {
     expect(categoryHasOverrides(reset[0])).toBe(false);
     expect(sameOrder(['a', 'b'], ['a', 'b'])).toBe(true);
     expect(sameOrder(['a', 'b'], ['b', 'a'])).toBe(false);
-  });
-
-  it('resolves Configure links only for admins and hides them for demo or non-admin users', () => {
-    expect(resolveConfigureLink('/settings?tab=instance', { admin: true, demo: false })).toEqual({
-      href: '/settings?tab=instance',
-      label: 'Configure in Keys and integrations →'
-    });
-    expect(resolveConfigureLink('/settings?tab=sources', { admin: true, demo: false })).toEqual({
-      href: '/settings?tab=sources',
-      label: 'Configure in Sources →'
-    });
-    expect(resolveConfigureLink('/settings?tab=output', { admin: true, demo: false })).toEqual({
-      href: '/settings?tab=output',
-      label: 'Configure →'
-    });
-
-    expect(
-      resolveConfigureLink('/settings?tab=instance', { admin: false, demo: false })
-    ).toBeNull();
-    expect(resolveConfigureLink('/settings?tab=sources', { admin: false, demo: false })).toBeNull();
-    expect(resolveConfigureLink('/settings?tab=instance', { admin: true, demo: true })).toBeNull();
-    expect(resolveConfigureLink('/settings?tab=sources', { admin: false, demo: true })).toBeNull();
-    expect(resolveConfigureLink(null, { admin: true, demo: false })).toBeNull();
-    expect(
-      resolveConfigureLink('https://evil.example/settings?tab=instance', {
-        admin: true,
-        demo: false
-      })
-    ).toBeNull();
   });
 });

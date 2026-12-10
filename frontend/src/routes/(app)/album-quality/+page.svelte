@@ -2,8 +2,9 @@
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { poll } from '#lib/poll.ts';
-  import { Disc3, History, Loader2, RefreshCw, Sparkles, TriangleAlert } from '@lucide/svelte';
+  import { Disc3, History, Loader2, RefreshCw, Sparkles } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -12,6 +13,9 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
+  import { instanceGroupHref } from '#lib/components/settings/sections.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     fetchAlbumQualityOverview,
     fetchAlbumQualityProgress,
@@ -40,6 +44,7 @@
   let progress = $state<{ processed: number; total: number } | null>(null);
   /** Starting a run failed (grading off or unconfigured): a notice row until the next attempt. */
   let gradeUnavailable = $state(false);
+  let gradingConfigured = $state(true);
   let confirmGradeAll = $state(false);
 
   // The run's poll outlives the click that started it, so it belongs to the page: cleared on
@@ -54,7 +59,12 @@
   async function load() {
     loading = true;
     try {
-      overview = await fetchAlbumQualityOverview();
+      const [overviewResult, progressResult] = await Promise.all([
+        fetchAlbumQualityOverview(),
+        isAdmin(page.data.user) ? fetchAlbumQualityProgress().catch(() => null) : null
+      ]);
+      overview = overviewResult;
+      if (progressResult) gradingConfigured = progressResult.aiGradingConfigured ?? true;
       error = null;
     } catch (e) {
       overview = null;
@@ -166,7 +176,14 @@
       {#snippet actions()}
         <!-- Sparkles is the grading glyph (AI quality's Re-grade uses it too); the circular arrow
              is kept for Refresh alone, in More. -->
-        <Button onclick={() => (confirmGradeAll = true)} disabled={grading} class="rounded-full">
+        <Button
+          onclick={() => (confirmGradeAll = true)}
+          disabled={grading || !gradingConfigured}
+          title={gradingConfigured
+            ? undefined
+            : 'AI quality grading is not turned on for this server'}
+          class="rounded-full"
+        >
           {#if grading}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {:else}
@@ -178,7 +195,10 @@
       {/snippet}
       {#snippet more()}
         {#if overview && overview.outdatedCount > 0}
-          <DropdownMenu.Item onSelect={() => regrade(true)} disabled={grading}>
+          <DropdownMenu.Item
+            onSelect={() => regrade(true)}
+            disabled={grading || !gradingConfigured}
+          >
             <History />
             Re-grade {overview.outdatedCount.toLocaleString()} outdated
           </DropdownMenu.Item>
@@ -202,15 +222,15 @@
         </div>
       {/if}
 
-      {#if gradeUnavailable}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-warning/15 text-warning-text"
-            label="Couldn't start grading"
-            sublabel="AI grading is not configured on the server, or it is turned off in Settings."
-          />
-        </GroupedList.Section>
+      {#if !gradingConfigured || gradeUnavailable}
+        <FeatureSetupNotice
+          title="AI quality grading is not configured"
+          description="Add your OpenRouter API key in Keys and integrations to start grading albums."
+          nonAdminDescription="AI quality grading is not turned on for this server. Ask your server administrator to configure it."
+          actionLabel="Configure AI grading in Settings"
+          settingsHref={instanceGroupHref('ai-grading')}
+          settingsLocation="Keys and integrations · AI grading"
+        />
       {/if}
 
       {#if error}

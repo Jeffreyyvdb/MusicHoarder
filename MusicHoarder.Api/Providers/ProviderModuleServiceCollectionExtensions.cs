@@ -73,8 +73,9 @@ public static class ProviderModuleServiceCollectionExtensions
                     !string.IsNullOrWhiteSpace(opts.CurrentValue.AcoustIdApiKey)
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
-                            "Configure your AcoustID API key in Settings → Server → Keys and integrations.",
-                            "/settings?tab=instance")));
+                            "Add your AcoustID API key in Keys and integrations.",
+                            settingsTab: "instance",
+                            settingsGroup: "acoustid")));
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -280,8 +281,9 @@ public static class ProviderModuleServiceCollectionExtensions
                     trans.CurrentValue.HasCredentials
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
-                            "Configure AI lyrics transcription credentials in Settings → Server → Keys and integrations.",
-                            "/settings?tab=instance")));
+                            "Add your Lyrics API key and endpoint URL in Keys and integrations.",
+                            settingsTab: "instance",
+                            settingsGroup: "lyrics")));
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -299,9 +301,15 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     grading.CurrentValue.HasCredentials && !string.IsNullOrWhiteSpace(trans.CurrentValue.Model)
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured(
-                            "Configure AI grading credentials and translation model in Settings → Server → Keys and integrations.",
-                            "/settings?tab=instance")));
+                        : !grading.CurrentValue.HasCredentials
+                            ? ProviderReadiness.NotConfigured(
+                                "Add your AI grading API key and endpoint URL in Keys and integrations.",
+                                settingsTab: "instance",
+                                settingsGroup: "ai-grading")
+                            : ProviderReadiness.NotConfigured(
+                                "Set a translation model in Keys and integrations.",
+                                settingsTab: "instance",
+                                settingsGroup: "lyrics")));
         });
     }
 
@@ -561,8 +569,9 @@ public static class ProviderModuleServiceCollectionExtensions
                     grading.CurrentValue.HasCredentials
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
-                            "Configure AI grading credentials in Settings → Server → Keys and integrations.",
-                            "/settings?tab=instance")));
+                            "Add your AI grading API key and endpoint URL in Keys and integrations.",
+                            settingsTab: "instance",
+                            settingsGroup: "ai-grading")));
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -580,7 +589,10 @@ public static class ProviderModuleServiceCollectionExtensions
                 checkReadiness: _ => Task.FromResult(
                     OpenRouterDecisionsClient.HasTrialCredentials(jev.CurrentValue, grading.CurrentValue)
                         ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured("Requires OpenRouter QualityGrading credentials and JevGrading:Models.")));
+                        : ProviderReadiness.NotConfigured(
+                            "Add your AI grading API key in Keys and integrations and configure JevGrading:Models on the server.",
+                            settingsTab: "instance",
+                            settingsGroup: "ai-grading")));
         });
 
         services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
@@ -607,8 +619,9 @@ public static class ProviderModuleServiceCollectionExtensions
                     navidrome.CurrentValue.HasConnection
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
-                            "Configure your Navidrome connection in Settings → Server → Keys and integrations.",
-                            "/settings?tab=instance")));
+                            "Add your Navidrome server URL, username, and password in Keys and integrations.",
+                            settingsTab: "instance",
+                            settingsGroup: "navidrome")));
         });
 
         services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
@@ -628,8 +641,8 @@ public static class ProviderModuleServiceCollectionExtensions
         return !string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret)
             ? ProviderReadiness.Ready
             : ProviderReadiness.NotConfigured(
-                "Configure Spotify app credentials in Settings → Sources.",
-                "/settings?tab=sources");
+                "Add your Spotify Client ID and Client Secret in Sources.",
+                settingsTab: "sources");
     }
 
     private static bool IsInDownloadChain(MusicEnricherOptions opts, string name) =>

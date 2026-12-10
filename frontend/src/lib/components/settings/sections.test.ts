@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { personHref, requestedSection, resolveSettingsView, visibleSections } from './sections';
+import {
+  instanceGroupHref,
+  personHref,
+  requestedSection,
+  resolveSettingsView,
+  sectionHref,
+  settingsTargetHref,
+  settingsTargetLabel,
+  visibleSections
+} from './sections';
 
 const admin = { role: 'Admin', isAdmin: true } as const;
 const demo = { role: 'Demo', isAdmin: false } as const;
@@ -156,5 +165,70 @@ describe('resolveSettingsView', () => {
         redirect: '/settings'
       });
     }
+  });
+
+  it('resolves typed deep links for sources and instance groups at both widths', () => {
+    expect(sectionHref('sources')).toBe('/settings?tab=sources');
+    expect(instanceGroupHref('ai-grading')).toBe('/settings?tab=instance&group=ai-grading');
+
+    for (const compact of [true, false]) {
+      expect(resolveSettingsView(at(sectionHref('sources')), admin, compact)).toEqual({
+        section: 'sources',
+        person: null,
+        redirect: null
+      });
+      expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), admin, compact)).toEqual({
+        section: 'instance',
+        person: null,
+        redirect: null
+      });
+    }
+
+    // Demo and member accounts are redirected away from admin-only instance deep links.
+    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), demo, true)).toEqual({
+      section: null,
+      person: null,
+      redirect: '/settings'
+    });
+    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), demo, false)).toEqual({
+      section: 'sources',
+      person: null,
+      redirect: '/settings?tab=sources'
+    });
+    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), member, true)).toEqual({
+      section: 'account',
+      person: null,
+      redirect: '/settings'
+    });
+  });
+});
+
+describe('settingsTargetHref and settingsTargetLabel', () => {
+  it('builds typed Settings deep links for admins and hides them from demo and member accounts', () => {
+    expect(settingsTargetHref('instance', 'ai-grading', admin)).toBe(
+      '/settings?tab=instance&group=ai-grading'
+    );
+    expect(settingsTargetHref('instance', 'acoustid', admin)).toBe(
+      '/settings?tab=instance&group=acoustid'
+    );
+    expect(settingsTargetHref('sources', null, admin)).toBe('/settings?tab=sources');
+    expect(settingsTargetHref('instance', 'unknown-group', admin)).toBe('/settings?tab=instance');
+    expect(settingsTargetHref('nope', null, admin)).toBeNull();
+    expect(settingsTargetHref(null, null, admin)).toBeNull();
+
+    // Non-admin and demo accounts never receive setup links.
+    expect(settingsTargetHref('instance', 'ai-grading', demo)).toBeNull();
+    expect(settingsTargetHref('sources', null, demo)).toBeNull();
+    expect(settingsTargetHref('instance', 'ai-grading', member)).toBeNull();
+    expect(settingsTargetHref('sources', null, member)).toBeNull();
+  });
+
+  it('formats human-readable destination labels for tabs and instance groups', () => {
+    expect(settingsTargetLabel('instance', 'ai-grading')).toBe(
+      'Keys and integrations · AI grading'
+    );
+    expect(settingsTargetLabel('instance', 'navidrome')).toBe('Keys and integrations · Navidrome');
+    expect(settingsTargetLabel('sources', null)).toBe('Sources');
+    expect(settingsTargetLabel('nope', null)).toBeNull();
   });
 });

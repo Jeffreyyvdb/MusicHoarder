@@ -1,10 +1,19 @@
 <script lang="ts">
   import { flushSync } from 'svelte';
-  import { ArrowDown, ArrowUp, GripVertical, Loader2, RotateCcw } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import {
+    ArrowDown,
+    ArrowUp,
+    ChevronRight,
+    GripVertical,
+    Loader2,
+    RotateCcw
+  } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { settingsTargetHref, settingsTargetLabel } from '#lib/components/settings/sections.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import {
     applyOrderToCategory,
@@ -14,7 +23,6 @@
     reorderList,
     replaceCategoryInCatalog,
     replaceModuleInCatalog,
-    resolveConfigureLink,
     sameOrder,
     splitCategoryProviders
   } from '#lib/components/settings/provider-order.ts';
@@ -52,6 +60,21 @@
     onCategoryReset,
     onAnnounce
   }: Props = $props();
+
+  const user = $derived(page.data.user);
+
+  function providerSetupLink(provider: ProviderModuleDto): { href: string; label: string } | null {
+    if (provider.ready || demo) return null;
+    const audience =
+      user ?? (admin ? { isAdmin: true, role: 'Admin' } : { isAdmin: false, role: 'Member' });
+    const href = settingsTargetHref(provider.settingsTab, provider.settingsGroup, audience);
+    if (!href) return null;
+    const destination = settingsTargetLabel(provider.settingsTab, provider.settingsGroup);
+    return {
+      href,
+      label: destination ? `Configure in ${destination}` : 'Configure in Settings'
+    };
+  }
 
   // Serialized write queue so rapid toggles or priority moves always settle in user order.
   let writeQueue: Promise<unknown> = Promise.resolve();
@@ -158,7 +181,8 @@
             ...current,
             enabledOverridden: confirmedModule.enabledOverridden,
             readinessReason: confirmedModule.readinessReason,
-            configureHref: confirmedModule.configureHref ?? current.configureHref,
+            settingsTab: confirmedModule.settingsTab ?? current.settingsTab,
+            settingsGroup: confirmedModule.settingsGroup ?? current.settingsGroup,
             ready: confirmedModule.ready
           })
         );
@@ -531,16 +555,12 @@
           {#each split.orderable as provider, idx (provider.id)}
             {@const switchId = safeId(provider.id)}
             {@const descId = `${switchId}-desc`}
-            {@const readinessId = `${switchId}-readiness`}
-            {@const hasReadiness = !provider.ready && !!provider.readinessReason}
-            {@const configureLink = hasReadiness
-              ? resolveConfigureLink(provider.configureHref, { admin, demo })
-              : null}
             {@const isFirst = idx === 0}
             {@const isLast = idx === split.orderable.length - 1}
             {@const isDragging = drag?.categoryId === category.id && drag?.moduleId === provider.id}
             {@const transform = dragRowTransform(category.id, idx)}
             {@const moduleBusy = (savingModules[provider.id] ?? 0) > 0 || orderBusy}
+            {@const setup = providerSetupLink(provider)}
 
             <li
               data-slot="grouped-list-row"
@@ -574,29 +594,25 @@
                 >
               </button>
 
-              <!-- Switch label + description + readiness note -->
+              <!-- Switch label + description + readiness note; setup link stays outside <label>. -->
               <div class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
-                <label
-                  for={switchId}
-                  class="flex min-w-0 cursor-pointer flex-col justify-center select-none"
-                >
+                <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
                   <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
                   <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
                     {provider.description}
+                    {#if !provider.ready && provider.readinessReason}
+                      <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+                    {/if}
                   </span>
                 </label>
-                {#if hasReadiness}
-                  <p id={readinessId} class="text-subheadline text-warning-text mt-0.5 md:text-xs">
-                    {provider.readinessReason}
-                    {#if configureLink}
-                      <a
-                        href={configureLink.href}
-                        class="text-primary focus-visible:outline-ring ml-1 inline-block rounded font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                      >
-                        {configureLink.label}
-                      </a>
-                    {/if}
-                  </p>
+                {#if setup}
+                  <a
+                    href={setup.href}
+                    class="text-primary focus-visible:outline-ring mt-1 inline-flex w-fit items-center gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <span>{setup.label}</span>
+                    <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+                  </a>
                 {/if}
               </div>
 
@@ -658,7 +674,7 @@
                     () => provider.enabled, (v) => void toggleModule(category.id, provider.id, v)
                   }
                   aria-label={`${provider.displayName} (${category.label})`}
-                  aria-describedby={hasReadiness ? `${descId} ${readinessId}` : descId}
+                  aria-describedby={descId}
                   aria-busy={moduleBusy || undefined}
                 />
               </span>
@@ -668,38 +684,32 @@
       {/if}
 
       {#each split.fixed as provider (provider.id)}
-        {@const hasReadiness = !provider.ready && !!provider.readinessReason}
-        {@const configureLink = hasReadiness
-          ? resolveConfigureLink(provider.configureHref, { admin, demo })
-          : null}
+        {@const setup = providerSetupLink(provider)}
         {@const moduleBusy = (savingModules[provider.id] ?? 0) > 0}
-        {#if configureLink}
+        {#if setup}
           {@const switchId = safeId(provider.id)}
           {@const descId = `${switchId}-desc`}
-          {@const readinessId = `${switchId}-readiness`}
           <div
             data-slot="grouped-list-row"
             class="after:bg-separator relative grid min-h-14 w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden"
           >
             <div class="col-start-2 row-start-1 flex min-w-0 flex-col justify-center py-0.5">
-              <label
-                for={switchId}
-                class="flex min-w-0 cursor-pointer flex-col justify-center select-none"
-              >
+              <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
                 <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
                 <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
                   {provider.description}
+                  {#if !provider.ready && provider.readinessReason}
+                    <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+                  {/if}
                 </span>
               </label>
-              <p id={readinessId} class="text-subheadline text-warning-text mt-0.5 md:text-xs">
-                {provider.readinessReason}
-                <a
-                  href={configureLink.href}
-                  class="text-primary focus-visible:outline-ring ml-1 inline-block rounded font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  {configureLink.label}
-                </a>
-              </p>
+              <a
+                href={setup.href}
+                class="text-primary focus-visible:outline-ring mt-1 inline-flex w-fit items-center gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <span>{setup.label}</span>
+                <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+              </a>
             </div>
             {#if moduleBusy}
               <span class="col-start-3 row-start-1 ml-3 flex items-center">
@@ -714,7 +724,7 @@
                   () => provider.enabled, (v) => void toggleModule(category.id, provider.id, v)
                 }
                 aria-label={`${provider.displayName} (${category.label})`}
-                aria-describedby={`${descId} ${readinessId}`}
+                aria-describedby={descId}
                 aria-busy={moduleBusy || undefined}
               />
             </span>
@@ -729,7 +739,7 @@
           >
             {#snippet sublabel()}
               {provider.description}
-              {#if hasReadiness}
+              {#if !provider.ready && provider.readinessReason}
                 <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
               {/if}
             {/snippet}

@@ -5,6 +5,10 @@ import { createRawSnippet, type Component, type Snippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('$app/state', () => ({
+  page: { data: {} }
+}));
+
 vi.mock('#lib/components/v2/AccountPanel.svelte', () => ({
   avatar: createRawSnippet(() => ({ render: () => '<span></span>' }))
 }));
@@ -286,9 +290,9 @@ describe('Settings forms ARIA wiring', () => {
             priorityOverridden: false,
             supportsOrdering: true,
             ready: false,
-            readinessReason:
-              'Configure your AcoustID API key in Settings → Server → Keys and integrations.',
-            configureHref: '/settings?tab=instance',
+            readinessReason: 'Add your AcoustID API key in Keys and integrations.',
+            settingsTab: 'instance',
+            settingsGroup: 'acoustid',
             updatedAtUtc: null
           },
           {
@@ -304,8 +308,9 @@ describe('Settings forms ARIA wiring', () => {
             priorityOverridden: false,
             supportsOrdering: true,
             ready: false,
-            readinessReason: 'Configure Spotify app credentials in Settings → Sources.',
-            configureHref: '/settings?tab=sources',
+            readinessReason: 'Add your Spotify Client ID and Client Secret in Sources.',
+            settingsTab: 'sources',
+            settingsGroup: null,
             updatedAtUtc: null
           }
         ]
@@ -330,8 +335,9 @@ describe('Settings forms ARIA wiring', () => {
             supportsOrdering: false,
             ready: false,
             readinessReason:
-              'Configure your Navidrome connection in Settings → Server → Keys and integrations.',
-            configureHref: '/settings?tab=instance',
+              'Add your Navidrome server URL, username, and password in Keys and integrations.',
+            settingsTab: 'instance',
+            settingsGroup: 'navidrome',
             updatedAtUtc: null
           }
         ]
@@ -346,9 +352,12 @@ describe('Settings forms ARIA wiring', () => {
     });
     expect(adminBody).toContain('Open Keys and integrations');
     expect(adminBody).toContain('href="/settings?tab=instance"');
-    expect(adminBody).toContain('Configure in Keys and integrations →');
+    expect(adminBody).toContain('href="/settings?tab=instance&amp;group=acoustid"');
+    expect(adminBody).toContain('Configure in Keys and integrations · AcoustID');
     expect(adminBody).toContain('href="/settings?tab=sources"');
-    expect(adminBody).toContain('Configure in Sources →');
+    expect(adminBody).toContain('Configure in Sources');
+    expect(adminBody).toContain('href="/settings?tab=instance&amp;group=navidrome"');
+    expect(adminBody).toContain('Configure in Keys and integrations · Navidrome');
 
     const nonAdminBody = html(ProviderModulesPanel, {
       categories,
@@ -356,10 +365,9 @@ describe('Settings forms ARIA wiring', () => {
       demo: false,
       onCategoriesChange: () => {}
     });
-    expect(nonAdminBody).toContain(
-      'Configure your AcoustID API key in Settings → Server → Keys and integrations.'
-    );
+    expect(nonAdminBody).toContain('Add your AcoustID API key in Keys and integrations.');
     expect(nonAdminBody).not.toContain('href="/settings?tab=instance"');
+    expect(nonAdminBody).not.toContain('href="/settings?tab=instance&amp;group=acoustid"');
     expect(nonAdminBody).not.toContain('href="/settings?tab=sources"');
     expect(nonAdminBody).not.toContain('Open Keys and integrations');
   });

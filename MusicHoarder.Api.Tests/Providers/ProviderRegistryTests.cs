@@ -598,7 +598,7 @@ public class ProviderRegistryTests
     }
 
     [Fact]
-    public async Task AddProviderModules_UnconfiguredRuntimeProvidersLinkToSettingsUi()
+    public async Task SettingsEndpoints_GetProviders_MapsReadinessSettingsTargetsAndPlainLanguageCopy()
     {
         var services = new ServiceCollection();
         var config = new ConfigurationBuilder()
@@ -606,6 +606,7 @@ public class ProviderRegistryTests
             {
                 ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
                 ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["MusicEnricher:EnableWishlistDownloads"] = "false",
                 ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
             })
             .Build();
@@ -625,47 +626,89 @@ public class ProviderRegistryTests
         await using var sp = services.BuildServiceProvider();
         var registry = sp.GetRequiredService<IProviderRegistry>();
 
-        var getResult = Assert.IsType<Ok<ProviderCatalogResponse>>(
+        var result = Assert.IsType<Ok<ProviderCatalogResponse>>(
             await SettingsEndpoints.GetProviders(registry, CancellationToken.None));
-        var byId = getResult.Value!.Categories
+        var byId = result.Value!.Categories
             .SelectMany(c => c.Providers)
             .ToDictionary(p => p.Id, StringComparer.Ordinal);
 
-        string[] instanceSettingsProviders =
-        [
-            ProviderModuleIds.EnrichmentAcoustId,
-            ProviderModuleIds.LyricsAiTranscription,
-            ProviderModuleIds.LyricsAiTranslation,
-            ProviderModuleIds.AiGradingChat,
-            ProviderModuleIds.IntegrationNavidrome,
-        ];
-
-        foreach (var id in instanceSettingsProviders)
+        // Live-editable providers expose typed Settings deep-link targets and plain-language reasons.
+        Assert.Multiple(() =>
         {
-            var provider = byId[id];
-            Assert.False(provider.Ready);
-            Assert.Contains("Settings → Server → Keys and integrations", provider.ReadinessReason);
-            Assert.Equal("/settings?tab=instance", provider.ConfigureHref);
-        }
+            var acoustId = byId[ProviderModuleIds.EnrichmentAcoustId];
+            Assert.False(acoustId.Ready);
+            Assert.Equal("instance", acoustId.SettingsTab);
+            Assert.Equal("acoustid", acoustId.SettingsGroup);
+            Assert.DoesNotContain("MusicEnricher:AcoustIdApiKey", acoustId.ReadinessReason ?? "", StringComparison.Ordinal);
 
-        string[] spotifyProviders =
-        [
-            ProviderModuleIds.EnrichmentSpotify,
-            ProviderModuleIds.TracklistSpotify,
-            ProviderModuleIds.CoverSpotify,
-            ProviderModuleIds.ArtistImageSpotify,
-        ];
+            foreach (var spotifyId in new[]
+            {
+                ProviderModuleIds.EnrichmentSpotify,
+                ProviderModuleIds.TracklistSpotify,
+                ProviderModuleIds.CoverSpotify,
+                ProviderModuleIds.ArtistImageSpotify,
+            })
+            {
+                var spotify = byId[spotifyId];
+                Assert.False(spotify.Ready);
+                Assert.Equal("sources", spotify.SettingsTab);
+                Assert.Null(spotify.SettingsGroup);
+            }
 
-        foreach (var id in spotifyProviders)
-        {
-            var provider = byId[id];
-            Assert.False(provider.Ready);
-            Assert.Contains("Settings → Sources", provider.ReadinessReason);
-            Assert.Equal("/settings?tab=sources", provider.ConfigureHref);
-        }
+            var transcription = byId[ProviderModuleIds.LyricsAiTranscription];
+            Assert.False(transcription.Ready);
+            Assert.Equal("instance", transcription.SettingsTab);
+            Assert.Equal("lyrics", transcription.SettingsGroup);
+            Assert.DoesNotContain("LyricsTranscription:ApiKey", transcription.ReadinessReason ?? "", StringComparison.Ordinal);
 
-        Assert.Null(byId[ProviderModuleIds.DownloadSpotiFlac].ConfigureHref);
-        Assert.Null(byId[ProviderModuleIds.DownloadSlskd].ConfigureHref);
+            var translation = byId[ProviderModuleIds.LyricsAiTranslation];
+            Assert.False(translation.Ready);
+            Assert.Equal("instance", translation.SettingsTab);
+            Assert.Equal("ai-grading", translation.SettingsGroup);
+            Assert.DoesNotContain("QualityGrading:ApiKey", translation.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var aiChat = byId[ProviderModuleIds.AiGradingChat];
+            Assert.False(aiChat.Ready);
+            Assert.Equal("instance", aiChat.SettingsTab);
+            Assert.Equal("ai-grading", aiChat.SettingsGroup);
+            Assert.DoesNotContain("QualityGrading:ApiKey", aiChat.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var aiJev = byId[ProviderModuleIds.AiGradingJev];
+            Assert.False(aiJev.Ready);
+            Assert.Equal("instance", aiJev.SettingsTab);
+            Assert.Equal("ai-grading", aiJev.SettingsGroup);
+            Assert.Contains("JevGrading:Models", aiJev.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var navidrome = byId[ProviderModuleIds.IntegrationNavidrome];
+            Assert.False(navidrome.Ready);
+            Assert.Equal("instance", navidrome.SettingsTab);
+            Assert.Equal("navidrome", navidrome.SettingsGroup);
+            Assert.DoesNotContain("Navidrome:BaseUrl", navidrome.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            // Server-only providers keep their config key names and do not link to Settings.
+            foreach (var flacId in new[] { ProviderModuleIds.DownloadSpotiFlac, ProviderModuleIds.UpgradeSpotiFlac })
+            {
+                var flac = byId[flacId];
+                Assert.False(flac.Ready);
+                Assert.Null(flac.SettingsTab);
+                Assert.Null(flac.SettingsGroup);
+                Assert.Contains("StreamingFlac:SidecarUrl", flac.ReadinessReason ?? "", StringComparison.Ordinal);
+            }
+
+            foreach (var slskdId in new[] { ProviderModuleIds.DownloadSlskd, ProviderModuleIds.UpgradeSlskd })
+            {
+                var slskd = byId[slskdId];
+                Assert.False(slskd.Ready);
+                Assert.Null(slskd.SettingsTab);
+                Assert.Null(slskd.SettingsGroup);
+                Assert.Contains("Slskd:BaseUrl", slskd.ReadinessReason ?? "", StringComparison.Ordinal);
+            }
+
+            var ytDlp = byId[ProviderModuleIds.DownloadYtDlp];
+            Assert.False(ytDlp.Ready);
+            Assert.Null(ytDlp.SettingsTab);
+            Assert.Null(ytDlp.SettingsGroup);
+        });
     }
 
     [Fact]
