@@ -105,6 +105,7 @@
     Disc3,
     Ellipsis,
     SlidersHorizontal,
+    TriangleAlert,
     X
   } from '@lucide/svelte';
   import { page } from '$app/state';
@@ -139,7 +140,11 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { wishlistFilterAnnouncement } from '#lib/announcements.ts';
-  import { retryFailedSummary, wishlistCountLabel } from '#lib/wishlist-copy.ts';
+  import {
+    isWishlistDownloadDisabled,
+    retryFailedSummary,
+    wishlistCountLabel
+  } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
 
   type Filter = WishlistItemStatus | 'All';
@@ -643,6 +648,14 @@
   }
 
   const downloadingNow = $derived(progress?.download?.status === 'Running');
+  const downloadDisabled = $derived(
+    isWishlistDownloadDisabled({ downloadsEnabled, triggering, downloadingNow })
+  );
+  const downloadsDisabledTitle = $derived(
+    downloadsEnabled === false
+      ? 'Wishlist downloads are turned off in server configuration.'
+      : undefined
+  );
   // Show the toggle/hint only when the feature is available on this deployment.
   const showAutoDownloadControl = $derived(
     admin && downloadsEnabled === true && autoDownload !== null
@@ -710,7 +723,8 @@
       <Button
         size="icon"
         onclick={onTriggerDownload}
-        disabled={triggering || downloadingNow}
+        disabled={downloadDisabled}
+        title={downloadsDisabledTitle}
         aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
       >
         {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
@@ -735,7 +749,8 @@
         size="sm"
         class="h-8 gap-1.5 px-2.5"
         onclick={onTriggerDownload}
-        disabled={triggering || downloadingNow}
+        disabled={downloadDisabled}
+        title={downloadsDisabledTitle}
       >
         {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
             class="size-4"
@@ -789,6 +804,21 @@
         {/each}
       {/snippet}
     </PageToolbarV2>
+
+    {#if admin && downloadsEnabled === false && !errorIsPermission}
+      <div class="px-4 pt-2 md:px-7">
+        <div
+          role="status"
+          class="bg-muted text-muted-foreground text-subheadline flex items-start gap-2.5 rounded-xl px-4 py-3 md:text-sm"
+        >
+          <TriangleAlert class="text-warning-text mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p class="min-w-0 flex-1">
+            Wishlist downloads are turned off in server configuration. Enable wishlist downloads on
+            the server to download queued tracks.
+          </p>
+        </div>
+      </div>
+    {/if}
 
     {#if banner}
       <div class="px-4 pt-2 md:px-7">
