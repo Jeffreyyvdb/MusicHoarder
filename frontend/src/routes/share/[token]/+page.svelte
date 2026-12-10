@@ -31,7 +31,11 @@
     coverDimAlpha,
     DIM_UNKNOWN
   } from '#lib/components/file-browser/now-playing/cover-dim.ts';
-  import type { MediaAvailability } from '#lib/components/file-browser/now-playing/media-availability.ts';
+  import {
+    mediaPress,
+    type MediaAvailability
+  } from '#lib/components/file-browser/now-playing/media-availability.ts';
+  import { toast } from 'svelte-sonner';
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import VideoBackdrop, { type VideoBackdropSource } from '#lib/components/v2/VideoBackdrop.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -504,15 +508,15 @@
   }
 
   function pressLyrics() {
-    if (lyricsState === 'ready' || content === 'lyrics' || content === 'lyrics-video') {
+    if (mediaPress(lyricsState, content === 'lyrics' || content === 'lyrics-video') === 'toggle')
       toggleMode('lyrics');
-    }
+    else toast('No lyrics for this song');
   }
 
   function pressVideo() {
-    if (videoState === 'ready' || content === 'video' || content === 'lyrics-video') {
+    if (mediaPress(videoState, content === 'video' || content === 'lyrics-video') === 'toggle')
       toggleMode('video');
-    }
+    else toast('No music video for this song');
   }
 
   const queuePreview = $derived.by<QueuePreviewEntry[]>(() => {
@@ -747,7 +751,7 @@
     aria-current={!mediaToggle && wide.current && active ? 'true' : undefined}
     aria-label={name}
     title={name}
-    disabled={none}
+    aria-disabled={none || undefined}
     onclick={onpress}
   >
     <span

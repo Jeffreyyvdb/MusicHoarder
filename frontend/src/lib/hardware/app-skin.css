@@ -1315,7 +1315,10 @@
 :root[data-mh-skin='hardware'] [data-mh-np] [data-mh-rocker] > button:last-of-type {
   border-radius: 0 11px 11px 0;
 }
-:root[data-mh-skin='hardware'] [data-mh-np] [data-mh-rocker] > button:disabled {
+:root[data-mh-skin='hardware']
+  [data-mh-np]
+  [data-mh-rocker]
+  > button:is(:disabled, [aria-disabled='true']) {
   /* A mode with nothing to show (no lyrics, no video) is a key that will not go down. */
   color: color-mix(in srgb, var(--rk-ink) 45%, transparent);
 }
@@ -1343,7 +1346,7 @@
 }
 :root[data-mh-skin='hardware']
   [data-mh-np]
-  [data-mh-rocker]:has(> button:first-of-type:active:not(:disabled)) {
+  [data-mh-rocker]:has(> button:first-of-type:active:not(:disabled, [aria-disabled='true'])) {
   --mh-wall-l: 1.25px;
   --mh-wall-r: 2.75px;
   --shade-dir: 270deg;
@@ -1351,7 +1354,7 @@
 }
 :root[data-mh-skin='hardware']
   [data-mh-np]
-  [data-mh-rocker]:has(> button:last-of-type:active:not(:disabled)) {
+  [data-mh-rocker]:has(> button:last-of-type:active:not(:disabled, [aria-disabled='true'])) {
   --mh-wall-l: 2.75px;
   --mh-wall-r: 1.25px;
   --shade-dir: 90deg;
@@ -1359,7 +1362,9 @@
 }
 :root[data-mh-skin='hardware']
   [data-mh-np]
-  [data-mh-rocker]:has(> button:not(:first-of-type, :last-of-type):active:not(:disabled)) {
+  [data-mh-rocker]:has(
+    > button:not(:first-of-type, :last-of-type):active:not(:disabled, [aria-disabled='true'])
+  ) {
   --mh-wall-l: 1px;
   --mh-wall-r: 1px;
 }

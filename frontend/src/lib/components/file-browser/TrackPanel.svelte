@@ -34,6 +34,7 @@
   import {
     lyricsAvailability,
     lyricsOnNextSong,
+    mediaPress,
     videoAvailability,
     type MediaAvailability
   } from '#lib/components/file-browser/now-playing/media-availability.ts';
@@ -273,17 +274,23 @@
     } else mode = content === target ? 'player' : target;
   }
 
-  // A toggle that is on always turns off, whatever the song has.
   function pressLyrics() {
-    if (lyrics === 'ready' || content === 'lyrics' || content === 'lyrics-video')
-      toggleMode('lyrics');
-    else if (lyrics === 'offer') lyricsOfferOpen = true;
+    const press = mediaPress(lyrics, content === 'lyrics' || content === 'lyrics-video');
+    if (press === 'toggle') toggleMode('lyrics');
+    else if (press === 'offer') lyricsOfferOpen = true;
+    else toast(ai.isInstrumental ? 'This song is instrumental' : 'No lyrics for this song');
   }
 
   function pressVideo() {
-    if (videoState === 'ready' || content === 'video' || content === 'lyrics-video')
-      toggleMode('video');
-    else if (videoState === 'offer') videoOfferOpen = true;
+    const press = mediaPress(videoState, content === 'video' || content === 'lyrics-video');
+    if (press === 'toggle') toggleMode('video');
+    else if (press === 'offer') videoOfferOpen = true;
+    else
+      toast(
+        video.settled && video.songId === song.id
+          ? 'No music video for this song'
+          : 'Still checking for a music video'
+      );
   }
 
   async function recheckLyrics() {
@@ -609,7 +616,7 @@
     aria-current={!mediaToggle && wide.current && active ? 'true' : undefined}
     aria-label={name}
     title={name}
-    disabled={none}
+    aria-disabled={none || undefined}
     onclick={onpress}
   >
     <span
