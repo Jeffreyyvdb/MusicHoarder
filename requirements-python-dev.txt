@@ -1,0 +1,4 @@
+# Python static-analysis and formatting tools used by CI, release builds, and .githooks/pre-push.
+# Kept separate from sidecars/spotiflac/requirements.txt so the production Docker image stays minimal.
+ruff==0.17.6
+mypy==2.4.1

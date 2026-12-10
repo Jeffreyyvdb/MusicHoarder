@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { BellRing, Ellipsis, RotateCw, TriangleAlert, UserPlus } from '@lucide/svelte';
+  import { BellRing, Ellipsis, TriangleAlert, UserPlus } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
@@ -35,6 +36,7 @@
     toggleReleaseKind
   } from '#lib/artist-discography.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { scheduleUndoableToast, type UndoableToastHandle } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -89,9 +91,23 @@
     const timer = setTimeout(async () => {
       try {
         const found = await searchCatalogArtists(q);
-        if (token === searchToken) results = found;
+        if (token === searchToken) {
+          results = found;
+          if (found.length === 0) {
+            liveAnnouncer.announce(`No artist called “${q}”.`, {
+              politeness: 'polite',
+              channel: 'following-artist-search'
+            });
+          }
+        }
       } catch {
-        if (token === searchToken) results = [];
+        if (token === searchToken) {
+          results = [];
+          liveAnnouncer.announce(`No artist called “${q}”.`, {
+            politeness: 'polite',
+            channel: 'following-artist-search'
+          });
+        }
       } finally {
         if (token === searchToken) searching = false;
       }
@@ -237,7 +253,10 @@
         {#if searching && results.length === 0}
           <div class="flex justify-center py-8"><Spinner class="size-5" /></div>
         {:else if results.length === 0}
-          <p class="text-muted-foreground text-subheadline px-4 py-4 md:px-0 md:text-sm">
+          <p
+            role="status"
+            class="text-muted-foreground text-subheadline px-4 py-4 md:px-0 md:text-sm"
+          >
             No artist called “{query.trim()}”.
           </p>
         {:else}
@@ -286,12 +305,14 @@
     {#if loading}
       <div class="flex justify-center py-16"><Spinner class="size-6" /></div>
     {:else if loadError}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{loadError}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void load()}
-          ><RotateCw /> Retry</Button
-        >
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load followed artists"
+        detail={loadError}
+        retrying={loading}
+        announceChannel="following-load-error"
+        onRetry={() => load()}
+      />
     {:else if data && visibleFollows.length === 0}
       {#if query.trim().length < 2}
         <EmptyState

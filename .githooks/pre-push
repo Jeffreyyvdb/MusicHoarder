@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run fast, path-scoped local checks (compose drift, affected .NET builds & formatting, frontend
-# format/lint/typecheck, shell scripts, and GitHub Actions workflows) before pushing so common
-# failures show up before CI. CI still runs everything; this only fails earlier.
+# format/lint/typecheck, Python lint/format/typecheck, shell scripts, and GitHub Actions workflows)
+# before pushing so common failures show up before CI. CI still runs everything; this only fails earlier.
 # Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
 # or manually via `bash scripts/install-git-hooks.sh`.
 set -euo pipefail
@@ -41,6 +41,8 @@ cs_sln=()
 cs_perf=()
 frontend=()
 frontend_deleted_code=0
+check_all_python=0
+python_files=()
 shell_scripts=()
 workflows=()
 
@@ -99,17 +101,20 @@ for file in "${changed[@]}"; do
 
   if [[ -f $root/$file ]]; then
     case "$file" in
+      *.py) python_files+=("$file") ;;
+      pyproject.toml) check_all_python=1 ;;
       *.sh|.githooks/pre-push|.githooks/commit-msg) shell_scripts+=("$file") ;;
       .github/workflows/*.yml|.github/workflows/*.yaml) workflows+=("$file") ;;
     esac
   fi
 done
 
-((check_compose_drift || check_action_pinning || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
 dotnet_format_failed=0
+python_format_failed=0
 
 step() {
   local name=$1; shift
@@ -203,6 +208,28 @@ if ((${#frontend[@]} || frontend_deleted_code)); then
 fi
 
 cd "$root"
+if ((${#python_files[@]} || check_all_python)); then
+  if ((check_all_python)); then
+    py_targets=("sidecars/spotiflac" "invariants" "tools/yetracker-import")
+  else
+    py_targets=("${python_files[@]}")
+  fi
+  if ((${#python_files[@]})) && ! git diff --quiet HEAD -- "${python_files[@]}"; then
+    echo "pre-push: some of these Python files have uncommitted changes; checking the working tree copies" >&2
+  fi
+  if command -v ruff >/dev/null 2>&1; then
+    step ruff-check ruff check "${py_targets[@]}" || true
+    step ruff-format ruff format --check "${py_targets[@]}" || python_format_failed=1
+  else
+    echo "pre-push: ruff not found on PATH; skipping Python lint/format (CI will run it)" >&2
+  fi
+  if command -v mypy >/dev/null 2>&1; then
+    step mypy mypy "${py_targets[@]}" || true
+  else
+    echo "pre-push: mypy not found on PATH; skipping Python type check (CI will run it)" >&2
+  fi
+fi
+
 if ((${#shell_scripts[@]})); then
   if command -v shellcheck >/dev/null 2>&1; then
     step shellcheck shellcheck --severity=style "${shell_scripts[@]}" || true
@@ -228,10 +255,10 @@ if ((failed)); then
   hints=()
   ((frontend_failed)) && hints+=("cd frontend && bun run format")
   ((dotnet_format_failed)) && hints+=("dotnet format whitespace MusicHoarder.slnx && dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj")
-  if ((${#hints[@]} == 2)); then
-    echo "pre-push: fix the above (${hints[0]}; ${hints[1]}), or push with --no-verify to let CI judge" >&2
-  elif ((${#hints[@]} == 1)); then
-    echo "pre-push: fix the above (${hints[0]}), or push with --no-verify to let CI judge" >&2
+  ((python_format_failed)) && hints+=("ruff format sidecars/spotiflac invariants tools/yetracker-import")
+  if ((${#hints[@]})); then
+    hint_text=$(printf '%s; ' "${hints[@]}")
+    echo "pre-push: fix the above (${hint_text%; }), or push with --no-verify to let CI judge" >&2
   else
     echo "pre-push: fix the above, or push with --no-verify to let CI judge" >&2
   fi

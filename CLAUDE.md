@@ -19,7 +19,11 @@ cd frontend && bun run check    # svelte-check + TypeScript
 cd frontend && bun run lint     # oxfmt --check, oxlint (with this repo's local/* rules), markup checks
 cd frontend && bun run format   # oxfmt in place
 cd frontend && bun run test     # vitest
-python -m unittest discover -s sidecars/spotiflac -p "test_*.py"  # spotiflac sidecar unit tests
+ruff check sidecars/spotiflac invariants tools/yetracker-import           # Python lint (matches CI)
+ruff format --check sidecars/spotiflac invariants tools/yetracker-import  # Python format check (matches CI)
+ruff format sidecars/spotiflac invariants tools/yetracker-import          # auto-format Python in place
+mypy sidecars/spotiflac invariants tools/yetracker-import                 # Python type check (matches CI)
+python -m unittest discover -s sidecars/spotiflac -p "test_*.py"          # spotiflac sidecar unit tests
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
@@ -35,7 +39,7 @@ docker build -f sidecars/spotiflac/Dockerfile ./sidecars/spotiflac # validate sp
 
 Local git hooks in `.githooks/` are configured automatically by `dotnet build` (`Directory.Build.props`) and `bun install` in `frontend/` via `scripts/install-git-hooks.sh` (or manually via `git config core.hooksPath .githooks`):
 - `.githooks/commit-msg` validates Conventional Commit subjects locally on `git commit` (allowing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits).
-- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, `scripts/check-action-pinning.sh` for `.github/workflows/` and `.github/actions/` changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, and `shellcheck`/`actionlint` (when on `PATH`) for shell scripts and GitHub Actions workflows.
+- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, `scripts/check-action-pinning.sh` for `.github/workflows/` and `.github/actions/` changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, `ruff`/`mypy` (when on `PATH`) for Python (`*.py` / `pyproject.toml`) changes, and `shellcheck`/`actionlint` (when on `PATH`) for shell scripts and GitHub Actions workflows.
 - Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
 Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover. Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.

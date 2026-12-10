@@ -324,7 +324,7 @@
             data-active={isLibraryRootActive || undefined}
             aria-current={isLibraryRootActive ? 'page' : undefined}
             class={cn(
-              'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               isLibraryRootActive && 'text-primary'
             )}
           >
@@ -377,7 +377,7 @@
               aria-pressed={active}
               onclick={() => (libraryFilter = toggleLibraryFilter(libraryFilter, pill.id))}
               class={cn(
-                'focus-visible:ring-sidebar-ring rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+                'focus-visible:ring-sidebar-ring inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
                 active
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'bg-secondary text-foreground hover:bg-secondary-hover'
@@ -678,7 +678,7 @@
         {#if admin && storage}
           <button
             type="button"
-            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex min-h-6 items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             aria-label="Storage, {storage.label}. Show breakdown"
             title="Storage breakdown"
             onclick={() => (storageUsage.dialogOpen = true)}

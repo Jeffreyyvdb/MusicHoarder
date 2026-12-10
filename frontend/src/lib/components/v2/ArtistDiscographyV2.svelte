@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { Check, CircleCheck, Clock, Download, LoaderCircle, RotateCw } from '@lucide/svelte';
+  import { Check, CircleCheck, Clock, Download, LoaderCircle } from '@lucide/svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -100,17 +101,14 @@
       {/each}
     </div>
   {:else if page.error && !data}
-    <div class="flex items-center gap-3 px-4 md:px-0">
-      <p class="text-destructive-text text-subheadline md:text-sm">{page.error}</p>
-      <Button
-        variant="gray"
-        size="sm"
-        class="rounded-full"
-        onclick={() => page.artist && void page.load(page.artist)}
-      >
-        <RotateCw class="size-4" /> Retry
-      </Button>
-    </div>
+    <LoadErrorState
+      variant="banner"
+      title="Couldn't load discography"
+      detail={page.error}
+      retrying={page.loading}
+      announceChannel="artist-discography-error"
+      onRetry={() => (page.artist ? page.load(page.artist) : undefined)}
+    />
   {:else if data && data.catalog.status === 'unconfirmed'}
     <!-- The name alone did not prove which catalog artist this is: ask, rather than guess. -->
     <div class="bg-card mx-4 rounded-xl p-4 md:mx-0" data-elevated="">
@@ -152,19 +150,13 @@
       <a href="/following" class="text-primary hover:underline">Search the catalog</a>.
     </p>
   {:else if data?.releasesUnavailable}
-    <div class="flex items-center gap-3 px-4 md:px-0">
-      <p class="text-muted-foreground text-subheadline md:text-sm">
-        The catalog could not be reached just now.
-      </p>
-      <Button
-        variant="gray"
-        size="sm"
-        class="rounded-full"
-        onclick={() => page.artist && void page.load(page.artist)}
-      >
-        <RotateCw class="size-4" /> Retry
-      </Button>
-    </div>
+    <LoadErrorState
+      variant="banner"
+      title="The catalog could not be reached just now."
+      retrying={page.loading}
+      announceChannel="artist-discography-unavailable"
+      onRetry={() => (page.artist ? page.load(page.artist) : undefined)}
+    />
   {:else if data && releases.length > 0}
     <!-- One band: sideways on a phone (data-scroll-x keeps the edge swipe out of it), wrapping on md+.
          The vertical padding is the room each chip's 44pt touch area needs. -->
@@ -208,7 +200,10 @@
         </ul>
       </ScrollArea>
     {:else}
-      <ul class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1">
+      <ul
+        id="artist-discography-list"
+        class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1"
+      >
         {#each gridShown as release (release.key)}
           <li>{@render card(release)}</li>
         {/each}
@@ -216,6 +211,8 @@
       {#if shown.length > GRID_PREVIEW}
         <button
           type="button"
+          aria-expanded={showAll}
+          aria-controls="artist-discography-list"
           class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
           onclick={() => (showAll = !showAll)}
         >
