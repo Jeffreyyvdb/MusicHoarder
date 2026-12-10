@@ -123,6 +123,12 @@ jobs:
         with:
           working-directory: mobile
 
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.preflight.outputs.ok == 'true'
+        with:
+          node-version: '26'
+
       # No MH_SERVER_URL: the app asks for a server on its first start, so one build serves every
       # instance.
       - if: steps.preflight.outputs.ok == 'true'

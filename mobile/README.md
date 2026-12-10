@@ -42,7 +42,10 @@ bun install
 bun run sync
 ```
 
-Run `bun run sync` again after a fresh clone, and whenever a plugin or `www/` changes.
+Run `bun run sync` again after a fresh clone, and whenever a plugin or `www/` changes. It needs Node
+24 or newer on `PATH` (Capacitor 9's CLI refuses older ones). The Swift packages build Capacitor from
+`node_modules/@capacitor/ios` (through `ios/App/CapApp-SPM/symlinks/`), so Xcode resolves them only
+after `bun install`.
 
 The app asks for the server on its first start: the address the browser uses, with `https` (both
 systems refuse plain `http`). The `ShellServer` plugin checks it natively before taking it: it must
@@ -59,7 +62,7 @@ The server needs no configuration for the apps. It has to run a MusicHoarder ver
 
 ### iOS
 
-You need a Mac with Xcode and an Apple ID (a free one runs the app on your own phone for a week at
+You need a Mac with Xcode 27 or newer (Capacitor 9's minimum) and an Apple ID (a free one runs the app on your own phone for a week at
 a time; TestFlight needs the paid developer program).
 
 ```bash
@@ -315,7 +318,7 @@ call to a method a build lacks never answers.
 | **Last played** | medium (4 albums), large (8, with their artists) | The Overview's "Last played" shelf. | A tap on an album opens the app on it. |
 
 To add one on iOS: touch and hold the Home Screen → **Edit** → **Add Widget** → MusicHoarder. The
-widgets need iOS 17. The app itself still runs on iOS 15, without them.
+widgets need iOS 17. The app itself still runs on iOS 16, without them.
 
 ### How they work on iOS
 
@@ -393,7 +396,7 @@ with a TestFlight (or self-signed) build, and a server whose frontend has the wi
 | Tap an album on Last played, with the app running and with it closed | The app opens on that album, with no reload when it was running | |
 | Set the Home Screen to tinted, then to clear | Title and glyphs take the tint, the cover is still a picture, and the Play triangle is visible | |
 | Sign out; then Change server | Both widgets empty each time | |
-| Start the app on iOS 15 or 16 (a simulator will do) | It starts: `AppIntents` is linked weakly there | A crash at launch naming `AppIntents` |
+| Start the app on iOS 16 (a simulator will do) | It starts: `AppIntents` is linked weakly there | A crash at launch naming `AppIntents` |
 
 ### How they work on Android
 

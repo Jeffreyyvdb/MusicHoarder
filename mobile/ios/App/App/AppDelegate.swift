@@ -3,7 +3,7 @@ import Capacitor
 import WidgetBridge
 import WidgetKit
 
-@UIApplicationMain
+@main
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?

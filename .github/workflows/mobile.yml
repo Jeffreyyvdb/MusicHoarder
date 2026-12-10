@@ -46,6 +46,11 @@ jobs:
         with:
           working-directory: mobile
 
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
       # Writes the generated, untracked parts of the native projects (the bundled page, the
       # Capacitor config, the plugin list).
       - run: bun run sync
@@ -129,6 +134,11 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
 
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

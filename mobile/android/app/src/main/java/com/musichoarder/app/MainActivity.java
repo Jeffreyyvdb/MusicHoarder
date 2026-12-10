@@ -3,6 +3,7 @@ package com.musichoarder.app;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
 import com.getcapacitor.Logger;
@@ -21,6 +22,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         config = configForChosenServer();
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         WidgetsPlugin.deliverLaunch(this, getIntent());
     }
 

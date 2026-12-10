@@ -291,7 +291,7 @@ updates:
       - 'dependencies'
       - 'gradle'
 
-  # Majors (including androidx.media3, which is tied to Capacitor's compileSdk 36)
+  # Majors (including androidx.media3, which follows Capacitor's compileSdk)
   # stay ungrouped and are never auto-merged so they receive manual review.
   - package-ecosystem: 'gradle'
     directory: '/mobile/plugin/android'

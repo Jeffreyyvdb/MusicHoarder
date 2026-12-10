@@ -317,6 +317,11 @@ jobs:
         with:
           working-directory: mobile
 
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
       # The Capacitor project: generate the config and web assets inside mobile/android
       # (JS deps were installed above). No MH_SERVER_URL — see above.
       - name: Sync Capacitor project
