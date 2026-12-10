@@ -108,4 +108,25 @@ describe('LyricsPanel', () => {
       expect(firstLineMatch![0]).toContain('tabindex="0"');
     }
   );
+
+  it("shows a partial LRC's unheard lines between their neighbours, without a time or a seek", () => {
+    const doc = createSyncedDoc({
+      songId: 4,
+      synced: '[mh:untimed-lines]\n[00:05.00]Heard line\nUnheard line\n[00:15.00]Heard later'
+    });
+    const { body } = render(LyricsPanel, {
+      props: { songId: 4, doc, onSeek: () => {}, variant: 'panel' }
+    });
+
+    const line = (i: number) =>
+      body.match(new RegExp(`<div\\b[^>]*data-lyric-line="${i}"[^>]*>`))?.[0];
+    expect(body.indexOf('Heard line')).toBeLessThan(body.indexOf('Unheard line'));
+    expect(body.indexOf('Unheard line')).toBeLessThan(body.indexOf('Heard later'));
+    expect(line(0)).toContain('role="button"');
+    expect(line(1)).toContain('data-lyric-untimed');
+    expect(line(1)).not.toContain('role="button"');
+    expect(line(1)).not.toContain('tabindex');
+    expect(line(2)).toContain('role="button"');
+    expect(body).not.toContain('mh:untimed-lines');
+  });
 });

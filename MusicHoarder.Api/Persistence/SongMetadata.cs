@@ -706,6 +706,14 @@ public class SongMetadata
     /// </summary>
     public bool TranscriptionAlignedToReference { get; set; }
 
+    /// <summary>
+    /// The line timer's per-line result for the official <see cref="SyncedLyrics"/> from the last transcription:
+    /// which lines were heard, when, and on what evidence (<see cref="Enrichment.StoredLineTiming"/>, as JSON).
+    /// Kept apart from the LRC and never written into it or into the file. Replaced by every transcription,
+    /// cleared with it, and ignored once the LRC's lines change.
+    /// </summary>
+    public string? LyricsLineTimingJson { get; set; }
+
     // --- Lyrics timing validation ---
     //
     // LRCLIB is a community database keyed on track name; its /api/search fallback can return an LRC that
@@ -1653,9 +1661,11 @@ public class SongMetadata
     /// own guess at the words — the bit <see cref="LyricsProvenance"/> turns into an "AI enhanced" vs
     /// "AI generated" label.
     /// </param>
+    /// <param name="lineTimingJson">The line timer's result for the official LRC, or null when it did not run.</param>
     public void ApplyTranscriptionResult(
-        string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false)
+        string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false, string? lineTimingJson = null)
     {
+        LyricsLineTimingJson = lineTimingJson;
         TranscribedSyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
         TranscribedPlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
         TranscriptionStatus = TranscriptionStatus.Completed;
@@ -1704,6 +1714,7 @@ public class SongMetadata
         TranscriptionError = null;
         TranscriptionAlignedToReference = false;
         TranscriptionWordsStampUtc = null;
+        LyricsLineTimingJson = null;
     }
 
     // --- Lyrics timing validation lifecycle ---

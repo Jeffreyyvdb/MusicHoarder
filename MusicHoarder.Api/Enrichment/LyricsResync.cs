@@ -36,7 +36,9 @@ public static class LyricsResync
 
         var wasAligned = song.TranscriptionAlignedToReference;
         // Stored separately from SyncedLyrics/PlainLyrics so it never clobbers the LRCLIB version.
-        song.ApplyTranscriptionResult(result.SyncedLyrics, result.PlainLyrics, result.Model, result.AlignedToReference);
+        song.ApplyTranscriptionResult(
+            result.SyncedLyrics, result.PlainLyrics, result.Model, result.AlignedToReference,
+            StoredLineTiming.ToJson(result.LineTiming, result.Model));
         song.TranscriptionWordsStampUtc = wordsStampUtc;
 
         // A re-sync of the song's OWN official lyrics (forced alignment against the LRCLIB text) is the same

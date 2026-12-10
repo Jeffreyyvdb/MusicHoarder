@@ -158,6 +158,25 @@ describe('syncToSong', () => {
     expect(ai.preferredSource).toBe('transcribed');
   });
 
+  it('shows the official lines timed where the AI heard them, over the interpolated re-sync', async () => {
+    const { ai } = setup({
+      song: songWithLyrics({ hasTranscribedLyrics: true, preferredLyricsSource: 'Transcribed' }),
+      api: {
+        fetchTrackLyrics: vi.fn(async () => ({
+          id: 1,
+          lyricsStatus: 'Fetched',
+          transcribedSynced: '[00:01.00] every line interpolated',
+          lineTimedSynced: '[mh:untimed-lines]\n[00:01.20] heard\nnot heard',
+          transcriptionAlignedToReference: true,
+          preferredLyricsSource: 'Transcribed'
+        }))
+      }
+    });
+    ai.syncToSong();
+    await flushMicrotasks();
+    expect(ai.transcription?.synced).toBe('[mh:untimed-lines]\n[00:01.20] heard\nnot heard');
+  });
+
   it('shows the official lyrics a fresh response has, over an AI version the row says is all there is', async () => {
     const { ai } = setup({
       song: makeSong({ hasTranscribedLyrics: true }),

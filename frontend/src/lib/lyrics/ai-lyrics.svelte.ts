@@ -433,7 +433,8 @@ export function createAiLyrics(opts: {
     state.transcription =
       d.lyricsStatus !== 'Instrumental' && (d.transcribedSynced || d.transcribedPlain)
         ? {
-            synced: d.transcribedSynced ?? undefined,
+            // Heard lines timed and the rest untimed beats every line interpolated, when the server has it.
+            synced: d.lineTimedSynced ?? d.transcribedSynced ?? undefined,
             plain: d.transcribedPlain ?? undefined,
             model: d.transcriptionModel ?? undefined,
             at: d.transcribedAtUtc ?? undefined,
