@@ -40,3 +40,35 @@ export function parseLrc(lrc: string): LrcLine[] {
   lines.sort((a, b) => a.timeMs - b.timeMs);
   return lines;
 }
+
+/** A lyric line as the viewer shows it: `timeMs` is null for a line no one could time. */
+export type ViewerLyricLine = { timeMs: number | null; text: string };
+
+/**
+ * First line of a partial LRC from the server: the official lines with only the ones the AI heard
+ * tagged. It looks like an LRC metadata tag, so other readers skip it along with the untagged lines.
+ */
+export const UNTIMED_LINES_MARKER = '[mh:untimed-lines]';
+
+/**
+ * As `parseLrc`, but a partial LRC (one that starts with `UNTIMED_LINES_MARKER`) also keeps its
+ * untagged lines, untimed (`timeMs: null`), where they stand between their timed neighbours. The
+ * server writes a partial LRC in time order, so file order is kept rather than re-sorted. It has
+ * already dropped the LRC's metadata, so an untagged line that looks like a tag (`[Verse: 1]`) is a
+ * lyric line. Any other LRC parses exactly as `parseLrc` does.
+ */
+export function parseLrcWithUntimed(lrc: string): ViewerLyricLine[] {
+  const rows = lrc.split(/\r?\n/);
+  if (rows[0]?.trim() !== UNTIMED_LINES_MARKER) return parseLrc(lrc);
+  const lines: ViewerLyricLine[] = [];
+  for (const raw of rows.slice(1)) {
+    const timed = parseLrc(raw);
+    if (timed.length > 0) {
+      lines.push(...timed);
+      continue;
+    }
+    const text = raw.trim();
+    if (text) lines.push({ timeMs: null, text });
+  }
+  return lines;
+}

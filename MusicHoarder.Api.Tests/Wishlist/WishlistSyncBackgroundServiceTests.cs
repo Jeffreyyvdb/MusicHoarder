@@ -289,6 +289,99 @@ public class WishlistSyncBackgroundServiceTests
         Assert.Equal(reads, youTube.Reads.Count);
     }
 
+    [Fact]
+    public async Task SyncOnce_SlowSourceDoesNotBlockFastSource_AndKicksDownloadBeforeSlowSourceCompletes()
+    {
+        var jobManager = new JobManager();
+        var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var youTube = new MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader();
+        youTube.Playlists["PLslow"] = MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader.Playlist("PLslow", "Slow YouTube",
+            new MusicHoarder.Api.Import.YouTubePlaylistEntry("slowvideo01", "Artist - Slow", 200_000));
+        var youTubeVideos = new MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver
+        {
+            OnProbe = async _ =>
+            {
+                slowStarted.TrySetResult();
+                await releaseSlow.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            },
+        };
+
+        var deezer = new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService();
+        deezer.Playlists["pl-fast"] = new MusicHoarder.Api.Deezer.DeezerPlaylistSummary(
+            "pl-fast", "Fast Deezer", null, null, 1, null, "chk-fast");
+        deezer.PlaylistTracks["pl-fast"] =
+            [new MusicHoarder.Api.Deezer.DeezerPlaylistTrack("dfast1", "Fast Song", "Artist", null, 200_000, null)];
+
+        var (svc, db) = BuildService(
+            jobManager,
+            enableDownloads: true,
+            autoDownload: true,
+            liked: [],
+            spotifyConnected: false,
+            deezer: deezer,
+            youTube: youTube,
+            youTubeVideos: youTubeVideos,
+            seedExtra: ctx =>
+            {
+                ctx.WishlistSources.AddRange(
+                    new WishlistSource
+                    {
+                        OwnerUserId = Owner,
+                        SourceType = WishlistSourceType.YouTubePlaylist,
+                        YouTubePlaylistId = "PLslow",
+                        Name = "Slow YouTube",
+                        AutoSync = true,
+                        CreatedAtUtc = DateTime.UtcNow,
+                    },
+                    new WishlistSource
+                    {
+                        OwnerUserId = Owner,
+                        SourceType = WishlistSourceType.DeezerPlaylist,
+                        DeezerPlaylistId = "pl-fast",
+                        Name = "Fast Deezer",
+                        AutoSync = true,
+                        CreatedAtUtc = DateTime.UtcNow,
+                    });
+            });
+
+        var sweepTask = svc.SyncOnceAsync(full: true, CancellationToken.None);
+
+        await slowStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Wait for the fast Deezer source to persist its chunk and kick TryStartJob while the slow
+        // YouTube source is still blocked on releaseSlow.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (jobManager.GetStepSnapshot(JobType.Download).Status != "Running" && DateTime.UtcNow < deadline)
+            await Task.Delay(15);
+
+        Assert.Equal("Running", jobManager.GetStepSnapshot(JobType.Download).Status);
+        Assert.False(sweepTask.IsCompleted);
+        Assert.Equal(1, await db.WishlistItems.IgnoreQueryFilters().CountAsync(w => w.DeezerTrackId == "dfast1"));
+
+        releaseSlow.TrySetResult();
+        var added = await sweepTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(2, added);
+        Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
+    }
+
+    [Fact]
+    public async Task SyncOnce_PropagatesSpotifyRateLimitException()
+    {
+        var jobManager = new JobManager();
+        var (svc, _) = BuildService(
+            jobManager,
+            enableDownloads: true,
+            autoDownload: true,
+            liked: [],
+            spotifyRateLimited: true);
+
+        await Assert.ThrowsAsync<SpotifyRateLimitException>(() =>
+            svc.SyncOnceAsync(full: true, CancellationToken.None));
+    }
+
     private static async Task DownloadAllAsync(MusicHoarderDbContext db)
     {
         await db.WishlistItems.IgnoreQueryFilters().ForEachAsync(w => w.Status = WishlistItemStatus.Downloaded);
@@ -302,7 +395,9 @@ public class WishlistSyncBackgroundServiceTests
         Action<MusicHoarderDbContext>? seedExtra = null,
         MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader? youTube = null,
         StorageMode storageMode = StorageMode.Folders,
-        MusicEnricherOptions? enricherOptions = null)
+        MusicEnricherOptions? enricherOptions = null,
+        MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver? youTubeVideos = null,
+        bool spotifyRateLimited = false)
     {
         enricherOptions ??= new MusicEnricherOptions
         {
@@ -337,7 +432,7 @@ public class WishlistSyncBackgroundServiceTests
             seed.SaveChanges();
         }
 
-        var api = new FakeSpotifyApi { LikedSongs = liked };
+        var api = new FakeSpotifyApi { LikedSongs = liked, ThrowRateLimit = spotifyRateLimited };
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => scopeUser is null
@@ -350,7 +445,8 @@ public class WishlistSyncBackgroundServiceTests
         services.AddSingleton<ISpotifyIsrcResolver, MusicHoarder.Api.Tests.Deezer.FakeSpotifyIsrcResolver>();
         services.AddSingleton<MusicHoarder.Api.Import.IYouTubePlaylistReader>(
             youTube ?? new MusicHoarder.Api.Tests.Import.FakeYouTubePlaylistReader());
-        services.AddSingleton<MusicHoarder.Api.Import.IYouTubeMetadataResolver, MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver>();
+        services.AddSingleton<MusicHoarder.Api.Import.IYouTubeMetadataResolver>(
+            youTubeVideos ?? new MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver());
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(enricherOptions));
         services.AddScoped<IWishlistService, WishlistService>();
         var provider = services.BuildServiceProvider();
@@ -396,9 +492,12 @@ public class WishlistSyncBackgroundServiceTests
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
         public List<SpotifyTrackItem> LikedSongs { get; set; } = [];
+        public bool ThrowRateLimit { get; set; }
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
+            if (ThrowRateLimit)
+                throw new SpotifyRateLimitException("rate limited");
             var page = LikedSongs.Skip(offset).Take(limit).ToList();
             return Task.FromResult(new SpotifyLikedSongsResponse(LikedSongs.Count, offset, limit, page));
         }

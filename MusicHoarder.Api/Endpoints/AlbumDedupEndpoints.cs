@@ -67,17 +67,30 @@ public static class AlbumDedupEndpoints
         if (mergeKey == AlbumGroupKey.ComputeAlbumKey(keepAlbum))
             return Results.BadRequest(new { message = "keepAlbum and mergeAlbum already share one grouping key — nothing to merge." });
 
-        // The per-user query filter scopes this to the caller's library. Match by logical-album key
-        // (mirrors POST /api/enrichment/rebuild/album) so every spelling on the merge side is caught.
+        // The per-user query filter scopes this to the caller's library. Phase 1 narrows by
+        // NormalizedAlbumKey in SQL (never NormalizedArtistKey: AlbumGroupKey folds collaborators
+        // and compilations) over a lightweight untracked projection; phase 2 loads tracked entities
+        // only for the matched IDs.
+        var normalizedMergeAlbum = TitleNormalizer.NormalizeForSearch(request.MergeAlbum);
         var candidates = await db.Songs
+            .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
-            .Where(s => s.Album != null && s.Album != "")
+            .Where(s => s.Album != null && s.Album != "" && s.NormalizedAlbumKey == normalizedMergeAlbum)
+            .Select(s => new { s.Id, s.OwnerUserId, s.Album, s.AlbumArtist, s.Artist, s.IsCompilation })
             .ToListAsync(ct);
-        var songs = candidates
-            .Where(s => AlbumGroupKey.For(s) is { } key
+        var matchedIds = candidates
+            .Where(s => AlbumGroupKey.For(s.OwnerUserId, s.Album, s.AlbumArtist, s.Artist, s.IsCompilation) is { } key
                 && key.ArtistKey == artistKey
                 && key.AlbumKey == mergeKey)
+            .Select(s => s.Id)
             .ToList();
+
+        if (matchedIds.Count == 0)
+            return Results.NotFound(new { message = $"No songs found for album '{request.MergeAlbum}' by '{request.Artist}'." });
+
+        var songs = await db.Songs
+            .Where(s => matchedIds.Contains(s.Id))
+            .ToListAsync(ct);
 
         if (songs.Count == 0)
             return Results.NotFound(new { message = $"No songs found for album '{request.MergeAlbum}' by '{request.Artist}'." });

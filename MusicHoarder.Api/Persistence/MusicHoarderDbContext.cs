@@ -227,7 +227,7 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.LibraryBuildStatus });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedArtistKey });
-            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus, e.NormalizedArtistKey, e.NormalizedAlbumKey });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedAlbumKey, e.NormalizedArtistKey, e.EnrichmentStatus });
             entity.HasIndex(e => e.NormalizedArtistCredits).HasMethod("gin");
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.AcquiredAtUtc });
             // Backing fields: EF populates fields directly on materialization so stored derived columns

@@ -25,8 +25,13 @@ namespace MusicHoarder.Api.Enrichment;
 /// The LRCLIB entry the transcriber looked the official words up from itself, when the song held none; its
 /// id lets a later correction of that entry replace the words.
 /// </param>
+/// <param name="LineTiming">
+/// The song's official synced LRC with each line the transcript heard timed from the audio
+/// (<see cref="LyricsLineTimer"/>); null when the song had no synced LRC or nothing was heard.
+/// </param>
 public record TranscriptionResult(
-    string? SyncedLyrics, string? PlainLyrics, string Model, bool AlignedToReference = false, int? ReferenceLrclibId = null);
+    string? SyncedLyrics, string? PlainLyrics, string Model, bool AlignedToReference = false, int? ReferenceLrclibId = null,
+    LyricsLineTiming? LineTiming = null);
 
 /// <summary>
 /// The provider is rate-limiting us, or a local slot never came free. Deliberately its own type: this means
@@ -197,7 +202,8 @@ public sealed class LyricsTranscriptionService(
 
             var synced = lines is { Count: > 0 } ? LrcBuilder.Format(lines) : null;
             var plain = NullIfBlank(referenceText) ?? transcriptText;
-            return new TranscriptionResult(synced, plain, opts.Model, alignedToReference, referenceLrclibId);
+            var lineTiming = TimeOfficialLines(song, words);
+            return new TranscriptionResult(synced, plain, opts.Model, alignedToReference, referenceLrclibId, lineTiming);
         }
         finally
         {
@@ -240,6 +246,23 @@ public sealed class LyricsTranscriptionService(
         {
             TryDelete(tempMp3);
         }
+    }
+
+    /// <summary>
+    /// Times the lines of the song's own synced LRC from the words just heard, for the AI view to show instead of
+    /// the interpolated transcription when the LRC's timestamps are off. Null without an LRC or without words.
+    /// </summary>
+    private LyricsLineTiming? TimeOfficialLines(SongMetadata song, List<TimedWord> words)
+    {
+        var lrc = LyricsTimingValidator.ParseLrc(song.SyncedLyrics);
+        if (lrc.Count == 0 || words.Count == 0)
+            return null;
+        double? duration = song.DurationMs is { } ms ? ms / 1000d : song.DurationSeconds;
+        var timing = LyricsLineTimer.Time(lrc, words, duration);
+        logger.LogInformation(
+            "Line timing for SongId={SongId}: {Verdict}, {Timed} of {Lines} lines heard.",
+            song.Id, timing.Verdict, timing.TimedCount, lrc.Count);
+        return timing;
     }
 
     private static List<TimedWord> ToTimedWords(List<WhisperWord>? words)

@@ -179,29 +179,106 @@ public class TranscribeLyricsEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task resync_of_official_lyrics_becomes_the_default_and_requeues_the_retag()
+    public async Task a_retimed_resync_becomes_the_default_and_requeues_the_retag()
     {
         await using var db = NewContext();
         var song = NewBuiltSongWithLyrics();
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var transcriber = new FakeTranscriber(new TranscriptionResult(
-            "[00:02.10]official line one\n[00:06.40]official line two",
-            "official line one\nofficial line two",
-            "whisper-1",
-            AlignedToReference: true));
+        // Line one heard 1.1 s after the LRC puts it; line two not heard, so it keeps the aligner's 6.40.
+        var transcriber = new FakeTranscriber(Resync(
+            LineTimingVerdict.Retimed, ("official line one", 1.0, 2.1), ("official line two", 5.0, null)));
+
+        var result = await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+
+        var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
+        Assert.Equal(PreferredLyricsSource.Transcribed, saved.PreferredLyricsSource);
+        // Players and files get every line: the heard one at its heard time, the other at the aligner's.
+        Assert.Equal("[00:02.10]official line one\n[00:06.40]official line two", saved.DisplaySyncedLyrics);
+        Assert.Equal("[00:02.10]official line one\n[00:06.40]official line two", saved.EffectiveSyncedLyrics);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+        Assert.Equal(saved.DestinationPath, saved.PreviousDestinationPath);
+        // The app's viewer gets only the heard line timed.
+        var body = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
+        Assert.Equal(
+            "[mh:untimed-lines]\n[00:02.10]official line one\nofficial line two",
+            body.GetProperty("LineTimedSynced").GetString());
+    }
+
+    [Fact]
+    public async Task a_resync_that_heard_the_lrc_in_place_leaves_it_shown_and_marks_it_ok()
+    {
+        await using var db = NewContext();
+        var song = NewBuiltSongWithLyrics();
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber(Resync(
+            LineTimingVerdict.Confirmed, ("official line one", 1.0, 1.0), ("official line two", 5.0, 5.0)));
+
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+
+        var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
+        Assert.Equal(PreferredLyricsSource.Lrclib, saved.PreferredLyricsSource);
+        Assert.Equal("[00:01.00]official line one\n[00:05.00]official line two", saved.EffectiveSyncedLyrics);
+        Assert.Equal(LibraryBuildStatus.Done, saved.LibraryBuildStatus);
+        // The compare view still offers the AI version.
+        Assert.Equal("[00:02.10]official line one\n[00:06.40]official line two", saved.TranscribedSyncedLyrics);
+        Assert.Equal(LyricsSyncStatus.Ok, saved.LyricsSyncStatus);
+    }
+
+    [Fact]
+    public async Task a_resync_that_heard_too_little_is_still_shown_as_before()
+    {
+        await using var db = NewContext();
+        var song = NewBuiltSongWithLyrics();
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber(Resync(
+            LineTimingVerdict.Insufficient, ("official line one", 1.0, null), ("official line two", 5.0, null)));
 
         await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Transcribed, saved.PreferredLyricsSource);
-        // The freshly-timed LRC is what the player shows AND what gets embedded on the next build.
-        Assert.Equal("[00:02.10]official line one\n[00:06.40]official line two", saved.DisplaySyncedLyrics);
         Assert.Equal("[00:02.10]official line one\n[00:06.40]official line two", saved.EffectiveSyncedLyrics);
-        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
-        Assert.Equal(saved.DestinationPath, saved.PreviousDestinationPath);
     }
+
+    [Fact]
+    public async Task a_confirmed_resync_takes_back_an_older_resync_shown_over_the_lrc()
+    {
+        await using var db = NewContext();
+        var song = NewBuiltSongWithLyrics();
+        song.ApplyTranscriptionResult(
+            "[00:02.00]official line one\n[00:07.00]official line two", song.PlainLyrics, "whisper-old", alignedToReference: true);
+        song.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber(Resync(
+            LineTimingVerdict.Confirmed, ("official line one", 1.0, 1.0), ("official line two", 5.0, 5.0)));
+
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+
+        var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
+        Assert.Equal(PreferredLyricsSource.Lrclib, saved.PreferredLyricsSource);
+        Assert.Equal("[00:01.00]official line one\n[00:05.00]official line two", saved.EffectiveSyncedLyrics);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+    }
+
+    /// <summary>A re-sync of the official two lines, with what the line timer made of them.</summary>
+    private static TranscriptionResult Resync(
+        LineTimingVerdict verdict, params (string Text, double Provider, double? Heard)[] lines)
+        => new(
+            "[00:02.10]official line one\n[00:06.40]official line two",
+            "official line one\nofficial line two",
+            "whisper-1",
+            AlignedToReference: true,
+            LineTiming: new LyricsLineTiming(
+                verdict,
+                lines.Select(l => new TimedLyricLine(l.Text, l.Provider, l.Heard, l.Heard is null ? 0 : 3, l.Heard is null ? 0 : 3, 3)).ToList()));
 
     [Fact]
     public async Task transcription_without_reference_lyrics_never_replaces_the_curated_version()
@@ -238,8 +315,8 @@ public class TranscribeLyricsEndpointTests : IDisposable
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var transcriber = new FakeTranscriber(new TranscriptionResult(
-            "[00:02.10]official line one", "official line one", "whisper-1", AlignedToReference: true));
+        var transcriber = new FakeTranscriber(Resync(
+            LineTimingVerdict.Retimed, ("official line one", 1.0, 2.1), ("official line two", 5.0, 6.1)));
 
         await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
 

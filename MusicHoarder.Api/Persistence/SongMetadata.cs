@@ -716,8 +716,9 @@ public class SongMetadata
         IsInstrumental,
         hasDisplayWords: !string.IsNullOrWhiteSpace(DisplaySyncedLyrics) || !string.IsNullOrWhiteSpace(DisplayPlainLyrics));
 
+    /// <summary>Whether read-only surfaces show the AI transcription rather than the LRCLIB version.</summary>
     /// <remarks>Never for a song LRCLIB calls instrumental: its verdict outranks an earlier transcript.</remarks>
-    private bool UseTranscribedForDisplay => ComputeUseTranscribedForDisplay(
+    public bool UseTranscribedForDisplay => ComputeUseTranscribedForDisplay(
         LyricsStatus,
         hasTranscribedWords: !string.IsNullOrWhiteSpace(TranscribedSyncedLyrics) || !string.IsNullOrWhiteSpace(TranscribedPlainLyrics),
         PreferredLyricsSource,
@@ -741,6 +742,14 @@ public class SongMetadata
     /// once the request ends. See <see cref="LyricsProvenance"/>.
     /// </summary>
     public bool TranscriptionAlignedToReference { get; set; }
+
+    /// <summary>
+    /// The line timer's per-line result for the official <see cref="SyncedLyrics"/> from the last transcription:
+    /// which lines were heard, when, and on what evidence (<see cref="Enrichment.StoredLineTiming"/>, as JSON).
+    /// Kept apart from the LRC and never written into it or into the file. Replaced by every transcription,
+    /// cleared with it, and ignored once the LRC's lines change.
+    /// </summary>
+    public string? LyricsLineTimingJson { get; set; }
 
     // --- Lyrics timing validation ---
     //
@@ -1689,9 +1698,11 @@ public class SongMetadata
     /// own guess at the words — the bit <see cref="LyricsProvenance"/> turns into an "AI enhanced" vs
     /// "AI generated" label.
     /// </param>
+    /// <param name="lineTimingJson">The line timer's result for the official LRC, or null when it did not run.</param>
     public void ApplyTranscriptionResult(
-        string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false)
+        string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false, string? lineTimingJson = null)
     {
+        LyricsLineTimingJson = lineTimingJson;
         TranscribedSyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
         TranscribedPlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
         TranscriptionStatus = TranscriptionStatus.Completed;
@@ -1740,6 +1751,7 @@ public class SongMetadata
         TranscriptionError = null;
         TranscriptionAlignedToReference = false;
         TranscriptionWordsStampUtc = null;
+        LyricsLineTimingJson = null;
     }
 
     // --- Lyrics timing validation lifecycle ---

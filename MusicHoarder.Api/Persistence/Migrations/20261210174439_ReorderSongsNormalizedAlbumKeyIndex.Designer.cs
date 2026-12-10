@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261210175822_AddSongNormalizedArtistCredits")]
-partial class _20261210175822_AddSongNormalizedArtistCredits
+[Migration("20261210174439_ReorderSongsNormalizedAlbumKeyIndex")]
+partial class _20261210174439_ReorderSongsNormalizedAlbumKeyIndex
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2343,9 +2343,6 @@ partial class _20261210175822_AddSongNormalizedArtistCredits
                 b.Property<string>("NormalizedAlbumKey")
                     .HasColumnType("text");
 
-                b.PrimitiveCollection<string[]>("NormalizedArtistCredits")
-                    .HasColumnType("text[]");
-
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
@@ -2511,10 +2508,6 @@ partial class _20261210175822_AddSongNormalizedArtistCredits
 
                 b.HasIndex("Isrc");
 
-                var index0 = b.HasIndex("NormalizedArtistCredits");
-
-                NpgsqlIndexBuilderExtensions.HasMethod(index0, "gin");
-
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
                 b.HasIndex("DeletedAtUtc", "LastModifiedUtc");
@@ -2563,13 +2556,11 @@ partial class _20261210175822_AddSongNormalizedArtistCredits
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "LibraryBuildStatus");
 
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
-
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
 
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus", "NormalizedArtistKey", "NormalizedAlbumKey");
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedAlbumKey", "NormalizedArtistKey", "EnrichmentStatus");
 
                 b.ToTable("Songs");
             });
