@@ -68,7 +68,9 @@ const libraryCounts = fc.array(fc.option(fc.integer({ min: 0, max: 50 }), { nil:
   maxLength: 8
 });
 
-describe('songs store', () => {
+// Each property runs 40 iterations of vi.resetModules() + importing client-compiled songs.svelte.ts,
+// which can exceed Vitest's 5s default timeout under parallel ci-checks.sh CPU contention.
+describe('songs store', { timeout: 15_000 }, () => {
   it('counts plays beside the rows: the list is never replaced, and each count is the server’s plus the plays noted (dc185c82)', async () => {
     await fc.assert(
       fc.asyncProperty(
