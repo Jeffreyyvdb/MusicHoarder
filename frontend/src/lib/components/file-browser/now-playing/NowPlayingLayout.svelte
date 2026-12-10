@@ -96,8 +96,11 @@
   }: Props = $props();
 
   // A phone in landscape: the manifest does not lock orientation, and the portrait stack (art,
-  // title, a 190pt transport) overflows 393pt of height.
-  const sideways = new MediaQuery('(orientation: landscape) and (max-height: 500px)');
+  // title, a 190pt transport) overflows 393pt of height. Gate on min-width: 560px so narrow
+  // zoomed viewports (e.g. 320x256 at 400% zoom) stay in the single-column compact layout.
+  const sideways = new MediaQuery(
+    '(orientation: landscape) and (max-height: 500px) and (min-width: 560px)'
+  );
   const skinForced = useSkinOverride();
 
   const playerOnly = $derived(wide && stage === null);
@@ -411,7 +414,9 @@
           {@render modeContent()}
         </div>
         <!-- Scrolls only if the title block carries chips on the shortest phones. -->
-        <div class="no-scrollbar flex w-[min(360px,46%)] shrink-0 flex-col overflow-y-auto pb-2">
+        <div
+          class="no-scrollbar flex w-[min(360px,max(300px,46%))] shrink-0 flex-col overflow-y-auto pb-2"
+        >
           <div class="my-auto">
             {#if stage === null}
               <div class="mb-3" data-mh-np="readout" bind:this={readoutEl}>
@@ -433,48 +438,50 @@
     >
       {@render topBar()}
 
-      <div class="flex min-h-0 flex-1 flex-col" bind:this={middleEl}>
-        {#if device}
-          <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
-            <div class="my-auto">
-              {#snippet art()}{@render coverArt(360, 'w-full', true)}{/snippet}
-              {@render device(art, 'hidden md:pointer-fine:block')}
+      <div class="np-compact-scroll flex min-h-0 flex-1 flex-col">
+        <div class="np-compact-middle flex min-h-0 flex-1 flex-col" bind:this={middleEl}>
+          {#if device}
+            <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
+              <div class="my-auto">
+                {#snippet art()}{@render coverArt(360, 'w-full', true)}{/snippet}
+                {@render device(art, 'hidden md:pointer-fine:block')}
+              </div>
             </div>
-          </div>
-        {:else if stage === null}
-          <!-- The artwork and title, where a mouse can drag Now Playing down too. -->
-          <div
-            class="flex min-h-0 flex-1 touch-none flex-col justify-center px-8 select-none"
-            data-drag-handle={onClose ? '' : undefined}
-          >
+          {:else if stage === null}
+            <!-- The artwork and title, where a mouse can drag Now Playing down too. -->
             <div
-              class="mx-auto flex w-full max-w-[min(100%,40svh,329px)] flex-col md:max-w-[min(100%,40svh,440px)]"
+              class="np-compact-stage flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto px-8 py-2 select-none"
+              data-drag-handle={onClose ? '' : undefined}
             >
-              <div data-mh-np="screen" bind:this={artEl}>
-                {@render coverArt(360, 'w-full')}
-              </div>
-              <div class="mt-7" data-mh-np="readout" bind:this={readoutEl}>
-                {@render titleBlock()}
+              <div
+                class="np-compact-art-stack mx-auto my-auto flex w-full max-w-[min(100%,40svh,329px)] flex-col md:max-w-[min(100%,40svh,440px)]"
+              >
+                <div class="np-compact-screen" data-mh-np="screen" bind:this={artEl}>
+                  {@render coverArt(360, 'w-full')}
+                </div>
+                <div class="np-compact-readout mt-7" data-mh-np="readout" bind:this={readoutEl}>
+                  {@render titleBlock()}
+                </div>
               </div>
             </div>
-          </div>
-        {/if}
-        {@render modeContent()}
-      </div>
+          {/if}
+          {@render modeContent()}
+        </div>
 
-      <footer class="shrink-0 px-7 pt-3 pb-2">
-        {#if !device}
-          <div data-mh-np="keys">{@render transport()}</div>
-        {/if}
-        <div class="mt-1" data-mh-np="modes">{@render bottomRow()}</div>
-        <!-- md–lg with a mouse (a narrow desktop window, an iPad with a trackpad): Now Playing hides
-             the mini player that holds the volume, so it needs its own here too. -->
-        {#if !elsewhere && !device}
-          <div class="mt-3 hidden md:pointer-fine:block" data-mh-np="volume">
-            <VolumeControl />
-          </div>
-        {/if}
-      </footer>
+        <footer class="np-compact-footer shrink-0 px-7 pt-3 pb-2">
+          {#if !device}
+            <div data-mh-np="keys">{@render transport()}</div>
+          {/if}
+          <div class="mt-1" data-mh-np="modes">{@render bottomRow()}</div>
+          <!-- md–lg with a mouse (a narrow desktop window, an iPad with a trackpad): Now Playing hides
+               the mini player that holds the volume, so it needs its own here too. -->
+          {#if !elsewhere && !device}
+            <div class="mt-3 hidden md:pointer-fine:block" data-mh-np="volume">
+              <VolumeControl />
+            </div>
+          {/if}
+        </footer>
+      </div>
     </div>
   {/if}
 </div>
@@ -486,5 +493,43 @@
      body, so ask the body. */
   :global(body:has([data-slot='bottom-sheet-content'][data-state='open'])) .np-grabber {
     opacity: 0;
+  }
+
+  /* Short narrow viewports (e.g. 320x256 CSS px at 400% zoom): scroll artwork, title, transport,
+     and mode controls together in one vertical container instead of pinning the footer over the
+     body. */
+  @media (max-height: 420px) {
+    .np-compact-scroll {
+      overflow-y: auto;
+      touch-action: pan-y;
+    }
+
+    .np-compact-middle {
+      flex: 1 0 auto;
+    }
+
+    .np-compact-stage {
+      flex: 0 0 auto;
+      overflow-y: visible;
+      padding-inline: 1rem;
+    }
+
+    .np-compact-art-stack {
+      max-width: 100%;
+    }
+
+    .np-compact-screen {
+      width: 100%;
+      max-width: min(100%, 180px);
+      margin-inline: auto;
+    }
+
+    .np-compact-readout {
+      margin-top: 1rem;
+    }
+
+    .np-compact-footer {
+      padding-inline: 1rem;
+    }
   }
 </style>
