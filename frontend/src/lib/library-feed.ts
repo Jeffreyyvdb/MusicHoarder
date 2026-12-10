@@ -139,6 +139,8 @@ export type BuildLibraryFeedInput = {
   songsById: ReadonlyMap<number, ApiSong>;
   /** Play-stats reader (live overlay over fetched songs). */
   playStatsOf: PlayStatsLookup;
+  /** Like-timestamp reader (live overlay over fetched songs). */
+  likedAtOf?: (song: ApiSong) => string | null | undefined;
 };
 
 export type LibraryFeed = {
@@ -190,7 +192,16 @@ export function summarizeScannedLocalFiles(songs: readonly ApiSong[]): {
  * recency and added timestamps computed consistently across playlists, albums, and artists.
  */
 export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
-  const { isAdmin, trackListSongs, albums, artists, playlists, songsById, playStatsOf } = input;
+  const {
+    isAdmin,
+    trackListSongs,
+    albums,
+    artists,
+    playlists,
+    songsById,
+    playStatsOf,
+    likedAtOf = (song: ApiSong) => song.likedAtUtc
+  } = input;
 
   let likedCount = 0;
   let spotifyLikedCount = 0;
@@ -199,7 +210,7 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
   let spotifyLikedHasLocal = false;
 
   for (const song of trackListSongs) {
-    if (song.likedAtUtc) likedCount += 1;
+    if (likedAtOf(song)) likedCount += 1;
     if (isAdmin && isSpotifyLiked(song)) {
       spotifyLikedCount += 1;
       const played = parseUtcMs(playStatsOf(song).lastPlayedAtUtc);

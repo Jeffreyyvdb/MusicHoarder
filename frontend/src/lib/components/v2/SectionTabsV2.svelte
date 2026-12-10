@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Component } from 'svelte';
+  import { segmentedPanelId, segmentedTabId } from '#lib/components/ui/segmented-control/index.ts';
   import { cn, scrollStripToActive } from '#lib/utils.ts';
 
   type Tab = {
@@ -27,11 +28,24 @@
      * hands the id back instead of navigating.
      */
     onselect?: (id: string) => void;
+    /** Prefix for deterministic tab and tabpanel IDs when rendered as a tablist (`onselect`). */
+    idPrefix?: string;
     /** Placement is the caller's business; the strip only owns the pills. */
     class?: string;
   };
 
-  const { tabs, active, label, running = false, onselect, class: className }: Props = $props();
+  const {
+    tabs,
+    active,
+    label,
+    running = false,
+    onselect,
+    idPrefix,
+    class: className
+  }: Props = $props();
+
+  const fallbackId = $props.id();
+  const prefix = $derived(idPrefix ?? fallbackId);
 
   // Two modes, two semantics. Route tabs (the desktop top bar) are navigation: a <nav> of links,
   // the current one marked aria-current="page". Second-level tabs (a Settings pane, a Spotify
@@ -181,6 +195,8 @@
           bind:this={buttons[i]}
           type="button"
           role="tab"
+          id={segmentedTabId(prefix, tab.id)}
+          aria-controls={idPrefix && isActive ? segmentedPanelId(prefix, tab.id) : undefined}
           onclick={() => onselect(tab.id)}
           data-active={isActive || undefined}
           aria-selected={isActive}
