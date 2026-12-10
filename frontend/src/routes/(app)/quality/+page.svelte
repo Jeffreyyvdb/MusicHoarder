@@ -402,7 +402,7 @@
           <button
             {...props}
             type="button"
-            class="text-primary focus-visible:ring-ring/50 relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
+            class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
           >
             {qualityCategoryLabel(category)}
             <span class="text-muted-foreground font-normal tabular-nums"
@@ -453,7 +453,7 @@
     onclick={() => (issueFilter = null)}
     aria-label="Clear the issue filter {label}"
     title={issueFilter ?? undefined}
-    class="bg-primary/12 text-primary focus-visible:ring-ring/50 relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
+    class="bg-primary/12 text-primary focus-ring relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
   >
     <span>{label}</span>
     <X class="size-3" aria-hidden="true" />

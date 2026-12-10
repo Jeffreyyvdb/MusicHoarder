@@ -244,7 +244,7 @@
   // picker), while the fill it draws stays iOS's 36pt compact-picker pill: the pill is the label's
   // ::before, inset 4px top and bottom, and the input over it is transparent.
   const DATE_TARGET =
-    'relative -my-2 flex h-11 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:rounded-lg before:bg-muted has-[input:focus-visible]:before:ring-3 before:ring-ring/50';
+    'relative -my-2 flex h-11 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:rounded-lg before:bg-muted has-[input:focus-visible]:before:outline-2 has-[input:focus-visible]:before:outline-offset-2 has-[input:focus-visible]:before:outline-ring';
   const DATE_FIELD = 'relative h-11 bg-transparent px-2.5 text-base focus-visible:outline-hidden';
 
   // An in-row text link (track, album, artist): 44pt tall on touch via a pseudo-element.
@@ -263,7 +263,7 @@
       bind:value={customFrom}
       max={customTo || today}
       aria-label="From date"
-      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full border px-3 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3"
     />
     <span class="text-muted-foreground text-nav-xs shrink-0" aria-hidden="true">→</span>
     <input
@@ -272,7 +272,7 @@
       min={customFrom || undefined}
       max={today}
       aria-label="To date"
-      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full border px-3 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3"
     />
   {/if}
   <span class="bg-separator mx-1 h-5 w-px shrink-0" aria-hidden="true"></span>

@@ -183,15 +183,16 @@ const sidewaysScroller = {
 };
 
 // Muted text dimmed with an opacity modifier multiplies an already-muted grey down to 2 to 3:1,
+// translucent focus rings (ring-ring/*, ring-destructive/*) fail 3:1 non-text contrast,
 // and the fills are translucent like iOS's, so an alpha on top multiplies to nothing.
 export const opacityMessage =
-  'Do not put an opacity modifier on a text or fill token: muted text dimmed by opacity falls under 3:1 contrast (use text-muted-foreground-dim for the tier below muted), and the fills (secondary, muted, accent, input, separator, switch-off) are already translucent, so the alphas multiply to nothing.';
+  'Do not put an opacity modifier on a text, fill, or focus-ring token: muted text dimmed by opacity falls under 3:1 contrast (use text-muted-foreground-dim for the tier below muted), translucent focus rings fail 3:1 non-text contrast (use focus-ring, focus-ring-inset, or focus-ring-destructive), and the fills (secondary, muted, accent, input, separator, switch-off) are already translucent, so the alphas multiply to nothing.';
 
 /** Now Playing's media appearance is the one sanctioned use of alpha text; LyricsPanel draws it. */
 export const OPACITY_EXEMPT_FILE = 'src/lib/components/file-browser/LyricsPanel.svelte';
 
 const OPACITY_CLASS =
-  /(?<![\w-])(?:[\w-]+:)*(?:text-foreground|text-muted-foreground|(?:bg|border|ring)-(?:secondary|muted|accent|input|separator|switch-off))\/[\d[]/;
+  /(?<![\w-])(?:(?:[\w-]+:)*(?:text-foreground|text-muted-foreground|(?:bg|border|ring)-(?:secondary|muted|accent|input|separator|switch-off))|[^\s]*focus(?:-(?:visible|within))?[^\s]*:ring-(?:ring|destructive))\/[\d[]/;
 
 /** Whether a class string dims a text or fill token with an opacity modifier. */
 export function hasTokenOpacity(text) {
