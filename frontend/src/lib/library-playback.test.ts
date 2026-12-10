@@ -90,7 +90,7 @@ function contextFor(
     trackListSongs: songs,
     songsById: new Map(songs.map((s) => [s.id, s])),
     builtSongs: songs.filter((s) => s.isBuilt),
-    likedAtOf: opts?.likedAtOf
+    likedAtOf: opts?.likedAtOf ?? ((s) => s.likedAtUtc)
   };
 }
 

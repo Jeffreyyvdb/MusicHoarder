@@ -25,8 +25,8 @@ export type LibraryPlaybackContext = {
   songsById: ReadonlyMap<number, ApiSong>;
   /** Built songs used for resolving artist collections. */
   builtSongs: readonly ApiSong[];
-  /** Live like-timestamp reader (defaults to server-fetched `song.likedAtUtc`). */
-  likedAtOf?: (song: ApiSong) => string | null | undefined;
+  /** Live like-timestamp reader (e.g. `songsStore.likedAtOf`). */
+  likedAtOf: (song: ApiSong) => string | null | undefined;
 };
 
 /** Everything `playerStore.startQueue` needs to play or shuffle a library item. */
@@ -107,7 +107,7 @@ export function resolveLibraryPlayback(
     href: item.href,
     shuffleScope
   };
-  const likedAtOf = ctx.likedAtOf ?? ((song: ApiSong) => song.likedAtUtc);
+  const { likedAtOf } = ctx;
 
   switch (item.kind) {
     case 'pinned-liked': {
