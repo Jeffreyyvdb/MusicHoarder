@@ -6,6 +6,7 @@ import {
   buildLibraryFeed,
   buildLibraryFeedBase,
   buildLibraryPinned,
+  compareLibraryItems,
   queryLibraryFeed,
   queryLibraryItems,
   queryLibraryPinned,
@@ -14,7 +15,8 @@ import {
   summarizeScannedLocalFiles,
   toggleLibraryFilter,
   writeLibrarySort,
-  writeLibraryViewMode
+  writeLibraryViewMode,
+  type LibraryCollectionItem
 } from './library-feed';
 
 function song(overrides: Partial<ApiSong> & { id: number }): ApiSong {
@@ -426,6 +428,138 @@ describe('artist signals', () => {
     const alice = feed.items.find((i) => i.kind === 'artist' && i.title === 'Alice');
     expect(alice?.hasLocal).toBe(true);
     expect(alice?.lastPlayedAtMs).toBe(Date.parse('2026-03-01T00:00:00Z'));
+  });
+});
+
+describe('compareLibraryItems & search cache regressions', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function collectionItem(
+    id: string,
+    title: string,
+    overrides: { lastPlayedAtMs?: number; addedAtMs?: number } = {}
+  ): LibraryCollectionItem {
+    return {
+      kind: 'artist',
+      id,
+      title,
+      subtitle: 'Artist',
+      href: `/artists/${id}`,
+      artist: artist({ key: id, label: title }),
+      isSynced: false,
+      hasLocal: false,
+      lastPlayedAtMs: overrides.lastPlayedAtMs ?? 0,
+      addedAtMs: overrides.addedAtMs ?? 0,
+      searchTerms: [title]
+    };
+  }
+
+  it('matches localeCompare ordering across mixed-case, accented, and tied titles', () => {
+    const items: LibraryCollectionItem[] = [
+      collectionItem('artist:z', 'Éclair'),
+      collectionItem('artist:b', 'eclair'),
+      collectionItem('artist:a', 'eclair'),
+      collectionItem('artist:c', 'Björk'),
+      collectionItem('artist:d', 'bjork'),
+      collectionItem('artist:e', 'Café'),
+      collectionItem('artist:f', 'cafe'),
+      collectionItem('artist:g', 'Alpha')
+    ];
+
+    const expectedByLocaleCompare = [...items].sort(
+      (a, b) =>
+        a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) ||
+        a.id.localeCompare(b.id)
+    );
+
+    const alphaSorted = [...items].sort((a, b) => compareLibraryItems(a, b, 'alphabetical'));
+    const addedSorted = [...items].sort((a, b) => compareLibraryItems(a, b, 'added'));
+    const recentsSorted = [...items].sort((a, b) => compareLibraryItems(a, b, 'recents'));
+
+    expect(alphaSorted.map((i) => i.id)).toEqual(expectedByLocaleCompare.map((i) => i.id));
+    expect(addedSorted.map((i) => i.id)).toEqual(expectedByLocaleCompare.map((i) => i.id));
+    expect(recentsSorted.map((i) => i.id)).toEqual(expectedByLocaleCompare.map((i) => i.id));
+  });
+
+  it('uses hoisted Intl.Collator instances instead of String.prototype.localeCompare', () => {
+    const items: LibraryCollectionItem[] = [
+      collectionItem('artist:2', 'Café'),
+      collectionItem('artist:1', 'cafe'),
+      collectionItem('artist:3', 'Björk'),
+      collectionItem('artist:4', 'Alpha')
+    ];
+
+    const localeCompareSpy = vi.spyOn(String.prototype, 'localeCompare');
+
+    [...items].sort((a, b) => compareLibraryItems(a, b, 'alphabetical'));
+    [...items].sort((a, b) => compareLibraryItems(a, b, 'added'));
+    [...items].sort((a, b) => compareLibraryItems(a, b, 'recents'));
+
+    expect(localeCompareSpy).not.toHaveBeenCalled();
+  });
+
+  it('reuses WeakMap-cached search entries across repeated queryLibraryFeed calls on the same feed', () => {
+    const s1 = song({
+      id: 101,
+      artist: 'Neon Harbor',
+      albumArtist: 'Neon Harbor',
+      album: 'Midnight Transit',
+      likedAtUtc: '2026-02-01T10:00:00Z',
+      originKind: 'Scanned'
+    });
+    const s2 = song({
+      id: 102,
+      artist: 'Björk',
+      albumArtist: 'Björk',
+      album: 'Homogenic'
+    });
+
+    const buildFeed = () =>
+      buildLibraryFeed({
+        isAdmin: true,
+        trackListSongs: [s1, s2],
+        albums: [
+          album({ key: 'k1', title: 'Midnight Transit', artist: 'Neon Harbor', songs: [s1] }),
+          album({ key: 'k2', title: 'Homogenic', artist: 'Björk', songs: [s2] })
+        ],
+        artists: [
+          artist({ key: 'Neon Harbor', label: 'Neon Harbor' }),
+          artist({ key: 'Björk', label: 'Björk' })
+        ],
+        playlists: [playlist({ id: 20, name: 'Late Night Focus', songIds: [101] })],
+        songsById: new Map([
+          [101, s1],
+          [102, s2]
+        ]),
+        playStatsOf: defaultPlayStats
+      });
+
+    const feed = buildFeed();
+    const normalizeSpy = vi.spyOn(String.prototype, 'normalize');
+
+    // First search populates both pinned and collection item WeakMap caches.
+    const first = queryLibraryFeed(feed, { filter: null, sort: 'recents', query: 'bjork' });
+    expect(first.items.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
+
+    // Subsequent queries on the same feed only normalize the query string itself.
+    normalizeSpy.mockClear();
+    const second = queryLibraryFeed(feed, { filter: null, sort: 'alphabetical', query: 'neon' });
+    expect(second.items.map((i) => i.title)).toEqual(['Midnight Transit', 'Neon Harbor']);
+    expect(normalizeSpy).toHaveBeenCalledTimes(1);
+
+    // Filter changes on the same feed also hit both pinned and item caches.
+    normalizeSpy.mockClear();
+    const third = queryLibraryFeed(feed, { filter: 'local', sort: 'recents', query: 'watched' });
+    expect(third.pinned.map((p) => p.kind)).toEqual(['pinned-local']);
+    expect(normalizeSpy).toHaveBeenCalledTimes(1);
+
+    // A rebuilt feed with fresh item objects indexes the new objects normally.
+    normalizeSpy.mockClear();
+    const rebuiltFeed = buildFeed();
+    const fourth = queryLibraryFeed(rebuiltFeed, { filter: null, sort: 'recents', query: 'bjork' });
+    expect(fourth.items.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
   });
 });
 

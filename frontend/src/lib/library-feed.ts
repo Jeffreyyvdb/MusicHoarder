@@ -10,7 +10,12 @@ import {
 } from '#lib/api-client.ts';
 import { albumHref } from '#lib/library/last-played.ts';
 import { playlistSubtitle, sourceLabel } from '#lib/playlists.ts';
-import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+import {
+  filterBySearch,
+  indexForSearch,
+  searchTerms,
+  type SearchEntry
+} from '#lib/search/match.ts';
 
 /**
  * Unified, interleaved "Your Library" collection model.
@@ -647,13 +652,32 @@ function itemMatchesFilter(item: LibraryCollectionItem, filter: LibraryFilter | 
   }
 }
 
+const titleCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+const idCollator = new Intl.Collator();
+
+// Per-row search entry caches keyed by object identity. `LibraryFeedStore` memoizes the feed via
+// `$derived`, so unchanged item objects skip Unicode normalization across keystrokes and filter
+// toggles while replaced feeds remain eligible for garbage collection.
+const pinnedSearchCache = new WeakMap<LibraryPinnedItem, SearchEntry<LibraryPinnedItem>>();
+const itemSearchCache = new WeakMap<LibraryCollectionItem, SearchEntry<LibraryCollectionItem>>();
+
+const pinnedSearchFields = (item: LibraryPinnedItem) => [
+  item.title,
+  item.subtitle,
+  ...item.searchTerms
+];
+const itemSearchFields = (item: LibraryCollectionItem) => [
+  item.title,
+  item.subtitle,
+  ...item.searchTerms
+];
+
 export function compareLibraryItems(
   a: LibraryCollectionItem,
   b: LibraryCollectionItem,
   sort: LibrarySort
 ): number {
-  const byTitle = () =>
-    a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id);
+  const byTitle = () => titleCollator.compare(a.title, b.title) || idCollator.compare(a.id, b.id);
 
   if (sort === 'alphabetical') return byTitle();
 
@@ -677,6 +701,31 @@ export type QueryLibraryFeedOptions = QueryLibraryPinnedOptions & {
   sort: LibrarySort;
 };
 
+function queryLibraryPinnedWithTerms(
+  pinned: readonly LibraryPinnedItem[],
+  filter: LibraryFilter | null,
+  terms: readonly string[]
+): LibraryPinnedItem[] {
+  const filteredPinned = pinned.filter((item) => pinnedMatchesFilter(item, filter));
+  return terms.length === 0
+    ? filteredPinned
+    : filterBySearch(indexForSearch(filteredPinned, pinnedSearchFields, pinnedSearchCache), terms);
+}
+
+function queryLibraryItemsWithTerms(
+  items: readonly LibraryCollectionItem[],
+  filter: LibraryFilter | null,
+  sort: LibrarySort,
+  terms: readonly string[]
+): LibraryCollectionItem[] {
+  const filteredItems = items.filter((item) => itemMatchesFilter(item, filter));
+  const matchedItems =
+    terms.length === 0
+      ? filteredItems
+      : filterBySearch(indexForSearch(filteredItems, itemSearchFields, itemSearchCache), terms);
+  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, sort));
+}
+
 /**
  * Applies the active filter pill and multi-term search query to pinned rows without touching or
  * re-sorting collection items.
@@ -685,14 +734,7 @@ export function queryLibraryPinned(
   pinned: readonly LibraryPinnedItem[],
   options: QueryLibraryPinnedOptions
 ): LibraryPinnedItem[] {
-  const terms = searchTerms(options.query);
-  const filteredPinned = pinned.filter((item) => pinnedMatchesFilter(item, options.filter));
-  return terms.length === 0
-    ? filteredPinned
-    : filterBySearch(
-        indexForSearch(filteredPinned, (item) => [item.title, item.subtitle, ...item.searchTerms]),
-        terms
-      );
+  return queryLibraryPinnedWithTerms(pinned, options.filter, searchTerms(options.query));
 }
 
 /**
@@ -702,16 +744,12 @@ export function queryLibraryItems(
   items: readonly LibraryCollectionItem[],
   options: QueryLibraryFeedOptions
 ): LibraryCollectionItem[] {
-  const terms = searchTerms(options.query);
-  const filteredItems = items.filter((item) => itemMatchesFilter(item, options.filter));
-  const matchedItems =
-    terms.length === 0
-      ? filteredItems
-      : filterBySearch(
-          indexForSearch(filteredItems, (item) => [item.title, item.subtitle, ...item.searchTerms]),
-          terms
-        );
-  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, options.sort));
+  return queryLibraryItemsWithTerms(
+    items,
+    options.filter,
+    options.sort,
+    searchTerms(options.query)
+  );
 }
 
 /**
@@ -722,8 +760,9 @@ export function queryLibraryFeed(
   feed: LibraryFeed,
   options: QueryLibraryFeedOptions
 ): { pinned: LibraryPinnedItem[]; items: LibraryCollectionItem[]; totalCount: number } {
-  const pinned = queryLibraryPinned(feed.pinned, options);
-  const items = queryLibraryItems(feed.items, options);
+  const terms = searchTerms(options.query);
+  const pinned = queryLibraryPinnedWithTerms(feed.pinned, options.filter, terms);
+  const items = queryLibraryItemsWithTerms(feed.items, options.filter, options.sort, terms);
 
   return {
     pinned,
