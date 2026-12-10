@@ -1,15 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import {
-    Check,
-    ChevronUp,
-    ChevronDown,
-    CircleCheck,
-    Loader2,
-    RefreshCw,
-    Pin,
-    Unlink
-  } from '@lucide/svelte';
+  import { Check, CircleCheck, Loader2, RefreshCw, Pin, Unlink } from '@lucide/svelte';
   import {
     fetchDuplicates,
     resolveDuplicates,
@@ -24,7 +15,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -34,6 +24,7 @@
   import { cn } from '#lib/utils.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
+  import InboxQueueShell from './InboxQueueShell.svelte';
   import { coverUrlForSongId } from './song-cover';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { QueueSelection } from './queue-selection.svelte';
@@ -93,7 +84,6 @@
     compact: () => compact,
     ready: () => !loading
   });
-  const position = $derived(selection.position);
   const selectedGroup = $derived(groups.find((g) => g.groupId === selection.selectedId) ?? null);
 
   // A decision advances to the next cluster (a replace — Back still returns to the list), or back
@@ -229,22 +219,9 @@
   const FOOTNOTE =
     'Keeping a copy excludes the others from the library build — source files are never touched.';
 
-  // The phone's list unmounts while a cluster is pushed; put it back where it was on return.
-  let listScroller = $state<HTMLElement | null>(null);
-  let listScrollTop = 0;
-  $effect(() => {
-    const el = listScroller;
-    if (el && listScrollTop > 0) requestAnimationFrame(() => (el.scrollTop = listScrollTop));
-  });
-  let detailScroller = $state<HTMLElement | null>(null);
-  $effect(() => {
-    void selection.selectedId;
-    untrack(() => detailScroller?.scrollTo({ top: 0 }));
-  });
-  function openRow(event: MouseEvent, id: number) {
-    if (compact && listScroller) listScrollTop = listScroller.scrollTop;
-    selection.onRowClick(event, id);
-  }
+  const meta = $derived(
+    loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`
+  );
 </script>
 
 <!-- A label, not a control: green text is kept for things you can tap, so a confirmed match is a
@@ -259,7 +236,7 @@
   {/if}
 {/snippet}
 
-{#snippet queueList()}
+{#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
   {#each groups as g (g.groupId)}
     {@const meta = groupLabel(g)}
     <InboxQueueRow
@@ -304,27 +281,6 @@
   </Button>
 {/snippet}
 
-{#snippet chevrons()}
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Previous group"
-    disabled={position.prev == null}
-    onclick={() => selection.select(position.prev)}
-  >
-    <ChevronUp />
-  </Button>
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Next group"
-    disabled={position.next == null}
-    onclick={() => selection.select(position.next)}
-  >
-    <ChevronDown />
-  </Button>
-{/snippet}
-
 {#snippet queueStates()}
   {#if loading}
     <InboxQueueStates state="loading" label="Loading duplicates…" {compact} />
@@ -338,111 +294,107 @@
   {/if}
 {/snippet}
 
-{#if compact}
-  {#if selectedGroup}
-    {@const head = groupLabel(selectedGroup)}
-    <!-- ── Phone: the pushed cluster, one section per copy ───────────────────────── -->
-    <div
-      bind:this={queueContainer}
-      data-queue-root=""
-      class="bg-background-grouped flex min-h-0 flex-1 flex-col"
-    >
-      <ScrollArea
-        bind:viewportRef={detailScroller}
-        class="min-h-0 flex-1"
-        viewportClass="overscroll-contain"
-      >
-        <PageToolbarV2
-          title="{position.position} of {position.total}"
-          titleLabel="Duplicate tracks"
-          meta="Duplicate tracks"
-          largeTitle={false}
-          grouped
-          actions={chevrons}
-        />
-        <div class="flex flex-col gap-7 pt-3 pb-6">
-          <GroupedList.Section
-            footer="{selectedGroup.members.length} copies of the same recording."
-          >
-            <div class="flex items-center gap-3 px-4 py-3">
-              <Cover
-                artist={head.artist}
-                title={head.title}
-                coverUrl={head.url}
-                size={60}
-                corner={6}
-                dprCap={3}
-              />
-              <div class="min-w-0 flex-1">
-                <h2
-                  tabindex="-1"
-                  data-queue-detail-heading=""
-                  class="text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden"
-                >
-                  {head.title}
-                </h2>
-                <p class="text-subheadline text-muted-foreground truncate">{head.artist}</p>
-                <div class="mt-1">{@render confidenceBadge(selectedGroup)}</div>
-              </div>
-            </div>
-          </GroupedList.Section>
-
-          {#each selectedGroup.members as m, i (m.id)}
-            <GroupedList.Section
-              header={m.isKeeper ? 'Recommended keep' : `Copy ${i + 1}`}
-              footer={memberFooter(m)}
+<InboxQueueShell
+  bind:queueContainer
+  {compact}
+  {loading}
+  hasSelection={selectedGroup != null}
+  {selection}
+  title="Duplicate tracks"
+  {meta}
+  listLabel="Duplicate groups"
+  prevLabel="Previous group"
+  nextLabel="Next group"
+  showCompactStates={loading || error != null || groups.length === 0}
+  showDesktopStates={!loading && (error != null || groups.length === 0)}
+  {queueList}
+  {queueStates}
+  compactListMore={refreshItem}
+  desktopActions={refreshAction}
+>
+  {#snippet compactDetail()}
+    {#if selectedGroup}
+      {@const head = groupLabel(selectedGroup)}
+      <GroupedList.Section footer="{selectedGroup.members.length} copies of the same recording.">
+        <div class="flex items-center gap-3 px-4 py-3">
+          <Cover
+            artist={head.artist}
+            title={head.title}
+            coverUrl={head.url}
+            size={60}
+            corner={6}
+            dprCap={3}
+          />
+          <div class="min-w-0 flex-1">
+            <h2
+              tabindex="-1"
+              data-queue-detail-heading=""
+              class="text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              <div
-                class="after:bg-separator relative px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline)"
-              >
-                <div class="text-body flex items-center gap-2">
-                  <span class="min-w-0 truncate">{m.title || m.fileName}</span>
-                  {#if m.isPinned}
-                    <span
-                      class="text-footnote text-muted-foreground inline-flex items-center gap-1"
-                    >
-                      <Pin class="size-3.5" aria-hidden="true" /> Pinned
-                    </span>
-                  {/if}
-                </div>
-                <div class="text-subheadline text-muted-foreground truncate">
-                  {subtitleOf(m) || '—'}
-                </div>
-              </div>
-              {#each statsOf(m) as stat (stat.l)}
-                {#if stat.mono}
-                  <GroupedList.Row label={stat.l}>
-                    {#snippet trailing()}
-                      <span class="text-subheadline text-muted-foreground font-mono">{stat.v}</span>
-                    {/snippet}
-                  </GroupedList.Row>
-                {:else}
-                  <GroupedList.Row label={stat.l} value={stat.v} />
-                {/if}
-              {/each}
-              <div
-                class="text-footnote text-muted-foreground after:bg-separator relative px-4 py-2.5 font-mono break-all after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
-              >
-                {m.sourcePath}
-              </div>
-              {#if !m.isKeeper}
-                <GroupedList.Row busy={acting} onclick={() => keep(selectedGroup, m.id)}>
-                  <span class="text-body text-primary">Keep this one</span>
-                </GroupedList.Row>
-              {/if}
-            </GroupedList.Section>
-          {/each}
-
-          <div class="text-footnote px-8">
-            {#if actionError}
-              <p role="alert" class="text-destructive-text">{actionError}</p>
-            {:else}
-              <p class="text-muted-foreground">{FOOTNOTE}</p>
-            {/if}
+              {head.title}
+            </h2>
+            <p class="text-subheadline text-muted-foreground truncate">{head.artist}</p>
+            <div class="mt-1">{@render confidenceBadge(selectedGroup)}</div>
           </div>
         </div>
-      </ScrollArea>
+      </GroupedList.Section>
 
+      {#each selectedGroup.members as m, i (m.id)}
+        <GroupedList.Section
+          header={m.isKeeper ? 'Recommended keep' : `Copy ${i + 1}`}
+          footer={memberFooter(m)}
+        >
+          <div
+            class="after:bg-separator relative px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline)"
+          >
+            <div class="text-body flex items-center gap-2">
+              <span class="min-w-0 truncate">{m.title || m.fileName}</span>
+              {#if m.isPinned}
+                <span class="text-footnote text-muted-foreground inline-flex items-center gap-1">
+                  <Pin class="size-3.5" aria-hidden="true" /> Pinned
+                </span>
+              {/if}
+            </div>
+            <div class="text-subheadline text-muted-foreground truncate">
+              {subtitleOf(m) || '—'}
+            </div>
+          </div>
+          {#each statsOf(m) as stat (stat.l)}
+            {#if stat.mono}
+              <GroupedList.Row label={stat.l}>
+                {#snippet trailing()}
+                  <span class="text-subheadline text-muted-foreground font-mono">{stat.v}</span>
+                {/snippet}
+              </GroupedList.Row>
+            {:else}
+              <GroupedList.Row label={stat.l} value={stat.v} />
+            {/if}
+          {/each}
+          <div
+            class="text-footnote text-muted-foreground after:bg-separator relative px-4 py-2.5 font-mono break-all after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
+          >
+            {m.sourcePath}
+          </div>
+          {#if !m.isKeeper}
+            <GroupedList.Row busy={acting} onclick={() => keep(selectedGroup, m.id)}>
+              <span class="text-body text-primary">Keep this one</span>
+            </GroupedList.Row>
+          {/if}
+        </GroupedList.Section>
+      {/each}
+
+      <div class="text-footnote px-8">
+        {#if actionError}
+          <p role="alert" class="text-destructive-text">{actionError}</p>
+        {:else}
+          <p class="text-muted-foreground">{FOOTNOTE}</p>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet compactDecisionBar()}
+    {#if selectedGroup}
       <!-- At larger text sizes "Not duplicates" falls back to its glyph (the words stay for
            VoiceOver) and "Keep recommended" truncates — see InboxDecisionBar. -->
       <InboxDecisionBar label="Duplicate decision">
@@ -466,202 +418,142 @@
           <span class="truncate">Keep recommended</span>
         </Button>
       </InboxDecisionBar>
-    </div>
-  {:else}
-    <!-- ── Phone: the list of clusters ───────────────────────────────────────────── -->
-    <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
-      <ScrollArea
-        bind:viewportRef={listScroller}
-        class="min-h-0 flex-1"
-        viewportClass="overscroll-contain"
-      >
-        <PageToolbarV2
-          title="Duplicate tracks"
-          meta={loading
-            ? null
-            : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`}
-          more={refreshItem}
-        />
-        {#if loading || error || groups.length === 0}
-          {@render queueStates()}
-        {:else}
-          {@render queueList()}
-        {/if}
-      </ScrollArea>
-    </div>
-  {/if}
-{:else}
-  <!-- ── Desktop: list pane + detail pane ──────────────────────────────────────────── -->
-  <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
-    <PageToolbarV2
-      title="Duplicate tracks"
-      meta={loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`}
-      actions={refreshAction}
-    />
-    {#if !loading && (error || groups.length === 0)}
-      <ScrollArea class="min-h-0 flex-1">
-        {@render queueStates()}
-      </ScrollArea>
-    {:else}
-      <!-- The list pane gives up width first (down to 240px); see InboxTagReviewV2. -->
-      <div
-        class="grid min-h-0 flex-1 grid-cols-[clamp(240px,30%,320px)_minmax(0,1fr)] overflow-hidden"
-      >
-        <aside
-          aria-label="Duplicate groups"
-          class="border-separator bg-surface-sunken flex min-h-0 flex-col border-r"
-        >
-          <ScrollArea class="min-h-0 flex-1">
-            <div class="p-1.5">
-              {#if loading}
-                {@render queueStates()}
-              {:else}
-                {@render queueList()}
-              {/if}
-            </div>
-          </ScrollArea>
-        </aside>
+    {/if}
+  {/snippet}
 
-        {#if selectedGroup}
-          <!-- Laid out by the pane's own width (a container): a narrow pane stacks the stats two
-               by two instead of squeezing four columns into it. -->
-          <div class="@container flex min-h-0 min-w-0 flex-col overflow-hidden">
-            <div
-              class="border-separator flex items-center gap-3 border-b px-4 py-3 @min-[36rem]:px-6"
+  {#snippet desktopDetail()}
+    {#if selectedGroup}
+      <div class="border-separator flex items-center gap-3 border-b px-4 py-3 @min-[36rem]:px-6">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <h2
+              tabindex="-1"
+              data-queue-detail-heading=""
+              class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2">
-                  <h2
-                    tabindex="-1"
-                    data-queue-detail-heading=""
-                    class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
-                  >
-                    Duplicate group
-                  </h2>
-                  {@render confidenceBadge(selectedGroup)}
-                </div>
-                <div class="text-muted-foreground truncate text-[12px]">
-                  {selectedGroup.members.length} copies of the same recording
-                </div>
-              </div>
-            </div>
+              Duplicate group
+            </h2>
+            {@render confidenceBadge(selectedGroup)}
+          </div>
+          <div class="text-muted-foreground truncate text-[12px]">
+            {selectedGroup.members.length} copies of the same recording
+          </div>
+        </div>
+      </div>
 
-            <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
-              <div class="space-y-3 px-4 py-4 @min-[36rem]:px-6">
-                {#each selectedGroup.members as m (m.id)}
-                  {@const keeper = m.isKeeper}
-                  <div
+      <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
+        <div class="space-y-3 px-4 py-4 @min-[36rem]:px-6">
+          {#each selectedGroup.members as m (m.id)}
+            {@const keeper = m.isKeeper}
+            <div
+              class={cn(
+                'rounded-lg border p-4',
+                keeper ? 'border-primary bg-primary/5' : 'border-border bg-card'
+              )}
+            >
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div
+                  class={cn(
+                    'flex items-center gap-1.5 text-[11px] font-medium',
+                    keeper ? 'text-primary' : 'text-muted-foreground'
+                  )}
+                >
+                  <span
                     class={cn(
-                      'rounded-lg border p-4',
-                      keeper ? 'border-primary bg-primary/5' : 'border-border bg-card'
+                      'size-1.5 rounded-full',
+                      keeper ? 'bg-primary' : 'bg-muted-foreground-dim'
                     )}
-                  >
-                    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <div
-                        class={cn(
-                          'flex items-center gap-1.5 text-[11px] font-medium',
-                          keeper ? 'text-primary' : 'text-muted-foreground'
-                        )}
-                      >
-                        <span
-                          class={cn(
-                            'size-1.5 rounded-full',
-                            keeper ? 'bg-primary' : 'bg-muted-foreground-dim'
-                          )}
-                          aria-hidden="true"
-                        ></span>
-                        {keeper ? 'Recommended keep' : 'Duplicate copy'}
-                        {#if m.isPinned}
-                          <span class="text-primary inline-flex items-center gap-0.5"
-                            ><Pin class="size-3" aria-hidden="true" /> pinned</span
-                          >
-                        {/if}
-                      </div>
-                      {#if !keeper}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          busy={acting}
-                          onclick={() => keep(selectedGroup, m.id)}
-                        >
-                          Keep this one
-                        </Button>
-                      {/if}
-                    </div>
-                    <div class="truncate text-[15px] font-medium">{m.title || m.fileName}</div>
-                    <div class="text-muted-foreground truncate text-[12px]">
-                      {subtitleOf(m) || '—'}
-                    </div>
-                    {#if reasonChips(m).length > 0}
-                      <div class="mt-2 flex flex-wrap gap-1">
-                        {#each reasonChips(m) as chip, chipIdx (chipIdx)}
-                          <span class="bg-muted text-foreground rounded-sm px-1.5 py-px text-[11px]"
-                            >{chip}</span
-                          >
-                        {/each}
-                      </div>
-                    {/if}
-                    <div class="mt-3 grid grid-cols-2 gap-3 @min-[30rem]:grid-cols-4">
-                      {#each statsOf(m) as stat (stat.l)}
-                        <div>
-                          <div class="text-muted-foreground text-[11px]">{stat.l}</div>
-                          <div
-                            class={cn(
-                              'text-[12.5px] tabular-nums',
-                              stat.mono && 'font-mono text-[11.5px]'
-                            )}
-                          >
-                            {stat.v}
-                          </div>
-                        </div>
-                      {/each}
-                    </div>
-                    <div
-                      class="text-muted-foreground mt-3 font-mono text-[11px] leading-relaxed break-all"
+                    aria-hidden="true"
+                  ></span>
+                  {keeper ? 'Recommended keep' : 'Duplicate copy'}
+                  {#if m.isPinned}
+                    <span class="text-primary inline-flex items-center gap-0.5"
+                      ><Pin class="size-3" aria-hidden="true" /> pinned</span
                     >
-                      {m.sourcePath}
+                  {/if}
+                </div>
+                {#if !keeper}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    busy={acting}
+                    onclick={() => keep(selectedGroup, m.id)}
+                  >
+                    Keep this one
+                  </Button>
+                {/if}
+              </div>
+              <div class="truncate text-[15px] font-medium">{m.title || m.fileName}</div>
+              <div class="text-muted-foreground truncate text-[12px]">
+                {subtitleOf(m) || '—'}
+              </div>
+              {#if reasonChips(m).length > 0}
+                <div class="mt-2 flex flex-wrap gap-1">
+                  {#each reasonChips(m) as chip, chipIdx (chipIdx)}
+                    <span class="bg-muted text-foreground rounded-sm px-1.5 py-px text-[11px]"
+                      >{chip}</span
+                    >
+                  {/each}
+                </div>
+              {/if}
+              <div class="mt-3 grid grid-cols-2 gap-3 @min-[30rem]:grid-cols-4">
+                {#each statsOf(m) as stat (stat.l)}
+                  <div>
+                    <div class="text-muted-foreground text-[11px]">{stat.l}</div>
+                    <div
+                      class={cn(
+                        'text-[12.5px] tabular-nums',
+                        stat.mono && 'font-mono text-[11.5px]'
+                      )}
+                    >
+                      {stat.v}
                     </div>
-                    {#if !keeper && m.isBuilt}
-                      <p class="text-muted-foreground mt-2 text-[11px]">
-                        Already built — its destination file is left in place (nothing is deleted).
-                      </p>
-                    {/if}
                   </div>
                 {/each}
               </div>
-            </ScrollArea>
-
-            <!-- Last item in a full-height column: carries the mini player's clearance itself. -->
-            <div
-              class="border-separator bg-background flex flex-wrap items-center gap-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
-            >
-              <Button
-                size="sm"
-                busy={acting}
-                data-queue-focus="keep-recommended"
-                onclick={() => keep(selectedGroup, selectedGroup.keeper.id)}
+              <div
+                class="text-muted-foreground mt-3 font-mono text-[11px] leading-relaxed break-all"
               >
-                {#if acting}<Loader2 class="mr-1 size-3.5 animate-spin" />{/if}
-                Keep recommended
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                busy={acting}
-                data-queue-focus="dismiss"
-                onclick={() => dismiss(selectedGroup)}
-              >
-                Not duplicates
-              </Button>
-              {#if actionError}
-                <span role="alert" class="text-destructive-text text-[12px]">{actionError}</span>
-              {:else}
-                <span class="text-muted-foreground text-[11.5px]">{FOOTNOTE}</span>
+                {m.sourcePath}
+              </div>
+              {#if !keeper && m.isBuilt}
+                <p class="text-muted-foreground mt-2 text-[11px]">
+                  Already built — its destination file is left in place (nothing is deleted).
+                </p>
               {/if}
             </div>
-          </div>
+          {/each}
+        </div>
+      </ScrollArea>
+
+      <!-- Last item in a full-height column: carries the mini player's clearance itself. -->
+      <div
+        class="border-separator bg-background flex flex-wrap items-center gap-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
+      >
+        <Button
+          size="sm"
+          busy={acting}
+          data-queue-focus="keep-recommended"
+          onclick={() => keep(selectedGroup, selectedGroup.keeper.id)}
+        >
+          {#if acting}<Loader2 class="mr-1 size-3.5 animate-spin" />{/if}
+          Keep recommended
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          busy={acting}
+          data-queue-focus="dismiss"
+          onclick={() => dismiss(selectedGroup)}
+        >
+          Not duplicates
+        </Button>
+        {#if actionError}
+          <span role="alert" class="text-destructive-text text-[12px]">{actionError}</span>
+        {:else}
+          <span class="text-muted-foreground text-[11.5px]">{FOOTNOTE}</span>
         {/if}
       </div>
     {/if}
-  </div>
-{/if}
+  {/snippet}
+</InboxQueueShell>
