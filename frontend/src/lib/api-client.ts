@@ -4120,6 +4120,7 @@ export interface WishlistItemsResponse {
   limit: number;
   items: WishlistItem[];
   hasOutstanding?: boolean;
+  failedCount?: number;
 }
 
 export interface WishlistSource {

@@ -73,6 +73,11 @@ public static class WishlistEndpoints
 
                 var hasOutstanding = !LibraryOwner.Owns(currentUser.UserId)
                     && await query.AnyAsync(WishlistDownloadProcessor.IsOutstanding, ct);
+                var failedCount = statusFilter is null
+                    ? await query.CountAsync(
+                        w => w.Status == WishlistItemStatus.Failed || w.Status == WishlistItemStatus.NotFound,
+                        ct)
+                    : 0;
                 if (statusFilter is { } s)
                     query = query.Where(w => w.Status == s);
 
@@ -116,7 +121,7 @@ public static class WishlistEndpoints
                 if (!HostDetails.VisibleTo(currentUser.User))
                     items = items.ConvertAll(item => item.WithoutHostDetails());
 
-                return Results.Ok(new WishlistItemsResponse(total, skip, take, items, hasOutstanding));
+                return Results.Ok(new WishlistItemsResponse(total, skip, take, items, hasOutstanding, failedCount));
             })
             .WithName("GetWishlist")
             .WithSummary("Paginated wishlist items, optionally filtered by status. `source` selects user-requested items (default), `albumfill`, or `all`.")
@@ -572,7 +577,8 @@ public sealed record WishlistItemsResponse(
     int Offset,
     int Limit,
     IReadOnlyList<WishlistItemDto> Items,
-    bool HasOutstanding = false);
+    bool HasOutstanding = false,
+    int FailedCount = 0);
 
 public sealed record WishlistSourceDto(
     int Id,
