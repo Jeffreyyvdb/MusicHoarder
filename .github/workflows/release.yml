@@ -42,6 +42,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     outputs:
@@ -190,6 +191,7 @@ jobs:
     needs: verify
     if: inputs.android_version == ''
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # issues: write and pull-requests: write are required because @semantic-release/github in
     # frontend/.releaserc keeps releasedLabels enabled by default.
     permissions:
@@ -257,6 +259,7 @@ jobs:
        (needs.publish-release.result == 'success' &&
         needs.publish-release.outputs.new_release_version != ''))
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -441,6 +444,7 @@ jobs:
       needs.build-android.result == 'success' &&
       needs.build-android.outputs.version != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
