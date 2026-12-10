@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Numerics;
 
 namespace MusicHoarder.Api.Audio;
@@ -131,16 +132,18 @@ public static class ChromaprintComparer
 
     private static bool TryFromBase64(string s, out byte[] data)
     {
-        // fpcalc / AcoustID use URL-safe base64 without padding.
-        var normalized = s.Replace('-', '+').Replace('_', '/');
-        switch (normalized.Length % 4)
-        {
-            case 2: normalized += "=="; break;
-            case 3: normalized += "="; break;
-        }
         try
         {
-            data = Convert.FromBase64String(normalized);
+            // fpcalc / AcoustID use URL-safe base64 without padding; fall back to standard base64
+            // when the input uses '+', '/', or '=' padding.
+            data = s.AsSpan().ContainsAny('+', '/', '=')
+                ? Convert.FromBase64String((s.Length % 4) switch
+                {
+                    2 => s + "==",
+                    3 => s + "=",
+                    _ => s,
+                })
+                : Base64Url.DecodeFromChars(s);
             return true;
         }
         catch (FormatException)
