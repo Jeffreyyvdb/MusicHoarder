@@ -1,11 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
   import {
     Check,
     CircleCheck,
-    ChevronUp,
-    ChevronDown,
     RefreshCw,
     Sparkles,
     ChevronRight,
@@ -19,7 +16,6 @@
     fetchAllQualitySongs,
     fetchQualitySongs,
     fetchEnrichmentDetail,
-    copyQualitySongDossier,
     dismissQualitySongFlag,
     undismissQualitySongFlag,
     enrichSong,
@@ -34,7 +30,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -44,9 +39,12 @@
   import { cn } from '#lib/utils.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
+  import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
+  import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
   import { QueueSelection } from './queue-selection.svelte';
   import { nextAfterDecision } from './queue-selection';
+  import { copySongDossierWithToast } from './track-detail-actions';
 
   type Props = { oncount?: (n: number | null) => void };
   const { oncount }: Props = $props();
@@ -104,7 +102,6 @@
     compact: () => compact,
     ready: () => !loading
   });
-  const position = $derived(selection.position);
   const selected = $derived(offenders.find((o) => o.songId === selection.selectedId) ?? null);
 
   // One status signal: a small coloured dot AND the verdict word — colour never carries it alone.
@@ -146,17 +143,6 @@
     },
     low: { word: 'Low', icon: Info, text: 'text-muted-foreground' }
   };
-
-  async function onCopyDossier(songId: number) {
-    try {
-      await copyQualitySongDossier(songId);
-      toast.success(
-        'Copied dossier to clipboard — paste into an AI assistant for a second opinion'
-      );
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Copy failed');
-    }
-  }
 
   function reviewHref(songId: number): string {
     return `/inbox?tab=review&song=${songId}`;
@@ -266,23 +252,6 @@
     ];
   }
 
-  // The phone's list unmounts while an item is pushed; put it back where it was on return.
-  let listScroller = $state<HTMLElement | null>(null);
-  let listScrollTop = 0;
-  $effect(() => {
-    const el = listScroller;
-    if (el && listScrollTop > 0) requestAnimationFrame(() => (el.scrollTop = listScrollTop));
-  });
-  let detailScroller = $state<HTMLElement | null>(null);
-  $effect(() => {
-    void selection.selectedId;
-    untrack(() => detailScroller?.scrollTo({ top: 0 }));
-  });
-  function openRow(event: MouseEvent, id: number) {
-    if (compact && listScroller) listScrollTop = listScroller.scrollTop;
-    selection.onRowClick(event, id);
-  }
-
   const meta = $derived(loading ? null : `${offenders.length} flagged by AI`);
 </script>
 
@@ -298,7 +267,7 @@
   >
 {/snippet}
 
-{#snippet queueList()}
+{#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
   {#each offenders as o (o.songId)}
     <InboxQueueRow
       href={selection.href(o.songId)}
@@ -340,13 +309,7 @@
      the item. -->
 {#snippet detailMore()}
   {#if selected}
-    {@const id = selected.songId}
-    <DropdownMenu.Item onSelect={() => void onCopyDossier(id)}>
-      <Copy /> Copy dossier
-    </DropdownMenu.Item>
-    <DropdownMenu.Item onSelect={() => void goto(timelineHref(id))}>
-      <History /> View timeline
-    </DropdownMenu.Item>
+    <InboxTrackDetailMenu songId={selected.songId} />
   {/if}
 {/snippet}
 
@@ -374,27 +337,6 @@
   {/if}
 {/snippet}
 
-{#snippet chevrons()}
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Previous flagged track"
-    disabled={position.prev == null}
-    onclick={() => selection.select(position.prev)}
-  >
-    <ChevronUp />
-  </Button>
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Next flagged track"
-    disabled={position.next == null}
-    onclick={() => selection.select(position.next)}
-  >
-    <ChevronDown />
-  </Button>
-{/snippet}
-
 {#snippet queueStates()}
   {#if loading}
     <InboxQueueStates state="loading" label="Loading AI grades…" {compact} />
@@ -417,101 +359,101 @@
   {/if}
 {/snippet}
 
-{#if compact}
-  {#if selected}
-    <!-- ── Phone: the pushed verdict, a grouped page ─────────────────────────────── -->
-    <div
-      bind:this={queueContainer}
-      data-queue-root=""
-      class="bg-background-grouped flex min-h-0 flex-1 flex-col"
-    >
-      <ScrollArea
-        bind:viewportRef={detailScroller}
-        class="min-h-0 flex-1"
-        viewportClass="overscroll-contain"
-      >
-        <PageToolbarV2
-          title="{position.position} of {position.total}"
-          titleLabel="AI flagged"
-          meta="AI flagged"
-          largeTitle={false}
-          grouped
-          actions={chevrons}
-          more={detailMore}
-        />
-        <div class="flex flex-col gap-7 pt-3 pb-6">
-          <GroupedList.Section footer="Graded {formatDate(selected.gradedAtUtc)}">
-            <div class="flex items-center gap-3 px-4 py-3">
-              <Cover
-                artist={selected.artist ?? 'Unknown'}
-                title={selected.title ?? selected.fileName}
-                coverUrl={coverUrlForSongId(selected.songId)}
-                size={60}
-                corner={6}
-                caption={false}
-                dprCap={3}
-              />
-              <div class="min-w-0 flex-1">
-                <h2
-                  tabindex="-1"
-                  data-queue-detail-heading=""
-                  class="text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden"
-                >
-                  {selected.title ?? selected.fileName}
-                </h2>
-                {#if selected.artist}
-                  <p class="text-subheadline text-muted-foreground truncate">{selected.artist}</p>
-                {/if}
-                <p class="text-subheadline mt-0.5 flex items-center gap-1.5 tabular-nums">
-                  {@render verdictLine(selected, true)}
-                </p>
-              </div>
-            </div>
-          </GroupedList.Section>
+<InboxQueueShell
+  bind:queueContainer
+  {compact}
+  {loading}
+  hasSelection={selected != null}
+  {selection}
+  title="AI flagged"
+  {meta}
+  listLabel="Flagged tracks"
+  prevLabel="Previous flagged track"
+  nextLabel="Next flagged track"
+  showCompactStates={loading || error != null || offenders.length === 0}
+  showDesktopStates={!loading && (error != null || offenders.length === 0)}
+  {queueList}
+  {queueStates}
+  compactListMore={refreshItem}
+  desktopActions={refreshAction}
+  {detailMore}
+>
+  {#snippet compactDetail()}
+    {#if selected}
+      <GroupedList.Section footer="Graded {formatDate(selected.gradedAtUtc)}">
+        <div class="flex items-center gap-3 px-4 py-3">
+          <Cover
+            artist={selected.artist ?? 'Unknown'}
+            title={selected.title ?? selected.fileName}
+            coverUrl={coverUrlForSongId(selected.songId)}
+            size={60}
+            corner={6}
+            caption={false}
+            dprCap={3}
+          />
+          <div class="min-w-0 flex-1">
+            <h2
+              tabindex="-1"
+              data-queue-detail-heading=""
+              class="text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              {selected.title ?? selected.fileName}
+            </h2>
+            {#if selected.artist}
+              <p class="text-subheadline text-muted-foreground truncate">{selected.artist}</p>
+            {/if}
+            <p class="text-subheadline mt-0.5 flex items-center gap-1.5 tabular-nums">
+              {@render verdictLine(selected, true)}
+            </p>
+          </div>
+        </div>
+      </GroupedList.Section>
 
-          <GroupedList.Section header="AI grader’s verdict">
-            <p
+      <GroupedList.Section header="AI grader’s verdict">
+        <p
+          class={cn(
+            'text-body after:bg-separator relative px-4 py-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden',
+            !selected.summary && 'text-muted-foreground'
+          )}
+        >
+          {selected.summary || 'No summary provided by the grader.'}
+        </p>
+        {#each selected.issues as issue (issue.code)}
+          <!-- Severity is a word and a glyph, not a dot colour alone; the detail (a hover
+               title on desktop) is simply shown. The raw code stays in the dossier. -->
+          {@const sev = SEVERITY[severityOf(issue.severity)]}
+          <GroupedList.Row
+            label={issueLabel(issue.code)}
+            sublabel={issue.detail || undefined}
+            value={sev.word}
+            icon={sev.icon}
+            iconClass={sev.tile}
+          />
+        {/each}
+      </GroupedList.Section>
+
+      <GroupedList.Section header="What the algorithm did">
+        {#each algorithmRows(selected) as row (row.l)}
+          <div
+            class="after:bg-separator relative px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
+          >
+            <div class="text-footnote text-muted-foreground">{row.l}</div>
+            <div
               class={cn(
-                'text-body after:bg-separator relative px-4 py-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden',
-                !selected.summary && 'text-muted-foreground'
+                'min-w-0 break-words',
+                row.mono ? 'text-footnote font-mono break-all' : 'text-body'
               )}
             >
-              {selected.summary || 'No summary provided by the grader.'}
-            </p>
-            {#each selected.issues as issue (issue.code)}
-              <!-- Severity is a word and a glyph, not a dot colour alone; the detail (a hover
-                   title on desktop) is simply shown. The raw code stays in the dossier. -->
-              {@const sev = SEVERITY[severityOf(issue.severity)]}
-              <GroupedList.Row
-                label={issueLabel(issue.code)}
-                sublabel={issue.detail || undefined}
-                value={sev.word}
-                icon={sev.icon}
-                iconClass={sev.tile}
-              />
-            {/each}
-          </GroupedList.Section>
+              {row.v}
+            </div>
+          </div>
+        {/each}
+      </GroupedList.Section>
+    {/if}
+  {/snippet}
 
-          <GroupedList.Section header="What the algorithm did">
-            {#each algorithmRows(selected) as row (row.l)}
-              <div
-                class="after:bg-separator relative px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
-              >
-                <div class="text-footnote text-muted-foreground">{row.l}</div>
-                <div
-                  class={cn(
-                    'min-w-0 break-words',
-                    row.mono ? 'text-footnote font-mono break-all' : 'text-body'
-                  )}
-                >
-                  {row.v}
-                </div>
-              </div>
-            {/each}
-          </GroupedList.Section>
-        </div>
-      </ScrollArea>
-
+  {#snippet compactDecisionBar()}
+    {#if selected}
       <!-- Secondary dismiss action + primary resolving action. Copy dossier and View timeline stay
            in the nav bar's More, as on Tag review. At larger text sizes "Dismiss flag" falls back
            to its glyph and the primary label truncates (see InboxDecisionBar). -->
@@ -536,190 +478,128 @@
           'size-5'
         )}
       </InboxDecisionBar>
-    </div>
-  {:else}
-    <!-- ── Phone: the list ───────────────────────────────────────────────────────── -->
-    <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
-      <ScrollArea
-        bind:viewportRef={listScroller}
-        class="min-h-0 flex-1"
-        viewportClass="overscroll-contain"
-      >
-        <PageToolbarV2 title="AI flagged" {meta} more={refreshItem} />
-        {#if loading || error || offenders.length === 0}
-          {@render queueStates()}
-        {:else}
-          {@render queueList()}
-        {/if}
-      </ScrollArea>
-    </div>
-  {/if}
-{:else}
-  <!-- ── Desktop: list pane + detail pane ──────────────────────────────────────────── -->
-  <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
-    <PageToolbarV2 title="AI flagged" {meta} actions={refreshAction} />
-    {#if !loading && (error || offenders.length === 0)}
-      <ScrollArea class="min-h-0 flex-1">
-        {@render queueStates()}
-      </ScrollArea>
-    {:else}
-      <!-- The list pane gives up width first (down to 240px); see InboxTagReviewV2. -->
-      <div
-        class="grid min-h-0 flex-1 grid-cols-[clamp(240px,30%,320px)_minmax(0,1fr)] overflow-hidden"
-      >
-        <aside
-          aria-label="Flagged tracks"
-          class="border-separator bg-surface-sunken flex min-h-0 flex-col border-r"
-        >
-          <ScrollArea class="min-h-0 flex-1">
-            <div class="p-1.5">
-              {#if loading}
-                {@render queueStates()}
+    {/if}
+  {/snippet}
+
+  {#snippet desktopDetail()}
+    {#if selected}
+      <div class="border-separator flex items-start gap-3 border-b px-4 py-3 @min-[36rem]:px-6">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <h2
+              tabindex="-1"
+              data-queue-detail-heading=""
+              class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              AI flagged
+            </h2>
+            <span
+              class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums"
+            >
+              {@render verdictLine(selected, true)}
+            </span>
+          </div>
+          <div class="text-muted-foreground truncate text-[12px]">
+            {selected.title ?? selected.fileName}{selected.artist ? ` — ${selected.artist}` : ''}
+          </div>
+        </div>
+      </div>
+
+      <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
+        <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
+          <!-- Verdict -->
+          <div>
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-foreground text-[13px] font-semibold">AI grader’s verdict</span>
+              <span class="text-muted-foreground text-[11.5px]"
+                >Graded {formatDate(selected.gradedAtUtc)}</span
+              >
+            </div>
+            <div class="mt-2">
+              {#if selected.summary}
+                <p class="text-foreground text-[13px] leading-relaxed">{selected.summary}</p>
               {:else}
-                {@render queueList()}
+                <p class="text-muted-foreground text-[13px]">No summary provided by the grader.</p>
+              {/if}
+              {#if selected.issues.length > 0}
+                <Tooltip.Provider delayDuration={150}>
+                  <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
+                    {#each selected.issues as issue (issue.code)}
+                      {@const sev = SEVERITY[severityOf(issue.severity)]}
+                      {@const detailText = [issue.code, issue.detail].filter(Boolean).join(' — ')}
+                      <Tooltip.Root>
+                        <Tooltip.Trigger
+                          type="button"
+                          class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                        >
+                          <sev.icon class="{sev.text} size-3.5" aria-hidden="true" />
+                          {issueLabel(issue.code)}
+                          <span class="text-muted-foreground-dim">{sev.word.toLowerCase()}</span>
+                        </Tooltip.Trigger>
+                        <Tooltip.Content side="top" align="start" class="max-w-sm text-left">
+                          {detailText}
+                        </Tooltip.Content>
+                      </Tooltip.Root>
+                    {/each}
+                  </div>
+                </Tooltip.Provider>
               {/if}
             </div>
-          </ScrollArea>
-        </aside>
-
-        {#if selected}
-          <!-- Laid out by the pane's own width (a container): under 36rem the actions wrap
-               rather than being cut off by the pane's overflow. -->
-          <div class="@container flex min-h-0 min-w-0 flex-col overflow-hidden">
-            <div
-              class="border-separator flex items-start gap-3 border-b px-4 py-3 @min-[36rem]:px-6"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                  <h2
-                    tabindex="-1"
-                    data-queue-detail-heading=""
-                    class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
-                  >
-                    AI flagged
-                  </h2>
-                  <span
-                    class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums"
-                  >
-                    {@render verdictLine(selected, true)}
-                  </span>
-                </div>
-                <div class="text-muted-foreground truncate text-[12px]">
-                  {selected.title ?? selected.fileName}{selected.artist
-                    ? ` — ${selected.artist}`
-                    : ''}
-                </div>
-              </div>
-            </div>
-
-            <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
-              <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
-                <!-- Verdict -->
-                <div>
-                  <div class="flex items-baseline justify-between gap-2">
-                    <span class="text-foreground text-[13px] font-semibold"
-                      >AI grader’s verdict</span
-                    >
-                    <span class="text-muted-foreground text-[11.5px]"
-                      >Graded {formatDate(selected.gradedAtUtc)}</span
-                    >
-                  </div>
-                  <div class="mt-2">
-                    {#if selected.summary}
-                      <p class="text-foreground text-[13px] leading-relaxed">{selected.summary}</p>
-                    {:else}
-                      <p class="text-muted-foreground text-[13px]">
-                        No summary provided by the grader.
-                      </p>
-                    {/if}
-                    {#if selected.issues.length > 0}
-                      <Tooltip.Provider delayDuration={150}>
-                        <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
-                          {#each selected.issues as issue (issue.code)}
-                            {@const sev = SEVERITY[severityOf(issue.severity)]}
-                            {@const detailText = [issue.code, issue.detail]
-                              .filter(Boolean)
-                              .join(' — ')}
-                            <Tooltip.Root>
-                              <Tooltip.Trigger
-                                type="button"
-                                class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-                              >
-                                <sev.icon class="{sev.text} size-3.5" aria-hidden="true" />
-                                {issueLabel(issue.code)}
-                                <span class="text-muted-foreground-dim"
-                                  >{sev.word.toLowerCase()}</span
-                                >
-                              </Tooltip.Trigger>
-                              <Tooltip.Content side="top" align="start" class="max-w-sm text-left">
-                                {detailText}
-                              </Tooltip.Content>
-                            </Tooltip.Root>
-                          {/each}
-                        </div>
-                      </Tooltip.Provider>
-                    {/if}
-                  </div>
-                </div>
-
-                <!-- What the algorithm did — plain definition list, spacing not borders. -->
-                <div class="border-separator border-t pt-4">
-                  <div class="text-foreground text-[13px] font-semibold">
-                    What the algorithm did
-                  </div>
-                  <dl class="mt-3 space-y-3">
-                    {#each algorithmRows(selected) as row (row.l)}
-                      <div>
-                        <dt class="text-muted-foreground text-[11px]">{row.l}</dt>
-                        <dd
-                          class={cn(
-                            'min-w-0 text-[13px] break-words',
-                            row.mono && 'font-mono text-[11.5px]'
-                          )}
-                        >
-                          {row.v}
-                        </dd>
-                      </div>
-                    {/each}
-                  </dl>
-                </div>
-              </div>
-            </ScrollArea>
-
-            <!-- Action bar — last item in a full-height column, so it carries the mini player's
-                 clearance itself. -->
-            <div
-              class="border-separator bg-background flex flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
-            >
-              <Button
-                variant="outline"
-                onclick={() => onCopyDossier(selected.songId)}
-                class="gap-1.5"
-              >
-                <Copy class="size-3.5" /> Copy dossier
-              </Button>
-              <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
-                <History class="size-3.5" /> View timeline
-              </Button>
-              <Button
-                variant="outline"
-                busy={dismissing != null || reenriching != null}
-                data-queue-focus="dismiss"
-                onclick={() => void dismissFlag(selected)}
-                class="gap-1.5"
-              >
-                {#if dismissing === selected.songId}
-                  <Loader2 class="size-3.5 animate-spin" />
-                {:else}
-                  <CircleCheck class="size-3.5" />
-                {/if}
-                Dismiss flag
-              </Button>
-              {@render resolveAction(selected.songId, 'gap-1.5', 'size-3.5')}
-            </div>
           </div>
-        {/if}
+
+          <!-- What the algorithm did — plain definition list, spacing not borders. -->
+          <div class="border-separator border-t pt-4">
+            <div class="text-foreground text-[13px] font-semibold">What the algorithm did</div>
+            <dl class="mt-3 space-y-3">
+              {#each algorithmRows(selected) as row (row.l)}
+                <div>
+                  <dt class="text-muted-foreground text-[11px]">{row.l}</dt>
+                  <dd
+                    class={cn(
+                      'min-w-0 text-[13px] break-words',
+                      row.mono && 'font-mono text-[11.5px]'
+                    )}
+                  >
+                    {row.v}
+                  </dd>
+                </div>
+              {/each}
+            </dl>
+          </div>
+        </div>
+      </ScrollArea>
+
+      <!-- Action bar — last item in a full-height column, so it carries the mini player's
+           clearance itself. -->
+      <div
+        class="border-separator bg-background flex flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
+      >
+        <Button
+          variant="outline"
+          onclick={() => void copySongDossierWithToast(selected.songId)}
+          class="gap-1.5"
+        >
+          <Copy class="size-3.5" /> Copy dossier
+        </Button>
+        <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
+          <History class="size-3.5" /> View timeline
+        </Button>
+        <Button
+          variant="outline"
+          busy={dismissing != null || reenriching != null}
+          data-queue-focus="dismiss"
+          onclick={() => void dismissFlag(selected)}
+          class="gap-1.5"
+        >
+          {#if dismissing === selected.songId}
+            <Loader2 class="size-3.5 animate-spin" />
+          {:else}
+            <CircleCheck class="size-3.5" />
+          {/if}
+          Dismiss flag
+        </Button>
+        {@render resolveAction(selected.songId, 'gap-1.5', 'size-3.5')}
       </div>
     {/if}
-  </div>
-{/if}
+  {/snippet}
+</InboxQueueShell>
