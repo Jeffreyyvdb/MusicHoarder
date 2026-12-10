@@ -9,6 +9,11 @@ vi.mock('$app/navigation', () => ({
   goto: vi.fn(async () => {})
 }));
 
+// Loaded once at collection: the module pulls in the stores and the API client, and a cold load of
+// that graph on a busy CI runner can take longer than one test's timeout. With shuffled test order,
+// importing it inside a test made whichever test ran first time out.
+const { installWebMcp, toolsFor } = await import('./install.ts');
+
 const adminUser: SessionUser = {
   id: 'u-admin',
   email: 'admin@example.com',
@@ -53,7 +58,6 @@ describe('webmcp install', () => {
   });
 
   it('gives members listen tools only without loading inbox tools', async () => {
-    const { toolsFor } = await import('./install.ts');
     const tools = await toolsFor(memberUser);
     const names = tools.map((t) => t.name);
     expect(names).toContain('search_library');
@@ -61,7 +65,6 @@ describe('webmcp install', () => {
   });
 
   it('loads inbox tools dynamically for admin and demo users', async () => {
-    const { toolsFor } = await import('./install.ts');
     const adminNames = (await toolsFor(adminUser)).map((t) => t.name);
     const demoNames = (await toolsFor(demoUser)).map((t) => t.name);
     expect(adminNames).toContain('get_inbox_summary');
@@ -71,7 +74,6 @@ describe('webmcp install', () => {
   });
 
   it('does nothing when the browser has no WebMCP context or there is no user', async () => {
-    const { installWebMcp } = await import('./install.ts');
     vi.stubGlobal('document', {});
     vi.stubGlobal('navigator', {});
     expect(() => installWebMcp(adminUser)()).not.toThrow();
@@ -84,7 +86,6 @@ describe('webmcp install', () => {
   });
 
   it('cancels registration cleanly if cleanup runs while dynamic tool loading is in flight', async () => {
-    const { installWebMcp } = await import('./install.ts');
     const context = fakeContext();
     vi.stubGlobal('document', { modelContext: context });
 
@@ -98,7 +99,6 @@ describe('webmcp install', () => {
   });
 
   it('registers tools and unregisters them when cleanup runs after loading', async () => {
-    const { installWebMcp } = await import('./install.ts');
     const context = fakeContext();
     vi.stubGlobal('document', { modelContext: context });
 
