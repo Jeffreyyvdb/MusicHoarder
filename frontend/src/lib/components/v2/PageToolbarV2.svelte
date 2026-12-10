@@ -24,6 +24,13 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { navBack } from '#lib/stores/nav-back.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { glassSurface } from '#lib/glass/glass.ts';
+  import { chromeGlass, panelGlass } from '#lib/glass/surfaces.ts';
+
+  // The bar sticks inside the page's scroller, so its glass takes the picture behind it again on every
+  // scroll frame. Naming the scroller as that picture's root limits each one to what can be under the
+  // bar, instead of walking the whole page.
+  const SCROLLER = '[data-slot="scroll-area-viewport"]';
 
   // The page's navigation bar — the one page-header idiom, now shaped like UIKit's.
   //
@@ -431,6 +438,7 @@
             aria-label="Back to {backTarget.label}"
             onclick={(e) => goBack(e, backTarget)}
             class="mh-glass mh-chrome text-foreground focus-visible:ring-ring grid size-11 place-items-center rounded-full transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.94]"
+            {@attach glassSurface(chromeGlass)}
           >
             <!-- Nudged left a hair: a chevron's visual centre is right of its box's. -->
             <ChevronLeft
@@ -484,6 +492,7 @@
               'nav-items flex h-11 items-center rounded-full',
               !itemsEmpty && 'mh-glass mh-chrome'
             )}
+            {@attach itemsEmpty ? undefined : glassSurface(chromeGlass)}
           >
             {@render actions?.()}
             {#if more}
@@ -551,6 +560,7 @@
     data-mh-navbar=""
     class="border-separator sticky top-0 z-20 shrink-0 border-b bg-(--page-bg)"
     style:--page-bg={pageBg}
+    {@attach glassSurface({ ...panelGlass, backdrop: SCROLLER })}
   >
     <!-- With tabs, three columns: the tabs sit in the middle of the bar whatever the title beside
          them says, so a count that arrives after the page (the title's meta) cannot push them

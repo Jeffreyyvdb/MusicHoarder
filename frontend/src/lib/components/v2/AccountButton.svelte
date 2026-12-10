@@ -8,6 +8,8 @@
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { glassSurface } from '#lib/glass/glass.ts';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
   import AccountPanel, { avatar } from '#lib/components/v2/AccountPanel.svelte';
 
   // The account entry point — the App Store / Music pattern: an initials avatar that opens
@@ -71,6 +73,7 @@
         'focus-visible:ring-ring transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 active:scale-[0.94]',
         className
       )}
+      {@attach glassSurface(chromeGlass)}
     >
       {@render avatar(name, user.email, 'size-8 text-[13px]')}
       {#if running}

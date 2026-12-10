@@ -2,6 +2,8 @@
   import type { DiscoverPlaylistSummary } from '#lib/api-client.ts';
   import { ListMusic, Plus, Check, Loader2 } from '@lucide/svelte';
   import { formatCompactCount } from '#lib/formatters.ts';
+  import { glassSurface } from '#lib/glass/glass.ts';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // One playlist in Discover's grid: the Apple Music tile — the cover (8px radius, no card
   // border) with the title and meta under it. The tile is a link (its detail is a page of its
@@ -73,6 +75,7 @@
       disabled={isBusy}
       onclick={onQuickSubscribe}
       class="focus-visible:ring-ring/50 absolute top-1.5 right-1.5 grid size-8 place-items-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur-md transition-[background-color,transform] duration-150 after:absolute after:-inset-1.5 hover:bg-black/65 focus-visible:ring-3 focus-visible:outline-hidden active:scale-[0.94] disabled:opacity-60"
+      {@attach glassSurface(chromeGlass)}
     >
       {#if isBusy}
         <Loader2 class="size-4 animate-spin" aria-hidden="true" />
