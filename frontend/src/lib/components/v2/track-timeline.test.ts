@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchSongs = vi.fn();
 const fetchSongsIfChanged = vi.fn();
@@ -80,6 +80,13 @@ describe('TrackTimelineV2 component invariants', () => {
 });
 
 describe('TrackTimelineV2 songsStore integration behavior', () => {
+  // Each test re-imports the store after vi.resetModules(). The first import transforms the store's
+  // whole module graph, which on a busy CI runner took longer than one test's timeout; the timed-out
+  // test then kept calling the shared fetch mocks during the next test. Pay for it here instead.
+  beforeAll(async () => {
+    await freshStore();
+  }, 30_000);
+
   beforeEach(() => {
     vi.resetModules();
     fetchSongs.mockReset();

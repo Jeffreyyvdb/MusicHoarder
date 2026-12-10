@@ -371,8 +371,7 @@
         {/if}
       </div>
     {:else}
-      <!-- Both compact and desktop rows are semantic list items with sibling controls (never
-           nested interactive controls). -->
+      <!-- Every row is a listitem of sibling native controls (never nested interactive elements). -->
       <div
         bind:this={rowsEl}
         data-mh-tracks={compact ? 'compact' : 'wide'}
@@ -454,13 +453,12 @@
               role="listitem"
               aria-setsize={sorted.length}
               aria-posinset={i + 1}
-              data-mh-row=""
               use:longpress={{ onlongpress: (p) => openMenu(song.id, p) }}
               oncontextmenu={(e) => onRowContextMenu(e, song.id)}
               class={cn(
                 'group border-separator absolute right-0 left-0 grid cursor-pointer items-center gap-3 border-b px-3 transition-colors duration-100 md:inset-x-4',
                 GRID,
-                'hover:bg-accent',
+                'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
                 isSelected && 'bg-primary/12 hover:bg-primary/12',
                 isLoaded && 'text-primary'
               )}
@@ -474,17 +472,12 @@
                      exactly one of the two is ever visible. The index/equalizer must stay
                      `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
                      stacking context and paints *over* the absolutely positioned button, so
-                     it would otherwise swallow the click — the press and release then resolve
-                     to different nodes and the browser retargets `click` to this wrapper,
-                     which reads as a row click and opens the detail panel instead of playing. -->
+                     it would otherwise swallow the click. -->
                 <button
                   type="button"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    togglePlayFrom(song);
-                  }}
+                  onclick={() => togglePlayFrom(song)}
                   aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
-                  class="peer text-primary absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                  class="peer text-primary focus-visible:ring-ring absolute inset-0 grid place-items-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:opacity-100"
                 >
                   {#if isCurrentlyPlaying}
                     <Pause class="size-3.5" fill="currentColor" />
@@ -529,9 +522,9 @@
                     data-row-main=""
                     onclick={() => onSelect(song)}
                     aria-current={isLoaded ? 'true' : undefined}
+                    aria-pressed={isSelected}
                     class={cn(
-                      'focus-visible:ring-ring flex max-w-full min-w-0 cursor-pointer items-center rounded-sm text-left text-[15px] font-medium focus-visible:ring-2 focus-visible:outline-hidden',
-                      "after:absolute after:inset-0 after:content-['']",
+                      "focus-visible:ring-ring flex min-w-0 items-center rounded-sm text-left text-[15px] font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
                       isLoaded && 'text-primary'
                     )}
                   >
@@ -552,8 +545,7 @@
                 >
                   <a
                     href={artistHref(song)}
-                    onclick={(e) => e.stopPropagation()}
-                    class="hover:text-foreground relative z-10 truncate hover:underline"
+                    class="hover:text-foreground focus-visible:ring-ring relative z-10 truncate rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
                   >
                     {artistOf(song)}
                   </a>
@@ -564,7 +556,7 @@
                   {#if hasLyrics(song)}
                     <span
                       class={cn(
-                        'bg-muted text-foreground shrink-0 rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
+                        'bg-muted text-foreground shrink-0 rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
                         isSelected && 'opacity-100'
                       )}
                     >
@@ -583,8 +575,7 @@
               {#if song.album}
                 <a
                   href={albumHref(song)}
-                  onclick={(e) => e.stopPropagation()}
-                  class="text-muted-foreground hover:text-foreground relative z-10 hidden truncate text-[13px] hover:underline @xl:block"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring relative z-10 hidden truncate rounded-xs text-[13px] hover:underline focus-visible:ring-2 focus-visible:outline-hidden @xl:block"
                 >
                   {song.album}
                 </a>
@@ -594,15 +585,12 @@
               <!-- like -->
               <button
                 type="button"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  void toggleLike(song);
-                }}
+                onclick={() => void toggleLike(song)}
                 aria-label="Favourite"
                 aria-pressed={isLiked}
                 title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
                 class={cn(
-                  'relative z-10 grid h-7 place-items-center transition-[color,opacity,transform] duration-150 ease-out active:scale-90',
+                  'focus-visible:ring-ring relative z-10 grid h-7 place-items-center rounded transition-[color,opacity,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden active:scale-90',
                   // The column is only 28px wide and the icon 14px; on touch (an iPad) grow the hit
                   // region with an invisible pseudo-element rather than the visible column.
                   "pointer-coarse:after:absolute pointer-coarse:after:-inset-3 pointer-coarse:after:content-['']",

@@ -517,6 +517,7 @@ describe('recovering a stream', () => {
     audio.fail(MEDIA_ERR_NETWORK);
     playerStore.resume();
     expect(audio.load).toHaveBeenCalledTimes(1);
+    audio.playFrom(60);
 
     vi.advanceTimersByTime(60_000);
     expect(audio.load).toHaveBeenCalledTimes(1);
@@ -548,14 +549,16 @@ describe('recovering a stream', () => {
     expect(audio.play).toHaveBeenCalledTimes(1);
   });
 
-  it('does not take a new track still loading for a stall', async () => {
-    const { audio } = await playingInBackground();
+  it('recovers a new track whose initial load hangs past the stall watchdog', async () => {
+    const { playerStore, audio } = await playingInBackground();
     audio.loopToStart();
     audio.load.mockClear();
 
     audio.dispatchEvent(new Event('waiting'));
-    vi.advanceTimersByTime(60_000);
-    expect(audio.load).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(10_000);
+    expect(playerStore.playbackStatus).toBe('reconnecting');
+    vi.advanceTimersByTime(1000);
+    expect(audio.load).toHaveBeenCalledTimes(1);
   });
 });
 

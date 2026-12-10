@@ -529,8 +529,7 @@
   }
 
   /** The desktop row's glyph shows Play/Pause for its own song, so it is the one that toggles. */
-  function playTrack(s: ApiSong, e: MouseEvent) {
-    e.stopPropagation();
+  function playTrack(s: ApiSong) {
     if (!album) return;
     const queue = tracks.map((t) => toPlayerSong(t, album.artist));
     void playerStore.playSong(
@@ -1133,7 +1132,7 @@
           <span aria-hidden="true"></span>
         </div>
 
-        <ol aria-label="Tracks">
+        <div role="list" aria-label="Tracks">
           {#each visibleRows as row (row.key)}
             {@const numLabel = multiDisc ? `${row.disc}.${row.n}` : String(row.n)}
             {#if row.kind === 'owned'}
@@ -1143,14 +1142,14 @@
               {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
               {@const matchValue = trackMatchValue(song)}
               {@const artist = trackArtist(song)}
-              <li
-                data-mh-row=""
+              <div
+                role="listitem"
                 oncontextmenu={(e) => onRowContextMenu(e, song.id)}
                 use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
                 class={cn(
                   'group relative grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
                   DESKTOP_GRID,
-                  'hover:bg-accent',
+                  'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
                   isSelected && 'bg-primary/12 hover:bg-primary/12',
                   isCurrentlyLoaded && 'text-primary'
                 )}
@@ -1159,18 +1158,16 @@
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
                   <!-- Button first so the index/equalizer can hide off its `peer` focus state:
-                     exactly one of the two is ever visible. The index/equalizer must stay
-                     `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
-                     stacking context and paints *over* the absolutely positioned button, so
-                     it would otherwise swallow the click — the press and release then resolve
-                     to different nodes and the browser retargets `click` to this wrapper,
-                     which reads as a row click and opens the detail panel instead of playing. -->
+                       exactly one of the two is ever visible. The index/equalizer must stay
+                       `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
+                       stacking context and paints *over* the absolutely positioned button, so
+                       it would otherwise swallow the click. -->
                   <button
                     type="button"
-                    onclick={(e) => playTrack(song, e)}
+                    onclick={() => playTrack(song)}
                     aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
                     class={cn(
-                      'peer absolute inset-0 grid place-items-center opacity-0 transition-[opacity,scale] duration-100 ease-out group-hover:opacity-100 focus-visible:opacity-100 active:scale-[0.97] pointer-coarse:opacity-100',
+                      'peer focus-visible:ring-ring absolute inset-0 grid place-items-center rounded opacity-0 transition-[opacity,scale] duration-100 ease-out group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97] pointer-coarse:opacity-100',
                       isCurrentlyLoaded ? 'text-primary' : 'text-foreground'
                     )}
                   >
@@ -1209,9 +1206,9 @@
                       data-row-main=""
                       onclick={() => selectTrack(song)}
                       aria-current={isCurrentlyLoaded ? 'true' : undefined}
+                      aria-pressed={isSelected}
                       class={cn(
-                        'focus-visible:ring-ring flex max-w-full min-w-0 cursor-pointer items-center rounded-sm text-left text-sm font-medium focus-visible:ring-2 focus-visible:outline-hidden',
-                        "after:absolute after:inset-0 after:content-['']",
+                        "focus-visible:ring-ring flex min-w-0 items-center rounded-sm text-left text-sm font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
                         isCurrentlyLoaded && 'text-primary'
                       )}
                     >
@@ -1235,7 +1232,7 @@
                     {#if song.hasSyncedLyrics || song.lrclibId}
                       <span
                         class={cn(
-                          'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
+                          'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
                           isSelected && 'opacity-100'
                         )}
                       >
@@ -1287,10 +1284,13 @@
                   onplay={() => playFrom(song)}
                   class="relative z-10 size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
                 />
-              </li>
+              </div>
             {:else}
               <!-- Canonical track the user is missing — greyed out, with a way to go find it. -->
-              <li class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}>
+              <div
+                role="listitem"
+                class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
+              >
                 <span class="text-muted-foreground-dim text-right text-sm tabular-nums"
                   >{numLabel}</span
                 >
@@ -1360,10 +1360,10 @@
                   {formatDuration(row.durationSeconds)}
                 </span>
                 <span></span>
-              </li>
+              </div>
             {/if}
           {/each}
-        </ol>
+        </div>
       </div>
     {/if}
 

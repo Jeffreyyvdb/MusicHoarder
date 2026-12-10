@@ -368,7 +368,7 @@
     load={() => import('#lib/components/file-browser/AlbumPage.svelte')}
   >
     {#snippet children(AlbumPageView)}
-      <AlbumPageView album={openAlbum} isLoading={isLoading || songCount === 0} />
+      <AlbumPageView album={openAlbum} isLoading={isLoading || libraryPending} />
     {/snippet}
     {#snippet fallback()}
       <ScrollArea class="min-h-0 flex-1">
