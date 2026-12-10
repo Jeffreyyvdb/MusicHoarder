@@ -254,7 +254,7 @@
     coverUrl={coverOf(songId)}
     size={44}
     caption={false}
-    class="!size-11 shrink-0 !rounded-md"
+    class="size-11! shrink-0 rounded-md!"
   />
   <span class="min-w-0 flex-1">
     <span class="text-body block truncate md:text-sm">{title}</span>
@@ -399,7 +399,7 @@
                     coverUrl={coverOf(artist.songId)}
                     size={136}
                     caption={false}
-                    class="aspect-square !h-auto !w-full !rounded-full"
+                    class="aspect-square h-auto! w-full! rounded-full!"
                   />
                   <span class="w-full min-w-0 text-center">
                     <span class="text-subheadline block truncate font-semibold md:text-xs"
@@ -563,7 +563,7 @@
     coverUrl={coverOf(album.songId)}
     size={152}
     caption={false}
-    class="aspect-square !h-auto !w-full"
+    class="aspect-square h-auto! w-full!"
   />
   <span class="w-full min-w-0">
     <span class="text-subheadline block truncate font-semibold md:text-xs"

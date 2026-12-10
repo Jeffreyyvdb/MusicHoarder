@@ -415,14 +415,14 @@
                   {#if tile.kind === 'liked'}
                     <div
                       aria-hidden="true"
-                      class="grid size-14 shrink-0 place-items-center bg-gradient-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white md:size-16"
+                      class="grid size-14 shrink-0 place-items-center bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white md:size-16"
                     >
                       <Heart class="size-6" fill="currentColor" />
                     </div>
                   {:else if tile.kind === 'local'}
                     <div
                       aria-hidden="true"
-                      class="relative grid size-14 shrink-0 place-items-center bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55] md:size-16"
+                      class="relative grid size-14 shrink-0 place-items-center bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55] md:size-16"
                     >
                       <FolderOpen class="size-6" />
                       {#if tile.needsReview > 0}
@@ -474,7 +474,7 @@
               >
                 <div
                   aria-hidden="true"
-                  class="border-border grid size-12 shrink-0 place-items-center rounded-lg border bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
+                  class="border-border grid size-12 shrink-0 place-items-center rounded-lg border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
                 >
                   <FolderOpen class="size-6" />
                 </div>
@@ -546,7 +546,7 @@
                         playlist={item.playlist}
                         size={164}
                         corner={8}
-                        class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                        class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                       />
                     {:else}
                       <Cover
@@ -556,7 +556,7 @@
                         size={164}
                         corner={8}
                         caption={false}
-                        class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                        class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                       />
                     {/if}
                     <div class="min-w-0 px-0.5">
@@ -577,7 +577,7 @@
                 >
                   <div
                     aria-hidden="true"
-                    class="border-border grid aspect-square w-full place-items-center rounded-[8px] border bg-gradient-to-br from-emerald-950 via-zinc-900 to-black text-[#2fbd55] shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                    class="border-border grid aspect-square w-full place-items-center rounded-[8px] border bg-linear-to-br from-emerald-950 via-zinc-900 to-black text-[#2fbd55] shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                   >
                     <AudioLines class="size-11" />
                   </div>
@@ -614,7 +614,7 @@
                       {playlist}
                       size={164}
                       corner={8}
-                      class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                      class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                     />
                     <div class="min-w-0 px-0.5">
                       <p class="text-subheadline truncate font-semibold md:text-[13px]">
@@ -690,7 +690,7 @@
                       size={136}
                       caption={false}
                       interactive
-                      class="aspect-square !h-auto !w-full !rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]"
+                      class="aspect-square h-auto! w-full! rounded-full! shadow-[0_2px_10px_rgba(0,0,0,0.15)]"
                     />
                     <div class="w-full min-w-0 text-center">
                       <p

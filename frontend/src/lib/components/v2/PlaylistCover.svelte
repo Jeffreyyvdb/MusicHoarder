@@ -60,7 +60,7 @@
         corner={0}
         caption={false}
         {dprCap}
-        class="aspect-square !h-auto !w-full shadow-none"
+        class="aspect-square h-auto! w-full! shadow-none"
       />
     {/each}
   </div>

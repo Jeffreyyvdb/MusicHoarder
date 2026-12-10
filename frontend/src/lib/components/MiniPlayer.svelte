@@ -634,7 +634,7 @@
               {#if isBusy}
                 <span
                   aria-hidden="true"
-                  class="mh-buffer-shimmer via-foreground/40 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-transparent to-transparent"
+                  class="mh-buffer-shimmer via-foreground/40 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-linear-to-r from-transparent to-transparent"
                 ></span>
               {/if}
             </div>

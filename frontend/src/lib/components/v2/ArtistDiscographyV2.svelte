@@ -327,7 +327,7 @@
     corner={8}
     caption={false}
     class={cn(
-      'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgb(0_0_0/0.15)]',
+      'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgb(0_0_0/0.15)]',
       state === 'missing' && 'opacity-90'
     )}
   />

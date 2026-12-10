@@ -273,7 +273,7 @@
               {coverUrl}
               size={44}
               corner={6}
-              class="shrink-0 !shadow-[0_2px_8px_rgb(0_0_0/0.35)]"
+              class="shrink-0 shadow-[0_2px_8px_rgb(0_0_0/0.35)]!"
             />
           </span>
           <span class="flex min-w-0 flex-col">

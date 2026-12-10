@@ -88,8 +88,8 @@
       class={cn(
         'pointer-events-none absolute inset-y-0 z-20 flex w-1/3 items-center justify-center',
         skip.total < 0
-          ? 'left-0 rounded-r-[50%] bg-gradient-to-r from-white/20 to-transparent'
-          : 'right-0 rounded-l-[50%] bg-gradient-to-l from-white/20 to-transparent'
+          ? 'left-0 rounded-r-[50%] bg-linear-to-r from-white/20 to-transparent'
+          : 'right-0 rounded-l-[50%] bg-linear-to-l from-white/20 to-transparent'
       )}
       role="status"
     >
