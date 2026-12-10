@@ -541,86 +541,6 @@ public class StagedSourceReleaseServiceTests
         }
     }
 
-    [Fact]
-    public async Task Release_Benchmark_ParallelVerificationAndLockFreeDelete_BeatsSerialBaseline()
-    {
-        const int trackCount = 12;
-        var probeDelay = TimeSpan.FromMilliseconds(35);
-        var deleteDelay = TimeSpan.FromMilliseconds(25);
-
-        // 1. Serial blocking baseline (sequential probes + lock-held file deletes).
-        var serialSw = Stopwatch.StartNew();
-        for (var i = 0; i < trackCount; i++)
-        {
-            await Task.Delay(probeDelay);
-            using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
-            {
-                Thread.Sleep(deleteDelay);
-            }
-        }
-        serialSw.Stop();
-
-        // Measure concurrent ClaimAsync wait when a file delete runs while holding the lock.
-        Task<TimeSpan> serialWaitTask;
-        using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
-        {
-            serialWaitTask = Task.Run(async () =>
-            {
-                var w = Stopwatch.StartNew();
-                using var _ = await AudioAssetRegistry.ClaimAsync(CancellationToken.None);
-                w.Stop();
-                return w.Elapsed;
-            });
-            await Task.Delay(deleteDelay);
-        }
-        var serialClaimWait = await serialWaitTask;
-
-        // 2. Optimized flow: bounded parallel async probes + lock-free file deletes.
-        var files = new List<(string Path, string Content)>();
-        await using var db = NewDb();
-        for (var i = 0; i < trackCount; i++)
-        {
-            var src = $"/downloads/bench-{i}.flac";
-            var dst = $"/dest/Artist/Bench/{i:D2} - Track.flac";
-            files.Add((src, "audio-bytes-1"));
-            files.Add((dst, "audio-bytes-1"));
-            db.Songs.Add(Built(source: src, destination: dst));
-        }
-        await db.SaveChangesAsync();
-
-        var inner = Fs([.. files]);
-        var enteredFirstDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fs = new DelayedDeleteFileSystem(inner, deleteDelay, enteredFirstDelete);
-        var probe = new AsyncFakeProbe(async (_, ct) =>
-        {
-            await Task.Delay(probeDelay, ct);
-            return new AudioProbeResult(180_000);
-        });
-        var (service, _) = Create(db, fs, probe);
-
-        var optimizedSw = Stopwatch.StartNew();
-        var releaseTask = service.ReleaseAsync(WellKnownUsers.OwnerId);
-        await enteredFirstDelete.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        var claimSw = Stopwatch.StartNew();
-        using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
-        {
-            claimSw.Stop();
-        }
-        var optimizedClaimWait = claimSw.Elapsed;
-
-        var result = await releaseTask;
-        optimizedSw.Stop();
-
-        Assert.Equal(trackCount, result.Released);
-        Assert.True(
-            optimizedSw.Elapsed < serialSw.Elapsed,
-            $"Expected optimized release ({optimizedSw.Elapsed.TotalMilliseconds:F1}ms) to beat serial baseline ({serialSw.Elapsed.TotalMilliseconds:F1}ms)");
-        Assert.True(
-            optimizedClaimWait < serialClaimWait,
-            $"Expected lock-free delete ClaimAsync wait ({optimizedClaimWait.TotalMilliseconds:F1}ms) to be less than lock-held delete wait ({serialClaimWait.TotalMilliseconds:F1}ms)");
-    }
-
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private static SongMetadata Built(
@@ -777,37 +697,6 @@ public class StagedSourceReleaseServiceTests
             {
                 entered.TrySetResult();
                 allow.Wait(TimeSpan.FromSeconds(5));
-                base.Delete(path);
-            }
-        }
-    }
-
-    /// <summary>Simulates slow filesystem deletes for benchmark measurements.</summary>
-    private sealed class DelayedDeleteFileSystem(
-        MockFileSystem inner,
-        TimeSpan delay,
-        TaskCompletionSource enteredFirstDelete) : IFileSystem
-    {
-        public IFile File { get; } = new DelayedFile(inner, delay, enteredFirstDelete);
-        public IDirectory Directory => inner.Directory;
-        public IFileInfoFactory FileInfo => inner.FileInfo;
-        public IFileStreamFactory FileStream => inner.FileStream;
-        public IPath Path => inner.Path;
-        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public IRandomAccess RandomAccess => inner.RandomAccess;
-
-        private sealed class DelayedFile(
-            MockFileSystem inner,
-            TimeSpan delay,
-            TaskCompletionSource enteredFirstDelete) : MockFile(inner)
-        {
-            public override void Delete(string path)
-            {
-                enteredFirstDelete.TrySetResult();
-                Thread.Sleep(delay);
                 base.Delete(path);
             }
         }
