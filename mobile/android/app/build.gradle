@@ -20,7 +20,6 @@ android {
     defaultConfig {
         applicationId "com.musichoarder.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode mhVersionCode
         versionName mhVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
