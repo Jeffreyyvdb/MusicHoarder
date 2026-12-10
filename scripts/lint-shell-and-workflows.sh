@@ -23,6 +23,7 @@ shell_scripts=(
   scripts/dokploy-preview.sh
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
+  scripts/check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
