@@ -12,12 +12,18 @@
 import type { Attachment } from 'svelte/attachments';
 import { glass, type GlassLayerProps } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
+import { GLASS_MENU_TRIGGER } from './glass-menu.svelte.ts';
 
 export type GlassSurfaceOptions = GlassLayerProps;
 
-/** Glass on this element while the theme is on; switching the theme adds or removes it live. */
+/**
+ * Glass on this element while the theme is on; switching the theme adds or removes it live. A
+ * control that opens a menu (a Button as a menu trigger) gets none: the menu's popup draws its
+ * glass, as one body with the list, and a second canvas would draw a second button under it.
+ */
 export function glassSurface(
   options: GlassSurfaceOptions | (() => GlassSurfaceOptions) = {}
 ): Attachment<HTMLElement> {
-  return (element) => (glassActive() ? glass(options)(element) : undefined);
+  return (element) =>
+    glassActive() && !element.matches(GLASS_MENU_TRIGGER) ? glass(options)(element) : undefined;
 }
