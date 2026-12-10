@@ -180,7 +180,6 @@
       coverUrl={album.coverUrl}
       size={40}
       corner={4}
-      caption={false}
       class="shrink-0"
     />
     <span class="flex min-w-0 flex-1 flex-col">
@@ -247,7 +246,6 @@
               coverUrl={track.coverUrl}
               size={40}
               corner={4}
-              caption={false}
             />
             {#if previews}
               <!-- What choosing the row does, drawn on the cover: play, pause or loading. -->

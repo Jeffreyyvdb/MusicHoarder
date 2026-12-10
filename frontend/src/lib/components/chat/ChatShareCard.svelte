@@ -60,7 +60,6 @@
       size={56}
       corner={isAlbum ? 6 : 8}
       dprCap={3}
-      caption={false}
     />
   {:else}
     <span

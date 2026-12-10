@@ -22,9 +22,3 @@ export function isLikelyUnreleasedSong(song: ApiSong): boolean {
 export function isAnyUnreleasedSong(song: ApiSong): boolean {
   return isUnreleasedSong(song) || isLikelyUnreleasedSong(song);
 }
-
-/** Confirmed present in a commercial catalog. NOT the inverse of the above — a track with no
- *  evidence either way classifies as "Unknown" and is neither. */
-export function isReleasedSong(song: ApiSong): boolean {
-  return song.releaseClassification === 'Released';
-}

@@ -60,15 +60,6 @@ export function albumTint(artist: string, title: string): AlbumTint {
   };
 }
 
-/**
- * Convenience: derive both gradient stops at once for backgrounds that use
- * separate from/to references. Suitable for inline `style="--mh-tint-from: …"`.
- */
-export function albumTintCssVars(artist: string, title: string): string {
-  const t = albumTint(artist, title);
-  return `--mh-tint-from: ${t.from}; --mh-tint-to: ${t.to};`;
-}
-
 // ── cover-derived tint ─────────────────────────────────────────────────────────
 // The hashed tint above is stable but arbitrary: behind a purple record it can wash the album page
 // blue. `coverTint` reads the colour off the artwork itself: the same

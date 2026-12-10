@@ -388,7 +388,6 @@
             coverUrl={coverUrlForSongId(selected.songId)}
             size={60}
             corner={6}
-            caption={false}
             dprCap={3}
           />
           <div class="min-w-0 flex-1">
