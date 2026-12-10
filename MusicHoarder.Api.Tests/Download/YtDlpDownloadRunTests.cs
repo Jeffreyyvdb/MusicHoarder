@@ -109,6 +109,137 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         Assert.DoesNotContain("--netrc", call);
     }
 
+    [Fact]
+    public async Task Download_Cancellation_KillsTheProcessTree()
+    {
+        var pidFile = Path.Combine(tempDir, "download.pid");
+        var childPidFile = Path.Combine(tempDir, "child.pid");
+        var provider = Provider(
+            search: "exit 1",
+            download: $$"""
+                sleep 300 &
+                echo $! > '{{childPidFile}}'
+                echo $$ > '{{pidFile}}'
+                wait
+                """);
+        var request = Request() with { SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+        using var cts = new CancellationTokenSource();
+
+        var downloadTask = provider.DownloadAsync(request, cts.Token);
+
+        var startDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        int pid = 0, childPid = 0;
+        while (DateTime.UtcNow < startDeadline)
+        {
+            if (TryReadPid(pidFile, out pid) && TryReadPid(childPidFile, out childPid))
+                break;
+            await Task.Delay(25);
+        }
+        Assert.True(pid > 0 && childPid > 0, "stand-in yt-dlp did not record its pids before timeout");
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => downloadTask);
+
+        var killDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while ((IsRunning(pid) || IsRunning(childPid)) && DateTime.UtcNow < killDeadline)
+            await Task.Delay(50);
+
+        Assert.False(IsRunning(pid), "yt-dlp kept running after DownloadAsync was cancelled");
+        Assert.False(IsRunning(childPid), "yt-dlp child process kept running after DownloadAsync was cancelled");
+    }
+
+    [Fact]
+    public async Task Download_IncludesSleepThrottleFlags_WhenConfigured()
+    {
+        var provider = Provider(
+            search: "exit 1",
+            download: WritesAudio,
+            downloadSleepSeconds: 2,
+            downloadMaxSleepSeconds: 5);
+        var request = Request() with { SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+
+        var result = await provider.DownloadAsync(request, CancellationToken.None);
+
+        Assert.True(result.Success, result.Error);
+        var call = Assert.Single(Calls());
+        Assert.Contains("--sleep-interval 2", call);
+        Assert.Contains("--max-sleep-interval 5", call);
+    }
+
+    [Fact]
+    public async Task Download_RetriesWithoutCookies_OnCookieGatedFormatFailure_PreservingOwnerExtraArgs()
+    {
+        var cookieFile = Path.Combine(tempDir, "cookies.txt");
+        File.WriteAllText(cookieFile, "# Netscape HTTP Cookie File\n");
+        var provider = Provider(
+            search: "exit 1",
+            download: $$"""
+                case " $args " in
+                  *" --cookies "*)
+                    echo 'ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats' >&2
+                    exit 1
+                    ;;
+                esac
+                {{WritesAudio}}
+                """,
+            cookieJar: new FixedCookieJar(cookieFile),
+            extraArgs: "--extractor-args youtube:player_client=web");
+        var request = Request() with { SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+
+        var result = await provider.DownloadAsync(request, CancellationToken.None);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("dQw4w9WgXcQ", result.SourceId);
+        Assert.True(File.Exists(result.FilePath));
+        var calls = Calls();
+        Assert.Equal(2, calls.Length);
+        Assert.Contains($"--cookies {cookieFile}", calls[0]);
+        Assert.Contains("--extractor-args youtube:player_client=web", calls[0]);
+        Assert.DoesNotContain("--ignore-config", calls[0]);
+        Assert.DoesNotContain("--cookies", calls[1]);
+        Assert.Contains("--extractor-args youtube:player_client=web", calls[1]);
+        Assert.DoesNotContain("--ignore-config", calls[1]);
+    }
+
+    private static bool TryReadPid(string path, out int pid)
+    {
+        pid = 0;
+        if (!File.Exists(path))
+            return false;
+        try
+        {
+            return int.TryParse(File.ReadAllText(path).Trim(), out pid) && pid > 0;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Alive and not a zombie waiting to be reaped.</summary>
+    private static bool IsRunning(int pid)
+    {
+        try
+        {
+            var stat = File.ReadAllText($"/proc/{pid}/stat");
+            var state = stat[(stat.LastIndexOf(')') + 2)..][0];
+            return state is not ('Z' or 'X');
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    private sealed class FixedCookieJar(string cookiePath) : IYtDlpCookieJar
+    {
+        public Task<YtDlpCookieLease?> AcquireAsync(CancellationToken ct) =>
+            Task.FromResult<YtDlpCookieLease?>(new YtDlpCookieLease(cookiePath, _ => Task.CompletedTask));
+        public Task<CookieSnapshot> GetSnapshotAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task SaveUploadedAsync(IReadOnlyList<YtCookie> cookies, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> DeleteUploadedAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class NoOperatorCookies : IYtDlpCookieJar
     {
         public Task<YtDlpCookieLease?> AcquireAsync(CancellationToken ct) => throw new InvalidOperationException();
@@ -130,16 +261,23 @@ public sealed class YtDlpDownloadRunTests : IDisposable
 
     /// <summary>
     /// A provider whose yt-dlp runs <paramref name="search"/> for a flat search and otherwise
-    /// <paramref name="download"/>, with <c>$stem</c> (the <c>-o</c> template without <c>.%(ext)s</c>)
-    /// and <c>$target</c> (the last argument) set.
+    /// <paramref name="download"/>, with <c>$args</c> (the full argument string), <c>$stem</c>
+    /// (the <c>-o</c> template without <c>.%(ext)s</c>), and <c>$target</c> (the last argument) set.
     /// </summary>
-    private YtDlpDownloadProvider Provider(string search, string download, IYtDlpCookieJar? cookieJar = null, string? extraArgs = null)
+    private YtDlpDownloadProvider Provider(
+        string search,
+        string download,
+        IYtDlpCookieJar? cookieJar = null,
+        string? extraArgs = null,
+        int downloadSleepSeconds = 0,
+        int downloadMaxSleepSeconds = 0)
     {
         var script = Path.Combine(tempDir, "yt-dlp");
         File.WriteAllText(script, $$"""
             #!/bin/sh
-            echo "$*" >> '{{CallLog}}'
-            case " $* " in
+            args="$*"
+            echo "$args" >> '{{CallLog}}'
+            case " $args " in
               *" --flat-playlist "*)
             {{search}}
                 exit 0
@@ -162,7 +300,8 @@ public sealed class YtDlpDownloadRunTests : IDisposable
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
                 YtDlpPath = script,
-                DownloadSleepSeconds = 0,
+                DownloadSleepSeconds = downloadSleepSeconds,
+                DownloadMaxSleepSeconds = downloadMaxSleepSeconds,
                 YtDlpExtraArgs = extraArgs ?? string.Empty,
             }),
             cookieJar ?? new NoCookieJar(),

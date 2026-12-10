@@ -97,7 +97,6 @@
               coverUrl={track.coverUrl}
               size={48}
               corner={6}
-              caption={false}
               dprCap={3}
               class="md:size-10!"
             />

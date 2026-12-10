@@ -110,7 +110,6 @@
       coverUrl={release.coverUrl}
       size={180}
       corner={8}
-      caption={false}
       class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgb(0_0_0/0.15)]"
     />
     <span class="min-w-0">
@@ -188,7 +187,6 @@
             coverUrl={artist.pictureUrl}
             size={compact ? 160 : 208}
             corner={compact ? 80 : 104}
-            caption={false}
             dprCap={3}
             class="shrink-0 shadow-[0_10px_30px_rgb(0_0_0/0.25)]"
           />

@@ -52,5 +52,3 @@ export const shortcutPrefs = {
     this.setEnabled(!enabled);
   }
 };
-
-export type ShortcutPrefs = typeof shortcutPrefs;

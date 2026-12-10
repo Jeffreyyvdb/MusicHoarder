@@ -177,7 +177,6 @@
                   coverUrl={getArtistImageUrl(f.name)}
                   fallbackUrl={f.pictureUrl}
                   size={136}
-                  caption={false}
                   interactive
                   class={cn(PORTRAIT, landing && 'opacity-0')}
                 />
@@ -235,7 +234,6 @@
                   title={s.artist}
                   coverUrl={getArtistImageUrl(s.artist)}
                   size={136}
-                  caption={false}
                   interactive
                   class={PORTRAIT}
                 />

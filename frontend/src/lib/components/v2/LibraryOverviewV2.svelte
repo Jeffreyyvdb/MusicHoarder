@@ -447,7 +447,6 @@
                       coverUrl={tile.album.coverUrl}
                       size={compact ? 56 : 64}
                       corner={0}
-                      caption={false}
                       dprCap={3}
                       class="shrink-0"
                     />
@@ -555,7 +554,6 @@
                         coverUrl={item.album.coverUrl}
                         size={164}
                         corner={8}
-                        caption={false}
                         class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                       />
                     {/if}
@@ -688,7 +686,6 @@
                       title={group.coverTitle}
                       coverUrl={group.coverUrl}
                       size={136}
-                      caption={false}
                       interactive
                       class="aspect-square h-auto! w-full! rounded-full! shadow-[0_2px_10px_rgba(0,0,0,0.15)]"
                     />
@@ -757,7 +754,6 @@
                       fallbackUrl={rowCoverFallbackForSong(song)}
                       size={48}
                       corner={6}
-                      caption={false}
                       dprCap={3}
                       class="shrink-0"
                     />

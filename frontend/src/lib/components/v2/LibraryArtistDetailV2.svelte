@@ -397,7 +397,6 @@
           fallbackUrl={rowCoverFallbackForSong(song)}
           size={48}
           corner={6}
-          caption={false}
           dprCap={3}
           class="md:size-10!"
         />
@@ -464,7 +463,6 @@
           fallbackUrl={artistPage.data?.catalog.pictureUrl ?? artistAlbums[0]?.coverUrl ?? null}
           size={compact ? 160 : 208}
           corner={compact ? 80 : 104}
-          caption={false}
           dprCap={3}
           class="shrink-0 shadow-[0_10px_30px_rgb(0_0_0/0.25)]"
         />
@@ -559,7 +557,6 @@
                       fallbackUrl={artistAlbums[0]?.coverUrl ?? null}
                       size={72}
                       corner={36}
-                      caption={false}
                     />
                     <span
                       class="bg-primary text-primary-foreground absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full ring-2 ring-(--background)"
@@ -596,7 +593,6 @@
                     coverUrl={latestRelease.coverUrl}
                     size={72}
                     corner={8}
-                    caption={false}
                     class="shrink-0"
                   />
                   <span class="min-w-0">
