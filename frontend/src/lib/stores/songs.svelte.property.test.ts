@@ -100,7 +100,7 @@ describe('songs store', () => {
     );
   });
 
-  it('a like replaces its row and never edits the one already handed out (14d93876)', async () => {
+  it('a like layers beside the rows without replacing the list or editing handed-out rows (14d93876)', async () => {
     const tap = fc.record({ index: fc.nat(), outcome: fc.constantFrom('ok', 'refused') });
     await fc.assert(
       fc.asyncProperty(libraryCounts, fc.array(tap, { maxLength: 10 }), async (counts, taps) => {
@@ -117,6 +117,7 @@ describe('songs store', () => {
         });
         const store = await freshStore();
         await store.loadSongs();
+        const rows = store.songs;
         const liked = new Map<number, string | null>();
 
         for (const { index, outcome } of taps) {
@@ -128,12 +129,12 @@ describe('songs store', () => {
             await store.toggleLike(id);
             liked.set(id, liked.get(id) ? null : '2026-09-24T10:00:00Z');
           }
+          expect(store.songs).toBe(rows);
         }
 
         for (const row of library) {
           expect(row.likedAtUtc).toBeNull();
-          const now = store.songs.find((s) => s.id === row.id)!;
-          expect(now.likedAtUtc ?? null).toBe(liked.get(row.id) ?? null);
+          expect(store.likedAtOf(row)).toBe(liked.get(row.id) ?? null);
         }
       }),
       { numRuns: 40 }

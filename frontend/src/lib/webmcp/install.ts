@@ -37,7 +37,8 @@ async function library(): Promise<LibraryView> {
     songs: songsStore.builtSongs,
     songsById: songsStore.songsById,
     albums: songsStore.albums,
-    artists: songsStore.leadArtistGroups
+    artists: songsStore.leadArtistGroups,
+    likedAtOf: (s) => songsStore.likedAtOf(s)
   };
 }
 
@@ -91,8 +92,9 @@ function waitUntilPlaying(timeoutMs: number): Promise<boolean> {
 
 async function setLiked(songId: number, liked: boolean): Promise<boolean> {
   const song = songsStore.songsById.get(songId);
-  if (song && Boolean(song.likedAtUtc) !== liked) await songsStore.toggleLike(songId);
-  return Boolean(songsStore.songsById.get(songId)?.likedAtUtc);
+  if (song && Boolean(songsStore.likedAtOf(song)) !== liked) await songsStore.toggleLike(songId);
+  const after = songsStore.songsById.get(songId);
+  return after ? Boolean(songsStore.likedAtOf(after)) : false;
 }
 
 /** The tools this account gets. Exported for the tests. */

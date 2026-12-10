@@ -7,6 +7,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -216,6 +217,7 @@
     }
     return out;
   });
+  const tabIdPrefix = $props.id();
 </script>
 
 {#snippet sectionTitle(id: string, title: string)}
@@ -273,9 +275,14 @@
     tabs={LISTENING_RANGES.map((r) => ({ id: r.value, label: r.label }))}
     activeTab={range}
     onselectTab={selectRange}
+    {tabIdPrefix}
   />
 
-  <div class="flex flex-col gap-9 px-4 pt-2 pb-6 md:px-7 md:pt-4" aria-busy={busy}>
+  <div
+    {...tabpanelProps(tabIdPrefix, range)}
+    class="flex flex-col gap-9 px-4 pt-2 pb-6 md:px-7 md:pt-4"
+    aria-busy={busy}
+  >
     {#if error && !stats}
       <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
         <p class="text-destructive-text text-subheadline md:text-sm">{error}</p>

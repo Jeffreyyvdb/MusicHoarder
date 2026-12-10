@@ -81,7 +81,7 @@
   const canReport = $derived(admin && song.originKind === 'Downloaded');
 
   const title = $derived(titleOf(song));
-  const isLiked = $derived(Boolean(song.likedAtUtc));
+  const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
   const albumHref = $derived(
     song.album ? `/library?album=${encodeURIComponent(albumKeyForSong(song))}` : null
   );
