@@ -102,7 +102,7 @@
   {#if !admin}
     <GroupedList.Row icon={Film} label="Scan stored videos" value="Hidden in the demo" disabled />
   {:else}
-    <GroupedList.Row icon={Film} onclick={run} disabled={loading}>
+    <GroupedList.Row icon={Film} onclick={run} busy={loading}>
       <span class="text-body text-primary md:text-sm">
         {loading ? 'Checking…' : audit ? 'Scan again' : 'Scan stored videos'}
       </span>
@@ -136,7 +136,7 @@
               variant="ghost"
               size="icon"
               class="text-destructive-text hover:text-destructive-text -my-2 -mr-2 pointer-coarse:size-11"
-              disabled={removing === row.songId}
+              busy={removing === row.songId}
               aria-label="Remove the video for {titleOf(row)}"
               onclick={() => (confirming = row)}
             >

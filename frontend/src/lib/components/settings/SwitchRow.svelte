@@ -55,7 +55,7 @@
     'relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left select-none',
     sublabel ? 'min-h-14' : 'min-h-11',
     'after:bg-separator after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden',
-    disabled ? 'cursor-not-allowed' : 'cursor-pointer',
+    disabled || busy ? 'cursor-not-allowed' : 'cursor-pointer',
     className
   )}
 >
@@ -83,11 +83,18 @@
   {/if}
   <span class="col-start-4 row-start-1 ml-3 flex items-center">
     <Switch
-      bind:checked={() => checked, (v) => onCheckedChange(v)}
+      bind:checked={
+        () => checked,
+        (v) => {
+          if (busy || disabled) return;
+          onCheckedChange(v);
+        }
+      }
       {disabled}
       aria-label={ariaLabel ?? label}
       aria-describedby={sublabel ? `${id}-desc` : undefined}
-      aria-busy={busy || undefined}
+      aria-disabled={busy && !disabled ? 'true' : undefined}
+      aria-busy={busy ? 'true' : undefined}
     />
   </span>
 </label>

@@ -87,6 +87,8 @@
   data-slot="grouped-list-row"
   data-selected={selected || undefined}
   href={tag === 'a' && !busy ? href : undefined}
+  role={tag === 'a' && busy ? 'link' : undefined}
+  tabindex={tag === 'a' && busy ? 0 : undefined}
   type={tag === 'button' ? 'button' : undefined}
   disabled={tag === 'button' ? (busy ? undefined : disabled) : undefined}
   aria-disabled={busy || disabled ? 'true' : undefined}

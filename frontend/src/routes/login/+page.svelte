@@ -151,6 +151,7 @@
   }
 
   async function handlePasskeyLogin() {
+    if (isPasskeyLogin) return;
     buttonCeremony = true;
     stopPasskeyAutofill();
     isPasskeyLogin = true;
@@ -174,6 +175,7 @@
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
+    if (isSending) return;
     const value = email.trim();
     emailError = emailProblem(value);
     if (emailError) {
@@ -214,6 +216,7 @@
   }
 
   async function handleTryDemo() {
+    if (isStartingDemo) return;
     isStartingDemo = true;
     try {
       await signInAsDemo();
@@ -265,7 +268,7 @@
     variant={prominent ? 'default' : 'gray'}
     class={BIG}
     onclick={handlePasskeyLogin}
-    disabled={isPasskeyLogin}
+    busy={isPasskeyLogin}
   >
     {#if isPasskeyLogin}
       <Loader2 class="size-5 animate-spin md:size-4" />
@@ -315,7 +318,7 @@
         </p>
       {/if}
     </div>
-    <Button type="submit" variant={prominent ? 'default' : 'gray'} class={BIG} disabled={isSending}>
+    <Button type="submit" variant={prominent ? 'default' : 'gray'} class={BIG} busy={isSending}>
       {#if isSending}
         <Loader2 class="size-5 animate-spin md:size-4" />
         Sending…
@@ -457,7 +460,7 @@
           variant="gray"
           class={BIG}
           onclick={handleTryDemo}
-          disabled={isStartingDemo}
+          busy={isStartingDemo}
         >
           {#if isStartingDemo}
             <Loader2 class="size-5 animate-spin md:size-4" />

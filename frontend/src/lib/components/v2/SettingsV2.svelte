@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { poll } from '#lib/poll.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { refreshAll } from '$app/navigation';
@@ -265,11 +266,17 @@
   let nameDraft = $state('');
   let isSavingName = $state(false);
   let nameError = $state<string | null>(null);
+  let nameRowRef = $state<HTMLElement | null>(null);
 
   function startEditName() {
     nameDraft = user?.displayName ?? '';
     nameError = null;
     isEditingName = true;
+  }
+
+  function closeEditName() {
+    isEditingName = false;
+    void tick().then(() => nameRowRef?.focus());
   }
 
   async function handleSaveName() {
@@ -278,7 +285,7 @@
     nameError = null;
     try {
       await updateDisplayName(nameDraft.trim() || null);
-      isEditingName = false;
+      closeEditName();
       // Passkeys carry the account's display name; let the password manager show the new one.
       void syncPasskeysWithPasswordManager();
       // Session user lives in page.data — re-run the layout load so the account button and
@@ -930,7 +937,7 @@
   opts: { disabled?: boolean; busy?: boolean; destructive?: boolean; ariaLabel?: string } = {}
 )}
   <!-- An action in a list: tint text (red for a destructive one), dimmed while unavailable. -->
-  <GroupedList.Row {onclick} disabled={opts.disabled || opts.busy} aria-label={opts.ariaLabel}>
+  <GroupedList.Row {onclick} disabled={opts.disabled} busy={opts.busy} aria-label={opts.ariaLabel}>
     <span
       class="text-body md:text-sm {opts.disabled
         ? 'text-muted-foreground-dim'
@@ -1689,7 +1696,7 @@
               )}
               onkeydown={(e) => {
                 if (isSubmitEnter(e)) void handleSaveName();
-                if (e.key === 'Escape') isEditingName = false;
+                if (e.key === 'Escape') closeEditName();
               }}
               {@attach focusOnMount}
             />
@@ -1697,7 +1704,7 @@
               <Button
                 variant="gray"
                 class="h-11 rounded-full px-5 md:h-8 md:px-3"
-                onclick={() => (isEditingName = false)}
+                onclick={closeEditName}
                 disabled={isSavingName}
               >
                 Cancel
@@ -1705,7 +1712,7 @@
               <Button
                 class="h-11 rounded-full px-5 md:h-8 md:px-3"
                 onclick={handleSaveName}
-                disabled={isSavingName}
+                busy={isSavingName}
               >
                 {#if isSavingName}
                   <Loader2 class="size-4 animate-spin" />
@@ -1717,6 +1724,7 @@
         </FieldRow>
       {:else if admin}
         <GroupedList.Row
+          bind:ref={nameRowRef}
           label="Name"
           value={user.displayName?.trim() || 'Not set'}
           onclick={startEditName}

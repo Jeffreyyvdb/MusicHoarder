@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { page } from '$app/state';
   import { ChevronRight, Library, Mic2, TriangleAlert } from '@lucide/svelte';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
@@ -87,21 +88,35 @@
   );
   const SECTION_PREVIEW = 12;
   let expanded = $state.raw<ReadonlySet<string>>(new Set());
+  const releaseLinks: Record<string, HTMLAnchorElement> = {};
+  function registerReleaseLink(key: string) {
+    return (node: HTMLAnchorElement) => {
+      releaseLinks[key] = node;
+      return () => {
+        if (releaseLinks[key] === node) delete releaseLinks[key];
+      };
+    };
+  }
   function shownOf(section: { title: string; releases: CatalogRelease[] }): CatalogRelease[] {
     return expanded.has(section.title)
       ? section.releases
       : section.releases.slice(0, SECTION_PREVIEW);
   }
-  function expand(title: string) {
+  async function expand(title: string) {
+    const firstRevealed = sections.find((s) => s.title === title)?.releases[SECTION_PREVIEW];
     expanded = new Set([...expanded, title]);
+    if (!firstRevealed) return;
+    await tick();
+    releaseLinks[`${title}:${firstRevealed.deezerId}`]?.focus();
   }
 
   let heroTitleEl = $state<HTMLElement | null>(null);
 </script>
 
-{#snippet card(release: CatalogRelease, artistName: string)}
+{#snippet card(release: CatalogRelease, artistName: string, sectionTitle: string)}
   <a
     href={`/catalog/album/${release.deezerId}`}
+    {@attach registerReleaseLink(`${sectionTitle}:${release.deezerId}`)}
     class="group focus-visible:ring-ring flex flex-col gap-1.5 rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
   >
     <Cover
@@ -269,7 +284,7 @@
               <ul class="flex gap-3 px-4 pt-1 pb-3">
                 {#each shown as release (release.deezerId)}
                   <li class="w-[148px] shrink-0 snap-start">
-                    {@render card(release, artist.name)}
+                    {@render card(release, artist.name, section.title)}
                   </li>
                 {/each}
                 {#if section.releases.length > shown.length}
@@ -277,7 +292,7 @@
                     <button
                       type="button"
                       class="bg-secondary hover:bg-secondary-hover text-subheadline aspect-square w-full rounded-md font-semibold"
-                      onclick={() => expand(section.title)}
+                      onclick={() => void expand(section.title)}
                     >
                       Show all {section.releases.length}
                     </button>
@@ -288,14 +303,14 @@
           {:else}
             <ul class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1">
               {#each shown as release (release.deezerId)}
-                <li>{@render card(release, artist.name)}</li>
+                <li>{@render card(release, artist.name, section.title)}</li>
               {/each}
             </ul>
             {#if section.releases.length > shown.length}
               <button
                 type="button"
                 class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
-                onclick={() => expand(section.title)}
+                onclick={() => void expand(section.title)}
               >
                 Show all {section.releases.length}
               </button>
