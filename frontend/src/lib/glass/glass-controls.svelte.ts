@@ -23,18 +23,16 @@ import {
   stepSpring,
   useGlassCanvas,
   type GlassLensProps,
-  type GlassViewSpec
-} from 'liquid-glass-svelte';
-import { glassActive } from './glass-mode.svelte.ts';
-import { glassSurface } from './glass.ts';
-import {
+  type GlassViewSpec,
   PRESS,
   drawTrack,
   pressedLens,
   saturate,
   scaleOptics,
   sliderOptics
-} from './control-optics.ts';
+} from 'liquid-glass-svelte';
+import { glassActive } from './glass-mode.svelte.ts';
+import { glassSurface } from './glass.ts';
 
 const CSS = `
 [data-mh-glass-control]>canvas[data-mh-glass-canvas]{position:absolute;max-width:none;pointer-events:none}

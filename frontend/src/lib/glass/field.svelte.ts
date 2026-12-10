@@ -13,31 +13,10 @@
  * with them a Tailwind focus ring, which is a box-shadow. FIELD_CSS therefore draws the ring on a
  * pseudo-element, from the same `--ring` and `--destructive` the plain field uses.
  */
-import { glass, injectGlassCss } from 'liquid-glass-svelte';
+import { FIELD_OPTICS, glass, injectGlassCss } from 'liquid-glass-svelte';
 import type { Attachment } from 'svelte/attachments';
 import { glassActive } from './glass-mode.svelte.ts';
 import type { GlassSurfaceOptions } from './glass.ts';
-
-/**
- * Search's field glass in the library (GlassSearch.svelte's OPTICS, which GlassInput repeats): a
- * frosted face that takes a quarter of the kit's light, a hairline of dark on the edge, vivid colour
- * through it and a soft shadow, so a field and a search field side by side are one material.
- */
-const FIELD_OPTICS = {
-  outlineColor: '#000000',
-  outlineAlpha: 0.13,
-  outlineWidth: 0.85,
-  inner: 0.25,
-  reflection: 0.25,
-  caustic: 0.25,
-  rim: 0.75,
-  mirror: 0.25,
-  saturation: 2,
-  shadow: 1.74,
-  shadowSoftness: 4.17,
-  shadowOffset: 1.82,
-  shadowFlush: true
-} satisfies NonNullable<GlassSurfaceOptions['optics']>;
 
 /** A field is a surface a press lights where it lands, never pulled or swollen: it holds the caret. */
 export const fieldGlass = {
@@ -46,6 +25,7 @@ export const fieldGlass = {
   pull: false,
   tint: 0.74,
   blur: 3.5,
+  // The library's fields' glass (GlassSearch, GlassInput), so a field and a search field are one material.
   optics: FIELD_OPTICS
 } satisfies GlassSurfaceOptions;
 
