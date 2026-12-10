@@ -54,6 +54,11 @@ demo is read-only and shared.
 `google-services` plugin only applies when a `google-services.json` exists, which it does not).
 Play refuses every upload from an app targeting API 33+ until this form is answered.
 
+**Local network ("Nearby devices"):** from Android 17 the app asks for `ACCESS_LOCAL_NETWORK`,
+only when the server the user chose has an address on their own network (`LocalNetwork.java`).
+It reaches that one server and nothing else on the network, and collects nothing through it, so
+Data safety and the privacy page are unchanged.
+
 **Content rating** (IARC questionnaire, category *All other app types*). The app ships no media of
 its own, but it streams a library, lyrics and music videos, and Play counts that as the app's
 catalogue. So the questionnaire answers for what a music library can contain:

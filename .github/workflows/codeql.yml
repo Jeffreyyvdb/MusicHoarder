@@ -60,6 +60,8 @@ jobs:
     # Not the xcode-27 image mobile.yml uses: CodeQL cannot trace builds on macOS 27 or Xcode 27
     # (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/).
     # Under that image SwiftPM's sandbox-exec fails with "Bad CPU type in executable".
+    # Capacitor 9 asks for Xcode 27, but its sources (swift-tools 6.0, nothing newer than iOS 16.4)
+    # build under 26, so this job scans the same code the app ships.
     runs-on: macos-26
     # Default setup's Swift scans took about 15 minutes before they failed.
     timeout-minutes: 60
@@ -79,6 +81,11 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
 
       # Generated, untracked parts of the native project; the app does not build without them.
       - run: bun run sync

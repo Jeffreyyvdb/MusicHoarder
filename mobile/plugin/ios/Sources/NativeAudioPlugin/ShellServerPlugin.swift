@@ -3,7 +3,7 @@ import Foundation
 
 /// Which MusicHoarder server the app loads. The app ships without one (a build may still name a
 /// default, `MH_SERVER_URL`), so the bundled page asks for an address and hands it here. The app
-/// itself reads the choice when it builds its web view (`SceneDelegate.swift`), under the same
+/// itself reads the choice when it builds its web view (`CapacitorView.swift`), under the same
 /// key: change both together.
 ///
 /// The web side is `mobile/www/index.html` and `frontend/src/lib/native/shell.ts`.
@@ -17,7 +17,7 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise)
     ]
 
-    /// UserDefaults key of the chosen server's origin. Read by the app's SceneDelegate.
+    /// UserDefaults key of the chosen server's origin. Read by the app's ServerBridgeViewController (CapacitorView.swift).
     static let storageKey = "MusicHoarderServerURL"
     /// Posted (after the call resolves) to make the app build its web view again for the choice.
     static let changedNotification = Notification.Name("MusicHoarderServerChanged")

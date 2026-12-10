@@ -28,7 +28,7 @@ cd perf && bun run check && bun run test                          # perf type ch
 cd mobile && bun run check                                        # Capacitor config TypeScript check
 cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `cd mobile && bun run sync`)
 cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest  # Android native audio plugin unit tests (run `cd mobile && bun run sync` first)
-cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' shared module unit tests (macOS/Xcode)
+cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' shared module unit tests (macOS/Xcode; run `cd mobile && bun install` first)
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/check-action-pinning.sh                              # verify GitHub Actions workflows and composite actions pin external uses to commit SHAs
@@ -60,5 +60,5 @@ Conventional Commits (`feat(scope): ...`, `fix: ...`); they drive the release ve
 
 Dependabot (`.github/dependabot.yml`) runs weekly with supply-chain cooldowns across all repository ecosystems: `bun` (`/frontend`, `/mobile`, `/perf`), `nuget` (`/`), `github-actions` (`/`), `docker` (`/`, `/frontend`, `/sidecars/spotiflac`), `pip` (`/sidecars/spotiflac`), and `gradle` (`/mobile/android`, `/mobile/plugin/android`). All non-frontend entries use `chore(deps)` so they do not trigger semantic-release tags.
 
-- Auto-merge (`.github/workflows/dependabot-auto-merge.yml`) is restricted to `/frontend` `bun` patch and minor PRs, where required CI checks gate every merge. Non-frontend `bun` PRs (`/mobile`, `/perf`) and all other ecosystems require manual review and merge (including ungrouped `androidx.media3` major updates tied to Capacitor `compileSdk` 36).
+- Auto-merge (`.github/workflows/dependabot-auto-merge.yml`) is restricted to `/frontend` `bun` patch and minor PRs, where required CI checks gate every merge. Non-frontend `bun` PRs (`/mobile`, `/perf`) and all other ecosystems require manual review and merge (including ungrouped `androidx.media3` major updates, which follow Capacitor's `compileSdk`).
 - `mornye` in `sidecars/spotiflac/requirements.txt` is ignored by Dependabot and must be bumped manually after live-testing against the extension registry and downloads.

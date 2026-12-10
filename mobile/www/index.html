@@ -123,7 +123,9 @@
     <main>
       <section id="offline" hidden>
         <h1>Can't reach your library</h1>
-        <p>Check your connection. MusicHoarder plays from <span id="server-name">your own server</span>.</p>
+        <p id="offline-reason">
+          Check your connection. MusicHoarder plays from <span id="server-name">your own server</span>.
+        </p>
         <button id="retry" type="button">Try again</button>
         <button id="other" class="quiet" type="button">Use another server</button>
       </section>
@@ -167,6 +169,8 @@
         var submit = document.getElementById('submit');
         var cancel = document.getElementById('cancel');
         var server = null;
+        // Android 17 keeps the app off the phone's own network until the user allows it.
+        var localNetworkBlocked = false;
 
         function showConnect(canGoBack) {
           offline.hidden = true;
@@ -180,12 +184,19 @@
           form.hidden = true;
           offline.hidden = false;
           document.getElementById('server-name').textContent = new URL(server).host;
+          if (localNetworkBlocked) {
+            document.getElementById('offline-reason').textContent =
+              'Your server is on this network, and MusicHoarder needs your permission to reach devices on it.';
+            document.getElementById('retry').textContent = 'Allow';
+          }
         }
 
         var MESSAGES = {
           invalid: 'Enter an address like music.example.com. It has to use https.',
           unreachable: 'Could not reach that address. Check it, and your connection.',
           not_musichoarder: 'That address does not answer as a MusicHoarder server.',
+          local_network:
+            'That server is on this network, and MusicHoarder was not allowed to reach devices on it. Allow Nearby devices for MusicHoarder in Settings, then try again.',
           no_app: 'Open this page in the MusicHoarder app.'
         };
 
@@ -209,7 +220,19 @@
         });
 
         function retry() {
-          if (server) location.replace(server + '/overview');
+          if (!server) return;
+          if (!localNetworkBlocked) {
+            location.replace(server + '/overview');
+            return;
+          }
+          plugin('allowLocalNetwork').then(function (answer) {
+            if (answer && answer.granted) {
+              localNetworkBlocked = false;
+              location.replace(server + '/overview');
+            } else {
+              document.getElementById('offline-reason').textContent = MESSAGES.local_network;
+            }
+          });
         }
         document.getElementById('retry').addEventListener('click', retry);
         window.addEventListener('online', function () {
@@ -219,6 +242,7 @@
         plugin('getServer').then(
           function (state) {
             server = state && state.url;
+            localNetworkBlocked = Boolean(state && state.localNetworkBlocked);
             if (server) showOffline();
             else showConnect(false);
           },
