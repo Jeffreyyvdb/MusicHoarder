@@ -34,6 +34,13 @@
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     </PropertyGroup>
 
+    <!-- CI pins ContainerBaseImage to the exact api-base digest built in the same workflow run
+         (MSBuild surfaces the MH_API_BASE_IMAGE env var as $(MH_API_BASE_IMAGE)) so concurrent
+         edge and release lanes cannot pull each other's base image. Unset locally → :latest above. -->
+    <PropertyGroup Condition="'$(MH_API_BASE_IMAGE)' != ''">
+        <ContainerBaseImage>$(MH_API_BASE_IMAGE)</ContainerBaseImage>
+    </PropertyGroup>
+
     <ItemGroup>
         <InternalsVisibleTo Include="MusicHoarder.Api.Tests" />
     </ItemGroup>

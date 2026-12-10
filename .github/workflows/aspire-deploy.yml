@@ -116,12 +116,15 @@ jobs:
       # a week, which is when the apt layer is reinstalled, so its packages are never older.
       - name: Build & push API base image
         id: api_base
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
         run: |
           set -euo pipefail
           NAME="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/api-base"
-          IMG="${NAME}:latest"
+          IMG="${NAME}:${IMAGE_TAG}"
           docker build -f Dockerfile.api-base \
-            --cache-from "$IMG" --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --cache-from "${NAME}:edge" --cache-from "${NAME}:latest" \
+            --build-arg BUILDKIT_INLINE_CACHE=1 \
             --build-arg APT_REFRESH="$(date -u +%G-W%V)" \
             -t "$IMG" .
           docker push "$IMG"
@@ -162,6 +165,9 @@ jobs:
           MH_VERSION: ${{ steps.tag.outputs.mh_version }}
           # The tag the AppHost pushes (WithRemoteImageTag): `edge` or the release's X.Y.Z.
           MH_IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          # Pin the SDK container base image to the exact api-base digest built and attested above
+          # (MSBuild reads $(MH_API_BASE_IMAGE) — see MusicHoarder.Api.csproj).
+          MH_API_BASE_IMAGE: ${{ steps.api_base.outputs.name }}@${{ steps.api_base.outputs.digest }}
           Parameters__source-directory: /music/source
           Parameters__destination-directory: /music/destination
           Parameters__acoustid-api-key: ""
@@ -180,12 +186,15 @@ jobs:
         run: dotnet tool run aspire -- 'do' push --non-interactive
 
       # Extra tags pointing at the manifest just pushed (no rebuild). Edge: :sha-<commit>, so any
-      # deployed commit can be pinned or rolled back to. Release: :X.Y, :X and :latest.
+      # deployed commit can be pinned or rolled back to. Release: :X.Y, :X and :latest (plus
+      # api-base:latest).
       - name: Tag images
         id: images
         env:
           KIND: ${{ steps.tag.outputs.kind }}
           IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          API_BASE_NAME: ${{ steps.api_base.outputs.name }}
+          API_BASE_DIGEST: ${{ steps.api_base.outputs.digest }}
         run: |
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
@@ -206,6 +215,10 @@ jobs:
             docker buildx imagetools create "${tags[@]}" "${img}@${digest}"
             echo "Tagged ${img}@${digest} -> ${tags[*]}"
           done
+          if [ "$KIND" = release ]; then
+            docker buildx imagetools create -t "${API_BASE_NAME}:latest" "${API_BASE_NAME}@${API_BASE_DIGEST}"
+            echo "Tagged ${API_BASE_NAME}@${API_BASE_DIGEST} -> ${API_BASE_NAME}:latest"
+          fi
 
       - name: Attest API image
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
