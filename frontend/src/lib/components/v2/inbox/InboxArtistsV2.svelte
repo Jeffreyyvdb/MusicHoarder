@@ -20,6 +20,7 @@
   import InboxDedupHistoryV2 from './InboxDedupHistoryV2.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { snapshotDedupKeys, toastWithUndo } from './dedup-undo';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
 
   type Props = { oncount?: (n: number | null) => void };
@@ -35,6 +36,10 @@
   let historyVersion = $state(0);
   // Per-cluster canonical pick, keyed by the cluster's suggested canonical (stable per load).
   let canonicalPick = $state<Record<string, string>>({});
+  let queueContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => queueContainer
+  });
 
   const total = $derived((report?.clusters.length ?? 0) + (report?.combinedCredits.length ?? 0));
 
@@ -64,7 +69,7 @@
 
   function reloadAll() {
     historyVersion += 1;
-    void load(true);
+    return load(true);
   }
 
   function pickedCanonical(cluster: ArtistDuplicateCluster): string {
@@ -75,15 +80,17 @@
   // picks up the new batch.
   async function run(key: string, action: () => Promise<void>) {
     if (actingKey) return;
+    queueFocus.capture({ itemKey: key });
     try {
       actingKey = key;
       actionError = null;
       await action();
-      reloadAll();
+      await reloadAll();
     } catch (err) {
       actionError = { key, message: err instanceof Error ? err.message : 'Action failed' };
     } finally {
       actingKey = null;
+      await queueFocus.restore();
     }
   }
 
@@ -148,6 +155,7 @@
     size="icon"
     aria-label="Refresh artist duplicates"
     title="Refresh"
+    data-queue-fallback=""
     onclick={() => void load()}
   >
     <RefreshCw />
@@ -162,7 +170,11 @@
 
 <!-- A single-level list of decision cards at every width (no push): each card holds its own
      choice and its actions, so there is nothing for a detail page to add. -->
-<div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
+<div
+  bind:this={queueContainer}
+  data-queue-root=""
+  class="bg-background-grouped flex min-h-0 flex-1 flex-col"
+>
   <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2 title="Artist names" {meta} grouped actions={refreshAction} />
 
@@ -185,7 +197,10 @@
         {#each report.clusters as cluster (cluster.suggestedCanonical)}
           {@const canonical = pickedCanonical(cluster)}
           {@const busy = actingKey === cluster.suggestedCanonical}
-          <GroupedList.Section header={clusterHeader(cluster)}>
+          <GroupedList.Section
+            header={clusterHeader(cluster)}
+            data-queue-item={cluster.suggestedCanonical}
+          >
             <!-- Pick the spelling to keep: a single-choice list, the choice a trailing check — a
                  radio group (one Tab stop, arrows move and pick, "2 of 3, checked"), as the
                  native radios it replaced were. The last spelling keeps its hairline: the Merge
@@ -208,7 +223,7 @@
                   role="radio"
                   aria-checked={chosen}
                   tabindex={radioTabIndex(vi, chosenIndex)}
-                  disabled={actingKey != null}
+                  busy={actingKey != null}
                 >
                   <span class={cn('text-body md:text-sm', chosen && 'font-semibold')}>
                     {variant.name}
@@ -238,7 +253,11 @@
                 </GroupedList.Row>
               {/each}
             </div>
-            <GroupedList.Row disabled={actingKey != null} onclick={() => merge(cluster)}>
+            <GroupedList.Row
+              busy={actingKey != null}
+              data-queue-focus="merge"
+              onclick={() => merge(cluster)}
+            >
               <span class="text-body text-primary flex min-w-0 items-center gap-2 md:text-sm">
                 {#if busy}<Loader2 class="size-4 shrink-0 animate-spin" />{:else}<Merge
                     class="size-4 shrink-0"
@@ -249,7 +268,8 @@
             </GroupedList.Row>
             <GroupedList.Row
               label="Not the same"
-              disabled={actingKey != null}
+              busy={actingKey != null}
+              data-queue-focus="dismiss"
               onclick={() => dismiss(cluster)}
             />
             {#snippet footer()}
@@ -275,14 +295,19 @@
           >
             {#each report.combinedCredits as credit (credit.credit)}
               {@const key = `credit:${credit.credit}`}
-              <GroupedList.Row label={credit.credit} sublabel={creditSummary(credit)}>
+              <GroupedList.Row
+                label={credit.credit}
+                sublabel={creditSummary(credit)}
+                data-queue-item={key}
+              >
                 {@render cardError(key)}
                 {#snippet trailing()}
                   <Button
                     variant="outline"
                     size="sm"
                     class="h-11 gap-1.5 rounded-full px-4 text-[15px] md:h-7 md:rounded-lg md:px-2.5 md:text-[12px]"
-                    disabled={actingKey != null}
+                    busy={actingKey != null}
+                    data-queue-focus="split"
                     onclick={() => split(credit.credit)}
                   >
                     {#if actingKey === key}<Loader2

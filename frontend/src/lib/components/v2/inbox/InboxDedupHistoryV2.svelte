@@ -7,6 +7,7 @@
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import { formatDateTime } from '#lib/formatters.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import { dedupKey } from './dedup-undo';
 
   type Props = {
@@ -21,6 +22,11 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
   let reverting = $state<string | null>(null);
+  let historyContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => historyContainer,
+    fallback: () => historyContainer
+  });
 
   async function load(quiet = false) {
     try {
@@ -43,8 +49,10 @@
 
   async function revert(action: DedupAction) {
     if (reverting != null) return;
+    const key = dedupKey(action);
+    queueFocus.capture({ itemKey: key });
     try {
-      reverting = dedupKey(action);
+      reverting = key;
       error = null;
       await revertDedupAction(action.source, action.batchTicks);
       toast.success(`Reverted the ${(SOURCE_LABELS[action.source] ?? 'change').toLowerCase()}`);
@@ -54,6 +62,7 @@
       error = err instanceof Error ? err.message : 'Revert failed';
     } finally {
       reverting = null;
+      await queueFocus.restore();
     }
   }
 
@@ -75,7 +84,13 @@
 {#if !loading && actions.length === 0 && !error}
   <!-- Nothing to show, nothing to say. -->
 {:else}
-  <GroupedList.Section header="Recent dedup actions">
+  <GroupedList.Section
+    bind:ref={historyContainer}
+    data-queue-root=""
+    tabindex={-1}
+    class="focus-visible:ring-ring rounded-xl focus-visible:ring-2 focus-visible:outline-hidden"
+    header="Recent dedup actions"
+  >
     {#if error}
       <p role="alert" class="text-destructive-text text-subheadline px-4 py-3 md:text-sm">
         {error}
@@ -87,7 +102,9 @@
       </div>
     {/if}
     {#each actions as action (dedupKey(action))}
+      {@const key = dedupKey(action)}
       <GroupedList.Row
+        data-queue-item={action.revertible ? key : undefined}
         label={SOURCE_LABELS[action.source] ?? action.source}
         sublabel="{when(action)} · {action.songCount} track{action.songCount === 1
           ? ''
@@ -109,10 +126,11 @@
               variant="outline"
               size="sm"
               class="h-11 gap-1.5 rounded-full px-4 text-[15px] md:h-7 md:rounded-lg md:px-2.5 md:text-[12px]"
-              disabled={reverting != null}
+              busy={reverting != null}
+              data-queue-focus="revert"
               onclick={() => revert(action)}
             >
-              {#if reverting === dedupKey(action)}
+              {#if reverting === key}
                 <Loader2 class="size-4 animate-spin md:size-3" />
               {:else}
                 <Undo2 class="size-4 md:size-3" />

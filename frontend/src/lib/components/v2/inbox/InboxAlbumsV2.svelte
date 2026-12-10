@@ -20,6 +20,7 @@
   import { toast } from 'svelte-sonner';
   import InboxDedupHistoryV2 from './InboxDedupHistoryV2.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import { snapshotDedupKeys, toastWithUndo } from './dedup-undo';
 
   type Props = { oncount?: (n: number | null) => void };
@@ -34,6 +35,10 @@
   let actionError = $state<{ key: string; message: string } | null>(null);
   let healSummary = $state<string | null>(null);
   let historyVersion = $state(0);
+  let queueContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => queueContainer
+  });
 
   const total = $derived(splits.length + pairs.length);
   const HEAL_KEY = 'heal';
@@ -70,35 +75,46 @@
 
   function reloadAll() {
     historyVersion += 1;
-    void load(true);
+    return load(true);
   }
 
-  async function run(key: string, action: () => Promise<void>) {
+  async function run(
+    key: string,
+    action: () => Promise<void>,
+    focusOpts?: { force?: boolean; index?: number }
+  ) {
     if (actingKey) return;
+    queueFocus.capture({ itemKey: key, force: focusOpts?.force, index: focusOpts?.index });
     try {
       actingKey = key;
       actionError = null;
       await action();
-      reloadAll();
+      await reloadAll();
     } catch (err) {
       actionError = { key, message: err instanceof Error ? err.message : 'Action failed' };
     } finally {
       actingKey = null;
+      await queueFocus.restore();
     }
   }
 
   // A heal re-tags every split album library-wide and has no Undo (heals converge on their own,
   // so the log marks them not revertible), so it asks first.
   let confirmHeal = $state(false);
+  let healingFromDialog = false;
   const splitTrackTotal = $derived(splits.reduce((n, g) => n + g.membersNeedingCorrection, 0));
 
   function healAll() {
-    return run(HEAL_KEY, async () => {
-      const res = await healSplitAlbums();
-      healSummary = `Healed ${res.groupsHealed} group${res.groupsHealed === 1 ? '' : 's'} — ${res.songsCorrected} tracks corrected, ${res.songsRequeued} re-queued for re-tag.`;
-      // Heals converge on their own and are not revertible, so no Undo here.
-      toast.success(healSummary);
-    });
+    return run(
+      HEAL_KEY,
+      async () => {
+        const res = await healSplitAlbums();
+        healSummary = `Healed ${res.groupsHealed} group${res.groupsHealed === 1 ? '' : 's'} — ${res.songsCorrected} tracks corrected, ${res.songsRequeued} re-queued for re-tag.`;
+        // Heals converge on their own and are not revertible, so no Undo here.
+        toast.success(healSummary);
+      },
+      { force: true, index: 0 }
+    );
   }
 
   function artistOf(p: AlbumDuplicatePair): string {
@@ -137,6 +153,7 @@
     size="icon"
     aria-label="Refresh album issues"
     title="Refresh"
+    data-queue-fallback=""
     onclick={() => void load()}
   >
     <RefreshCw />
@@ -161,7 +178,11 @@
 {/snippet}
 
 <!-- A single-level list of decision cards at every width (no push), like Artist names. -->
-<div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
+<div
+  bind:this={queueContainer}
+  data-queue-root=""
+  class="bg-background-grouped flex min-h-0 flex-1 flex-col"
+>
   <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2 title="Album names" {meta} grouped actions={refreshAction} />
 
@@ -187,6 +208,7 @@
             header="{splits.length} album{splits.length === 1
               ? ' is'
               : 's are'} split across identities"
+            data-queue-item={HEAL_KEY}
           >
             {#each splits as g (`${g.artistKey}|${g.albumKey}`)}
               <GroupedList.Row
@@ -201,7 +223,11 @@
             {/each}
             <!-- An action row: the tint is on the label, the way a UITableView action row is
                  drawn; a filled tile would read as a status. -->
-            <GroupedList.Row disabled={actingKey != null} onclick={() => (confirmHeal = true)}>
+            <GroupedList.Row
+              busy={actingKey != null}
+              data-queue-focus="heal"
+              onclick={() => (confirmHeal = true)}
+            >
               <span class="text-body text-primary flex min-w-0 items-center gap-2 md:text-sm">
                 {#if actingKey === HEAL_KEY}<Loader2
                     class="size-4 shrink-0 animate-spin"
@@ -224,16 +250,19 @@
             header="{artistOf(p)} · {p.evidence}{p.fuzzyRatio != null
               ? ` · ${Math.round(p.fuzzyRatio)}%`
               : ''}"
+            data-queue-item={key}
           >
             <GroupedList.Row
-              disabled={actingKey != null}
+              busy={actingKey != null}
+              data-queue-focus="keep-a"
               value="{p.songCountA} track{p.songCountA === 1 ? '' : 's'}"
               onclick={() => keepAlbum(p, p.albumA, p.albumB)}
             >
               {@render actionLabel(key, `Keep “${p.albumA}”`, true)}
             </GroupedList.Row>
             <GroupedList.Row
-              disabled={actingKey != null}
+              busy={actingKey != null}
+              data-queue-focus="keep-b"
               value="{p.songCountB} track{p.songCountB === 1 ? '' : 's'}"
               onclick={() => keepAlbum(p, p.albumB, p.albumA)}
             >
@@ -241,7 +270,8 @@
             </GroupedList.Row>
             <GroupedList.Row
               label="Not the same album"
-              disabled={actingKey != null}
+              busy={actingKey != null}
+              data-queue-focus="not-same"
               onclick={() => notSame(p)}
             />
             {#snippet footer()}
@@ -261,7 +291,13 @@
 </div>
 
 <AlertDialog.Root bind:open={confirmHeal}>
-  <AlertDialog.Content>
+  <AlertDialog.Content
+    onCloseAutoFocus={(e) => {
+      if (!healingFromDialog) return;
+      healingFromDialog = false;
+      e.preventDefault();
+    }}
+  >
     <AlertDialog.Header>
       <AlertDialog.Title
         >Heal {splits.length} split album{splits.length === 1 ? '' : 's'}?</AlertDialog.Title
@@ -276,6 +312,7 @@
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
         onclick={() => {
+          healingFromDialog = true;
           confirmHeal = false;
           void healAll();
         }}>Heal all</AlertDialog.Action

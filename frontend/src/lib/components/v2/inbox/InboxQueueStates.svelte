@@ -46,7 +46,13 @@
     >
       <Icon class="size-7 md:size-6" aria-hidden="true" />
     </span>
-    <h2 class="text-headline md:text-[15px]">{props.title}</h2>
+    <h2
+      tabindex="-1"
+      data-queue-empty=""
+      class="text-headline focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-[15px]"
+    >
+      {props.title}
+    </h2>
     <p class="text-subheadline text-muted-foreground max-w-sm text-balance md:text-[12.5px]">
       {@render props.children()}
     </p>
