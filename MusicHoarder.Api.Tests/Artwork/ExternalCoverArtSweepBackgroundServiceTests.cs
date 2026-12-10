@@ -361,6 +361,81 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         Assert.Empty(await db.AlbumCoverFetchAttempts.ToListAsync());
     }
 
+    [Fact]
+    public async Task RunSweepAsync_DoesNotEnumerateCoveredFolders_AndProbesEachMissingFolderOnce()
+    {
+        var files = new Dictionary<string, MockFileData>();
+        await using var db = CreateDbContext();
+
+        var id = 1;
+        for (var i = 0; i < 200; i++)
+        {
+            var dir = $"/dest/Covered/Album{i:D3}";
+            files[$"{dir}/01.mp3"] = new MockFileData("audio");
+            files[$"{dir}/cover.jpg"] = new MockFileData("art");
+            db.Songs.Add(Song(id++, $"{dir}/01.mp3", hasCoverArt: true));
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            var dir = $"/dest/MissingDue/Album{i:D2}";
+            files[$"{dir}/01.mp3"] = new MockFileData("audio");
+            db.Songs.Add(Song(id++, $"{dir}/01.mp3", hasCoverArt: false));
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            var dir = $"/dest/MissingCooldown/Album{i:D2}";
+            files[$"{dir}/01.mp3"] = new MockFileData("audio");
+            db.Songs.Add(Song(id++, $"{dir}/01.mp3", hasCoverArt: false));
+            db.AlbumCoverFetchAttempts.Add(new AlbumCoverFetchAttempt
+            {
+                AlbumFolder = dir,
+                Status = AlbumCoverFetchStatus.NotFound,
+                NextRetryAfterUtc = DateTime.UtcNow.AddDays(3),
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        var fs = new CountingSweepFileSystem(files);
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer, o => o.ExternalCoverArtSweepBatchSize = 25);
+
+        Assert.Equal(5, writer.Calls.Count);
+        Assert.Equal(0, fs.DirectoryExistsCalls);
+        Assert.Equal(0, fs.CoveredEnumerateCalls);
+        Assert.Equal(0, fs.CooldownEnumerateCalls);
+        Assert.Equal(5, fs.DueMissingEnumerateCalls);
+    }
+
+    [Fact]
+    public async Task LazyHealingDoesNotCountAgainstBatchSize()
+    {
+        var fs = Fs(
+            "/dest/A/Healed1", "/dest/A/Healed2", "/dest/A/Healed3",
+            "/dest/A/Missing1", "/dest/A/Missing2");
+        fs.AddFile("/dest/A/Healed1/cover.jpg", new MockFileData("art"));
+        fs.AddFile("/dest/A/Healed2/cover.jpg", new MockFileData("art"));
+        fs.AddFile("/dest/A/Healed3/cover.jpg", new MockFileData("art"));
+
+        await using var db = CreateDbContext();
+        db.Songs.AddRange(
+            Song(1, "/dest/A/Healed1/01.mp3"),
+            Song(2, "/dest/A/Healed2/01.mp3"),
+            Song(3, "/dest/A/Healed3/01.mp3"),
+            Song(4, "/dest/A/Missing1/01.mp3"),
+            Song(5, "/dest/A/Missing2/01.mp3"));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer, o => o.ExternalCoverArtSweepBatchSize = 2);
+
+        Assert.Equal(2, writer.Calls.Count);
+        var healed = await db.Songs.Where(s => s.Id <= 3).ToListAsync();
+        Assert.All(healed, s => Assert.True(s.HasCoverArt));
+    }
+
     private static LibraryWriteEvent CoverEvent(string folder, string newValue, DateTime writtenAtUtc) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
@@ -415,7 +490,8 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         bool deleted = false,
         LibraryBuildStatus status = LibraryBuildStatus.Done,
         string? mbReleaseId = null,
-        string? spotifyId = null) => new()
+        string? spotifyId = null,
+        bool hasCoverArt = false) => new()
         {
             Id = id,
             OwnerUserId = owner ?? WellKnownUsers.OwnerId,
@@ -436,6 +512,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             IsSynthetic = isSynthetic,
             IsUnreleased = isUnreleased,
             DeletedAtUtc = deleted ? DateTime.UtcNow : null,
+            HasCoverArt = hasCoverArt,
         };
 
     private static MusicHoarderDbContext CreateDbContext() =>
@@ -489,6 +566,72 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             if (serviceType == typeof(ICoverArtResolver)) return resolver;
             if (serviceType == typeof(IAlbumCoverWriter)) return writer;
             return null;
+        }
+    }
+
+    private sealed class CountingSweepFileSystem : MockFileSystem
+    {
+        private readonly ThreadLocal<int> _depth = new(() => 0);
+        private readonly CountingDirectory? _dir;
+
+        public int DirectoryExistsCalls => _dir?.ExistsCalls ?? 0;
+        public int CoveredEnumerateCalls => _dir?.CoveredEnumerateCalls ?? 0;
+        public int CooldownEnumerateCalls => _dir?.CooldownEnumerateCalls ?? 0;
+        public int DueMissingEnumerateCalls => _dir?.DueMissingEnumerateCalls ?? 0;
+
+        public CountingSweepFileSystem(IDictionary<string, MockFileData> files) : base(files)
+        {
+            _dir = new CountingDirectory(this, _depth, base.Directory.GetCurrentDirectory());
+        }
+
+        public override IDirectory Directory => _dir ?? base.Directory;
+
+        private sealed class CountingDirectory(MockFileSystem fs, ThreadLocal<int> depth, string currentDirectory)
+            : MockDirectory(fs, currentDirectory)
+        {
+            public int ExistsCalls;
+            public int CoveredEnumerateCalls;
+            public int CooldownEnumerateCalls;
+            public int DueMissingEnumerateCalls;
+
+            public override bool Exists(string? path)
+            {
+                if (depth.Value == 0)
+                    Interlocked.Increment(ref ExistsCalls);
+
+                depth.Value++;
+                try
+                {
+                    return base.Exists(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
+
+            public override IEnumerable<string> EnumerateFiles(string path)
+            {
+                if (depth.Value == 0)
+                {
+                    if (path.StartsWith("/dest/Covered/", StringComparison.Ordinal))
+                        Interlocked.Increment(ref CoveredEnumerateCalls);
+                    else if (path.StartsWith("/dest/MissingCooldown/", StringComparison.Ordinal))
+                        Interlocked.Increment(ref CooldownEnumerateCalls);
+                    else if (path.StartsWith("/dest/MissingDue/", StringComparison.Ordinal))
+                        Interlocked.Increment(ref DueMissingEnumerateCalls);
+                }
+
+                depth.Value++;
+                try
+                {
+                    return base.EnumerateFiles(path);
+                }
+                finally
+                {
+                    depth.Value--;
+                }
+            }
         }
     }
 }

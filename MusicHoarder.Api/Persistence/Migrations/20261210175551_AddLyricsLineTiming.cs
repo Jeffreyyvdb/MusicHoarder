@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261210071953_AddLyricsLineTiming : Migration
+public partial class _20261210175551_AddLyricsLineTiming : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

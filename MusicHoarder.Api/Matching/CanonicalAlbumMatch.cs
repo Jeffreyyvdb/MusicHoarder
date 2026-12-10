@@ -1,3 +1,4 @@
+using System.Globalization;
 using FuzzySharp;
 using MusicHoarder.Api.Library;
 
@@ -36,6 +37,19 @@ namespace MusicHoarder.Api.Matching;
 /// </summary>
 public static class CanonicalAlbumMatch
 {
+    /// <summary>
+    /// Bump whenever the matching rules in this class change so already-fetched
+    /// <see cref="Persistence.CanonicalAlbum"/> rows are re-validated once on the next sweep.
+    /// </summary>
+    public const int RuleVersion = 1;
+
+    /// <summary>
+    /// Deterministic signature of the match rule version and identity thresholds used to validate a
+    /// <see cref="Persistence.CanonicalAlbum"/> row.
+    /// </summary>
+    public static string ComputeValidationSignature(double titleThreshold, double artistThreshold)
+        => string.Create(CultureInfo.InvariantCulture, $"v{RuleVersion}:t={titleThreshold:R}:a={artistThreshold:R}");
+
     public static bool IsSameAlbum(
         string? album,
         string? albumArtist,

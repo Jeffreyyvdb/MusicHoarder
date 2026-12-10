@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210071953_AddLyricsLineTiming";
+    public override string LastMigrationId => "20261210175551_AddLyricsLineTiming";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -614,6 +614,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("TrackCountContested")
                     .HasColumnType("boolean");
 
+                b.Property<string>("ValidationSignature")
+                    .HasColumnType("text");
+
                 b.Property<int?>("Year")
                     .HasColumnType("integer");
 
@@ -623,6 +626,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.HasIndex("Status", "NextRetryAfterUtc");
+
+                b.HasIndex("Status", "ValidationSignature");
 
                 b.ToTable("CanonicalAlbums");
             });

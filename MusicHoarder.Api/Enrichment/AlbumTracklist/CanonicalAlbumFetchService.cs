@@ -93,72 +93,120 @@ public sealed class CanonicalAlbumFetchService(
     {
         var opts = options.Value;
         var now = DateTime.UtcNow;
+        var batchSize = opts.CanonicalAlbumFetchBatchSize;
+        var currentSignature = CanonicalAlbumMatch.ComputeValidationSignature(
+            opts.IdentityTitleThreshold, opts.IdentityArtistThreshold);
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        // The library owner's matched songs that name an album+artist (background service bypasses the
-        // per-user filter). Only theirs: a fetched album feeds AlbumGradingBackgroundService, which grades
-        // on their key, and album completion, which fills their library.
-        // Materialize before grouping — the EF in-memory provider can't translate GroupBy here.
-        var songs = await db.Songs
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .OnlyLibraryOwner()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
-                && s.EnrichmentStatus == EnrichmentStatus.Matched
-                && s.Album != null && s.Album != "")
-            .Select(s => new SongHint(
-                s.AlbumArtist, s.Artist, s.Album, s.Title, s.AcquisitionIntent, s.MusicBrainzReleaseId, s.SpotifyId, s.Isrc))
-            .ToListAsync(ct);
-
-        if (songs.Count == 0)
-            return 0;
-
-        var groups = songs
-            .Select(s => (Hint: s, ArtistRaw: s.AlbumArtist ?? s.Artist, Album: s.Album!))
-            .Where(x => !string.IsNullOrWhiteSpace(x.ArtistRaw))
-            .GroupBy(x => (
-                ArtistKey: TitleNormalizer.NormalizeForSearch(x.ArtistRaw),
-                AlbumKey: TitleNormalizer.NormalizeForSearch(x.Album)))
-            .Where(g => g.Key.ArtistKey.Length > 0 && g.Key.AlbumKey.Length > 0)
-            .ToList();
-
-        var keys = groups.Select(g => g.Key.ArtistKey).ToList();
-        var existing = await db.CanonicalAlbums
-            .Include(a => a.Tracks)
-            .Where(a => keys.Contains(a.ArtistKey))
-            .ToListAsync(ct);
-        var existingByKey = existing.ToDictionary(a => (a.ArtistKey, a.AlbumKey));
-
-        await RetireMismatchedAsync(db, groups, existingByKey, now, ct);
-
         var enabledProviders = providerRegistry is not null
             ? await providerRegistry.GetEnabledAsync(ProviderCategory.AlbumTracklist, _providers, p => p.ModuleId, ct)
             : _providers.Where(p => p.IsEnabled(opts)).ToList();
-        if (enabledProviders.Count == 0)
-            return 0;
 
-        var sourcesChangedAt = providerRegistry is null ? null
+        var sourcesChangedAt = enabledProviders.Count == 0 || providerRegistry is null
+            ? null
             : await providerRegistry.GetLatestChangeAsync(enabledProviders.Select(p => p.ModuleId), ct);
-        var toFetch = groups
-            .Where(g => NeedsFetch(existingByKey.GetValueOrDefault(g.Key), now, sourcesChangedAt))
-            .Take(opts.CanonicalAlbumFetchBatchSize)
-            .ToList();
 
-        if (toFetch.Count == 0)
+        // The library owner's matched songs that name an album+artist (background service bypasses the
+        // per-user filter). Only theirs: a fetched album feeds AlbumGradingBackgroundService, which grades
+        // on their key, and album completion, which fills their library.
+        var ownerSongs = OwnerMatchedAlbumSongs(db);
+
+        // 1. Up to batchSize distinct (NormalizedArtistKey, NormalizedAlbumKey) pairs with no CanonicalAlbum row.
+        var missingKeys = enabledProviders.Count > 0
+            ? await ownerSongs
+                .Where(s => !db.CanonicalAlbums.Any(a =>
+                    a.ArtistKey == s.NormalizedArtistKey && a.AlbumKey == s.NormalizedAlbumKey))
+                .Select(s => new { ArtistKey = s.NormalizedArtistKey!, AlbumKey = s.NormalizedAlbumKey! })
+                .Distinct()
+                .OrderBy(k => k.ArtistKey)
+                .ThenBy(k => k.AlbumKey)
+                .Take(batchSize)
+                .ToListAsync(ct)
+            : [];
+
+        // 2. Remaining batch capacity of existing CanonicalAlbum rows matching NeedsFetch that still have
+        //    at least one matched owner song.
+        var retryBudget = batchSize - missingKeys.Count;
+        var retryCandidates = enabledProviders.Count > 0 && retryBudget > 0
+            ? await (sourcesChangedAt is { } changedAt
+                ? db.CanonicalAlbums.AsNoTracking()
+                    .Where(a => a.Status != CanonicalAlbumStatus.Fetched
+                        && (a.Status == CanonicalAlbumStatus.Pending
+                            || a.NextRetryAfterUtc == null
+                            || a.NextRetryAfterUtc <= now
+                            || a.FetchedAtUtc < changedAt))
+                : db.CanonicalAlbums.AsNoTracking()
+                    .Where(a => a.Status != CanonicalAlbumStatus.Fetched
+                        && (a.Status == CanonicalAlbumStatus.Pending
+                            || a.NextRetryAfterUtc == null
+                            || a.NextRetryAfterUtc <= now)))
+                .Where(a => ownerSongs.Any(s =>
+                    s.NormalizedArtistKey == a.ArtistKey && s.NormalizedAlbumKey == a.AlbumKey))
+                .OrderBy(a => a.Id)
+                .Select(a => new { a.Id, a.ArtistKey, a.AlbumKey })
+                .Take(retryBudget)
+                .ToListAsync(ct)
+            : [];
+
+        // 3. Up to batchSize Fetched rows whose ValidationSignature is null or outdated and that still
+        //    have at least one matched owner song.
+        var unvalidated = await db.CanonicalAlbums
+            .AsNoTracking()
+            .Where(a => a.Status == CanonicalAlbumStatus.Fetched
+                && (a.ValidationSignature == null || a.ValidationSignature != currentSignature)
+                && ownerSongs.Any(s =>
+                    s.NormalizedArtistKey == a.ArtistKey && s.NormalizedAlbumKey == a.AlbumKey))
+            .OrderBy(a => a.Id)
+            .Select(a => new UnvalidatedAlbum(a.Id, a.ArtistKey, a.AlbumKey, a.DisplayTitle, a.DisplayArtist))
+            .Take(batchSize)
+            .ToListAsync(ct);
+
+        if (missingKeys.Count == 0 && retryCandidates.Count == 0 && unvalidated.Count == 0)
             return 0;
 
-        logger.LogInformation("Canonical-album sweep: {Count} album(s) to reconcile", toFetch.Count);
+        if (unvalidated.Count > 0)
+            await RetireMismatchedAsync(db, unvalidated, currentSignature, now, ct);
+
+        if (enabledProviders.Count == 0 || (missingKeys.Count == 0 && retryCandidates.Count == 0))
+            return 0;
+
+        var toFetchKeys = new List<(string ArtistKey, string AlbumKey)>(missingKeys.Count + retryCandidates.Count);
+        foreach (var k in missingKeys)
+            toFetchKeys.Add((k.ArtistKey, k.AlbumKey));
+        foreach (var r in retryCandidates)
+            toFetchKeys.Add((r.ArtistKey, r.AlbumKey));
+
+        var songsByKey = await LoadSongHintsByKeyAsync(db, toFetchKeys, ct);
+
+        Dictionary<(string ArtistKey, string AlbumKey), CanonicalAlbum> existingByKey;
+        if (retryCandidates.Count > 0)
+        {
+            var retryIds = retryCandidates.Select(r => r.Id).ToList();
+            var existing = await db.CanonicalAlbums
+                .Include(a => a.Tracks)
+                .Where(a => retryIds.Contains(a.Id))
+                .ToListAsync(ct);
+            existingByKey = existing.ToDictionary(a => (a.ArtistKey, a.AlbumKey));
+        }
+        else
+        {
+            existingByKey = [];
+        }
+
+        logger.LogInformation("Canonical-album sweep: {Count} album(s) to reconcile", toFetchKeys.Count);
         var fetched = 0;
 
-        foreach (var group in toFetch)
+        foreach (var key in toFetchKeys)
         {
             ct.ThrowIfCancellationRequested();
 
-            var members = group.ToList();
+            if (!songsByKey.TryGetValue(key, out var members) || members.Count == 0)
+                continue;
+
             var query = BuildQuery(members);
-            var row = existingByKey.GetValueOrDefault(group.Key);
+            var row = existingByKey.GetValueOrDefault(key);
 
             var ownedTitles = OwnedTitles(members);
             var candidates = (await GatherCandidatesAsync(enabledProviders, query, ct))
@@ -168,12 +216,12 @@ public sealed class CanonicalAlbumFetchService(
 
             if (reconciled is null)
             {
-                UpsertFailure(db, ref row, group.Key, CanonicalAlbumStatus.NotFound,
+                UpsertFailure(db, ref row, key, CanonicalAlbumStatus.NotFound,
                     opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null, now);
             }
             else
             {
-                UpsertReconciled(db, ref row, group.Key, query, reconciled, now);
+                UpsertReconciled(db, ref row, key, query, reconciled, currentSignature, now);
                 fetched++;
             }
 
@@ -181,6 +229,73 @@ public sealed class CanonicalAlbumFetchService(
         }
 
         return fetched;
+    }
+
+    private static IQueryable<SongMetadata> OwnerMatchedAlbumSongs(MusicHoarderDbContext db) =>
+        db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .OnlyLibraryOwner()
+            .Where(s => s.DeletedAtUtc == null
+                && !s.IsSynthetic
+                && s.EnrichmentStatus == EnrichmentStatus.Matched
+                && s.NormalizedArtistKey != null && s.NormalizedArtistKey != ""
+                && s.NormalizedAlbumKey != null && s.NormalizedAlbumKey != "");
+
+    private static async Task<Dictionary<(string ArtistKey, string AlbumKey), List<(SongHint Hint, string? ArtistRaw, string Album)>>>
+        LoadSongHintsByKeyAsync(
+            MusicHoarderDbContext db,
+            IReadOnlyCollection<(string ArtistKey, string AlbumKey)> keys,
+            CancellationToken ct)
+    {
+        if (keys.Count == 0)
+            return [];
+
+        var pairSet = keys.ToHashSet();
+        var artistKeys = pairSet.Select(k => k.ArtistKey).Distinct().ToList();
+        var albumKeys = pairSet.Select(k => k.AlbumKey).Distinct().ToList();
+
+        var rows = await OwnerMatchedAlbumSongs(db)
+            .Where(s => artistKeys.Contains(s.NormalizedArtistKey!) && albumKeys.Contains(s.NormalizedAlbumKey!))
+            .Select(s => new
+            {
+                ArtistKey = s.NormalizedArtistKey!,
+                AlbumKey = s.NormalizedAlbumKey!,
+                s.AlbumArtist,
+                s.Artist,
+                s.Album,
+                s.Title,
+                s.AcquisitionIntent,
+                s.MusicBrainzReleaseId,
+                s.SpotifyId,
+                s.Isrc,
+            })
+            .ToListAsync(ct);
+
+        var result = new Dictionary<(string ArtistKey, string AlbumKey), List<(SongHint Hint, string? ArtistRaw, string Album)>>();
+        foreach (var r in rows)
+        {
+            var pair = (r.ArtistKey, r.AlbumKey);
+            if (!pairSet.Contains(pair) || string.IsNullOrEmpty(r.Album))
+                continue;
+
+            var artistRaw = r.AlbumArtist ?? r.Artist;
+            if (string.IsNullOrWhiteSpace(artistRaw))
+                continue;
+
+            if (!result.TryGetValue(pair, out var list))
+            {
+                list = [];
+                result[pair] = list;
+            }
+
+            var hint = new SongHint(
+                r.AlbumArtist, r.Artist, r.Album, r.Title, r.AcquisitionIntent,
+                r.MusicBrainzReleaseId, r.SpotifyId, r.Isrc);
+            list.Add((hint, artistRaw, r.Album));
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -209,42 +324,101 @@ public sealed class CanonicalAlbumFetchService(
     /// it any more, and the retry asks the providers again under the rule. Its display fields stay:
     /// album-fill wishlist items, and the provenance that explains them, still point at the row.
     /// <para>
-    /// Every track counts here, contested or not, because the fetch counts every track of each
-    /// candidate: a stricter test would retire rows the next fetch rebuilds, every retry period. The
-    /// split-album heal asks more of a row before it rewrites an album artist from it.
+    /// Valid rows are stamped with <paramref name="currentSignature"/> so future idle sweeps skip them
+    /// until the match rule version or identity thresholds change. Tracks are loaded only when title
+    /// matches but artist does not (the compilation / featured-artist fallback path).
     /// </para>
     /// </summary>
     private async Task RetireMismatchedAsync(
         MusicHoarderDbContext db,
-        IEnumerable<IGrouping<(string ArtistKey, string AlbumKey), (SongHint Hint, string? ArtistRaw, string Album)>> groups,
-        IReadOnlyDictionary<(string ArtistKey, string AlbumKey), CanonicalAlbum> existingByKey,
+        IReadOnlyList<UnvalidatedAlbum> unvalidated,
+        string currentSignature,
         DateTime now,
         CancellationToken ct)
     {
         var opts = options.Value;
-        var retired = 0;
-        foreach (var group in groups)
+        var keys = unvalidated.Select(u => (u.ArtistKey, u.AlbumKey)).ToList();
+        var songsByKey = await LoadSongHintsByKeyAsync(db, keys, ct);
+
+        var validIds = new List<int>();
+        var mismatched = new List<(UnvalidatedAlbum Album, AlbumQuery Query)>();
+        var needsTrackCheck = new List<(UnvalidatedAlbum Album, AlbumQuery Query, List<string?> OwnedTitles)>();
+
+        foreach (var item in unvalidated)
         {
-            CanonicalAlbum? row = existingByKey.GetValueOrDefault(group.Key);
-            if (row is not { Status: CanonicalAlbumStatus.Fetched })
+            if (!songsByKey.TryGetValue((item.ArtistKey, item.AlbumKey), out var members) || members.Count == 0)
                 continue;
 
-            var query = BuildQuery(group.ToList());
-            if (CanonicalAlbumMatch.IsSameAlbum(
-                    query.Album, query.AlbumArtist, OwnedTitles(group),
-                    row.DisplayTitle, row.DisplayArtist, row.Tracks.Select(t => t.Title),
-                    opts.IdentityTitleThreshold, opts.IdentityArtistThreshold))
+            var query = BuildQuery(members);
+            if (!CanonicalAlbumMatch.TitleMatches(query.Album, item.DisplayTitle, opts.IdentityTitleThreshold))
+            {
+                mismatched.Add((item, query));
+                continue;
+            }
+
+            if (CanonicalAlbumMatch.SameArtist(query.AlbumArtist, item.DisplayArtist, opts.IdentityArtistThreshold))
+            {
+                validIds.Add(item.Id);
+                continue;
+            }
+
+            needsTrackCheck.Add((item, query, OwnedTitles(members)));
+        }
+
+        if (needsTrackCheck.Count > 0)
+        {
+            var checkIds = needsTrackCheck.Select(x => x.Album.Id).ToList();
+            var trackRows = await db.CanonicalAlbumTracks
+                .AsNoTracking()
+                .Where(t => checkIds.Contains(t.CanonicalAlbumId))
+                .Select(t => new { t.CanonicalAlbumId, t.Title })
+                .ToListAsync(ct);
+
+            var titlesByAlbumId = trackRows
+                .GroupBy(t => t.CanonicalAlbumId)
+                .ToDictionary(g => g.Key, g => g.Select(t => (string?)t.Title).ToList());
+
+            foreach (var (item, query, ownedTitles) in needsTrackCheck)
+            {
+                var candidateTitles = titlesByAlbumId.GetValueOrDefault(item.Id) ?? [];
+                if (CanonicalAlbumMatch.SharesATrack(query.Album, ownedTitles, candidateTitles, opts.IdentityTitleThreshold))
+                    validIds.Add(item.Id);
+                else
+                    mismatched.Add((item, query));
+            }
+        }
+
+        if (validIds.Count == 0 && mismatched.Count == 0)
+            return;
+
+        var idsToUpdate = validIds.Concat(mismatched.Select(m => m.Album.Id)).ToList();
+        var rowsById = await db.CanonicalAlbums
+            .Where(a => idsToUpdate.Contains(a.Id))
+            .ToDictionaryAsync(a => a.Id, ct);
+
+        var changed = 0;
+        foreach (var id in validIds)
+        {
+            if (!rowsById.TryGetValue(id, out var row))
+                continue;
+            row.ValidationSignature = currentSignature;
+            changed++;
+        }
+
+        foreach (var (item, query) in mismatched)
+        {
+            if (!rowsById.TryGetValue(item.Id, out var row))
                 continue;
 
             logger.LogInformation(
                 "Retiring the canonical album for {Artist} - {Album}: it was {DisplayArtist} - {DisplayTitle}, a different album",
                 query.AlbumArtist, query.Album, row.DisplayArtist, row.DisplayTitle);
-            UpsertFailure(db, ref row, group.Key, CanonicalAlbumStatus.NotFound,
+            UpsertFailure(db, ref row, (item.ArtistKey, item.AlbumKey), CanonicalAlbumStatus.NotFound,
                 opts.CanonicalAlbumNotFoundRetryDays > 0 ? now.AddDays(opts.CanonicalAlbumNotFoundRetryDays) : null, now);
-            retired++;
+            changed++;
         }
 
-        if (retired > 0)
+        if (changed > 0)
             await db.SaveChangesAsync(ct);
     }
 
@@ -299,7 +473,7 @@ public sealed class CanonicalAlbumFetchService(
 
     private static void UpsertReconciled(
         MusicHoarderDbContext db, ref CanonicalAlbum? existing, (string ArtistKey, string AlbumKey) key,
-        AlbumQuery query, AlbumTracklistReconciler.ReconciledTracklist r, DateTime now)
+        AlbumQuery query, AlbumTracklistReconciler.ReconciledTracklist r, string validationSignature, DateTime now)
     {
         var row = existing;
         if (row is null)
@@ -324,6 +498,7 @@ public sealed class CanonicalAlbumFetchService(
         row.Status = CanonicalAlbumStatus.Fetched;
         row.FetchedAtUtc = now;
         row.NextRetryAfterUtc = null;
+        row.ValidationSignature = validationSignature;
 
         foreach (var t in r.Tracks)
         {
@@ -358,9 +533,10 @@ public sealed class CanonicalAlbumFetchService(
         row.Status = status;
         row.FetchedAtUtc = checkedAt;
         row.NextRetryAfterUtc = nextRetry;
+        row.ValidationSignature = null;
     }
 
-    private static bool NeedsFetch(CanonicalAlbum? row, DateTime now, DateTime? sourcesChangedAt)
+    internal static bool NeedsFetch(CanonicalAlbum? row, DateTime now, DateTime? sourcesChangedAt)
     {
         if (row is null) return true;
         return row.Status switch
@@ -383,6 +559,13 @@ public sealed class CanonicalAlbumFetchService(
             return false;
         }
     }
+
+    private sealed record UnvalidatedAlbum(
+        int Id,
+        string ArtistKey,
+        string AlbumKey,
+        string? DisplayTitle,
+        string? DisplayArtist);
 
     private sealed record SongHint(
         string? AlbumArtist,

@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
 import {
+  applyLibraryFeedPlayStats,
   availableLibraryFilters,
   buildLibraryFeed,
+  buildLibraryFeedBase,
+  buildLibraryPinned,
   queryLibraryFeed,
+  queryLibraryItems,
+  queryLibraryPinned,
   readLibrarySort,
   readLibraryViewMode,
   summarizeScannedLocalFiles,
@@ -421,5 +426,230 @@ describe('artist signals', () => {
     const alice = feed.items.find((i) => i.kind === 'artist' && i.title === 'Alice');
     expect(alice?.hasLocal).toBe(true);
     expect(alice?.lastPlayedAtMs).toBe(Date.parse('2026-03-01T00:00:00Z'));
+  });
+});
+
+describe('buildLibraryFeedBase + incremental overlays', () => {
+  const s1 = song({
+    id: 1,
+    artist: 'Neon Harbor',
+    albumArtist: 'Neon Harbor',
+    album: 'Midnight Transit',
+    likedAtUtc: '2026-02-01T10:00:00Z',
+    spotifyLikedAtUtc: '2026-01-20T10:00:00Z',
+    lastPlayedAtUtc: '2026-03-10T12:00:00Z',
+    playCount: 5,
+    originKind: 'Downloaded'
+  });
+  const s2 = song({
+    id: 2,
+    artist: 'Kestrel Bay feat. Neon Harbor',
+    artists: 'Kestrel Bay;Neon Harbor',
+    albumArtist: 'Kestrel Bay',
+    album: 'Paper Satellites',
+    likedAtUtc: null,
+    lastPlayedAtUtc: '2026-03-12T08:00:00Z',
+    playCount: 3,
+    originKind: 'Scanned',
+    enrichmentStatus: 'Enriched'
+  });
+  const s3 = song({
+    id: 3,
+    artist: 'Kestrel Bay',
+    albumArtist: 'Kestrel Bay',
+    album: 'Tape Sketches',
+    originKind: 'Scanned',
+    enrichmentStatus: 'NeedsReview',
+    isBuilt: false
+  });
+  const s4 = song({
+    id: 4,
+    artist: 'Björk',
+    albumArtist: 'Björk',
+    album: 'Homogenic',
+    lastPlayedAtUtc: null,
+    playCount: 0,
+    originKind: 'Downloaded'
+  });
+
+  const albums: AlbumSummary[] = [
+    album({
+      key: '/music/neon-harbor/midnight-transit',
+      title: 'Midnight Transit',
+      artist: 'Neon Harbor',
+      addedAtUtc: '2026-01-15T00:00:00Z',
+      songs: [s1]
+    }),
+    album({
+      key: '/music/kestrel-bay/paper-satellites',
+      title: 'Paper Satellites',
+      artist: 'Kestrel Bay',
+      addedAtUtc: '2026-02-20T00:00:00Z',
+      songs: [s2]
+    }),
+    album({
+      key: '/music/bjork/homogenic',
+      title: 'Homogenic',
+      artist: 'Björk',
+      addedAtUtc: '2026-03-01T00:00:00Z',
+      songs: [s4]
+    })
+  ];
+
+  const artists: GroupSummary[] = [
+    artist({ key: 'Neon Harbor', label: 'Neon Harbor', albumCount: 1 }),
+    artist({ key: 'Kestrel Bay', label: 'Kestrel Bay', albumCount: 2 }),
+    artist({ key: 'Björk', label: 'Björk', albumCount: 1 })
+  ];
+
+  const playlists: LibraryPlaylist[] = [
+    playlist({
+      id: 10,
+      name: 'Late Night Focus',
+      songIds: [1, 2],
+      updatedAtUtc: '2026-03-05T00:00:00Z'
+    }),
+    playlist({
+      id: 11,
+      name: 'Midnight Grooves',
+      source: {
+        id: 50,
+        type: 'spotifyPlaylist',
+        name: 'Midnight Grooves',
+        autoSync: true,
+        lastSyncedAtUtc: '2026-03-11T00:00:00Z'
+      },
+      songIds: [4],
+      updatedAtUtc: '2026-03-11T00:00:00Z'
+    })
+  ];
+
+  const songsById = new Map<number, ApiSong>([
+    [1, s1],
+    [2, s2],
+    [3, s3],
+    [4, s4]
+  ]);
+
+  it('produces bit-for-bit identical output to buildLibraryFeed across admin/friend modes, likes, and plays', () => {
+    const playOverrides = new Map([
+      [1, { playCount: 6, lastPlayedAtUtc: '2026-03-15T18:00:00Z' }],
+      [2, { playCount: 4, lastPlayedAtUtc: '2026-03-16T09:00:00Z' }]
+    ]);
+    const likeOverrides = new Map<number, string | null>([
+      [1, null],
+      [2, '2026-03-16T10:00:00Z'],
+      [4, '2026-03-16T11:00:00Z']
+    ]);
+
+    const likedAtOf = (s: ApiSong) =>
+      likeOverrides.has(s.id) ? likeOverrides.get(s.id) : (s.likedAtUtc ?? null);
+    const playStatsOf = (s: ApiSong) => playOverrides.get(s.id) ?? defaultPlayStats(s);
+
+    for (const isAdmin of [true, false]) {
+      const trackListSongs = isAdmin ? [s1, s2, s3, s4] : [s1, s2, s4];
+      const expected = buildLibraryFeed({
+        isAdmin,
+        trackListSongs,
+        albums,
+        artists,
+        playlists,
+        songsById,
+        playStatsOf,
+        likedAtOf
+      });
+
+      const base = buildLibraryFeedBase({
+        isAdmin,
+        trackListSongs,
+        albums,
+        artists,
+        playlists,
+        songsById
+      });
+      const likedCount = trackListSongs.filter((s) => Boolean(likedAtOf(s))).length;
+      const actual = {
+        pinned: buildLibraryPinned(base, likedCount),
+        items: applyLibraryFeedPlayStats(base, playOverrides),
+        localTrackCount: base.localTrackCount,
+        localNeedsReviewCount: base.localNeedsReviewCount,
+        likedCount,
+        hasSynced: base.hasSynced
+      };
+
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it('builds a complete reverse index and updates only affected collection items on play', () => {
+    const base = buildLibraryFeedBase({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById
+    });
+
+    // s1 is in Midnight Transit, artist Neon Harbor, playlist 10, and Spotify Liked.
+    expect([...(base.songToCollectionIds.get(1) ?? [])].sort()).toEqual([
+      'album:/music/neon-harbor/midnight-transit',
+      'artist:Neon Harbor',
+      'playlist:10',
+      'virtual:spotify-liked'
+    ]);
+    // s2 is in Paper Satellites, credited to both Kestrel Bay and guest Neon Harbor, and playlist 10.
+    expect([...(base.songToCollectionIds.get(2) ?? [])].sort()).toEqual([
+      'album:/music/kestrel-bay/paper-satellites',
+      'artist:Kestrel Bay',
+      'artist:Neon Harbor',
+      'playlist:10'
+    ]);
+
+    // Empty play overlay returns the exact base.items reference.
+    expect(applyLibraryFeedPlayStats(base, new Map())).toBe(base.items);
+
+    // Playing s4 only updates Homogenic, Björk, and playlist 11; all other items keep identity.
+    const playedAt = '2026-04-01T12:00:00Z';
+    const nextItems = applyLibraryFeedPlayStats(
+      base,
+      new Map([[4, { playCount: 1, lastPlayedAtUtc: playedAt }]])
+    );
+    expect(nextItems).not.toBe(base.items);
+    const affected = new Set(['album:/music/bjork/homogenic', 'artist:Björk', 'playlist:11']);
+    for (let i = 0; i < base.items.length; i++) {
+      if (affected.has(base.items[i].id)) {
+        expect(nextItems[i].lastPlayedAtMs).toBe(Date.parse(playedAt));
+      } else {
+        expect(nextItems[i]).toBe(base.items[i]);
+      }
+    }
+  });
+
+  it('split queryLibraryPinned and queryLibraryItems match queryLibraryFeed', () => {
+    const feed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: defaultPlayStats
+    });
+
+    const cases = [
+      { filter: null, sort: 'recents', query: '' },
+      { filter: 'playlists', sort: 'added', query: '' },
+      { filter: 'local', sort: 'alphabetical', query: '' },
+      { filter: null, sort: 'recents', query: 'bjork' },
+      { filter: null, sort: 'recents', query: 'watched' }
+    ] as const;
+
+    for (const opts of cases) {
+      const combined = queryLibraryFeed(feed, opts);
+      const pinned = queryLibraryPinned(feed.pinned, opts);
+      const items = queryLibraryItems(feed.items, opts);
+      expect({ pinned, items, totalCount: pinned.length + items.length }).toEqual(combined);
+    }
   });
 });

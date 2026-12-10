@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261210071953_AddLyricsLineTiming")]
-partial class _20261210071953_AddLyricsLineTiming
+[Migration("20261210175551_AddLyricsLineTiming")]
+partial class _20261210175551_AddLyricsLineTiming
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -612,6 +612,9 @@ partial class _20261210071953_AddLyricsLineTiming
                 b.Property<bool>("TrackCountContested")
                     .HasColumnType("boolean");
 
+                b.Property<string>("ValidationSignature")
+                    .HasColumnType("text");
+
                 b.Property<int?>("Year")
                     .HasColumnType("integer");
 
@@ -621,6 +624,8 @@ partial class _20261210071953_AddLyricsLineTiming
                     .IsUnique();
 
                 b.HasIndex("Status", "NextRetryAfterUtc");
+
+                b.HasIndex("Status", "ValidationSignature");
 
                 b.ToTable("CanonicalAlbums");
             });
