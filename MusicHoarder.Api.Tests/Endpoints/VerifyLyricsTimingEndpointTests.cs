@@ -97,6 +97,42 @@ public class VerifyLyricsTimingEndpointTests : IDisposable
         Assert.Equal(heard, (await db.Songs.AsNoTracking().SingleAsync()).LyricsSyncStatus);
     }
 
+    [Theory]
+    [InlineData(LyricsSyncStatus.Ok, 1)]
+    [InlineData(LyricsSyncStatus.Unverifiable, 1)]
+    [InlineData(LyricsSyncStatus.Corrected, 0)]
+    public async Task without_a_listen_a_heard_verdict_is_not_replaced_by_a_free_suspect(LyricsSyncStatus heard, int probeAttempts)
+    {
+        // Lines run past the end of the track, so the free checks alone say Suspect. The audio already settled
+        // these lines; arithmetic must not undo that, nor queue a probed row for a paid re-sync.
+        await using var db = NewContext();
+        var song = AddSong(db);
+        song.DurationSeconds = 30;
+        song.LyricsSyncStatus = heard;
+        song.LyricsSyncProbeAttempts = probeAttempts;
+        await db.SaveChangesAsync();
+        Assert.Equal(LyricsSyncStatus.Suspect, LyricsTimingValidator.Check(song).Status);
+
+        var body = await VerifyAsync(db, song, probeOn: false);
+
+        Assert.Equal(heard.ToString(), body.GetProperty("LyricsSyncStatus").GetString());
+        Assert.Equal(heard, (await db.Songs.AsNoTracking().SingleAsync()).LyricsSyncStatus);
+    }
+
+    [Fact]
+    public async Task a_repair_kept_without_a_listen_is_not_reported_as_new()
+    {
+        await using var db = NewContext();
+        var song = AddSong(db);
+        song.LyricsSyncStatus = LyricsSyncStatus.Corrected;
+        await db.SaveChangesAsync();
+
+        var body = await VerifyAsync(db, song, probeOn: false);
+
+        Assert.Equal("Corrected", body.GetProperty("LyricsSyncStatus").GetString());
+        Assert.False(body.GetProperty("Repaired").GetBoolean());
+    }
+
     private static async Task<JsonElement> VerifyAsync(
         MusicHoarderDbContext db, SongMetadata song, bool probeOn, ILyricsTranscriptionService? transcriber = null)
     {

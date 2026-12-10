@@ -606,8 +606,9 @@ public sealed partial class LyricsTimingCheckService(
     /// measured for them. Nor is it saved on a song deleted meanwhile. Returns whether it was saved. Every
     /// timing verdict is saved here: the free pass, the probe sweep and the "verify timing" button.
     ///
-    /// The free checks' <see cref="LyricsSyncStatus.Plausible"/> never replaces a verdict a probe heard: "nothing
-    /// provably wrong" says less about the same lines than an Ok, a shift or a drift the audio showed.
+    /// The free checks' verdict never replaces one a probe heard on the same lines, whatever it says: a Plausible
+    /// says less than what the audio showed, and a Suspect or Unverifiable from arithmetic alone would undo a
+    /// heard Ok or shift (and a free Suspect on a probed row would queue it for a paid re-sync).
     /// </summary>
     internal static Task<bool> SaveTimingVerdictAsync(
         MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
@@ -616,7 +617,7 @@ public sealed partial class LyricsTimingCheckService(
         {
             if (song.IsDeleted || song.SyncedLyrics != checkedLrc)
                 return false;
-            if (free is not null && !(free.Status == LyricsSyncStatus.Plausible && song.LyricsSyncHeard))
+            if (free is not null && !song.LyricsSyncHeard)
                 song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
             if (probe is not null)
             {

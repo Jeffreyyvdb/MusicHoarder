@@ -844,8 +844,9 @@ public static class SongsEndpoints
             song.LyricsSyncConfidence,
             song.LyricsSyncCheckedAtUtc,
             LyricsProvenance = song.LyricsProvenance.ToString(),
-            // The caller reloads the lyrics when this is true — a repair rewrote every timestamp.
-            Repaired = song.LyricsSyncStatus == LyricsSyncStatus.Corrected,
+            // The caller reloads the lyrics when this is true — this request's probe rewrote every timestamp.
+            // An earlier repair kept without a listen is not news.
+            Repaired = probeResult is { Status: LyricsSyncStatus.Corrected } && song.LyricsSyncStatus == LyricsSyncStatus.Corrected,
             // False means the verdict came from the free checks alone and cost nothing.
             UsedAi = probed,
             // True when the AI listen was wanted but could not run right now (provider rate limit, or the
