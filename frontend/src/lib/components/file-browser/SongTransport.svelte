@@ -5,6 +5,10 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
+  import {
+    formatSpeedLabel,
+    PLAYBACK_SPEED_OPTIONS
+  } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import Scrubber from './Scrubber.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import {
@@ -87,9 +91,6 @@
     isActive ? canShuffle && playerStore.shuffle : Boolean(onShuffleToggle && shuffleActive)
   );
 
-  // Playback-speed presets (pitch-preserved — for singing/playing along, the slow end is
-  // deliberately finer-grained than the fast end).
-  const speedOptions = [0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5];
   // Not while the music plays on another device: the speed is this device's own (see
   // `playerStore.speedAdjustable`).
   const showSpeed = $derived(
@@ -113,10 +114,6 @@
     const s = Math.floor(seconds % 60);
     return `${m}:${s.toString().padStart(2, '0')}`;
   }
-
-  function speedLabel(rate: number): string {
-    return rate === 1 ? 'Normal' : `${rate}×`;
-  }
 </script>
 
 {#snippet speedMenu()}
@@ -135,7 +132,7 @@
               ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
               : 'bg-primary/15 text-primary'
           )}
-          aria-label={`Playback speed, ${speedLabel(playerStore.playbackRate)}`}
+          aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
           title="Playback speed"
         >
           {playerStore.playbackRate}×
@@ -152,9 +149,9 @@
         value={String(playerStore.playbackRate)}
         onValueChange={(v) => playerStore.setPlaybackRate(Number(v))}
       >
-        {#each speedOptions as rate (rate)}
+        {#each PLAYBACK_SPEED_OPTIONS as rate (rate)}
           <DropdownMenu.RadioItem value={String(rate)} class="tabular-nums">
-            {speedLabel(rate)}
+            {formatSpeedLabel(rate)}
           </DropdownMenu.RadioItem>
         {/each}
       </DropdownMenu.RadioGroup>

@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { Airplay, ChevronRight, CircleCheck, ListMusic, Plus } from '@lucide/svelte';
+  import { ChevronRight, CircleCheck, ListMusic, Plus } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
+  import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
   import NowPlayingLayout, {
     type QueuePreviewEntry
   } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
@@ -110,17 +111,7 @@
 
 {#snippet bottomRow()}
   <div class="flex items-center justify-evenly" data-mh-rocker>
-    {#if playerStore.airPlayAvailable && isLoaded}
-      <button
-        type="button"
-        class="text-muted-foreground focus-visible:ring-ring flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
-        aria-label="AirPlay"
-        title="AirPlay"
-        onclick={() => playerStore.showAirPlayPicker()}
-      >
-        <Airplay class="size-[22px]" />
-      </button>
-    {/if}
+    <AirPlayButton visible={isLoaded} />
     {#if queueAvailable}
       {@const active = stage === 'queue'}
       <button

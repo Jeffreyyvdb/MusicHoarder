@@ -1,17 +1,12 @@
 <script lang="ts">
-  import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import {
     Disc3,
-    Ellipsis,
     ExternalLink,
     EyeOff,
-    Film,
     Flag,
-    Gauge,
     GitCompareArrows,
     ListPlus,
     Loader2,
-    MessageSquareQuote,
     MicVocal,
     RefreshCw,
     Send,
@@ -22,16 +17,16 @@
     UserPlus
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
-  import type { AiLyrics, LyricsViewMode } from '#lib/lyrics/ai-lyrics.svelte.ts';
+  import type { AiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
-  import { playerStore } from '#lib/stores/player.svelte.ts';
-  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
-  import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
   import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import LyricsSubmenu from './LyricsSubmenu.svelte';
+  import NowPlayingMoreMenuShell from './NowPlayingMoreMenuShell.svelte';
+  import PlaybackSpeedSubmenu from './PlaybackSpeedSubmenu.svelte';
+  import VideoSubmenu from './VideoSubmenu.svelte';
   import { videoProblem, type SongVideo } from './song-video.svelte';
 
   /**
@@ -99,8 +94,6 @@
     class: className
   }: Props = $props();
 
-  const speedOptions = [0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5];
-
   const recheckLabel = $derived(
     lrclibDoc.hasAny ? 'Look for synced lyrics' : 'Search for lyrics again'
   );
@@ -133,245 +126,160 @@
   }
 </script>
 
-<DropdownMenu.Root {onOpenChange}>
-  <DropdownMenu.Trigger>
-    {#snippet child({ props })}
-      <Button
-        {...props}
-        variant="ghost"
-        size="icon"
-        class={cn(
-          'group/more size-11 shrink-0 rounded-full hover:bg-transparent aria-expanded:bg-transparent',
-          className
-        )}
-        aria-label="More"
-      >
-        <span
-          class="bg-secondary group-hover/more:bg-secondary-hover flex size-8 items-center justify-center rounded-full transition-colors"
-        >
-          <Ellipsis class="size-5" />
-        </span>
-      </Button>
-    {/snippet}
-  </DropdownMenu.Trigger>
-  <!-- Now Playing's media appearance (dark whatever the app theme; none under the hardware skin). z-[70]:
-       above the overlay's z-60. -->
-  <DropdownMenu.Content align="end" class={['z-[70] min-w-56', mediaAppearance()]}>
-    <DropdownMenu.Group>
-      <DropdownMenu.Item onSelect={onAddToPlaylist}>
-        <ListPlus />
-        Add to playlist…
-      </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => onGo(albumHref)}>
-        <Disc3 />
-        Go to album
-      </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => onGo(artistHref)}>
-        <MicVocal />
-        Go to artist
-      </DropdownMenu.Item>
-    </DropdownMenu.Group>
+<NowPlayingMoreMenuShell {onOpenChange} class={className}>
+  <DropdownMenu.Group>
+    <DropdownMenu.Item onSelect={onAddToPlaylist}>
+      <ListPlus />
+      Add to playlist…
+    </DropdownMenu.Item>
+    <DropdownMenu.Item onSelect={() => onGo(albumHref)}>
+      <Disc3 />
+      Go to album
+    </DropdownMenu.Item>
+    <DropdownMenu.Item onSelect={() => onGo(artistHref)}>
+      <MicVocal />
+      Go to artist
+    </DropdownMenu.Item>
+  </DropdownMenu.Group>
 
-    {#if isOwner}
-      <DropdownMenu.Separator />
-      <DropdownMenu.Group>
-        <DropdownMenu.Item onSelect={shareSong}>
-          <Share />
-          Share link…
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={() => sendTo.show(sendToSong(song, { nested: true }))}>
-          <Send />
-          Send to…
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={onShareWithFriend}>
-          <UserPlus />
-          Share with a friend…
-        </DropdownMenu.Item>
-      </DropdownMenu.Group>
-    {/if}
-
+  {#if isOwner}
     <DropdownMenu.Separator />
     <DropdownMenu.Group>
-      <DropdownMenu.Sub>
-        <DropdownMenu.SubTrigger>
-          <MessageSquareQuote />
-          Lyrics
-        </DropdownMenu.SubTrigger>
-        <DropdownMenu.SubContent class="min-w-56">
-          {#if ai.hasTranslation && !ai.comparing}
-            <DropdownMenu.RadioGroup
-              value={ai.lyricsView}
-              onValueChange={(v) => {
-                ai.setLyricsView(v as LyricsViewMode);
-                onShowLyrics();
-              }}
-            >
-              <DropdownMenu.RadioItem value="original">Show original</DropdownMenu.RadioItem>
-              <DropdownMenu.RadioItem value="pronunciation">Pronunciation</DropdownMenu.RadioItem>
-              <DropdownMenu.RadioItem value="translation">Translation</DropdownMenu.RadioItem>
-            </DropdownMenu.RadioGroup>
-            <DropdownMenu.Separator />
-          {/if}
-          {#if viewerDoc.canToggleSynced}
-            <DropdownMenu.RadioGroup
-              value={viewerDoc.showSynced ? 'synced' : 'plain'}
-              onValueChange={(v) => {
-                viewerDoc.setShowSynced(v === 'synced');
-                onShowLyrics();
-              }}
-            >
-              <DropdownMenu.RadioItem value="synced">Synced</DropdownMenu.RadioItem>
-              <DropdownMenu.RadioItem value="plain">Plain</DropdownMenu.RadioItem>
-            </DropdownMenu.RadioGroup>
-            <DropdownMenu.Separator />
-          {/if}
-          {#if canPickSource}
-            <DropdownMenu.RadioGroup
-              value={ai.preferredSource}
-              onValueChange={(v) =>
-                void ai.setPreferred(v === 'transcribed' ? 'transcribed' : 'lrclib')}
-            >
-              <DropdownMenu.RadioItem value="lrclib" disabled={ai.preferSaving}>
-                Source: {lrclibDoc.sourceLabel}
-              </DropdownMenu.RadioItem>
-              <DropdownMenu.RadioItem value="transcribed" disabled={ai.preferSaving}>
-                Source: AI-synced
-              </DropdownMenu.RadioItem>
-            </DropdownMenu.RadioGroup>
-            <DropdownMenu.Separator />
-          {/if}
-          {#if canPickSource}
-            <DropdownMenu.Item onSelect={onCompare}>
-              <GitCompareArrows />
-              Compare versions…
-            </DropdownMenu.Item>
-          {/if}
-          {#if ai.canEnhance}
-            <DropdownMenu.Item disabled={ai.enhanceBusy} onSelect={onEnhance}>
-              {#if ai.enhanceBusy}<Loader2 class="animate-spin" />{:else}<Sparkles />{/if}
-              {ai.enhanceBusy ? 'Improving with AI…' : `${ai.enhanceLabel}…`}
-            </DropdownMenu.Item>
-          {/if}
-          {#if canCheckTiming}
-            <DropdownMenu.Item
-              disabled={lrclibDoc.verifyState === 'checking'}
-              onSelect={() => {
-                onShowLyrics();
-                void lrclibDoc.verifyTiming();
-              }}
-            >
-              <Timer />
-              Check timing
-            </DropdownMenu.Item>
-          {/if}
-          {#if canRecheck}
-            <DropdownMenu.Item
-              disabled={lrclibDoc.recheckState === 'checking'}
-              onSelect={() => {
-                onShowLyrics();
-                void lrclibDoc.recheck();
-              }}
-            >
-              <RefreshCw />
-              {recheckLabel}
-            </DropdownMenu.Item>
-          {/if}
-          {#if lrclibUrl}
-            <DropdownMenu.Item>
-              {#snippet child({ props })}
-                <a {...props} href={lrclibUrl} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink />
-                  View on {lrclibDoc.sourceLabel}
-                </a>
-              {/snippet}
-            </DropdownMenu.Item>
-          {/if}
-        </DropdownMenu.SubContent>
-      </DropdownMenu.Sub>
-
-      {#if showVideoMenu}
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            <Film />
-            Music video
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="min-w-56">
-            {#if problem}
-              <DropdownMenu.Label
-                class={cn(
-                  'text-footnote font-normal',
-                  problem.tone === 'destructive' ? 'text-destructive-text' : 'text-muted-foreground'
-                )}
-              >
-                {problem.text}
-              </DropdownMenu.Label>
-            {:else if !video.info && isOwner}
-              <DropdownMenu.Label class="text-footnote text-muted-foreground font-normal">
-                No video attached
-              </DropdownMenu.Label>
-            {/if}
-            {#if video.playable}
-              <DropdownMenu.CheckboxItem
-                checked={videoBackdropPrefs.enabled}
-                onCheckedChange={(v) => videoBackdropPrefs.setEnabled(v)}
-              >
-                Show as background
-              </DropdownMenu.CheckboxItem>
-              <DropdownMenu.CheckboxItem
-                checked={shortcutPrefs.enabled}
-                onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
-              >
-                Single-key shortcuts
-              </DropdownMenu.CheckboxItem>
-            {/if}
-            {#if isOwner}
-              <DropdownMenu.Item onSelect={onManageVideo}>
-                <Settings2 />
-                Manage video…
-              </DropdownMenu.Item>
-            {/if}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-      {/if}
-
-      <!-- This device's speed, which is not what anyone hears while another device plays. -->
-      {#if playerStore.speedAdjustable}
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            <Gauge />
-            Playback speed
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="min-w-44">
-            <DropdownMenu.RadioGroup
-              value={String(playerStore.playbackRate)}
-              onValueChange={(v) => playerStore.setPlaybackRate(Number(v))}
-            >
-              {#each speedOptions as rate (rate)}
-                <DropdownMenu.RadioItem value={String(rate)} class="tabular-nums">
-                  {rate === 1 ? 'Normal' : `${rate}×`}
-                </DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-      {/if}
-
-      {#if isCurrent}
-        <DropdownMenu.Item onSelect={onHidePlayer}>
-          <EyeOff />
-          Hide player
-        </DropdownMenu.Item>
-      {/if}
+      <DropdownMenu.Item onSelect={shareSong}>
+        <Share />
+        Share link…
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => sendTo.show(sendToSong(song, { nested: true }))}>
+        <Send />
+        Send to…
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={onShareWithFriend}>
+        <UserPlus />
+        Share with a friend…
+      </DropdownMenu.Item>
     </DropdownMenu.Group>
+  {/if}
 
-    {#if canReport}
-      <DropdownMenu.Separator />
-      <DropdownMenu.Group>
-        <DropdownMenu.Item variant="destructive" onSelect={onReport}>
-          <Flag />
-          Report wrong download…
-        </DropdownMenu.Item>
-      </DropdownMenu.Group>
+  <DropdownMenu.Separator />
+  <DropdownMenu.Group>
+    <LyricsSubmenu
+      {viewerDoc}
+      showTranslation={ai.hasTranslation && !ai.comparing}
+      lyricsView={ai.lyricsView}
+      onLyricsViewChange={(v) => ai.setLyricsView(v)}
+      {onShowLyrics}
+    >
+      {#snippet extra()}
+        {#if canPickSource}
+          <DropdownMenu.RadioGroup
+            value={ai.preferredSource}
+            onValueChange={(v) =>
+              void ai.setPreferred(v === 'transcribed' ? 'transcribed' : 'lrclib')}
+          >
+            <DropdownMenu.RadioItem value="lrclib" disabled={ai.preferSaving}>
+              Source: {lrclibDoc.sourceLabel}
+            </DropdownMenu.RadioItem>
+            <DropdownMenu.RadioItem value="transcribed" disabled={ai.preferSaving}>
+              Source: AI-synced
+            </DropdownMenu.RadioItem>
+          </DropdownMenu.RadioGroup>
+          <DropdownMenu.Separator />
+        {/if}
+        {#if canPickSource}
+          <DropdownMenu.Item onSelect={onCompare}>
+            <GitCompareArrows />
+            Compare versions…
+          </DropdownMenu.Item>
+        {/if}
+        {#if ai.canEnhance}
+          <DropdownMenu.Item disabled={ai.enhanceBusy} onSelect={onEnhance}>
+            {#if ai.enhanceBusy}<Loader2 class="animate-spin" />{:else}<Sparkles />{/if}
+            {ai.enhanceBusy ? 'Improving with AI…' : `${ai.enhanceLabel}…`}
+          </DropdownMenu.Item>
+        {/if}
+        {#if canCheckTiming}
+          <DropdownMenu.Item
+            disabled={lrclibDoc.verifyState === 'checking'}
+            onSelect={() => {
+              onShowLyrics();
+              void lrclibDoc.verifyTiming();
+            }}
+          >
+            <Timer />
+            Check timing
+          </DropdownMenu.Item>
+        {/if}
+        {#if canRecheck}
+          <DropdownMenu.Item
+            disabled={lrclibDoc.recheckState === 'checking'}
+            onSelect={() => {
+              onShowLyrics();
+              void lrclibDoc.recheck();
+            }}
+          >
+            <RefreshCw />
+            {recheckLabel}
+          </DropdownMenu.Item>
+        {/if}
+        {#if lrclibUrl}
+          <DropdownMenu.Item>
+            {#snippet child({ props })}
+              <a {...props} href={lrclibUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLink />
+                View on {lrclibDoc.sourceLabel}
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
+      {/snippet}
+    </LyricsSubmenu>
+
+    {#if showVideoMenu}
+      <VideoSubmenu playable={video.playable}>
+        {#snippet before()}
+          {#if problem}
+            <DropdownMenu.Label
+              class={cn(
+                'text-footnote font-normal',
+                problem.tone === 'destructive' ? 'text-destructive-text' : 'text-muted-foreground'
+              )}
+            >
+              {problem.text}
+            </DropdownMenu.Label>
+          {:else if !video.info && isOwner}
+            <DropdownMenu.Label class="text-footnote text-muted-foreground font-normal">
+              No video attached
+            </DropdownMenu.Label>
+          {/if}
+        {/snippet}
+        {#snippet after()}
+          {#if isOwner}
+            <DropdownMenu.Item onSelect={onManageVideo}>
+              <Settings2 />
+              Manage video…
+            </DropdownMenu.Item>
+          {/if}
+        {/snippet}
+      </VideoSubmenu>
     {/if}
-  </DropdownMenu.Content>
-</DropdownMenu.Root>
+
+    <PlaybackSpeedSubmenu />
+
+    {#if isCurrent}
+      <DropdownMenu.Item onSelect={onHidePlayer}>
+        <EyeOff />
+        Hide player
+      </DropdownMenu.Item>
+    {/if}
+  </DropdownMenu.Group>
+
+  {#if canReport}
+    <DropdownMenu.Separator />
+    <DropdownMenu.Group>
+      <DropdownMenu.Item variant="destructive" onSelect={onReport}>
+        <Flag />
+        Report wrong download…
+      </DropdownMenu.Item>
+    </DropdownMenu.Group>
+  {/if}
+</NowPlayingMoreMenuShell>
