@@ -12,7 +12,14 @@ const PUBLIC_ENTRIES = [
   resolve(SRC_ROOT, 'lib/components/landing/ProsePageView.svelte')
 ];
 
-const FORBIDDEN_PACKAGES = ['bits-ui', 'tailwind-merge', 'tailwind-variants'];
+// liquid-glass-svelte is the Glass theme's WebGL engine: the theme is switched on inside the app, so
+// the public pages never draw it and must not ship it.
+const FORBIDDEN_PACKAGES = [
+  'bits-ui',
+  'tailwind-merge',
+  'tailwind-variants',
+  'liquid-glass-svelte'
+];
 
 const FORBIDDEN_INTERNAL_MODULES = [
   'src/lib/utils.ts',

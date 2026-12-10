@@ -1,8 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
-  import { glassSurface } from '#lib/glass/glass.ts';
-  import { panelGlass } from '#lib/glass/surfaces.ts';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { createPrimaryCta } from '#lib/components/landing/cta.svelte.ts';
@@ -45,7 +43,6 @@
      Transparency and Increase Contrast. -->
 <header
   class="mh-glass bg-background/80 border-separator sticky top-0 z-40 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl backdrop-saturate-150"
-  {@attach glassSurface(panelGlass)}
 >
   <nav
     aria-label="Main"
