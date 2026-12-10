@@ -50,14 +50,12 @@ export type ViewerLyricLine = { timeMs: number | null; text: string };
  */
 export const UNTIMED_LINES_MARKER = '[mh:untimed-lines]';
 
-// A line that is nothing but a metadata tag such as `[ar:Artist]`.
-const METADATA_ONLY = /^\[[a-z][\w-]*:[^\]]*\]$/i;
-
 /**
  * As `parseLrc`, but a partial LRC (one that starts with `UNTIMED_LINES_MARKER`) also keeps its
  * untagged lines, untimed (`timeMs: null`), where they stand between their timed neighbours. The
- * server writes a partial LRC in time order, so file order is kept rather than re-sorted. Any other
- * LRC parses exactly as `parseLrc` does.
+ * server writes a partial LRC in time order, so file order is kept rather than re-sorted. It has
+ * already dropped the LRC's metadata, so an untagged line that looks like a tag (`[Verse: 1]`) is a
+ * lyric line. Any other LRC parses exactly as `parseLrc` does.
  */
 export function parseLrcWithUntimed(lrc: string): ViewerLyricLine[] {
   const rows = lrc.split(/\r?\n/);
@@ -70,7 +68,7 @@ export function parseLrcWithUntimed(lrc: string): ViewerLyricLine[] {
       continue;
     }
     const text = raw.trim();
-    if (text && !METADATA_ONLY.test(text)) lines.push({ timeMs: null, text });
+    if (text) lines.push({ timeMs: null, text });
   }
   return lines;
 }

@@ -113,7 +113,8 @@ public static class LyricsLineTimer
             var good = section.Where(a => a.Inlier).Select(a => a.Anchor).ToList();
             if (good.Count < MinInliers)
                 continue;
-            var distinct = good.Select(a => lines[a.Line].Text.ToLowerInvariant()).Distinct().Count();
+            // Compared as the aligner sees them, so "oh yeah" and "Oh, yeah!" are one witness, not two.
+            var distinct = good.Select(a => string.Join(' ', lineTokens[a.Line])).Distinct().Count();
             if (distinct < MinDistinctTexts)
                 continue;
             foreach (var a in good)

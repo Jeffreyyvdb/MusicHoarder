@@ -677,7 +677,7 @@ public static class SongsEndpoints
             // Where the reader sees the AI re-sync, they see it as the owner does: the official lines with only
             // the heard ones timed, when the line timer retimed them.
             var partialLrc = StoredLineTiming.PartialLrcFor(song);
-            var guestSynced = partialLrc is not null && song.DisplaySyncedLyrics == song.TranscribedSyncedLyrics
+            var guestSynced = partialLrc is not null && song.UseTranscribedForDisplay
                 ? partialLrc
                 : song.DisplaySyncedLyrics;
             return Results.Ok(new

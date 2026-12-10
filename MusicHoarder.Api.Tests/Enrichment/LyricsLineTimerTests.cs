@@ -185,6 +185,21 @@ public class LyricsLineTimerTests
         Assert.Equal(0, timing.TimedCount);
     }
 
+    [Theory]
+    [InlineData("oh oh oh yeah", "oh oh oh yeah!", "Oh, oh oh yeah")]
+    [InlineData("oh oh oh yeah", "OH OH OH YEAH", "oh-oh oh yeah")]
+    public void Time_ThePunctuationOrCaseOfOneHook_IsStillOneWitness(string first, string second, string third)
+    {
+        var texts = new[] { first, "first verse line here", second, "second verse line here", third };
+        var lrcAt = new[] { 10.0, 14, 18, 22, 26 };
+        var sungAt = new double?[] { 20, null, 28, null, 36 };
+        var song = Build(texts, lrcAt, sungAt);
+
+        var timing = LyricsLineTimer.Time(song.Lrc, song.Words);
+
+        Assert.Equal(0, timing.TimedCount);
+    }
+
     [Fact]
     public void Time_NeverTimesALinePastTheEndOfTheTrack()
     {

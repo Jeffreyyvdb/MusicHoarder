@@ -70,9 +70,11 @@ describe('parseLrcWithUntimed', () => {
     ]);
   });
 
-  it('skips metadata tags and blank rows in a partial LRC', () => {
-    const lrc = `${UNTIMED_LINES_MARKER}\n[ar:Someone]\n\n[00:01.00]a\n  \nb`;
+  it('keeps a tag-shaped lyric line and skips blank rows in a partial LRC', () => {
+    // The server drops an LRC's metadata before writing a partial one, so `[Verse: 1]` here is a lyric line.
+    const lrc = `${UNTIMED_LINES_MARKER}\n[Verse: 1]\n\n[00:01.00]a\n  \nb`;
     expect(parseLrcWithUntimed(lrc)).toEqual([
+      { timeMs: null, text: '[Verse: 1]' },
       { timeMs: 1000, text: 'a' },
       { timeMs: null, text: 'b' }
     ]);

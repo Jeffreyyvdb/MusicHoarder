@@ -680,8 +680,9 @@ public class SongMetadata
         IsInstrumental,
         hasDisplayWords: !string.IsNullOrWhiteSpace(DisplaySyncedLyrics) || !string.IsNullOrWhiteSpace(DisplayPlainLyrics));
 
+    /// <summary>Whether read-only surfaces show the AI transcription rather than the LRCLIB version.</summary>
     /// <remarks>Never for a song LRCLIB calls instrumental: its verdict outranks an earlier transcript.</remarks>
-    private bool UseTranscribedForDisplay => ComputeUseTranscribedForDisplay(
+    public bool UseTranscribedForDisplay => ComputeUseTranscribedForDisplay(
         LyricsStatus,
         hasTranscribedWords: !string.IsNullOrWhiteSpace(TranscribedSyncedLyrics) || !string.IsNullOrWhiteSpace(TranscribedPlainLyrics),
         PreferredLyricsSource,
