@@ -229,6 +229,12 @@ updates:
       prefix: 'chore'
       include: 'scope'
     groups:
+      # Capacitor's core, CLI and platform packages ship together and must share a version, so every
+      # update to them, majors included, arrives as one PR. Listed first: a dependency joins the
+      # first group that matches it.
+      capacitor:
+        patterns:
+          - '@capacitor/*'
       mobile-bun-deps:
         update-types:
           - 'patch'
