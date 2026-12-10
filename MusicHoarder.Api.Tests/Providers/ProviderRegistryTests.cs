@@ -595,6 +595,120 @@ public class ProviderRegistryTests
         });
     }
 
+    [Fact]
+    public async Task SettingsEndpoints_GetProviders_MapsReadinessSettingsTargetsAndPlainLanguageCopy()
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["MusicEnricher:EnableWishlistDownloads"] = "false",
+                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
+            })
+            .Build();
+
+        services.AddSingleton<IConfiguration>(config);
+        services.AddLogging();
+        services.AddMusicHoarderServices();
+        foreach (var d in services
+            .Where(d => d.ServiceType == typeof(DbContextOptions<MusicHoarderDbContext>) || d.ServiceType == typeof(MusicHoarderDbContext))
+            .ToList())
+        {
+            services.Remove(d);
+        }
+        var dbName = Guid.NewGuid().ToString("N");
+        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+
+        await using var sp = services.BuildServiceProvider();
+        var registry = sp.GetRequiredService<IProviderRegistry>();
+
+        var result = Assert.IsType<Ok<ProviderCatalogResponse>>(
+            await SettingsEndpoints.GetProviders(registry, CancellationToken.None));
+        var byId = result.Value!.Categories
+            .SelectMany(c => c.Providers)
+            .ToDictionary(p => p.Id, StringComparer.Ordinal);
+
+        // Live-editable providers expose typed Settings deep-link targets and plain-language reasons.
+        Assert.Multiple(() =>
+        {
+            var acoustId = byId[ProviderModuleIds.EnrichmentAcoustId];
+            Assert.False(acoustId.Ready);
+            Assert.Equal("instance", acoustId.SettingsTab);
+            Assert.Equal("acoustid", acoustId.SettingsGroup);
+            Assert.DoesNotContain("MusicEnricher:AcoustIdApiKey", acoustId.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            foreach (var spotifyId in new[]
+            {
+                ProviderModuleIds.EnrichmentSpotify,
+                ProviderModuleIds.TracklistSpotify,
+                ProviderModuleIds.CoverSpotify,
+                ProviderModuleIds.ArtistImageSpotify,
+            })
+            {
+                var spotify = byId[spotifyId];
+                Assert.False(spotify.Ready);
+                Assert.Equal("sources", spotify.SettingsTab);
+                Assert.Null(spotify.SettingsGroup);
+            }
+
+            var transcription = byId[ProviderModuleIds.LyricsAiTranscription];
+            Assert.False(transcription.Ready);
+            Assert.Equal("instance", transcription.SettingsTab);
+            Assert.Equal("lyrics", transcription.SettingsGroup);
+            Assert.DoesNotContain("LyricsTranscription:ApiKey", transcription.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var translation = byId[ProviderModuleIds.LyricsAiTranslation];
+            Assert.False(translation.Ready);
+            Assert.Equal("instance", translation.SettingsTab);
+            Assert.Equal("ai-grading", translation.SettingsGroup);
+            Assert.DoesNotContain("QualityGrading:ApiKey", translation.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var aiChat = byId[ProviderModuleIds.AiGradingChat];
+            Assert.False(aiChat.Ready);
+            Assert.Equal("instance", aiChat.SettingsTab);
+            Assert.Equal("ai-grading", aiChat.SettingsGroup);
+            Assert.DoesNotContain("QualityGrading:ApiKey", aiChat.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var aiJev = byId[ProviderModuleIds.AiGradingJev];
+            Assert.False(aiJev.Ready);
+            Assert.Equal("instance", aiJev.SettingsTab);
+            Assert.Equal("ai-grading", aiJev.SettingsGroup);
+            Assert.Contains("JevGrading:Models", aiJev.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            var navidrome = byId[ProviderModuleIds.IntegrationNavidrome];
+            Assert.False(navidrome.Ready);
+            Assert.Equal("instance", navidrome.SettingsTab);
+            Assert.Equal("navidrome", navidrome.SettingsGroup);
+            Assert.DoesNotContain("Navidrome:BaseUrl", navidrome.ReadinessReason ?? "", StringComparison.Ordinal);
+
+            // Server-only providers keep their config key names and do not link to Settings.
+            foreach (var flacId in new[] { ProviderModuleIds.DownloadSpotiFlac, ProviderModuleIds.UpgradeSpotiFlac })
+            {
+                var flac = byId[flacId];
+                Assert.False(flac.Ready);
+                Assert.Null(flac.SettingsTab);
+                Assert.Null(flac.SettingsGroup);
+                Assert.Contains("StreamingFlac:SidecarUrl", flac.ReadinessReason ?? "", StringComparison.Ordinal);
+            }
+
+            foreach (var slskdId in new[] { ProviderModuleIds.DownloadSlskd, ProviderModuleIds.UpgradeSlskd })
+            {
+                var slskd = byId[slskdId];
+                Assert.False(slskd.Ready);
+                Assert.Null(slskd.SettingsTab);
+                Assert.Null(slskd.SettingsGroup);
+                Assert.Contains("Slskd:BaseUrl", slskd.ReadinessReason ?? "", StringComparison.Ordinal);
+            }
+
+            var ytDlp = byId[ProviderModuleIds.DownloadYtDlp];
+            Assert.False(ytDlp.Ready);
+            Assert.Null(ytDlp.SettingsTab);
+            Assert.Null(ytDlp.SettingsGroup);
+        });
+    }
+
     // --- helpers ---
 
     private static MusicHoarderDbContext CreateDb(string dbName) =>

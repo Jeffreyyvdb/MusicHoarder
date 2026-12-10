@@ -44,7 +44,7 @@
 <div
   data-slot="search-field"
   class={cn(
-    'bg-input has-[input:focus-visible]:ring-ring relative flex h-11 min-w-0 items-center rounded-full transition-shadow has-[input:focus-visible]:ring-2 md:h-8',
+    'bg-input border-control-border has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-ring relative flex h-11 min-w-0 items-center rounded-full border transition-[border-color,box-shadow] has-[input:focus-visible]:ring-2 md:h-8',
     className
   )}
 >

@@ -200,7 +200,10 @@
         </ul>
       </ScrollArea>
     {:else}
-      <ul class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1">
+      <ul
+        id="artist-discography-list"
+        class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1"
+      >
         {#each gridShown as release (release.key)}
           <li>{@render card(release)}</li>
         {/each}
@@ -208,6 +211,8 @@
       {#if shown.length > GRID_PREVIEW}
         <button
           type="button"
+          aria-expanded={showAll}
+          aria-controls="artist-discography-list"
           class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
           onclick={() => (showAll = !showAll)}
         >

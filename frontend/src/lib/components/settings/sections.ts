@@ -1,6 +1,8 @@
 import type { ReadonlyURL } from '$app/state';
+import type { InstanceSettingGroup } from '#lib/api-client.ts';
 import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-settings.ts';
 
 /**
  * Settings' sections and which one a URL shows.
@@ -133,4 +135,50 @@ export function personHref(id: string): string {
 /** The URL of a section (what a row links to and what a desktop selection writes). */
 export function sectionHref(id: SectionId): string {
   return `/settings?tab=${id}`;
+}
+
+/** The URL of a specific Keys and integrations group (`?tab=instance&group=<group>`). */
+export function instanceGroupHref(group: InstanceSettingGroup): string {
+  return `/settings?tab=instance&group=${encodeURIComponent(group)}`;
+}
+
+export function isSectionId(value: string | null | undefined): value is SectionId {
+  return value != null && SECTIONS.some((s) => s.id === value);
+}
+
+export function isInstanceSettingGroup(
+  value: string | null | undefined
+): value is InstanceSettingGroup {
+  return value != null && INSTANCE_GROUPS.some((g) => g.id === value);
+}
+
+/**
+ * Resolves a backend-provided Settings deep-link target (`settingsTab` + optional `settingsGroup`)
+ * to a validated Settings URL for admins. Non-admin and demo accounts always receive null so they
+ * are never shown links to admin-only configuration forms.
+ */
+export function settingsTargetHref(
+  tab: string | null | undefined,
+  group?: string | null,
+  user?: Audience
+): string | null {
+  if (!isSectionId(tab)) return null;
+  if (user !== undefined && !isAdmin(user)) return null;
+  if (tab === 'instance' && isInstanceSettingGroup(group)) return instanceGroupHref(group);
+  return sectionHref(tab);
+}
+
+/** Human-readable destination label for a Settings deep link (e.g. "Keys and integrations · AI grading"). */
+export function settingsTargetLabel(
+  tab: string | null | undefined,
+  group?: string | null
+): string | null {
+  if (!isSectionId(tab)) return null;
+  const sectionLabel = SECTIONS.find((s) => s.id === tab)?.label ?? null;
+  if (!sectionLabel) return null;
+  if (tab === 'instance' && isInstanceSettingGroup(group)) {
+    const groupTitle = INSTANCE_GROUPS.find((g) => g.id === group)?.title;
+    if (groupTitle) return `${sectionLabel} · ${groupTitle}`;
+  }
+  return sectionLabel;
 }
