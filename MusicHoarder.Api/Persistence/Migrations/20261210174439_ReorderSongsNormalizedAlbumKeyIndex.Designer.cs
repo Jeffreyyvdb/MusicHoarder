@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261210175551_AddLyricsLineTiming")]
-partial class _20261210175551_AddLyricsLineTiming
+[Migration("20261210174439_ReorderSongsNormalizedAlbumKeyIndex")]
+partial class _20261210174439_ReorderSongsNormalizedAlbumKeyIndex
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2262,9 +2262,6 @@ partial class _20261210175551_AddLyricsLineTiming
                 b.Property<DateTime?>("LyricsLastAttemptedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<string>("LyricsLineTimingJson")
-                    .HasColumnType("text");
-
                 b.Property<DateTime?>("LyricsNextRecheckAfterUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -2563,7 +2560,7 @@ partial class _20261210175551_AddLyricsLineTiming
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
 
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus", "NormalizedArtistKey", "NormalizedAlbumKey");
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedAlbumKey", "NormalizedArtistKey", "EnrichmentStatus");
 
                 b.ToTable("Songs");
             });

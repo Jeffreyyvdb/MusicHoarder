@@ -4,6 +4,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Chat;
+using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
 
@@ -625,13 +626,19 @@ public static class SharesEndpoints
         MusicHoarderDbContext db,
         Guid ownerUserId,
         string albumLower,
-        string artistLower) =>
-        db.Songs.IgnoreQueryFilters().AsNoTracking()
+        string artistLower)
+    {
+        var albumKey = TitleNormalizer.NormalizeForSearch(albumLower);
+        var artistKey = TitleNormalizer.NormalizeForSearch(artistLower);
+        return db.Songs.IgnoreQueryFilters().AsNoTracking()
             .Where(s => s.OwnerUserId == ownerUserId
                 && s.DeletedAtUtc == null
                 && !s.IsDuplicate
+                && s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
                 && s.Album != null && s.Album.ToLower() == albumLower
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower);
+    }
 
     private static Task<AnchorScope?> LoadAnchorScopeAsync(
         MusicHoarderDbContext db,

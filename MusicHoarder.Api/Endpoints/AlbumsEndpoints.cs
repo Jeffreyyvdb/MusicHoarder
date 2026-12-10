@@ -402,6 +402,8 @@ public static class AlbumsEndpoints
             var albumLower = album.ToLowerInvariant();
             var demoOwnsAlbum = await db.Songs.AnyAsync(s => s.OwnerUserId == demo.Id
                 && s.DeletedAtUtc == null
+                && s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
                 && s.Album != null && s.Album.ToLower() == albumLower
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower
                 && (year == null || s.Year == year), ct);
@@ -452,6 +454,8 @@ public static class AlbumsEndpoints
             var ownedQuery = db.Songs
                 .AsNoTracking()
                 .Where(s => s.DeletedAtUtc == null
+                    && s.NormalizedAlbumKey == albumKey
+                    && s.NormalizedArtistKey == artistKey
                     && s.Album != null && s.Album.ToLower() == albumLower
                     && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower);
             if (year is not null)
@@ -625,6 +629,8 @@ public static class AlbumsEndpoints
         var members = await db.Songs
             .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null
+                && s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
                 && s.Album != null && s.Album.ToLower() == albumLower
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower)
             .Select(s => new MemberSong(s.Id, s.Title, s.IndexedAtUtc, s.LibraryBuiltAtUtc, s.ManuallyApprovedAtUtc, s.DestinationPath))
