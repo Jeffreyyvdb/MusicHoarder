@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { lyricsAvailability, lyricsOnNextSong, videoAvailability } from './media-availability.ts';
+import {
+  lyricsAvailability,
+  lyricsOnNextSong,
+  mediaPress,
+  videoAvailability
+} from './media-availability.ts';
 
 const noLyrics = {
   hasLyrics: false,
@@ -26,11 +31,11 @@ describe('lyricsAvailability', () => {
     expect(lyricsAvailability({ ...noLyrics, canRecheck: false })).toBe('offer');
   });
 
-  it('is disabled when the account can do neither', () => {
+  it('has nothing to show when the account can do neither', () => {
     expect(lyricsAvailability({ ...noLyrics, canRecheck: false, canEnhance: false })).toBe('none');
   });
 
-  it('is disabled for an instrumental, even for an account that could fetch', () => {
+  it('has nothing to show for an instrumental, even for an account that could fetch', () => {
     expect(lyricsAvailability({ ...noLyrics, instrumental: true })).toBe('none');
   });
 });
@@ -44,11 +49,11 @@ describe('videoAvailability', () => {
     expect(videoAvailability({ playable: false, settled: true, canManage: true })).toBe('offer');
   });
 
-  it('is disabled until the server has answered for this song', () => {
+  it('has nothing to show until the server has answered for this song', () => {
     expect(videoAvailability({ playable: false, settled: false, canManage: true })).toBe('none');
   });
 
-  it('is disabled for an account that cannot manage videos', () => {
+  it('has nothing to show for an account that cannot manage videos', () => {
     expect(videoAvailability({ playable: false, settled: true, canManage: false })).toBe('none');
   });
 });
@@ -65,5 +70,25 @@ describe('lyricsOnNextSong', () => {
     expect(lyricsOnNextSong({ lyrics: 'ready', settled: true })).toBe('stay');
     expect(lyricsOnNextSong({ lyrics: 'offer', settled: true })).toBe('leave');
     expect(lyricsOnNextSong({ lyrics: 'none', settled: true })).toBe('leave');
+  });
+});
+
+describe('mediaPress', () => {
+  it('toggles the mode when the song has the media', () => {
+    expect(mediaPress('ready', false)).toBe('toggle');
+  });
+
+  it('asks first when the media could be fetched or generated', () => {
+    expect(mediaPress('offer', false)).toBe('offer');
+  });
+
+  it('explains instead of doing nothing when there is none', () => {
+    expect(mediaPress('none', false)).toBe('explain');
+  });
+
+  it('turns an open mode off, whatever the song has', () => {
+    expect(mediaPress('ready', true)).toBe('toggle');
+    expect(mediaPress('offer', true)).toBe('toggle');
+    expect(mediaPress('none', true)).toBe('toggle');
   });
 });

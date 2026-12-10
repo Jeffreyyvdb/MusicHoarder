@@ -1,9 +1,22 @@
 /**
  * What pressing a media toggle (Lyrics, Video) in Now Playing should do for the song on screen:
- * `ready` opens the mode, `offer` asks whether to fetch or generate the media first, `none` leaves
- * the button disabled because nothing here can produce it.
+ * `ready` opens the mode, `offer` asks whether to fetch or generate the media first, `none` says
+ * there is nothing to show, because nothing here can produce it.
  */
 export type MediaAvailability = 'ready' | 'offer' | 'none';
+
+/**
+ * The press itself. A toggle that is on always turns off, whatever the song has. `explain` is a
+ * toast rather than a disabled button: on a phone a disabled button gives no hover hint, so a tap
+ * on it reads as broken.
+ */
+export function mediaPress(
+  availability: MediaAvailability,
+  active: boolean
+): 'toggle' | 'offer' | 'explain' {
+  if (active || availability === 'ready') return 'toggle';
+  return availability === 'offer' ? 'offer' : 'explain';
+}
 
 export function lyricsAvailability(i: {
   hasLyrics: boolean;
