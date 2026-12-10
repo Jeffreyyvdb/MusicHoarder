@@ -31,3 +31,15 @@ export function retryFailedSummary(
     );
   return parts.join(' ');
 }
+
+/**
+ * Gates the Wishlist "Download now" button on server-level download enablement as well as active
+ * download state so admins cannot click it and trigger an HTTP 409 when downloads are turned off.
+ */
+export function isWishlistDownloadDisabled(state: {
+  downloadsEnabled: boolean | null;
+  triggering: boolean;
+  downloadingNow: boolean;
+}): boolean {
+  return state.downloadsEnabled !== true || state.triggering || state.downloadingNow;
+}

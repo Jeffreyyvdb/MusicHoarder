@@ -1,5 +1,5 @@
 <script lang="ts">
-  import LibraryV2 from '#lib/components/v2/LibraryV2.svelte';
+  import LibraryAlbumsViewV2 from '#lib/components/v2/LibraryAlbumsViewV2.svelte';
 </script>
 
-<LibraryV2 tab="albums" />
+<LibraryAlbumsViewV2 />

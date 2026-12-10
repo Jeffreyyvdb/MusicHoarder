@@ -61,8 +61,8 @@ describe(`song fields across ${FILES.length} source files`, () => {
       }
     }
     const notSongs = [
-      'lib/components/v2/LibraryV2.svelte: albumFilter.artist !== null',
-      'lib/components/v2/LibraryV2.svelte: albumFilter.year !== null',
+      'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.artist !== null',
+      'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.year !== null',
       'lib/navigation/tab-stacks.ts: e.title === undefined'
     ];
     expect(

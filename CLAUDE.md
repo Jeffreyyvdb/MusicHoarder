@@ -50,3 +50,10 @@ Most of this repo's conventions are enforced by tests and lint rules rather than
 ## Commits
 
 Conventional Commits (`feat(scope): ...`, `fix: ...`); they drive the release version. `feat` is minor, `fix` is patch, `chore`/`docs`/`refactor`/`test` release nothing.
+
+## Dependencies
+
+Dependabot (`.github/dependabot.yml`) runs weekly with supply-chain cooldowns across all repository ecosystems: `bun` (`/frontend`, `/mobile`, `/perf`), `nuget` (`/`), `github-actions` (`/`), `docker` (`/`, `/frontend`, `/sidecars/spotiflac`), `pip` (`/sidecars/spotiflac`), and `gradle` (`/mobile/android`, `/mobile/plugin/android`). All non-frontend entries use `chore(deps)` so they do not trigger semantic-release tags.
+
+- Auto-merge (`.github/workflows/dependabot-auto-merge.yml`) is restricted to `/frontend` `bun` patch and minor PRs, where required CI checks gate every merge. Non-frontend `bun` PRs (`/mobile`, `/perf`) and all other ecosystems require manual review and merge (including ungrouped `androidx.media3` major updates tied to Capacitor `compileSdk` 36).
+- `mornye` in `sidecars/spotiflac/requirements.txt` is ignored by Dependabot and must be bumped manually after live-testing against the extension registry and downloads.

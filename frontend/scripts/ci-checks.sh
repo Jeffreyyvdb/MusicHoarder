@@ -57,7 +57,7 @@ for name in lint check; do
   wait "${pids[$name]}"
   status[$name]=$?
 done
-run build bash -c 'bun run build && bun scripts/check-layout-manifest.mjs'
+run build bash -c 'bun run build && bun scripts/check-layout-manifest.mjs && bun scripts/check-library-manifest.mjs'
 for name in test build; do
   wait "${pids[$name]}"
   status[$name]=$?
