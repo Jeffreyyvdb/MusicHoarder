@@ -313,7 +313,9 @@ async function panes(page: Page, run: Run): Promise<void> {
     await isOpen(page, D)
     await until(page, (s) => !!document.querySelector(s)?.contains(document.activeElement), D)
     await page.keyboard.press('Meta+Period')
-    check(`${run} (a): Command-Period cancels it`, await gone(page, D))
+    const cancelled = await gone(page, D)
+    check(`${run} (a): Command-Period cancels it`, cancelled)
+    if (!cancelled) await page.keyboard.press('Escape').then(() => gone(page, D))
   }
 
   // A dialog longer than the screen: the body scrolls, the pane and its glass stay put.
