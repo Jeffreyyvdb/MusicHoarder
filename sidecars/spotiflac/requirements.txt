@@ -1,5 +1,5 @@
 # Pin the module — it ships frequently (`mornye` is the active successor to `SpotiFLAC`).
 # Bump deliberately after testing against the extension registry and live downloads.
 mornye==2.2.8
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
