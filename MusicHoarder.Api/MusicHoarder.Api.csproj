@@ -67,13 +67,13 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.OpenApi" Version="3.11.0" />
-        <PackageReference Include="Scalar.AspNetCore" Version="3.3.0" />
-        <PackageReference Include="SkiaSharp" Version="4.158.0" />
+        <PackageReference Include="Scalar.AspNetCore" Version="3.4.3" />
+        <PackageReference Include="SkiaSharp" Version="4.159.0" />
         <!-- Headless image decode/resize/encode only (no text rendering), so the NoDependencies
              native asset avoids needing libfontconfig in the Linux container. The base SkiaSharp
              package already carries the macOS/Windows natives for local dev. Managed SkiaSharp and
              the native asset must move together — a mismatch fails the native-lib version check. -->
-        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
         <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
     </ItemGroup>
