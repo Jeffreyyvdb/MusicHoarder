@@ -819,7 +819,6 @@
                     : null}
                   size={44}
                   corner={6}
-                  caption={false}
                   dprCap={3}
                   class="shrink-0 md:size-10!"
                 />
@@ -869,7 +868,6 @@
                         : null}
                       size={44}
                       corner={6}
-                      caption={false}
                       dprCap={3}
                       class="shrink-0 md:size-10!"
                     />
@@ -914,7 +912,6 @@
                     coverUrl={track.hasCoverArt ? shareCoverUrl(data.token, track.id, 160) : null}
                     size={44}
                     corner={6}
-                    caption={false}
                     dprCap={3}
                     class="shrink-0 md:size-10!"
                   />

@@ -81,14 +81,6 @@ public class UpgradeRequest
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public void MarkDownloading(int candidateScore, string candidateInfoJson)
-    {
-        Status = UpgradeRequestStatus.Downloading;
-        CandidateQualityScore = candidateScore;
-        CandidateInfoJson = candidateInfoJson;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
     public void MarkAwaitingIngest(string downloadedFilePath)
     {
         Status = UpgradeRequestStatus.AwaitingIngest;

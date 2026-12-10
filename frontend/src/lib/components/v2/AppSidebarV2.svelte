@@ -472,7 +472,6 @@
                 coverUrl={item.album.coverUrl}
                 size={36}
                 corner={5}
-                caption={false}
                 dprCap={2}
                 class="shrink-0"
               />
@@ -484,7 +483,6 @@
                 fallbackUrl={item.artist.coverUrl}
                 size={36}
                 corner={18}
-                caption={false}
                 dprCap={2}
                 class="shrink-0 !rounded-full"
               />

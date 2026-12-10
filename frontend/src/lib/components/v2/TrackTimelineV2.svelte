@@ -509,7 +509,6 @@
           coverUrl={coverUrlForSong(song)}
           size={160}
           corner={10}
-          caption={false}
           dprCap={3}
           class="shadow-[0_8px_24px_rgb(0_0_0/0.18)] md:size-32!"
         />

@@ -236,7 +236,6 @@
       coverUrl={row ? coverUrlForSongId(row.songId) : null}
       size={coverSize}
       corner={6}
-      caption={false}
     />
     <div class="min-w-0 flex-1">
       <div class={cn('text-footnote font-semibold md:text-[12px]', eyebrowTone)}>{eyebrow}</div>
