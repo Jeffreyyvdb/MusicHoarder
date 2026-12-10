@@ -10,6 +10,6 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "playwright-core": "^1.65.2",
-    "typescript": "^5.9.0"
+    "typescript": "^7.0.2"
   }
 }
