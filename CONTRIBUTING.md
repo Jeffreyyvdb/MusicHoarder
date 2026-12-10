@@ -50,7 +50,7 @@ bun run build   # SvelteKit + adapter-node build
 
 ## Git hooks
 
-Native git hooks live in `.githooks/` and are enabled automatically on your first local `dotnet build` (via `Directory.Build.props`) or `bun install` in `frontend/`. To enable them manually:
+Native git hooks live in `.githooks/` and are enabled automatically on your first local `dotnet build` (via `Directory.Build.props`) or `bun install` in `frontend/`, `mobile/`, or `perf/`. To enable them manually:
 
 ```bash
 bash scripts/install-git-hooks.sh
@@ -58,7 +58,7 @@ bash scripts/install-git-hooks.sh
 ```
 
 - **`.githooks/commit-msg`**: checks that your commit subject follows Conventional Commits (matching `.github/workflows/pr-title.yml`), while allowing standard `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits.
-- **`.githooks/pre-push`**: runs fast, path-scoped checks before pushing — `scripts/check-aspire-compose-drift.sh` for AppHost/compose edits, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` edits, and `oxfmt`/`oxlint`/`tsrs` for `frontend/` edits.
+- **`.githooks/pre-push`**: runs fast, path-scoped checks before pushing — `scripts/check-aspire-compose-drift.sh` for AppHost/compose edits, targeted `dotnet build` (with `TreatWarningsAsErrors`) and `dotnet format whitespace` for `.NET` edits, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` edits, `bun run check` for `perf/` and `mobile/` TypeScript edits, `ruff`/`mypy` (when on `PATH`) for Python edits, `shellcheck` (when on `PATH`) for shell scripts, and `scripts/check-action-pinning.sh`, `scripts/check-workflow-permissions.sh`, `scripts/check-workflow-timeouts.sh`, and `actionlint` (when on `PATH`) for GitHub Actions workflow edits.
 
 If you need to bypass a hook temporarily (for example, pushing a WIP branch), pass `--no-verify` to `git commit` or `git push`. CI still runs the full check suite and PR title validation.
 
