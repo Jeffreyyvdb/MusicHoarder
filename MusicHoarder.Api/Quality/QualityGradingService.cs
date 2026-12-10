@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
@@ -16,8 +14,6 @@ public class QualityGradingService(
     ILogger<QualityGradingService> logger,
     IGraderTrialRecorder? trialRecorder = null) : IQualityGradingService
 {
-    private static readonly JsonSerializerOptions CompactJson = new(JsonSerializerDefaults.Web);
-
     public async Task<GradeSongResult> GradeSongAsync(int songId, bool force = false, CancellationToken ct = default)
     {
         var opts = options.CurrentValue;
@@ -30,80 +26,45 @@ public class QualityGradingService(
             return new GradeSongResult(GradeOutcome.NotFound, null);
         var (song, dossier) = loaded.Value;
 
-        var fingerprint = DossierFingerprint.Of(dossier);
-
-        var latest = await db.SongQualityGrades
-            .IgnoreQueryFilters()
-            .Where(g => g.SongId == songId)
-            .OrderByDescending(g => g.GradedAtUtc)
-            .FirstOrDefaultAsync(ct);
-
-        // A blank grade (an empty reply stored as "ungradeable") is never reused: it judged nothing.
-        if (!force
-            && latest is not null
-            && !latest.IsBlank()
-            && latest.InputFingerprint == fingerprint
-            && latest.Model == opts.Model
-            && latest.PromptVersion == QualityGradingPrompt.Version)
-        {
-            return new GradeSongResult(GradeOutcome.Skipped, latest);
-        }
-
-        if (!await chatClient.IsAvailableForAsync(opts, ct))
-            return new GradeSongResult(GradeOutcome.NotConfigured, latest);
-
-        GradingResult parsed;
-        string rawContent;
-        var stats = new GradingCallStats();
-        var sw = Stopwatch.StartNew();
-        try
-        {
-            (parsed, rawContent) = await GradingCompletion.RequestGradeAsync(
-                chatClient, QualityGradingPrompt.BuildMessages(dossier), opts, logger, ct, stats);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Quality grading failed for song {SongId}", songId);
-            var code = GradingErrorCode.Of(ex);
-            await RecordTrialAsync(GraderTrialRows.Incumbent(
-                GraderSubjectKind.Song, song.Id, song.OwnerUserId, opts.Model, QualityGradingPrompt.Version, fingerprint,
-                null, stats, (int)Math.Min(int.MaxValue, sw.ElapsedMilliseconds), code, ex.Message), ct);
-            return new GradeSongResult(GradeOutcome.Failed, latest, ex.Message, code);
-        }
-        sw.Stop();
-
-        var grade = new SongQualityGrade
-        {
-            SongId = song.Id,
-            OwnerUserId = song.OwnerUserId,
-            Score = parsed.Score,
-            Verdict = parsed.Verdict,
-            Summary = parsed.Summary,
-            IssuesJson = parsed.Issues.Count > 0 ? JsonSerializer.Serialize(parsed.Issues, CompactJson) : null,
-            Model = opts.Model,
-            PromptVersion = QualityGradingPrompt.Version,
-            InputFingerprint = fingerprint,
-            EnrichmentStatusAtGrade = song.EnrichmentStatus.ToString(),
-            DestinationPathPreview = dossier.DestinationPathPreview,
-            DurationMs = (int)Math.Min(int.MaxValue, sw.ElapsedMilliseconds),
-            RawResponseJson = rawContent.Length > BlankGrade.MaxStoredResponseChars
-                ? rawContent[..BlankGrade.MaxStoredResponseChars]
-                : rawContent,
-            GradedAtUtc = DateTime.UtcNow,
-        };
-
-        db.SongQualityGrades.Add(grade);
-        await db.SaveChangesAsync(ct);
-
-        await RecordTrialAsync(GraderTrialRows.Incumbent(
-            GraderSubjectKind.Song, song.Id, song.OwnerUserId, opts.Model, QualityGradingPrompt.Version, fingerprint,
-            parsed, stats, grade.DurationMs, null, null), ct);
-
-        return new GradeSongResult(GradeOutcome.Graded, grade);
+        return await GradingPipeline.ExecuteAsync(
+            db,
+            chatClient,
+            opts,
+            logger,
+            trialRecorder,
+            GraderSubjectKind.Song,
+            song.Id,
+            song.OwnerUserId,
+            QualityGradingPrompt.Version,
+            dossier,
+            force,
+            loadLatestAsync: token => db.SongQualityGrades
+                .IgnoreQueryFilters()
+                .Where(g => g.SongId == songId)
+                .OrderByDescending(g => g.GradedAtUtc)
+                .FirstOrDefaultAsync(token),
+            inspectLatest: g => new GradingPipeline.ExistingGradeInfo(
+                g.IsBlank(), g.InputFingerprint, g.Model, g.PromptVersion),
+            buildMessages: () => QualityGradingPrompt.BuildMessages(dossier),
+            createGrade: v => new SongQualityGrade
+            {
+                SongId = song.Id,
+                OwnerUserId = song.OwnerUserId,
+                Score = v.Parsed.Score,
+                Verdict = v.Parsed.Verdict,
+                Summary = v.Parsed.Summary,
+                IssuesJson = v.IssuesJson,
+                Model = opts.Model,
+                PromptVersion = QualityGradingPrompt.Version,
+                InputFingerprint = v.InputFingerprint,
+                EnrichmentStatusAtGrade = song.EnrichmentStatus.ToString(),
+                DestinationPathPreview = dossier.DestinationPathPreview,
+                DurationMs = v.DurationMs,
+                RawResponseJson = v.RawResponseJson,
+                GradedAtUtc = v.GradedAtUtc,
+            },
+            createResult: (outcome, grade, error, errorCode) => new GradeSongResult(outcome, grade, error, errorCode),
+            ct);
     }
 
     /// <summary>
@@ -128,7 +89,4 @@ public class QualityGradingService(
 
         return (song, dossierFactory.Build(song, changes));
     }
-
-    private Task RecordTrialAsync(GraderComparisonRun run, CancellationToken ct) =>
-        trialRecorder?.RecordAsync(run, ct) ?? Task.CompletedTask;
 }
