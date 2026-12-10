@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Persistence;
 
@@ -56,13 +57,15 @@ public static class PushEndpoints
     public sealed record PushKeys(string? P256dh, string? Auth);
 
     /// <summary>The shape of <c>PushSubscription.toJSON()</c> in the browser.</summary>
-    public sealed record SubscribeRequest(string? Endpoint, PushKeys? Keys);
+    /// <param name="UserId">The account the page meant to save it for (see <see cref="WrongAccount"/>).</param>
+    public sealed record SubscribeRequest(string? Endpoint, PushKeys? Keys, Guid? UserId = null);
 
     public sealed record UnsubscribeRequest(string? Endpoint);
 
     /// <summary>What the app's <c>Push</c> plugin reports after registering with APNs.</summary>
     /// <param name="Environment"><c>production</c> or <c>development</c> (a build run from Xcode).</param>
-    public sealed record RegisterDeviceRequest(string? Token, string? Environment, string? BundleId);
+    /// <param name="UserId">The account the page meant to save it for (see <see cref="WrongAccount"/>).</param>
+    public sealed record RegisterDeviceRequest(string? Token, string? Environment, string? BundleId, Guid? UserId = null);
 
     public sealed record RemoveDeviceRequest(string? Token);
 
@@ -84,12 +87,14 @@ public static class PushEndpoints
 
     internal static async Task<IResult> Subscribe(
         SubscribeRequest body,
+        HttpContext http,
         ICurrentUserAccessor accessor,
         MusicHoarderDbContext db,
         IOptions<WebPushOptions> options,
         CancellationToken ct)
     {
         if (accessor.User is not { } me) return Unauthenticated();
+        if (body.UserId is { } meant && meant != me.Id) return WrongAccount();
         if (!options.Value.Enabled)
             return Results.Json(new { error = "push_disabled", message = "Notifications are switched off on this server." }, statusCode: 409);
 
@@ -102,16 +107,17 @@ public static class PushEndpoints
             return Results.BadRequest(new { error = "invalid_subscription", message = "The subscription is missing its keys." });
 
         var existing = await db.WebPushSubscriptions.FirstOrDefaultAsync(s => s.UserId == me.Id && s.Endpoint == endpoint, ct);
+        WebPushSubscription? added = null;
         if (existing is null)
         {
-            db.WebPushSubscriptions.Add(new WebPushSubscription
+            added = db.WebPushSubscriptions.Add(new WebPushSubscription
             {
                 UserId = me.Id,
                 Endpoint = endpoint!,
                 P256dh = p256dh,
                 Auth = auth,
                 CreatedAtUtc = DateTime.UtcNow,
-            });
+            }).Entity;
         }
         else
         {
@@ -127,6 +133,15 @@ public static class PushEndpoints
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same browser saved it twice at once; the other request's row stands.
+            added = null;
+        }
+
+        // Not cancellable once the row is in: a client that goes away now must not leave a
+        // registration behind for a session that was revoked meanwhile.
+        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
+        {
+            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
+            return Unauthenticated();
         }
         return Results.NoContent();
     }
@@ -146,6 +161,7 @@ public static class PushEndpoints
 
     internal static async Task<IResult> RegisterDevice(
         RegisterDeviceRequest body,
+        HttpContext http,
         ICurrentUserAccessor accessor,
         MusicHoarderDbContext db,
         IOptions<WebPushOptions> options,
@@ -157,6 +173,7 @@ public static class PushEndpoints
             return Results.Json(new { error = "push_disabled", message = "Notifications are switched off on this server." }, statusCode: 409);
         if (!apns.Value.IsConfigured)
             return Results.Json(new { error = "apns_unavailable", message = "This server is not set up to notify the app." }, statusCode: 409);
+        if (body.UserId is { } meant && meant != me.Id) return WrongAccount();
 
         // APNs delivers to the app its key and bundle id name, and to no other: a token from an
         // app built under another id could never be delivered to.
@@ -173,15 +190,16 @@ public static class PushEndpoints
             return Results.BadRequest(new { error = "invalid_device", message = "The app's notification token is not valid." });
 
         var existing = await db.ApnsDevices.FirstOrDefaultAsync(d => d.UserId == me.Id && d.Token == token, ct);
+        ApnsDevice? added = null;
         if (existing is null)
         {
-            db.ApnsDevices.Add(new ApnsDevice
+            added = db.ApnsDevices.Add(new ApnsDevice
             {
                 UserId = me.Id,
                 Token = token,
                 Environment = service,
                 CreatedAtUtc = DateTime.UtcNow,
-            });
+            }).Entity;
         }
         else
         {
@@ -196,6 +214,15 @@ public static class PushEndpoints
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // The same app saved it twice at once; the other request's row stands.
+            added = null;
+        }
+
+        // Not cancellable once the row is in: a client that goes away now must not leave a
+        // registration behind for a session that was revoked meanwhile.
+        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
+        {
+            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
+            return Unauthenticated();
         }
         return Results.NoContent();
     }
@@ -230,6 +257,48 @@ public static class PushEndpoints
             ct);
         return Results.Ok(new { Subscriptions = result.Targets, result.Delivered });
     }
+
+    /// <summary>
+    /// Whether the session this request came in on still stands, read from the database after the
+    /// registration was saved. Signing out everywhere reads the account's registrations again once
+    /// its revocation is committed (<see cref="AuthService.RevokeAsync"/>), so a registration either
+    /// saved in time to be read and removed there, or saved late enough to see its session revoked
+    /// here and take its own row back. The cached session the request was let in with cannot
+    /// answer this: it predates the revocation.
+    /// </summary>
+    private static async Task<bool> SessionStillActiveAsync(MusicHoarderDbContext db, HttpContext http, CancellationToken ct)
+    {
+        if (http.Items[AuthenticationMiddleware.SessionIdItemKey] is not Guid sessionId) return true;
+        var nowUtc = DateTime.UtcNow;
+        return await db.Sessions.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(s => s.Id == sessionId && s.RevokedAtUtc == null && s.ExpiresAtUtc > nowUtc, ct);
+    }
+
+    /// <summary>
+    /// Delete the row this request inserted, and only that one: a row it merely refreshed was
+    /// there before the revocation, so signing out everywhere read and removed it itself, and the
+    /// same browser or app may have registered again since on a new sign-in. Gone already is fine.
+    /// </summary>
+    private static async Task TakeBackAsync(MusicHoarderDbContext db, object added, CancellationToken ct)
+    {
+        db.Remove(added);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Signing out everywhere removed it first.
+        }
+    }
+
+    /// <summary>
+    /// The page asked to save this for another account than the one signed in now: the account
+    /// was switched while the page was registering, and the new one never turned notifications on
+    /// here.
+    /// </summary>
+    private static IResult WrongAccount() =>
+        Results.Json(new { error = "account_changed", message = "The signed-in account changed. Turn notifications on again for this one." }, statusCode: 409);
 
     private static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };

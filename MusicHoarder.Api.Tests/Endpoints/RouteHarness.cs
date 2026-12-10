@@ -68,22 +68,24 @@ internal sealed record RouteOutcome(int Status, bool Threw, JsonElement? Body)
 /// </summary>
 internal static class RouteHarness
 {
+    /// <param name="sessionId">The session the caller came in on, as authentication records it; none by default.</param>
     public static Task<RouteOutcome> SendAsync(
-        CurrentUser caller, string method, string path, Action<IServiceCollection>? services = null, object? body = null) =>
-        RunAsync(caller, method, path, services, body, guards: true, endpoint: true);
+        CurrentUser caller, string method, string path, Action<IServiceCollection>? services = null, object? body = null,
+        Guid? sessionId = null) =>
+        RunAsync(caller, method, path, services, body, guards: true, endpoint: true, sessionId);
 
     /// <summary>The member's write guard alone: what <see cref="MemberWriteGuardMiddleware"/> says of this verb and path.</summary>
     public static Task<RouteOutcome> GuardAsync(CurrentUser caller, string method, string path) =>
-        RunAsync(caller, method, path, null, null, guards: true, endpoint: false);
+        RunAsync(caller, method, path, null, null, guards: true, endpoint: false, sessionId: null);
 
     /// <summary>The route alone: its endpoint filters and handler, as if no guard stood before it.</summary>
     public static Task<RouteOutcome> EndpointAsync(
         CurrentUser caller, string method, string path, Action<IServiceCollection>? services = null) =>
-        RunAsync(caller, method, path, services, null, guards: false, endpoint: true);
+        RunAsync(caller, method, path, services, null, guards: false, endpoint: true, sessionId: null);
 
     private static async Task<RouteOutcome> RunAsync(
         CurrentUser caller, string method, string path, Action<IServiceCollection>? configure, object? body,
-        bool guards, bool endpoint)
+        bool guards, bool endpoint, Guid? sessionId)
     {
         var pathOnly = path.Split('?')[0];
         var route = RouteTable.Resolve(method, pathOnly)
@@ -101,6 +103,7 @@ internal static class RouteHarness
             services.AddSingleton(body.GetType(), body);
 
         var http = new DefaultHttpContext { RequestServices = new InertServices(services.BuildServiceProvider()) };
+        if (sessionId is { } session) http.Items[AuthenticationMiddleware.SessionIdItemKey] = session;
         http.Request.Method = method;
         http.Request.Path = pathOnly;
         if (path.Contains('?')) http.Request.QueryString = new QueryString(path[path.IndexOf('?')..]);

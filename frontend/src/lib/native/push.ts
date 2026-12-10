@@ -66,7 +66,7 @@ async function serverReaches(bundleId: string | null): Promise<boolean> {
   return config.apns != null && config.apns.bundleId === bundleId;
 }
 
-async function register(plugin: NativePlugin): Promise<PushState> {
+async function register(plugin: NativePlugin, userId: string): Promise<PushState> {
   const registration = readRegistration(await plugin.call('register'));
   if (registration.permission === 'denied') return 'denied';
   if (registration.permission !== 'granted' || !registration.token) return 'off';
@@ -76,7 +76,8 @@ async function register(plugin: NativePlugin): Promise<PushState> {
   await savePushDevice({
     token: registration.token,
     environment: registration.environment,
-    bundleId: registration.bundleId ?? ''
+    bundleId: registration.bundleId ?? '',
+    userId
   });
   return 'on';
 }
@@ -98,16 +99,16 @@ export function nativePushChannel(): PushChannel | null {
       return wanted && permission === 'granted' && storedToken() ? 'on' : 'off';
     },
 
-    async enable() {
+    async enable(userId) {
       // Before the system's prompt, which can only be shown once: no point spending it on a
       // server that could not use the answer.
       if (!(await serverReaches((await status()).bundleId))) return 'unavailable';
-      return register(plugin);
+      return register(plugin, userId);
     },
 
-    async sync() {
+    async sync(userId) {
       // Registering asks for permission when it was never decided, and a start must not prompt.
-      if ((await status()).permission === 'granted') await register(plugin);
+      if ((await status()).permission === 'granted') await register(plugin, userId);
     },
 
     async forget() {

@@ -99,7 +99,7 @@ const webPush: PushChannel = {
     return subscription ? 'on' : 'off';
   },
 
-  async enable() {
+  async enable(userId) {
     if (!pushSupported()) return webPush.state(false);
     // First, while the tap still counts: iOS only shows the prompt inside a user gesture.
     const permission =
@@ -113,17 +113,17 @@ const webPush: PushChannel = {
     if (!config.enabled || !config.publicKey) return 'unavailable';
     const subscription = await ensureSubscription(config.publicKey);
     if (!subscription) return 'unsupported';
-    await savePushSubscription(subscription.toJSON());
+    await savePushSubscription(subscription.toJSON(), userId);
     return 'on';
   },
 
   // Browsers rotate subscriptions, the server drops dead ones, and its key may have changed.
-  async sync() {
+  async sync(userId) {
     if (!pushSupported() || Notification.permission !== 'granted') return;
     const config = await fetchPushConfig();
     if (!config.enabled || !config.publicKey) return;
     const subscription = await ensureSubscription(config.publicKey);
-    if (subscription) await savePushSubscription(subscription.toJSON());
+    if (subscription) await savePushSubscription(subscription.toJSON(), userId);
   },
 
   // The browser's subscription itself stays: another account in this browser may still use it.
@@ -160,7 +160,7 @@ export async function pushState(userId: string | null | undefined): Promise<Push
 
 /** Turn notifications on for this account on this device. Call it from a tap. */
 export async function enablePush(userId: string): Promise<PushState> {
-  const state = await channel().enable();
+  const state = await channel().enable(userId);
   if (state === 'on') setPref(userId, 'on');
   return state;
 }
@@ -178,7 +178,7 @@ export async function disablePush(userId: string): Promise<void> {
 export async function syncPush(userId: string | null | undefined): Promise<void> {
   if (!userId || pref(userId) !== 'on') return;
   try {
-    await channel().sync();
+    await channel().sync(userId);
   } catch {
     // Next start tries again.
   }
