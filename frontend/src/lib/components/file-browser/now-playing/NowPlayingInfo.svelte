@@ -4,7 +4,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import SourceRow from '#lib/components/file-browser/SourceRow.svelte';
   import ActionSheet from './ActionSheet.svelte';
   import {
@@ -93,6 +93,7 @@
     timelineHref
   }: Props = $props();
 
+  const tabIdPrefix = $props.id();
   let chosenSection = $state<Section>('details');
   // Members and Demo get Details only — no control, as a single segment would be.
   const section = $derived<Section>(isOwner ? chosenSection : 'details');
@@ -683,10 +684,12 @@
       bind:value={chosenSection}
       label="Song information"
       role="tablist"
+      idPrefix={tabIdPrefix}
     />
   </div>
 {/if}
 <div
+  {...isOwner ? tabpanelProps(tabIdPrefix, section) : {}}
   class="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,#000_12px,#000_calc(100%-24px),transparent)] pt-2 pb-6"
 >
   <div class="mx-auto flex w-full max-w-2xl flex-col gap-6 md:px-4 lg:px-0">
