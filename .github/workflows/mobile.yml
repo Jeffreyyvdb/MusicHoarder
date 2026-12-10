@@ -142,7 +142,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Type-check Capacitor config
+        run: bun run check
+
       - run: bun run sync
+
+      - name: Lint Android
+        working-directory: mobile/android
+        run: ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug
 
       - name: Test the plugin
         working-directory: mobile/android
