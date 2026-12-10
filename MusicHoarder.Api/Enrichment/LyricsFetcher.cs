@@ -60,10 +60,4 @@ public sealed class LyricsFetcher(
 
         return LyricsFetchOutcome.Answered(bestPlain ?? bestNonAnswer);
     }
-
-    internal static bool HasUsableAnswer(LyricsResult? result) =>
-        result is not null
-        && (result.IsInstrumental
-            || !string.IsNullOrWhiteSpace(result.SyncedLyrics)
-            || !string.IsNullOrWhiteSpace(result.PlainLyrics));
 }

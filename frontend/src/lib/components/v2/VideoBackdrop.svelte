@@ -245,7 +245,7 @@
     ></video>
     <!-- Gradient scrim (no backdrop blur — it would mush the video) for text legibility: heavier
          at the top and bottom where the chrome/transport text lives, lighter mid-frame. -->
-    <div class="absolute inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/85"></div>
+    <div class="absolute inset-0 bg-linear-to-b from-black/75 via-black/45 to-black/85"></div>
   </div>
 {/if}
 

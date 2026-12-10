@@ -448,5 +448,3 @@ export const pipelineOverlay = {
   keepLive,
   seedOverview
 };
-
-export type PipelineOverlayStore = typeof pipelineOverlay;

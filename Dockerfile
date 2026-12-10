@@ -36,8 +36,8 @@ RUN dotnet publish MusicHoarder.Api/MusicHoarder.Api.csproj \
 # `docker build` uses, has no independent layers: there a deno bump also replaces the yt-dlp
 # layer. --checksum fails the build on a mismatch, as `sha256sum -c` does for deno.
 FROM scratch AS ytdlp
-ARG YTDLP_VERSION=2026.11.23
-ARG YTDLP_SHA256=249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d
+ARG YTDLP_VERSION=2026.12.06
+ARG YTDLP_SHA256=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
 ADD --chmod=755 --checksum=sha256:${YTDLP_SHA256} \
     https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux /yt-dlp
 

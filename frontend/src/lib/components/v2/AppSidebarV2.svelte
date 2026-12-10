@@ -411,14 +411,14 @@
             {#if item.kind === 'pinned-liked'}
               <span
                 aria-hidden="true"
-                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-gradient-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
+                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
               >
                 <Heart class="size-4" fill="currentColor" />
               </span>
             {:else}
               <span
                 aria-hidden="true"
-                class="border-border relative grid size-9 shrink-0 place-items-center rounded-[5px] border bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
+                class="border-border relative grid size-9 shrink-0 place-items-center rounded-[5px] border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
               >
                 <FolderOpen class="size-4" />
                 {#if item.needsReviewCount > 0}
@@ -461,7 +461,7 @@
             {:else if item.kind === 'spotify-liked'}
               <span
                 aria-hidden="true"
-                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-gradient-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white"
+                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white"
               >
                 <Music2 class="size-4" />
               </span>
@@ -472,7 +472,6 @@
                 coverUrl={item.album.coverUrl}
                 size={36}
                 corner={5}
-                caption={false}
                 dprCap={2}
                 class="shrink-0"
               />
@@ -484,9 +483,8 @@
                 fallbackUrl={item.artist.coverUrl}
                 size={36}
                 corner={18}
-                caption={false}
                 dprCap={2}
-                class="shrink-0 !rounded-full"
+                class="shrink-0 rounded-full!"
               />
             {/if}
             <div class="min-w-0 flex-1">

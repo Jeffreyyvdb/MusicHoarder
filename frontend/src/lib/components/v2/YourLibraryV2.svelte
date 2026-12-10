@@ -274,7 +274,7 @@
     <div
       aria-hidden="true"
       class={cn(
-        'grid shrink-0 place-items-center bg-gradient-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white shadow-sm',
+        'grid shrink-0 place-items-center bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white shadow-sm',
         sizeClass,
         roundedClass
       )}
@@ -285,7 +285,7 @@
     <div
       aria-hidden="true"
       class={cn(
-        'border-border grid shrink-0 place-items-center border bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55] shadow-sm',
+        'border-border grid shrink-0 place-items-center border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55] shadow-sm',
         sizeClass,
         roundedClass
       )}
@@ -305,14 +305,14 @@
       {corner}
       dprCap={mode === 'list' ? 3 : 2}
       class={mode === 'grid'
-        ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
         : 'shrink-0'}
     />
   {:else if item.kind === 'spotify-liked'}
     <div
       aria-hidden="true"
       class={cn(
-        'grid shrink-0 place-items-center bg-gradient-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white shadow-sm',
+        'grid shrink-0 place-items-center bg-linear-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white shadow-sm',
         mode === 'list' ? 'size-14 rounded-[6px]' : 'aspect-square w-full rounded-[8px]'
       )}
     >
@@ -325,10 +325,9 @@
       coverUrl={item.album.coverUrl}
       {size}
       {corner}
-      caption={false}
       dprCap={mode === 'list' ? 3 : 2}
       class={mode === 'grid'
-        ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
         : 'shrink-0'}
     />
   {:else}
@@ -339,12 +338,11 @@
       fallbackUrl={item.artist.coverUrl}
       {size}
       corner={mode === 'list' ? 28 : 90}
-      caption={false}
       dprCap={mode === 'list' ? 3 : 2}
       class={cn(
-        '!rounded-full',
+        'rounded-full!',
         mode === 'grid'
-          ? 'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]'
+          ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.15)]'
           : 'shrink-0'
       )}
     />

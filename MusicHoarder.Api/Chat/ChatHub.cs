@@ -39,9 +39,6 @@ public sealed class ChatHub
             channel.Writer.TryWrite(evt);
     }
 
-    /// <summary>Open streams for an account; for tests and diagnostics.</summary>
-    public int StreamCount(Guid userId) => _streams.TryGetValue(userId, out var s) ? s.Count : 0;
-
     private void Unsubscribe(Guid userId, Guid id)
     {
         if (!_streams.TryGetValue(userId, out var streams)) return;

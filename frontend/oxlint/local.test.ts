@@ -355,3 +355,56 @@ describe('no-class-opacity in .svelte markup', () => {
     );
   });
 });
+
+tester.run('no-tailwind-v3-utilities', rules['no-tailwind-v3-utilities'], {
+  valid: [
+    "const c = 'aspect-square h-auto! w-full! rounded-full! shadow-[0_12px_32px_rgb(0_0_0/0.28)]!';",
+    "const c = 'md:size-10! bg-linear-to-br from-emerald-400 to-emerald-900';",
+    'const c = `bg-linear-to-r ${extra}`;',
+    "const css = 'color: red !important';",
+    "const copy = 'Saved! Everything worked.';",
+    "const html = '<!doctype html>';",
+    'const ok = !hidden && !containerEl;'
+  ],
+  invalid: [
+    { code: "const c = 'aspect-square !h-auto !w-full';", errors: 1 },
+    { code: "const c = 'md:!w-full';", errors: 1 },
+    { code: "const c = '!shadow-[0_12px_32px_rgb(0_0_0/0.28)]';", errors: 1 },
+    { code: "const c = 'bg-gradient-to-br from-emerald-400 to-emerald-900';", errors: 1 },
+    { code: "const c = 'hover:bg-gradient-to-t from-black/85 to-transparent';", errors: 1 },
+    { code: 'const c = `shrink-0 !rounded-full ${extra}`;', errors: 1 }
+  ]
+});
+
+describe('no-tailwind-v3-utilities in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  const ok = 'aspect-square h-auto! w-full!';",
+    '</script>',
+    '',
+    '<div class="aspect-square !h-auto !w-full">!hidden as text is fine</div>',
+    '<div class="bg-gradient-to-br from-emerald-400 to-emerald-900"></div>',
+    '<div class="aspect-square h-auto! w-full! bg-linear-to-br"></div>',
+    "<div class={cn('flex', !hidden && 'w-full', !containerEl && 'h-auto!')}></div>",
+    "<div class={cn('shrink-0', '!rounded-full', playing && 'bg-gradient-to-r')}></div>",
+    '<button aria-label="Use !w-full and bg-gradient-to-r">a</button>',
+    "<button aria-label={cond ? '!hidden' : 'shown'}>b</button>",
+    '<div class={`md:!size-10 ${ok}`}></div>'
+  ].join('\n');
+
+  it('reports deprecated v3 utilities in class attributes and cn() calls without false positives', () => {
+    expect(
+      checkSvelteMarkup('Tile.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Tile.svelte:5:13: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:6:13: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:9:28: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:9:56: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:12:14: local(no-tailwind-v3-utilities)'
+    ]);
+  });
+
+  it('exempts hardware skin components', () => {
+    expect(checkSvelteMarkup('src/lib/hardware/skin/ClassicFaceplate.svelte', source)).toEqual([]);
+  });
+});

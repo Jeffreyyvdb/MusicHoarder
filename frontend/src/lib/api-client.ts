@@ -453,6 +453,27 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function requestVoid(
+  path: string,
+  init?: RequestInit,
+  fallbackMessage?: string
+): Promise<void> {
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    ...init,
+    ...(init?.body !== undefined
+      ? {
+          headers: {
+            'content-type': 'application/json',
+            ...(init.headers ?? {})
+          }
+        }
+      : {}),
+    cache: 'no-store'
+  });
+
+  await throwIfFailed(path, response, fallbackMessage);
+}
+
 const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   // The demo account is read-only: every mutation is rejected with this code by the API's
   // DemoReadOnlyMiddleware. Surface a human message instead of the raw error code.
@@ -1440,6 +1461,60 @@ export function playbackStreamUrl(device: PlaybackStreamDevice): string {
 /** `EventSource.CLOSED`, spelled out so this module never needs the global at import time. */
 const EVENT_SOURCE_CLOSED = 2;
 
+interface ReconnectingEventSourceOptions {
+  createEventSource?: (url: string) => EventSource;
+  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+}
+
+function openReconnectingEventSource(
+  url: string,
+  attach: (es: EventSource, resetBackoff: () => void) => void,
+  options: ReconnectingEventSourceOptions & {
+    onDown?: (retryInMs: number) => void;
+  } = {}
+): () => void {
+  const create = options.createEventSource ?? ((u: string) => new EventSource(u));
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer =
+    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
+  let source: EventSource | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let backoff = 0;
+  let closed = false;
+
+  const resetBackoff = () => {
+    backoff = 0;
+  };
+
+  const connect = () => {
+    retryTimer = null;
+    if (closed) return;
+    const es = create(url);
+    source = es;
+    attach(es, resetBackoff);
+    es.onerror = () => {
+      // Still CONNECTING: the browser is already retrying on its own.
+      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
+      es.close();
+      if (closed || source !== es) return;
+      source = null;
+      backoff = nextStreamBackoff(backoff);
+      options.onDown?.(backoff);
+      retryTimer = setTimer(connect, backoff);
+    };
+  };
+
+  connect();
+  return () => {
+    closed = true;
+    if (retryTimer) clearTimer(retryTimer);
+    retryTimer = null;
+    source?.close();
+    source = null;
+  };
+}
+
 /**
  * Open the account's playback stream through the same-origin proxy (no CORS, the session cookie
  * rides along) and keep it open. Each server event has its own `event:` name, so each gets its own
@@ -1458,67 +1533,37 @@ const EVENT_SOURCE_CLOSED = 2;
 export function openPlaybackStream(
   device: PlaybackStreamDevice,
   handlers: PlaybackStreamHandlers,
-  options: {
-    createEventSource?: (url: string) => EventSource;
-    setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-    clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-  } = {}
+  options: ReconnectingEventSourceOptions = {}
 ): () => void {
-  const create = options.createEventSource ?? ((url: string) => new EventSource(url));
-  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const clearTimer =
-    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
-  const url = playbackStreamUrl(device);
-  let source: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 0;
-  let closed = false;
-
   const data = (event: Event) => parseEventData((event as MessageEvent).data);
 
-  const connect = () => {
-    retryTimer = null;
-    if (closed) return;
-    const es = create(url);
-    source = es;
-    es.addEventListener('snapshot', (event) => {
-      const overview = parseOverview(data(event));
-      if (!overview) return;
-      backoff = 0;
-      handlers.onSnapshot(overview);
-    });
-    es.addEventListener('session', (event) => {
-      const session = parseSessionEvent(data(event));
-      if (session) handlers.onSession(session);
-    });
-    es.addEventListener('devices', (event) => {
-      const devices = parseDevicesEvent(data(event));
-      if (devices) handlers.onDevices(devices);
-    });
-    es.addEventListener('command', (event) => {
-      const command = parseCommandEvent(data(event));
-      if (command) handlers.onCommand(command);
-    });
-    es.onerror = () => {
-      // Still CONNECTING: the browser is already retrying on its own.
-      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
-      es.close();
-      if (closed || source !== es) return;
-      source = null;
-      backoff = nextStreamBackoff(backoff);
-      handlers.onDown?.(backoff);
-      retryTimer = setTimer(connect, backoff);
-    };
-  };
-
-  connect();
-  return () => {
-    closed = true;
-    if (retryTimer) clearTimer(retryTimer);
-    retryTimer = null;
-    source?.close();
-    source = null;
-  };
+  return openReconnectingEventSource(
+    playbackStreamUrl(device),
+    (es, resetBackoff) => {
+      es.addEventListener('snapshot', (event) => {
+        const overview = parseOverview(data(event));
+        if (!overview) return;
+        resetBackoff();
+        handlers.onSnapshot(overview);
+      });
+      es.addEventListener('session', (event) => {
+        const session = parseSessionEvent(data(event));
+        if (session) handlers.onSession(session);
+      });
+      es.addEventListener('devices', (event) => {
+        const devices = parseDevicesEvent(data(event));
+        if (devices) handlers.onDevices(devices);
+      });
+      es.addEventListener('command', (event) => {
+        const command = parseCommandEvent(data(event));
+        if (command) handlers.onCommand(command);
+      });
+    },
+    {
+      ...options,
+      onDown: handlers.onDown ? (ms) => handlers.onDown?.(ms) : undefined
+    }
+  );
 }
 
 // ── Canonical album tracklist (multi-provider, reconciled; full-album view) ─────
@@ -2114,18 +2159,26 @@ export function graderTrialCsvUrl(kind: GraderTrialKind): string {
   return `${API_PREFIX}/api/quality/trial/export.csv?kind=${kind}`;
 }
 
-/** Fetches one album's dossier + grade and copies the pretty-printed JSON to the clipboard. */
-export async function copyAlbumDossier(artist: string, album: string): Promise<void> {
-  const qs = new URLSearchParams({ artist, album }).toString();
-  const textPromise = requestJson<unknown>(`/api/albums/quality/export?${qs}`).then((data) =>
-    JSON.stringify(data, null, 2)
-  );
+async function copyJsonToClipboard(path: string): Promise<void> {
+  const textPromise = requestJson<unknown>(path).then((data) => JSON.stringify(data, null, 2));
+
+  // Hand the clipboard a *promise* of the data so the write is initiated
+  // synchronously inside the click's user-activation window. Awaiting the
+  // fetch first lets focus/activation lapse, which throws "Document is not
+  // focused" and can also stall. Fall back to writeText where ClipboardItem
+  // promises aren't supported.
   if (typeof ClipboardItem !== 'undefined' && 'write' in navigator.clipboard) {
     const blob = textPromise.then((text) => new Blob([text], { type: 'text/plain' }));
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
   } else {
     await navigator.clipboard.writeText(await textPromise);
   }
+}
+
+/** Fetches one album's dossier + grade and copies the pretty-printed JSON to the clipboard. */
+export async function copyAlbumDossier(artist: string, album: string): Promise<void> {
+  const qs = new URLSearchParams({ artist, album }).toString();
+  return copyJsonToClipboard(`/api/albums/quality/export?${qs}`);
 }
 
 // ── Enrichment controller types ───────────────────────────────────────────────
@@ -3263,13 +3316,9 @@ export async function listSongShares(): Promise<SongShareView[]> {
 }
 
 export async function revokeSongShare(id: number): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/shares/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     `/api/shares/${id}`,
-    response,
+    { method: 'DELETE' },
     'Could not revoke this share link. Try again in a moment.'
   );
 }
@@ -3507,73 +3556,43 @@ export interface ChatStreamHandlers {
  */
 export function openChatStream(
   handlers: ChatStreamHandlers,
-  options: {
-    createEventSource?: (url: string) => EventSource;
-    setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-    clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-  } = {}
+  options: ReconnectingEventSourceOptions = {}
 ): () => void {
-  const create = options.createEventSource ?? ((url: string) => new EventSource(url));
-  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const clearTimer =
-    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
-  let source: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 0;
-  let closed = false;
-
   const record = (event: Event): Record<string, unknown> | null => {
     const value = parseEventData((event as MessageEvent).data);
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
   };
 
-  const connect = () => {
-    retryTimer = null;
-    if (closed) return;
-    const es = create(CHAT_STREAM_URL);
-    source = es;
-    es.addEventListener('ready', () => {
-      backoff = 0;
-      handlers.onReady();
-    });
-    es.addEventListener('message', (event) => {
-      const body = record(event);
-      if (typeof body?.conversationId === 'string' && typeof body.messageId === 'number') {
-        handlers.onMessage({ conversationId: body.conversationId, messageId: body.messageId });
-      }
-    });
-    es.addEventListener('read', (event) => {
-      const body = record(event);
-      if (
-        typeof body?.conversationId === 'string' &&
-        typeof body.userId === 'string' &&
-        typeof body.lastReadAtUtc === 'string'
-      ) {
-        handlers.onRead({
-          conversationId: body.conversationId,
-          userId: body.userId,
-          lastReadAtUtc: body.lastReadAtUtc
-        });
-      }
-    });
-    es.onerror = () => {
-      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
-      es.close();
-      if (closed || source !== es) return;
-      source = null;
-      backoff = nextStreamBackoff(backoff);
-      retryTimer = setTimer(connect, backoff);
-    };
-  };
-
-  connect();
-  return () => {
-    closed = true;
-    if (retryTimer) clearTimer(retryTimer);
-    retryTimer = null;
-    source?.close();
-    source = null;
-  };
+  return openReconnectingEventSource(
+    CHAT_STREAM_URL,
+    (es, resetBackoff) => {
+      es.addEventListener('ready', () => {
+        resetBackoff();
+        handlers.onReady();
+      });
+      es.addEventListener('message', (event) => {
+        const body = record(event);
+        if (typeof body?.conversationId === 'string' && typeof body.messageId === 'number') {
+          handlers.onMessage({ conversationId: body.conversationId, messageId: body.messageId });
+        }
+      });
+      es.addEventListener('read', (event) => {
+        const body = record(event);
+        if (
+          typeof body?.conversationId === 'string' &&
+          typeof body.userId === 'string' &&
+          typeof body.lastReadAtUtc === 'string'
+        ) {
+          handlers.onRead({
+            conversationId: body.conversationId,
+            userId: body.userId,
+            lastReadAtUtc: body.lastReadAtUtc
+          });
+        }
+      });
+    },
+    options
+  );
 }
 
 // ── Push notifications ───────────────────────────────────────────────────────
@@ -3594,31 +3613,25 @@ export async function savePushSubscription(
   subscription: PushSubscriptionJSON,
   userId: string
 ): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/push/subscriptions`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...subscription, userId }),
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     '/api/push/subscriptions',
-    response,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...subscription, userId })
+    },
     'Could not turn on notifications. Try again in a moment.'
   );
 }
 
 /** Throws when the server did not forget it, so "off" is never shown for a device still notified. */
 export async function removePushSubscription(endpoint: string): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/push/unsubscribe`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ endpoint }),
-    cache: 'no-store',
-    keepalive: true
-  });
-  await throwIfFailed(
+  return requestVoid(
     '/api/push/unsubscribe',
-    response,
+    {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+      keepalive: true
+    },
     'Could not turn off notifications. Try again in a moment.'
   );
 }
@@ -3634,31 +3647,25 @@ export interface PushDevice {
 
 /** Saves the iPhone app's device token for the signed-in account. */
 export async function savePushDevice(device: PushDevice): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/push/devices`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(device),
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     '/api/push/devices',
-    response,
+    {
+      method: 'POST',
+      body: JSON.stringify(device)
+    },
     'Could not turn on notifications. Try again in a moment.'
   );
 }
 
 /** Throws when the server did not forget it, as {@link removePushSubscription} does. */
 export async function removePushDevice(token: string): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/push/devices/remove`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token }),
-    cache: 'no-store',
-    keepalive: true
-  });
-  await throwIfFailed(
+  return requestVoid(
     '/api/push/devices/remove',
-    response,
+    {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+      keepalive: true
+    },
     'Could not turn off notifications. Try again in a moment.'
   );
 }
@@ -3730,13 +3737,9 @@ export async function listFriendInvites(): Promise<FriendInviteView[]> {
 }
 
 export async function revokeFriendInvite(id: string): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/people/invites/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     `/api/people/invites/${id}`,
-    response,
+    { method: 'DELETE' },
     'Could not revoke this invite. Try again in a moment.'
   );
 }
@@ -3747,13 +3750,9 @@ export async function listFriends(): Promise<FriendView[]> {
 
 /** Remove a friend: disables their account, kills their sessions, revokes their grants. */
 export async function removeFriend(userId: string): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/people/${userId}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     `/api/people/${userId}`,
-    response,
+    { method: 'DELETE' },
     'Could not remove this person. Try again in a moment.'
   );
 }
@@ -3787,13 +3786,9 @@ export async function updatePersonCapabilities(
 }
 
 export async function revokeFriendGrant(userId: string, grantId: number): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/people/${userId}/grants/${grantId}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     `/api/people/${userId}/grants/${grantId}`,
-    response,
+    { method: 'DELETE' },
     'Could not revoke access. Try again in a moment.'
   );
 }
@@ -4975,11 +4970,7 @@ export async function switchAccount(userId: string): Promise<AccountView | null>
 }
 
 export async function signInAsDemo(): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/auth/demo-login`, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  await throwIfFailed('/api/auth/demo-login', response);
+  return requestVoid('/api/auth/demo-login', { method: 'POST' });
 }
 
 // ---------------------------------------------------------------------------
@@ -5119,13 +5110,9 @@ export async function listPasskeys(): Promise<PasskeyView[]> {
 }
 
 export async function deletePasskey(id: string): Promise<void> {
-  const response = await fetch(`${WEBAUTHN_PREFIX}/credentials/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(
+  return requestVoid(
     `/api/auth/webauthn/credentials/${encodeURIComponent(id)}`,
-    response,
+    { method: 'DELETE' },
     'Could not remove this passkey. Try again in a moment.'
   );
 }
@@ -6080,21 +6067,7 @@ export async function getBackgroundJob(
 
 /** Fetches a single song's grading dossier and copies the pretty-printed JSON to the clipboard. */
 export async function copyQualitySongDossier(songId: number): Promise<void> {
-  const textPromise = requestJson<unknown>(`/api/quality/export/songs/${songId}`).then((data) =>
-    JSON.stringify(data, null, 2)
-  );
-
-  // Hand the clipboard a *promise* of the data so the write is initiated
-  // synchronously inside the click's user-activation window. Awaiting the
-  // fetch first lets focus/activation lapse, which throws "Document is not
-  // focused" and can also stall. Fall back to writeText where ClipboardItem
-  // promises aren't supported.
-  if (typeof ClipboardItem !== 'undefined' && 'write' in navigator.clipboard) {
-    const blob = textPromise.then((text) => new Blob([text], { type: 'text/plain' }));
-    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
-  } else {
-    await navigator.clipboard.writeText(await textPromise);
-  }
+  return copyJsonToClipboard(`/api/quality/export/songs/${songId}`);
 }
 
 // --- Pipeline performance snapshots (the version timeline) ---
@@ -6475,11 +6448,7 @@ export async function updateFollow(
 }
 
 export async function unfollowArtist(id: number): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/artists/following/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(`/api/artists/following/${id}`, response);
+  return requestVoid(`/api/artists/following/${id}`, { method: 'DELETE' });
 }
 
 export interface ArtistMonitorResult {

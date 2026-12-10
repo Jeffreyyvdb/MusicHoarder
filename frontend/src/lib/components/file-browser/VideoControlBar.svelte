@@ -74,7 +74,7 @@
 <div
   data-drag-ignore
   class={cn(
-    'absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/55 to-transparent transition-opacity duration-200',
+    'absolute inset-x-0 bottom-0 z-10 bg-linear-to-t from-black/85 via-black/55 to-transparent transition-opacity duration-200',
     expanded
       ? 'px-4 pt-10 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8'
       : 'px-3 pt-8 pb-1',

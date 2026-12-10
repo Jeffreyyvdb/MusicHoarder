@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
@@ -610,11 +611,7 @@ public sealed class AuthService : IAuthService
     internal static string GenerateRawToken()
     {
         // 32 bytes of entropy → 43-char base64-url string. URL-safe characters only.
-        var bytes = RandomNumberGenerator.GetBytes(32);
-        return Convert.ToBase64String(bytes)
-            .Replace('+', '-')
-            .Replace('/', '_')
-            .TrimEnd('=');
+        return Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
     }
 
     internal static byte[] Sha256(string value) =>

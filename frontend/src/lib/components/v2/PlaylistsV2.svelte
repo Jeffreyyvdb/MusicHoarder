@@ -73,7 +73,7 @@
         <div class="flex flex-col gap-2">
           <PlaylistCover
             {playlist}
-            class="aspect-square !h-auto !w-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+            class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
           />
           <div class="min-w-0 px-0.5">
             <p

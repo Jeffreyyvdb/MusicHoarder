@@ -395,6 +395,9 @@ export function createLyricsDoc(opts: {
           verifyMessage = 'The AI check is rate-limited right now — try again in a minute.';
         } else if (result.lyricsSyncStatus === 'Ok') {
           verifyMessage = 'The timing matches the audio.';
+        } else if (result.lyricsSyncStatus === 'Plausible') {
+          // Only the free checks ran: they can't hear an LRC that is a few seconds out.
+          verifyMessage = 'Nothing looks wrong, but the AI could not listen to check it.';
         } else if (result.lyricsSyncStatus === 'Unverifiable') {
           verifyMessage = 'Could not tell — try a full AI re-sync instead.';
         }

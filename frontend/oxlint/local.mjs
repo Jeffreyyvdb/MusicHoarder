@@ -216,6 +216,60 @@ const noClassOpacity = {
   }
 };
 
+// Tailwind CSS v4 replaces `bg-gradient-to-*` with `bg-linear-to-*` and moves the important
+// modifier from a leading `!` (`!w-full`) to a trailing `!` (`w-full!`).
+export const tailwindV3Message =
+  'Use Tailwind v4 utility syntax: replace `bg-gradient-to-*` with `bg-linear-to-*` and move leading `!` important modifiers to the end (e.g. `w-full!`, `md:size-10!`).';
+
+/** Hardware skin stylesheets are excluded from Tailwind formatting and v4 utility checks. */
+export const TAILWIND_V3_EXEMPT_PREFIX = 'src/lib/hardware/skin/';
+
+const BG_GRADIENT_V3 = /^bg-gradient-to-(?:t|tr|r|br|b|bl|l|tl)!?$/;
+const LEADING_IMPORTANT_V3 = /^!-?[a-z][a-z0-9-]*(?:-\[[^\]]+\])?(?:\/[\w[\].%-]+)?$/;
+
+function stripTailwindVariants(token) {
+  let depth = 0;
+  let lastColon = -1;
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i];
+    if (ch === '[') depth++;
+    else if (ch === ']' && depth > 0) depth--;
+    else if (ch === ':' && depth === 0) lastColon = i;
+  }
+  return lastColon === -1 ? token : token.slice(lastColon + 1);
+}
+
+/** Whether a class string contains a deprecated Tailwind v3 utility (`bg-gradient-to-*` or leading `!`). */
+export function hasTailwindV3Utility(text) {
+  for (const token of text.split(/\s+/)) {
+    if (!token) continue;
+    const base = stripTailwindVariants(token);
+    if (BG_GRADIENT_V3.test(base)) return true;
+    if (base !== '!important' && LEADING_IMPORTANT_V3.test(base)) return true;
+  }
+  return false;
+}
+
+const noTailwindV3Utilities = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow deprecated Tailwind v3 bg-gradient-to-* and leading ! modifiers.'
+    },
+    schema: []
+  },
+  create(context) {
+    const check = (node, text) => {
+      if (typeof text === 'string' && hasTailwindV3Utility(text))
+        context.report({ node, message: tailwindV3Message });
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      TemplateElement: (node) => check(node, node.value.raw)
+    };
+  }
+};
+
 // The app shell's web view shares the app's audio session, and WebKit manages it for the page as
 // soon as a page claims it: declaring `playback` took the session from the native player (Play
 // played nothing), and leaving it on `auto` let WebKit set it to ambient, so music stopped when the
@@ -406,6 +460,7 @@ const local = {
     'no-match-in-filter': noMatchInFilter,
     'no-global-assignment-in-tests': noGlobalAssignmentInTests,
     'no-class-opacity': noClassOpacity,
+    'no-tailwind-v3-utilities': noTailwindV3Utilities,
     'no-audio-session': noAudioSession,
     'no-silent-fetch-catch': noSilentFetchCatch,
     'sideways-scroller': sidewaysScroller

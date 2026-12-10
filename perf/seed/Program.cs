@@ -186,6 +186,8 @@ while (songs.Count < options.Songs)
             LyricsSyncStatus = lines is null ? LyricsSyncStatus.NotChecked : LyricsSyncStatus.Ok,
             LyricsSyncCheckedAtUtc = lines is null ? null : acquired.AddMinutes(12),
             LyricsSyncConfidence = lines is null ? null : 0.9,
+            // Ok is the probe's verdict, so it comes with the probe attempt that gave it.
+            LyricsSyncProbeAttempts = lines is null ? 0 : 1,
         });
     }
 }

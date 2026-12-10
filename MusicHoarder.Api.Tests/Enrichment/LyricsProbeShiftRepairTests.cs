@@ -604,7 +604,7 @@ public class LyricsProbeShiftRepairTests
         foreach (var song in songs)
         {
             var saved = await LyricsTimingCheckService.SaveTimingVerdictAsync(
-                db, song, song.SyncedLyrics, new LyricsTimingVerdict(LyricsSyncStatus.Ok, null), null,
+                db, song, song.SyncedLyrics, new LyricsTimingVerdict(LyricsSyncStatus.Plausible, null), null,
                 new LyricsTimingOptions(), CancellationToken.None);
             Assert.False(saved);
         }
@@ -622,11 +622,11 @@ public class LyricsProbeShiftRepairTests
         var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
 
         var saved = await LyricsTimingCheckService.SaveTimingVerdictAsync(
-            db, song, song.SyncedLyrics, new LyricsTimingVerdict(LyricsSyncStatus.Ok, null), null,
+            db, song, song.SyncedLyrics, new LyricsTimingVerdict(LyricsSyncStatus.Plausible, null), null,
             new LyricsTimingOptions(), CancellationToken.None);
 
         Assert.True(saved);
-        Assert.Equal(LyricsSyncStatus.Ok, (await Reload(db))[1].LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.Plausible, (await Reload(db))[1].LyricsSyncStatus);
     }
 
     // --- Built files ---

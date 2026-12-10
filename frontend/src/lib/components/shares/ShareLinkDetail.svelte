@@ -224,7 +224,6 @@
         size={80}
         corner={10}
         dprCap={3}
-        caption={false}
         class="shrink-0"
       />
       <div class="min-w-0 flex-1">

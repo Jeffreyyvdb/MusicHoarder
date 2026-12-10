@@ -24,7 +24,7 @@ public class LyricsTimingValidatorTests
     {
         var verdict = LyricsTimingValidator.Check(Lrc(18), trackDurationSeconds: 200, lrclibDurationSeconds: 200);
 
-        Assert.Equal(LyricsSyncStatus.Ok, verdict.Status);
+        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
         Assert.Null(verdict.Issue);
     }
 
@@ -44,7 +44,7 @@ public class LyricsTimingValidatorTests
         // Encoders and taggers disagree by a second or two on the same recording all the time.
         var verdict = LyricsTimingValidator.Check(Lrc(18), trackDurationSeconds: 200, lrclibDurationSeconds: 202);
 
-        Assert.Equal(LyricsSyncStatus.Ok, verdict.Status);
+        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public class LyricsTimingValidatorTests
         // Lines end at 2:35 of a 3:20 track: under half the track is NOT uncovered, so this must stay Ok.
         var verdict = LyricsTimingValidator.Check(Lrc(16), trackDurationSeconds: 200, lrclibDurationSeconds: null);
 
-        Assert.Equal(LyricsSyncStatus.Ok, verdict.Status);
+        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class LyricsTimingValidatorTests
         // listening to the audio can. Documented as a test so the limitation stays deliberate.
         var verdict = LyricsTimingValidator.Check(Lrc(15, firstAt: 25), trackDurationSeconds: 200, lrclibDurationSeconds: 200);
 
-        Assert.Equal(LyricsSyncStatus.Ok, verdict.Status);
+        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
     }
 
     [Theory]

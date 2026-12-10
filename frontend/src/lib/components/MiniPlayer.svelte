@@ -321,7 +321,6 @@
               coverUrl={song.coverUrl ?? null}
               size={36}
               corner={9}
-              caption={false}
               class="size-9 shrink-0"
             />
           </button>
@@ -376,7 +375,6 @@
                 coverUrl={song.coverUrl ?? null}
                 size={36}
                 corner={9}
-                caption={false}
                 class="size-9 shrink-0"
               />
               <!-- data-mh-lcd: under the hardware skin (#lib/hardware/app-skin.css) the titles are a
@@ -566,7 +564,6 @@
                     coverUrl={song.coverUrl ?? null}
                     size={36}
                     corner={4}
-                    caption={false}
                     class="size-9 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/np:scale-[1.08] motion-reduce:transition-none"
                   />
                   <span
@@ -634,7 +631,7 @@
               {#if isBusy}
                 <span
                   aria-hidden="true"
-                  class="mh-buffer-shimmer via-foreground/40 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-transparent to-transparent"
+                  class="mh-buffer-shimmer via-foreground/40 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-linear-to-r from-transparent to-transparent"
                 ></span>
               {/if}
             </div>

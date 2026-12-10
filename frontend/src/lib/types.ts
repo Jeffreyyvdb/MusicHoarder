@@ -11,4 +11,14 @@ export type LyricsStatus = 'NotFetched' | 'Fetched' | 'Instrumental' | 'NotFound
 export type LyricsProvenance = 'Human' | 'AiEnhanced' | 'AiGenerated';
 
 /** Outcome of checking a stored LRC's timestamps against the audio. Mirrors the API enum. */
-export type LyricsSyncStatus = 'NotChecked' | 'Ok' | 'Suspect' | 'Corrected' | 'Unverifiable';
+/**
+ * A synced lyric's timing verdict. Only 'Ok' (and 'Corrected') mean the audio was heard; 'Plausible' is the free
+ * checks finding nothing wrong, which an LRC a few seconds out also passes.
+ */
+export type LyricsSyncStatus =
+  | 'NotChecked'
+  | 'Plausible'
+  | 'Ok'
+  | 'Suspect'
+  | 'Corrected'
+  | 'Unverifiable';

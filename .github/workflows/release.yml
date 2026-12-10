@@ -403,13 +403,13 @@ jobs:
 
       - name: Attest Android APK build provenance
         if: steps.ship.outputs.version != ''
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.apk.outputs.apk }}
 
       - name: Attest Android App Bundle build provenance
         if: steps.apk.outputs.aab != ''
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.apk.outputs.aab }}
 
@@ -449,7 +449,7 @@ jobs:
       contents: write
     steps:
       - name: Download the APK artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.build-android.outputs.apk_artifact }}
           path: ${{ runner.temp }}/android-apk
@@ -465,7 +465,7 @@ jobs:
 
       - name: Download the App Bundle artifact
         if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.build-android.outputs.aab_artifact }}
           path: ${{ runner.temp }}/android-aab

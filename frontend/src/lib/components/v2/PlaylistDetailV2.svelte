@@ -337,7 +337,6 @@
           fallbackUrl={rowCoverFallbackForSong(song)}
           size={48}
           corner={6}
-          caption={false}
           dprCap={3}
           class="md:size-10!"
         />
@@ -420,7 +419,7 @@
           size={240}
           corner={10}
           dprCap={3}
-          class="aspect-square !h-auto !w-full !shadow-[0_12px_32px_rgb(0_0_0/0.28)]"
+          class="aspect-square h-auto! w-full! shadow-[0_12px_32px_rgb(0_0_0/0.28)]!"
         />
       </div>
       <div

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
+  copyAlbumDossier,
+  copyQualitySongDossier,
   deletePasskey,
   fetchAlbumDetail,
   fetchCurrentUser,
@@ -11,11 +13,16 @@ import {
   listAccounts,
   listPasskeys,
   removeFriend,
+  removePushDevice,
+  removePushSubscription,
   revokeFriendGrant,
   revokeFriendInvite,
   revokeSongShare,
+  savePushDevice,
+  savePushSubscription,
   signInAsDemo,
-  switchAccount
+  switchAccount,
+  unfollowArtist
 } from '#lib/api-client.ts';
 import { SPOTIFY_CALLBACK_ERROR_FALLBACK, mapSpotifyCallbackError } from '#lib/spotify-errors.ts';
 
@@ -129,7 +136,24 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
     ['removeFriend', () => removeFriend('u-1')],
     ['revokeFriendGrant', () => revokeFriendGrant('u-1', 2)],
     ['listPasskeys', () => listPasskeys()],
-    ['deletePasskey', () => deletePasskey('pk-1')]
+    ['deletePasskey', () => deletePasskey('pk-1')],
+    [
+      'savePushSubscription',
+      () => savePushSubscription({ endpoint: 'https://push.example/sub' }, 'u-1')
+    ],
+    ['removePushSubscription', () => removePushSubscription('https://push.example/sub')],
+    [
+      'savePushDevice',
+      () =>
+        savePushDevice({
+          token: 'tok-1',
+          environment: 'production',
+          bundleId: 'com.example.mh',
+          userId: 'u-1'
+        })
+    ],
+    ['removePushDevice', () => removePushDevice('tok-1')],
+    ['unfollowArtist', () => unfollowArtist(42)]
   ])('%s throws ApiError without HTTP status codes in the message', async (_name, call) => {
     stubResponse(500, '');
     const err = await catchApiError(call);
@@ -137,6 +161,182 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
     expect(err.message).not.toMatch(/\(\d{3}\)/);
     expect(err.message).not.toContain('500');
   });
+
+  it('sends expected request options and fallback messages for void endpoints', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await savePushSubscription({ endpoint: 'https://push.example/sub' }, 'u-1');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/push/subscriptions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'https://push.example/sub', userId: 'u-1' }),
+      cache: 'no-store'
+    });
+
+    await removePushSubscription('https://push.example/sub');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/push/unsubscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'https://push.example/sub' }),
+      keepalive: true,
+      cache: 'no-store'
+    });
+
+    const device = {
+      token: 'tok-1',
+      environment: 'production' as const,
+      bundleId: 'com.example.mh',
+      userId: 'u-1'
+    };
+    await savePushDevice(device);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/push/devices', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(device),
+      cache: 'no-store'
+    });
+
+    await removePushDevice('tok-1');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/push/devices/remove', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'tok-1' }),
+      keepalive: true,
+      cache: 'no-store'
+    });
+
+    await unfollowArtist(42);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/artists/following/42', {
+      method: 'DELETE',
+      cache: 'no-store'
+    });
+
+    await signInAsDemo();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/auth/demo-login', {
+      method: 'POST',
+      cache: 'no-store'
+    });
+
+    await deletePasskey('a/b+c');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/mh/api/auth/webauthn/credentials/a%2Fb%2Bc', {
+      method: 'DELETE',
+      cache: 'no-store'
+    });
+
+    stubResponse(500, '');
+    const saveSubErr = await catchApiError(() =>
+      savePushSubscription({ endpoint: 'https://push.example/sub' }, 'u-1')
+    );
+    expect(saveSubErr.path).toBe('/api/push/subscriptions');
+    expect(saveSubErr.message).toBe('Could not turn on notifications. Try again in a moment.');
+
+    const removeSubErr = await catchApiError(() =>
+      removePushSubscription('https://push.example/sub')
+    );
+    expect(removeSubErr.path).toBe('/api/push/unsubscribe');
+    expect(removeSubErr.message).toBe('Could not turn off notifications. Try again in a moment.');
+
+    const saveDevErr = await catchApiError(() => savePushDevice(device));
+    expect(saveDevErr.path).toBe('/api/push/devices');
+    expect(saveDevErr.message).toBe('Could not turn on notifications. Try again in a moment.');
+
+    const removeDevErr = await catchApiError(() => removePushDevice('tok-1'));
+    expect(removeDevErr.path).toBe('/api/push/devices/remove');
+    expect(removeDevErr.message).toBe('Could not turn off notifications. Try again in a moment.');
+
+    const unfollowErr = await catchApiError(() => unfollowArtist(42));
+    expect(unfollowErr.path).toBe('/api/artists/following/42');
+    expect(unfollowErr.message).toBe(
+      'The server could not complete this request. Try again in a moment.'
+    );
+
+    const deletePasskeyErr = await catchApiError(() => deletePasskey('a/b+c'));
+    expect(deletePasskeyErr.path).toBe('/api/auth/webauthn/credentials/a%2Fb%2Bc');
+    expect(deletePasskeyErr.message).toBe('Could not remove this passkey. Try again in a moment.');
+  });
+});
+
+describe('dossier clipboard helpers', () => {
+  it.each([
+    [
+      'copyAlbumDossier',
+      () => copyAlbumDossier('M83', 'Hurry Up'),
+      '/api/mh/api/albums/quality/export?artist=M83&album=Hurry+Up',
+      { artist: 'M83', album: 'Hurry Up', grade: 'A' }
+    ],
+    [
+      'copyQualitySongDossier',
+      () => copyQualitySongDossier(99),
+      '/api/mh/api/quality/export/songs/99',
+      { songId: 99, verdict: 'excellent' }
+    ]
+  ])(
+    '%s initiates ClipboardItem write synchronously and formats pretty JSON',
+    async (_name, call, expectedUrl, payload) => {
+      let resolveFetch!: (res: Response) => void;
+      const fetchMock = vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      class FakeClipboardItem {
+        constructor(public items: Record<string, Promise<Blob>>) {}
+      }
+      const write = vi.fn(async (items: FakeClipboardItem[]) => {
+        const blob = await items[0].items['text/plain'];
+        expect(blob.type).toBe('text/plain');
+        expect(await blob.text()).toBe(JSON.stringify(payload, null, 2));
+      });
+      vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+      vi.stubGlobal('navigator', { clipboard: { write } });
+
+      const pending = call();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expectedUrl,
+        expect.objectContaining({ cache: 'no-store' })
+      );
+      expect(write).toHaveBeenCalledTimes(1);
+
+      resolveFetch(new Response(JSON.stringify(payload), { status: 200 }));
+      await pending;
+    }
+  );
+
+  it.each([
+    [
+      'copyAlbumDossier',
+      () => copyAlbumDossier('M83', 'Hurry Up'),
+      '/api/mh/api/albums/quality/export?artist=M83&album=Hurry+Up',
+      { artist: 'M83', album: 'Hurry Up', grade: 'A' }
+    ],
+    [
+      'copyQualitySongDossier',
+      () => copyQualitySongDossier(99),
+      '/api/mh/api/quality/export/songs/99',
+      { songId: 99, verdict: 'excellent' }
+    ]
+  ])(
+    '%s falls back to navigator.clipboard.writeText when ClipboardItem is unavailable',
+    async (_name, call, expectedUrl, payload) => {
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify(payload), { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const writeText = vi.fn(async () => {});
+      vi.stubGlobal('ClipboardItem', undefined);
+      vi.stubGlobal('navigator', { clipboard: { writeText } });
+
+      await call();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expectedUrl,
+        expect.objectContaining({ cache: 'no-store' })
+      );
+      expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload, null, 2));
+    }
+  );
 });
 
 describe('formatEnrichmentStatusLabel', () => {

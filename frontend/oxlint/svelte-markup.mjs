@@ -1,42 +1,56 @@
-// local/sideways-scroller, local/no-class-opacity, local/no-substring-search and
-// local/no-match-in-filter for the markup of .svelte files, which oxlint's JS plugins never see
-// (they get the <script> blocks only, and cannot report outside them). The class rules check the
-// same strings the rule does there: class attribute text, and string and template literals in
-// markup expressions. The search rules check the expressions in markup, such as an {#each}.
+// local/sideways-scroller, local/no-class-opacity, local/no-tailwind-v3-utilities,
+// local/no-substring-search and local/no-match-in-filter for the markup of .svelte files, which
+// oxlint's JS plugins never see (they get the <script> blocks only, and cannot report outside
+// them). The class rules check the same strings the rule does there: class attribute text, and
+// string and template literals in markup expressions. The search rules check the expressions in
+// markup, such as an {#each}.
 // Usage: bun oxlint/svelte-markup.mjs [dir | file.svelte...]   (default: src)
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
+  hasTailwindV3Utility,
   hasTokenOpacity,
   isSidewaysWithoutY,
   matchInFilterMessage,
   OPACITY_EXEMPT_FILE,
   opacityMessage,
   sidewaysMessage,
-  substringSearchMessage
+  substringSearchMessage,
+  TAILWIND_V3_EXEMPT_PREFIX,
+  tailwindV3Message
 } from './local.mjs';
 
 const IGNORED = /^src\/lib\/stores\//;
 
-/** Adds every string under `node` the rule applies to, as [start offset, text], to `found`. */
-function collectStrings(node, inAttribute, found) {
+/**
+ * Adds every string under `node` the rule applies to, as [start offset, text, inClassContext], to
+ * `found`. `inClassContext` is true inside `*class` attribute values and `cn(...)` arguments.
+ */
+function collectStrings(node, inAttribute, inCn, found) {
   if (Array.isArray(node)) {
-    for (const child of node) collectStrings(child, inAttribute, found);
+    for (const child of node) collectStrings(child, inAttribute, inCn, found);
     return found;
   }
   if (!node || typeof node !== 'object') return found;
   if (node.type === 'Text') {
-    if (inAttribute) found.push([node.start, node.data]);
+    if (inAttribute) found.push([node.start, node.data, true]);
     return found;
   }
+  const inClassContext = inAttribute || inCn;
   if (node.type === 'Literal' && typeof node.value === 'string')
-    found.push([node.start, node.value]);
-  if (node.type === 'TemplateElement') found.push([node.start, node.value.raw]);
+    found.push([node.start, node.value, inClassContext]);
+  if (node.type === 'TemplateElement') found.push([node.start, node.value.raw, inClassContext]);
+  const isCnCall = node.type === 'CallExpression' && node.callee?.name === 'cn';
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
     const classValue = node.type === 'Attribute' && key === 'value' && /class$/i.test(node.name);
-    collectStrings(child, inAttribute || classValue, found);
+    collectStrings(
+      child,
+      inAttribute || classValue,
+      inCn || (isCnCall && key === 'arguments'),
+      found
+    );
   }
   return found;
 }
@@ -89,9 +103,13 @@ function lineColumn(source, offset) {
 
 /** Problems in one .svelte file, as `path:line:column: message` lines. */
 export function checkSvelteMarkup(path, source) {
-  const opacity = relative('.', path) !== OPACITY_EXEMPT_FILE && /\/[\d[]/.test(source);
+  const relPath = relative('.', path);
+  const opacity = relPath !== OPACITY_EXEMPT_FILE && /\/[\d[]/.test(source);
+  const tailwindV3 =
+    !relPath.startsWith(TAILWIND_V3_EXEMPT_PREFIX) &&
+    (/bg-gradient-to-/.test(source) || /![a-z-]/.test(source));
   const search = /matchesQuery|LowerCase/.test(source);
-  if (!opacity && !search && !/overflow-x-/.test(source)) return [];
+  if (!opacity && !tailwindV3 && !search && !/overflow-x-/.test(source)) return [];
   const { fragment } = parse(source, { modern: true });
   const problems = [];
   if (search)
@@ -99,12 +117,16 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
-  for (const [start, text] of collectStrings(fragment, false, [])) {
+  for (const [start, text, inClassContext] of collectStrings(fragment, false, false, [])) {
     const [line, column] = lineColumn(source, start);
     if (isSidewaysWithoutY(text))
       problems.push(`${path}:${line}:${column}: local(sideways-scroller): ${sidewaysMessage}`);
     if (opacity && hasTokenOpacity(text))
       problems.push(`${path}:${line}:${column}: local(no-class-opacity): ${opacityMessage}`);
+    if (tailwindV3 && inClassContext && hasTailwindV3Utility(text))
+      problems.push(
+        `${path}:${line}:${column}: local(no-tailwind-v3-utilities): ${tailwindV3Message}`
+      );
   }
   return problems;
 }

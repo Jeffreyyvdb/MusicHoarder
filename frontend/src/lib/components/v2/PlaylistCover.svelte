@@ -58,9 +58,8 @@
         coverUrl={coverUrlForSong(song)}
         size={size / 2}
         corner={0}
-        caption={false}
         {dprCap}
-        class="aspect-square !h-auto !w-full shadow-none"
+        class="aspect-square h-auto! w-full! shadow-none"
       />
     {/each}
   </div>
@@ -71,7 +70,6 @@
     coverUrl={imageUrl ?? (tiles[0] ? coverUrlForSong(tiles[0]) : null)}
     {size}
     {corner}
-    caption={false}
     {dprCap}
     class={cn('shrink-0', className)}
   />

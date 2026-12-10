@@ -2,12 +2,8 @@
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import {
-    Airplay,
     AlertCircle,
     ChevronRight,
-    Ellipsis,
-    Film,
-    Gauge,
     ListMusic,
     Loader2,
     MessageCircle,
@@ -15,7 +11,7 @@
     MonitorPlay,
     Music
   } from '@lucide/svelte';
-  import { untrack, type Component, type Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import LyricsPanel from '#lib/components/file-browser/LyricsPanel.svelte';
@@ -23,10 +19,16 @@
   import VideoWatchTab, {
     type VideoHousing
   } from '#lib/components/file-browser/VideoWatchTab.svelte';
+  import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
+  import LyricsSubmenu from '#lib/components/file-browser/now-playing/LyricsSubmenu.svelte';
   import NowPlayingLayout, {
     type QueuePreviewEntry
   } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
+  import NowPlayingMoreMenuShell from '#lib/components/file-browser/now-playing/NowPlayingMoreMenuShell.svelte';
+  import PlaybackSpeedSubmenu from '#lib/components/file-browser/now-playing/PlaybackSpeedSubmenu.svelte';
   import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
+  import VideoSubmenu from '#lib/components/file-browser/now-playing/VideoSubmenu.svelte';
   import {
     coverDimAlpha,
     DIM_UNKNOWN
@@ -39,7 +41,6 @@
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import VideoBackdrop, { type VideoBackdropSource } from '#lib/components/v2/VideoBackdrop.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import { formatOf } from '#lib/audio-formats.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
@@ -55,9 +56,7 @@
   import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
-  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
-  import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { trackUmamiEvent } from '#lib/analytics/umami.ts';
   import { fetchChatShareContext } from '#lib/api-client.ts';
   import {
@@ -547,7 +546,6 @@
     }));
   });
 
-  const speedOptions = [0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5];
   const hasLyricsMenu = $derived(hasShareTranslation || lyricsDoc.canToggleSynced);
 </script>
 
@@ -603,110 +601,6 @@
   {/if}
 {/snippet}
 
-{#snippet shareMoreMenu()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          class="group/more focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 aria-expanded:bg-transparent"
-          aria-label="More"
-        >
-          <span
-            class="bg-secondary group-hover/more:bg-secondary-hover flex size-8 items-center justify-center rounded-full transition-colors"
-          >
-            <Ellipsis class="size-5" />
-          </span>
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class={['z-[70] min-w-56', mediaAppearance(forcedHardware)]}>
-      {#if hasLyricsMenu}
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            <MessageSquareQuote />
-            Lyrics
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="min-w-52">
-            {#if hasShareTranslation}
-              <DropdownMenu.RadioGroup
-                value={lyricsView}
-                onValueChange={(v) => {
-                  lyricsView = v as typeof lyricsView;
-                  if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
-                }}
-              >
-                <DropdownMenu.RadioItem value="original">Show original</DropdownMenu.RadioItem>
-                <DropdownMenu.RadioItem value="pronunciation">Pronunciation</DropdownMenu.RadioItem>
-                <DropdownMenu.RadioItem value="translation">Translation</DropdownMenu.RadioItem>
-              </DropdownMenu.RadioGroup>
-              {#if lyricsDoc.canToggleSynced}
-                <DropdownMenu.Separator />
-              {/if}
-            {/if}
-            {#if lyricsDoc.canToggleSynced}
-              <DropdownMenu.RadioGroup
-                value={lyricsDoc.showSynced ? 'synced' : 'plain'}
-                onValueChange={(v) => {
-                  lyricsDoc.setShowSynced(v === 'synced');
-                  if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
-                }}
-              >
-                <DropdownMenu.RadioItem value="synced">Synced</DropdownMenu.RadioItem>
-                <DropdownMenu.RadioItem value="plain">Plain</DropdownMenu.RadioItem>
-              </DropdownMenu.RadioGroup>
-            {/if}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-      {/if}
-
-      {#if activeTrack?.hasVideo}
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            <Film />
-            Music video
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="min-w-52">
-            <DropdownMenu.CheckboxItem
-              checked={videoBackdropPrefs.enabled}
-              onCheckedChange={(v) => videoBackdropPrefs.setEnabled(v)}
-            >
-              Show as background
-            </DropdownMenu.CheckboxItem>
-            <DropdownMenu.CheckboxItem
-              checked={shortcutPrefs.enabled}
-              onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
-            >
-              Single-key shortcuts
-            </DropdownMenu.CheckboxItem>
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-      {/if}
-
-      <DropdownMenu.Sub>
-        <DropdownMenu.SubTrigger>
-          <Gauge />
-          Playback speed
-        </DropdownMenu.SubTrigger>
-        <DropdownMenu.SubContent class="min-w-44">
-          <DropdownMenu.RadioGroup
-            value={String(playerStore.playbackRate)}
-            onValueChange={(v) => playerStore.setPlaybackRate(Number(v))}
-          >
-            {#each speedOptions as rate (rate)}
-              <DropdownMenu.RadioItem value={String(rate)} class="tabular-nums">
-                {rate === 1 ? 'Normal' : `${rate}×`}
-              </DropdownMenu.RadioItem>
-            {/each}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.SubContent>
-      </DropdownMenu.Sub>
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{/snippet}
-
 {#snippet titleBlock()}
   {#if activeTrack}
     <div class="flex min-w-0 items-center gap-2">
@@ -725,77 +619,37 @@
   {/if}
 {/snippet}
 
-{#snippet modeButton(
-  target: ShareMode,
-  label: string,
-  Icon: Component<{ class?: string }>,
-  availability: MediaAvailability = 'ready',
-  why = '',
-  onpress: () => void = () => toggleMode(target)
-)}
-  {@const mediaToggle = target === 'lyrics' || target === 'video'}
-  {@const active = content === target || (content === 'lyrics-video' && mediaToggle)}
-  {@const none = availability === 'none' && !active}
-  {@const name = none ? `${label} — ${why}` : label}
-  <button
-    type="button"
-    class={cn(
-      'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-      none
-        ? 'text-muted-foreground-dim'
-        : active
-          ? 'text-foreground'
-          : 'text-muted-foreground pointer-fine:hover:text-foreground'
-    )}
-    aria-pressed={mediaToggle || !wide.current ? active : undefined}
-    aria-current={!mediaToggle && wide.current && active ? 'true' : undefined}
-    aria-label={name}
-    title={name}
-    aria-disabled={none || undefined}
-    onclick={onpress}
-  >
-    <span
-      class={cn(
-        'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
-        active && 'bg-[var(--np-fill)]'
-      )}
-    >
-      <Icon class="size-[22px]" />
-    </span>
-  </button>
-{/snippet}
-
 {#snippet bottomRow()}
   <div class="flex items-center justify-evenly" data-mh-rocker>
-    {@render modeButton(
-      'lyrics',
-      'Lyrics',
-      MessageSquareQuote,
-      lyricsState,
-      lyricsWhy,
-      pressLyrics
-    )}
-    {#if playerStore.airPlayAvailable && isCurrentlyLoaded}
-      <button
-        type="button"
-        class="text-muted-foreground focus-visible:ring-ring flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
-        aria-label="AirPlay"
-        title="AirPlay"
-        onclick={() => playerStore.showAirPlayPicker()}
-      >
-        <Airplay class="size-[22px]" />
-      </button>
-    {/if}
-    {@render modeButton(
-      'video',
-      'Video',
-      MonitorPlay,
-      videoState,
-      'none for this song',
-      pressVideo
-    )}
+    <NowPlayingModeButton
+      label="Lyrics"
+      icon={MessageSquareQuote}
+      active={content === 'lyrics' || content === 'lyrics-video'}
+      mediaToggle
+      wide={wide.current}
+      availability={lyricsState}
+      why={lyricsWhy}
+      onclick={pressLyrics}
+    />
+    <AirPlayButton visible={isCurrentlyLoaded} />
+    <NowPlayingModeButton
+      label="Video"
+      icon={MonitorPlay}
+      active={content === 'video' || content === 'lyrics-video'}
+      mediaToggle
+      wide={wide.current}
+      availability={videoState}
+      why="none for this song"
+      onclick={pressVideo}
+    />
     {#if isAlbumShare}
-      {@render modeButton('queue', 'Tracklist', ListMusic)}
+      <NowPlayingModeButton
+        label="Tracklist"
+        icon={ListMusic}
+        active={content === 'queue'}
+        wide={wide.current}
+        onclick={() => toggleMode('queue')}
+      />
     {/if}
   </div>
 {/snippet}
@@ -965,7 +819,6 @@
                     : null}
                   size={44}
                   corner={6}
-                  caption={false}
                   dprCap={3}
                   class="shrink-0 md:size-10!"
                 />
@@ -1015,7 +868,6 @@
                         : null}
                       size={44}
                       corner={6}
-                      caption={false}
                       dprCap={3}
                       class="shrink-0 md:size-10!"
                     />
@@ -1060,7 +912,6 @@
                     coverUrl={track.hasCoverArt ? shareCoverUrl(data.token, track.id, 160) : null}
                     size={44}
                     corner={6}
-                    caption={false}
                     dprCap={3}
                     class="shrink-0 md:size-10!"
                   />
@@ -1173,12 +1024,33 @@
         onShowArtwork={() => (mode = 'player')}
         headerLeft={sharedViaLink}
         headerCenter={chatBanner}
-        headerRight={shareMoreMenu}
         {titleBlock}
         {transport}
         {bottomRow}
         {modeContent}
-      />
+      >
+        {#snippet headerRight()}
+          <NowPlayingMoreMenuShell
+            class="focus-visible:ring-ring relative z-10 focus-visible:ring-2"
+          >
+            {#if hasLyricsMenu}
+              <LyricsSubmenu
+                viewerDoc={lyricsDoc}
+                showTranslation={hasShareTranslation}
+                {lyricsView}
+                onLyricsViewChange={(v) => (lyricsView = v)}
+                onShowLyrics={() => {
+                  if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
+                }}
+              />
+            {/if}
+            {#if activeTrack?.hasVideo}
+              <VideoSubmenu playable />
+            {/if}
+            <PlaybackSpeedSubmenu />
+          </NowPlayingMoreMenuShell>
+        {/snippet}
+      </NowPlayingLayout>
     </main>
   </div>
 {/if}

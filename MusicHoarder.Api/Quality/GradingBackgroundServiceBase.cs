@@ -1,26 +1,36 @@
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.RateLimiting;
+using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Quality;
 
 /// <summary>
 /// Shared background worker orchestration for quality grading pipelines
 /// (<see cref="QualityGradingBackgroundService"/>, <see cref="AlbumGradingBackgroundService"/>).
-/// Each concrete service instance owns its own <see cref="RequestRateGate"/> and
-/// <see cref="FailureBackoffTracker"/> so song and album rate budgets and backoff windows stay
-/// independent.
+/// Each concrete service instance owns its own <see cref="RequestRateGate"/>,
+/// <see cref="FailureBackoffTracker"/>, and blank-grade sweep cursor so song and album rate
+/// budgets, backoff windows, and sweep pagination stay independent.
 /// </summary>
 public abstract class GradingBackgroundServiceBase<TItem>(
+    IServiceScopeFactory scopeFactory,
     GradingChannelBase<TItem> channel,
     QualityGradingProgressTracker progressTracker,
+    IRuntimeSettingsService runtimeSettings,
     IOptionsMonitor<QualityGradingOptions> options,
-    ILogger logger) : BackgroundService
+    ILogger logger,
+    BackgroundWorkStatus? status = null,
+    string? statusJobId = null) : BackgroundService
 {
     private readonly RequestRateGate _rateGate = new();
     private int _warnedNotConfigured;
+    // Last entity id of the previous sweep's page of possibly-blank grades; 0 starts from the top.
+    private int _blankGradeCursor;
 
+    protected IServiceScopeFactory ScopeFactory { get; } = scopeFactory;
     protected GradingChannelBase<TItem> Channel { get; } = channel;
     protected IOptionsMonitor<QualityGradingOptions> Options { get; } = options;
     protected ILogger Logger { get; } = logger;
@@ -36,13 +46,23 @@ public abstract class GradingBackgroundServiceBase<TItem>(
         string? Error = null,
         string? ErrorCode = null);
 
+    protected readonly record struct SweepCandidate(int Id, DateTime? UpdatedAtUtc);
+
+    protected readonly record struct LatestGradeSummary(DateTime GradedAtUtc, bool IsBlank);
+
     protected abstract string ServiceLabel { get; }
     protected abstract string EntityLabel { get; }
+    protected abstract TimeSpan InitialSweepDelay { get; }
 
     protected abstract bool IsAutoGradeEnabled(QualityGradingOptions opts);
     protected abstract int GetItemId(TItem item);
     protected abstract Task<GradeItemOutcome> GradeItemAsync(TItem item, CancellationToken ct);
-    protected abstract Task RunAutoSweepLoopAsync(CancellationToken ct);
+    protected abstract Task<List<SweepCandidate>> FetchRecentCandidatesAsync(
+        MusicHoarderDbContext db, int batchSize, CancellationToken ct);
+    protected abstract Task<List<SweepCandidate>> FetchBlankGradeCandidatesAsync(
+        MusicHoarderDbContext db, int afterId, int batchSize, CancellationToken ct);
+    protected abstract Task<Dictionary<int, LatestGradeSummary>> LoadLatestGradeSummariesAsync(
+        MusicHoarderDbContext db, List<int> candidateIds, CancellationToken ct);
 
     /// <summary>
     /// Invoked on the worker call that drains the last in-flight item (the run→idle edge).
@@ -63,6 +83,86 @@ public abstract class GradingBackgroundServiceBase<TItem>(
         var sweep = RunAutoSweepLoopAsync(stoppingToken);
 
         await Task.WhenAll([sweep, .. workers]);
+    }
+
+    private Task RunAutoSweepLoopAsync(CancellationToken ct) =>
+        IdleBackoffSweepLoop.RunAsync(
+            initialDelay: InitialSweepDelay,
+            baseIdleSeconds: () => Options.CurrentValue.IdleDelaySeconds,
+            maxIdleSeconds: 300,
+            sweep: async token =>
+            {
+                var opts = Options.CurrentValue;
+                var enabled = (await runtimeSettings.GetAsync(token).ConfigureAwait(false)).QualityGradingEnabled;
+                if (!(enabled && opts.HasCredentials && IsAutoGradeEnabled(opts)))
+                    return false;
+
+                if (statusJobId is not null)
+                    status?.Working(statusJobId);
+
+                var enqueued = await EnqueueUngradedAsync(opts, token);
+
+                if (statusJobId is not null)
+                    status?.Idle(
+                        statusJobId,
+                        DateTime.UtcNow.AddSeconds(Math.Max(1, opts.IdleDelaySeconds)),
+                        worked: enqueued > 0);
+
+                return enqueued > 0;
+            },
+            onSweepFailed: ex =>
+            {
+                Logger.LogWarning(ex, "{ServiceLabel} auto-grade sweep failed", ServiceLabel);
+                if (statusJobId is not null)
+                    status?.Failing(statusJobId, ex, null);
+            },
+            ct);
+
+    /// <summary>Finds gradeable entities whose latest grade is missing, stale or blank and enqueues them. Returns the count enqueued.</summary>
+    internal async Task<int> EnqueueUngradedAsync(QualityGradingOptions opts, CancellationToken ct)
+    {
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var candidates = await FetchRecentCandidatesAsync(db, opts.BatchSize, ct);
+
+        // Blank grades (see BlankGrade) mostly sit outside the newest window above, so they are
+        // found by their latest grade instead: a page per sweep, walked in id order so rows that
+        // stay blank (backing off, or re-read as a real "ungradeable") can't hold every later one
+        // out of the page.
+        var blankPage = await FetchBlankGradeCandidatesAsync(db, _blankGradeCursor, opts.BatchSize, ct);
+        _blankGradeCursor = blankPage.Count < opts.BatchSize ? 0 : blankPage[^1].Id;
+
+        candidates = candidates.Concat(blankPage).DistinctBy(c => c.Id).ToList();
+        if (candidates.Count == 0) return 0;
+
+        var ids = candidates.Select(c => c.Id).ToList();
+        var latest = await LoadLatestGradeSummariesAsync(db, ids, ct);
+
+        // Drop entities still inside their post-failure backoff, and prune entries that have expired.
+        var now = DateTime.UtcNow;
+        FailureBackoff.Prune(now);
+
+        var needsGrading = candidates.Where(c =>
+        {
+            if (FailureBackoff.IsBackingOff(c.Id, now)) return false;
+            // A prompt-version or model change is NOT auto-regraded here: it would re-grade the whole
+            // library on every config bump. Such grades are surfaced as "outdated" in the API and
+            // regraded only on an explicit manual / "regrade outdated" action.
+            var hasGrade = latest.TryGetValue(c.Id, out var g);
+            return GradeFreshness.NeedsGrading(
+                hasGrade ? g.GradedAtUtc : null,
+                c.UpdatedAtUtc,
+                hasGrade && g.IsBlank);
+        }).Select(c => c.Id).ToList();
+
+        if (needsGrading.Count > 0)
+        {
+            Channel.EnqueueRange(needsGrading, force: false);
+            Logger.LogInformation("Auto-grade sweep enqueued {Count} {EntityLabel}s", needsGrading.Count, EntityLabel);
+        }
+
+        return needsGrading.Count;
     }
 
     private async Task RunWorkerAsync(int workerId, CancellationToken ct)
