@@ -20,10 +20,8 @@
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
-  import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
-  import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
-  import ReportDownloadSheet from '#lib/components/v2/ReportDownloadSheet.svelte';
   import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
@@ -83,7 +81,7 @@
   const canReport = $derived(admin && song.originKind === 'Downloaded');
 
   const title = $derived(titleOf(song));
-  const isLiked = $derived(Boolean(song.likedAtUtc));
+  const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
   const albumHref = $derived(
     song.album ? `/library?album=${encodeURIComponent(albumKeyForSong(song))}` : null
   );
@@ -117,28 +115,20 @@
   }
 
   // ── the rest ───────────────────────────────────────────────────────────────
+  // Loaded and mounted on first use via LazyOverlay (kept mounted afterwards so close animations
+  // and focus restoration stay intact; resets on chunk load failure so retry works).
   let friendsOpen = $state(false);
-  // Mounted on first use and then kept, so the sheet animates out instead of vanishing: a list
-  // renders one of these menus per row, and most never share anything.
-  let friendsMounted = $state(false);
   function openFriends() {
-    friendsMounted = true;
     friendsOpen = true;
   }
 
-  // Mounted on first use, like the friends sheet.
   let playlistOpen = $state(false);
-  let playlistMounted = $state(false);
   function openAddToPlaylist() {
-    playlistMounted = true;
     playlistOpen = true;
   }
 
-  // Mounted on first use, like the friends sheet.
   let reportOpen = $state(false);
-  let reportMounted = $state(false);
   function openReport() {
-    reportMounted = true;
     reportOpen = true;
   }
 
@@ -227,20 +217,41 @@
   }}
 />
 
-{#if playlistMounted}
-  <AddToPlaylistSheet bind:open={playlistOpen} songIds={[song.id]} label={title} />
-{/if}
+<LazyOverlay
+  active={playlistOpen}
+  load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+  onError={() => (playlistOpen = false)}
+>
+  {#snippet children(AddToPlaylistSheetView)}
+    <AddToPlaylistSheetView bind:open={playlistOpen} songIds={[song.id]} label={title} />
+  {/snippet}
+</LazyOverlay>
 
-{#if reportMounted}
-  <ReportDownloadSheet bind:open={reportOpen} songId={song.id} label={title} />
-{/if}
+<LazyOverlay
+  active={reportOpen}
+  load={() => import('#lib/components/v2/ReportDownloadSheet.svelte')}
+  onError={() => (reportOpen = false)}
+>
+  {#snippet children(ReportDownloadSheetView)}
+    <ReportDownloadSheetView bind:open={reportOpen} songId={song.id} label={title} />
+  {/snippet}
+</LazyOverlay>
 
-{#if friendsMounted && song.album}
+{#if song.album}
+  {@const albumName = song.album}
   <!-- Grants are per album (or wider), so sharing a song with someone shares its album; the sheet
        names the album it is about to share. -->
-  <ShareWithFriendDialog
-    bind:open={friendsOpen}
-    artist={(song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)}
-    album={song.album}
-  />
+  <LazyOverlay
+    active={friendsOpen}
+    load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
+    onError={() => (friendsOpen = false)}
+  >
+    {#snippet children(ShareWithFriendDialogView)}
+      <ShareWithFriendDialogView
+        bind:open={friendsOpen}
+        artist={(song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)}
+        album={albumName}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}

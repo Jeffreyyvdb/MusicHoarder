@@ -26,8 +26,9 @@ mypy sidecars/spotiflac invariants tools/yetracker-import                 # Pyth
 python -m unittest discover -s sidecars/spotiflac -p "test_*.py"          # spotiflac sidecar unit tests
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 cd mobile && bun run check                                        # Capacitor config TypeScript check
-cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `bun run sync`)
-cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest         # Android plugin unit tests
+cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `cd mobile && bun run sync`)
+cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest  # Android native audio plugin unit tests (run `cd mobile && bun run sync` first)
+cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' shared module unit tests (macOS/Xcode)
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
@@ -44,7 +45,7 @@ Local git hooks in `.githooks/` are configured automatically by `dotnet build` (
 - `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, `ruff`/`mypy` (when on `PATH`) for Python (`*.py` / `pyproject.toml`) changes, and `shellcheck`/`actionlint` (when on `PATH`) for shell scripts and GitHub Actions workflows.
 - Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
-Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover. Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
+Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover (`.github/workflows/release.yml` and `.github/workflows/ios-testflight.yml` enforce the Android and iOS native unit tests before publishing). Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
 
 ## How rules are kept here
 

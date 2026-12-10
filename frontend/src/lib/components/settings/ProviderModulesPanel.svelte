@@ -39,6 +39,7 @@
     categories: ProviderCategoryDto[] | null;
     loading?: boolean;
     failed?: boolean;
+    admin?: boolean;
     demo?: boolean;
     onRetry?: () => void;
     onCategoriesChange: (next: ProviderCategoryDto[]) => void;
@@ -51,6 +52,7 @@
     categories,
     loading = false,
     failed = false,
+    admin = false,
     demo = false,
     onRetry,
     onCategoriesChange,
@@ -63,7 +65,9 @@
 
   function providerSetupLink(provider: ProviderModuleDto): { href: string; label: string } | null {
     if (provider.ready || demo) return null;
-    const href = settingsTargetHref(provider.settingsTab, provider.settingsGroup, user);
+    const audience =
+      user ?? (admin ? { isAdmin: true, role: 'Admin' } : { isAdmin: false, role: 'Member' });
+    const href = settingsTargetHref(provider.settingsTab, provider.settingsGroup, audience);
     if (!href) return null;
     const destination = settingsTargetLabel(provider.settingsTab, provider.settingsGroup);
     return {
@@ -177,6 +181,8 @@
             ...current,
             enabledOverridden: confirmedModule.enabledOverridden,
             readinessReason: confirmedModule.readinessReason,
+            settingsTab: confirmedModule.settingsTab ?? current.settingsTab,
+            settingsGroup: confirmedModule.settingsGroup ?? current.settingsGroup,
             ready: confirmedModule.ready
           })
         );
@@ -484,6 +490,23 @@
     </GroupedList.Row>
   </GroupedList.Section>
 {:else}
+  {#if admin}
+    <div
+      class="bg-card mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl px-4 py-3.5 md:mx-0"
+    >
+      <p class="text-subheadline text-muted-foreground min-w-0 flex-1 md:text-xs">
+        Configure API keys and integrations live in Keys and integrations without restarting your
+        server.
+      </p>
+      <a
+        href="/settings?tab=instance"
+        class="text-body text-primary focus-visible:outline-ring shrink-0 rounded font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 md:text-sm"
+      >
+        Open Keys and integrations
+      </a>
+    </div>
+  {/if}
+
   {#each categories as category (category.id)}
     {@const split = splitCategoryProviders(category)}
     {@const reorderable = canReorderCategory(category)}

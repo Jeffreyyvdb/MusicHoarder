@@ -37,10 +37,7 @@
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import AlbumTimelineDialog from '#lib/components/file-browser/AlbumTimelineDialog.svelte';
-  import ProvenanceSheet from '#lib/components/file-browser/ProvenanceSheet.svelte';
-  import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
-  import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -1031,7 +1028,7 @@
                   <!-- The heart LEADS the title here — most album rows have no second line for it
                        to lead, as it does in Tracks (TrackRowText). -->
                   <span class="flex min-w-0 items-center gap-1.5">
-                    {#if song.likedAtUtc}
+                    {#if songsStore.likedAtOf(song)}
                       <Heart
                         class="text-primary size-3.5 shrink-0"
                         fill="currentColor"
@@ -1211,7 +1208,7 @@
 
               <div class="min-w-0">
                 <div class="flex min-w-0 items-center gap-1.5">
-                  {#if song.likedAtUtc}
+                  {#if songsStore.likedAtOf(song)}
                     <Heart
                       class="text-primary size-3 shrink-0"
                       fill="currentColor"
@@ -1448,28 +1445,60 @@
     </dl>
   </ScrollArea>
 
-  <AlbumTimelineDialog bind:open={timelineOpen} artist={album.artist} album={album.title} />
+  <LazyOverlay
+    active={timelineOpen}
+    load={() => import('#lib/components/file-browser/AlbumTimelineDialog.svelte')}
+    onError={() => (timelineOpen = false)}
+  >
+    {#snippet children(AlbumTimelineDialogView)}
+      <AlbumTimelineDialogView bind:open={timelineOpen} artist={album.artist} album={album.title} />
+    {/snippet}
+  </LazyOverlay>
 
-  <ProvenanceSheet
-    bind:open={provenanceOpen}
-    {provenance}
-    loading={!provenance && !provenanceError}
-    error={provenanceError}
-    canManage={isOwner}
-  />
+  <LazyOverlay
+    active={provenanceOpen}
+    load={() => import('#lib/components/file-browser/ProvenanceSheet.svelte')}
+    onError={() => (provenanceOpen = false)}
+  >
+    {#snippet children(ProvenanceSheetView)}
+      <ProvenanceSheetView
+        bind:open={provenanceOpen}
+        {provenance}
+        loading={!provenance && !provenanceError}
+        error={provenanceError}
+        canManage={isOwner}
+      />
+    {/snippet}
+  </LazyOverlay>
 
-  <AddToPlaylistSheet
-    bind:open={addToPlaylistOpen}
-    songIds={tracks.map((t) => t.id)}
-    label={album.title}
-  />
+  <LazyOverlay
+    active={addToPlaylistOpen}
+    load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+    onError={() => (addToPlaylistOpen = false)}
+  >
+    {#snippet children(AddToPlaylistSheetView)}
+      <AddToPlaylistSheetView
+        bind:open={addToPlaylistOpen}
+        songIds={tracks.map((t) => t.id)}
+        label={album.title}
+      />
+    {/snippet}
+  </LazyOverlay>
 
   {#if isOwner}
-    <ShareWithFriendDialog
-      bind:open={shareWithFriendOpen}
-      artist={album.artist}
-      album={album.title}
-    />
+    <LazyOverlay
+      active={shareWithFriendOpen}
+      load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
+      onError={() => (shareWithFriendOpen = false)}
+    >
+      {#snippet children(ShareWithFriendDialogView)}
+        <ShareWithFriendDialogView
+          bind:open={shareWithFriendOpen}
+          artist={album.artist}
+          album={album.title}
+        />
+      {/snippet}
+    </LazyOverlay>
 
     <!-- Album info: what the status row summarises. Provider link, completeness, the AI grade
          (tap to re-grade), and the explanations that used to live in hover tooltips. -->
