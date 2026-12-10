@@ -10,10 +10,10 @@ public static class ArtistSongs
     /// <summary>
     /// The live, non-duplicate songs credited to <paramref name="artistName"/> in <paramref name="songs"/>
     /// — which the caller scopes: the ambient owner filter in a request, an explicit owner in the
-    /// background. Reads a few narrow columns of every song and lets
-    /// <see cref="ArtistDiscography.IsByArtist"/> decide, with no name filter in SQL: the rule folds
-    /// diacritics and punctuation ("Beyonce" is "Beyoncé", "ACDC" is "AC/DC"), and a substring filter
-    /// in front of it dropped exactly those songs, which then looked missing and were downloaded again.
+    /// background. Filters in SQL on the indexed normalized primary artist key and credit array (which
+    /// apply the same <see cref="TitleNormalizer.NormalizeForSearch"/> folding as
+    /// <see cref="ArtistDiscography.IsByArtist"/>), then verifies with
+    /// <see cref="ArtistDiscography.IsByArtist"/> on the returned rows.
     /// </summary>
     public static async Task<List<ArtistSongFacts>> LoadAsync(
         IQueryable<SongMetadata> songs, string artistName, CancellationToken ct)
@@ -21,14 +21,18 @@ public static class ArtistSongs
         var key = TitleNormalizer.NormalizeForSearch(artistName);
         if (key.Length == 0) return [];
 
-        var rows = await songs
-            .AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
-            .Select(s => new ArtistSongFacts(
-                s.Id, s.Title, s.Album, s.AlbumArtist, s.Artist, s.Artists, s.MusicBrainzId,
-                s.DiscNumber, s.TrackNumber, s.AcquisitionIntent))
-            .ToListAsync(ct);
+        var rows = await Query(songs, key).ToListAsync(ct);
 
         return rows.Where(s => ArtistDiscography.IsByArtist(s, key)).ToList();
     }
+
+    internal static IQueryable<ArtistSongFacts> Query(IQueryable<SongMetadata> songs, string key) =>
+        songs
+            .AsNoTracking()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
+                && (s.NormalizedArtistKey == key
+                    || (s.NormalizedArtistCredits != null && s.NormalizedArtistCredits.Contains(key))))
+            .Select(s => new ArtistSongFacts(
+                s.Id, s.Title, s.Album, s.AlbumArtist, s.Artist, s.Artists, s.MusicBrainzId,
+                s.DiscNumber, s.TrackNumber, s.AcquisitionIntent));
 }

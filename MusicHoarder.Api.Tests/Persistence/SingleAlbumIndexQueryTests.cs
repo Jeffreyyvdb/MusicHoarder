@@ -28,6 +28,7 @@ namespace MusicHoarder.Api.Tests.Persistence;
 public class SingleAlbumIndexQueryTests
 {
     private const string ReorderedIndexName = "IX_Songs_OwnerUserId_DeletedAtUtc_NormalizedAlbumKey_Normalize~";
+    private const string NormalizedArtistIndexName = "IX_Songs_OwnerUserId_DeletedAtUtc_NormalizedArtistKey";
 
     private static readonly string[] HeavyTextColumns =
     [
@@ -89,7 +90,7 @@ public class SingleAlbumIndexQueryTests
             var songsQuery = Assert.Single(interceptor.Captured, q => IsSongsSelect(q.Sql));
             Assert.Contains("\"NormalizedAlbumKey\"", songsQuery.Sql, StringComparison.Ordinal);
             Assert.Contains("\"NormalizedArtistKey\"", songsQuery.Sql, StringComparison.Ordinal);
-            await AssertUsesReorderedIndexAsync(pg, songsQuery, expectedRows: 3);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songsQuery, expectedRows: 3);
         }
 
         // 2. GetAlbumDetail (demo ownership check + tracklist query)
@@ -111,8 +112,8 @@ public class SingleAlbumIndexQueryTests
                 Assert.Contains("\"NormalizedAlbumKey\"", q.Sql, StringComparison.Ordinal);
                 Assert.Contains("\"NormalizedArtistKey\"", q.Sql, StringComparison.Ordinal);
             }
-            await AssertUsesReorderedIndexAsync(pg, songQueries[0], expectedRows: 1);
-            await AssertUsesReorderedIndexAsync(pg, songQueries[1], expectedRows: 3);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songQueries[0], expectedRows: 1);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songQueries[1], expectedRows: 3);
         }
 
         // 3. GetAlbumTimeline
@@ -127,7 +128,7 @@ public class SingleAlbumIndexQueryTests
             var songsQuery = Assert.Single(interceptor.Captured, q => IsSongsSelect(q.Sql));
             Assert.Contains("\"NormalizedAlbumKey\"", songsQuery.Sql, StringComparison.Ordinal);
             Assert.Contains("\"NormalizedArtistKey\"", songsQuery.Sql, StringComparison.Ordinal);
-            await AssertUsesReorderedIndexAsync(pg, songsQuery, expectedRows: 3);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songsQuery, expectedRows: 3);
         }
 
         // 4. SharesEndpoints.WhereInAlbumShare
@@ -144,7 +145,7 @@ public class SingleAlbumIndexQueryTests
             var songsQuery = Assert.Single(interceptor.Captured, q => IsSongsSelect(q.Sql));
             Assert.Contains("\"NormalizedAlbumKey\"", songsQuery.Sql, StringComparison.Ordinal);
             Assert.Contains("\"NormalizedArtistKey\"", songsQuery.Sql, StringComparison.Ordinal);
-            await AssertUsesReorderedIndexAsync(pg, songsQuery, expectedRows: 3);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songsQuery, expectedRows: 3);
         }
 
         // 5. CanonicalAlbumConsolidator.ConsolidateAsync
@@ -162,7 +163,7 @@ public class SingleAlbumIndexQueryTests
             var songsQuery = Assert.Single(interceptor.Captured, q => IsSongsSelect(q.Sql));
             Assert.Contains("\"NormalizedAlbumKey\"", songsQuery.Sql, StringComparison.Ordinal);
             Assert.Contains("\"NormalizedArtistKey\"", songsQuery.Sql, StringComparison.Ordinal);
-            await AssertUsesReorderedIndexAsync(pg, songsQuery, expectedRows: 3);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songsQuery, expectedRows: 3);
         }
 
         // 6. AlbumGradingService.QueryOwnedSongs
@@ -177,7 +178,7 @@ public class SingleAlbumIndexQueryTests
             var songsQuery = Assert.Single(interceptor.Captured, q => IsSongsSelect(q.Sql));
             Assert.Contains("\"NormalizedAlbumKey\"", songsQuery.Sql, StringComparison.Ordinal);
             Assert.Contains("\"NormalizedArtistKey\"", songsQuery.Sql, StringComparison.Ordinal);
-            await AssertUsesReorderedIndexAsync(pg, songsQuery, expectedRows: 3);
+            await AssertUsesNormalizedKeyIndexAsync(pg, songsQuery, expectedRows: 3);
         }
 
         // 7. EnrichmentEndpoints.RebuildAlbum (plain re-tag fallback: canonical disabled)
@@ -536,6 +537,16 @@ public class SingleAlbumIndexQueryTests
         await seed.SaveChangesAsync();
         await seed.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
         return album;
+    }
+
+    private static async Task AssertUsesNormalizedKeyIndexAsync(
+        PostgresTestDatabase pg, CapturedQuery query, long expectedRows)
+    {
+        var (nodeTypes, indexNames, actualRows) = await ExplainAsync(pg, query);
+        Assert.DoesNotContain("Seq Scan", nodeTypes);
+        Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
+        Assert.Contains(indexNames, name => name is ReorderedIndexName or NormalizedArtistIndexName);
+        Assert.Equal(expectedRows, actualRows);
     }
 
     private static async Task AssertUsesReorderedIndexAsync(

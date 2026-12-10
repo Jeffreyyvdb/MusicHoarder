@@ -105,8 +105,6 @@ public sealed class ArtistReleaseQueuer(
 
         // What the owner has: the album's own tracks (under its album key), and for a single or an EP
         // anything of the artist's by that title — a single is usually a cut of an album already owned.
-        if (!shared)
-            _songs = null;
         var artistSongs = await ArtistSongsAsync(ownerId, artistName, ct);
         var albumKey = canonical.AlbumKey;
         var albumSongs = artistSongs
@@ -211,14 +209,38 @@ public sealed class ArtistReleaseQueuer(
         }
         int requeued = 0, capped = 0;
         var hitQuota = false;
-        if (requeueFailed)
+        List<WishlistItem>? requeuedItems = null;
+        if (requeueFailed && existing.Count > 0)
         {
+            Dictionary<int, (WishlistItemStatus Status, DateTime? NextAttemptAtUtc)>? fresh = null;
+            if (admission.Room.Limit is not null)
+            {
+                var existingIds = existing.Select(w => w.Id).ToList();
+                fresh = await db.WishlistItems
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(w => existingIds.Contains(w.Id))
+                    .Select(w => new { w.Id, w.Status, w.NextAttemptAtUtc })
+                    .ToDictionaryAsync(w => w.Id, w => (w.Status, w.NextAttemptAtUtc), ct);
+            }
+
             foreach (var item in existing)
             {
-                if (admission.Room.Limit is not null)
+                if (fresh is not null)
                 {
-                    await db.Entry(item).ReloadAsync(ct);
-                    if (db.Entry(item).State == EntityState.Detached) continue;
+                    if (!fresh.TryGetValue(item.Id, out var current))
+                    {
+                        db.Entry(item).State = EntityState.Detached;
+                        continue;
+                    }
+
+                    var entry = db.Entry(item);
+                    entry.Property(w => w.Status).OriginalValue = current.Status;
+                    entry.Property(w => w.Status).CurrentValue = current.Status;
+                    entry.Property(w => w.Status).IsModified = false;
+                    entry.Property(w => w.NextAttemptAtUtc).OriginalValue = current.NextAttemptAtUtc;
+                    entry.Property(w => w.NextAttemptAtUtc).CurrentValue = current.NextAttemptAtUtc;
+                    entry.Property(w => w.NextAttemptAtUtc).IsModified = false;
                 }
                 if (item.Status != WishlistItemStatus.NotFound
                     && !(item.Status == WishlistItemStatus.Failed && item.NextAttemptAtUtc is null))
@@ -230,14 +252,24 @@ public sealed class ArtistReleaseQueuer(
                     continue;
                 }
                 item.Requeue(now);
+                (requeuedItems ??= []).Add(item);
                 requeued++;
             }
         }
 
-        // The preview may predate another admitted request from this owner.
-        if (admission.Room.Limit is not null)
-            _claims = null;
-        var claims = await ClaimsAsync(ownerId, ct);
+        // The preview may predate another admitted request from this owner; sync only rows updated
+        // since the last claim snapshot instead of rescanning the owner's entire wishlist.
+        var claims = admission.Room.Limit is not null
+            ? await SyncClaimsAsync(ownerId, ct)
+            : await ClaimsAsync(ownerId, ct);
+        if (requeuedItems is not null)
+        {
+            foreach (var item in requeuedItems)
+            {
+                if (ClaimKey(item.Artist, item.Title) is { } requeuedClaim)
+                    claims.Tracks.Add(requeuedClaim);
+            }
+        }
 
         var missing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();
         int alreadyOwned = 0, alreadyQueued = 0;
@@ -427,11 +459,11 @@ public sealed class ArtistReleaseQueuer(
     }
 
     // "Get discography" and a monitor pass queue many releases through one (scoped) queuer. The
-    // artist's songs and the owner's claims are the same for each, so they are read once: the song
-    // read walks every song the owner has, and the claims are every wishlist row the owner has. The
-    // claim sets stay true across releases because each queued track is added to them as it is made.
+    // artist's songs and the owner's claims are the same for each, so they are read once and reused.
+    // The claim sets stay true across releases because each queued track is added to them as it is
+    // made, and quota-limited accounts incrementally merge only rows updated since the last sync.
     private (Guid Owner, string Artist, List<ArtistSongFacts> Songs)? _songs;
-    private (Guid Owner, Claims Claims)? _claims;
+    private (Guid Owner, Claims Claims, DateTime SyncedAtUtc)? _claims;
 
     private async Task<List<ArtistSongFacts>> ArtistSongsAsync(Guid ownerId, string artistName, CancellationToken ct)
     {
@@ -447,12 +479,39 @@ public sealed class ArtistReleaseQueuer(
     {
         if (_claims is { } cached && cached.Owner == ownerId)
             return cached.Claims;
+        var syncedAtUtc = DateTime.UtcNow;
         var claims = await LoadClaimsAsync(ownerId, ct);
-        _claims = (ownerId, claims);
+        _claims = (ownerId, claims, syncedAtUtc);
         return claims;
     }
 
+    private async Task<Claims> SyncClaimsAsync(Guid ownerId, CancellationToken ct)
+    {
+        if (_claims is not { } cached || cached.Owner != ownerId)
+            return await ClaimsAsync(ownerId, ct);
+
+        var nextSyncUtc = DateTime.UtcNow;
+        var updatedRows = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(w => w.OwnerUserId == ownerId && w.UpdatedAtUtc >= cached.SyncedAtUtc)
+            .Select(w => new ClaimRow(w.Artist, w.Title, w.Status, w.NextAttemptAtUtc, w.SpotifyTrackId, w.DeezerTrackId))
+            .ToListAsync(ct);
+
+        MergeClaims(cached.Claims, updatedRows);
+        _claims = (ownerId, cached.Claims, nextSyncUtc);
+        return cached.Claims;
+    }
+
     private sealed record Claims(HashSet<(string, string)> Tracks, HashSet<string> SpotifyIds, HashSet<string> DeezerIds);
+
+    private sealed record ClaimRow(
+        string Artist,
+        string Title,
+        WishlistItemStatus Status,
+        DateTime? NextAttemptAtUtc,
+        string? SpotifyTrackId,
+        string? DeezerTrackId);
 
     private async Task<Claims> LoadClaimsAsync(Guid ownerId, CancellationToken ct)
     {
@@ -460,10 +519,16 @@ public sealed class ArtistReleaseQueuer(
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(w => w.OwnerUserId == ownerId)
-            .Select(w => new { w.Artist, w.Title, w.Status, w.NextAttemptAtUtc, w.SpotifyTrackId, w.DeezerTrackId })
+            .Select(w => new ClaimRow(w.Artist, w.Title, w.Status, w.NextAttemptAtUtc, w.SpotifyTrackId, w.DeezerTrackId))
             .ToListAsync(ct);
 
         var claims = new Claims(new(), new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+        MergeClaims(claims, rows);
+        return claims;
+    }
+
+    private static void MergeClaims(Claims claims, List<ClaimRow> rows)
+    {
         foreach (var row in rows)
         {
             // Both unique indexes hold whatever the status, so every id is spoken for.
@@ -474,8 +539,6 @@ public sealed class ArtistReleaseQueuer(
                 && (row.Status != WishlistItemStatus.Failed || row.NextAttemptAtUtc != null);
             if (inFlight && ClaimKey(row.Artist, row.Title) is { } key) claims.Tracks.Add(key);
         }
-
-        return claims;
     }
 
     /// <summary>Spotify ids for the lossless provider, minus any id another wishlist row already holds.</summary>

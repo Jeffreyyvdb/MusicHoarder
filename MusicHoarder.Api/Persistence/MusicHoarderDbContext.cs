@@ -130,6 +130,9 @@ public class MusicHoarderDbContext : DbContext
 
             if (entry.Property(s => s.Album).IsModified)
                 entry.Property(s => s.NormalizedAlbumKey).IsModified = true;
+
+            if (entry.Property(s => s.Artists).IsModified)
+                entry.Property(s => s.NormalizedArtistCredits).IsModified = true;
         }
     }
 
@@ -223,13 +226,17 @@ public class MusicHoarderDbContext : DbContext
             // Covers owner-scoped list, album, overview, and stats queries without scanning other tenants or statuses.
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.LibraryBuildStatus });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedArtistKey });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedAlbumKey, e.NormalizedArtistKey, e.EnrichmentStatus });
+            entity.HasIndex(e => e.NormalizedArtistCredits).HasMethod("gin");
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.AcquiredAtUtc });
             // Backing fields: EF populates fields directly on materialization so stored derived columns
             // are never clobbered by property-setter ordering, while runtime mutations keep them in sync.
             entity.Property(e => e.Artist).HasField("_artist").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.AlbumArtist).HasField("_albumArtist").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.Album).HasField("_album").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.Artists).HasField("_artists").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.PrimitiveCollection(e => e.NormalizedArtistCredits).HasColumnType("text[]");
             entity.Property(e => e.Fingerprint).HasField("_fingerprint").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.PlainLyrics).HasField("_plainLyrics").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.SyncedLyrics).HasField("_syncedLyrics").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);

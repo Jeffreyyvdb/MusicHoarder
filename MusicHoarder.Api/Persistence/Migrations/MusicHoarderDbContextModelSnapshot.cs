@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210180816_AddLyricsLineTiming";
+    public override string LastMigrationId => "20261210182229_AddSongNormalizedArtistCredits";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2348,6 +2348,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("NormalizedAlbumKey")
                     .HasColumnType("text");
 
+                b.PrimitiveCollection<string[]>("NormalizedArtistCredits")
+                    .HasColumnType("text[]");
+
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
@@ -2513,6 +2516,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Isrc");
 
+                var index0 = b.HasIndex("NormalizedArtistCredits");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(index0, "gin");
+
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
                 b.HasIndex("DeletedAtUtc", "LastModifiedUtc");
@@ -2560,6 +2567,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "LibraryBuildStatus");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
 
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 

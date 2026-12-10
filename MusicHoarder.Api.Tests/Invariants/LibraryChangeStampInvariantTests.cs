@@ -287,6 +287,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     {
         null => "null",
         DateTime d => d.ToString("O"),
+        string[] arr => $"[{string.Join(",", arr)}]",
         _ => v.ToString()!,
     };
 
@@ -315,6 +316,8 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         else if (underlying == typeof(DateTime)) values.Add(current is DateTime t ? t.AddDays(1) : new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
         else if (underlying == typeof(string))
             values.AddRange([current is string s ? s + "x" : "x", current is string s2 ? s2.ToUpperInvariant() : "X", ""]);
+        else if (underlying == typeof(string[]))
+            values.AddRange([current is string[] a ? [.. a, "x"] : new[] { "x" }, Array.Empty<string>()]);
         else if (underlying == typeof(DateOnly)) values.Add(current is DateOnly o ? o.AddDays(1) : new DateOnly(2026, 5, 1));
         return values.Where(v => !Equals(v, current)).Distinct();
     }
