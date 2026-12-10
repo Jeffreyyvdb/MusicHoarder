@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn } from '#lib/utils.ts';
+  import { clsx } from 'clsx';
 
   /**
    * A screenshot from `static/screenshots/` (the same files the README embeds). Every image there
@@ -50,7 +50,7 @@
       {width}
       {height}
       fetchpriority="high"
-      class={cn('h-auto w-full', className)}
+      class={clsx('h-auto w-full', className)}
     />
   </picture>
   <!-- An app theme set against the system scheme: the other file, fetched only when shown. -->
@@ -63,7 +63,7 @@
     {height}
     loading="lazy"
     decoding="async"
-    class={cn('mh-shot-override-light hidden h-auto w-full', className)}
+    class={clsx('mh-shot-override-light hidden h-auto w-full', className)}
   />
   <img
     src={src(dark)}
@@ -74,7 +74,7 @@
     {height}
     loading="lazy"
     decoding="async"
-    class={cn('mh-shot-override-dark hidden h-auto w-full', className)}
+    class={clsx('mh-shot-override-dark hidden h-auto w-full', className)}
   />
 {:else if priority}
   <img
@@ -85,7 +85,7 @@
     {width}
     {height}
     fetchpriority="high"
-    class={cn('h-auto w-full', className)}
+    class={clsx('h-auto w-full', className)}
   />
 {:else}
   <img
@@ -97,7 +97,7 @@
     {height}
     loading="lazy"
     decoding="async"
-    class={cn('h-auto w-full', dark && 'dark:hidden', className)}
+    class={clsx('h-auto w-full', dark && 'dark:hidden', className)}
   />
   {#if dark}
     <img
@@ -109,7 +109,7 @@
       {height}
       loading="lazy"
       decoding="async"
-      class={cn('hidden h-auto w-full dark:block', className)}
+      class={clsx('hidden h-auto w-full dark:block', className)}
     />
   {/if}
 {/if}

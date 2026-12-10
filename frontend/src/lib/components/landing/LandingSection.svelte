@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { cn } from '#lib/utils.ts';
+  import { clsx } from 'clsx';
 
   /**
    * One band of the landing page: a centred header (eyebrow, headline, lead) over its content.
@@ -29,7 +29,7 @@
 
 <section
   {id}
-  class={cn(
+  class={clsx(
     'scroll-mt-14 px-4 py-20 md:px-10 md:py-28',
     surface === 'grouped' ? 'bg-background-grouped' : 'bg-background',
     className
