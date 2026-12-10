@@ -125,3 +125,188 @@ updates:
     labels:
       - 'dependencies'
       - 'nuget'
+
+  # Tracks FROM base images in Dockerfile and Dockerfile.api-base. Binary tool
+  # pins (yt-dlp, deno) are handled separately by .github/workflows/tool-pins.yml.
+  - package-ecosystem: 'docker'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      docker-root-images:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'docker'
+
+  - package-ecosystem: 'docker'
+    directory: '/frontend'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      docker-frontend-images:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'docker'
+
+  - package-ecosystem: 'docker'
+    directory: '/sidecars/spotiflac'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      docker-spotiflac-images:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'docker'
+
+  - package-ecosystem: 'pip'
+    directory: '/sidecars/spotiflac'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    # `mornye` ships frequently and must be bumped deliberately after live-testing
+    # against the extension registry and downloads (see sidecars/spotiflac/requirements.txt).
+    ignore:
+      - dependency-name: 'mornye'
+    groups:
+      spotiflac-python-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'python'
+
+  - package-ecosystem: 'bun'
+    directory: '/mobile'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      mobile-bun-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'bun'
+
+  - package-ecosystem: 'bun'
+    directory: '/perf'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      perf-bun-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'bun'
+
+  - package-ecosystem: 'gradle'
+    directory: '/mobile/android'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      android-gradle-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'gradle'
+
+  # Majors (including androidx.media3, which is tied to Capacitor's compileSdk 36)
+  # stay ungrouped and are never auto-merged so they receive manual review.
+  - package-ecosystem: 'gradle'
+    directory: '/mobile/plugin/android'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      android-plugin-gradle-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'gradle'

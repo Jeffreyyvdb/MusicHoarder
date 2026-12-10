@@ -1,0 +1,269 @@
+import { untrack } from 'svelte';
+import { page } from '$app/state';
+import { toast } from 'svelte-sonner';
+import {
+  toPlayerSong,
+  triggerEnrichmentScan,
+  type AlbumSummary,
+  type ApiSong,
+  type GroupSummary
+} from '#lib/api-client.ts';
+import { canRequestMusic } from '#lib/auth/capabilities.ts';
+import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
+import { replaceUrl } from '#lib/navigation/replace-url.ts';
+import { isAnyUnreleasedSong, isUnreleasedSong } from '#lib/release-status.ts';
+import { shuffleScopes } from '#lib/shuffle-prefs.ts';
+import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+import { playerStore, type StartQueueOptions } from '#lib/stores/player.svelte.ts';
+import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+import { songsStore } from '#lib/stores/songs.svelte.ts';
+
+/**
+ * Lightweight shared non-UI library route helpers extracted from LibraryV2 so `/library`,
+ * `/artists`, and `/tracks` share store lifecycle, scan handling, deep-link consumption, playback
+ * helpers, and sessionStorage wrappers without pulling in any heavy UI components.
+ */
+
+// Defensive sessionStorage wrappers — the (app) group is ssr=false, but guard against
+// private-mode/quota errors so view state never breaks rendering.
+export function sessionGet(key: string): string | null {
+  try {
+    return typeof window === 'undefined' ? null : sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function sessionSet(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') sessionStorage.setItem(key, value);
+  } catch {
+    // best-effort; ignore quota / disabled-storage errors
+  }
+}
+
+/** Keeps the shared songs store live and revalidated for the lifetime of a library route. */
+export function useSongsStoreLifecycle(): void {
+  $effect(() => {
+    songsStore.revalidate();
+    songsStore.startLive();
+    return () => songsStore.stopLive();
+  });
+}
+
+/**
+ * Empty-library scan controller + localized empty state copy for one library view.
+ */
+export function createEmptyLibraryController(kind: 'tracks' | 'albums' | 'artists') {
+  let scanning = $state(false);
+  const canAddFromLink = $derived(canRequestMusic(page.data.user));
+
+  async function handleScan() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      const res = await triggerEnrichmentScan();
+      if (res.ok) {
+        pipelineOverlay.setOpen(true);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to start library scan');
+    } finally {
+      scanning = false;
+    }
+  }
+
+  const copy = $derived(
+    emptyLibraryState(page.data.user, kind, {
+      onScan: () => void handleScan(),
+      scanning,
+      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
+    })
+  );
+
+  return {
+    get copy() {
+      return copy;
+    },
+    get scanning() {
+      return scanning;
+    }
+  };
+}
+
+/**
+ * Deep-link entry via `?song=` / `?track=` — consumed ONCE on load: open the global detail store,
+ * then strip the param. The store's open state is the single source of truth thereafter (no ongoing
+ * URL<->store sync, which can cycle), so closing/reopening the panel never touches the URL.
+ */
+export function useSongDeepLink(options?: { preserveAlbumContext?: () => boolean }): void {
+  let consumedDeepLink = false;
+  $effect(() => {
+    if (songsStore.isLoading || consumedDeepLink) return;
+    const raw = page.url.searchParams.get('song') ?? page.url.searchParams.get('track');
+    if (!raw) return;
+    consumedDeepLink = true;
+    const id = Number.parseInt(raw, 10);
+    if (!Number.isFinite(id)) return;
+    const owningAlbum = songsStore.albums.find((a) => a.songs.some((s) => s.id === id));
+    songDetail.open(id, owningAlbum?.key);
+    const url = new URL(page.url.href);
+    url.searchParams.delete('song');
+    url.searchParams.delete('track');
+    // Preserve the drilldown context for a ?song= link that carried no ?album=.
+    if (owningAlbum && options?.preserveAlbumContext?.() && !page.url.searchParams.get('album')) {
+      url.searchParams.set('album', owningAlbum.key);
+    }
+    void replaceUrl(url.pathname + url.search);
+  });
+}
+
+/**
+ * Persists and restores a grid/detail ScrollArea viewport's scrollTop per route (ignoring the
+ * drill-in params) so Back from an album or artist returns to the same scroll position.
+ */
+export function useGridScrollRestoration(getViewport: () => HTMLElement | null): void {
+  const scrollKey = $derived.by(() => {
+    const u = new URL(page.url.href);
+    for (const p of ['album', 'song', 'track']) u.searchParams.delete(p);
+    return `mh-lib-scroll:${u.pathname}${u.search}`;
+  });
+
+  $effect(() => {
+    const vp = getViewport();
+    if (!vp) return;
+    const key = scrollKey;
+    const saved = Number(sessionGet(key) ?? '');
+    if (saved > 0) {
+      requestAnimationFrame(() => {
+        // Only restore once the content is tall enough; otherwise the position
+        // would clamp to 0 before the grid finishes laying out.
+        if (vp.scrollHeight > vp.clientHeight) vp.scrollTop = saved;
+      });
+    }
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    const flush = () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      sessionSet(key, String(Math.round(vp.scrollTop)));
+    };
+    const onScroll = () => {
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(flush, 150);
+    };
+    vp.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      vp.removeEventListener('scroll', onScroll);
+      if (saveTimer) flush();
+    };
+  });
+}
+
+/**
+ * "Unreleased only" filter state shared across the Albums grid, Artist detail, and Artists grid.
+ */
+export function createUnreleasedFilter() {
+  let unreleasedOnly = $state(untrack(() => sessionGet('mh-lib-unreleased-only')) === '1');
+  $effect(() => {
+    sessionSet('mh-lib-unreleased-only', unreleasedOnly ? '1' : '0');
+  });
+
+  const builtSongs = $derived(songsStore.builtSongs);
+  // The filter spans both tiers, but they're counted apart for the menu's footnote — a tracker
+  // saying "unreleased" is a far stronger claim than nothing having been found.
+  const count = $derived(builtSongs.filter(isAnyUnreleasedSong).length);
+  const trackerCount = $derived(builtSongs.filter(isUnreleasedSong).length);
+  const likelyCount = $derived(count - trackerCount);
+  const canFilter = $derived(count > 0);
+  // Guard the stored preference: a library that no longer has unreleased tracks (or an API too old
+  // to classify them) must not silently render as empty.
+  const active = $derived(unreleasedOnly && canFilter);
+  const releaseScoped = $derived(active ? builtSongs.filter(isAnyUnreleasedSong) : builtSongs);
+
+  /** Resting explanation of the two tiers (the old hover tooltip, which a finger never reached). */
+  const detail = $derived(
+    likelyCount === 0
+      ? `${trackerCount.toLocaleString()} confirmed by a community tracker`
+      : `${trackerCount.toLocaleString()} confirmed by a tracker, ${likelyCount.toLocaleString()} with no catalog match`
+  );
+
+  return {
+    get only() {
+      return unreleasedOnly;
+    },
+    set only(value: boolean) {
+      unreleasedOnly = value;
+    },
+    get count() {
+      return count;
+    },
+    get canFilter() {
+      return canFilter;
+    },
+    get active() {
+      return active;
+    },
+    get detail() {
+      return detail;
+    },
+    get releaseScoped() {
+      return releaseScoped;
+    }
+  };
+}
+
+export function fallbackArtist(s: ApiSong): string {
+  return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
+}
+
+/**
+ * Plays `list` from `from`, in the remembered shuffle state Tracks and every artist share. Never
+ * pauses: every caller is labelled Play, or is a tap.
+ */
+export function playQueue(list: ApiSong[], from = 0, source?: StartQueueOptions['source']): void {
+  void playerStore.startQueue(
+    list.map((s) => toPlayerSong(s, fallbackArtist(s))),
+    from,
+    { source }
+  );
+}
+
+/**
+ * A Play button: `list` from the top in its own order, or from a random song with Shuffle on.
+ * For Tracks that is exactly what the list is showing, filters and sort included.
+ */
+export function playAll(list: ApiSong[], source?: StartQueueOptions['source']): void {
+  void playerStore.startQueue(
+    list.map((s) => toPlayerSong(s, fallbackArtist(s))),
+    0,
+    { shuffle: playerStore.shuffleFor(shuffleScopes.library), source }
+  );
+}
+
+export function albumHref(a: AlbumSummary): string {
+  return `/library?album=${encodeURIComponent(a.key)}`;
+}
+
+export function artistHref(g: GroupSummary): string {
+  return `/library?artist=${encodeURIComponent(g.key)}`;
+}
+
+/**
+ * Who shared the rows on screen ("Alex", "Alex and Sam", "Alex and 2 others"), read from the last
+ * songs fetch so it names whoever actually shared them. Empty for an account browsing only its
+ * own music.
+ */
+export function formatSharedBySuffix(
+  grantors: ReadonlyArray<{ displayName?: string | null }>
+): string {
+  const names = grantors.map((g) => g.displayName?.trim() || 'someone');
+  if (names.length === 0) return '';
+  if (names.length === 1) return ` · Shared by ${names[0]}`;
+  if (names.length === 2) return ` · Shared by ${names[0]} and ${names[1]}`;
+  return ` · Shared by ${names[0]} and ${names.length - 1} others`;
+}

@@ -19,6 +19,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
+  import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
   import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
@@ -120,22 +121,10 @@
   });
 
   // Space plays and pauses, as it does in every media app — but only when nothing else claims the
-  // key: a focused control activates on Space (a button, a lyric line, a switch), a field types a
-  // space, and the expanded music video handles Space itself (it cancels the event in the capture
-  // phase). Scrolling the page with Space is given up only while something is loaded to play.
-  const SPACE_OWNERS =
-    'a[href], button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), ' +
-    '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"], ' +
-    '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], ' +
-    '[role="slider"], [role="textbox"], [role="combobox"], [role="spinbutton"]';
-
+  // key (shared guard in `#lib/keyboard.ts`). Scrolling the page with Space is given up only while
+  // something is loaded to play.
   function spaceTogglesPlayback(e: KeyboardEvent): boolean {
-    if (e.key !== ' ' || e.defaultPrevented || e.repeat) return false;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
-    if (typeof document !== 'undefined' && document.fullscreenElement) return false;
-    const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest(SPACE_OWNERS)) return false;
-    return playerStore.currentSong != null;
+    return playerStore.currentSong != null && canTogglePlaybackWithSpace(e);
   }
 
   // Global Cmd/Ctrl+K opens the "search everywhere" command palette; Cmd/Ctrl+I

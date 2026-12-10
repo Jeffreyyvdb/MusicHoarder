@@ -1425,6 +1425,7 @@
     categories={providerCategories}
     loading={isLoading && !providerCategories}
     failed={providersFailed}
+    {admin}
     {demo}
     onRetry={() => {
       providersFailed = false;

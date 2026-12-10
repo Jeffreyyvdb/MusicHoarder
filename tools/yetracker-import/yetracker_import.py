@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Normalize the scraped yetracker (Kanye West community tracker) Google-Sheets CSV export
 into a single lean JSON catalog for MusicHoarder's enrichment pipeline.
 
@@ -34,8 +33,7 @@ import os
 import re
 import sys
 
-ParsedName = collections.namedtuple(
-    "ParsedName", "title alt_titles producers featured references version")
+ParsedName = collections.namedtuple("ParsedName", "title alt_titles producers featured references version")
 
 # Sheets that contain individual songs. Everything else (Key, Template, Samples, Music Videos,
 # Groupbuys, Lost Media, Unwanted) is metadata, non-audio, or too small to be worth matching.
@@ -72,13 +70,13 @@ TRACKLIST_SHEET = "Tracklists"
 ERA_HEADERS = {"era", "main era"}
 NAME_HEADERS = {"name", "main content"}
 LENGTH_HEADERS = {"track length", "tracklength", "length", "full length", "copy length", "image / length"}
-DATE_HEADERS_PREFERRED = {"leak date", "leakdate", "release date"}      # when the song became available
-DATE_HEADERS_FALLBACK = {"file date", "filedate", "date made"}          # when it was recorded
-AVAILABILITY_HEADERS = {"available length", "availablelength"}          # how much of the song circulates
+DATE_HEADERS_PREFERRED = {"leak date", "leakdate", "release date"}  # when the song became available
+DATE_HEADERS_FALLBACK = {"file date", "filedate", "date made"}  # when it was recorded
+AVAILABILITY_HEADERS = {"available length", "availablelength"}  # how much of the song circulates
 QUALITY_HEADERS = {"quality"}
 NOTES_HEADERS = {"notes"}
-ARTIST_HEADERS = {"artist(s)", "artists", "artist"}                     # Remixes: the performer isn't Ye
-TYPE_HEADERS = {"type"}                                                 # Released: Album Track / Feature / Production / …
+ARTIST_HEADERS = {"artist(s)", "artists", "artist"}  # Remixes: the performer isn't Ye
+TYPE_HEADERS = {"type"}  # Released: Album Track / Feature / Production / …
 LINK_HEADERS = {"link(s)", "links", "link"}
 TRACKLIST_HEADERS = {"tracklist"}
 
@@ -143,7 +141,7 @@ def split_paren_groups(text):
     m = CREDIT_PAREN_RE.search(text)
     if m:
         head = text[: m.start()].strip()
-        tail = text[m.start():]
+        tail = text[m.start() :]
     else:
         # No credits: peel only a single trailing (...) group as a possible alt-title.
         tm = re.search(r"\(([^()]*)\)\s*$", text)
@@ -174,14 +172,14 @@ def parse_name(raw):
         inner = g[1:-1].strip()
         low = inner.lower()
         if low.startswith("prod."):
-            producers.append(inner[len("prod."):].strip())
+            producers.append(inner[len("prod.") :].strip())
         elif low.startswith("feat."):
-            featured.append(inner[len("feat."):].strip())
+            featured.append(inner[len("feat.") :].strip())
         elif low.startswith("with "):
-            featured.append(inner[len("with "):].strip())
+            featured.append(inner[len("with ") :].strip())
         elif low.startswith("ref."):
             # The artist who cut the reference vocal — a real credit, but not the performer.
-            references.append(inner[len("ref."):].strip())
+            references.append(inner[len("ref.") :].strip())
         elif low.startswith("???"):
             continue
         else:
@@ -258,7 +256,7 @@ def parse_og_filenames(notes):
     if not m:
         return []
 
-    lines = notes[m.end():].split("\n")
+    lines = notes[m.end() :].split("\n")
     value = lines[0].strip()
     i = 1
     while value.endswith("&") and i < len(lines):
@@ -316,7 +314,7 @@ def process_sheet(path, sheet_name):
     def cell(row, i):
         return row[i].strip() if (i is not None and i < len(row)) else ""
 
-    for row in raw_rows[header_pos + 1:]:
+    for row in raw_rows[header_pos + 1 :]:
         era = cell(row, era_i)
         name = cell(row, name_i)
         if not name:
@@ -339,25 +337,27 @@ def process_sheet(path, sheet_name):
         if len(row_type) > 40:
             row_type = ""
 
-        rows_out.append({
-            "title": parsed.title,
-            "altTitles": parsed.alt_titles,
-            "era": era or None,
-            "category": sheet_name.lower(),
-            "producers": parsed.producers,
-            "durationSeconds": parse_length(cell(row, len_i)),
-            "year": parse_year(cell(row, date_pref_i), cell(row, date_fallback_i)),
-            "availability": cell(row, avail_i) or None,
-            "quality": cell(row, quality_i) or None,
-            "version": parsed.version,
-            "ogFilenames": parse_og_filenames(cell(row, notes_i)),
-            "featured": parsed.featured,
-            "references": parsed.references,
-            "creditedArtists": cell(row, artist_i) or None,
-            "type": row_type or None,
-            "spotifyId": parse_spotify_id(cell(row, link_i)),
-            "aiGenerated": ai_generated or None,
-        })
+        rows_out.append(
+            {
+                "title": parsed.title,
+                "altTitles": parsed.alt_titles,
+                "era": era or None,
+                "category": sheet_name.lower(),
+                "producers": parsed.producers,
+                "durationSeconds": parse_length(cell(row, len_i)),
+                "year": parse_year(cell(row, date_pref_i), cell(row, date_fallback_i)),
+                "availability": cell(row, avail_i) or None,
+                "quality": cell(row, quality_i) or None,
+                "version": parsed.version,
+                "ogFilenames": parse_og_filenames(cell(row, notes_i)),
+                "featured": parsed.featured,
+                "references": parsed.references,
+                "creditedArtists": cell(row, artist_i) or None,
+                "type": row_type or None,
+                "spotifyId": parse_spotify_id(cell(row, link_i)),
+                "aiGenerated": ai_generated or None,
+            }
+        )
     return rows_out
 
 
@@ -417,14 +417,16 @@ def parse_tracklist_sheet(path):
         if len(tracks) < 2:
             continue
 
-        out.append({
-            "album": album,
-            "era": era or None,
-            "year": parse_year(cell(row, date_i)),
-            "legibility": cell(row, quality_i) or None,
-            "isSetlist": bool(SETLIST_RE.search(name)),
-            "tracks": tracks,
-        })
+        out.append(
+            {
+                "album": album,
+                "era": era or None,
+                "year": parse_year(cell(row, date_i)),
+                "legibility": cell(row, quality_i) or None,
+                "isSetlist": bool(SETLIST_RE.search(name)),
+                "tracks": tracks,
+            }
+        )
     return out
 
 
@@ -449,8 +451,10 @@ def main():
         print(__doc__)
         sys.exit(1)
     raw_dir = sys.argv[1]
-    out_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(
-        os.path.dirname(__file__), "..", "..", "MusicHoarder.Api", "Data", "yetracker.json"
+    out_path = (
+        sys.argv[2]
+        if len(sys.argv) > 2
+        else os.path.join(os.path.dirname(__file__), "..", "..", "MusicHoarder.Api", "Data", "yetracker.json")
     )
     out_path = os.path.abspath(out_path)
 
@@ -507,8 +511,17 @@ def main():
             #     often share a title and era and get merged here, and lending the release's Spotify
             #     id to the demo would let a wrong match corroborate itself: ProviderIdentity treats
             #     a shared Spotify id as strong agreement.
-            for field in ("producers", "durationSeconds", "year", "availability", "quality",
-                          "version", "featured", "references", "creditedArtists"):
+            for field in (
+                "producers",
+                "durationSeconds",
+                "year",
+                "availability",
+                "quality",
+                "version",
+                "featured",
+                "references",
+                "creditedArtists",
+            ):
                 if existing[field] is None and r[field] is not None:
                     existing[field] = r[field]
         else:
@@ -520,9 +533,7 @@ def main():
     print(f"\nWrote {len(deduped)} songs -> {out_path}")
 
     # The Tracklists tab gets its own catalog: a tracklist is an album, not a song.
-    for sheet, parser, suffix, label in (
-        (TRACKLIST_SHEET, parse_tracklist_sheet, "-tracklists", "tracklists"),
-    ):
+    for sheet, parser, suffix, label in ((TRACKLIST_SHEET, parse_tracklist_sheet, "-tracklists", "tracklists"),):
         path = available.get(sheet.lower())
         if path is None:
             print(f"  skip (missing): {sheet}.csv")
