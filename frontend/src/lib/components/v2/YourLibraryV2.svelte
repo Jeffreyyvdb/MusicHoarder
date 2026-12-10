@@ -491,9 +491,10 @@
         onRetry={() => void songsStore.loadSongs()}
       />
     {:else if isLoading}
-      <div class="flex flex-col gap-3" aria-busy="true" aria-label="Loading library">
+      <div class="flex flex-col gap-3" role="status" aria-busy="true">
+        <span class="sr-only">Loading library</span>
         {#each { length: 8 } as _, i (i)}
-          <div class="flex items-center gap-3.5 py-1">
+          <div class="flex items-center gap-3.5 py-1" aria-hidden="true">
             <Skeleton class="size-14 shrink-0 rounded-[6px]" />
             <div class="flex min-w-0 flex-1 flex-col gap-2">
               <Skeleton class="h-4 w-2/5 rounded-full" />

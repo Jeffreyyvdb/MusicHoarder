@@ -195,7 +195,9 @@
             : total}</span
         >
         <span class="hidden max-w-[200px] md:block">Album</span>
-        <span class="w-12 text-right"><Clock class="inline size-3.5" aria-label="Duration" /></span>
+        <span class="w-12 text-right">
+          <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only">Duration</span>
+        </span>
         <span class="w-[120px] shrink-0 text-right">Library</span>
       </div>
       <div class="py-1 md:px-4 md:py-2">
