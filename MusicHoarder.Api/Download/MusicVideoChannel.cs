@@ -61,9 +61,6 @@ public class MusicVideoChannel
             _reservedBytes[songId] = bytes;
     }
 
-    /// <summary>Releases a song's reservation once its fetch finishes, fails, or is skipped.</summary>
-    public void ReleaseBytes(int songId) => _reservedBytes.TryRemove(songId, out _);
-
     /// <summary>
     /// Drops reservations for songs neither <see cref="Persistence.MusicVideoStatus.Fetching"/> nor
     /// currently active in the download worker.

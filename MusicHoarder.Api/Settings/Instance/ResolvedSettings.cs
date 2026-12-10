@@ -119,11 +119,6 @@ public sealed class ResolvedSettings
         return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.Unescaped).ToLowerInvariant();
     }
 
-    internal static bool SameOrigin(string? a, string? b) =>
-        OriginOf(a) is { } oa
-        && OriginOf(b) is { } ob
-        && string.Equals(oa, ob, StringComparison.Ordinal);
-
     /// <summary>The layering rule. Pure.</summary>
     /// <param name="operatorValues">What the configuration below the overlay currently holds for each key.</param>
     /// <param name="saved">The usable saved value per key.</param>

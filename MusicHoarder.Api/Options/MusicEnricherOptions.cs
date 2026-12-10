@@ -373,8 +373,8 @@ public class MusicEnricherOptions
     /// Upper bound (seconds) the canonical-album idle delay backs off to while there's nothing to fetch.
     /// The sweep materializes every matched song each cycle, so an empty run shouldn't repeat every 30s
     /// forever; the delay doubles from <see cref="CanonicalAlbumFetchIdleDelaySeconds"/> up to this ceiling
-    /// and resets the moment a sweep finds work. Kept well under <see cref="CanonicalAlbumFailedRetryMinutes"/>
-    /// so timer-driven NotFound/Failed retries are never starved. Default 300 (5 min).
+    /// and resets the moment a sweep finds work. Kept short enough that timer-driven
+    /// <see cref="CanonicalAlbumNotFoundRetryDays"/> retries are never starved. Default 300 (5 min).
     /// </summary>
     [Range(5, 3600)]
     public int CanonicalAlbumFetchMaxIdleDelaySeconds { get; set; } = 300;
@@ -382,10 +382,6 @@ public class MusicEnricherOptions
     /// <summary>Days before a NotFound canonical-album fetch is retried (catalogs grow). 0 = never.</summary>
     [Range(0, 3650)]
     public int CanonicalAlbumNotFoundRetryDays { get; set; } = 30;
-
-    /// <summary>Minutes to back off before retrying a transiently-failed canonical-album fetch.</summary>
-    [Range(1, 10080)]
-    public int CanonicalAlbumFailedRetryMinutes { get; set; } = 60;
 
     // --- External cover art (destination folder covers) ---
 

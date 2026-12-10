@@ -110,10 +110,4 @@ public class TrackSyncState
         LastError = null;
         UpdatedAtUtc = DateTime.UtcNow;
     }
-
-    /// <summary>True when the sweep may hand this row to the worker again.</summary>
-    public bool IsRetryable(int maxAttempts) =>
-        Status == TrackSyncStatus.Failed
-        && Attempts < maxAttempts
-        && (NextAttemptAtUtc is null || NextAttemptAtUtc <= DateTime.UtcNow);
 }
