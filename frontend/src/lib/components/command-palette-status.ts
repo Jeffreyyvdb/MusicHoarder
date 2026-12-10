@@ -10,8 +10,8 @@ export type CatalogStatusState =
 
 export function commandPaletteLabel(canSearchCatalog: boolean): string {
   return canSearchCatalog
-    ? 'Search tracks, albums, artists, pages, or catalog'
-    : 'Search tracks, albums, artists, or pages';
+    ? 'Search playlists, tracks, albums, artists, pages, or catalog'
+    : 'Search playlists, tracks, albums, artists, or pages';
 }
 
 export function catalogPaletteStatus(search: CatalogStatusState, query: string): string {
