@@ -222,26 +222,41 @@ public static class WishlistEndpoints
                                     .FirstOrDefaultAsync(s => s.Id == sourceId, stopping);
                                 if (src is not null)
                                 {
-                                    var result = await svc.SyncSourceAsync(ownerId, src, stopping);
-
-                                    // Wake the download worker now rather than waiting its idle poll, so a
-                                    // just-added source's tracks start fetching immediately. Gated by the
-                                    // feature switch (config) + the auto-download runtime setting (mirrors the
-                                    // worker's own auto-sweep gate). Anyone but the library owner only wakes
-                                    // the worker, which applies those gates itself.
                                     var jobManager = scope.ServiceProvider.GetRequiredService<JobManager>();
-                                    if (!LibraryOwner.Owns(ownerId))
+                                    var kicked = 0;
+
+                                    async Task KickDownloadsOnceAsync(CancellationToken kickCt)
                                     {
-                                        if (result.Added > 0)
+                                        if (Interlocked.Exchange(ref kicked, 1) != 0)
+                                            return;
+
+                                        // Wake the download worker now rather than waiting its idle poll, so a
+                                        // just-added source's tracks start fetching immediately. Gated by the
+                                        // feature switch (config) + the auto-download runtime setting (mirrors the
+                                        // worker's own auto-sweep gate). Anyone but the library owner only wakes
+                                        // the worker, which applies those gates itself.
+                                        if (!LibraryOwner.Owns(ownerId))
+                                        {
                                             jobManager.WakeDownloads();
-                                        return;
+                                            return;
+                                        }
+
+                                        var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
+                                        var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
+                                        var autoDownload = (await runtime.GetAsync(kickCt)).AutoDownloadWishlist;
+                                        if (opts.EnableWishlistDownloads && autoDownload)
+                                            jobManager.TryStartJob(JobType.Download, out _, out _);
                                     }
 
-                                    var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
-                                    var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
-                                    var autoDownload = (await runtime.GetAsync(stopping)).AutoDownloadWishlist;
-                                    if (result.Added > 0 && opts.EnableWishlistDownloads && autoDownload)
-                                        jobManager.TryStartJob(JobType.Download, out _, out _);
+                                    var result = await svc.SyncSourceAsync(
+                                        ownerId,
+                                        src,
+                                        stopping,
+                                        onBatchPersisted: (batchAdded, batchCt) =>
+                                            batchAdded > 0 ? KickDownloadsOnceAsync(batchCt) : Task.CompletedTask);
+
+                                    if (result.Added > 0)
+                                        await KickDownloadsOnceAsync(stopping);
                                 }
                             }
                             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
