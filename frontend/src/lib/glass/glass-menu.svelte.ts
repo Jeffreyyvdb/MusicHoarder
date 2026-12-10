@@ -21,8 +21,8 @@ import {
   createGlassPopup,
   ensureGlassStyles,
   glass,
+  glassPopupAnchor,
   injectGlassCss,
-  GLASS_POPUP_CANVAS_STYLE,
   GLASS_POPUP_CSS,
   SURFACE_CARD,
   type GlassPopup
@@ -94,27 +94,22 @@ function styles(): void {
 }
 
 /**
- * On the trigger, whatever element the caller renders: the anchor's canvas goes in as its first
- * child (what the library's GlassPopupAnchor renders) and the element becomes the glass host.
+ * On the trigger, whatever element the caller renders: the library's anchor attachment puts the
+ * popup's canvas in as its first child, and the element becomes the glass host.
  */
 export function glassMenuAnchor(menu: GlassMenu | null): Attachment<HTMLElement> {
   return (el) => {
     if (!menu?.on) return;
     const popup = menu.popup;
     styles();
-    const canvas = document.createElement('canvas');
-    canvas.setAttribute('aria-hidden', 'true');
-    canvas.style.cssText = GLASS_POPUP_CANVAS_STYLE;
-    el.prepend(canvas);
     // (`data-glass-host` drops the host's own fill, hover included, once the glass has drawn.)
     const mark = el.matches(BARE_TRIGGER) ? 'data-mh-glass-bare' : 'data-glass-host';
     const marked = el.hasAttribute(mark);
     if (!marked) el.setAttribute(mark, '');
     anchors.set(popup, el);
-    const release = popup.setTrigger(canvas);
+    const detach = glassPopupAnchor(popup)(el);
     return () => {
-      release();
-      canvas.remove();
+      detach?.();
       anchors.delete(popup);
       if (!marked) el.removeAttribute(mark);
     };
