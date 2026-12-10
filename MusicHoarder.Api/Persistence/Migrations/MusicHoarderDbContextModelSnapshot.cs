@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210174439_ReorderSongsNormalizedAlbumKeyIndex";
+    public override string LastMigrationId => "20261210180816_AddLyricsLineTiming";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2263,6 +2263,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("LyricsLastAttemptedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LyricsLineTimingJson")
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("LyricsNextRecheckAfterUtc")
                     .HasColumnType("timestamp with time zone");

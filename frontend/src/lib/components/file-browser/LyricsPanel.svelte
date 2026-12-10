@@ -17,7 +17,7 @@
     Timer
   } from '@lucide/svelte';
   import { cn, mediaFocusRingInsetClass } from '#lib/utils.ts';
-  import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
+  import { parseLrc, parseLrcWithUntimed } from '#lib/lyrics/parse-lrc.ts';
   import { createLyricsDoc, type LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import {
     captureTopVisibleLine,
@@ -119,8 +119,10 @@
   const loadedPlain = $derived(doc.plain);
   const showSynced = $derived(doc.showSynced);
 
+  // An AI re-sync can time only the lines it heard; the rest come through untimed (`timeMs: null`)
+  // and are shown where they stand, never highlighted and never a seek target.
   const parsedLines = $derived(
-    Boolean(loadedSynced) && showSynced ? parseLrc(loadedSynced!) : null
+    Boolean(loadedSynced) && showSynced ? parseLrcWithUntimed(loadedSynced!) : null
   );
   // An empty array is truthy in JS, so guard on length: a non-empty synced string that
   // carries no parseable timestamps must NOT render an empty timed list — it falls back
@@ -139,7 +141,9 @@
     if (!parsedLines || currentTimeMs == null || currentTimeMs < 0) return -1;
     let active = -1;
     for (let i = 0; i < parsedLines.length; i++) {
-      if (parsedLines[i].timeMs <= currentTimeMs) active = i;
+      const timeMs = parsedLines[i].timeMs;
+      if (timeMs == null) continue;
+      if (timeMs <= currentTimeMs) active = i;
       else break;
     }
     return active;
@@ -164,7 +168,7 @@
       return null;
     if (parsedSecondary.length === parsedLines.length) return parsedSecondary.map((l) => l.text);
     const byTime = new Map(parsedSecondary.map((l) => [l.timeMs, l.text]));
-    return parsedLines.map((l) => byTime.get(l.timeMs) ?? '');
+    return parsedLines.map((l) => (l.timeMs == null ? '' : (byTime.get(l.timeMs) ?? '')));
   });
 
   // Untimed fallback lines: rendered per line so view switches (Original / Pronunciation /
@@ -446,6 +450,10 @@
         {#if hasParsedLines && parsedLines}
           <div class={cn('font-sans', !theater && 'text-body md:text-sm md:leading-relaxed')}>
             {#each parsedLines as line, i (i)}
+              <!-- null for a line the AI re-sync could not hear: it keeps its place and its
+                   past/future dim, but shows no time and is not a seek target. -->
+              {@const timeMs = line.timeMs}
+              {@const seekable = Boolean(onSeek) && timeMs != null}
               {@const isActive = isTracking && i === activeLineIndex}
               {@const isPast = isTracking && i < activeLineIndex}
               <!-- Before the first timestamp (activeLineIndex = -1) every line is still to come, so
@@ -480,22 +488,23 @@
                   theater && isActive && 'text-foreground',
                   theater && (isPast || isFuture) && 'text-foreground/55',
                   theater && !isTracking && 'text-foreground',
-                  onSeek &&
+                  seekable &&
                     (theater
                       ? 'pointer-fine:hover:text-foreground/80 cursor-pointer'
                       : 'hover:bg-primary/5 cursor-pointer')
                 )}
-                role={onSeek ? 'button' : undefined}
-                tabindex={onSeek ? 0 : undefined}
-                aria-label={onSeek && !line.text
-                  ? `Instrumental, ${formatLrcTime(line.timeMs)}`
+                data-lyric-untimed={timeMs == null || undefined}
+                role={seekable ? 'button' : undefined}
+                tabindex={seekable ? 0 : undefined}
+                aria-label={seekable && timeMs != null && !line.text
+                  ? `Instrumental, ${formatLrcTime(timeMs)}`
                   : undefined}
-                onclick={onSeek ? () => seekToLine(line.timeMs) : undefined}
-                onkeydown={onSeek
+                onclick={onSeek && timeMs != null ? () => seekToLine(timeMs) : undefined}
+                onkeydown={onSeek && timeMs != null
                   ? (e: KeyboardEvent) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        seekToLine(line.timeMs);
+                        seekToLine(timeMs);
                       }
                     }
                   : undefined}
@@ -507,7 +516,7 @@
                       isActive ? 'text-primary' : 'text-muted-foreground-dim'
                     )}
                   >
-                    {formatLrcTime(line.timeMs)}
+                    {timeMs == null ? '' : formatLrcTime(timeMs)}
                   </span>
                 {/if}
                 <span class="flex min-w-0 flex-1 flex-col">

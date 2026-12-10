@@ -2556,6 +2556,12 @@ export interface TrackLyricsResponse {
   geniusSongId?: number | null;
   transcribedSynced?: string | null;
   transcribedPlain?: string | null;
+  /**
+   * The official synced lines with only the lines the AI heard timed, the rest left untagged (see
+   * `parseLrcWithUntimed`). Present when the AI re-sync found the LRC's timestamps off; the AI view
+   * shows it in place of `transcribedSynced`.
+   */
+  lineTimedSynced?: string | null;
   transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
   transcriptionModel?: string | null;
@@ -2734,6 +2740,8 @@ export async function setPreferredLyricsSource(
 export interface TranscribeLyricsResponse {
   id: number;
   synced?: string | null;
+  /** The official lines with only the heard ones timed; null unless the line timer retimed the song. */
+  lineTimedSynced?: string | null;
   plain?: string | null;
   transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
