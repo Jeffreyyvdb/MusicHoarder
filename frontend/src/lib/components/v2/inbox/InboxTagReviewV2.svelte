@@ -756,7 +756,6 @@
                 coverUrl={coverUrlForSong(selectedTrack)}
                 size={60}
                 corner={6}
-                caption={false}
                 dprCap={3}
               />
               <div class="min-w-0 flex-1">
@@ -932,7 +931,6 @@
                 coverUrl={coverUrlForSong(selectedTrack)}
                 size={52}
                 corner={8}
-                caption={false}
               />
               <div class="min-w-0 flex-1">
                 <div class="text-muted-foreground text-[11px]">Original file</div>

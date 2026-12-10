@@ -270,7 +270,6 @@
                   coverUrl={artist.pictureUrl}
                   size={48}
                   corner={24}
-                  caption={false}
                 />
                 <div class="min-w-0 flex-1">
                   <p class="text-body truncate md:text-sm md:font-medium">{artist.name}</p>
@@ -340,7 +339,6 @@
                     coverUrl={release.coverUrl}
                     size={48}
                     corner={6}
-                    caption={false}
                   />
                   <div class="min-w-0 flex-1">
                     <p class="text-body truncate md:text-sm md:font-medium">{release.title}</p>
@@ -379,7 +377,6 @@
                   fallbackUrl={f.pictureUrl}
                   size={56}
                   corner={28}
-                  caption={false}
                 />
                 <div class="min-w-0 flex-1">
                   <p class="text-body truncate md:text-sm md:font-medium">{f.name}</p>

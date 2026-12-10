@@ -62,7 +62,6 @@
     coverUrl={cover.url ?? null}
     size={compact ? 44 : 40}
     corner={6}
-    caption={false}
     dprCap={3}
   />
   <!-- The hairline belongs to the text column, so it starts where the text does (UITableView's
