@@ -4147,12 +4147,13 @@ export async function fetchWishlist(
   status?: WishlistItemStatus,
   offset = 0,
   limit = 50,
-  source?: WishlistSourceFilter
+  source?: WishlistSourceFilter,
+  signal?: AbortSignal
 ): Promise<WishlistItemsResponse> {
   const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   if (status) params.set('status', status);
   if (source) params.set('source', source);
-  return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`);
+  return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`, { signal });
 }
 
 export interface AlbumCompletionRunResult {
