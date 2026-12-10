@@ -12,13 +12,34 @@ where fl is the double product with round-to-nearest-even (JS `*`). Proved by `u
 negation in Z3's floating-point theory. Cross-checked: the FP model's product and floor agree with
 CPython's (IEEE double, RNE, identical to JS) on random and boundary samples.
 """
+
+import math
 import random
 import struct
 import sys
 
-from z3 import (FP, BitVec, Float64, Or, RNE, RTN, Solver, ULE, UGE, fpBVToFP, fpLT, fpGEQ,
-                fpMul, fpRoundToIntegral, fpToFP, fpUnsignedToFP, fpFPToFP, simplify, unsat, sat,
-                BitVecVal, fpToReal, RealVal, And, fpIsNaN, fpIsInf)
+from z3 import (
+    FP,
+    RNE,
+    RTN,
+    UGE,
+    ULE,
+    BitVec,
+    BitVecVal,
+    Float64,
+    Or,
+    Solver,
+    fpBVToFP,
+    fpGEQ,
+    fpLT,
+    fpMul,
+    fpRoundToIntegral,
+    fpToReal,
+    fpUnsignedToFP,
+    sat,
+    simplify,
+    unsat,
+)
 
 F64 = Float64()
 K_BITS = 33
@@ -44,6 +65,7 @@ if result == sat:
     sys.exit(1)
 assert result == unsat
 
+
 def model_floor(rv: float, kv: int) -> float:
     bits = struct.unpack("<Q", struct.pack("<d", rv))[0]
     rr = fpBVToFP(BitVecVal(bits, 64), F64)
@@ -51,7 +73,7 @@ def model_floor(rv: float, kv: int) -> float:
     val = simplify(fpToReal(p))
     return float(val.as_fraction())
 
-import math
+
 largest_below_one = struct.unpack("<d", struct.pack("<Q", 0x3FEFFFFFFFFFFFFF))[0]
 rng = random.Random(20261130)
 cases = [(largest_below_one, kk) for kk in (1, 2, 3, 5, 6, 7, 1000, 10_000, 2**31 - 1, 2**32)]
