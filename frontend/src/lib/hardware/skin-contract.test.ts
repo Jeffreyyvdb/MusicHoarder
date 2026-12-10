@@ -304,6 +304,9 @@ describe('the skin contract', () => {
     expect(hardwareSource).toContain("import './mh2-skin.css';");
     expect(hardwareSource).not.toContain('./skin/skin.css');
 
+    const videoSource = readFileSync(join(here, 'HardwareVideo.svelte'), 'utf8');
+    expect(videoSource).not.toContain('./skin/devices.css');
+
     const mh2Root = parse(readFileSync(join(here, 'mh2-skin.css'), 'utf8'));
     const imports: string[] = [];
     mh2Root.walkAtRules('import', (rule) => {
@@ -312,10 +315,18 @@ describe('the skin contract', () => {
     expect(imports.join('\n')).not.toContain('hardware-textures.css');
     expect(imports.join('\n')).not.toContain('hardware-field.css');
 
-    const texProps = new Set<string>();
+    const texProps = new Map<string, string>();
     mh2Root.walkDecls(/^--tex-/, (decl) => {
-      texProps.add(decl.prop);
+      texProps.set(decl.prop, decl.value);
     });
-    expect([...texProps]).toEqual(['--tex-matte']);
+    expect([...texProps.keys()]).toEqual(['--tex-matte']);
+    expect(texProps.get('--tex-matte')).not.toContain('data:image/');
+
+    const mhRoot = parse(readFileSync(join(here, 'musichoarder.css'), 'utf8'));
+    const mhImports: string[] = [];
+    mhRoot.walkAtRules('import', (rule) => {
+      mhImports.push(rule.params);
+    });
+    expect(mhImports.join('\n')).not.toContain('./fonts.css');
   });
 });
