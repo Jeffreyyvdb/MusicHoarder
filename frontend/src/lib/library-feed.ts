@@ -122,7 +122,15 @@ export type LibraryCollectionItem =
       searchTerms: string[];
     };
 
-export type BuildLibraryFeedInput = {
+export type PlayStatsOverlay = ReadonlyMap<
+  number,
+  {
+    playCount?: number | null;
+    lastPlayedAtUtc?: string | null;
+  }
+>;
+
+export type BuildLibraryFeedBaseInput = {
   /** Whether the active user is an admin (controls Local Files and Spotify Liked visibility). */
   isAdmin: boolean;
   /** The Tracks list's base (built songs + NeedsReview scanned local files). */
@@ -135,10 +143,29 @@ export type BuildLibraryFeedInput = {
   playlists: readonly LibraryPlaylist[];
   /** Lookup for resolving playlist song ids. */
   songsById: ReadonlyMap<number, ApiSong>;
+};
+
+export type BuildLibraryFeedInput = BuildLibraryFeedBaseInput & {
   /** Play-stats reader (live overlay over fetched songs). */
   playStatsOf: PlayStatsLookup;
   /** Like-timestamp reader (live overlay over fetched songs). */
   likedAtOf?: (song: ApiSong) => string | null | undefined;
+};
+
+export type LibraryFeedBase = {
+  isAdmin: boolean;
+  /** Base collection items computed from server-fetched song fields. */
+  items: readonly LibraryCollectionItem[];
+  /** O(1) lookup from collection item id to its index in {@link items}. */
+  itemIndexById: ReadonlyMap<string, number>;
+  /** Reverse index from song id to affected collection item ids. */
+  songToCollectionIds: ReadonlyMap<number, readonly string[]>;
+  /** Scanned local files (`originKind === 'Scanned'`) count, for Local Files banner/badge. */
+  localTrackCount: number;
+  /** Scanned local files currently at `NeedsReview`. */
+  localNeedsReviewCount: number;
+  /** Whether at least one synced playlist or Spotify Liked collection is present. */
+  hasSynced: boolean;
 };
 
 export type LibraryFeed = {
@@ -153,6 +180,9 @@ export type LibraryFeed = {
   /** Whether at least one synced playlist or Spotify Liked collection is present. */
   hasSynced: boolean;
 };
+
+const baseLastPlayedAtUtc: (song: ApiSong) => string | null | undefined = (song) =>
+  song.lastPlayedAtUtc;
 
 function parseUtcMs(value: string | null | undefined): number {
   if (!value) return 0;
@@ -186,36 +216,38 @@ export function summarizeScannedLocalFiles(songs: readonly ApiSong[]): {
 }
 
 /**
- * Builds the complete, un-filtered Library feed (pinned items + interleaved collections) with
- * recency and added timestamps computed consistently across playlists, albums, and artists.
+ * Builds the structural base of the Library feed plus a reverse index from song id to affected
+ * collection item ids. Reads only server-fetched song fields (never live like or play overlays),
+ * so standard likes and track plays never trigger a full-library rebuild.
  */
-export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
-  const {
-    isAdmin,
-    trackListSongs,
-    albums,
-    artists,
-    playlists,
-    songsById,
-    playStatsOf,
-    likedAtOf = (song: ApiSong) => song.likedAtUtc
-  } = input;
+export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryFeedBase {
+  const { isAdmin, trackListSongs, albums, artists, playlists, songsById } = input;
 
-  let likedCount = 0;
+  const songCollections = new Map<number, Set<string>>();
+  function indexSong(songId: number, collectionId: string) {
+    let set = songCollections.get(songId);
+    if (!set) {
+      set = new Set<string>();
+      songCollections.set(songId, set);
+    }
+    set.add(collectionId);
+  }
+
   let spotifyLikedCount = 0;
   let spotifyLikedLastPlayed = 0;
   let spotifyLikedAdded = 0;
   let spotifyLikedHasLocal = false;
 
-  for (const song of trackListSongs) {
-    if (likedAtOf(song)) likedCount += 1;
-    if (isAdmin && isSpotifyLiked(song)) {
+  if (isAdmin) {
+    for (const song of trackListSongs) {
+      if (!isSpotifyLiked(song)) continue;
       spotifyLikedCount += 1;
-      const played = parseUtcMs(playStatsOf(song).lastPlayedAtUtc);
+      const played = parseUtcMs(baseLastPlayedAtUtc(song));
       if (played > spotifyLikedLastPlayed) spotifyLikedLastPlayed = played;
       const added = parseUtcMs(song.spotifyLikedAtUtc ?? song.spotifyAddedAtUtc);
       if (added > spotifyLikedAdded) spotifyLikedAdded = added;
       if (isLocalFile(song)) spotifyLikedHasLocal = true;
+      indexSong(song.id, 'virtual:spotify-liked');
     }
   }
 
@@ -223,31 +255,36 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
     ? summarizeScannedLocalFiles(trackListSongs)
     : { total: 0, needsReview: 0 };
 
-  const pinned: LibraryPinnedItem[] = [
-    {
-      kind: 'pinned-liked',
-      id: 'pinned:liked',
-      title: 'Liked Songs',
-      subtitle: `Playlist · ${trackCountText(likedCount)}`,
-      href: '/tracks?f=mh-liked',
-      trackCount: likedCount,
-      pinned: true,
-      searchTerms: ['Liked Songs', 'Favourites', 'Favorites', 'Hearts', 'Playlist']
+  const artistIdsByLabelKey = new Map<string, string[]>();
+  const fallbackArtistKeys = new Map<string, { labelKey: string; itemId: string }[]>();
+  for (const artist of artists) {
+    const itemId = `artist:${artist.key}`;
+    const labelKey = artist.label.trim().toLowerCase();
+    const keyKey = artist.key.trim().toLowerCase();
+    let list = artistIdsByLabelKey.get(labelKey);
+    if (!list) {
+      list = [];
+      artistIdsByLabelKey.set(labelKey, list);
     }
-  ];
+    list.push(itemId);
+    if (keyKey !== labelKey) {
+      let fb = fallbackArtistKeys.get(keyKey);
+      if (!fb) {
+        fb = [];
+        fallbackArtistKeys.set(keyKey, fb);
+      }
+      fb.push({ labelKey, itemId });
+    }
+  }
 
-  if (isAdmin) {
-    pinned.push({
-      kind: 'pinned-local',
-      id: 'pinned:local',
-      title: 'Local Files',
-      subtitle: `Watched folder · ${trackCountText(localStats.total, 'file')}`,
-      href: '/tracks?f=local',
-      trackCount: localStats.total,
-      needsReviewCount: localStats.needsReview,
-      pinned: true,
-      searchTerms: ['Local Files', 'Watched folder', 'Scanned', 'Folder', 'Local']
-    });
+  const songIdsByFallbackKey = new Map<string, Set<number>>();
+  function recordFallbackSong(key: string, songId: number) {
+    let set = songIdsByFallbackKey.get(key);
+    if (!set) {
+      set = new Set<number>();
+      songIdsByFallbackKey.set(key, set);
+    }
+    set.add(songId);
   }
 
   // Artist signals follow the same credited-song membership as buildArtistGroups: every artist
@@ -257,8 +294,7 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
     string,
     { lastPlayedAtMs: number; addedAtMs: number; hasLocal: boolean }
   >();
-  function credit(label: string, played: number, addedAtMs: number, local: boolean) {
-    const key = label.trim().toLowerCase();
+  function credit(key: string, played: number, addedAtMs: number, local: boolean) {
     const prev = artistMeta.get(key);
     if (!prev) {
       artistMeta.set(key, { lastPlayedAtMs: played, addedAtMs, hasLocal: local });
@@ -270,21 +306,38 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
   }
 
   const albumItems: LibraryCollectionItem[] = albums.map((album) => {
+    const albumId = `album:${album.key}`;
+    const albumArtistKey = album.artist.trim().toLowerCase();
+    const albumArtistIds = artistIdsByLabelKey.get(albumArtistKey);
+    const trackAlbumArtistFallback = fallbackArtistKeys.has(albumArtistKey);
     let lastPlayedAtMs = 0;
     let hasLocal = false;
     const addedAtMs = parseUtcMs(album.addedAtUtc);
     for (const song of album.songs) {
-      const played = parseUtcMs(playStatsOf(song).lastPlayedAtUtc);
+      const played = parseUtcMs(baseLastPlayedAtUtc(song));
       const local = isLocalFile(song);
       if (played > lastPlayedAtMs) lastPlayedAtMs = played;
       if (local) hasLocal = true;
-      for (const label of discreteArtistsForSong(song)) credit(label, played, addedAtMs, local);
+      indexSong(song.id, albumId);
+      if (albumArtistIds) {
+        for (const artistId of albumArtistIds) indexSong(song.id, artistId);
+      }
+      if (trackAlbumArtistFallback) recordFallbackSong(albumArtistKey, song.id);
+      for (const label of discreteArtistsForSong(song)) {
+        const normKey = label.trim().toLowerCase();
+        credit(normKey, played, addedAtMs, local);
+        const artistIds = artistIdsByLabelKey.get(normKey);
+        if (artistIds) {
+          for (const artistId of artistIds) indexSong(song.id, artistId);
+        }
+        if (fallbackArtistKeys.has(normKey)) recordFallbackSong(normKey, song.id);
+      }
     }
-    credit(album.artist, lastPlayedAtMs, addedAtMs, hasLocal);
+    credit(albumArtistKey, lastPlayedAtMs, addedAtMs, hasLocal);
 
     return {
       kind: 'album',
-      id: `album:${album.key}`,
+      id: albumId,
       title: album.title,
       subtitle: `Album · ${album.artist}`,
       href: albumHref(album),
@@ -296,6 +349,17 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
       searchTerms: [album.title, album.artist, 'Album']
     };
   });
+
+  if (fallbackArtistKeys.size > 0) {
+    for (const [keyKey, entries] of fallbackArtistKeys) {
+      const songIds = songIdsByFallbackKey.get(keyKey);
+      if (!songIds) continue;
+      for (const { labelKey, itemId } of entries) {
+        if (artistMeta.has(labelKey)) continue;
+        for (const songId of songIds) indexSong(songId, itemId);
+      }
+    }
+  }
 
   const artistItems: LibraryCollectionItem[] = artists.map((artist) => {
     const meta = artistMeta.get(artist.label.trim().toLowerCase()) ??
@@ -321,14 +385,16 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
   });
 
   const playlistItems: LibraryCollectionItem[] = playlists.map((playlist) => {
+    const playlistId = `playlist:${playlist.id}`;
     let lastPlayedAtMs = 0;
     let hasLocal = false;
     for (const songId of playlist.songIds) {
       const song = songsById.get(songId);
       if (!song) continue;
-      const played = parseUtcMs(playStatsOf(song).lastPlayedAtUtc);
+      const played = parseUtcMs(baseLastPlayedAtUtc(song));
       if (played > lastPlayedAtMs) lastPlayedAtMs = played;
       if (isLocalFile(song)) hasLocal = true;
+      indexSong(songId, playlistId);
     }
     const addedAtMs = Math.max(
       parseUtcMs(playlist.updatedAtUtc),
@@ -340,7 +406,7 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
 
     return {
       kind: 'playlist',
-      id: `playlist:${playlist.id}`,
+      id: playlistId,
       title: playlist.name,
       subtitle: isSynced ? 'Playlist · Synced' : 'Playlist · You',
       href: `/playlists/${playlist.id}`,
@@ -383,16 +449,157 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
     ...artistItems
   ];
 
+  const itemIndexById = new Map<string, number>();
+  for (let i = 0; i < items.length; i++) {
+    itemIndexById.set(items[i].id, i);
+  }
+
+  const songToCollectionIds = new Map<number, readonly string[]>();
+  for (const [songId, ids] of songCollections) {
+    songToCollectionIds.set(songId, [...ids]);
+  }
+
   const hasSynced =
     playlistItems.some((item) => item.isSynced) || (isAdmin && spotifyLikedCount > 0);
 
   return {
-    pinned,
+    isAdmin,
     items,
+    itemIndexById,
+    songToCollectionIds,
     localTrackCount: localStats.total,
     localNeedsReviewCount: localStats.needsReview,
-    likedCount,
     hasSynced
+  };
+}
+
+/**
+ * Builds the pinned virtual rows (Liked Songs, plus Local Files for admins) in O(1) time.
+ */
+export function buildLibraryPinned(
+  base: Pick<LibraryFeedBase, 'isAdmin' | 'localTrackCount' | 'localNeedsReviewCount'>,
+  likedCount: number
+): LibraryPinnedItem[] {
+  const pinned: LibraryPinnedItem[] = [
+    {
+      kind: 'pinned-liked',
+      id: 'pinned:liked',
+      title: 'Liked Songs',
+      subtitle: `Playlist · ${trackCountText(likedCount)}`,
+      href: '/tracks?f=mh-liked',
+      trackCount: likedCount,
+      pinned: true,
+      searchTerms: ['Liked Songs', 'Favourites', 'Favorites', 'Hearts', 'Playlist']
+    }
+  ];
+
+  if (base.isAdmin) {
+    pinned.push({
+      kind: 'pinned-local',
+      id: 'pinned:local',
+      title: 'Local Files',
+      subtitle: `Watched folder · ${trackCountText(base.localTrackCount, 'file')}`,
+      href: '/tracks?f=local',
+      trackCount: base.localTrackCount,
+      needsReviewCount: base.localNeedsReviewCount,
+      pinned: true,
+      searchTerms: ['Local Files', 'Watched folder', 'Scanned', 'Folder', 'Local']
+    });
+  }
+
+  return pinned;
+}
+
+/**
+ * Layers live play-stat overrides onto a {@link LibraryFeedBase} in O(|playStats|) time using the
+ * reverse index. Returns `base.items` directly when no collection timestamp changes.
+ */
+export function applyLibraryFeedPlayStats(
+  base: LibraryFeedBase,
+  playStats: PlayStatsOverlay
+): LibraryCollectionItem[] {
+  if (playStats.size === 0) return base.items as LibraryCollectionItem[];
+
+  let nextItems: LibraryCollectionItem[] | null = null;
+  for (const [songId, stats] of playStats) {
+    const collectionIds = base.songToCollectionIds.get(songId);
+    if (!collectionIds) continue;
+    const played = parseUtcMs(stats.lastPlayedAtUtc);
+    if (played === 0) continue;
+    for (const id of collectionIds) {
+      const idx = base.itemIndexById.get(id);
+      if (idx === undefined) continue;
+      const current = (nextItems ?? base.items)[idx];
+      if (played > current.lastPlayedAtMs) {
+        nextItems ??= base.items.slice();
+        nextItems[idx] = { ...current, lastPlayedAtMs: played };
+      }
+    }
+  }
+
+  return nextItems ?? (base.items as LibraryCollectionItem[]);
+}
+
+/**
+ * Builds the complete, un-filtered Library feed (pinned items + interleaved collections) with
+ * recency and added timestamps computed consistently across playlists, albums, and artists.
+ */
+export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
+  const {
+    isAdmin,
+    trackListSongs,
+    albums,
+    artists,
+    playlists,
+    songsById,
+    playStatsOf,
+    likedAtOf = (song: ApiSong) => song.likedAtUtc
+  } = input;
+
+  const base = buildLibraryFeedBase({
+    isAdmin,
+    trackListSongs,
+    albums,
+    artists,
+    playlists,
+    songsById
+  });
+
+  let likedCount = 0;
+  const playOverrides = new Map<
+    number,
+    { playCount?: number | null; lastPlayedAtUtc?: string | null }
+  >();
+
+  function collectPlayOverride(song: ApiSong) {
+    if (playOverrides.has(song.id)) return;
+    const stats = playStatsOf(song);
+    if (stats.lastPlayedAtUtc !== baseLastPlayedAtUtc(song)) {
+      playOverrides.set(song.id, stats);
+    }
+  }
+
+  for (const song of trackListSongs) {
+    if (likedAtOf(song)) likedCount += 1;
+    if (isAdmin && isSpotifyLiked(song)) collectPlayOverride(song);
+  }
+  for (const album of albums) {
+    for (const song of album.songs) collectPlayOverride(song);
+  }
+  for (const playlist of playlists) {
+    for (const songId of playlist.songIds) {
+      const song = songsById.get(songId);
+      if (song) collectPlayOverride(song);
+    }
+  }
+
+  return {
+    pinned: buildLibraryPinned(base, likedCount),
+    items: applyLibraryFeedPlayStats(base, playOverrides),
+    localTrackCount: base.localTrackCount,
+    localNeedsReviewCount: base.localNeedsReviewCount,
+    likedCount,
+    hasSynced: base.hasSynced
   };
 }
 
@@ -461,11 +668,51 @@ export function compareLibraryItems(
   return byTitle();
 }
 
-export type QueryLibraryFeedOptions = {
+export type QueryLibraryPinnedOptions = {
   filter: LibraryFilter | null;
-  sort: LibrarySort;
   query: string;
 };
+
+export type QueryLibraryFeedOptions = QueryLibraryPinnedOptions & {
+  sort: LibrarySort;
+};
+
+/**
+ * Applies the active filter pill and multi-term search query to pinned rows without touching or
+ * re-sorting collection items.
+ */
+export function queryLibraryPinned(
+  pinned: readonly LibraryPinnedItem[],
+  options: QueryLibraryPinnedOptions
+): LibraryPinnedItem[] {
+  const terms = searchTerms(options.query);
+  const filteredPinned = pinned.filter((item) => pinnedMatchesFilter(item, options.filter));
+  return terms.length === 0
+    ? filteredPinned
+    : filterBySearch(
+        indexForSearch(filteredPinned, (item) => [item.title, item.subtitle, ...item.searchTerms]),
+        terms
+      );
+}
+
+/**
+ * Applies the active filter pill, sort order, and multi-term search query to collection items.
+ */
+export function queryLibraryItems(
+  items: readonly LibraryCollectionItem[],
+  options: QueryLibraryFeedOptions
+): LibraryCollectionItem[] {
+  const terms = searchTerms(options.query);
+  const filteredItems = items.filter((item) => itemMatchesFilter(item, options.filter));
+  const matchedItems =
+    terms.length === 0
+      ? filteredItems
+      : filterBySearch(
+          indexForSearch(filteredItems, (item) => [item.title, item.subtitle, ...item.searchTerms]),
+          terms
+        );
+  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, options.sort));
+}
 
 /**
  * Applies the active filter pill, sort order, and multi-term search query to a {@link LibraryFeed}.
@@ -475,36 +722,13 @@ export function queryLibraryFeed(
   feed: LibraryFeed,
   options: QueryLibraryFeedOptions
 ): { pinned: LibraryPinnedItem[]; items: LibraryCollectionItem[]; totalCount: number } {
-  const terms = searchTerms(options.query);
-
-  const filteredPinned = feed.pinned.filter((item) => pinnedMatchesFilter(item, options.filter));
-  const matchedPinned =
-    terms.length === 0
-      ? filteredPinned
-      : filterBySearch(
-          indexForSearch(filteredPinned, (item) => [
-            item.title,
-            item.subtitle,
-            ...item.searchTerms
-          ]),
-          terms
-        );
-
-  const filteredItems = feed.items.filter((item) => itemMatchesFilter(item, options.filter));
-  const matchedItems =
-    terms.length === 0
-      ? filteredItems
-      : filterBySearch(
-          indexForSearch(filteredItems, (item) => [item.title, item.subtitle, ...item.searchTerms]),
-          terms
-        );
-
-  const sortedItems = [...matchedItems].sort((a, b) => compareLibraryItems(a, b, options.sort));
+  const pinned = queryLibraryPinned(feed.pinned, options);
+  const items = queryLibraryItems(feed.items, options);
 
   return {
-    pinned: matchedPinned,
-    items: sortedItems,
-    totalCount: matchedPinned.length + sortedItems.length
+    pinned,
+    items,
+    totalCount: pinned.length + items.length
   };
 }
 

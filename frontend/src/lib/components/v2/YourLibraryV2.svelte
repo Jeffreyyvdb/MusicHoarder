@@ -45,7 +45,8 @@
     LIBRARY_FILTER_LABELS,
     LIBRARY_SORT_KEYS,
     LIBRARY_SORT_LABELS,
-    queryLibraryFeed,
+    queryLibraryItems,
+    queryLibraryPinned,
     readLibrarySort,
     readLibraryViewMode,
     toggleLibraryFilter,
@@ -172,13 +173,20 @@
     activeFilter && filterPills.includes(activeFilter) ? activeFilter : null
   );
 
-  const queried = $derived(
-    queryLibraryFeed(feed, {
+  const queriedPinned = $derived(
+    queryLibraryPinned(feed.pinned, {
+      filter: effectiveFilter,
+      query
+    })
+  );
+  const queriedItems = $derived(
+    queryLibraryItems(feed.items, {
       filter: effectiveFilter,
       sort,
       query
     })
   );
+  const queriedTotalCount = $derived(queriedPinned.length + queriedItems.length);
 
   const isLoading = $derived(songsStore.isLoading && !songsStore.loaded);
   const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
@@ -385,7 +393,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={!compact || searchOpen ? searchField : undefined}
-    matches={{ shown: queried.totalCount, total: totalUnfiltered }}
+    matches={{ shown: queriedTotalCount, total: totalUnfiltered }}
     filters={filterStrip}
   >
     {#snippet actions()}
@@ -494,7 +502,7 @@
           </div>
         {/each}
       </div>
-    {:else if queried.totalCount === 0}
+    {:else if queriedTotalCount === 0}
       {#if query.trim()}
         <EmptyState
           icon={Search}
@@ -523,7 +531,7 @@
       {/if}
     {:else if viewMode === 'list'}
       <ul class="-mx-2 flex flex-col">
-        {#each queried.pinned as item (item.id)}
+        {#each queriedPinned as item (item.id)}
           <li>
             <a
               href={item.href}
@@ -550,7 +558,7 @@
           </li>
         {/each}
 
-        {#each queried.items as item (item.id)}
+        {#each queriedItems as item (item.id)}
           <li>
             <a
               href={item.href}
@@ -571,7 +579,7 @@
       <div
         class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
       >
-        {#each queried.pinned as item (item.id)}
+        {#each queriedPinned as item (item.id)}
           <a
             href={item.href}
             class="group focus-visible:ring-ring flex flex-col gap-2 rounded-xl p-1 transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
@@ -598,7 +606,7 @@
           </a>
         {/each}
 
-        {#each queried.items as item (item.id)}
+        {#each queriedItems as item (item.id)}
           <a
             href={item.href}
             class="group focus-visible:ring-ring flex flex-col gap-2 rounded-xl p-1 transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
