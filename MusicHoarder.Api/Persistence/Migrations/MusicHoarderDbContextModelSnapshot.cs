@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210071021_MoveFreeCheckOkToPlausible";
+    public override string LastMigrationId => "20261210172338_ReorderSongsNormalizedAlbumKeyIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2557,7 +2557,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
 
-                b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus", "NormalizedArtistKey", "NormalizedAlbumKey");
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedAlbumKey", "NormalizedArtistKey", "EnrichmentStatus");
 
                 b.ToTable("Songs");
             });

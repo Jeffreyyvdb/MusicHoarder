@@ -223,7 +223,7 @@ public class MusicHoarderDbContext : DbContext
             // Covers owner-scoped list, album, overview, and stats queries without scanning other tenants or statuses.
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.LibraryBuildStatus });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus });
-            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.EnrichmentStatus, e.NormalizedArtistKey, e.NormalizedAlbumKey });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedAlbumKey, e.NormalizedArtistKey, e.EnrichmentStatus });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.AcquiredAtUtc });
             // Backing fields: EF populates fields directly on materialization so stored derived columns
             // are never clobbered by property-setter ordering, while runtime mutations keep them in sync.

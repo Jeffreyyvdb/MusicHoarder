@@ -51,8 +51,21 @@ public sealed record AlbumGroupKey(Guid OwnerUserId, string ArtistKey, string Al
     public static AlbumGroupKey? For(SongMetadata song)
     {
         ArgumentNullException.ThrowIfNull(song);
+        return For(song.OwnerUserId, song.Album, song.AlbumArtist, song.Artist, song.IsCompilation);
+    }
 
-        var albumKey = ComputeAlbumKey(song.Album);
+    /// <summary>
+    /// Computes the logical-album key from lightweight projected columns without materializing a
+    /// full <see cref="SongMetadata"/> entity.
+    /// </summary>
+    public static AlbumGroupKey? For(
+        Guid ownerUserId,
+        string? album,
+        string? albumArtist,
+        string? artist,
+        bool isCompilation)
+    {
+        var albumKey = ComputeAlbumKey(album);
         if (albumKey.Length == 0)
         {
             return null;
@@ -60,15 +73,15 @@ public sealed record AlbumGroupKey(Guid OwnerUserId, string ArtistKey, string Al
 
         // ComputeArtistKey folds a multi-artist credit to its lead artist, so the track credit needs
         // no separate GetPrimaryArtist pass here.
-        var artistKey = DestinationPathResolver.IsVariousArtists(song)
+        var artistKey = DestinationPathResolver.IsVariousArtists(isCompilation, albumArtist)
             ? VariousArtistsKey
-            : ComputeArtistKey(song.AlbumArtist ?? song.Artist);
+            : ComputeArtistKey(albumArtist ?? artist);
         if (artistKey.Length == 0)
         {
             return null;
         }
 
-        return new AlbumGroupKey(song.OwnerUserId, artistKey, albumKey);
+        return new AlbumGroupKey(ownerUserId, artistKey, albumKey);
     }
 
     /// <summary>
