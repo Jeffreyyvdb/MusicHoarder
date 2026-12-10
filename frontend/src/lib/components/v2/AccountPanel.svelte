@@ -190,9 +190,11 @@
   // The Glass theme is Bilal Abdullah Gürşen's Liquid Glass UI (MIT), ported to Svelte.
   const LIQUID_GLASS_URL = 'https://github.com/bilalgursen/liquid-glass';
   const glassSublabel = $derived(
-    glassMode.enabled && hardwareMode.active
-      ? 'Shows once Hardware is off'
-      : 'Controls of liquid glass that bend the page behind them'
+    !glassMode.enabled || glassMode.active
+      ? 'Controls of liquid glass that bend the page behind them'
+      : hardwareMode.active
+        ? 'Shows once Hardware is off'
+        : 'Off while your device asks for less transparency or more contrast'
   );
 </script>
 

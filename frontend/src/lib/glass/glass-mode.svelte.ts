@@ -3,6 +3,8 @@
  * switch under Appearance, per browser like Appearance itself: `mh:glass` is `on`, or absent/`off`.
  *
  * Glass is a material, not a colour scheme, so it sits beside Light/Dark rather than among them.
+ * It also gives way to a system setting for Reduce Transparency or Increase Contrast, as app.css's
+ * frosted chrome turns solid under them: the controls keep their own look.
  * It gives way to the hardware skin: with both switched on the hardware skin shows, because each
  * restyles the same surfaces and the two looks do not mix. Turning the hardware skin off brings the
  * glass back without touching this switch.
@@ -11,6 +13,7 @@
  * first frame, and components never read the flag: they ask for glass through `glassSurface`
  * (glass.ts), which is a no-op while the theme is off.
  */
+import { MediaQuery } from 'svelte/reactivity';
 import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
 
 /** Read by app.html before the first frame too; keep the two in step. */
@@ -32,11 +35,22 @@ function write(on: boolean): void {
   }
 }
 
+/** Read by app.html before the first frame too; keep the two in step. */
+export const GLASS_OPAQUE_QUERY =
+  '(prefers-reduced-transparency: reduce), (prefers-contrast: more)';
+
 let enabled = $state(false);
 let initialised = false;
+let opaque: MediaQuery | undefined;
+
+function wantsOpaque(): boolean {
+  if (typeof window === 'undefined') return false;
+  opaque ??= new MediaQuery(GLASS_OPAQUE_QUERY, false);
+  return opaque.current;
+}
 
 function isActive(): boolean {
-  return enabled && !hardwareMode.active;
+  return enabled && !hardwareMode.active && !wantsOpaque();
 }
 
 export const glassMode = {
@@ -44,7 +58,7 @@ export const glassMode = {
   get enabled(): boolean {
     return enabled;
   },
-  /** Whether glass is drawn: switched on, and the hardware skin is not showing. */
+  /** Whether glass is drawn: switched on, the hardware skin not showing, and no system setting asking for opaque controls. */
   get active(): boolean {
     return isActive();
   },
