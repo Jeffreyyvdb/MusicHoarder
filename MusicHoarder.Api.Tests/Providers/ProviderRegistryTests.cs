@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +21,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Settings.Instance;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -707,6 +709,66 @@ public class ProviderRegistryTests
             Assert.Null(ytDlp.SettingsTab);
             Assert.Null(ytDlp.SettingsGroup);
         });
+    }
+
+    [Fact]
+    public void EnvExample_LeavesAllInstanceSettingsUnpinnedAndDocumentsComposeVariables()
+    {
+        var repoRoot = FindRepoRoot();
+        var envExample = File.ReadAllText(Path.Combine(repoRoot, ".env.example"));
+        var selfHostingDoc = File.ReadAllText(Path.Combine(repoRoot, "docs", "SELF_HOSTING.md"));
+        var dockerCompose = File.ReadAllText(Path.Combine(repoRoot, "docker-compose.yml"));
+
+        var activeEnv = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var rawLine in envExample.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+                continue;
+            var sep = line.IndexOf('=');
+            if (sep > 0)
+                activeEnv[line[..sep].Trim()] = line[(sep + 1)..].Trim();
+        }
+
+        var operatorValues = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var def in InstanceSettingsCatalog.All)
+        {
+            Assert.False(
+                activeEnv.ContainsKey(def.ComposeVariable),
+                $".env.example must keep {def.ComposeVariable} commented out so copying it never pins {def.Key}.");
+            operatorValues[def.Key] = def.ComposeBakedValues.Count > 0 ? def.ComposeBakedValues[0] : null;
+        }
+
+        var resolved = ResolvedSettings.Resolve(operatorValues, new Dictionary<string, string>());
+        Assert.All(resolved.Settings, s => Assert.False(s.IsPinned, $"{s.Definition.Key} should remain editable."));
+
+        var composeVars = Regex.Matches(dockerCompose, @"\$\{([A-Z0-9_]+)")
+            .Select(m => m.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var variable in composeVars)
+        {
+            Assert.True(
+                envExample.Contains(variable, StringComparison.Ordinal),
+                $"docker-compose.yml variable {variable} is missing from .env.example.");
+            Assert.True(
+                selfHostingDoc.Contains(variable, StringComparison.Ordinal),
+                $"docker-compose.yml variable {variable} is missing from docs/SELF_HOSTING.md.");
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "docker-compose.yml")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new InvalidOperationException("Could not locate repository root containing docker-compose.yml.");
     }
 
     // --- helpers ---

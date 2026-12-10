@@ -317,6 +317,16 @@ jobs:
         with:
           working-directory: mobile
 
+      # The Capacitor project: generate the config and web assets inside mobile/android
+      # (JS deps were installed above). No MH_SERVER_URL — see above.
+      - name: Sync Capacitor project
+        working-directory: mobile
+        run: bun run sync
+
+      - name: Test native audio plugin
+        working-directory: mobile/android
+        run: ./gradlew :musichoarder-native-audio:testDebugUnitTest
+
       - name: Build Android APK and App Bundle
         id: apk
         working-directory: mobile
@@ -338,9 +348,6 @@ jobs:
           VERSION_CODE=$(( MAJOR * 1000000 + MINOR * 1000 + PATCH ))
           echo "Building $VERSION (versionCode $VERSION_CODE)"
 
-          # The Capacitor project: generate the config and web assets inside mobile/android
-          # (JS deps were installed above). No MH_SERVER_URL — see above.
-          bun run sync
           cd android
 
           if [ "${SIGNING_OK:-false}" = "true" ]; then

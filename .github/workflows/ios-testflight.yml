@@ -128,6 +128,23 @@ jobs:
       - if: steps.preflight.outputs.ok == 'true'
         run: bun run sync
 
+      # What the app and the widgets share (the stored documents, when a widget stops offering a
+      # background button, which links are accepted) needs no device, so it is tested before
+      # writing signing credentials or archiving.
+      - name: Test the widgets' shared module
+        if: steps.preflight.outputs.ok == 'true'
+        working-directory: mobile/plugin
+        run: |
+          set -euo pipefail
+          SIMULATOR="$(xcrun simctl list devices available --json \
+            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
+          [ -n "$SIMULATOR" ] || { echo "::error title=iOS TestFlight::This runner has no iPhone simulator."; exit 1; }
+          xcodebuild test \
+            -scheme MusichoarderNativeAudio-Package \
+            -destination "id=$SIMULATOR" \
+            -derivedDataPath "$RUNNER_TEMP/plugin-derived" \
+            CODE_SIGNING_ALLOWED=NO
+
       - name: Write the API key
         if: steps.preflight.outputs.ok == 'true'
         env:
