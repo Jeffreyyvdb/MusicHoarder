@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canTriggerCharacterShortcut, isSubmitEnter } from './keyboard.ts';
+import {
+  canTogglePlaybackWithSpace,
+  canTriggerCharacterShortcut,
+  isSubmitEnter
+} from './keyboard.ts';
 import { shortcutPrefs } from './stores/shortcut-prefs.svelte.ts';
 
 function keydown(init: {
@@ -7,6 +11,7 @@ function keydown(init: {
   isComposing?: boolean;
   keyCode?: number;
   defaultPrevented?: boolean;
+  repeat?: boolean;
   metaKey?: boolean;
   ctrlKey?: boolean;
   altKey?: boolean;
@@ -18,6 +23,7 @@ function keydown(init: {
     isComposing: init.isComposing ?? false,
     keyCode: init.keyCode ?? (init.key === 'Enter' ? 13 : 0),
     defaultPrevented: init.defaultPrevented ?? false,
+    repeat: init.repeat ?? false,
     metaKey: init.metaKey ?? false,
     ctrlKey: init.ctrlKey ?? false,
     altKey: init.altKey ?? false,
@@ -178,5 +184,57 @@ describe('canTriggerCharacterShortcut', () => {
       querySelectorAll: () => [hostingDialog]
     });
     expect(canTriggerCharacterShortcut(keydown({ key: 'k' }), { owner })).toBe(false);
+  });
+});
+
+describe('canTogglePlaybackWithSpace', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('allows an unmodified Space keydown on non-interactive targets', () => {
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ' }))).toBe(true);
+    expect(
+      canTogglePlaybackWithSpace(keydown({ key: ' ', target: fakeElement({ tagName: 'DIV' }) }))
+    ).toBe(true);
+  });
+
+  it('rejects non-Space keys, repeats, defaultPrevented (e.g. VideoWatchTab), and modifiers', () => {
+    expect(canTogglePlaybackWithSpace(keydown({ key: 'Enter' }))).toBe(false);
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ', repeat: true }))).toBe(false);
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ', defaultPrevented: true }))).toBe(false);
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ', metaKey: true }))).toBe(false);
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ', ctrlKey: true }))).toBe(false);
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ', altKey: true }))).toBe(false);
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ', shiftKey: true }))).toBe(false);
+  });
+
+  it('rejects interactive Space owners, fullscreen elements, and open menus', () => {
+    for (const owner of [
+      'button',
+      'input',
+      '[role="slider"]',
+      '[role="menuitem"]',
+      '[role="menu"]'
+    ]) {
+      expect(
+        canTogglePlaybackWithSpace(
+          keydown({
+            key: ' ',
+            target: fakeElement({ matchesClosest: { [owner]: {} as Element } })
+          })
+        )
+      ).toBe(false);
+    }
+
+    vi.stubGlobal('document', { fullscreenElement: {} as Element });
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ' }))).toBe(false);
+
+    vi.stubGlobal('document', {
+      fullscreenElement: null,
+      querySelector: (selector: string) =>
+        selector.includes('[role="menu"]') ? ({} as Element) : null
+    });
+    expect(canTogglePlaybackWithSpace(keydown({ key: ' ' }))).toBe(false);
   });
 });
