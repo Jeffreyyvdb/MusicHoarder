@@ -402,6 +402,7 @@ public class MusicHoarderDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.ArtistKey, e.AlbumKey }).IsUnique();
             entity.HasIndex(e => new { e.Status, e.NextRetryAfterUtc });
+            entity.HasIndex(e => new { e.Status, e.ValidationSignature });
 
             entity.HasMany(e => e.Tracks)
                 .WithOne(t => t.CanonicalAlbum)
