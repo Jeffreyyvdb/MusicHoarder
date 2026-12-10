@@ -207,18 +207,6 @@ public sealed class AudioAssetRegistry(
     }
 
     /// <summary>
-    /// Whether the file at <paramref name="path"/> is one an asset stores. Such a file is the copy every
-    /// song with those bytes plays, so a song changing files must leave it where it is.
-    /// </summary>
-    public async Task<bool> IsStoredAsync(MusicHoarderDbContext db, string path, CancellationToken ct)
-    {
-        if (ContentStoreSha(path) is not null)
-            return true;
-        var normalized = NormalizePath(path);
-        return await db.AudioAssets.AnyAsync(a => a.StoragePath == normalized && a.PurgedAtUtc == null, ct);
-    }
-
-    /// <summary>
     /// Before removing a song deletes its file: false when another live song, in any library, plays it,
     /// through an asset stored there or as its own source. Otherwise every asset stored at the path is
     /// marked purged, to be saved with the caller's other changes, and the caller may delete the file.
