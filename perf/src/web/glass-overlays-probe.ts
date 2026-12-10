@@ -335,12 +335,24 @@ async function panes(page: Page, run: Run): Promise<void> {
   await openPane(page, run, 'long dialog', probe('open-long'), L)
   const before = await page.evaluate((s) => document.querySelector(s)!.firstElementChild!.getBoundingClientRect().top, L)
   await page.hover(`${L} [data-probe=long-line]`)
-  await page.mouse.wheel(0, 3000)
-  const scrolled = await until(page, (s) => {
-    const last = [...document.querySelectorAll(`${s} [data-probe=long-line]`)].at(-1)!.getBoundingClientRect()
-    const box = document.querySelector(s)!.getBoundingClientRect()
-    return last.bottom <= box.bottom + 1 && last.top >= box.top
-  }, L)
+  let scrolled = false
+  const scrolling = await frames(
+    page,
+    async () => {
+      for (let i = 0; i < 30; i++) {
+        await page.mouse.wheel(0, 100)
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+      }
+    },
+    async () =>
+      (scrolled = await until(page, (s) => {
+        const last = [...document.querySelectorAll(`${s} [data-probe=long-line]`)].at(-1)!.getBoundingClientRect()
+        const box = document.querySelector(s)!.getBoundingClientRect()
+        return last.bottom <= box.bottom + 1 && last.top >= box.top
+      }, L)),
+  )
+  info(`${run}: a long dialog's body scrolls to its last line: ${scrolling}`)
+  if (glassy) check(`${run} (b): scrolling the body draws no glass: nothing behind the pane changed`, / 0 WebGL draws, 0 page images/.test(scrolling), scrolling)
   const after = await page.evaluate((s) => document.querySelector(s)!.firstElementChild!.getBoundingClientRect().top, L)
   const scroller = await page.evaluate((s) => {
     const el = document.querySelector(s)!
