@@ -1,20 +1,27 @@
-<script lang="ts">
-  import { untrack, type Component } from 'svelte';
+<script lang="ts" generics="T extends Component<never> = Component">
+  import { untrack, type Component, type Snippet } from 'svelte';
   import { toast } from 'svelte-sonner';
 
   /**
-   * Loads an interaction-gated overlay component on first activation so its chunk stays out of the
-   * initial `(app)` layout graph. Once loaded, the component stays mounted by default so `bits-ui`
-   * close transitions, focus restoration, and inert-app cleanup run cleanly and later opens are
-   * instant. On a failed dynamic import (offline or stale chunk hash after a deploy), the latch is
-   * left open so the caller can reset its open flag and the user can retry.
+   * Loads an interaction-gated overlay or drill-in component on first activation so its chunk stays
+   * out of the initial route/layout graph. Once loaded, the component stays mounted by default so
+   * `bits-ui` close transitions, focus restoration, and inert-app cleanup run cleanly and later
+   * opens are instant. On a failed dynamic import (offline or stale chunk hash after a deploy),
+   * the latch is left open so the caller can reset its open flag or trigger `retry()` from the
+   * `error` snippet.
    */
   type Props = {
     active: boolean;
-    load: () => Promise<{ default: Component }>;
+    load: () => Promise<{ default: T }>;
     keepMounted?: boolean;
     onError?: (err: unknown) => void;
     errorMessage?: string | null;
+    /** Optional render snippet receiving the loaded component so callers can pass props or bindings. */
+    children?: Snippet<[T]>;
+    /** Optional loading UI shown while `active` is true and the chunk is still being fetched. */
+    fallback?: Snippet;
+    /** Optional inline error UI shown when the chunk fails to load while `active` remains true. */
+    error?: Snippet<[() => void]>;
   };
 
   const {
@@ -22,19 +29,34 @@
     load,
     keepMounted = true,
     onError,
-    errorMessage = "Couldn't load that view. Check your connection and try again."
+    errorMessage = "Couldn't load that view. Check your connection and try again.",
+    children,
+    fallback,
+    error
   }: Props = $props();
 
-  let Loaded = $state.raw<Component | null>(null);
+  let Loaded = $state.raw<T | null>(null);
+  let failed = $state(false);
+  let attempt = $state(0);
   let loading = false;
   let destroyed = false;
+
+  function retry() {
+    failed = false;
+    attempt += 1;
+  }
 
   $effect(() => () => {
     destroyed = true;
   });
 
   $effect(() => {
-    if (!active || Loaded || loading) return;
+    if (!active) {
+      failed = false;
+      return;
+    }
+    void attempt;
+    if (Loaded || loading || failed) return;
     loading = true;
     void untrack(() => load())
       .then((mod) => {
@@ -42,6 +64,7 @@
       })
       .catch((err) => {
         if (destroyed) return;
+        failed = true;
         onError?.(err);
         if (errorMessage) toast.error(errorMessage);
       })
@@ -52,5 +75,14 @@
 </script>
 
 {#if Loaded && (keepMounted || active)}
-  <Loaded />
+  {#if children}
+    {@render children(Loaded)}
+  {:else}
+    {@const DefaultComponent = Loaded as unknown as Component}
+    <DefaultComponent />
+  {/if}
+{:else if active && failed && error}
+  {@render error(retry)}
+{:else if active && !failed && fallback}
+  {@render fallback()}
 {/if}

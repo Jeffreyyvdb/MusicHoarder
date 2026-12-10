@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 const TRACK_COMPONENTS = [
   'file-browser/TrackList.svelte',
   'file-browser/AlbumPage.svelte',
-  'v2/LibraryV2.svelte',
+  'v2/LibraryArtistDetailV2.svelte',
   'catalog/CatalogTrackRows.svelte'
 ];
 

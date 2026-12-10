@@ -100,6 +100,7 @@
   /* Opaque, used sparingly (a control that keeps a stroke, the sidebar edge). List hairlines use
      --separator, which is translucent like UIKit's. */
   --border: #e5e5ea;
+  --control-border: #8a8a8e;
   --separator: rgb(60 60 67 / 0.2);
   --input: rgb(118 118 128 / 0.12);
   /* iOS's off track. It is 1.21:1 against white on purpose — state is carried by the thumb's
@@ -179,6 +180,7 @@
   /* 10.22:1 on black, 8.28 on #1C1C1E. */
   --warning-text: #ff9f0a;
   --border: #2c2c2e;
+  --control-border: #7c7c80;
   --separator: rgb(84 84 88 / 0.45);
   --input: rgb(118 118 128 / 0.24);
   --switch-off: rgb(120 120 128 / 0.32);
@@ -240,6 +242,8 @@
     --muted-foreground-dim: #48484d;
     /* 3.44:1 against white. */
     --border: #8a8a8e;
+    /* 5.99:1 against white. */
+    --control-border: #636366;
     --separator: #8a8a8e;
     /* 8.25:1 on white, 7.39 on grouped; white label 8.25. */
     --primary: #005c1a;
@@ -265,6 +269,8 @@
     --muted-foreground-dim: #aeaeb2;
     /* 5.05:1 against black, 4.09 against #1C1C1E. */
     --border: #7c7c80;
+    /* 5.93:1 against #1C1C1E, 4.85 against #2C2C2E. */
+    --control-border: #98989d;
     --separator: #7c7c80;
     /* 12.20:1 on black, 9.89 on #1C1C1E; black label 12.20. */
     --primary: #4ce070;
@@ -415,6 +421,7 @@
   --color-warning-text: var(--warning-text);
   --color-tab-active: var(--tab-active);
   --color-border: var(--border);
+  --color-control-border: var(--control-border);
   --color-separator: var(--separator);
   --color-input: var(--input);
   --color-switch-off: var(--switch-off);
