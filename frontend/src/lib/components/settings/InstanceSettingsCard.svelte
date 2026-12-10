@@ -5,6 +5,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { prefersReducedMotion } from '#lib/motion.ts';
@@ -40,6 +41,7 @@
   };
 
   let data = $state<InstanceSettings | null>(null);
+  let loading = $state(true);
   let loadError = $state<string | null>(null);
   let drafts = $state<Record<string, Draft>>({});
   let saving = $state<string | null>(null);
@@ -102,10 +104,21 @@
     drafts = fresh;
   }
 
+  async function loadSettings() {
+    loading = true;
+    try {
+      take(await fetchInstanceSettings());
+      loadError = null;
+    } catch (err) {
+      loadError =
+        err instanceof Error && err.message ? err.message : 'Could not read the instance settings.';
+    } finally {
+      loading = false;
+    }
+  }
+
   onMount(() => {
-    fetchInstanceSettings().then(take, () => {
-      loadError = 'Could not read the instance settings.';
-    });
+    void loadSettings();
   });
 
   function edited(group: SettingsGroup) {
@@ -268,7 +281,13 @@
 {/snippet}
 
 {#if loadError}
-  <StatusLine tone="error" class="px-4">{loadError}</StatusLine>
+  <LoadErrorState
+    variant="row"
+    title="Couldn't load instance settings"
+    detail={loadError}
+    onRetry={loadSettings}
+    retrying={loading}
+  />
 {:else if !data}
   <div class="flex justify-center py-12">
     <Loader2 class="text-muted-foreground size-6 animate-spin" aria-label="Loading" />

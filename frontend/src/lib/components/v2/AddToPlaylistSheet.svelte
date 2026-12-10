@@ -5,6 +5,7 @@
   import { toast } from 'svelte-sonner';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import { playlistSubtitle } from '#lib/playlists.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -148,9 +149,13 @@
           <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlists…
         </p>
       {:else if playlistsStore.error && !playlistsStore.hasLoaded}
-        <p role="alert" class="text-subheadline text-destructive-text px-4 py-6 text-center">
-          {playlistsStore.error}
-        </p>
+        <LoadErrorState
+          variant="row"
+          title="Couldn't load playlists"
+          detail={playlistsStore.error}
+          onRetry={() => playlistsStore.load()}
+          retrying={playlistsStore.isLoading}
+        />
       {:else if recent.length > 0}
         <GroupedList.Section header="Playlists">
           {#each recent as playlist (playlist.id)}

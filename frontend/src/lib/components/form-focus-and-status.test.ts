@@ -34,7 +34,7 @@ describe('modal sheet forms and chat composer accessibility contracts', () => {
 
     expect(source).toContain('<GroupedList.Row>');
     expect(source).toContain('role="status"');
-    expect(source).toContain('role="alert"');
+    expect(source).toContain('<LoadErrorState');
   });
 
   it('ReportDownloadSheet links the note textarea to its section footer via footerId and aria-describedby', () => {

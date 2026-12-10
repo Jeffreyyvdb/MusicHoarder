@@ -1,14 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import {
-    Bell,
-    BellOff,
-    MessageCircle,
-    SquarePen,
-    TriangleAlert,
-    UserRound
-  } from '@lucide/svelte';
+  import { Bell, BellOff, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -16,6 +9,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import {
     listAccounts,
@@ -196,10 +190,11 @@
             {/each}
           </div>
         {:else if chatStore.failed && conversations.length === 0}
-          <EmptyState
-            icon={TriangleAlert}
+          <LoadErrorState
+            variant="empty"
             title="Couldn’t load your chats"
-            action={{ label: 'Try again', onclick: () => void chatStore.refresh() }}
+            retryLabel="Try again"
+            onRetry={() => chatStore.refresh()}
           />
         {:else if conversations.length === 0}
           <EmptyState

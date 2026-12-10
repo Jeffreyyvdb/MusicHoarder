@@ -408,3 +408,38 @@ describe('no-tailwind-v3-utilities in .svelte markup', () => {
     expect(checkSvelteMarkup('src/lib/hardware/skin/ClassicFaceplate.svelte', source)).toEqual([]);
   });
 });
+
+describe('no-empty-state-load-error in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  import { AlertCircle, MessageCircle, TriangleAlert } from '@lucide/svelte';",
+    '</script>',
+    '',
+    '<EmptyState icon={TriangleAlert} title="Could not load" />',
+    '<EmptyState icon={AlertCircle} title="Failed to load" />',
+    '<EmptyState icon={MessageCircle} title="No messages yet" />',
+    '<LoadErrorState variant="empty" title="Could not load" onRetry={retry} />'
+  ].join('\n');
+
+  it('reports EmptyState usages passing TriangleAlert or AlertCircle icons', () => {
+    expect(
+      checkSvelteMarkup('View.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'View.svelte:5:1: local(no-empty-state-load-error)',
+      'View.svelte:6:1: local(no-empty-state-load-error)'
+    ]);
+  });
+
+  it('mentions LoadErrorState in the diagnostic message', () => {
+    const problems = checkSvelteMarkup('View.svelte', source);
+    expect(problems.every((p) => p.includes('LoadErrorState'))).toBe(true);
+  });
+
+  it('allows benign EmptyState icons even when TriangleAlert is used elsewhere', () => {
+    const benign = [
+      '<EmptyState icon={MessageCircle} title="Empty" />',
+      '<TriangleAlert class="size-4" />'
+    ].join('\n');
+    expect(checkSvelteMarkup('View.svelte', benign)).toEqual([]);
+  });
+});

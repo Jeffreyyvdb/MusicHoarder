@@ -11,6 +11,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PurgeStatusBanner, {
     purgeAnnouncement
@@ -95,7 +96,6 @@
   import { toast } from 'svelte-sonner';
   import {
     Check,
-    CircleAlert,
     CircleArrowUp,
     CircleCheck,
     Copy,
@@ -979,17 +979,18 @@
     <GroupedList.Section
       footer="The paths, providers and switches here come from this server’s settings. Check that the server is running, then try again."
     >
-      <GroupedList.Row
-        onclick={() => (loadAttempt += 1)}
-        label="Couldn’t load this server’s settings"
-      >
-        {#snippet leading()}
-          <CircleAlert class="text-destructive-text size-[22px]" aria-hidden="true" />
-        {/snippet}
-        {#snippet trailing()}
-          <span class="text-body text-primary md:text-sm">Try again</span>
-        {/snippet}
-      </GroupedList.Row>
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load this server’s settings"
+        retryLabel="Try again"
+        retrying={isLoading}
+        onRetry={() => {
+          if (isLoading) return;
+          isLoading = true;
+          loadAttempt += 1;
+        }}
+      />
     </GroupedList.Section>
   {/if}
 {/snippet}
@@ -1428,6 +1429,8 @@
     {admin}
     {demo}
     onRetry={() => {
+      if (isLoading) return;
+      isLoading = true;
       providersFailed = false;
       loadAttempt += 1;
     }}
@@ -1749,14 +1752,15 @@
     >
       {#if browserAccounts === null}
         {#if accountsFailed}
-          <GroupedList.Row
-            onclick={() => (accountsFailed = false)}
-            label="Couldn’t load the account list"
-          >
-            {#snippet trailing()}
-              <span class="text-body text-primary md:text-sm">Try again</span>
-            {/snippet}
-          </GroupedList.Row>
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn’t load the account list"
+            retryLabel="Try again"
+            onRetry={() => {
+              accountsFailed = false;
+            }}
+          />
         {:else}
           <GroupedList.Row label="Loading accounts…">
             {#snippet trailing()}

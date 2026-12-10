@@ -1,9 +1,10 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { ChevronRight, Library, Mic2, TriangleAlert } from '@lucide/svelte';
+  import { ChevronRight, Library, Mic2 } from '@lucide/svelte';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import ArtistActionsV2 from '#lib/components/v2/ArtistActionsV2.svelte';
@@ -168,11 +169,11 @@
       hint="The catalog has no artist under this address."
     />
   {:else if load.state.status === 'error'}
-    <EmptyState
-      icon={TriangleAlert}
+    <LoadErrorState
+      variant="empty"
       title="Could not load this artist"
-      hint={load.state.message}
-      action={{ label: 'Retry', onclick: load.retry }}
+      detail={load.state.message}
+      onRetry={load.retry}
     />
   {:else if artist}
     <div class="flex flex-col gap-7 pb-6 md:gap-8 md:px-7">

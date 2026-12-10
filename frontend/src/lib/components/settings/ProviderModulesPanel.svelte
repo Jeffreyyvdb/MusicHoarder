@@ -10,6 +10,7 @@
     RotateCcw
   } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
@@ -41,7 +42,7 @@
     failed?: boolean;
     admin?: boolean;
     demo?: boolean;
-    onRetry?: () => void;
+    onRetry?: () => void | Promise<void>;
     onCategoriesChange: (next: ProviderCategoryDto[]) => void;
     onModuleUpdated?: (updated: ProviderModuleDto) => void;
     onCategoryReset?: (updated: ProviderCategoryDto) => void;
@@ -470,15 +471,22 @@
   </GroupedList.Section>
 {:else if failed}
   <GroupedList.Section header="Provider modules" headingLevel={2}>
-    <GroupedList.Row
-      label="Provider modules"
-      sublabel="Couldn’t load provider settings."
-      value="Unavailable"
-    />
     {#if onRetry}
-      <GroupedList.Row onclick={onRetry}>
-        <span class="text-body text-primary md:text-sm">Try again</span>
-      </GroupedList.Row>
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load provider settings"
+        retryLabel="Try again"
+        retrying={loading}
+        {onRetry}
+      />
+    {:else}
+      <GroupedList.Row
+        role="alert"
+        label="Provider modules"
+        sublabel="Couldn’t load provider settings."
+        value="Unavailable"
+      />
     {/if}
   </GroupedList.Section>
 {:else if loading || !categories}
