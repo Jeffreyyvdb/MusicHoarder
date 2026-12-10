@@ -22,7 +22,7 @@ import {
   ensureGlassStyles,
   glass,
   injectGlassCss,
-  GLASS_CANVAS_STYLE,
+  GLASS_POPUP_CANVAS_STYLE,
   GLASS_POPUP_CSS,
   SURFACE_CARD,
   type GlassPopup
@@ -104,8 +104,7 @@ export function glassMenuAnchor(menu: GlassMenu | null): Attachment<HTMLElement>
     styles();
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
-    // The popup's canvases are styled as the glass layer's are (GLASS_POPUP_CANVAS_STYLE is not exported).
-    canvas.style.cssText = GLASS_CANVAS_STYLE;
+    canvas.style.cssText = GLASS_POPUP_CANVAS_STYLE;
     el.prepend(canvas);
     // (`data-glass-host` drops the host's own fill, hover included, once the glass has drawn.)
     const mark = el.matches(BARE_TRIGGER) ? 'data-mh-glass-bare' : 'data-glass-host';
