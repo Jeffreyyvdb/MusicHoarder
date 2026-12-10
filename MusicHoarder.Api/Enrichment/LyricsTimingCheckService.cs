@@ -19,8 +19,9 @@ namespace MusicHoarder.Api.Enrichment;
 ///
 /// The <b>probe pass</b> spends real transcription quota, so it is bounded per batch and every window goes
 /// through <see cref="TranscriptionAudioBudget"/>, which keeps the sweeps out of the share left for manual runs. Songs the free pass flagged as Suspect go first; after
-/// them come songs the free checks passed but no probe has heard, because those checks only catch gross
-/// mistakes and a sloppily timed LRC sails through them. A song that has burned its probe attempts is left
+/// them come the <see cref="LyricsSyncStatus.Plausible"/> ones, which the free checks passed but no probe has
+/// heard, because those checks only catch gross mistakes and an LRC a few seconds out sails through them. Only
+/// a probe makes a song <see cref="LyricsSyncStatus.Ok"/>. A song that has burned its probe attempts is left
 /// alone: the point of the budget is that an unfixable track cannot quietly consume the allowance the fixable
 /// ones need.
 ///
@@ -228,9 +229,9 @@ public sealed partial class LyricsTimingCheckService(
 
         if (songs.Count < batchSize)
         {
-            // "Ok" with no probe attempt means only the arithmetic has looked at it: nothing provably wrong,
-            // which a uniformly shifted or carelessly timed LRC also satisfies. Newest first, so what was
-            // just added is checked before the back catalogue.
+            // Plausible means only the arithmetic has looked at it: nothing provably wrong, which a uniformly
+            // shifted or carelessly timed LRC also satisfies. Newest first, so what was just added is checked
+            // before the back catalogue.
             songs.AddRange(await TakeAudibleAsync(
                 db,
                 db.Songs
@@ -604,6 +605,10 @@ public sealed partial class LyricsTimingCheckService(
     /// the lines that were checked, and a shift applied to newer lines would move them by an offset nobody
     /// measured for them. Nor is it saved on a song deleted meanwhile. Returns whether it was saved. Every
     /// timing verdict is saved here: the free pass, the probe sweep and the "verify timing" button.
+    ///
+    /// The free checks' verdict never replaces one a probe heard on the same lines, whatever it says: a Plausible
+    /// says less than what the audio showed, and a Suspect or Unverifiable from arithmetic alone would undo a
+    /// heard Ok or shift (and a free Suspect on a probed row would queue it for a paid re-sync).
     /// </summary>
     internal static Task<bool> SaveTimingVerdictAsync(
         MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
@@ -612,7 +617,7 @@ public sealed partial class LyricsTimingCheckService(
         {
             if (song.IsDeleted || song.SyncedLyrics != checkedLrc)
                 return false;
-            if (free is not null)
+            if (free is not null && !song.LyricsSyncHeard)
                 song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
             if (probe is not null)
             {
@@ -672,11 +677,16 @@ public static class LyricsTimingQueries
             .OnlyLibraryOwner()
             .Where(s => s.PreferredLyricsSource == PreferredLyricsSource.Lrclib);
 
-    /// <summary>Songs the free pass has not judged yet.</summary>
+    /// <summary>
+    /// Songs the free pass has not judged yet. An Ok no probe has heard is judged again: only an API from before
+    /// <see cref="LyricsSyncStatus.Plausible"/> writes one (the free checks' pass, saved as Ok), which an older
+    /// API still running beside this one during a start-first deploy may do after the migration has moved the rest.
+    /// </summary>
     public static IQueryable<SongMetadata> WhereDueForFreeTimingCheck(this IQueryable<SongMetadata> query)
         => query
             .WhereEligibleForLyricsTimingCheck()
-            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.NotChecked);
+            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.NotChecked
+                || (s.LyricsSyncStatus == LyricsSyncStatus.Ok && s.LyricsSyncProbeAttempts == 0));
 
     /// <summary>The probe pass's first call: songs the free checks flagged, until they have used up their attempts.</summary>
     public static IQueryable<SongMetadata> WhereDueForSuspectProbe(this IQueryable<SongMetadata> query, int maxAttempts)
@@ -686,15 +696,15 @@ public static class LyricsTimingQueries
             .Where(s => s.LyricsSyncProbeAttempts < maxAttempts);
 
     /// <summary>
-    /// The probe pass's second call, behind every suspect: songs the free checks passed and no probe has heard.
-    /// None while <see cref="LyricsTimingOptions.ProbeUnconfirmedSongs"/> is off.
+    /// The probe pass's second call, behind every suspect: songs the free checks passed and no probe has heard
+    /// (<see cref="LyricsSyncStatus.Plausible"/>). None while <see cref="LyricsTimingOptions.ProbeUnconfirmedSongs"/>
+    /// is off.
     /// </summary>
     public static IQueryable<SongMetadata> WhereDueForUnconfirmedProbe(
         this IQueryable<SongMetadata> query, bool probeUnconfirmedSongs)
         => (probeUnconfirmedSongs ? query : query.Where(_ => false))
             .WhereEligibleForLyricsTimingProbe()
-            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Ok)
-            .Where(s => s.LyricsSyncProbeAttempts == 0);
+            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Plausible);
 
     /// <summary>
     /// The order the probe pass takes due songs in: the fewest attempts first, then the highest id, so the newest

@@ -63,11 +63,13 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         await using var db = CreateDbContext();
         var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect);
-        var unconfirmed = AddSong(db, 2, LyricsSyncStatus.Ok);
+        var unconfirmed = AddSong(db, 2, LyricsSyncStatus.Plausible);
         var alreadyProbed = AddSong(db, 3, LyricsSyncStatus.Ok, probeAttempts: 1);
-        var showingAi = AddSong(db, 4, LyricsSyncStatus.Ok, preferred: PreferredLyricsSource.Transcribed);
+        var showingAi = AddSong(db, 4, LyricsSyncStatus.Plausible, preferred: PreferredLyricsSource.Transcribed);
         var membersSuspect = AddSong(db, 5, LyricsSyncStatus.Suspect, owner: TestUsers.FriendId);
-        var membersUnconfirmed = AddSong(db, 6, LyricsSyncStatus.Ok, owner: TestUsers.FriendId);
+        var membersUnconfirmed = AddSong(db, 6, LyricsSyncStatus.Plausible, owner: TestUsers.FriendId);
+        // An Ok no probe made comes from an API before Plausible; the free pass judges it again, the probe does not take it as Ok.
+        var legacyFreeOk = AddSong(db, 7, LyricsSyncStatus.Ok);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -75,14 +77,34 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         Assert.True(await service.RunProbePassAsync(CancellationToken.None));
 
-        // Suspect first, then the never-probed Ok song; nothing else, and nothing outside the library
-        // owner's library, whose budget the probe spends.
+        // Suspect first, then the song only the free checks passed; nothing else, and nothing outside the
+        // library owner's library, whose budget the probe spends.
         Assert.Equal([suspect.SourcePath!, unconfirmed.SourcePath!], transcriber.ClipCalls);
         Assert.Equal(1, unconfirmed.LyricsSyncProbeAttempts);
         Assert.Equal(1, alreadyProbed.LyricsSyncProbeAttempts);
         Assert.Equal(0, showingAi.LyricsSyncProbeAttempts);
         Assert.Equal(0, membersSuspect.LyricsSyncProbeAttempts);
         Assert.Equal(0, membersUnconfirmed.LyricsSyncProbeAttempts);
+        Assert.Equal(0, legacyFreeOk.LyricsSyncProbeAttempts);
+    }
+
+    [Fact]
+    public async Task free_pass_judges_an_ok_no_probe_made_again_and_leaves_a_heard_ok_alone()
+    {
+        // An API from before Plausible saved the free checks' pass as Ok; one may still do so beside this one
+        // during a start-first deploy, after the migration has moved the rest.
+        await using var db = CreateDbContext();
+        var legacyFreeOk = AddSong(db, 1, LyricsSyncStatus.Ok, durationSeconds: 70);
+        var heardOk = AddSong(db, 2, LyricsSyncStatus.Ok, probeAttempts: 1, durationSeconds: 70);
+        var corrected = AddSong(db, 3, LyricsSyncStatus.Corrected, durationSeconds: 70);
+        await db.SaveChangesAsync();
+
+        Assert.True(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        Assert.Equal(LyricsSyncStatus.Plausible, legacyFreeOk.LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.Ok, heardOk.LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.Corrected, corrected.LyricsSyncStatus);
+        Assert.False(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -100,6 +122,25 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.NotEqual(LyricsSyncStatus.NotChecked, owners.LyricsSyncStatus);
         Assert.NotEqual(LyricsSyncStatus.NotChecked, members.LyricsSyncStatus);
         Assert.Equal(LyricsSyncStatus.NotChecked, demos.LyricsSyncStatus);
+        Assert.Empty(transcriber.ClipCalls);
+    }
+
+    [Fact]
+    public async Task free_pass_never_records_ok_because_arithmetic_cannot_hear_a_constant_offset()
+    {
+        // Every line 6 s late, all well inside the track: the free checks find nothing wrong, and that is all
+        // they can say. Ok is the probe's word for timing it heard in place (2026-12-09: the free pass marked
+        // 100 of 122 songs Ok that were 2-14 s off).
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.NotChecked);
+        song.SyncedLyrics = LyricsTimingValidator.ShiftLrc(Lrc, 6);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber();
+        Assert.True(await NewService(db, transcriber, new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        Assert.Equal(LyricsSyncStatus.Plausible, song.LyricsSyncStatus);
+        Assert.Equal(0, song.LyricsSyncProbeAttempts);
         Assert.Empty(transcriber.ClipCalls);
     }
 
@@ -155,7 +196,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         await using var db = CreateDbContext();
         var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect);
-        AddSong(db, 2, LyricsSyncStatus.Ok);
+        AddSong(db, 2, LyricsSyncStatus.Plausible);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -170,7 +211,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     public async Task probe_pass_leaves_unconfirmed_songs_alone_when_switched_off()
     {
         await using var db = CreateDbContext();
-        AddSong(db, 1, LyricsSyncStatus.Ok);
+        AddSong(db, 1, LyricsSyncStatus.Plausible);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -579,7 +620,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     public async Task a_shutdown_during_the_second_window_keeps_the_first_windows_verdict()
     {
         await using var db = CreateDbContext();
-        var song = AddSong(db, 1, LyricsSyncStatus.Ok, durationSeconds: 220);
+        var song = AddSong(db, 1, LyricsSyncStatus.Plausible, durationSeconds: 220);
         song.SyncedLyrics = ProbeLrc();
         await db.SaveChangesAsync();
 
@@ -910,7 +951,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         AddUnsynced(db, 1);
         AddUnsynced(db, 2, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         AddUnsynced(db, 3, plainLyrics: null, lyricsStatus: LyricsStatus.NotFetched, title: null);
-        AddSong(db, 4, LyricsSyncStatus.Ok);
+        AddSong(db, 4, LyricsSyncStatus.Plausible);
         AddUnsynced(db, 5, transcription: TranscriptionStatus.Completed);
         AddUnsynced(db, 6, transcription: TranscriptionStatus.Failed);
         AddUnsynced(db, 7, plainLyrics: null, lyricsStatus: LyricsStatus.Instrumental, instrumental: true);

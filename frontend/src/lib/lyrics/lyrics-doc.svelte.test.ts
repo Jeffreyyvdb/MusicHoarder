@@ -391,4 +391,25 @@ describe('createLyricsDoc', () => {
     expect(deferred.doc.verifyMessage).toMatch(/rate-limited/);
     expect(deferred.doc.syncStatus).toBe('Suspect');
   });
+
+  it('never says the timing matches when only the free checks ran', async () => {
+    const unheard = setup(
+      { songId: 4, synced: lrc, hasSynced: true },
+      {
+        api: {
+          verifyLyricsTiming: vi.fn(async (id: number) => ({
+            id,
+            lyricsSyncStatus: 'Plausible' as const,
+            repaired: false,
+            usedAi: false
+          }))
+        }
+      }
+    );
+    unheard.drive();
+    await unheard.doc.verifyTiming();
+    expect(unheard.doc.syncStatus).toBe('Plausible');
+    expect(unheard.doc.verifyMessage).not.toMatch(/matches/);
+    expect(unheard.doc.verifyMessage).toMatch(/could not listen/);
+  });
 });

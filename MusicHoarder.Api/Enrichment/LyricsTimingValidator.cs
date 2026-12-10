@@ -21,9 +21,9 @@ public record LyricsTimingVerdict(LyricsSyncStatus Status, string? Issue);
 /// further apart the longer the song plays, which is exactly what "the timestamps are very off" looks like.
 /// A length disagreement between the two recordings is the cheapest possible tell, and it is decisive.
 ///
-/// Everything here is deliberately conservative: a Suspect verdict costs a paid AI probe, and an <see
-/// cref="LyricsSyncStatus.Ok"/> verdict is only ever "nothing provably wrong", never "verified correct" —
-/// a uniformly shifted LRC passes every check below and only the probe can see it.
+/// Everything here is deliberately conservative: a Suspect verdict costs a paid AI probe, and a pass is only
+/// ever <see cref="LyricsSyncStatus.Plausible"/> ("nothing provably wrong"), never <see cref="LyricsSyncStatus.Ok"/>:
+/// a uniformly shifted LRC passes every check below and only the probe can hear it.
 /// </summary>
 public static partial class LyricsTimingValidator
 {
@@ -39,7 +39,7 @@ public static partial class LyricsTimingValidator
     /// <summary>An LRC that stops before this fraction of the track is only suspect if the tail is also long.</summary>
     private const double MinCoverageRatio = 0.5;
 
-    /// <summary>...and "long" means this many seconds of unaccounted-for track, so real outros stay Ok.</summary>
+    /// <summary>...and "long" means this many seconds of unaccounted-for track, so real outros still pass.</summary>
     private const double MinUncoveredTailSeconds = 60.0;
 
     /// <summary>
@@ -118,7 +118,7 @@ public static partial class LyricsTimingValidator
                 FormatIssue("the first line does not start until {0} into the track", FormatDuration(lines[0].Start)));
         }
 
-        return new LyricsTimingVerdict(LyricsSyncStatus.Ok, null);
+        return new LyricsTimingVerdict(LyricsSyncStatus.Plausible, null);
     }
 
     /// <summary>

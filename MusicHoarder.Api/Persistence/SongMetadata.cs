@@ -1725,7 +1725,7 @@ public class SongMetadata
     public void ApplyLyricsSyncVerdict(LyricsSyncStatus status, string? issue, double? confidence = null)
     {
         LyricsSyncStatus = status;
-        LyricsSyncIssue = status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected || issue is null
+        LyricsSyncIssue = status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
             ? null
             : Truncate(issue, MaxErrorLength);
         LyricsSyncCheckedAtUtc = DateTime.UtcNow;
@@ -1767,6 +1767,14 @@ public class SongMetadata
         SyncedLyrics = originalLrc;
         ResetLyricsSyncCheck();
     }
+
+    /// <summary>
+    /// Whether the current timing verdict rests on audio: a probe has run on these lines, or they carry a shift
+    /// one measured. A verdict reset by new lines is not heard, nor is an Ok from before
+    /// <see cref="LyricsSyncStatus.Plausible"/> that no probe made.
+    /// </summary>
+    public bool LyricsSyncHeard => LyricsSyncStatus == LyricsSyncStatus.Corrected
+        || (LyricsSyncStatus != LyricsSyncStatus.NotChecked && LyricsSyncProbeAttempts > 0);
 
     /// <summary>Notes that the paid AI probe ran, whatever it concluded, so a hopeless row stops being retried.</summary>
     public void RecordLyricsSyncProbeAttempt() => LyricsSyncProbeAttempts++;
@@ -1884,7 +1892,10 @@ public enum LyricsSyncStatus
     /// <summary>No verdict yet (no synced lyrics, or the check has not run).</summary>
     NotChecked = 0,
 
-    /// <summary>The LRC's timing is consistent with the track. Either the free checks passed or the AI probe agreed.</summary>
+    /// <summary>
+    /// The AI probe heard the lines in place: the timing is confirmed against the audio. Only a probe gives it,
+    /// and the sweep never checks an Ok again; the free checks' "nothing wrong" is <see cref="Plausible"/>.
+    /// </summary>
     Ok = 1,
 
     /// <summary>The timing is inconsistent with the track — most often an LRC belonging to a different recording.</summary>
@@ -1895,6 +1906,12 @@ public enum LyricsSyncStatus
 
     /// <summary>Checked, but nothing conclusive could be said (too few lines, unknown track duration).</summary>
     Unverifiable = 4,
+
+    /// <summary>
+    /// The free arithmetic checks found nothing wrong, and no probe has listened yet. Not a confirmation: an LRC
+    /// running a few seconds early or late passes every free check, so the probe sweep still owes it a listen.
+    /// </summary>
+    Plausible = 5,
 }
 
 /// <summary>How much of the lyrics the app is currently displaying came from an AI. DB contract — never renumber.</summary>

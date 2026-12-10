@@ -223,9 +223,9 @@ public sealed class LyricsInsight(
                 "Timing verdicts", "Songs with an LRC, and whether its timing fits the audio.", "songs",
             [
                 new("not-checked", "Not checked yet", Verdicts(LyricsSyncStatus.NotChecked), BackgroundTone.Pending),
-                new("ok-free", "Fits, by the free checks", Verdicts(LyricsSyncStatus.Ok, probed: false), BackgroundTone.Good,
-                    "Nothing provably wrong; no one has listened."),
-                new("ok-probed", "Fits, confirmed by listening", Verdicts(LyricsSyncStatus.Ok, probed: true), BackgroundTone.Good),
+                new("plausible", "Not heard yet", Verdicts(LyricsSyncStatus.Plausible) + Verdicts(LyricsSyncStatus.Ok, probed: false), BackgroundTone.Pending,
+                    "The free checks found nothing wrong; only a listen can confirm the timing."),
+                new("ok", "Fits, confirmed by listening", Verdicts(LyricsSyncStatus.Ok, probed: true), BackgroundTone.Good),
                 new("corrected", "Shifted into place by AI", Verdicts(LyricsSyncStatus.Corrected), BackgroundTone.Ai,
                     "One constant offset, measured and applied."),
                 new("suspect", "Looks wrong", Verdicts(LyricsSyncStatus.Suspect, probed: false), BackgroundTone.Warning),
