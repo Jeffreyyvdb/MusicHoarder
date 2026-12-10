@@ -46,6 +46,18 @@ public interface IAlbumCoverWriter
         CancellationToken ct = default);
 
     /// <summary>
+    /// Overload that lets callers (such as the cover sweep) skip re-checking the destination folder
+    /// when they already verified it exists and has no cover on disk.
+    /// </summary>
+    Task<AlbumCoverWriteResult> WriteIfMissingAsync(
+        string destinationDirectory,
+        string sourceAudioPath,
+        ExternalCoverArtQuery? externalQuery,
+        bool destinationVerified,
+        CancellationToken ct = default)
+        => WriteIfMissingAsync(destinationDirectory, sourceAudioPath, externalQuery, ct);
+
+    /// <summary>
     /// Replaces an existing destination folder cover with Spotify's official album cover when Spotify
     /// has a verified match. Leaves existing cover files untouched when Spotify is disabled,
     /// unconfigured, errors, or has no match; removes stale <c>cover.&lt;ext&gt;</c> siblings when the
@@ -55,6 +67,17 @@ public interface IAlbumCoverWriter
         string destinationDirectory,
         ExternalCoverArtQuery externalQuery,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Overload that lets callers skip re-checking <paramref name="destinationDirectory"/> existence
+    /// when they already verified the folder on disk.
+    /// </summary>
+    Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
+        string destinationDirectory,
+        ExternalCoverArtQuery externalQuery,
+        bool destinationVerified,
+        CancellationToken ct = default)
+        => ReplaceWithSpotifyAsync(destinationDirectory, externalQuery, ct);
 }
 
 public class AlbumCoverWriter(
@@ -81,20 +104,31 @@ public class AlbumCoverWriter(
         }
     }
 
-    public async Task<AlbumCoverWriteResult> WriteIfMissingAsync(
+    public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
         string destinationDirectory,
         string sourceAudioPath,
         ExternalCoverArtQuery? externalQuery,
         CancellationToken ct = default)
+        => WriteIfMissingAsync(destinationDirectory, sourceAudioPath, externalQuery, destinationVerified: false, ct);
+
+    public async Task<AlbumCoverWriteResult> WriteIfMissingAsync(
+        string destinationDirectory,
+        string sourceAudioPath,
+        ExternalCoverArtQuery? externalQuery,
+        bool destinationVerified,
+        CancellationToken ct = default)
     {
         try
         {
-            if (!DestinationNeedsCover(destinationDirectory))
+            ct.ThrowIfCancellationRequested();
+
+            if (!destinationVerified
+                && !await RunBlockingIoAsync(() => DestinationNeedsCover(destinationDirectory), ct))
             {
                 return new AlbumCoverWriteResult(false, null);
             }
 
-            if (TryWriteFromSource(destinationDirectory, sourceAudioPath))
+            if (await TryWriteFromSourceAsync(destinationDirectory, sourceAudioPath, ct))
             {
                 return new AlbumCoverWriteResult(true, "source");
             }
@@ -122,7 +156,7 @@ public class AlbumCoverWriter(
                 return new AlbumCoverWriteResult(false, null, fetched.HadTransientFailure);
             }
 
-            WriteCoverFile(destinationDirectory, fetched.Cover.Bytes, fetched.Cover.ContentType);
+            await WriteCoverFileAsync(destinationDirectory, fetched.Cover.Bytes, fetched.Cover.ContentType, ct);
             return new AlbumCoverWriteResult(true, fetched.Cover.Source, fetched.HadTransientFailure);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -136,17 +170,32 @@ public class AlbumCoverWriter(
         }
     }
 
+    public Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
+        string destinationDirectory,
+        ExternalCoverArtQuery externalQuery,
+        CancellationToken ct = default)
+        => ReplaceWithSpotifyAsync(destinationDirectory, externalQuery, destinationVerified: false, ct);
+
     public async Task<AlbumCoverWriteResult> ReplaceWithSpotifyAsync(
         string destinationDirectory,
         ExternalCoverArtQuery externalQuery,
+        bool destinationVerified,
         CancellationToken ct = default)
     {
         try
         {
+            ct.ThrowIfCancellationRequested();
+
             var spotifyEnabled = providerRegistry is not null
                 ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
                 : options.Value.EnableExternalCoverArtFetch && options.Value.EnableSpotifyCovers;
-            if (!spotifyEnabled || !fileSystem.Directory.Exists(destinationDirectory))
+            if (!spotifyEnabled)
+            {
+                return new AlbumCoverWriteResult(false, null, Skipped: true);
+            }
+
+            if (!destinationVerified
+                && !await RunBlockingIoAsync(() => fileSystem.Directory.Exists(destinationDirectory), ct))
             {
                 return new AlbumCoverWriteResult(false, null, Skipped: true);
             }
@@ -162,8 +211,8 @@ public class AlbumCoverWriter(
                 return new AlbumCoverWriteResult(false, null, fetched.HadTransientFailure);
             }
 
-            var newPath = WriteCoverFile(destinationDirectory, fetched.Cover.Bytes, fetched.Cover.ContentType);
-            RemoveStaleCoverFiles(destinationDirectory, newPath);
+            var newPath = await WriteCoverFileAsync(destinationDirectory, fetched.Cover.Bytes, fetched.Cover.ContentType, ct);
+            await RunBlockingIoAsync(() => RemoveStaleCoverFiles(destinationDirectory, newPath, ct), ct);
             return new AlbumCoverWriteResult(true, fetched.Cover.Source, fetched.HadTransientFailure);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -178,8 +227,7 @@ public class AlbumCoverWriter(
     }
 
     private bool DestinationNeedsCover(string destinationDirectory)
-        => fileSystem.Directory.Exists(destinationDirectory)
-            && !coverArtResolver.DirectoryHasCoverImage(destinationDirectory);
+        => coverArtResolver.ProbeDirectoryCover(destinationDirectory) == FolderCoverState.MissingCover;
 
     private bool TryWriteFromSource(string destinationDirectory, string sourceAudioPath)
     {
@@ -210,12 +258,61 @@ public class AlbumCoverWriter(
         return true;
     }
 
+    private async Task<bool> TryWriteFromSourceAsync(
+        string destinationDirectory, string sourceAudioPath, CancellationToken ct)
+    {
+        var cover = await RunBlockingIoAsync(() => coverArtResolver.Resolve(sourceAudioPath), ct);
+        if (cover is null)
+        {
+            return false;
+        }
+
+        var bytes = cover.Bytes
+            ?? (cover.FilePath is not null
+                ? await fileSystem.File.ReadAllBytesAsync(cover.FilePath, ct)
+                : null);
+        if (bytes is null || bytes.Length == 0)
+        {
+            return false;
+        }
+
+        // The resolver already skips an embedded picture whose bytes are not a recognised image, but a
+        // folder image (cover.jpg and friends) is taken by file name, so its bytes may still be anything.
+        // Don't propagate undecodable bytes to the destination — treating them as "no source art" lets
+        // the external fetch supply a real cover instead.
+        if (CoverArtResolver.SniffImageMime(bytes) is null)
+        {
+            logger.LogDebug("Skipping unrecognizable source art for {SourcePath}", sourceAudioPath);
+            return false;
+        }
+
+        await WriteCoverFileAsync(destinationDirectory, bytes, cover.ContentType, ct);
+        return true;
+    }
+
     private string WriteCoverFile(string destinationDirectory, byte[] bytes, string contentType)
     {
         var coverPath = fileSystem.Path.Combine(
             destinationDirectory,
             $"cover{CoverArtResolver.ExtensionForContentType(contentType)}");
         fileSystem.File.WriteAllBytes(coverPath, bytes);
+        NotifyCoverWritten(destinationDirectory, coverPath, contentType);
+        return coverPath;
+    }
+
+    private async Task<string> WriteCoverFileAsync(
+        string destinationDirectory, byte[] bytes, string contentType, CancellationToken ct)
+    {
+        var coverPath = fileSystem.Path.Combine(
+            destinationDirectory,
+            $"cover{CoverArtResolver.ExtensionForContentType(contentType)}");
+        await fileSystem.File.WriteAllBytesAsync(coverPath, bytes, ct);
+        NotifyCoverWritten(destinationDirectory, coverPath, contentType);
+        return coverPath;
+    }
+
+    private void NotifyCoverWritten(string destinationDirectory, string coverPath, string contentType)
+    {
         logger.LogInformation("Wrote album cover {CoverPath}", coverPath);
 
         // A new cover in this folder changes what every song in it resolves to: drop their cached
@@ -224,19 +321,32 @@ public class AlbumCoverWriter(
         thumbnails.Prewarm(
             new ResolvedCover { FilePath = coverPath, ContentType = contentType },
             coverPath);
-        return coverPath;
+    }
+
+    private static Task<T> RunBlockingIoAsync<T>(Func<T> action, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(action, ct);
+    }
+
+    private static Task RunBlockingIoAsync(Action action, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(action, ct);
     }
 
     // When a replacement cover changes format (e.g. cover.png → cover.jpg), remove the older
     // cover.<ext> so CoverArtResolver (which checks extensions in priority order) never serves the
     // stale file ahead of the newly written one.
-    private void RemoveStaleCoverFiles(string destinationDirectory, string keepPath)
+    private void RemoveStaleCoverFiles(string destinationDirectory, string keepPath, CancellationToken ct)
     {
         var keepName = fileSystem.Path.GetFileName(keepPath);
         try
         {
             foreach (var path in fileSystem.Directory.EnumerateFiles(destinationDirectory))
             {
+                ct.ThrowIfCancellationRequested();
+
                 var fileName = fileSystem.Path.GetFileName(path);
                 if (string.Equals(fileName, keepName, StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -258,6 +368,10 @@ public class AlbumCoverWriter(
                     logger.LogDebug(ex, "Could not remove superseded cover file {Path}", path);
                 }
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
