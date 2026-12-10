@@ -1,14 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const fetchPushConfig = vi.fn();
+const savePushSubscription = vi.fn();
 const removePushSubscription = vi.fn();
 
 vi.mock('#lib/api-client.ts', () => ({
-  fetchPushConfig: vi.fn(),
-  savePushSubscription: vi.fn(),
+  fetchPushConfig: (...args: unknown[]) => fetchPushConfig(...args),
+  savePushSubscription: (...args: unknown[]) => savePushSubscription(...args),
   removePushSubscription: (...args: unknown[]) => removePushSubscription(...args)
 }));
 
-import { disablePush, forgetPushOnSignOut } from './web-push.ts';
+import {
+  clearPushAskDismissed,
+  disablePush,
+  dismissPushAsk,
+  enablePush,
+  forgetPushOnSignOut,
+  isPushAskDismissed
+} from './web-push.ts';
 
 function makeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -70,5 +79,92 @@ describe('disablePush', () => {
 
     await expect(forgetPushOnSignOut()).resolves.toBeUndefined();
     expect(removePushSubscription).toHaveBeenCalledWith('https://push.example/sub-1');
+  });
+});
+
+describe('push ask dismissal and enablePush', () => {
+  const prefKey = 'mh:push:user-1';
+  const dismissKey = 'mh:push-ask-dismissed';
+  // Valid base64url string (4 bytes) for urlBase64ToBytes
+  const publicKey = 'AQIDBA';
+
+  beforeEach(() => {
+    fetchPushConfig.mockReset();
+    savePushSubscription.mockReset();
+    removePushSubscription.mockReset();
+    vi.stubGlobal('window', { PushManager: function PushManager() {}, Notification: {} });
+    vi.stubGlobal('Notification', {
+      permission: 'default',
+      requestPermission: vi.fn().mockResolvedValue('granted')
+    });
+    vi.stubGlobal('localStorage', makeStorage({ [dismissKey]: 'user-1' }));
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        ready: Promise.resolve({
+          pushManager: {
+            getSubscription: vi.fn().mockResolvedValue(null),
+            subscribe: vi.fn().mockResolvedValue({
+              endpoint: 'https://push.example/sub-new',
+              toJSON: () => ({ endpoint: 'https://push.example/sub-new' })
+            })
+          }
+        })
+      }
+    });
+  });
+
+  it('tracks, dismisses, and clears dismissal per userId', () => {
+    expect(isPushAskDismissed('user-1')).toBe(true);
+    expect(isPushAskDismissed('user-2')).toBe(false);
+
+    clearPushAskDismissed('user-2');
+    expect(isPushAskDismissed('user-1')).toBe(true);
+
+    clearPushAskDismissed('user-1');
+    expect(isPushAskDismissed('user-1')).toBe(false);
+
+    dismissPushAsk('user-2');
+    expect(isPushAskDismissed('user-2')).toBe(true);
+    expect(isPushAskDismissed('user-1')).toBe(false);
+  });
+
+  it('clears mh:push-ask-dismissed and writes pref on when enablePush succeeds', async () => {
+    fetchPushConfig.mockResolvedValueOnce({ enabled: true, publicKey });
+    savePushSubscription.mockResolvedValueOnce(undefined);
+
+    const state = await enablePush('user-1');
+
+    expect(state).toBe('on');
+    expect(localStorage.getItem(prefKey)).toBe('on');
+    expect(localStorage.getItem(dismissKey)).toBeNull();
+    expect(isPushAskDismissed('user-1')).toBe(false);
+    expect(savePushSubscription).toHaveBeenCalledWith(
+      { endpoint: 'https://push.example/sub-new' },
+      'user-1'
+    );
+  });
+
+  it('does not write pref on or clear dismissal when permission is denied', async () => {
+    vi.stubGlobal('Notification', {
+      permission: 'default',
+      requestPermission: vi.fn().mockResolvedValue('denied')
+    });
+
+    const state = await enablePush('user-1');
+
+    expect(state).toBe('denied');
+    expect(localStorage.getItem(prefKey)).toBeNull();
+    expect(localStorage.getItem(dismissKey)).toBe('user-1');
+    expect(fetchPushConfig).not.toHaveBeenCalled();
+  });
+
+  it('does not write pref on when server push is unavailable', async () => {
+    fetchPushConfig.mockResolvedValueOnce({ enabled: false, publicKey: null });
+
+    const state = await enablePush('user-1');
+
+    expect(state).toBe('unavailable');
+    expect(localStorage.getItem(prefKey)).toBeNull();
+    expect(localStorage.getItem(dismissKey)).toBe('user-1');
   });
 });

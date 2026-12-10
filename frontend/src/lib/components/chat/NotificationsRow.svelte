@@ -4,44 +4,68 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
-  import { enablePush, pushState, type PushState } from '#lib/push/web-push.ts';
+  import {
+    clearPushAskDismissed,
+    dismissPushAsk,
+    enablePush,
+    isPushAskDismissed,
+    pushState,
+    pushUnblockHint,
+    type PushState
+  } from '#lib/push/web-push.ts';
 
   // The ask for chat notifications, at the top of the chat list until they are on (or cannot be).
   // Asked from a button, never on load: iOS shows the permission prompt only inside a tap, and an
   // unprompted ask is how a site gets blocked for good. On an iPhone in a Safari tab the answer is
   // to add the app to the Home Screen first — web push only exists there.
-  type Props = { userId: string; onchange?: (state: PushState) => void };
-  const { userId, onchange }: Props = $props();
+  type Props = {
+    userId: string;
+    status?: PushState | null;
+    onchange?: (state: PushState) => void;
+  };
+  const { userId, status: externalStatus = undefined, onchange }: Props = $props();
 
   // Blocked notifications are unblocked where they were blocked: the phone's settings for the
   // app, the browser's for a site.
-  const unblockHint = isNativeShell()
-    ? 'Allow them in Settings → MusicHoarder → Notifications to hear about new messages.'
-    : 'Allow notifications for this site in your browser’s settings to hear about new messages.';
+  const unblockHint = pushUnblockHint(isNativeShell());
 
-  let status = $state<PushState | null>(null);
+  let localStatus = $state<PushState | null>(null);
   let working = $state(false);
   let dismissed = $state(false);
 
-  const DISMISS_KEY = 'mh:push-ask-dismissed';
+  const effectiveStatus = $derived(externalStatus !== undefined ? externalStatus : localStatus);
 
   $effect(() => {
-    try {
-      dismissed = localStorage.getItem(DISMISS_KEY) === userId;
-    } catch {
-      dismissed = false;
-    }
-    void pushState(userId).then((s) => (status = s));
+    // Re-read dismissal whenever userId or effectiveStatus changes (e.g. after re-enabling
+    // from the More menu or Settings clears mh:push-ask-dismissed).
+    void effectiveStatus;
+    dismissed = isPushAskDismissed(userId);
+  });
+
+  $effect(() => {
+    if (externalStatus !== undefined) return;
+    let cancelled = false;
+    void pushState(userId).then((s) => {
+      if (!cancelled) localStatus = s;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
   async function turnOn() {
     working = true;
     try {
-      status = await enablePush(userId);
-      onchange?.(status);
-      if (status === 'on') toast.success('Notifications are on');
-      else if (status === 'denied') toast.error(`Notifications are blocked. ${unblockHint}`);
-      else if (status === 'unavailable') toast.error('Notifications are turned off.');
+      const next = await enablePush(userId);
+      if (externalStatus === undefined) localStatus = next;
+      if (next === 'on') {
+        clearPushAskDismissed(userId);
+        dismissed = false;
+      }
+      onchange?.(next);
+      if (next === 'on') toast.success('Notifications are on');
+      else if (next === 'denied') toast.error(`Notifications are blocked. ${unblockHint}`);
+      else if (next === 'unavailable') toast.error('Notifications are turned off.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not turn on notifications.');
     } finally {
@@ -51,15 +75,11 @@
 
   function notNow() {
     dismissed = true;
-    try {
-      localStorage.setItem(DISMISS_KEY, userId);
-    } catch {
-      // asked again next time
-    }
+    dismissPushAsk(userId);
   }
 </script>
 
-{#if status === 'off' && !dismissed}
+{#if effectiveStatus === 'off' && !dismissed}
   <GroupedList.Section footer="MusicHoarder tells you when someone sends you a message or a song.">
     <GroupedList.Row icon={Bell} label="Turn on notifications">
       {#snippet trailing()}
@@ -79,7 +99,7 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
-{:else if status === 'install' && !dismissed}
+{:else if effectiveStatus === 'install' && !dismissed}
   <GroupedList.Section>
     <GroupedList.Row
       icon={Share}
@@ -93,7 +113,7 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
-{:else if status === 'denied' && !dismissed}
+{:else if effectiveStatus === 'denied' && !dismissed}
   <GroupedList.Section>
     <GroupedList.Row icon={BellOff} label="Notifications are blocked" sublabel={unblockHint}>
       {#snippet trailing()}
