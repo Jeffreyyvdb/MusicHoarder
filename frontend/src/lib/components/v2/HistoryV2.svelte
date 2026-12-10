@@ -282,7 +282,7 @@
       bind:value={customFrom}
       max={customTo || today}
       aria-label="From date"
-      class="bg-input text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full px-3 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full border px-3 focus-visible:ring-3 focus-visible:outline-hidden"
     />
     <span class="text-muted-foreground text-nav-xs shrink-0" aria-hidden="true">→</span>
     <input
@@ -291,7 +291,7 @@
       min={customFrom || undefined}
       max={today}
       aria-label="To date"
-      class="bg-input text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full px-3 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full border px-3 focus-visible:ring-3 focus-visible:outline-hidden"
     />
   {/if}
   <span class="bg-separator mx-1 h-5 w-px shrink-0" aria-hidden="true"></span>
@@ -332,7 +332,7 @@
 {/snippet}
 
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
-  <ScrollArea class="min-h-0 flex-1">
+  <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:calc(10px_+_18px_*_var(--mh-dt,1))]">
     <!-- No filters for an account the feed refuses: there is nothing for them to narrow. -->
     <PageToolbarV2
       title="History"

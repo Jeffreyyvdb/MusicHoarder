@@ -10,7 +10,6 @@
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import {
     fetchSpotifyStatus,
@@ -33,7 +32,6 @@
     LogOut,
     ExternalLink,
     Loader2,
-    Settings,
     KeyRound,
     Gift,
     X
@@ -47,6 +45,8 @@
   import PlaylistGridSkeleton from '#lib/components/spotify/PlaylistGridSkeleton.svelte';
   import PlaylistDetailView from '#lib/components/spotify/PlaylistDetailView.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
+  import { sectionHref } from '#lib/components/settings/sections.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
@@ -559,23 +559,19 @@
           {/if}
 
           {#if !hasCredentials}
-            <div class="w-full">
-              <GroupedList.Section
+            <div class="w-full text-left">
+              <FeatureSetupNotice
                 class="mx-0"
                 contentClass="bg-muted"
-                footer="You need to configure your Spotify Client ID and Client Secret before connecting."
-              >
-                <GroupedList.Row
-                  icon={KeyRound}
-                  label="Spotify API credentials required"
-                  sublabel="Add them in Settings"
-                />
-                <GroupedList.Row href="/settings" chevron>
-                  <span class="text-body text-primary flex items-center gap-2 md:text-sm">
-                    <Settings class="size-4" aria-hidden="true" /> Go to Settings
-                  </span>
-                </GroupedList.Row>
-              </GroupedList.Section>
+                icon={KeyRound}
+                iconClass=""
+                title="Spotify API credentials required"
+                description="Add your Spotify Client ID and Client Secret in Sources before connecting."
+                nonAdminDescription="Spotify API credentials are not configured on this server. Ask your server administrator to add them in Settings."
+                actionLabel="Go to Settings"
+                settingsHref={sectionHref('sources')}
+                settingsLocation="Sources"
+              />
             </div>
           {:else}
             <Button
@@ -650,17 +646,14 @@
 
       {#if spotifyTab === 'liked'}
         {#if likedError}
-          <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">{likedError}</p>
-            <Button
-              variant="outline"
-              class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-              onclick={() => loadLikedSongs(likedOffset)}
-            >
-              Retry
-            </Button>
-          </div>
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load liked songs"
+            detail={likedError}
+            retrying={isLoadingLiked}
+            announceChannel="spotify-liked-error"
+            onRetry={() => loadLikedSongs(likedOffset)}
+          />
         {:else if isLoadingLiked}
           <TrackListSkeleton />
         {:else}
@@ -723,17 +716,14 @@
           {/if}
         {/if}
       {:else if playlistsError}
-        <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{playlistsError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={loadPlaylists}
-          >
-            Retry
-          </Button>
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load playlists"
+          detail={playlistsError}
+          retrying={isLoadingPlaylists}
+          announceChannel="spotify-playlists-error"
+          onRetry={loadPlaylists}
+        />
       {:else if isLoadingPlaylists}
         <PlaylistGridSkeleton />
       {:else if filteredPlaylists.length === 0}

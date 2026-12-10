@@ -19,7 +19,11 @@ cd frontend && bun run check    # svelte-check + TypeScript
 cd frontend && bun run lint     # oxfmt --check, oxlint (with this repo's local/* rules), markup checks
 cd frontend && bun run format   # oxfmt in place
 cd frontend && bun run test     # vitest
-python -m unittest discover -s sidecars/spotiflac -p "test_*.py"  # spotiflac sidecar unit tests
+ruff check sidecars/spotiflac invariants tools/yetracker-import           # Python lint (matches CI)
+ruff format --check sidecars/spotiflac invariants tools/yetracker-import  # Python format check (matches CI)
+ruff format sidecars/spotiflac invariants tools/yetracker-import          # auto-format Python in place
+mypy sidecars/spotiflac invariants tools/yetracker-import                 # Python type check (matches CI)
+python -m unittest discover -s sidecars/spotiflac -p "test_*.py"          # spotiflac sidecar unit tests
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
@@ -34,7 +38,7 @@ docker build -f sidecars/spotiflac/Dockerfile ./sidecars/spotiflac # validate sp
 
 Local git hooks in `.githooks/` are configured automatically by `dotnet build` (`Directory.Build.props`) and `bun install` in `frontend/` via `scripts/install-git-hooks.sh` (or manually via `git config core.hooksPath .githooks`):
 - `.githooks/commit-msg` validates Conventional Commit subjects locally on `git commit` (allowing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits).
-- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, and `shellcheck`/`actionlint` (when on `PATH`) for shell scripts and GitHub Actions workflows.
+- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, `ruff`/`mypy` (when on `PATH`) for Python (`*.py` / `pyproject.toml`) changes, and `shellcheck`/`actionlint` (when on `PATH`) for shell scripts and GitHub Actions workflows.
 - Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
 Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover. Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
@@ -46,3 +50,10 @@ Most of this repo's conventions are enforced by tests and lint rules rather than
 ## Commits
 
 Conventional Commits (`feat(scope): ...`, `fix: ...`); they drive the release version. `feat` is minor, `fix` is patch, `chore`/`docs`/`refactor`/`test` release nothing.
+
+## Dependencies
+
+Dependabot (`.github/dependabot.yml`) runs weekly with supply-chain cooldowns across all repository ecosystems: `bun` (`/frontend`, `/mobile`, `/perf`), `nuget` (`/`), `github-actions` (`/`), `docker` (`/`, `/frontend`, `/sidecars/spotiflac`), `pip` (`/sidecars/spotiflac`), and `gradle` (`/mobile/android`, `/mobile/plugin/android`). All non-frontend entries use `chore(deps)` so they do not trigger semantic-release tags.
+
+- Auto-merge (`.github/workflows/dependabot-auto-merge.yml`) is restricted to `/frontend` `bun` patch and minor PRs, where required CI checks gate every merge. Non-frontend `bun` PRs (`/mobile`, `/perf`) and all other ecosystems require manual review and merge (including ungrouped `androidx.media3` major updates tied to Capacitor `compileSdk` 36).
+- `mornye` in `sidecars/spotiflac/requirements.txt` is ignored by Dependabot and must be bumped manually after live-testing against the extension registry and downloads.

@@ -1716,7 +1716,12 @@
 {:else}
   <!-- Albums / Artists: the nav bar is the ScrollArea's first child, so its large title and search
        scroll away and the bar collapses; the viewport already reserves the tab-bar clearance. -->
-  <ScrollArea bind:viewportRef={gridViewport} class="min-h-0 flex-1">
+  <ScrollArea
+    bind:viewportRef={gridViewport}
+    class={tab === 'artists'
+      ? 'min-h-0 flex-1 max-md:[--mh-subheader-h:calc(8px_+_20px_*_var(--mh-dt,1))]'
+      : 'min-h-0 flex-1'}
+  >
     <PageToolbarV2
       title={TOOLBAR_TITLE[tab]}
       meta={toolbarMeta}
