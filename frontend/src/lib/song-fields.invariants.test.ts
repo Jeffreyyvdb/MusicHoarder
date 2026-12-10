@@ -76,6 +76,7 @@ describe(`song fields across ${FILES.length} source files`, () => {
       'lib/api-client.ts: (a, b) => b.playCount',
       'lib/api-client.ts: a.playCount',
       'lib/api-client.ts: (song) => song.lastPlayedAtUtc',
+      'lib/library-feed.ts: song.lastPlayedAtUtc',
       'lib/stores/songs.svelte.ts: before.playCount'
     ];
     const hits: string[] = [];

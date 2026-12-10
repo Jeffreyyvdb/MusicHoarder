@@ -31,7 +31,12 @@
   import { isLibraryRoot, navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-  import { queryLibraryFeed, toggleLibraryFilter, type LibraryFilter } from '#lib/library-feed.ts';
+  import {
+    queryLibraryItems,
+    queryLibraryPinned,
+    toggleLibraryFilter,
+    type LibraryFilter
+  } from '#lib/library-feed.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
@@ -86,17 +91,23 @@
   let libraryFilter = $state<LibraryFilter | null>(null);
   let newPlaylistOpen = $state(false);
 
-  const libraryFeed = $derived(libraryFeedStore.feedFor(admin));
+  const libraryFeed = $derived(sidebar.isMobile ? null : libraryFeedStore.feedFor(admin));
 
-  const sidebarLibrary = $derived(
-    queryLibraryFeed(libraryFeed, {
-      filter: libraryFilter,
-      sort: 'recents',
-      query: ''
-    })
+  const sidebarPinned = $derived(
+    libraryFeed ? queryLibraryPinned(libraryFeed.pinned, { filter: libraryFilter, query: '' }) : []
   );
+  const sidebarItems = $derived(
+    libraryFeed
+      ? queryLibraryItems(libraryFeed.items, {
+          filter: libraryFilter,
+          sort: 'recents',
+          query: ''
+        })
+      : []
+  );
+  const sidebarTotalCount = $derived(sidebarPinned.length + sidebarItems.length);
   const SIDEBAR_ROW_CAP = 40;
-  const visibleRows = $derived(sidebarLibrary.items.slice(0, SIDEBAR_ROW_CAP));
+  const visibleRows = $derived(sidebarItems.slice(0, SIDEBAR_ROW_CAP));
 
   // Bulk-fetch portraits for the artist rows the sidebar shows, not every artist in the library.
   let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
@@ -192,8 +203,9 @@
     };
   });
   $effect(() => {
+    if (sidebar.isMobile) return;
     void libraryFilter;
-    void sidebarLibrary.totalCount;
+    void sidebarTotalCount;
     requestAnimationFrame(measureEdge);
   });
 </script>
@@ -397,7 +409,7 @@
       class="px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]"
     >
       <nav aria-label="Your Library" class="flex flex-col gap-0.5">
-        {#each sidebarLibrary.pinned as item (item.id)}
+        {#each sidebarPinned as item (item.id)}
           {@const active = isHrefActive(item.href)}
           <a
             href={item.href}

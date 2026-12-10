@@ -121,11 +121,6 @@ public sealed class ExternalCoverArtSweepBackgroundService(
         var coverWriter = scope.ServiceProvider.GetRequiredService<IAlbumCoverWriter>();
         var fileSystem = scope.ServiceProvider.GetRequiredService<System.IO.Abstractions.IFileSystem>();
 
-        // Reflect covers already on disk (e.g. fetched on a previous run, before this flag existed) back
-        // into HasCoverArt so the grid/hero request them. Runs unconditionally — even when every folder
-        // already has a cover and there's nothing left to fetch.
-        await HealDestinationCoverFlagsAsync(db, coverArtResolver, fileSystem, ct);
-
         // Built, real, non-demo tracks (background service bypasses the per-user filter). Unreleased
         // folders mix unrelated singles, so a single album cover would be wrong there. Demo rows must
         // never be swept: their destination is a read-only mount.
@@ -136,83 +131,124 @@ public sealed class ExternalCoverArtSweepBackgroundService(
             .WhereBuiltForCoverSweep()
             .Select(s => new SweepRow(
                 s.Id, s.OwnerUserId, s.SourcePath!, s.DestinationPath!, s.SourceReleasedAtUtc != null,
-                s.Album, s.AlbumArtist, s.MusicBrainzReleaseId, s.MusicBrainzReleaseGroupId, s.SpotifyId))
+                s.Album, s.AlbumArtist, s.MusicBrainzReleaseId, s.MusicBrainzReleaseGroupId, s.SpotifyId,
+                s.HasCoverArt))
             .ToListAsync(ct);
 
         if (rows.Count == 0)
             return 0;
 
-        // One candidate per destination album folder; prefer a track carrying a Spotify id (primary
-        // official-art key), then one with a release MBID (Cover Art Archive fallback), then lowest id.
-        // Merge identifiers across all tracks in the folder so Spotify and MBID lookups both get a key
-        // even when different tracks carry them.
-        var allFolders = rows
-            .GroupBy(r => fileSystem.Path.GetDirectoryName(r.DestinationPath) ?? string.Empty, StringComparer.Ordinal)
-            .Where(g => !string.IsNullOrEmpty(g.Key) && fileSystem.Directory.Exists(g.Key))
-            .Select(g =>
-            {
-                var rep = g
-                    .OrderByDescending(r => !string.IsNullOrWhiteSpace(r.SpotifyId))
-                    .ThenByDescending(r => !string.IsNullOrWhiteSpace(r.MusicBrainzReleaseId))
-                    .ThenBy(r => r.Id)
-                    .First();
-                var spotifyId = g.Select(r => r.SpotifyId).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
-                var mbReleaseId = g.Select(r => r.MusicBrainzReleaseId).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
-                var mbReleaseGroupId = g.Select(r => r.MusicBrainzReleaseGroupId).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
-                return new FolderCandidate(
-                    g.Key,
-                    rep,
-                    new ExternalCoverArtQuery(mbReleaseId, mbReleaseGroupId, rep.AlbumArtist, rep.Album, spotifyId));
-            })
-            .ToList();
-
-        if (allFolders.Count == 0)
-            return 0;
-
-        var missingFolders = new List<FolderCandidate>();
-        var coveredFolders = new List<FolderCandidate>();
-        foreach (var candidate in allFolders)
+        // One candidate per destination album folder without touching disk. Folder-level HasCoverArt
+        // matches CoverArtInsight.LoadLibraryAsync: a folder is considered covered if any built track
+        // in it is flagged. Prefer a track carrying a Spotify id (primary official-art key), then one
+        // with a release MBID (Cover Art Archive fallback), then lowest id. Merge identifiers across
+        // all tracks in the folder so Spotify and MBID lookups both get a key even when different
+        // tracks carry them.
+        var flaggedFolders = new Dictionary<string, FolderCandidate>(StringComparer.Ordinal);
+        var unflaggedFolders = new List<FolderCandidate>();
+        foreach (var group in rows.GroupBy(r => fileSystem.Path.GetDirectoryName(r.DestinationPath) ?? string.Empty, StringComparer.Ordinal))
         {
-            if (coverArtResolver.DirectoryHasCoverImage(candidate.Folder))
-                coveredFolders.Add(candidate);
+            if (string.IsNullOrEmpty(group.Key))
+                continue;
+
+            var rep = group
+                .OrderByDescending(r => !string.IsNullOrWhiteSpace(r.SpotifyId))
+                .ThenByDescending(r => !string.IsNullOrWhiteSpace(r.MusicBrainzReleaseId))
+                .ThenBy(r => r.Id)
+                .First();
+            var spotifyId = group.Select(r => r.SpotifyId).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+            var mbReleaseId = group.Select(r => r.MusicBrainzReleaseId).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+            var mbReleaseGroupId = group.Select(r => r.MusicBrainzReleaseGroupId).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+            var songIds = group.Select(r => r.Id).ToList();
+            var candidate = new FolderCandidate(
+                group.Key,
+                rep,
+                new ExternalCoverArtQuery(mbReleaseId, mbReleaseGroupId, rep.AlbumArtist, rep.Album, spotifyId),
+                songIds);
+
+            if (group.Any(r => r.HasCoverArt))
+                flaggedFolders[group.Key] = candidate;
             else
-                missingFolders.Add(candidate);
+                unflaggedFolders.Add(candidate);
         }
+
+        if (flaggedFolders.Count == 0 && unflaggedFolders.Count == 0)
+            return 0;
 
         var runId = Guid.NewGuid();
         var written = 0;
         var attempted = 0;
 
-        // Pass 1: folders missing a cover on disk.
-        if (missingFolders.Count > 0)
+        // Pass 1: unflagged folders. Filter by cooldown in PostgreSQL first, then probe disk lazily
+        // until the batch budget of genuinely missing folders is filled. Any unflagged folder found
+        // to already have a cover on disk is healed in one batched DB save and excluded from the budget.
+        if (unflaggedFolders.Count > 0)
         {
-            var missingKeys = missingFolders.Select(f => f.Folder).ToList();
+            var unflaggedKeys = unflaggedFolders.Select(f => f.Folder).ToList();
             var cooldowns = await db.AlbumCoverFetchAttempts
-                .Where(a => missingKeys.Contains(a.AlbumFolder))
+                .Where(a => unflaggedKeys.Contains(a.AlbumFolder))
                 .ToDictionaryAsync(a => a.AlbumFolder, StringComparer.Ordinal, ct);
 
-            var due = missingFolders
-                .Where(f => CoverArtSweepRules.IsMissingFolderDue(cooldowns.GetValueOrDefault(f.Folder), now))
-                .Take(opts.ExternalCoverArtSweepBatchSize)
-                .ToList();
+            var dueMissing = new List<FolderCandidate>();
+            var healedSongIds = new List<int>();
+            foreach (var candidate in unflaggedFolders)
+            {
+                if (dueMissing.Count >= opts.ExternalCoverArtSweepBatchSize)
+                    break;
 
-            foreach (var item in due)
+                if (!CoverArtSweepRules.IsMissingFolderDue(cooldowns.GetValueOrDefault(candidate.Folder), now))
+                    continue;
+
+                ct.ThrowIfCancellationRequested();
+                switch (coverArtResolver.ProbeDirectoryCover(candidate.Folder))
+                {
+                    case FolderCoverState.HasCover:
+                        healedSongIds.AddRange(candidate.SongIds);
+                        flaggedFolders[candidate.Folder] = candidate;
+                        break;
+                    case FolderCoverState.MissingCover:
+                        dueMissing.Add(candidate);
+                        break;
+                    case FolderCoverState.NotFound:
+                        break;
+                }
+            }
+
+            if (healedSongIds.Count > 0)
+            {
+                var songsToHeal = await db.Songs
+                    .IgnoreQueryFilters()
+                    .Where(s => healedSongIds.Contains(s.Id) && !s.HasCoverArt)
+                    .ToListAsync(ct);
+
+                foreach (var song in songsToHeal)
+                {
+                    song.HasCoverArt = true;
+                }
+
+                if (songsToHeal.Count > 0)
+                {
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+
+            foreach (var item in dueMissing)
             {
                 ct.ThrowIfCancellationRequested();
                 attempted++;
 
-                var (folder, rep, query) = item;
+                var (folder, rep, query, _) = item;
                 // A released row has no staged source left; its destination copy still carries the
                 // embedded art the tag writer copied across, so read from there instead.
                 var audioPath = rep.SourceReleased ? rep.DestinationPath : rep.SourcePath;
-                var result = await coverWriter.WriteIfMissingAsync(folder, audioPath, query, ct);
+                var result = await coverWriter.WriteIfMissingAsync(
+                    folder, audioPath, query, destinationVerified: true, ct);
 
                 if (result.Written)
                 {
                     written++;
 
-                    // The folder was a fetch candidate (it had no cover at heal time), so the heal pass
-                    // above didn't flag it — do it now so the freshly written cover surfaces immediately.
+                    // Flag the freshly written cover so it surfaces immediately on the grid/hero.
                     await DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct);
 
                     if (cooldowns.TryGetValue(folder, out var resolved))
@@ -255,15 +291,13 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                         < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct))
             : opts.EnableSpotifyCovers;
         var remainingBudget = opts.ExternalCoverArtSweepBatchSize - attempted;
-        if (spotifyUpgradesEnabled && remainingBudget > 0 && coveredFolders.Count > 0)
+        if (spotifyUpgradesEnabled && remainingBudget > 0 && flaggedFolders.Count > 0)
         {
-            var coveredKeys = coveredFolders.Select(f => f.Folder).ToList();
             var coverEvents = await db.LibraryWriteEvents
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(e => e.Kind == LibraryWriteEventKind.AlbumCoverWritten
-                    && e.AlbumFolder != null
-                    && coveredKeys.Contains(e.AlbumFolder))
+                    && e.AlbumFolder != null)
                 .Select(e => new CoverWriteRecord(e.Id, e.AlbumFolder!, e.WrittenAtUtc, e.NewValue))
                 .ToListAsync(ct);
 
@@ -271,64 +305,82 @@ public sealed class ExternalCoverArtSweepBackgroundService(
 
             if (caaFolders.Count > 0)
             {
-                var upgradeCandidates = coveredFolders.Where(f => caaFolders.Contains(f.Folder)).ToList();
-                var upgradeKeys = upgradeCandidates.Select(f => f.Folder).ToList();
-                var upgradeCooldowns = await db.AlbumCoverFetchAttempts
-                    .Where(a => upgradeKeys.Contains(a.AlbumFolder))
-                    .ToDictionaryAsync(a => a.AlbumFolder, StringComparer.Ordinal, ct);
-
-                var upgradeDue = upgradeCandidates
-                    .Where(f => CoverArtSweepRules.IsUpgradeDue(upgradeCooldowns.GetValueOrDefault(f.Folder), now))
-                    .Take(remainingBudget)
+                var upgradeCandidates = flaggedFolders.Values
+                    .Where(f => caaFolders.Contains(f.Folder))
                     .ToList();
 
-                foreach (var (folder, rep, query) in upgradeDue)
+                if (upgradeCandidates.Count > 0)
                 {
-                    ct.ThrowIfCancellationRequested();
+                    var upgradeKeys = upgradeCandidates.Select(f => f.Folder).ToList();
+                    var upgradeCooldowns = await db.AlbumCoverFetchAttempts
+                        .Where(a => upgradeKeys.Contains(a.AlbumFolder))
+                        .ToDictionaryAsync(a => a.AlbumFolder, StringComparer.Ordinal, ct);
 
-                    var result = await coverWriter.ReplaceWithSpotifyAsync(folder, query, ct);
-                    if (result.Skipped)
+                    var upgradeDue = new List<FolderCandidate>();
+                    foreach (var candidate in upgradeCandidates)
                     {
-                        // Spotify covers disabled or credentials not configured — leave remaining
-                        // Cover Art Archive folders untouched with no cooldowns recorded.
-                        break;
+                        if (upgradeDue.Count >= remainingBudget)
+                            break;
+
+                        if (!CoverArtSweepRules.IsUpgradeDue(upgradeCooldowns.GetValueOrDefault(candidate.Folder), now))
+                            continue;
+
+                        ct.ThrowIfCancellationRequested();
+                        if (coverArtResolver.ProbeDirectoryCover(candidate.Folder) == FolderCoverState.HasCover)
+                        {
+                            upgradeDue.Add(candidate);
+                        }
                     }
 
-                    if (result.Written)
+                    foreach (var (folder, rep, query, _) in upgradeDue)
                     {
-                        written++;
+                        ct.ThrowIfCancellationRequested();
 
-                        await DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct);
-
-                        if (upgradeCooldowns.TryGetValue(folder, out var resolved))
+                        var result = await coverWriter.ReplaceWithSpotifyAsync(
+                            folder, query, destinationVerified: true, ct);
+                        if (result.Skipped)
                         {
-                            db.AlbumCoverFetchAttempts.Remove(resolved);
+                            // Spotify covers disabled or credentials not configured — leave remaining
+                            // Cover Art Archive folders untouched with no cooldowns recorded.
+                            break;
                         }
 
-                        db.LibraryWriteEvents.Add(new LibraryWriteEvent
+                        if (result.Written)
                         {
-                            OwnerUserId = rep.OwnerUserId,
-                            RunId = runId,
-                            SongId = rep.Id,
-                            Kind = LibraryWriteEventKind.AlbumCoverWritten,
-                            WrittenAtUtc = DateTime.UtcNow,
-                            AlbumFolder = folder,
-                            AlbumArtist = rep.AlbumArtist,
-                            Album = rep.Album,
-                            FieldName = "Cover",
-                            OldValue = CoverArtSweepRules.CoverArtArchiveSource,
-                            NewValue = $"fetched:{result.Source}",
-                        });
-                    }
-                    else
-                    {
-                        RecordCooldown(
-                            db, upgradeCooldowns, folder, opts,
-                            result.TransientFailure ? AlbumCoverFetchStatus.UpgradeFailed : AlbumCoverFetchStatus.UpgradeNotFound,
-                            result.TransientFailure);
-                    }
+                            written++;
 
-                    await db.SaveChangesAsync(ct);
+                            await DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct);
+
+                            if (upgradeCooldowns.TryGetValue(folder, out var resolved))
+                            {
+                                db.AlbumCoverFetchAttempts.Remove(resolved);
+                            }
+
+                            db.LibraryWriteEvents.Add(new LibraryWriteEvent
+                            {
+                                OwnerUserId = rep.OwnerUserId,
+                                RunId = runId,
+                                SongId = rep.Id,
+                                Kind = LibraryWriteEventKind.AlbumCoverWritten,
+                                WrittenAtUtc = DateTime.UtcNow,
+                                AlbumFolder = folder,
+                                AlbumArtist = rep.AlbumArtist,
+                                Album = rep.Album,
+                                FieldName = "Cover",
+                                OldValue = CoverArtSweepRules.CoverArtArchiveSource,
+                                NewValue = $"fetched:{result.Source}",
+                            });
+                        }
+                        else
+                        {
+                            RecordCooldown(
+                                db, upgradeCooldowns, folder, opts,
+                                result.TransientFailure ? AlbumCoverFetchStatus.UpgradeFailed : AlbumCoverFetchStatus.UpgradeNotFound,
+                                result.TransientFailure);
+                        }
+
+                        await db.SaveChangesAsync(ct);
+                    }
                 }
             }
         }
@@ -361,56 +413,11 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                 : null;
     }
 
-    /// <summary>
-    /// Sets <c>HasCoverArt = true</c> for built tracks whose destination album folder already has a
-    /// cover image on disk but whose flag is still <c>false</c> — i.e. covers written before the flag
-    /// was populated (or by a prior run). Loads only the still-unflagged tracks, probes each distinct
-    /// folder once, and saves a single batch; in steady state it loads nothing.
-    /// </summary>
-    private static async Task HealDestinationCoverFlagsAsync(
-        MusicHoarderDbContext db,
-        ICoverArtResolver coverArtResolver,
-        System.IO.Abstractions.IFileSystem fileSystem,
-        CancellationToken ct)
-    {
-        var unflagged = await db.Songs
-            .IgnoreQueryFilters()
-            .WhereBuiltForCoverSweep()
-            .Where(s => !s.HasCoverArt)
-            .ToListAsync(ct);
-
-        if (unflagged.Count == 0)
-            return;
-
-        var coverByFolder = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var flagged = 0;
-        foreach (var song in unflagged)
-        {
-            var folder = fileSystem.Path.GetDirectoryName(song.DestinationPath!);
-            if (string.IsNullOrEmpty(folder))
-                continue;
-
-            if (!coverByFolder.TryGetValue(folder, out var hasCover))
-            {
-                hasCover = fileSystem.Directory.Exists(folder) && coverArtResolver.DirectoryHasCoverImage(folder);
-                coverByFolder[folder] = hasCover;
-            }
-
-            if (hasCover)
-            {
-                song.HasCoverArt = true;
-                flagged++;
-            }
-        }
-
-        if (flagged > 0)
-            await db.SaveChangesAsync(ct);
-    }
-
-    private sealed record FolderCandidate(string Folder, SweepRow Representative, ExternalCoverArtQuery Query);
+    private sealed record FolderCandidate(
+        string Folder, SweepRow Representative, ExternalCoverArtQuery Query, List<int> SongIds);
 
     private sealed record SweepRow(
         int Id, Guid OwnerUserId, string SourcePath, string DestinationPath, bool SourceReleased,
         string? Album, string? AlbumArtist, string? MusicBrainzReleaseId, string? MusicBrainzReleaseGroupId,
-        string? SpotifyId);
+        string? SpotifyId, bool HasCoverArt);
 }

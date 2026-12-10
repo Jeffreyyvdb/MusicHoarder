@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SVGAttributes } from 'svelte/elements';
-  import { cn } from '#lib/utils.ts';
+  import { clsx } from 'clsx';
 
   /**
    * The vinyl-disc mark — the same drawing as static/icon.svg, which is the favicon and (via the
@@ -13,6 +13,7 @@
    * name is next to it or in the page title.
    */
   let { class: className, ...rest }: { class?: string } & SVGAttributes<SVGSVGElement> = $props();
+  const hasSize = $derived(/(?:^|\s)(?:size-|w-|h-)/.test(className ?? ''));
 </script>
 
 <svg
@@ -20,7 +21,7 @@
   fill="none"
   aria-hidden="true"
   focusable="false"
-  class={cn('block size-7 shrink-0', className)}
+  class={clsx('block shrink-0', !hasSize && 'size-7', className)}
   {...rest}
 >
   <rect width="180" height="180" rx="36" class="fill-foreground" />
