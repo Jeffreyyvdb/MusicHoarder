@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -2459,18 +2458,37 @@ public class EnrichmentOrchestratorTests
     }
 
     [Fact]
-    public async Task ProcessSong_MultipleProviders_CompletesFasterThanSerialSum()
+    public async Task ProcessSong_MultipleProviders_RunConcurrently()
     {
         await using var db = CreateDb();
         var song = AddPendingSong(db, artist: "Daft Punk", title: "One More Time");
         await db.SaveChangesAsync();
 
-        const int providerDelayMs = 200;
+        // Each provider waits until all three are running at once. Only concurrent execution gets
+        // there; run one after another, the first waits out the timeout alone. No wall-clock bound,
+        // so a slow CI runner cannot fail it.
+        const int providerCount = 3;
+        var arrived = 0;
+        var waitedAlone = false;
+        var allRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task WaitForAllProviders(CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref arrived) == providerCount) allRunning.TrySetResult();
+            try
+            {
+                await allRunning.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            }
+            catch (TimeoutException)
+            {
+                // Serial execution: fall through so the assertion below reports it.
+                waitedAlone = true;
+            }
+        }
         var acoustId = new StubEnrichmentProvider("AcoustID", 100,
             canHandle: _ => true,
             enrich: async (_, ct) =>
             {
-                await Task.Delay(providerDelayMs, ct);
+                await WaitForAllProviders(ct);
                 return new ProviderMatched(new EnrichmentProviderResult(
                     "Daft Punk", "Daft Punk", "One More Time", null, null,
                     "mb-1", null, null, "ac-1", null, "AcoustID", 0.90, [], EnrichmentStatus.Matched));
@@ -2479,7 +2497,7 @@ public class EnrichmentOrchestratorTests
             canHandle: _ => true,
             enrich: async (_, ct) =>
             {
-                await Task.Delay(providerDelayMs, ct);
+                await WaitForAllProviders(ct);
                 return new ProviderMatched(new EnrichmentProviderResult(
                     "Daft Punk", "Daft Punk", "One More Time", 2000, null,
                     null, null, "sp-1", null, null, "SpotifyAPI", 0.90, [], EnrichmentStatus.Matched));
@@ -2488,7 +2506,7 @@ public class EnrichmentOrchestratorTests
             canHandle: _ => true,
             enrich: async (_, ct) =>
             {
-                await Task.Delay(providerDelayMs, ct);
+                await WaitForAllProviders(ct);
                 return new ProviderMatched(new EnrichmentProviderResult(
                     "Daft Punk", "Daft Punk", "One More Time", 2000, null,
                     null, null, null, null, null, "Deezer", 0.90, [], EnrichmentStatus.Matched));
@@ -2499,14 +2517,10 @@ public class EnrichmentOrchestratorTests
         opts.Value.EnableDeezerProvider = true;
         var orchestrator = CreateOrchestratorWithProviders(db, [acoustId, spotify, deezer], opts);
 
-        var sw = Stopwatch.StartNew();
         var outcome = await orchestrator.ProcessSongAsync(song.Id);
-        sw.Stop();
 
         Assert.Equal(EnrichmentOutcome.Matched, outcome);
-        // Three 200ms providers would take >= 600ms serially; concurrent execution should stay well below that.
-        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500),
-            $"Expected concurrent provider execution under 500ms (serial sum 600ms), actual: {sw.Elapsed.TotalMilliseconds:F1}ms");
+        Assert.False(waitedAlone, $"Expected all {providerCount} providers to run at the same time, but they ran one after another.");
     }
 
     [Fact]
