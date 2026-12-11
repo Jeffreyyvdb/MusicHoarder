@@ -27,4 +27,3 @@ vite.config.ts.timestamp-*
 
 # Playwright CLI artifacts
 .playwright-cli
-/src/routes/glass-surfaces-fixture/
