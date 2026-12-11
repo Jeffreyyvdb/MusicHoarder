@@ -49,8 +49,15 @@ class FakeDevice {
   state() {
     const { loadId, seq, trail, upcoming, status, position, ended } = this;
     return {
-      loadId, seq, trail: [...trail], upcoming: [...upcoming], status, position, ended,
-      index: trail.length - 1, duration: 200
+      loadId,
+      seq,
+      trail: [...trail],
+      upcoming: [...upcoming],
+      status,
+      position,
+      ended,
+      index: trail.length - 1,
+      duration: 200
     };
   }
   report() {

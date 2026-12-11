@@ -154,6 +154,19 @@ build number the workflow's run number, which always grows. `ITSAppUsesNonExempt
 false in `Info.plist`, so TestFlight asks no export-compliance question, and the plugin package
 carries the privacy manifest App Store Connect asks for (`UserDefaults`, reason `CA92.1`).
 
+#### Verifying TestFlight builds
+
+Each `iOS TestFlight` run exports one signed `.ipa` (`musichoarder-<version>-<build>.ipa`), verifies
+its App Group and push entitlements, writes a `SHA256SUMS` file (attached as the
+`musichoarder-ios-checksums-<version>-<run-id>-<run-attempt>` workflow run artifact), and records a
+GitHub build provenance attestation for that exact `.ipa` before uploading it to App Store Connect
+with `xcrun altool`. To verify an exported `.ipa` against `SHA256SUMS` and its GitHub attestation:
+
+```bash
+shasum -a 256 -c SHA256SUMS
+gh attestation verify musichoarder-<version>-<build>.ipa --owner Jeffreyyvdb
+```
+
 ### Android
 
 You need a JDK (21) and the Android SDK; Android Studio brings both.

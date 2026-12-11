@@ -19,9 +19,13 @@
     fetchSpotifyLikedSongs,
     fetchSpotifyPlaylists,
     fetchSpotifyCredentials,
+    fetchWishlistSources,
     addWishlistSource,
+    setWishlistSourceAutoSync,
+    removeWishlistSource,
     type SpotifyApiTrack,
-    type SpotifyApiPlaylist
+    type SpotifyApiPlaylist,
+    type WishlistSource
   } from '#lib/api-client.ts';
   import {
     Music2,
@@ -121,7 +125,7 @@
   );
   // A link to a playlist this account doesn't have (or no longer has): back to the grid.
   $effect(() => {
-    if (playlistParam && playlistsLoaded && !selectedPlaylist) {
+    if (playlistParam && playlistsLoaded && !playlistsError && !selectedPlaylist) {
       untrack(() => void replaceUrl(PLAYLISTS_HREF, { reset: true }));
     }
   });
@@ -140,6 +144,26 @@
   let wishlistAutoSync = $state(false);
   let addingLiked = $state(false);
   let addingPlaylistId = $state<string | null>(null);
+  let wishlistSources = $state<WishlistSource[]>([]);
+
+  const playlistSourcesBySpotifyId = $derived.by(() => {
+    const map = new Map<string, WishlistSource>();
+    for (const source of wishlistSources) {
+      if (source.sourceType === 'Playlist' && source.spotifyPlaylistId) {
+        map.set(source.spotifyPlaylistId, source);
+      }
+    }
+    return map;
+  });
+
+  async function loadWishlistSources() {
+    try {
+      const result = await fetchWishlistSources();
+      wishlistSources = result.sources;
+    } catch {
+      // Non-fatal: the Spotify views still work if wishlist sources fail to load.
+    }
+  }
 
   async function addLikedToWishlist() {
     addingLiked = true;
@@ -160,15 +184,53 @@
   async function addPlaylistToWishlist(playlist: SpotifyApiPlaylist) {
     addingPlaylistId = playlist.spotifyId;
     try {
-      await addWishlistSource('Playlist', {
+      const res = await addWishlistSource('Playlist', {
         playlistId: playlist.spotifyId,
         autoSync: wishlistAutoSync
       });
+      const created: WishlistSource = {
+        id: res.sourceId,
+        sourceType: 'Playlist',
+        spotifyPlaylistId: playlist.spotifyId,
+        provider: 'spotify',
+        name: playlist.name,
+        imageUrl: playlist.imageUrl ?? null,
+        autoSync: wishlistAutoSync,
+        createdAtUtc: new Date().toISOString(),
+        itemCount: playlist.trackCount
+      };
+      wishlistSources = [
+        ...wishlistSources.filter(
+          (s) => !(s.sourceType === 'Playlist' && s.spotifyPlaylistId === playlist.spotifyId)
+        ),
+        created
+      ];
       toast.success(`Adding “${playlist.name}” to your wishlist — tracks will appear shortly.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to add playlist to wishlist');
     } finally {
       addingPlaylistId = null;
+    }
+  }
+
+  async function togglePlaylistAutoSync(source: WishlistSource, autoSync: boolean) {
+    try {
+      const res = await setWishlistSourceAutoSync(source.id, autoSync);
+      wishlistSources = wishlistSources.map((s) =>
+        s.id === source.id ? { ...s, autoSync: res.autoSync } : s
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update auto-sync');
+    }
+  }
+
+  async function removePlaylistFromWishlist(playlist: SpotifyApiPlaylist, source: WishlistSource) {
+    try {
+      await removeWishlistSource(source.id);
+      wishlistSources = wishlistSources.filter((s) => s.id !== source.id);
+      toast.success(`Removed “${playlist.name}” from your wishlist.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to remove playlist from wishlist');
     }
   }
 
@@ -291,11 +353,11 @@
         seen.add(p.spotifyId);
         return true;
       });
+      playlistsLoaded = true;
     } catch (err) {
       playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
     } finally {
       isLoadingPlaylists = false;
-      playlistsLoaded = true;
     }
   }
 
@@ -307,7 +369,12 @@
     untrack(() => void loadLikedSongs(0));
   });
   $effect(() => {
-    if (status?.connected) untrack(() => void loadPlaylists());
+    if (status?.connected) {
+      untrack(() => {
+        void loadPlaylists();
+        void loadWishlistSources();
+      });
+    }
   });
 
   async function handleConnect() {
@@ -343,6 +410,9 @@
           }
           likedSongs = [];
           playlists = [];
+          playlistsLoaded = false;
+          playlistsError = null;
+          wishlistSources = [];
           expandedLikedMatchIds = new Set();
           if (playlistParam) void replaceUrl('/spotify');
         }
@@ -596,9 +666,23 @@
   </div>
 {:else if playlistParam}
   {#if selectedPlaylist}
-    <PlaylistDetailView playlist={selectedPlaylist} backHref={PLAYLISTS_HREF} />
+    {@const selectedWishlistSource =
+      playlistSourcesBySpotifyId.get(selectedPlaylist.spotifyId) ?? null}
+    <PlaylistDetailView
+      playlist={selectedPlaylist}
+      backHref={PLAYLISTS_HREF}
+      wishlistSource={selectedWishlistSource}
+      isAdding={addingPlaylistId === selectedPlaylist.spotifyId}
+      onAddToWishlist={() => addPlaylistToWishlist(selectedPlaylist)}
+      onToggleAutoSync={selectedWishlistSource
+        ? (autoSync) => togglePlaylistAutoSync(selectedWishlistSource, autoSync)
+        : undefined}
+      onRemoveFromWishlist={selectedWishlistSource
+        ? () => removePlaylistFromWishlist(selectedPlaylist, selectedWishlistSource)
+        : undefined}
+    />
   {:else}
-    <!-- A pushed playlist whose list is still loading (a deep link or a reload). -->
+    <!-- A pushed playlist whose list is still loading or failed to load (a deep link or a reload). -->
     <div class="flex min-h-0 flex-1 flex-col">
       <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
         <PageToolbarV2
@@ -606,7 +690,18 @@
           largeTitle={false}
           back={{ label: 'Spotify', href: PLAYLISTS_HREF }}
         />
-        <TrackListSkeleton />
+        {#if playlistsError}
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load playlist"
+            detail={playlistsError}
+            retrying={isLoadingPlaylists}
+            announceChannel="spotify-playlists-error"
+            onRetry={loadPlaylists}
+          />
+        {:else}
+          <TrackListSkeleton />
+        {/if}
       </ScrollArea>
     </div>
   {/if}
@@ -760,6 +855,8 @@
                 coverUrl={playlist.imageUrl}
                 href="{PLAYLISTS_HREF}&playlist={encodeURIComponent(playlist.spotifyId)}"
                 onOpen={() => (gridScrollTop = scroller?.scrollTop ?? 0)}
+                completed={playlistSourcesBySpotifyId.has(playlist.spotifyId)}
+                completedLabel="In wishlist"
                 onAction={() => addPlaylistToWishlist(playlist)}
                 actionAriaLabel="Add “{playlist.name}” to the wishlist"
                 actionTitle="Add to wishlist"
