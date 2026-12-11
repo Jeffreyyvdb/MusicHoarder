@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Bell, BellOff, Share } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -22,8 +23,10 @@
     userId: string;
     status?: PushState | null;
     onchange?: (state: PushState) => void;
+    /** Invoked when focus was inside this banner right before dismissal or completion unmounts it. */
+    onFocusLeave?: () => void;
   };
-  const { userId, status: externalStatus = undefined, onchange }: Props = $props();
+  const { userId, status: externalStatus = undefined, onchange, onFocusLeave }: Props = $props();
 
   // Blocked notifications are unblocked where they were blocked: the phone's settings for the
   // app, the browser's for a site.
@@ -32,8 +35,18 @@
   let localStatus = $state<PushState | null>(null);
   let working = $state(false);
   let dismissed = $state(false);
+  let sectionRef = $state<HTMLDivElement | null>(null);
 
   const effectiveStatus = $derived(externalStatus !== undefined ? externalStatus : localStatus);
+
+  function hasFocusWithin(): boolean {
+    return Boolean(
+      typeof document !== 'undefined' &&
+      sectionRef &&
+      document.activeElement &&
+      sectionRef.contains(document.activeElement)
+    );
+  }
 
   $effect(() => {
     // Re-read dismissal whenever userId or effectiveStatus changes (e.g. after re-enabling
@@ -54,15 +67,25 @@
   });
 
   async function turnOn() {
+    if (working) return;
     working = true;
     try {
       const next = await enablePush(userId);
+      const shouldMoveFocus = hasFocusWithin();
       if (externalStatus === undefined) localStatus = next;
       if (next === 'on') {
         clearPushAskDismissed(userId);
         dismissed = false;
       }
       onchange?.(next);
+      if (shouldMoveFocus) {
+        if (next === 'denied') {
+          await tick();
+          sectionRef?.querySelector<HTMLElement>('button')?.focus();
+        } else if (next !== 'off' && next !== 'install') {
+          onFocusLeave?.();
+        }
+      }
       if (next === 'on') toast.success('Notifications are on');
       else if (next === 'denied') toast.error(`Notifications are blocked. ${unblockHint}`);
       else if (next === 'unavailable') toast.error('Notifications are turned off.');
@@ -74,13 +97,20 @@
   }
 
   function notNow() {
+    const shouldMoveFocus = hasFocusWithin();
     dismissed = true;
     dismissPushAsk(userId);
+    if (shouldMoveFocus) {
+      onFocusLeave?.();
+    }
   }
 </script>
 
 {#if effectiveStatus === 'off' && !dismissed}
-  <GroupedList.Section footer="MusicHoarder tells you when someone sends you a message or a song.">
+  <GroupedList.Section
+    bind:ref={sectionRef}
+    footer="MusicHoarder tells you when someone sends you a message or a song."
+  >
     <GroupedList.Row icon={Bell} label="Turn on notifications">
       {#snippet trailing()}
         <div class="flex items-center gap-1">
@@ -91,7 +121,7 @@
             variant="gray"
             class="text-primary h-11 rounded-full md:h-8"
             onclick={turnOn}
-            disabled={working}
+            busy={working}
           >
             Turn on
           </Button>
@@ -100,7 +130,7 @@
     </GroupedList.Row>
   </GroupedList.Section>
 {:else if effectiveStatus === 'install' && !dismissed}
-  <GroupedList.Section>
+  <GroupedList.Section bind:ref={sectionRef}>
     <GroupedList.Row
       icon={Share}
       label="Get notified on this iPhone"
@@ -114,7 +144,7 @@
     </GroupedList.Row>
   </GroupedList.Section>
 {:else if effectiveStatus === 'denied' && !dismissed}
-  <GroupedList.Section>
+  <GroupedList.Section bind:ref={sectionRef}>
     <GroupedList.Row icon={BellOff} label="Notifications are blocked" sublabel={unblockHint}>
       {#snippet trailing()}
         <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}

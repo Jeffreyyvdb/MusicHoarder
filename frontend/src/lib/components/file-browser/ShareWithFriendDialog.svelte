@@ -6,7 +6,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Switch } from '#lib/components/ui/switch/index.ts';
+  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import {
     createFriendGrant,
@@ -122,8 +122,9 @@
       onRetry={() => void friendsResource.retry()}
     />
   {:else if friendsResource.isLoading || friendsResource.isIdle}
-    <div class="flex items-center justify-center py-8">
-      <Loader2 class="text-muted-foreground size-5 animate-spin" aria-label="Loading" />
+    <div role="status" class="flex items-center justify-center py-8">
+      <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
+      <span class="sr-only">Loading</span>
     </div>
   {:else if friends.length === 0}
     <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
@@ -153,27 +154,19 @@
         {@const covered = hasLibraryGrant(friend)}
         {@const viaArtist = !covered && Boolean(artistGrantOf(friend))}
         {@const shared = Boolean(albumGrantOf(friend))}
-        <GroupedList.Row
+        <SwitchRow
           label={friend.displayName ?? friend.email}
           sublabel={covered
             ? 'Already has your entire library'
             : viaArtist
               ? 'Already has this artist'
               : undefined}
-        >
-          {#snippet trailing()}
-            {#if busyId === friend.id}
-              <Loader2 class="text-muted-foreground size-5 animate-spin" aria-label="Saving" />
-            {:else}
-              <Switch
-                checked={covered || viaArtist || shared}
-                disabled={covered || viaArtist}
-                aria-label={`Share ${album} with ${friend.displayName ?? friend.email}`}
-                onCheckedChange={() => toggle(friend)}
-              />
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
+          checked={covered || viaArtist || shared}
+          disabled={covered || viaArtist}
+          busy={busyId === friend.id}
+          ariaLabel={`Share ${album} with ${friend.displayName ?? friend.email}`}
+          onCheckedChange={() => toggle(friend)}
+        />
       {/each}
     </GroupedList.Section>
   {/if}

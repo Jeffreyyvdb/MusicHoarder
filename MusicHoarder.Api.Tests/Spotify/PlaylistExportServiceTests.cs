@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,6 +8,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
@@ -339,6 +341,301 @@ public class PlaylistExportServiceTests
         Assert.False(await db.ExportedPlaylists.IgnoreQueryFilters().AnyAsync());
     }
 
+    [Fact]
+    public async Task RunExport_DoesNotBlockLibraryPlaylistExporter_WhileSpotifyFetchIsInFlight()
+    {
+        using var temp = new TempDir();
+        var dbName = Guid.NewGuid().ToString("N");
+        var scopeFactory = new PerScopeInMemoryDbFactory(dbName);
+
+        var playlistsDir = Path.Combine(temp.Root, "Playlists");
+        Directory.CreateDirectory(playlistsDir);
+        var staleFile = Path.Combine(playlistsDir, "ToDelete.m3u8");
+        await File.WriteAllTextAsync(staleFile, "#EXTM3U\n");
+
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            Subscribe(seedDb, ExportedPlaylistKind.Playlist, "pl1", "Spotify Mix");
+            var localPlaylist = new Playlist
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                Name = "Local Mix",
+                ExportToLibrary = true,
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow,
+            };
+            localPlaylist.Entries.Add(new PlaylistEntry { SongId = 1, Position = 0, AddedAtUtc = DateTime.UtcNow });
+            seedDb.Playlists.Add(localPlaylist);
+            await seedDb.SaveChangesAsync();
+        }
+
+        var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFetchFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new BlockingStubApi(
+            playlists: new SpotifyPlaylistsResponse([new SpotifyPlaylistItem("pl1", "Spotify Mix", null, null, 1, "me")]),
+            tracksForAsync: async (_, ct) =>
+            {
+                fetchStarted.TrySetResult();
+                await allowFetchFinish.Task.WaitAsync(ct);
+                return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
+            });
+
+        var exportService = CreateService(scopeFactory, api, temp.Root);
+        var libraryExporter = CreateLibraryExporter(scopeFactory, temp.Root);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var exportTask = exportService.RunExportAsync(cts.Token);
+
+        await fetchStarted.Task.WaitAsync(cts.Token);
+
+        // Overlapping Spotify export trigger still returns Ran=false immediately (Gate remains held).
+        var overlap = await exportService.RunExportAsync(cts.Token);
+        Assert.False(overlap.Ran);
+
+        // Interactive delete and local library export both acquire PlaylistFolder.Lock and complete
+        // while the Spotify fetch is still blocked.
+        await libraryExporter.RemoveFileAsync(staleFile, cts.Token);
+        Assert.False(File.Exists(staleFile));
+
+        var localResult = await libraryExporter.RunAsync(cts.Token);
+        Assert.Equal(1, localResult.Written);
+        Assert.True(File.Exists(Path.Combine(playlistsDir, "Local Mix.m3u8")));
+        Assert.False(exportTask.IsCompleted);
+
+        allowFetchFinish.TrySetResult();
+        var exportResult = await exportTask.WaitAsync(cts.Token);
+        Assert.True(exportResult.Ran);
+        Assert.Equal(1, exportResult.PlaylistsWritten);
+        Assert.True(File.Exists(Path.Combine(playlistsDir, "Spotify Mix.m3u8")));
+    }
+
+    [Fact]
+    public async Task RunExport_AndLibraryPlaylistExporter_NeverClaimSameFileName_WhenConcurrentWithSameName()
+    {
+        using var temp = new TempDir();
+        var dbName = Guid.NewGuid().ToString("N");
+        var scopeFactory = new PerScopeInMemoryDbFactory(dbName);
+
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            SeedBuilt(seedDb, 2, "sp:2", "Artist B", "Second", Path.Combine(temp.Root, "Artist B", "Album", "02 - Second.flac"));
+            Subscribe(seedDb, ExportedPlaylistKind.Playlist, "sp123456", "Chill");
+            var localPlaylist = new Playlist
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                Name = "Chill",
+                ExportToLibrary = true,
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow,
+            };
+            localPlaylist.Entries.Add(new PlaylistEntry { SongId = 2, Position = 0, AddedAtUtc = DateTime.UtcNow });
+            seedDb.Playlists.Add(localPlaylist);
+            await seedDb.SaveChangesAsync();
+        }
+
+        var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFetchFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new BlockingStubApi(
+            playlists: new SpotifyPlaylistsResponse([new SpotifyPlaylistItem("sp123456", "Chill", null, null, 1, "me")]),
+            tracksForAsync: async (_, ct) =>
+            {
+                fetchStarted.TrySetResult();
+                await allowFetchFinish.Task.WaitAsync(ct);
+                return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
+            });
+
+        var exportService = CreateService(scopeFactory, api, temp.Root);
+        var libraryExporter = CreateLibraryExporter(scopeFactory, temp.Root);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var exportTask = exportService.RunExportAsync(cts.Token);
+        await fetchStarted.Task.WaitAsync(cts.Token);
+
+        // Local playlist exporter runs while Spotify export is preparing and claims "Chill.m3u8".
+        var localResult = await libraryExporter.RunAsync(cts.Token);
+        Assert.Equal(1, localResult.Written);
+
+        // Spotify export resumes and commits under PlaylistFolder.Lock, reloading reserved local names.
+        allowFetchFinish.TrySetResult();
+        var exportResult = await exportTask.WaitAsync(cts.Token);
+        Assert.True(exportResult.Ran);
+        Assert.Equal(1, exportResult.PlaylistsWritten);
+
+        await using var verifyDb = scopeFactory.CreateDb();
+        var localRow = await verifyDb.Playlists.IgnoreQueryFilters().SingleAsync(cts.Token);
+        var spotifyRow = await verifyDb.ExportedPlaylists.IgnoreQueryFilters().SingleAsync(cts.Token);
+
+        Assert.NotNull(localRow.ExportFilePath);
+        Assert.False(string.IsNullOrWhiteSpace(spotifyRow.FilePath));
+        Assert.NotEqual(localRow.ExportFilePath, spotifyRow.FilePath, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("Chill.m3u8", Path.GetFileName(localRow.ExportFilePath));
+        Assert.Equal("Chill (sp1234).m3u8", Path.GetFileName(spotifyRow.FilePath));
+        Assert.True(File.Exists(localRow.ExportFilePath));
+        Assert.True(File.Exists(spotifyRow.FilePath));
+        Assert.Contains("02 - Second.flac", await File.ReadAllTextAsync(localRow.ExportFilePath!, cts.Token));
+        Assert.Contains("01 - First.flac", await File.ReadAllTextAsync(spotifyRow.FilePath, cts.Token));
+    }
+
+    [Fact]
+    public async Task RunExport_DoesNotRecreateRowOrOrphanFile_WhenUnsubscribedDuringFetch()
+    {
+        using var temp = new TempDir();
+        var dbName = Guid.NewGuid().ToString("N");
+        var scopeFactory = new PerScopeInMemoryDbFactory(dbName);
+        var playlistsDir = Path.Combine(temp.Root, "Playlists");
+        Directory.CreateDirectory(playlistsDir);
+        var existingFile = Path.Combine(playlistsDir, "My Mix.m3u8");
+        await File.WriteAllTextAsync(existingFile, "#EXTM3U\n");
+
+        int subId;
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            var row = new ExportedPlaylist
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                Kind = ExportedPlaylistKind.Playlist,
+                SpotifyPlaylistId = "pl1",
+                Name = "My Mix",
+                FilePath = existingFile,
+                UpdatedAtUtc = DateTime.UtcNow,
+            };
+            seedDb.ExportedPlaylists.Add(row);
+            await seedDb.SaveChangesAsync();
+            subId = row.Id;
+        }
+
+        var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFetchFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new BlockingStubApi(
+            playlists: new SpotifyPlaylistsResponse([new SpotifyPlaylistItem("pl1", "My Mix", null, null, 1, "me")]),
+            tracksForAsync: async (_, ct) =>
+            {
+                fetchStarted.TrySetResult();
+                await allowFetchFinish.Task.WaitAsync(ct);
+                return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
+            });
+
+        var exportService = CreateService(scopeFactory, api, temp.Root);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var exportTask = exportService.RunExportAsync(cts.Token);
+        await fetchStarted.Task.WaitAsync(cts.Token);
+
+        // Unsubscribe while Spotify tracks are still being fetched.
+        var removed = await exportService.UnsubscribeAsync(subId, cts.Token);
+        Assert.True(removed);
+        Assert.False(File.Exists(existingFile));
+
+        allowFetchFinish.TrySetResult();
+        var result = await exportTask.WaitAsync(cts.Token);
+
+        Assert.True(result.Ran);
+        Assert.Equal(0, result.PlaylistsWritten);
+        Assert.Empty(result.Playlists);
+        Assert.False(File.Exists(existingFile));
+        Assert.Empty(Directory.EnumerateFiles(playlistsDir));
+
+        await using var verifyDb = scopeFactory.CreateDb();
+        Assert.False(await verifyDb.ExportedPlaylists.IgnoreQueryFilters().AnyAsync(cts.Token));
+    }
+
+    [Fact]
+    public async Task RunExport_HoldsPlaylistFolderLockOnlyDuringCommit_NotDuringSpotifyOrMatching()
+    {
+        using var temp = new TempDir();
+        var dbName = Guid.NewGuid().ToString("N");
+        var scopeFactory = new PerScopeInMemoryDbFactory(dbName);
+
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            Subscribe(seedDb, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
+            Subscribe(seedDb, ExportedPlaylistKind.Playlist, "pl2", "Unlisted Mix");
+            await seedDb.SaveChangesAsync();
+        }
+
+        var lockAcquiredDuringGetPlaylists = false;
+        var lockAcquiredDuringConfirmPlaylist = false;
+        var lockAcquiredDuringFetchTracks = false;
+        var lockAcquiredDuringMatching = false;
+        var lockHeldDuringWrite = false;
+
+        static async Task<bool> CanAcquireFolderLockAsync(CancellationToken ct)
+        {
+            if (!await PlaylistFolder.Lock.WaitAsync(TimeSpan.FromSeconds(2), ct))
+                return false;
+            PlaylistFolder.Lock.Release();
+            return true;
+        }
+
+        var api = new BlockingStubApi(
+            getPlaylistsAsync: async ct =>
+            {
+                await Task.Delay(60, ct);
+                lockAcquiredDuringGetPlaylists = await CanAcquireFolderLockAsync(ct);
+                return new SpotifyPlaylistsResponse([new SpotifyPlaylistItem("pl1", "My Mix", null, null, 1, "me")]);
+            },
+            lookupAsync: async (id, ct) =>
+            {
+                await Task.Delay(60, ct);
+                lockAcquiredDuringConfirmPlaylist = await CanAcquireFolderLockAsync(ct);
+                return new SpotifyPlaylistLookupResult(
+                    true, new SpotifyPlaylistItem(id, "Unlisted Mix", null, null, 1, "me"), false, null);
+            },
+            tracksForAsync: async (_, ct) =>
+            {
+                await Task.Delay(60, ct);
+                lockAcquiredDuringFetchTracks = await CanAcquireFolderLockAsync(ct);
+                return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
+            });
+
+        var owner = new TestOwnerLookupService();
+        var innerComparison = new SpotifyLibraryComparisonService(
+            api, scopeFactory, owner,
+            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
+            NullLogger<SpotifyLibraryComparisonService>.Instance);
+
+        var comparison = new InterceptingComparisonService(innerComparison, async ct =>
+        {
+            await Task.Delay(60, ct);
+            lockAcquiredDuringMatching = await CanAcquireFolderLockAsync(ct);
+        });
+
+        var innerWriter = new M3uPlaylistWriter();
+        var writer = new InterceptingWriter(innerWriter, () =>
+        {
+            lockHeldDuringWrite = PlaylistFolder.Lock.CurrentCount == 0;
+        });
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            DestinationDirectory = temp.Root,
+            PlaylistsFolderName = "Playlists",
+        });
+
+        var exportService = new PlaylistExportService(
+            api, comparison, scopeFactory, owner, writer, options,
+            NullLogger<PlaylistExportService>.Instance);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var sw = Stopwatch.StartNew();
+        var result = await exportService.RunExportAsync(cts.Token);
+        sw.Stop();
+
+        Assert.True(result.Ran);
+        Assert.Equal(2, result.PlaylistsWritten);
+        Assert.True(lockAcquiredDuringGetPlaylists, "PlaylistFolder.Lock must not be held during GetPlaylistsAsync");
+        Assert.True(lockAcquiredDuringConfirmPlaylist, "PlaylistFolder.Lock must not be held during ConfirmPlaylistAsync");
+        Assert.True(lockAcquiredDuringFetchTracks, "PlaylistFolder.Lock must not be held during FetchTracksAsync");
+        Assert.True(lockAcquiredDuringMatching, "PlaylistFolder.Lock must not be held during ResolveEntriesAsync/UpsertMatchesForTracksAsync");
+        Assert.True(lockHeldDuringWrite, "PlaylistFolder.Lock must be held during M3uPlaylistWriter.WriteAsync");
+        Assert.True(sw.ElapsedMilliseconds >= 200);
+    }
+
     #region Helpers
 
     private static SpotifyTrackItem Track(string id, string artist, string title) =>
@@ -408,9 +705,11 @@ public class PlaylistExportServiceTests
         });
     }
 
-    internal static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot)
+    internal static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot) =>
+        CreateService(new TestScopeFactory(db), api, destinationRoot);
+
+    private static PlaylistExportService CreateService(IServiceScopeFactory scopeFactory, ISpotifyApiService api, string destinationRoot)
     {
-        var scopeFactory = new TestScopeFactory(db);
         var owner = new TestOwnerLookupService();
         var comparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
@@ -426,6 +725,18 @@ public class PlaylistExportServiceTests
             api, comparison, scopeFactory, owner, new M3uPlaylistWriter(), options,
             NullLogger<PlaylistExportService>.Instance);
     }
+
+    private static LibraryPlaylistExporter CreateLibraryExporter(IServiceScopeFactory scopeFactory, string destinationRoot) =>
+        new(
+            scopeFactory,
+            new TestOwnerLookupService(),
+            new M3uPlaylistWriter(),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            {
+                DestinationDirectory = destinationRoot,
+                PlaylistsFolderName = "Playlists",
+            }),
+            NullLogger<LibraryPlaylistExporter>.Instance);
 
     internal sealed class StubApi(
         SpotifyLikedSongsResponse liked,
@@ -501,6 +812,88 @@ public class PlaylistExportServiceTests
     private sealed class NoOpTrackSyncEnqueuer : ITrackSyncEnqueuer
     {
         public void TryEnqueue(int songId, Guid ownerUserId) { }
+    }
+
+    private sealed class PerScopeInMemoryDbFactory(string dbName) : IServiceScopeFactory
+    {
+        private readonly DbContextOptions<MusicHoarderDbContext> _options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .Options;
+
+        public MusicHoarderDbContext CreateDb() => new(_options);
+
+        public IServiceScope CreateScope() => new OwnedDbScope(CreateDb());
+
+        private sealed class OwnedDbScope(MusicHoarderDbContext db) : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
+            public void Dispose() => db.Dispose();
+        }
+    }
+
+    private sealed class BlockingStubApi(
+        SpotifyPlaylistsResponse? playlists = null,
+        Func<CancellationToken, Task<SpotifyPlaylistsResponse>>? getPlaylistsAsync = null,
+        Func<string, CancellationToken, Task<SpotifyPlaylistLookupResult>>? lookupAsync = null,
+        Func<string, CancellationToken, Task<SpotifyPlaylistTracksResponse>>? tracksForAsync = null) : ISpotifyApiService
+    {
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default) =>
+            Task.FromResult(new SpotifyLikedSongsResponse(0, offset, limit, []));
+
+        public Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default) =>
+            getPlaylistsAsync is not null
+                ? getPlaylistsAsync(ct)
+                : Task.FromResult(playlists ?? new SpotifyPlaylistsResponse([]));
+
+        public async Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default)
+        {
+            var src = tracksForAsync is not null
+                ? await tracksForAsync(playlistId, ct)
+                : new SpotifyPlaylistTracksResponse(0, 0, 50, []);
+            var items = src.Items.Skip(offset).Take(limit).ToList();
+            return new SpotifyPlaylistTracksResponse(src.Total, offset, limit, items);
+        }
+
+        public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default) =>
+            lookupAsync is not null
+                ? lookupAsync(playlistId, ct)
+                : Task.FromResult(new SpotifyPlaylistLookupResult(false, null, true, "not found"));
+    }
+
+    private sealed class InterceptingComparisonService(
+        ISpotifyLibraryComparisonService inner,
+        Func<CancellationToken, Task> onUpsertAsync) : ISpotifyLibraryComparisonService
+    {
+        public async Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
+            IReadOnlyList<SpotifyTrackItem> tracks, string source, CancellationToken ct = default)
+        {
+            await onUpsertAsync(ct);
+            return await inner.UpsertMatchesForTracksAsync(tracks, source, ct);
+        }
+
+        public Task<SpotifyComparisonResponse> CompareAsync(int offset = 0, int limit = 50, ComparisonMatchStatus? matchStatus = null, CancellationToken ct = default) =>
+            inner.CompareAsync(offset, limit, matchStatus, ct);
+
+        public Task<SpotifyComparisonSummaryResponse> GetSummaryAsync(CancellationToken ct = default) =>
+            inner.GetSummaryAsync(ct);
+
+        public Task<IReadOnlyList<SpotifyTrackItem>> AttachLibraryMatchesAsync(IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct = default) =>
+            inner.AttachLibraryMatchesAsync(tracks, ct);
+
+        public Task SyncLikedSongsMatchesAsync(CancellationToken ct = default) =>
+            inner.SyncLikedSongsMatchesAsync(ct);
+    }
+
+    private sealed class InterceptingWriter(IM3uPlaylistWriter inner, Action onWrite) : IM3uPlaylistWriter
+    {
+        public Task WriteAsync(string playlistFilePath, string playlistsDirectory, IReadOnlyList<M3uEntry> entries, CancellationToken ct = default)
+        {
+            onWrite();
+            return inner.WriteAsync(playlistFilePath, playlistsDirectory, entries, ct);
+        }
     }
 
     #endregion

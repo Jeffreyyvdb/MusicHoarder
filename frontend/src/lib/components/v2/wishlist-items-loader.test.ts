@@ -563,6 +563,38 @@ describe('createWishlistItemsLoader', () => {
     expect(total).toBe(250);
     expect(loadingMoreUser).toBe(false);
     expect(loadMoreUserError).toBe('Gateway timeout');
-    expect(onErrorAnnounce).toHaveBeenCalledWith('Gateway timeout');
+    expect(onErrorAnnounce).toHaveBeenCalledWith('Gateway timeout', 'user');
+  });
+
+  it('passes albumfill source to onErrorAnnounce on albumfill loadMore failure and omits source on loadItems failure', async () => {
+    const onErrorAnnounce = vi.fn();
+
+    const loader = createWishlistItemsLoader<'All'>({
+      getFilter: () => 'All',
+      isAdmin: () => true,
+      getItems: () => [],
+      getTotal: () => 0,
+      getAlbumFillItems: () => [makeItem(101)],
+      getAlbumFillTotal: () => 10,
+      fetchPage: (_status, _offset, _limit, source) =>
+        Promise.reject(
+          new Error(source === 'albumfill' ? 'Album fill unavailable' : 'Initial load failed')
+        ),
+      hasRequestsInFlight: () => false,
+      isPermissionError: () => false,
+      onLoadingChange: vi.fn(),
+      onErrorChange: vi.fn(),
+      onLoadingMoreChange: vi.fn(),
+      onLoadMoreErrorChange: vi.fn(),
+      onSuccess: vi.fn(),
+      onAppendPage: vi.fn(),
+      onErrorAnnounce
+    });
+
+    await loader.loadMore('albumfill');
+    expect(onErrorAnnounce).toHaveBeenLastCalledWith('Album fill unavailable', 'albumfill');
+
+    await loader.loadItems(false);
+    expect(onErrorAnnounce).toHaveBeenLastCalledWith('Initial load failed');
   });
 });

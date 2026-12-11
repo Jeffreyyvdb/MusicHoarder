@@ -50,7 +50,7 @@ export interface WishlistItemsLoaderDeps<TFilter extends string> {
     total: number,
     failedCount?: number
   ) => void;
-  onErrorAnnounce: (message: string) => void;
+  onErrorAnnounce: (message: string, source?: WishlistPageSource) => void;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -245,7 +245,7 @@ export function createWishlistItemsLoader<TFilter extends string>(
       if (seq !== reqSeq || loadMoreInFlight[source] !== controller || isAbortError(err)) return;
       const message = err instanceof Error ? err.message : 'Failed to load more tracks';
       deps.onLoadMoreErrorChange(source, message);
-      deps.onErrorAnnounce(message);
+      deps.onErrorAnnounce(message, source);
     } finally {
       if (loadMoreInFlight[source] === controller) loadMoreInFlight[source] = null;
       if (seq === reqSeq && loadMoreInFlight[source] === null) {
