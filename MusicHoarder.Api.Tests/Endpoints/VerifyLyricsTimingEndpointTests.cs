@@ -185,7 +185,7 @@ public class VerifyLyricsTimingEndpointTests : IDisposable
             => throw new InvalidOperationException("the timing check never transcribes a whole song");
 
         public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
+            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
         {
             ClipCalls++;
