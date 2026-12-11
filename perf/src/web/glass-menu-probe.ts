@@ -385,15 +385,15 @@ async function scrolls(page: Page, run: Run): Promise<void> {
   const A = content('a')
   await page.click(trigger('a'))
   await isOpen(page, A)
-  const frosted = await until(page, (s) => document.querySelector(s)?.hasAttribute('data-glass-off'), A)
-  const listed = await until(page, (s) => window.__probe.shown(document.querySelector(`${s} [data-glass-list]`)), A)
-  check(`${run} (5): the menu opens as a plain frosted list`, frosted && listed)
+  const own = await page.evaluate((s) => {
+    const el = document.querySelector(s)!
+    const style = getComputedStyle(el)
+    return { glass: el.hasAttribute('data-mh-glass-menu') || !!el.querySelector('canvas'), backdrop: style.backdropFilter, background: style.backgroundColor }
+  }, A)
+  check(`${run} (5): the menu opens in the app's own look, as with the theme off (no glass, no frost)`, !own.glass && own.backdrop === 'none' && own.background === 'rgb(255, 255, 255)', JSON.stringify(own))
   await shot(page, run, 'open')
-  await recordClose(page, A)
   await page.keyboard.press('Escape')
-  await gone(page, A)
-  const order = await closeOrder(page)
-  check(`${run} (5): bits-ui waits for the frosted list's fade before it unmounts`, order === 'ending, held, faded, left', order)
+  check(`${run} (5): Escape closes it`, await gone(page, A))
   const t = await triggerGlass(page, trigger('outline'))
   check(`${run} (5): a Button trigger keeps its own look, with no glass on it`, !t.anchor && !t.ready && !t.painted, JSON.stringify(t))
   await page.click(trigger('a'))

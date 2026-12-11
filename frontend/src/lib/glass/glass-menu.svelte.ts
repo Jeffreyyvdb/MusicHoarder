@@ -10,8 +10,8 @@
  *   writes `data-starting-style`, `data-ending-style` and `data-side`);
  * - bits-ui keeps closing content mounted only for animations on the content element itself
  *   (`getAnimations()` without `subtree`), so the content runs a hold of its own while it closes and
- *   finishes it the moment the library releases its `data-glass-hold` span. Without WebGL2 the
- *   content fades itself out instead, so bits-ui waits for the frosted list's fade;
+ *   finishes it the moment the library releases its `data-glass-hold` span. If the engine is lost
+ *   later, the content fades itself out instead, so bits-ui waits for the frosted list's fade;
  * - checkbox and radio items, labels and separators are marked `data-glass-item`, the library's
  *   own marker, so they arrive in the queue with the menu items.
  */
@@ -52,9 +52,6 @@ const QUEUED = [
   .map((s) => `${s}:not([data-glass-item])`)
   .join(',');
 
-/** Every control that opens a menu: the menu's glass is drawn on it, and it has none of its own. */
-export const GLASS_MENU_TRIGGER = '[data-slot=dropdown-menu-trigger]';
-
 /**
  * A trigger with no surface of its own (a ghost or link Button: a ⋯ in a row, an icon in a
  * toolbar) stays as it is at rest. Its glass shows only while its menu is out, to carry the list
@@ -68,6 +65,18 @@ const anchors = new WeakMap<GlassPopup, HTMLElement>();
 
 export type GlassMenu = { readonly popup: GlassPopup; readonly on: boolean };
 
+let webgl2: boolean | undefined;
+/**
+ * Whether WebGL2 starts here (a blocklisted GPU has the API and no context). Without it a menu
+ * keeps the app's own look, as every other surface does, rather than the library's frosted one.
+ */
+function hasWebGL2(): boolean {
+  if (webgl2 !== undefined) return webgl2;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return (webgl2 = !!gl);
+}
+
 const KEY = Symbol('mh-glass-menu');
 
 /** The menu root: one glass popup shared by its trigger and its content. */
@@ -78,7 +87,7 @@ export function provideGlassMenu(): void {
       return popup.current;
     },
     get on() {
-      return glassActive();
+      return glassActive() && hasWebGL2();
     }
   });
 }
