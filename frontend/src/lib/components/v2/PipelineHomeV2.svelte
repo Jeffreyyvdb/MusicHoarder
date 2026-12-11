@@ -24,7 +24,6 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
-  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import {
@@ -46,19 +45,18 @@
   import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
   import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
+  import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import PipelineConfirmDialog from '#lib/components/pipeline/PipelineConfirmDialog.svelte';
   import {
-    pipelineOverlay,
-    JOB_CONFIRM_COPY,
-    type JobConfirm,
-    type StageKey
-  } from '#lib/stores/pipeline-overlay.svelte.ts';
+    createPipelineConfirm,
+    usePipelineStateAnnouncements
+  } from '#lib/components/pipeline/pipeline-controls.svelte.ts';
   import { page } from '$app/state';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { inboxCounts, publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
-  import { pipelineStateAnnouncement, type PipelineCoarseState } from '#lib/announcements.ts';
 
   // The pipeline's home: what is running and how to hold it, what the library looks like, where
   // each stage stands, what is waiting for a decision, and what just happened. On a phone it is
@@ -532,22 +530,7 @@
   );
 
   // Announce coarse pipeline state changes and figure-load errors without speaking per-second ETA ticks.
-  const coarseState = $derived<PipelineCoarseState>(
-    anyFlowing ? 'running' : anyPaused ? 'paused' : 'idle'
-  );
-  let previousCoarseState: PipelineCoarseState | null = null;
-  $effect(() => {
-    const next = coarseState;
-    const message = pipelineStateAnnouncement(previousCoarseState, next);
-    previousCoarseState = next;
-    if (message) {
-      liveAnnouncer.announce(message, {
-        politeness: 'polite',
-        channel: 'pipeline-status',
-        throttleMs: 1000
-      });
-    }
-  });
+  usePipelineStateAnnouncements();
 
   let hadLoadError = false;
   $effect(() => {
@@ -561,32 +544,7 @@
     hadLoadError = failed;
   });
 
-  let confirmOpen = $state(false);
-  let confirmKind = $state<JobConfirm>('stop');
-  const confirmCopy = $derived(JOB_CONFIRM_COPY[confirmKind]);
-
-  function ask(kind: JobConfirm) {
-    confirmKind = kind;
-    confirmOpen = true;
-  }
-
-  function requestStop() {
-    if (pipelineOverlay.needsConfirm('stop')) ask('stop');
-    else void pipelineOverlay.cancelRunning();
-  }
-
-  function togglePause(j: JobRow) {
-    if (!j.paused && j.key === 'build' && pipelineOverlay.needsConfirm('pause-build'))
-      ask('pause-build');
-    else void pipelineOverlay.setStagePaused(j.key, !j.paused);
-  }
-
-  function confirmAction() {
-    // Closed before the request starts rather than after the Action's own close.
-    confirmOpen = false;
-    if (confirmKind === 'stop') void pipelineOverlay.cancelRunning();
-    else void pipelineOverlay.setStagePaused('build', true);
-  }
+  const confirm = createPipelineConfirm();
 
   type NeedRow = {
     id: 'review' | 'dupes' | 'ai';
@@ -831,7 +789,7 @@
                     variant="gray"
                     size="sm"
                     class="relative h-8 rounded-full px-3 text-[13px] pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
-                    onclick={() => togglePause(j)}
+                    onclick={() => confirm.togglePause(j.key)}
                     disabled={j.busy}
                     aria-label={j.paused
                       ? `Resume ${j.label.toLowerCase()}`
@@ -853,7 +811,7 @@
           {#if !isDemo && pipelineOverlay.canStop}
             <!-- Destructive, last in its group; confirms while the build runs (needsConfirm). -->
             <GroupedList.Row
-              onclick={requestStop}
+              onclick={confirm.requestStop}
               disabled={pipelineOverlay.cancelling}
               destructive
               label={pipelineOverlay.cancelling ? 'Stopping…' : 'Stop all'}
@@ -1248,17 +1206,4 @@
   </ScrollArea>
 </div>
 
-<AlertDialog.Root bind:open={confirmOpen}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>{confirmCopy.title}</AlertDialog.Title>
-      <AlertDialog.Description>{confirmCopy.description}</AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={confirmAction}
-        >{confirmCopy.action}</AlertDialog.Action
-      >
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+<PipelineConfirmDialog {confirm} />
