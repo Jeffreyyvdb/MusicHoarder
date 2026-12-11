@@ -514,7 +514,7 @@
             <button
               {...props}
               type="button"
-              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden md:text-[13px]"
+              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             >
               <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
               <span>{LIBRARY_SORT_LABELS[sort]}</span>
@@ -639,10 +639,10 @@
               >
                 {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
                 <div class="min-w-0 flex-1">
-                  <p class="text-body truncate font-semibold md:text-[15px]">{item.title}</p>
+                  <p class="text-body truncate font-semibold md:text-[0.9375rem]">{item.title}</p>
                   <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-                    <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
+                    <span class="text-footnote text-muted-foreground md:text-nav truncate">
                       {item.subtitle}
                     </span>
                     {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
@@ -701,8 +701,8 @@
               >
                 {@render collectionArt(item, 'list')}
                 <div class="min-w-0 flex-1">
-                  <p class="text-body truncate font-medium md:text-[15px]">{item.title}</p>
-                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
+                  <p class="text-body truncate font-medium md:text-[0.9375rem]">{item.title}</p>
+                  <p class="text-footnote text-muted-foreground md:text-nav mt-0.5 truncate">
                     {item.subtitle}
                   </p>
                 </div>
@@ -769,9 +769,9 @@
                   {/if}
                 </div>
                 <div class="min-w-0 px-0.5">
-                  <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+                  <p class="text-subheadline md:text-nav truncate font-semibold">{item.title}</p>
                   <p
-                    class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
+                    class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-xs"
                   >
                     <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
                     <span class="truncate">{item.subtitle}</span>
@@ -812,8 +812,8 @@
               >
                 {@render collectionArt(item, 'grid')}
                 <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
-                  <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
-                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
+                  <p class="text-subheadline md:text-nav truncate font-semibold">{item.title}</p>
+                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-xs">
                     {item.subtitle}
                   </p>
                 </div>

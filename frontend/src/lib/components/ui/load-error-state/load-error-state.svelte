@@ -134,9 +134,9 @@
     >
       <TriangleAlert class="size-5" strokeWidth={2} />
     </span>
-    <h2 class="text-headline text-foreground md:text-[15px]">{title}</h2>
+    <h2 class="text-headline text-foreground md:text-[0.9375rem]">{title}</h2>
     {#if detail}
-      <p class="text-subheadline text-muted-foreground max-w-sm text-balance md:text-[13px]">
+      <p class="text-subheadline text-muted-foreground md:text-nav max-w-sm text-balance">
         {detail}
       </p>
     {/if}

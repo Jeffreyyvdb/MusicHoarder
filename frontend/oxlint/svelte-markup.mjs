@@ -9,12 +9,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
+  hasPxFontSize,
   hasTailwindV3Utility,
   hasTokenOpacity,
   isSidewaysWithoutY,
   matchInFilterMessage,
   OPACITY_EXEMPT_FILE,
   opacityMessage,
+  pxFontSizeMessage,
   sidewaysMessage,
   substringSearchMessage,
   TAILWIND_V3_EXEMPT_PREFIX,
@@ -148,12 +150,20 @@ function lineColumn(source, offset) {
 export function checkSvelteMarkup(path, source) {
   const relPath = relative('.', path);
   const opacity = relPath !== OPACITY_EXEMPT_FILE && /\/[\d[]/.test(source);
+  const pxFontSize = /text-\[[^\]]*px/.test(source);
   const tailwindV3 =
     !relPath.startsWith(TAILWIND_V3_EXEMPT_PREFIX) &&
     (/bg-gradient-to-/.test(source) || /![a-z-]/.test(source));
   const search = /matchesQuery|LowerCase/.test(source);
   const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
-  if (!opacity && !tailwindV3 && !search && !emptyStateError && !/overflow-x-/.test(source))
+  if (
+    !opacity &&
+    !pxFontSize &&
+    !tailwindV3 &&
+    !search &&
+    !emptyStateError &&
+    !/overflow-x-/.test(source)
+  )
     return [];
   const { fragment } = parse(source, { modern: true });
   const problems = [];
@@ -173,6 +183,8 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: local(sideways-scroller): ${sidewaysMessage}`);
     if (opacity && hasTokenOpacity(text))
       problems.push(`${path}:${line}:${column}: local(no-class-opacity): ${opacityMessage}`);
+    if (pxFontSize && inClassContext && hasPxFontSize(text))
+      problems.push(`${path}:${line}:${column}: local(no-px-font-size): ${pxFontSizeMessage}`);
     if (tailwindV3 && inClassContext && hasTailwindV3Utility(text))
       problems.push(
         `${path}:${line}:${column}: local(no-tailwind-v3-utilities): ${tailwindV3Message}`

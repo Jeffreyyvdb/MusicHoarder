@@ -249,7 +249,7 @@
       >
         <h2
           bind:this={heroTitleEl}
-          class="text-title-2 max-w-full text-balance md:text-[28px] md:leading-tight"
+          class="text-title-2 md:text-title-1 max-w-full text-balance md:leading-tight"
         >
           {album.title}
         </h2>

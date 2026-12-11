@@ -35,7 +35,7 @@
   // where a tablet still has a finger): the controls grow to 44px, the text links grow their hit
   // area with padding rather than their type.
   const link =
-    'text-muted-foreground hover:text-foreground hidden text-[13px] transition-colors md:inline-flex md:items-center md:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-1';
+    'text-muted-foreground hover:text-foreground hidden text-nav transition-colors md:inline-flex md:items-center md:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-1';
 </script>
 
 <!-- The page's own navigation bar, floating over the content as it scrolls: the one piece of glass
@@ -46,17 +46,17 @@
 >
   <nav
     aria-label="Main"
-    class="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-3 px-4 md:h-12 md:px-10"
+    class="mx-auto flex min-h-14 max-w-[1200px] flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-1 md:min-h-12 md:px-10"
   >
     <a
       href="/"
-      class="flex min-h-11 min-w-0 items-center gap-2 text-[17px] font-semibold tracking-tight md:text-[15px]"
+      class="text-body flex min-h-11 shrink-0 items-center gap-2 font-semibold tracking-tight md:text-[0.9375rem]"
     >
       <BrandMark class="size-7 shrink-0 md:size-6" />
       <span class="truncate">MusicHoarder</span>
     </a>
 
-    <div class="flex shrink-0 items-center gap-1 md:gap-6">
+    <div class="flex flex-wrap items-center gap-x-1 gap-y-1 md:gap-x-6">
       {#each sections as section (section.id)}
         <a href={sectionHref(section.id)} class={link}>{section.label}</a>
       {/each}
@@ -70,7 +70,12 @@
       </a>
       <ThemeToggle class="hidden md:inline-flex pointer-coarse:size-11" />
       {#if !signedIn}
-        <PublicButton variant="ghost" size="sm" href="/login" class="h-11 rounded-full px-3 md:h-7">
+        <PublicButton
+          variant="ghost"
+          size="sm"
+          href="/login"
+          class="min-h-11 rounded-full px-3 md:h-auto md:min-h-7 md:py-1"
+        >
           Sign in
         </PublicButton>
       {/if}
@@ -78,7 +83,7 @@
         size="sm"
         onclick={cta.activate}
         busy={cta.busy}
-        class="h-11 rounded-full px-4 md:h-7 md:px-3"
+        class="min-h-11 rounded-full px-4 md:h-auto md:min-h-7 md:px-3 md:py-1"
       >
         <span class="sm:hidden">{cta.shortLabel}</span>
         <span class="hidden sm:inline">{cta.label}</span>

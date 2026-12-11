@@ -397,7 +397,7 @@
     onclick={() => (issueFilter = null)}
     aria-label="Clear the issue filter {label}"
     title={issueFilter ?? undefined}
-    class="bg-primary/12 text-primary focus-ring relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
+    class="bg-primary/12 text-primary focus-ring relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
   >
     <span>{label}</span>
     <X class="size-3" aria-hidden="true" />
@@ -450,7 +450,7 @@
           />
         {:else if isLoading}
           <div
-            class="text-muted-foreground text-body flex items-center justify-center gap-2 py-10 md:text-[13px]"
+            class="text-muted-foreground text-body md:text-nav flex items-center justify-center gap-2 py-10"
           >
             <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading quality rollups…
           </div>
@@ -510,9 +510,7 @@
             </div>
 
             {#if lib.graded === 0}
-              <div
-                class="bg-card text-muted-foreground rounded-xl px-4 py-10 text-center text-[13px]"
-              >
+              <div class="bg-card text-muted-foreground text-nav rounded-xl px-4 py-10 text-center">
                 {#if admin}
                   Nothing graded yet. Use <span class="text-foreground font-medium"
                     >Re-grade library</span

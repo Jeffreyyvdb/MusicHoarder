@@ -72,7 +72,7 @@
       icon={TriangleAlert}
       iconClass="bg-destructive/12 text-destructive-text"
     >
-      <span class="text-subheadline md:text-[12.5px]">
+      <span class="text-subheadline md:text-nav-sm">
         {#if run.lastError.code === 'out_of_credits'}
           AI quality grading is paused — your OpenRouter account is out of credits. Add credits at
           <a

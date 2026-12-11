@@ -76,7 +76,7 @@
   <div class="flex gap-2">
     <!-- The value axis: one round tick at the top, 0 at the baseline. -->
     <div
-      class="text-caption-2 text-muted-foreground flex h-32 w-7 shrink-0 flex-col justify-between text-right tabular-nums md:text-[11px]"
+      class="text-caption-2 text-muted-foreground md:text-nav-xs flex h-32 w-7 shrink-0 flex-col justify-between text-right tabular-nums"
       aria-hidden="true"
     >
       <span class="-translate-y-1/2">{top.toLocaleString()}</span>
@@ -131,7 +131,7 @@
   </div>
 
   <div
-    class="text-caption-2 text-muted-foreground relative ml-9 h-4 md:text-[11px]"
+    class="text-caption-2 text-muted-foreground md:text-nav-xs relative ml-9 h-4"
     aria-hidden="true"
   >
     {#each ticks as t (t.i)}

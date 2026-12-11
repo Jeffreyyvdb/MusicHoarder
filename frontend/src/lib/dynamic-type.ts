@@ -26,19 +26,40 @@ export const DYNAMIC_TYPE_CHANGE = 'mh:dynamic-type-change';
 const MIN_SCALE = 0.82;
 const MAX_SCALE = 2;
 const BODY_PX = 17;
+const ROOT_PX = 16;
 
-/** The current scale (1 on the server, off iOS, or before it has been measured). */
-export function dynamicTypeScale(): number {
+function rootFontScale(): number {
   if (typeof document === 'undefined') return 1;
-  const raw = getComputedStyle(document.documentElement).getPropertyValue('--mh-dt');
-  const scale = parseFloat(raw);
-  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return Number.isFinite(rootPx) && rootPx > 0 ? rootPx / ROOT_PX : 1;
 }
 
-/** Clamp a measured body size (px) to the scale app.css multiplies by. Exported for tests. */
-export function scaleForBodySize(px: number): number {
+/**
+ * The current effective text scale `(rootPx / 16) * mhDt` (1 on the server or at default 16px
+ * root with `--mh-dt: 1`). Reflects both desktop/Android browser font-size scaling (`rem`) and
+ * iOS Dynamic Type (`--mh-dt`).
+ */
+export function dynamicTypeScale(): number {
+  if (typeof document === 'undefined') return 1;
+  const style = getComputedStyle(document.documentElement);
+  const rootPx = parseFloat(style.fontSize);
+  const rootScale = Number.isFinite(rootPx) && rootPx > 0 ? rootPx / ROOT_PX : 1;
+  const raw = style.getPropertyValue('--mh-dt');
+  const mhDt = parseFloat(raw);
+  const dt = Number.isFinite(mhDt) && mhDt > 0 ? mhDt : 1;
+  return Math.round(rootScale * dt * 1000) / 1000;
+}
+
+/**
+ * Clamp a measured body size (px) to the target Dynamic Type scale, then normalize against the
+ * root font ratio (`rootPx / 16`) so `rem * --mh-dt` never double-scales if WebKit also scales
+ * root `rem`. Exported for tests.
+ */
+export function scaleForBodySize(px: number, rootPx = ROOT_PX): number {
   if (!Number.isFinite(px) || px <= 0) return 1;
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, px / BODY_PX));
+  const rootScale = Number.isFinite(rootPx) && rootPx > 0 ? rootPx / ROOT_PX : 1;
+  const target = Math.min(MAX_SCALE, Math.max(MIN_SCALE, px / BODY_PX));
+  const scale = target / rootScale;
   return Math.round(scale * 1000) / 1000;
 }
 
@@ -67,11 +88,14 @@ export function installDynamicType(): () => void {
 
   let current = dynamicTypeScale();
   const measure = (): void => {
-    const next = scaleForBodySize(parseFloat(getComputedStyle(probe).fontSize));
-    root.style.setProperty('--mh-dt', String(next));
-    if (next !== current) {
-      current = next;
-      window.dispatchEvent(new CustomEvent(DYNAMIC_TYPE_CHANGE, { detail: next }));
+    const rootPx = parseFloat(getComputedStyle(root).fontSize);
+    const rootScale = rootFontScale();
+    const nextDt = scaleForBodySize(parseFloat(getComputedStyle(probe).fontSize), rootPx);
+    root.style.setProperty('--mh-dt', String(nextDt));
+    const effective = Math.round(rootScale * nextDt * 1000) / 1000;
+    if (effective !== current) {
+      current = effective;
+      window.dispatchEvent(new CustomEvent(DYNAMIC_TYPE_CHANGE, { detail: effective }));
     }
   };
   const onVisibility = (): void => {

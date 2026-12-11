@@ -237,7 +237,7 @@
             {#each rollup as r (r.label)}
               <div class="min-w-0 px-4 py-3.5">
                 <div class={cn('text-lg font-semibold tabular-nums', r.tone)}>{r.value}</div>
-                <div class="text-muted-foreground truncate text-[12px]">{r.label}</div>
+                <div class="text-muted-foreground truncate text-xs">{r.label}</div>
               </div>
             {/each}
           </div>

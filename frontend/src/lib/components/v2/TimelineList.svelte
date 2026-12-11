@@ -101,7 +101,7 @@
             </span>
           {/if}
         </div>
-        <div class="text-foreground text-subheadline mt-1 break-words md:text-[13px]">
+        <div class="text-foreground text-subheadline md:text-nav mt-1 break-words">
           {ev.description}
         </div>
         {#if ev.searchQuery}

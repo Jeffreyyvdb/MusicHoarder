@@ -10,16 +10,16 @@
 
 <section class="bg-background px-4 pt-14 pb-16 md:px-10 md:pt-24 md:pb-24">
   <div class="mx-auto max-w-[1200px] text-center">
-    <p class="text-muted-foreground text-[17px] leading-[22px] font-semibold md:text-[19px]">
+    <p class="text-muted-foreground text-body leading-[22px] font-semibold md:text-[1.1875rem]">
       Self-hosted · Open source · Free
     </p>
     <h1
-      class="mx-auto mt-3 max-w-[960px] text-[clamp(44px,7.4vw,92px)] leading-[1.02] font-bold tracking-[-0.035em] text-balance"
+      class="mx-auto mt-3 max-w-[960px] text-[2.75rem] leading-[1.02] font-bold tracking-[-0.035em] text-balance md:text-[4.25rem] lg:text-[5.75rem]"
     >
       Point it at the mess. Get back a library.
     </h1>
     <p
-      class="text-muted-foreground mx-auto mt-6 max-w-[720px] text-[19px] leading-[1.45] text-pretty md:text-[24px]"
+      class="text-muted-foreground mx-auto mt-6 max-w-[720px] text-[1.1875rem] leading-[1.45] text-pretty md:text-2xl"
     >
       MusicHoarder identifies every track by its sound, fixes the tags and builds a clean library on
       your own disk — then plays it in an app that feels at home on your iPhone, your Android phone
@@ -32,7 +32,7 @@
         href={githubUrl}
         target="_blank"
         rel="noopener noreferrer"
-        class="text-primary inline-flex min-h-11 items-center text-[17px] font-medium hover:underline"
+        class="text-primary text-body inline-flex min-h-11 items-center font-medium hover:underline"
       >
         View on GitHub
         <ChevronRight class="size-4" aria-hidden="true" />
@@ -51,7 +51,7 @@
       />
     </div>
 
-    <p class="text-muted-foreground mt-6 text-[13px] leading-[18px]">
+    <p class="text-muted-foreground text-nav mt-6 leading-[18px]">
       Runs on your hardware · Your originals stay read-only · Plain files on disk
     </p>
   </div>

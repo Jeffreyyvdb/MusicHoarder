@@ -87,7 +87,7 @@
         onclick={() => onquote?.(quoted.id)}
       >
         <span
-          class="text-caption-2 text-muted-foreground flex items-center gap-1 px-1 md:text-[11px]"
+          class="text-caption-2 text-muted-foreground md:text-nav-xs flex items-center gap-1 px-1"
         >
           <Reply class="size-3" aria-hidden="true" />{caption}
         </span>
@@ -165,7 +165,7 @@
     {#if lastOfRun}
       <time
         datetime={message.createdAtUtc}
-        class="text-caption-2 text-muted-foreground mt-1 px-1 tabular-nums md:text-[11px]"
+        class="text-caption-2 text-muted-foreground md:text-nav-xs mt-1 px-1 tabular-nums"
       >
         {timeLabel(message.createdAtUtc)}
       </time>

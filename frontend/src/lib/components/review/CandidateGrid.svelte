@@ -107,12 +107,12 @@
 {:else if loading && candidates.length === 0}
   <!-- The empty answer's box, so "no matches" lands without moving the field diff below. -->
   <div
-    class="text-muted-foreground bg-muted flex items-center gap-2 rounded-md px-3.5 py-4 text-[12.5px]"
+    class="text-muted-foreground bg-muted text-nav-sm flex items-center gap-2 rounded-md px-3.5 py-4"
   >
     <Spinner class="size-4" /> Loading candidates…
   </div>
 {:else if candidates.length === 0}
-  <div class="text-muted-foreground bg-muted rounded-md px-3.5 py-4 text-[12.5px]">
+  <div class="text-muted-foreground bg-muted text-nav-sm rounded-md px-3.5 py-4">
     No fingerprint matches. Enter metadata manually below or skip this file.
   </div>
 {:else}
@@ -146,14 +146,14 @@
           )}
         >
           <div class="min-w-0 flex-1">
-            <div class="truncate text-[13px] font-medium">{c.title}</div>
+            <div class="text-nav truncate font-medium">{c.title}</div>
             <!-- The separators live in expressions: Svelte trims the whitespace a block starts
                with, which glued them to the previous word ("Koji Minami· Tokyo Rain"). -->
-            <div class="text-muted-foreground mt-0.5 truncate text-[11.5px]">
+            <div class="text-muted-foreground mt-0.5 truncate text-[0.71875rem]">
               {c.artist}{c.album ? ' · ' : ''}{#if c.album}<em class="italic">{c.album}</em
                 >{/if}{c.year ? ` · ${c.year}` : ''}
             </div>
-            <div class="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-[11px]">
+            <div class="text-muted-foreground text-nav-xs mt-1.5 flex items-center gap-1.5">
               <span
                 class="size-1.5 shrink-0 rounded-full"
                 style="background: {providerColor(c.source)}"
@@ -166,7 +166,7 @@
             {#if pct != null}
               <span
                 class={cn(
-                  'text-[14px] font-semibold tabular-nums',
+                  'text-sm font-semibold tabular-nums',
                   picked ? 'text-primary' : 'text-foreground'
                 )}>{pct}%</span
               >
@@ -174,7 +174,7 @@
             {#if picked}
               <!-- Seen, not spoken: the radio's "checked" already says it. -->
               <span
-                class="text-primary flex items-center gap-1 text-[11px] font-medium"
+                class="text-primary text-nav-xs flex items-center gap-1 font-medium"
                 aria-hidden="true"
               >
                 <Check class="size-3" strokeWidth={2.5} /> Picked

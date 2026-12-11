@@ -242,10 +242,10 @@
                 >
                   <Icon class="size-[18px]" aria-hidden="true" />
                 </span>
-                <span class="text-[13px] font-medium">{h.label}</span>
+                <span class="text-nav font-medium">{h.label}</span>
               </div>
-              <div class="text-[30px] leading-none font-semibold tabular-nums">{h.value}</div>
-              <div class="text-muted-foreground text-[12px]">{h.sub}</div>
+              <div class="text-3xl leading-none font-semibold tabular-nums">{h.value}</div>
+              <div class="text-muted-foreground text-xs">{h.sub}</div>
               {#if h.pct != null}{@render bar(h.pct)}{/if}
             </div>
           {/each}
@@ -277,7 +277,7 @@
             {#if data.wishlist.statusBreakdown.some((s) => s.count > 0)}
               <div class="flex flex-wrap gap-1.5 px-4 py-3">
                 {#each data.wishlist.statusBreakdown.filter((s) => s.count > 0) as s (s.status)}
-                  <Badge variant="secondary" class="text-footnote md:text-[11px]">
+                  <Badge variant="secondary" class="text-footnote md:text-nav-xs">
                     {s.status} <span class="font-semibold tabular-nums">{fmt(s.count)}</span>
                   </Badge>
                 {/each}

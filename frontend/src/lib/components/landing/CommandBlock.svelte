@@ -50,11 +50,11 @@
       <span class="block size-[9px] rounded-full" style="background:#febc2e"></span>
       <span class="block size-[9px] rounded-full" style="background:#28c840"></span>
     </span>
-    <span class="text-muted-foreground ml-1 font-mono text-[11px]">{label}</span>
+    <span class="text-muted-foreground text-nav-xs ml-1 font-mono">{label}</span>
     <button
       type="button"
       onclick={copy}
-      class="text-primary hover:bg-accent focus-visible:ring-ring relative ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 focus-visible:ring-2 focus-visible:outline-hidden"
+      class="text-primary hover:bg-accent focus-visible:ring-ring relative ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 focus-visible:ring-2 focus-visible:outline-hidden"
     >
       {#if copied}
         <Check class="size-3" aria-hidden="true" /> Copied
@@ -71,7 +71,7 @@
     tabindex="0"
     role="region"
     aria-label={`${label} command`}
-    class="text-muted-foreground focus-visible:ring-ring overflow-x-auto overflow-y-hidden px-4 py-3.5 font-mono text-[12.5px] leading-[1.7] focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset">{text}</pre>
+    class="text-muted-foreground focus-visible:ring-ring text-nav-sm overflow-x-auto overflow-y-hidden px-4 py-3.5 font-mono leading-[1.7] focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset">{text}</pre>
   <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
     {copied ? `Copied ${label} to clipboard` : copyFailed ? `Failed to copy ${label}` : ''}
   </span>

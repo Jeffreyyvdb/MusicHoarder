@@ -426,7 +426,7 @@
               {#snippet trailing()}
                 <span class="flex items-center gap-1.5">
                   <span
-                    class="text-footnote text-muted-foreground font-mono md:text-[11px]"
+                    class="text-footnote text-muted-foreground md:text-nav-xs font-mono"
                     title="Config hash">{s.configHash.slice(0, 8)}</span
                   >
                   <ChevronRight

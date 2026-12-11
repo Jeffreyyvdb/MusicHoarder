@@ -491,7 +491,7 @@
               />
               {#if message.id === seenId}
                 <p
-                  class="text-caption-2 text-muted-foreground px-5 pt-0.5 text-right md:px-8 md:text-[11px]"
+                  class="text-caption-2 text-muted-foreground md:text-nav-xs px-5 pt-0.5 text-right md:px-8"
                 >
                   Seen
                 </p>

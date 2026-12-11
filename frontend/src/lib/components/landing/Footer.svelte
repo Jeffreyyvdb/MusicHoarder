@@ -19,7 +19,7 @@
      pulled out by as much so the words sit where they did. -->
 <footer class="bg-background-grouped px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:px-10">
   <div
-    class="border-separator text-muted-foreground mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-3 border-t pt-5 text-[13px] leading-[18px] md:flex-row md:items-center"
+    class="border-separator text-muted-foreground text-nav mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-3 border-t pt-5 leading-[18px] md:flex-row md:items-center"
   >
     <p>
       © 2026 MusicHoarder · MIT licensed · self-hosted{version ? ` · v${version}` : ''}

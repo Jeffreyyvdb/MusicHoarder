@@ -305,7 +305,7 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    class="h-11 gap-1.5 rounded-full px-4 text-[15px] md:h-7 md:rounded-lg md:px-2.5 md:text-[12px]"
+                    class="text-subheadline h-11 gap-1.5 rounded-full px-4 md:h-7 md:rounded-lg md:px-2.5 md:text-xs"
                     busy={actingKey != null}
                     data-queue-focus="split"
                     onclick={() => split(credit.credit)}

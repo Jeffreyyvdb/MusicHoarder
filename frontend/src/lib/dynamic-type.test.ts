@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DYNAMIC_TYPE_CHANGE, installDynamicType, scaleForBodySize } from './dynamic-type';
+import {
+  DYNAMIC_TYPE_CHANGE,
+  dynamicTypeScale,
+  installDynamicType,
+  scaleForBodySize
+} from './dynamic-type';
 
 /**
  * The iOS text styles scale by --mh-dt, the ratio of the system body size to the default 17pt.
@@ -13,7 +18,15 @@ import { DYNAMIC_TYPE_CHANGE, installDynamicType, scaleForBodySize } from './dyn
 const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 
-function stubIos({ bodyPx, supportsFont = true }: { bodyPx: number; supportsFont?: boolean }) {
+function stubIos({
+  bodyPx,
+  rootPx = 16,
+  supportsFont = true
+}: {
+  bodyPx: number;
+  rootPx?: number;
+  supportsFont?: boolean;
+}) {
   const setProperty = vi.fn();
   const removeProperty = vi.fn();
   // A style that drops the system font keyword unless the engine "supports" it, as a CSSOM does.
@@ -37,13 +50,16 @@ function stubIos({ bodyPx, supportsFont = true }: { bodyPx: number; supportsFont
   const win = new EventTarget();
   const dispatch = vi.spyOn(win, 'dispatchEvent');
   let size = bodyPx;
+  let rootSize = rootPx;
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', { userAgent: IPHONE_UA, maxTouchPoints: 5 });
   vi.stubGlobal(
     'getComputedStyle',
     vi.fn((el: unknown) =>
-      el === probe ? { fontSize: `${size}px` } : { getPropertyValue: () => '' }
+      el === probe
+        ? { fontSize: `${size}px` }
+        : { fontSize: `${rootSize}px`, getPropertyValue: () => '' }
     )
   );
   vi.stubGlobal(
@@ -62,7 +78,8 @@ function stubIos({ bodyPx, supportsFont = true }: { bodyPx: number; supportsFont
     removeProperty,
     probe,
     dispatch,
-    setSize: (px: number) => (size = px)
+    setSize: (px: number) => (size = px),
+    setRootSize: (px: number) => (rootSize = px)
   };
 }
 
@@ -84,6 +101,51 @@ describe('scaleForBodySize', () => {
   it('falls back to 1 for an unreadable size', () => {
     expect(scaleForBodySize(NaN)).toBe(1);
     expect(scaleForBodySize(0)).toBe(1);
+  });
+
+  it('normalizes against rootPx / 16 to avoid double-scaling when root rem scales', () => {
+    expect(scaleForBodySize(25.5, 24)).toBe(1);
+    expect(scaleForBodySize(34, 32)).toBe(1);
+    expect(scaleForBodySize(53, 32)).toBe(1);
+    expect(scaleForBodySize(34, 24)).toBe(1.333);
+  });
+});
+
+describe('dynamicTypeScale', () => {
+  it('reflects desktop and Android root rem scaling when --mh-dt is unset', () => {
+    vi.stubGlobal('document', { documentElement: {} });
+    vi.stubGlobal(
+      'getComputedStyle',
+      vi.fn(() => ({ fontSize: '32px', getPropertyValue: () => '' }))
+    );
+    expect(dynamicTypeScale()).toBe(2);
+
+    vi.stubGlobal(
+      'getComputedStyle',
+      vi.fn(() => ({ fontSize: '24px', getPropertyValue: () => '' }))
+    );
+    expect(dynamicTypeScale()).toBe(1.5);
+
+    vi.stubGlobal(
+      'getComputedStyle',
+      vi.fn(() => ({ fontSize: '16px', getPropertyValue: () => '' }))
+    );
+    expect(dynamicTypeScale()).toBe(1);
+  });
+
+  it('multiplies root rem scale and --mh-dt to yield the effective scale', () => {
+    vi.stubGlobal('document', { documentElement: {} });
+    vi.stubGlobal(
+      'getComputedStyle',
+      vi.fn(() => ({ fontSize: '24px', getPropertyValue: () => '1' }))
+    );
+    expect(dynamicTypeScale()).toBe(1.5);
+
+    vi.stubGlobal(
+      'getComputedStyle',
+      vi.fn(() => ({ fontSize: '16px', getPropertyValue: () => '1.353' }))
+    );
+    expect(dynamicTypeScale()).toBe(1.353);
   });
 });
 
@@ -118,6 +180,12 @@ describe('installDynamicType', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', maxTouchPoints: 0 });
     installDynamicType()();
     expect(setProperty).not.toHaveBeenCalled();
+  });
+
+  it('normalizes --mh-dt against rootPx / 16 when both root font size and body scale', () => {
+    const { setProperty } = stubIos({ bodyPx: 25.5, rootPx: 24 });
+    installDynamicType()();
+    expect(setProperty).toHaveBeenCalledWith('--mh-dt', '1');
   });
 });
 
@@ -196,11 +264,59 @@ describe('app.html viewport and first-paint Dynamic Type', () => {
       },
       localStorage: { getItem: () => null },
       matchMedia: () => ({ matches: false }),
-      getComputedStyle: () => ({ fontSize: '53px' })
+      getComputedStyle: (el: unknown) =>
+        el === probe ? { fontSize: '53px' } : { fontSize: '16px' }
     });
 
     expect(setRootAttribute).toHaveBeenCalledWith('data-mh-installed', '');
     expect(setViewportAttribute).not.toHaveBeenCalled();
     expect(setProperty).toHaveBeenCalledWith('--mh-dt', '2');
+  });
+
+  it('divides --mh-dt by rootPx / 16 in app.html to avoid double-scaling on iOS', () => {
+    const scripts = extractInlineScripts(appHtml);
+    const bootScript = scripts[1];
+    expect(bootScript).toBeDefined();
+
+    const setProperty = vi.fn();
+    let probeFont = '';
+    const probe = {
+      style: {
+        cssText: '',
+        get font() {
+          return probeFont;
+        },
+        set font(v: string) {
+          probeFont = v;
+        }
+      },
+      remove: vi.fn()
+    };
+    const doc = {
+      documentElement: {
+        classList: { add: vi.fn(), toggle: vi.fn() },
+        style: { colorScheme: '', setProperty },
+        setAttribute: vi.fn(),
+        appendChild: vi.fn()
+      },
+      querySelector: vi.fn(() => ({ setAttribute: vi.fn() })),
+      createElement: vi.fn(() => probe),
+      write: vi.fn()
+    };
+
+    runInNewContext(bootScript!, {
+      document: doc,
+      navigator: {
+        userAgent: IPHONE_UA,
+        maxTouchPoints: 5,
+        standalone: false
+      },
+      localStorage: { getItem: () => null },
+      matchMedia: () => ({ matches: false }),
+      getComputedStyle: (el: unknown) =>
+        el === probe ? { fontSize: '25.5px' } : { fontSize: '24px' }
+    });
+
+    expect(setProperty).toHaveBeenCalledWith('--mh-dt', '1');
   });
 });

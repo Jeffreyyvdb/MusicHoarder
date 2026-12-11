@@ -349,7 +349,7 @@
 {/snippet}
 
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
-  <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:calc(10px_+_18px_*_var(--mh-dt,1))]">
+  <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:calc(10px_+_1.125rem_*_var(--mh-dt,1))]">
     <!-- No filters for an account the feed refuses: there is nothing for them to narrow. -->
     <PageToolbarV2
       title="History"

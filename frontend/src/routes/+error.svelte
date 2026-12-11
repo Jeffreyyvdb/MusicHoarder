@@ -62,12 +62,12 @@
     </p>
 
     {#if isUnreachable}
-      <p class="text-callout text-muted-foreground mt-3 md:text-[13px] md:leading-[1.6]">
+      <p class="text-callout text-muted-foreground md:text-nav mt-3 md:leading-[1.6]">
         This usually means the server is restarting (after an update, for instance). Give it a few
         seconds and try again — you do not need to sign in again.
       </p>
     {:else if isNotFound}
-      <p class="text-callout text-muted-foreground mt-3 md:text-[13px] md:leading-[1.6]">
+      <p class="text-callout text-muted-foreground md:text-nav mt-3 md:leading-[1.6]">
         {#if inApp}
           The link may be out of date. Your library is one tap away.
         {:else}

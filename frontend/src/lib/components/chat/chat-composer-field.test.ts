@@ -16,7 +16,7 @@ describe('ChatComposerField', () => {
     expect(body).toContain('data-surface="pill"');
     expect(body).toContain('maxlength="4000"');
     expect(body).toContain('autocapitalize="sentences"');
-    expect(body).toContain('text-[16px]');
+    expect(body).toContain('text-base');
     expect(body).toContain('bg-secondary');
     expect(body).toContain('focus-visible:ring-ring');
     expect(body).toContain('focus-visible:ring-2');
@@ -34,7 +34,7 @@ describe('ChatComposerField', () => {
     expect(body).toContain('data-surface="glass"');
     expect(body).toContain('bg-transparent');
     expect(body).toContain('focus-visible:ring-0');
-    expect(body).toContain('text-[16px]');
+    expect(body).toContain('text-base');
     expect(body).not.toContain('focus-visible:ring-ring');
   });
 
@@ -51,7 +51,7 @@ describe('ChatComposerField', () => {
     expect(body).toContain('bg-transparent');
     expect(body).toContain('focus-visible:ring-0');
     expect(body).toContain('rows="2"');
-    expect(body).toContain('text-[16px]');
+    expect(body).toContain('text-base');
     expect(body).not.toContain('focus-visible:ring-ring');
   });
 });

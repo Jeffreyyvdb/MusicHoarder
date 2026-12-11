@@ -136,7 +136,7 @@
             <Button
               variant="outline"
               size="sm"
-              class="h-11 gap-1.5 rounded-full px-4 text-[15px] md:h-7 md:rounded-lg md:px-2.5 md:text-[12px]"
+              class="text-subheadline h-11 gap-1.5 rounded-full px-4 md:h-7 md:rounded-lg md:px-2.5 md:text-xs"
               busy={reverting != null}
               data-queue-focus="revert"
               onclick={() => revert(action)}
@@ -149,7 +149,7 @@
               Revert
             </Button>
           {:else if !action.reverted}
-            <span class="text-footnote text-muted-foreground md:text-[11px]">Auto-heal</span>
+            <span class="text-footnote text-muted-foreground md:text-nav-xs">Auto-heal</span>
           {/if}
         {/snippet}
       </GroupedList.Row>

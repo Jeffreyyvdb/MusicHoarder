@@ -18,7 +18,7 @@
       height={1376}
       alt="The Pipeline dashboard: 20,192 source files, 18,530 in the library, 3,784 awaiting a decision and an average AI quality of 82.4, above the stage-by-stage conveyor and the queue of what needs you"
     />
-    <figcaption class="text-muted-foreground mt-4 text-center text-[15px] leading-[20px]">
+    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center leading-[20px]">
       The Pipeline shows the whole flow live: Scan, Fingerprint, Match, Decide, AI grade, Dedupe,
       Library.
     </figcaption>
@@ -38,11 +38,11 @@
     />
     <div class="text-center lg:text-left">
       <h3
-        class="text-[clamp(26px,3vw,34px)] leading-[1.12] font-bold tracking-[-0.025em] text-balance"
+        class="text-[1.625rem] leading-[1.12] font-bold tracking-[-0.025em] text-balance lg:text-[2.125rem]"
       >
         Every album, complete.
       </h3>
-      <p class="text-muted-foreground mt-4 text-[17px] leading-[1.5] text-pretty">
+      <p class="text-muted-foreground text-body mt-4 leading-[1.5] text-pretty">
         Each album is cross-checked against MusicBrainz, Spotify, Apple Music and Deezer, so its
         page lists every real track — and marks the ones you are missing, with one tap to go and get
         them.

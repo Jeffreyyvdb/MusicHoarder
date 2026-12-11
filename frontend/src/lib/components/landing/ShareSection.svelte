@@ -24,8 +24,8 @@
         alt="The Stats page: library, cover, lyrics and liked-to-library counts above the pipeline funnel, the Spotify wishlist journey, top artists and a format breakdown"
       />
       <figcaption class="mt-4 text-center">
-        <span class="block text-[19px] leading-[24px] font-semibold">Stats</span>
-        <span class="text-muted-foreground mt-1 block text-[15px] leading-[20px]">
+        <span class="block text-[1.1875rem] leading-[24px] font-semibold">Stats</span>
+        <span class="text-muted-foreground text-subheadline mt-1 block leading-[20px]">
           Your hoard at a glance, from the pipeline funnel to the format breakdown.
         </span>
       </figcaption>
@@ -39,8 +39,8 @@
         alt="The History feed: scans, cover art added, artists renamed and album splits healed, each with when it happened, filterable by kind and period"
       />
       <figcaption class="mt-4 text-center">
-        <span class="block text-[19px] leading-[24px] font-semibold">History</span>
-        <span class="text-muted-foreground mt-1 block text-[15px] leading-[20px]">
+        <span class="block text-[1.1875rem] leading-[24px] font-semibold">History</span>
+        <span class="text-muted-foreground text-subheadline mt-1 block leading-[20px]">
           Everything it acquired, fixed and wrote, and when.
         </span>
       </figcaption>

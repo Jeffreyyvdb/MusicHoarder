@@ -56,7 +56,7 @@
   {maxlength}
   {autocapitalize}
   class={cn(
-    'resize-none border-0 text-[16px] focus-visible:border-transparent md:text-sm',
+    'resize-none border-0 text-base focus-visible:border-transparent md:text-sm',
     surface === 'pill' &&
       'bg-secondary focus-visible:ring-ring max-h-40 min-h-11 min-w-0 flex-1 rounded-[18px] px-3 py-2.5 leading-6 focus-visible:ring-2 md:min-h-9 md:px-3 md:py-1.5',
     surface === 'glass' &&

@@ -382,7 +382,7 @@
                   {/if}
                   {#if c.subscribed && c.filePath}
                     <div
-                      class="text-footnote text-muted-foreground mt-1 truncate text-left font-mono [direction:rtl] md:text-[11px]"
+                      class="text-footnote text-muted-foreground md:text-nav-xs mt-1 truncate text-left font-mono [direction:rtl]"
                       title={c.filePath}
                     >
                       <bdi>{c.filePath}</bdi>
