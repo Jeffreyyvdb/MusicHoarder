@@ -542,11 +542,7 @@
     ::after {
       transition-duration: 0.01ms !important;
       animation-duration: 0.01ms !important;
-    }
-    .animate-spin,
-    .animate-pulse,
-    [data-loading] {
-      animation-duration: revert !important;
+      animation-iteration-count: 1 !important;
     }
     /* A crossfade between two static states is the substitute Reduce Motion asks for, not
        motion to remove. Without this the clamp turns it into a hard pop (e.g. the video backdrop
