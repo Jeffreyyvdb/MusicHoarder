@@ -388,7 +388,7 @@ async function scrolls(page: Page, run: Run): Promise<void> {
   const own = await page.evaluate((s) => {
     const el = document.querySelector(s)!
     const style = getComputedStyle(el)
-    return { glass: el.hasAttribute('data-mh-glass-menu') || !!el.querySelector('canvas'), backdrop: style.backdropFilter, background: style.backgroundColor }
+    return { glass: el.hasAttribute('data-glass-menu') || !!el.querySelector('canvas'), backdrop: style.backdropFilter, background: style.backgroundColor }
   }, A)
   check(`${run} (5): the menu opens in the app's own look, as with the theme off (no glass, no frost)`, !own.glass && own.backdrop === 'none' && own.background === 'rgb(255, 255, 255)', JSON.stringify(own))
   await shot(page, run, 'open')

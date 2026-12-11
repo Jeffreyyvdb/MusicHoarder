@@ -13,51 +13,12 @@
  */
 import type { Attachment } from 'svelte/attachments';
 import {
-  followGlass,
-  glass,
-  GLASS_CARD_OPTICS,
-  GLASS_PANE_DARK_OPTICS,
-  GLASS_PANE_OPTICS,
-  GLASS_TOAST_BLUR,
-  GLASS_TOAST_OPTICS,
-  GLASS_TOAST_TINT,
-  SURFACE_CARD,
-  type GlassLayerProps
+  glassPane as pane,
+  glassSheet as sheet,
+  glassSkip as skip,
+  glassToastList
 } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
-
-/**
- * GlassDialog's pane: a GlassCard in the glass of every surface that opens over the page. Dark
- * glass keeps the card's faint black outline on its very edge (17%), which the library leaves
- * private to GlassCard.
- */
-const PANE: GlassLayerProps = {
-  material: 'clear',
-  tint: SURFACE_CARD.tint,
-  blur: SURFACE_CARD.blur,
-  swell: false,
-  pull: false,
-  optics: {
-    ...GLASS_CARD_OPTICS,
-    ...GLASS_PANE_OPTICS,
-    dark: { tint: SURFACE_CARD.tint, outlineAlpha: 0.17, ...GLASS_PANE_DARK_OPTICS }
-  }
-};
-
-/**
- * A toast travels over a page that stays still (in as it arrives, back as a newer one comes, apart
- * as the stack opens, aside under a swipe), so its picture of the page has the room around it that
- * the library's GlassToast gives its own (SLACK in glass-toast.svelte.ts).
- */
-const TOAST: GlassLayerProps = {
-  material: 'clear',
-  tint: GLASS_TOAST_TINT,
-  blur: GLASS_TOAST_BLUR,
-  swell: false,
-  pull: false,
-  slack: { x: 96, y: 240, fixedWidth: true },
-  optics: { ...GLASS_TOAST_OPTICS, dark: { tint: GLASS_TOAST_TINT, ...GLASS_PANE_DARK_OPTICS } }
-};
 
 /** Whether the overlays are glass: for the classes a pane changes while they are. */
 export const glassOverlay = {
@@ -86,121 +47,20 @@ export const PANE_SHADOW_CLASS =
 
 /** Leaves an element out of every glass's picture of the page while the theme is on. */
 export function glassSkip(): Attachment<HTMLElement> {
-  return (el) => {
-    if (!glassActive()) return;
-    el.setAttribute('data-glass-skip', '');
-    return () => el.removeAttribute('data-glass-skip');
-  };
+  return (el) => (glassActive() ? skip()(el) : undefined);
 }
 
-/**
- * On a dialog's or an alert's content: the pane's glass. Command-Period cancels, as it does an
- * alert on Apple platforms: it is Escape, which bits-ui listens for on the document.
- */
+/** On a dialog's or an alert's content: the library's pane (GlassDialog's glass); Command-Period cancels. */
 export function glassPane(): Attachment<HTMLElement> {
-  return (el) => {
-    if (!glassActive()) return;
-    const undo = glass(PANE)(el);
-    el.setAttribute('data-glass-skip', '');
-    const cancel = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.key !== '.') return;
-      event.preventDefault();
-      el.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Escape',
-          code: 'Escape',
-          bubbles: true,
-          cancelable: true
-        })
-      );
-    };
-    el.addEventListener('keydown', cancel);
-    return () => {
-      el.removeEventListener('keydown', cancel);
-      el.removeAttribute('data-glass-skip');
-      undo?.();
-    };
-  };
+  return (el) => (glassActive() ? pane()(el) : undefined);
 }
 
-/**
- * On a bottom sheet's content. On a phone the sheet travels: it slides up from the bottom of the
- * screen, follows a finger that drags it down, springs back or slides away. CSS moves it, which
- * tells its glass nothing, so while it moves the glass follows it (`followGlass`, which does
- * nothing without WebGL2) and pictures the page where the sheet now is. (Room in the picture, as a
- * toast has, saves nothing here: the tab bar and the MiniPlayer are pinned to the screen under the
- * sheet, and glass over a pinned element pictures the page again as it moves anyway.) As a centred
- * dialog it only grows and fades about its middle, as the pane does.
- */
+/** On a bottom sheet's content: the pane, following the sheet while it slides or is dragged on a phone. */
 export function glassSheet(compact: () => boolean): Attachment<HTMLElement> {
-  return (el) => {
-    if (!glassActive()) return;
-    const undo = glass(PANE)(el);
-    el.setAttribute('data-glass-skip', '');
-    const follow = () => followGlass(el);
-    const drag = (event: PointerEvent) => event.buttons && follow();
-    if (compact()) {
-      el.addEventListener('animationstart', follow);
-      el.addEventListener('transitionrun', follow);
-      el.addEventListener('pointerdown', follow);
-      el.addEventListener('pointermove', drag);
-    }
-    return () => {
-      el.removeEventListener('animationstart', follow);
-      el.removeEventListener('transitionrun', follow);
-      el.removeEventListener('pointerdown', follow);
-      el.removeEventListener('pointermove', drag);
-      el.removeAttribute('data-glass-skip');
-      undo?.();
-    };
-  };
+  return (el) => (glassActive() ? sheet(compact)(el) : undefined);
 }
 
-/** The toasts that show: Sonner keeps the rest of its queue mounted, unseen, and they need no glass. */
-const SHOWN_TOAST = '[data-sonner-toast]:not([data-visible=false])';
-
-/**
- * On Sonner's list (`<Toaster {@attach glassToasts()}>`: Sonner spreads what it is not given by
- * name onto each `<ol>`): every toast that shows is glass for as long as it does. Sonner moves its
- * toasts with CSS (the stack's transitions, a swipe), which tells their glass nothing, so while
- * anything in the list moves, the glass follows its host (`followGlass`, which does nothing
- * without WebGL2). The list is left out of the page's picture: a dialog under it does not frost it in.
- */
+/** On Sonner's list: every toast that shows is a glass toast for as long as it does. */
 export function glassToasts(): Attachment<HTMLOListElement> {
-  return (list) => {
-    if (!glassActive()) return;
-    list.setAttribute('data-glass-skip', '');
-    const glassed = new Map<Element, () => void>();
-    const sync = () => {
-      for (const [toast, undo] of glassed) {
-        if (toast.parentElement === list && toast.matches(SHOWN_TOAST)) continue;
-        undo();
-        glassed.delete(toast);
-      }
-      for (const toast of list.querySelectorAll<HTMLElement>(`:scope > ${SHOWN_TOAST}`)) {
-        if (glassed.has(toast)) continue;
-        glassed.set(
-          toast,
-          $effect.root(() => glass(TOAST)(toast))
-        );
-      }
-      follow();
-    };
-    const follow = () => followGlass(list);
-    const drag = (event: PointerEvent) => event.buttons && follow();
-    const watch = new MutationObserver(sync);
-    watch.observe(list, { childList: true, subtree: true, attributeFilter: ['data-visible'] });
-    sync();
-    list.addEventListener('transitionrun', follow);
-    list.addEventListener('pointerdown', follow);
-    list.addEventListener('pointermove', drag);
-    return () => {
-      watch.disconnect();
-      list.removeEventListener('transitionrun', follow);
-      list.removeEventListener('pointerdown', follow);
-      list.removeEventListener('pointermove', drag);
-      for (const undo of glassed.values()) undo();
-      list.removeAttribute('data-glass-skip');
-    };
-  };
+  return (list) => (glassActive() ? glassToastList()(list) : undefined);
 }

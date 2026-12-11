@@ -37,7 +37,7 @@
        around it (glass-controls.svelte.ts), which takes the caller's classes (a margin, a width). -->
   <span
     class={cn('relative block', className)}
-    style:--mh-glass-fill={tone === 'warning' ? 'var(--warning)' : undefined}
+    style:--glass-fill={tone === 'warning' ? 'var(--warning)' : undefined}
     {@attach glassTrack(() => clamped / range)}
   >
     {@render bar('')}

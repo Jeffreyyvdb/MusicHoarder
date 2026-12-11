@@ -9,43 +9,18 @@
  * field holds glass only while it is within a screenful of the viewport. Outside that it is the
  * plain MusicHoarder field, which is what it is before its first glass frame anyway.
  *
- * The library drops the host's border and box-shadow once it has drawn (`[data-glass-ready]`), and
- * with them a Tailwind focus ring, which is a box-shadow. FIELD_CSS therefore draws the ring on a
- * pseudo-element, from the same `--ring` and `--destructive` the plain field uses.
+ * The library's `glassField` draws it (GlassInput's optics and its focus and invalid rings, from the
+ * same `--ring` and `--destructive` the plain field uses). The rules below are for GlassField.svelte's
+ * wrapper round a bare control only.
  */
 import type { Attachment } from 'svelte/attachments';
 import { glassActive } from './glass-mode.svelte.ts';
-import { withEngine, type GlassSurfaceOptions } from './glass.svelte.ts';
+import { withEngine } from './glass.svelte.ts';
 
-/**
- * A field is a surface a press lights where it lands, never pulled or swollen: it holds the caret.
- * Its optics are the library's fields' (GlassSearch, GlassInput), so a field and a search field are
- * one material.
- */
-const FIELD = {
-  material: 'clear',
-  swell: false,
-  pull: false,
-  tint: 0.74,
-  blur: 3.5
-} satisfies GlassSurfaceOptions;
-
-/** How far outside the viewport a field already holds its glass, so it is drawn before it scrolls in. */
-const NEAR = '120px';
-
-const FIELD_CSS = `
-
-[data-slot=glass-field][data-glass-ready]>:is(input,textarea){background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+/** A disabled bare control fades as the plain field does: on the wrapper, which holds the glass. */
+const WRAPPER_CSS = `
 [data-slot=glass-field]:has(>:is(input,textarea):disabled){opacity:.5}
 [data-slot=glass-field]:has(>:is(input,textarea):disabled)>:is(input,textarea){opacity:1!important}
-[data-mh-glass-field][data-glass-ready]::after{content:'';position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;transition:box-shadow .15s}
-[data-mh-glass-field][data-glass-ready]:has(:is(input,textarea):focus-visible)::after{box-shadow:0 0 0 1.5px var(--ring),0 0 0 4px color-mix(in oklab,var(--ring) 40%,transparent)}
-[data-mh-glass-field][data-glass-ready]:has([aria-invalid=true])::after{box-shadow:0 0 0 1.5px var(--destructive),0 0 0 4px color-mix(in oklab,var(--destructive) 35%,transparent)}
-[data-mh-glass-field][data-glass-ready][data-glass-tone=dark]{color:#fff}
-[data-mh-glass-field][data-glass-ready][data-glass-tone=light]{color:#171717}
-[data-mh-glass-field][data-glass-ready] :is(input,textarea)::placeholder{color:color-mix(in srgb,currentColor 60%,transparent)}
-[data-mh-glass-field][data-glass-ready] :is(svg,[data-slot=input-group-addon],[data-slot=input-group-text]){color:color-mix(in srgb,currentColor 65%,transparent)}
-@media (prefers-reduced-motion:reduce){[data-mh-glass-field][data-glass-ready]::after{transition:none}}
 `;
 
 /**
@@ -55,27 +30,10 @@ const FIELD_CSS = `
 export function glassField(): Attachment<HTMLElement> {
   return (host) => {
     if (!glassActive()) return;
-    host.setAttribute('data-mh-glass-field', '');
-    let stop: (() => void) | undefined;
-    const hold = () => {
-      stop ??= withEngine(({ glass, injectGlassCss, FIELD_OPTICS }) => {
-        injectGlassCss('mh-glass-field', FIELD_CSS);
-        return glass({ ...FIELD, optics: FIELD_OPTICS })(host);
-      });
-    };
-    const drop = () => {
-      stop?.();
-      stop = undefined;
-    };
-    const watch = new IntersectionObserver(([entry]) => (entry.isIntersecting ? hold() : drop()), {
-      rootMargin: NEAR
+    return withEngine(({ glassField: field, injectGlassCss }) => {
+      injectGlassCss('mh-glass-field', WRAPPER_CSS);
+      return field()(host);
     });
-    watch.observe(host);
-    return () => {
-      watch.disconnect();
-      drop();
-      host.removeAttribute('data-mh-glass-field');
-    };
   };
 }
 

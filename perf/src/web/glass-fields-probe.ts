@@ -264,10 +264,10 @@ const allReady = (page: Page) =>
   // Host count on a page with many fields: only those near the viewport hold glass.
   const count = () =>
     page.evaluate(() => {
-      const hosts = document.querySelectorAll('[data-mh-glass-field] > canvas:first-child, [data-glass-host] > canvas:first-child').length
-      const fields = document.querySelectorAll('[data-mh-glass-field]').length
-      const canvasHosts = [...document.querySelectorAll('[data-mh-glass-field]')].filter((el) => el.firstElementChild?.tagName === 'CANVAS').length
-      const near = [...document.querySelectorAll('[data-mh-glass-field]')].filter((el) => {
+      const hosts = document.querySelectorAll('[data-glass-field] > canvas:first-child, [data-glass-host] > canvas:first-child').length
+      const fields = document.querySelectorAll('[data-glass-field]').length
+      const canvasHosts = [...document.querySelectorAll('[data-glass-field]')].filter((el) => el.firstElementChild?.tagName === 'CANVAS').length
+      const near = [...document.querySelectorAll('[data-glass-field]')].filter((el) => {
         const r = el.getBoundingClientRect()
         return r.bottom > -120 && r.top < innerHeight + 120
       }).length

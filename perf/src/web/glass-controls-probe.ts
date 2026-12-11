@@ -300,7 +300,7 @@ if (process.env.GLASS_PROBE_BASELINE) {
   }
 
   // Read-only progress: a glass track, the value still on the element for assistive tech.
-  for (const [name, sel] of [['Progress', PROGRESS], ['LinearProgress', `${LINEAR} [data-mh-glass-track]`]] as const) {
+  for (const [name, sel] of [['Progress', PROGRESS], ['LinearProgress', `${LINEAR} [data-glass-track]`]] as const) {
     const ready = await until(page, (s) => document.querySelector(s)?.hasAttribute('data-glass-ready'), sel)
     const g = ready ? await glassOf(page, sel) : null
     check(`${run} (${name}): a glass track is drawn`, !!g && g.canvas && g.paint.count > 0, JSON.stringify(g))

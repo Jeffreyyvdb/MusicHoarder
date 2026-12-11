@@ -18,7 +18,7 @@
         "bits-ui": "^2.24.0",
         "clsx": "^2.1.1",
         "import-in-the-middle": "^3.7.1",
-        "liquid-glass-svelte": "github:Jeffreyyvdb/liquid-glass-svelte#a8e777e2cfabbc4aa8f388810dd7b03d7500862e",
+        "liquid-glass-svelte": "github:Jeffreyyvdb/liquid-glass-svelte#fb8f69c8632d323bb2f4c234c7d08381b0aa8fd7",
         "mode-watcher": "^1.1.0",
         "svelte-sonner": "^1.2.3",
         "tailwind-merge": "^3.7.3",
@@ -857,7 +857,7 @@
 
     "lightningcss-win32-x64-msvc": ["lightningcss-win32-x64-msvc@1.33.0", "", { "os": "win32", "cpu": "x64" }, "sha512-OlEICDx/Xl0FqSp4bry8zFnCvGpig3Gl4gCquvYwHuqJKEC1+n9NgDniFvqHGmMv1ZkqDJrDqKKSykTDX+ehuA=="],
 
-    "liquid-glass-svelte": ["liquid-glass-svelte@github:Jeffreyyvdb/liquid-glass-svelte#a8e777e", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.24", "@ui-sdk/svelte": "^0.1.0-beta.24", "svelte": ">=5.33.0" } }, "Jeffreyyvdb-liquid-glass-svelte-a8e777e", "sha512-j9ql/NsNQxza5Ef9kmOa70pAgeh5h+vD4aRuxZ4ourtLT8GjX4Ch0bVbrMpeb6X2S4ey5R7w2t3WBtC1TunHvw=="],
+    "liquid-glass-svelte": ["liquid-glass-svelte@github:Jeffreyyvdb/liquid-glass-svelte#fb8f69c", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.24", "@ui-sdk/svelte": "^0.1.0-beta.24", "svelte": ">=5.33.0" } }, "Jeffreyyvdb-liquid-glass-svelte-fb8f69c", "sha512-nlhghB61IMGN/jGIfB3XvPYg3b3flFZzSosy5FOYaH4WjKbnKhjmgjyCZ8qt8qoZiRU6GyiTUFwhrKFxerjj6Q=="],
 
     "load-json-file": ["load-json-file@4.0.0", "", { "dependencies": { "graceful-fs": "^4.1.2", "parse-json": "^4.0.0", "pify": "^3.0.0", "strip-bom": "^3.0.0" } }, "sha512-Kx8hMakjX03tiGTLAIdJ+lL0htKnXjEZN6hk/tozf/WOuYGdZBJrZ+rCJRbVCugsjB3jMLn9746NsQIf5VjBMw=="],
 

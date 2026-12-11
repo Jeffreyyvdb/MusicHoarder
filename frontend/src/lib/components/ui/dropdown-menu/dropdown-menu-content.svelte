@@ -32,7 +32,7 @@
           <div
             {...props}
             data-slot="dropdown-menu-content"
-            data-mh-glass-menu=""
+            data-glass-menu=""
             data-glass-popup=""
             data-glass-skip=""
             data-open={props['data-state'] === 'open' ? '' : undefined}

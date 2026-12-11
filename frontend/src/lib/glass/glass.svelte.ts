@@ -52,22 +52,6 @@ export function withEngine(attach: (engine: Engine) => (() => void) | void): () 
 }
 
 /**
- * A Tailwind focus ring is a box-shadow, so the library's `box-shadow: none` on a drawn host takes
- * the keyboard focus indicator with it. This gives a focused host (or one holding the focus, as the
- * chat composer rings round its textarea) back the ring its own classes ask for, and nothing else:
- * its drop shadow stays dropped. Fields draw their ring themselves (field.svelte.ts).
- */
-const FOCUS_RING_CSS = `[data-glass-ready]:not([data-mh-glass-field]):is(:focus-visible,:has(:focus-visible)){box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000)!important}`;
-
-export function keepGlassFocusRing(): void {
-  if (document.head.querySelector('style[data-glass-css="mh-glass-focus-ring"]')) return;
-  const style = document.createElement('style');
-  style.dataset.glassCss = 'mh-glass-focus-ring';
-  style.textContent = FOCUS_RING_CSS;
-  document.head.append(style);
-}
-
-/**
  * Glass on this element while the theme is on; switching the theme adds or removes it live. A
  * control that opens a menu (a Button as a menu trigger) gets none: the menu's popup draws its
  * glass, as one body with the list, and a second canvas would draw a second button under it.
@@ -77,7 +61,10 @@ export function glassSurface(
 ): Attachment<HTMLElement> {
   return (element) => {
     if (!glassActive() || element.matches(GLASS_MENU_TRIGGER)) return;
-    keepGlassFocusRing();
-    return withEngine(({ glass }) => glass(options)(element));
+    return withEngine(({ glass, keepFocusRing }) => {
+      // The library's `box-shadow: none` on a drawn host would take a Tailwind focus ring with it.
+      keepFocusRing();
+      return glass(options)(element);
+    });
   };
 }

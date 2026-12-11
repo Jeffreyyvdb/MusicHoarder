@@ -3,4 +3,4 @@
  * pages too (the root error page, the login form), so this is imported only once the theme is on
  * (`withEngine`, glass.svelte.ts), and only these exports, so the rest of the library is not with it.
  */
-export { FIELD_OPTICS, glass, injectGlassCss } from 'liquid-glass-svelte';
+export { glass, glassField, injectGlassCss, keepFocusRing } from 'liquid-glass-svelte';
