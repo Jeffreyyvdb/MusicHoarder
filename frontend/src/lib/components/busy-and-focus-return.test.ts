@@ -324,8 +324,8 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(source).not.toContain('disabled={regradeBusy}');
   });
 
-  it('AccountButton uses busy={serverSubmitting} on server URL Input and Cancel Button', () => {
-    const source = readSrc('lib/components/v2/AccountButton.svelte');
+  it('ChangeServerDialogs uses busy={serverSubmitting} on server URL Input and Cancel Button', () => {
+    const source = readSrc('lib/components/v2/ChangeServerDialogs.svelte');
 
     expect(source.match(/busy=\{serverSubmitting\}/g)?.length).toBe(3);
     expect(source).not.toContain('disabled={serverSubmitting}');

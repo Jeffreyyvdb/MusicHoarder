@@ -20,7 +20,7 @@
   } from '#lib/components/settings/sections.ts';
   import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { avatar } from '#lib/components/v2/AccountPanel.svelte';
+  import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
