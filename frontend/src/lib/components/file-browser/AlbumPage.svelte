@@ -26,8 +26,7 @@
   }): string | null {
     if (!opts.wrongMatch && !opts.loadingDetail && opts.linkStatus === 'linked') return null;
     if (opts.wrongMatch) return 'bg-destructive';
-    if (opts.loadingDetail || opts.linkStatus === 'pending')
-      return 'bg-muted-foreground-dim animate-pulse';
+    if (opts.loadingDetail || opts.linkStatus === 'pending') return 'bg-muted-foreground-dim';
     if (opts.linkStatus === 'error') return 'bg-warning';
     return 'ring-muted-foreground ring-[1.5px] ring-inset';
   }
@@ -1032,7 +1031,7 @@
               {:else}
                 <span
                   aria-hidden="true"
-                  class="bg-muted-foreground-dim mx-1 size-2 shrink-0 animate-pulse rounded-full"
+                  class="bg-muted-foreground-dim mx-1 size-2 shrink-0 rounded-full"
                 ></span>
               {/if}
               <!-- Two lines rather than an ellipsis: the tail ("· 16 filled in") is the part

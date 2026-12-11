@@ -118,20 +118,22 @@ describe('AlbumPage provider status presentation', () => {
     ).toBe('Linked');
   });
 
-  it('uses a static warning dot on error, pulsing dot on pending/loading, ring on localOnly, and no dot on linked', () => {
+  it('uses a static warning dot on error, muted dot on pending/loading, ring on localOnly, and no dot on linked', () => {
     const pendingDot = albumStatusDotClass({
       wrongMatch: false,
       loadingDetail: false,
       linkStatus: 'pending'
     });
-    expect(pendingDot).toContain('animate-pulse');
+    expect(pendingDot).toBe('bg-muted-foreground-dim');
+    expect(pendingDot).not.toContain('animate-pulse');
 
     const loadingErrorDot = albumStatusDotClass({
       wrongMatch: false,
       loadingDetail: true,
       linkStatus: 'error'
     });
-    expect(loadingErrorDot).toContain('animate-pulse');
+    expect(loadingErrorDot).toBe('bg-muted-foreground-dim');
+    expect(loadingErrorDot).not.toContain('animate-pulse');
 
     const errorDot = albumStatusDotClass({
       wrongMatch: false,

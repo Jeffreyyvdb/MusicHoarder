@@ -6,7 +6,7 @@
     variants: {
       variant: {
         default: 'bg-transparent',
-        outline: 'border-border hover:bg-muted border bg-transparent',
+        outline: 'border-control-border hover:bg-muted border bg-transparent',
         // Apple-Music-style segmented control: pill segments riding inside the
         // translucent track drawn by ToggleGroup.Root (see toggle-group.svelte).
         // The selected segment lifts off the track rather than boxing itself in.

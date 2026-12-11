@@ -74,7 +74,7 @@
         variant="ghost"
         class="text-primary hover:text-primary h-11 md:h-8"
         onclick={handleRetry}
-        disabled={busy}
+        {busy}
       >
         {retryLabel}
       </Button>
@@ -117,7 +117,7 @@
       variant="ghost"
       class="text-primary hover:text-primary h-11 shrink-0 md:h-8"
       onclick={handleRetry}
-      disabled={busy}
+      {busy}
     >
       {retryLabel}
     </Button>
@@ -144,7 +144,7 @@
       variant="gray"
       class="text-primary mt-2 h-11 rounded-full px-5 md:h-8 md:px-3.5"
       onclick={handleRetry}
-      disabled={busy}
+      {busy}
     >
       {retryLabel}
     </Button>

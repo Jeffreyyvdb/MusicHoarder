@@ -126,7 +126,7 @@ public sealed class CanonicalAlbumFetchService(
                 .ToListAsync(ct)
             : [];
 
-        // 2. Remaining batch capacity of existing CanonicalAlbum rows matching NeedsFetch that still have
+        // 2. Remaining batch capacity of existing CanonicalAlbum rows eligible for retry that still have
         //    at least one matched owner song.
         var retryBudget = batchSize - missingKeys.Count;
         var retryCandidates = enabledProviders.Count > 0 && retryBudget > 0
@@ -534,17 +534,6 @@ public sealed class CanonicalAlbumFetchService(
         row.FetchedAtUtc = checkedAt;
         row.NextRetryAfterUtc = nextRetry;
         row.ValidationSignature = null;
-    }
-
-    internal static bool NeedsFetch(CanonicalAlbum? row, DateTime now, DateTime? sourcesChangedAt)
-    {
-        if (row is null) return true;
-        return row.Status switch
-        {
-            CanonicalAlbumStatus.Fetched => false,
-            CanonicalAlbumStatus.Pending => true,
-            _ => row.NextRetryAfterUtc is null || row.NextRetryAfterUtc <= now || row.FetchedAtUtc < sourcesChangedAt,
-        };
     }
 
     private static async Task<bool> DelayIdleAsync(int seconds, CancellationToken stoppingToken)

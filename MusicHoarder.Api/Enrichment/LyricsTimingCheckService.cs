@@ -6,6 +6,8 @@ using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -150,6 +152,35 @@ public sealed partial class LyricsTimingCheckService(
             status.Idle(BackgroundJobIds.Lyrics, now.AddSeconds(options.CurrentValue.SweepIdleSeconds));
     }
 
+    private const int FreePassBatchSize = 500;
+
+    // Single conditional batch UPDATE matching SaveTimingVerdictAsync's concurrency guards under
+    // PostgreSQL READ COMMITTED (which re-checks the WHERE clause against the latest committed row
+    // after waiting on any in-flight row lock).
+    private const string BatchUpdateFreeVerdictsSql = """
+        UPDATE "Songs" AS s
+        SET "LyricsSyncStatus" = v.status,
+            "LyricsSyncIssue" = v.issue,
+            "LyricsSyncCheckedAtUtc" = @checkedAt
+        FROM unnest(@ids, @checkedLrcs, @statuses, @issues)
+            AS v(id, checked_lrc, status, issue)
+        WHERE s."Id" = v.id
+          AND s."DeletedAtUtc" IS NULL
+          AND s."SyncedLyrics" = v.checked_lrc
+          AND s."LyricsSyncStatus" <> @corrected
+          AND (s."LyricsSyncStatus" = @notChecked OR s."LyricsSyncProbeAttempts" = 0)
+        RETURNING s."Id" AS "Value"
+        """;
+
+    private sealed record FreePassCandidate(
+        int Id,
+        string? SyncedLyrics,
+        int? DurationSeconds,
+        double? LrclibDurationSeconds,
+        string? Artist,
+        string? Title,
+        string FileName);
+
     /// <summary>
     /// Judges a batch of never-checked songs with the free arithmetic checks. Returns true when it did work,
     /// so the caller comes straight back for the next batch instead of sleeping.
@@ -159,12 +190,15 @@ public sealed partial class LyricsTimingCheckService(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        // A generous batch: this pass is pure arithmetic over text we already hold.
+        if (db.Database.IsRelational())
+            return await RunRelationalFreePassAsync(db, ct);
+
+        // Non-relational fallback (in-memory EF Core tests): keep per-song SaveTimingVerdictAsync path.
         var songs = await db.Songs
             .IgnoreQueryFilters()
             .WhereDueForFreeTimingCheck()
             .OrderByDescending(s => s.Id)
-            .Take(500)
+            .Take(FreePassBatchSize)
             .ToListAsync(ct);
 
         if (songs.Count == 0)
@@ -185,6 +219,88 @@ public sealed partial class LyricsTimingCheckService(
                 logger.LogInformation(
                     "Lyrics timing looks wrong for {Track} (SongId={SongId}): {Issue}",
                     song.TrackLabel, song.Id, verdict.Issue);
+            }
+        }
+
+        logger.LogInformation(
+            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", judged, suspect);
+        return true;
+    }
+
+    private async Task<bool> RunRelationalFreePassAsync(MusicHoarderDbContext db, CancellationToken ct)
+    {
+        // A generous batch: this pass is pure arithmetic over text we already hold.
+        // Project only the columns needed for LyricsTimingValidator.Check and suspect logging.
+        var candidates = await db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .WhereDueForFreeTimingCheck()
+            .OrderByDescending(s => s.Id)
+            .Take(FreePassBatchSize)
+            .Select(s => new FreePassCandidate(
+                s.Id,
+                s.SyncedLyrics,
+                s.DurationSeconds,
+                s.LrclibDurationSeconds,
+                s.Artist,
+                s.Title,
+                s.FileName))
+            .ToListAsync(ct);
+
+        if (candidates.Count == 0)
+            return false;
+
+        var evaluated = new (FreePassCandidate Candidate, LyricsTimingVerdict Verdict, string? NormalizedIssue)[candidates.Count];
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var c = candidates[i];
+            var verdict = LyricsTimingValidator.Check(c.SyncedLyrics, c.DurationSeconds, c.LrclibDurationSeconds);
+            var normalizedIssue = SongMetadata.NormalizeLyricsSyncIssue(verdict.Status, verdict.Issue);
+            evaluated[i] = (c, verdict, normalizedIssue);
+        }
+
+        // Order input arrays by Id ascending to avoid lock-order deadlocks under concurrent updates.
+        var orderedForUpdate = evaluated.OrderBy(e => e.Candidate.Id).ToArray();
+        var ids = new int[orderedForUpdate.Length];
+        var checkedLrcs = new string[orderedForUpdate.Length];
+        var statuses = new int[orderedForUpdate.Length];
+        var issues = new string?[orderedForUpdate.Length];
+        for (var i = 0; i < orderedForUpdate.Length; i++)
+        {
+            var item = orderedForUpdate[i];
+            ids[i] = item.Candidate.Id;
+            checkedLrcs[i] = item.Candidate.SyncedLyrics!;
+            statuses[i] = (int)item.Verdict.Status;
+            issues[i] = item.NormalizedIssue;
+        }
+
+        var updatedIds = await db.Database
+            .SqlQueryRaw<int>(
+                BatchUpdateFreeVerdictsSql,
+                new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = ids },
+                new NpgsqlParameter("checkedLrcs", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = checkedLrcs },
+                new NpgsqlParameter("statuses", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = statuses },
+                new NpgsqlParameter("issues", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = issues },
+                new NpgsqlParameter("checkedAt", NpgsqlDbType.TimestampTz) { Value = DateTime.UtcNow },
+                new NpgsqlParameter("corrected", NpgsqlDbType.Integer) { Value = (int)LyricsSyncStatus.Corrected },
+                new NpgsqlParameter("notChecked", NpgsqlDbType.Integer) { Value = (int)LyricsSyncStatus.NotChecked })
+            .ToListAsync(ct);
+
+        var updatedIdSet = updatedIds.ToHashSet();
+        var judged = updatedIdSet.Count;
+        var suspect = 0;
+        foreach (var (candidate, verdict, _) in evaluated)
+        {
+            if (!updatedIdSet.Contains(candidate.Id))
+                continue;
+            if (verdict.Status == LyricsSyncStatus.Suspect)
+            {
+                suspect++;
+                logger.LogInformation(
+                    "Lyrics timing looks wrong for {Track} (SongId={SongId}): {Issue}",
+                    SongMetadata.FormatTrackLabel(candidate.Artist, candidate.Title, candidate.FileName),
+                    candidate.Id,
+                    verdict.Issue);
             }
         }
 
