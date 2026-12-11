@@ -1,11 +1,10 @@
 <script lang="ts">
   import type { SpotifyApiPlaylist } from '#lib/api-client.ts';
-  import { ListMusic, Plus, Loader2 } from '@lucide/svelte';
+  import { ListMusic, Plus, Check, Loader2 } from '@lucide/svelte';
 
   // One Spotify playlist in the grid — the same cover tile as Discover's: the art with the title
   // and meta under it, no card. The tile opens the playlist (a link to its own page); the corner
-  // adds the whole playlist to the wishlist. That used to be a Heart, which everywhere else in the
-  // app means "like".
+  // adds the whole playlist to the wishlist, or shows a check once tracked.
   type Props = {
     playlist: SpotifyApiPlaylist;
     href: string;
@@ -13,10 +12,19 @@
     onOpen?: () => void;
     /** When provided, renders an "add to wishlist" action in the card corner. */
     onAddToWishlist?: () => void;
+    /** Shows a check badge instead of the add button when already tracked in the wishlist. */
+    isInWishlist?: boolean;
     /** Shows a spinner on the add action while the request is in flight. */
     isAdding?: boolean;
   };
-  const { playlist, href, onOpen, onAddToWishlist, isAdding = false }: Props = $props();
+  const {
+    playlist,
+    href,
+    onOpen,
+    onAddToWishlist,
+    isInWishlist = false,
+    isAdding = false
+  }: Props = $props();
 </script>
 
 <div class="relative min-w-0">
@@ -47,7 +55,15 @@
     </div>
   </a>
 
-  {#if onAddToWishlist}
+  {#if isInWishlist}
+    <span
+      role="img"
+      aria-label="In wishlist"
+      class="bg-primary text-primary-foreground pointer-events-none absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full shadow-sm"
+    >
+      <Check class="size-4" strokeWidth={2.75} aria-hidden="true" />
+    </span>
+  {:else if onAddToWishlist}
     <!-- Over the artwork: the dark translucent disc media controls use on covers; 32px to look
          at, a 44pt hit area on touch. -->
     <button
