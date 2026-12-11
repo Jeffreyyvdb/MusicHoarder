@@ -89,7 +89,7 @@
     data-queue-root=""
     tabindex={-1}
     class="focus-visible:ring-ring rounded-xl focus-visible:ring-2 focus-visible:outline-hidden"
-    header="Recent dedup actions"
+    header="Recent cleanup actions"
   >
     {#if error}
       <p role="alert" class="text-destructive-text text-subheadline px-4 py-3 md:text-sm">

@@ -285,7 +285,11 @@
             {/if}
           </GroupedList.Section>
 
-          <GroupedList.Section headingLevel={2} header="Metadata coverage">
+          <GroupedList.Section
+            headingLevel={2}
+            header="Metadata coverage"
+            footer="ISRC is the standard recording code used to match tracks across music databases."
+          >
             {@render barRow(
               'Cover art',
               `${fmt(data.covers.builtWithCover)} of ${fmt(data.covers.builtTracks)} · ${pctLabel(data.covers.coveragePct)}`,
@@ -312,7 +316,7 @@
               data.quality.coverage.spotify.pct
             )}
             {@render barRow(
-              'ISRC',
+              'Recording code (ISRC)',
               `${fmt(data.quality.coverage.isrc.count)} · ${pctLabel(data.quality.coverage.isrc.pct)}`,
               data.quality.coverage.isrc.pct
             )}
