@@ -68,7 +68,7 @@ public sealed partial class LyricsTimingCheckService(
     /// fills an instrumental with a stock phrase or two ("Thank you for watching" is 20), which must not be
     /// shown as lyrics. A dozen sung English words is about fifty.
     /// </summary>
-    private const int MinHeardLetters = 40;
+    internal const int MinHeardLetters = 40;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
