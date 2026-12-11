@@ -29,6 +29,8 @@ while (queue.length > 0) {
 }
 
 const expectedDynamicModules = [
+  'src/lib/components/v2/AccountPanel.svelte',
+  'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
   'src/lib/components/CommandPalette.svelte',
   'src/lib/components/chat/SendToSheet.svelte',
@@ -40,6 +42,8 @@ const expectedDynamicModules = [
 ];
 
 const forbiddenInStaticGraph = [
+  'AccountPanel.svelte',
+  'ChangeServerDialogs.svelte',
   'SongDetailHost.svelte',
   'TrackPanel.svelte',
   'VideoWatchTab.svelte',

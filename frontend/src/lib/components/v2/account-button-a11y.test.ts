@@ -7,6 +7,7 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 let mobileFlag = false;
 let boundTriggerRef: HTMLElement | null = null;
 const captured: {
+  changeServerDialogs?: unknown;
   dialogClose?: (event: Event) => void;
   alertDialogClose?: (event: Event) => void;
 } = {};
@@ -56,9 +57,19 @@ vi.mock('#lib/stores/storage-usage.svelte.ts', () => ({
   storageUsage: { dialogOpen: false }
 }));
 
-vi.mock('#lib/components/v2/AccountPanel.svelte', () => ({
-  default: () => {},
+vi.mock('#lib/components/v2/AccountAvatar.svelte', () => ({
   avatar: () => {}
+}));
+
+vi.mock('#lib/components/LazyOverlay.svelte', () => ({
+  default: (
+    renderer: unknown,
+    props?: { children?: (r: unknown, component: unknown) => void; load?: () => Promise<unknown> }
+  ) => {
+    if (String(props?.load).includes('ChangeServerDialogs')) {
+      props?.children?.(renderer, captured.changeServerDialogs);
+    }
+  }
 }));
 
 vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => {
@@ -143,18 +154,17 @@ vi.mock('#lib/components/ui/label/index.ts', () => ({
   }
 }));
 
-const accountButtonModule = (await import('./AccountButton.svelte')) as unknown as {
-  default: typeof import('./AccountButton.svelte').default;
+const changeServerDialogsModule = (await import('./ChangeServerDialogs.svelte')) as unknown as {
+  default: typeof import('./ChangeServerDialogs.svelte').default;
   SERVER_ERROR_MESSAGES: Record<string, string>;
   announceServerError: (message: string) => string;
   resolveServerErrorMessage: (failure: unknown) => string;
 };
-const {
-  default: AccountButton,
-  SERVER_ERROR_MESSAGES,
-  announceServerError,
-  resolveServerErrorMessage
-} = accountButtonModule;
+captured.changeServerDialogs = changeServerDialogsModule.default;
+const { SERVER_ERROR_MESSAGES, announceServerError, resolveServerErrorMessage } =
+  changeServerDialogsModule;
+
+const { default: AccountButton } = await import('./AccountButton.svelte');
 
 function makeFakeTrigger(isConnected: boolean) {
   return {
@@ -291,7 +301,7 @@ describe('AccountButton server error live announcements', () => {
   });
 
   it('omits live-region attributes on the error paragraph while keeping input error wiring', () => {
-    const source = readFileSync(join(import.meta.dirname, 'AccountButton.svelte'), 'utf8');
+    const source = readFileSync(join(import.meta.dirname, 'ChangeServerDialogs.svelte'), 'utf8');
 
     expect(source).toContain("aria-invalid={serverError ? 'true' : undefined}");
     expect(source).toContain(
