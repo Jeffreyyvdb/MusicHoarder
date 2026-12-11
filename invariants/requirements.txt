@@ -1,0 +1,4 @@
+# Z3 solver dependency for the unbounded-arithmetic proof scripts under invariants/.
+# Kept separate from requirements-python-dev.txt and sidecars/spotiflac/requirements.txt
+# so release builds and the spotiflac production Docker image stay minimal.
+z3-solver==5.5.0.0
