@@ -32,7 +32,7 @@ import {
   sliderOptics
 } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
-import { glassSurface } from './glass.ts';
+import { glassSurface, keepGlassFocusRing } from './glass.ts';
 
 const CSS = `
 [data-mh-glass-control]>canvas[data-mh-glass-canvas]{position:absolute;max-width:none;pointer-events:none}
@@ -48,6 +48,7 @@ const CSS = `
 
 function styles(): void {
   injectGlassCss('mh-glass-controls', CSS);
+  keepGlassFocusRing();
 }
 
 type Box = { w: number; h: number; left: number; top: number };
