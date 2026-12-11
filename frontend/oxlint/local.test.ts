@@ -260,6 +260,8 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
   valid: [
     "const c = 'text-muted-foreground-dim bg-secondary hover:bg-accent';",
     "const c = 'bg-primary/50 text-primary/80 bg-black/40';",
+    "const c = 'focus-ring focus-ring-inset focus-ring-destructive focus-visible:ring-ring';",
+    "const c = 'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 ring-destructive/30';",
     'const c = `text-foreground ${on}`;'
   ],
   invalid: [
@@ -268,7 +270,12 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
     { code: "const c = 'dark:bg-input/30';", errors: 1 },
     { code: "const c = 'border-separator/50 text-muted-foreground/50';", errors: 1 },
     { code: 'const c = `ring-switch-off/20 ${x}`;', errors: 1 },
-    { code: "const c = 'text-muted-foreground/[.35]';", errors: 1 }
+    { code: "const c = 'text-muted-foreground/[.35]';", errors: 1 },
+    { code: "const c = 'focus-visible:ring-ring/50';", errors: 1 },
+    { code: "const c = 'focus-visible:ring-destructive/20';", errors: 1 },
+    { code: "const c = 'dark:focus-visible:ring-destructive/40';", errors: 1 },
+    { code: "const c = 'has-[select:focus-visible]:ring-ring/50';", errors: 1 },
+    { code: "const c = 'focus:ring-ring/[.5]';", errors: 1 }
   ]
 });
 
@@ -338,14 +345,19 @@ describe('no-class-opacity in .svelte markup', () => {
     '<div class="text-muted-foreground-dim bg-secondary">b</div>',
     "<div class={cn('gap-2', 'dark:bg-input/30')}></div>",
     '<button aria-label="Compare text-muted-foreground/50">c</button>',
-    '<p class="text-muted-foreground/[.35]">d</p>'
+    '<p class="text-muted-foreground/[.35]">d</p>',
+    '<button class="focus-visible:ring-ring/50 focus-ring">e</button>',
+    '<button class="dark:focus-visible:ring-destructive/40">f</button>',
+    '<button class="focus-ring aria-invalid:ring-destructive/20">g</button>'
   ].join('\n');
 
   it('reports each dimmed token in a class at its own line and column', () => {
     expect(checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ')[0])).toEqual([
       'Row.svelte:1:13',
       'Row.svelte:3:25',
-      'Row.svelte:5:11'
+      'Row.svelte:5:11',
+      'Row.svelte:6:16',
+      'Row.svelte:7:16'
     ]);
   });
 

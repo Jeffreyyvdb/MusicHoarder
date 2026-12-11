@@ -15,7 +15,7 @@
   export type PublicButtonProps = (HTMLButtonAttributes & HTMLAnchorAttributes) & BaseProps;
 
   const BASE_CLASSES =
-    'focus-visible:border-ring focus-visible:ring-ring/50 border border-transparent bg-clip-padding focus-visible:ring-3 active:not-aria-[haspopup]:scale-[0.97] group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[120ms] ease-out focus-visible:outline-hidden select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0';
+    'focus-ring border border-transparent bg-clip-padding active:not-aria-[haspopup]:scale-[0.97] group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[120ms] ease-out select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0';
 
   const VARIANT_CLASSES: Record<PublicButtonVariant, string> = {
     default: 'bg-primary text-primary-foreground hover:bg-primary/90',

@@ -207,7 +207,7 @@
 )}
   <GroupedList.Row
     {label}
-    class="hover:bg-accent has-[select:focus-visible]:ring-ring/50 has-[select:focus-visible]:ring-3 has-[select:focus-visible]:ring-inset"
+    class="hover:bg-accent has-[select:focus-visible]:outline-ring has-[select:focus-visible]:shadow-[inset_0_0_0_4px_var(--background)] has-[select:focus-visible]:outline-2 has-[select:focus-visible]:-outline-offset-2"
   >
     {#snippet trailing()}
       <span class="text-body text-muted-foreground flex min-w-0 items-center gap-1 md:text-sm">

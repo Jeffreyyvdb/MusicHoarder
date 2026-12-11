@@ -34,6 +34,31 @@
   }
 }
 
+/* Shared WCAG 2.2 focus-visible indicators (SC 1.4.11 >= 3:1, SC 2.4.7, SC 2.4.13 2px perimeter,
+ * Techniques G195, C40, C41, C45). Using native CSS outline preserves focus indicators in Windows
+ * High Contrast (forced-colors: active) where box-shadow rings are stripped. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility focus-ring-inset {
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 4px var(--background);
+  }
+}
+
+@utility focus-ring-destructive {
+  &:focus-visible {
+    outline: 2px solid var(--ring-destructive);
+    outline-offset: 2px;
+  }
+}
+
 /* Minimum 24x24px interactive target box per WCAG 2.2 SC 2.5.8 (Technique C42). Expands the real
  * box model so pointer hitboxes, assistive technology frames, and :focus-visible outlines match. */
 @utility mh-target-min {
@@ -117,6 +142,8 @@
   --switch-off: rgb(120 120 128 / 0.16);
   --segmented-thumb: #ffffff;
   --ring: #006b1f;
+  /* 5.39:1 on white, 4.83:1 on grouped (#f2f2f7). */
+  --ring-destructive: #cc272e;
   --chart-1: oklch(0.5 0.17 145);
   --chart-2: oklch(0.55 0.14 200);
   --chart-3: oklch(0.5 0.14 280);
@@ -196,6 +223,8 @@
   /* White label on it 5.99:1. */
   --segmented-thumb: #636366;
   --ring: #2fbd55;
+  /* 7.45:1 on black, 6.03:1 on #1c1c1e, 4.94:1 on #2c2c2e elevated dialogs. */
+  --ring-destructive: #ff6961;
   --chart-1: oklch(0.65 0.2 145);
   --chart-2: oklch(0.6 0.15 200);
   --chart-3: oklch(0.55 0.15 280);
@@ -257,6 +286,7 @@
     /* 8.25:1 on white, 7.39 on grouped; white label 8.25. */
     --primary: #005c1a;
     --ring: #005c1a;
+    --ring-destructive: #9f0f1a;
     --sidebar-primary: #005c1a;
     --sidebar-ring: #005c1a;
     /* 8.21:1 on white. */
@@ -284,6 +314,7 @@
     /* 12.20:1 on black, 9.89 on #1C1C1E; black label 12.20. */
     --primary: #4ce070;
     --ring: #4ce070;
+    --ring-destructive: #ff8a82;
     --sidebar-primary: #4ce070;
     --sidebar-ring: #4ce070;
     /* 6.11:1 on #2C2C2E. */
@@ -436,6 +467,7 @@
   --color-switch-off: var(--switch-off);
   --color-segmented-thumb: var(--segmented-thumb);
   --color-ring: var(--ring);
+  --color-ring-destructive: var(--ring-destructive);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -847,6 +879,7 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   --primary: #ffffff;
   --primary-foreground: #000000;
   --ring: #ffffff;
+  --ring-destructive: #ffc2be;
   --warning-text: #ffc266;
   --destructive-text: #ffc2be;
   --muted-foreground: var(--np-secondary);

@@ -16,7 +16,7 @@
     RefreshCw,
     Timer
   } from '@lucide/svelte';
-  import { cn, mediaFocusRingInsetClass } from '#lib/utils.ts';
+  import { cn, mediaFocusRingClass, mediaFocusRingInsetClass } from '#lib/utils.ts';
   import { parseLrc, parseLrcWithUntimed } from '#lib/lyrics/parse-lrc.ts';
   import { createLyricsDoc, type LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import {
@@ -605,6 +605,7 @@
               'bg-foreground text-background inline-flex items-center gap-1.5 rounded-full',
               'font-semibold shadow-lg transition-transform duration-150',
               'active:scale-[0.97] pointer-fine:hover:scale-[1.03]',
+              mediaFocusRingClass,
               theater
                 ? 'text-subheadline h-11 px-4'
                 : 'h-8 px-3 text-xs pointer-coarse:h-11 pointer-coarse:px-4'
