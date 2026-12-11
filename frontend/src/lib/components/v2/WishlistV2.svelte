@@ -112,7 +112,7 @@
     X
   } from '@lucide/svelte';
   import { page } from '$app/state';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import {
     hasRequestsInFlight,
     hasSourcesSyncing,
@@ -197,6 +197,8 @@
   // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
   // whole instance, so they are the admin's; a member requests and retries their own items.
   const admin = $derived(isAdmin(page.data.user));
+  // The layout mounts the add-link dialog for requesters only, so the demo must not be offered it.
+  const canRequest = $derived(canRequestMusic(page.data.user));
 
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
@@ -1041,13 +1043,17 @@
         <EmptyState
           icon={Heart}
           title="No wishlist items yet"
-          hint="Paste a Spotify or YouTube link to request a track or subscribe to a playlist."
-          action={{
-            label: 'Add from link',
-            icon: Link2,
-            variant: 'default',
-            onclick: () => addLinkDialog.open()
-          }}
+          hint={canRequest
+            ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
+            : 'Requested tracks and followed playlists show up here.'}
+          action={canRequest
+            ? {
+                label: 'Add from link',
+                icon: Link2,
+                variant: 'default',
+                onclick: () => addLinkDialog.open()
+              }
+            : undefined}
         />
       {/if}
     {:else}
