@@ -9,9 +9,13 @@
 # network Dokploy never removes itself. pr-preview-cleanup.yml catches anything this misses.
 # See scripts/dokploy-preview.sh and the README.
 #
-# SECURITY: previews run only for PRs from branches in this repo. Fork PRs are skipped — this is a
-# public repo and we never build/run untrusted contributor code on the server (Dokploy gives the
-# same warning for its native feature). The internal-branch guard is on every job.
+# SECURITY: automatic previews run only for non-draft human PRs from branches in this repo. Fork
+# PRs, draft PRs, automated `looping/*` branches, and `github-actions[bot]` PRs are skipped — this
+# is a public repo and preview containers receive production-shared OAuth and API secrets, so we
+# never automatically build/run untrusted contributor or AI-triaged code on the server (Dokploy
+# gives the same warning for its native feature). Maintainers with write access can still trigger a
+# preview explicitly via `workflow_dispatch` after reviewing the diff; PR close teardown remains
+# active for all same-repo PRs so manually dispatched previews still clean up.
 #
 # Production is untouched: these images are plain `docker build` of the repo Dockerfiles tagged
 # :pr-<n>; the Aspire :latest flow in aspire-deploy.yml is independent.
@@ -47,13 +51,17 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     # Skip on PR close (that's the teardown job). Run for manual dispatch, or for non-close PR
-    # events whose head branch lives in THIS repo (not a fork). workflow_dispatch is an unguarded
-    # escape hatch by design — only users with write access can trigger it, so a maintainer
-    # manually previewing a fork PR is a trusted action.
+    # events that are same-repo, non-draft, not from a `looping/*` branch, and not authored by
+    # `github-actions[bot]`. workflow_dispatch is an explicit escape hatch by design — only users
+    # with write access can trigger it, so a maintainer manually previewing a fork or reviewed
+    # Looping PR is a trusted action.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.action != 'closed' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false &&
+       !startsWith(github.event.pull_request.head.ref, 'looping/') &&
+       github.event.pull_request.user.login != 'github-actions[bot]')
     outputs:
       configured: ${{ steps.pre.outputs.configured }}
       pr: ${{ steps.vars.outputs.pr }}
@@ -85,7 +93,7 @@ jobs:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_PREVIEW_ENVIRONMENT_ID: ${{ secrets.DOKPLOY_PREVIEW_ENVIRONMENT_ID }}
-          PREVIEW_BASE_DOMAIN: ${{ secrets.PREVIEW_BASE_DOMAIN }}
+          PREVIEW_BASE_DOMAIN: ${{ vars.PREVIEW_BASE_DOMAIN || secrets.PREVIEW_BASE_DOMAIN }}
         run: |
           if [ -n "$DOKPLOY_URL" ] && [ -n "$DOKPLOY_API_KEY" ] \
              && [ -n "$DOKPLOY_PREVIEW_ENVIRONMENT_ID" ] && [ -n "$PREVIEW_BASE_DOMAIN" ]; then
@@ -165,7 +173,7 @@ jobs:
       contents: read
       pull-requests: write
     outputs:
-      preview_url: ${{ steps.provision.outputs.preview_url }}
+      deployed: ${{ steps.provision.outputs.deployed }}
     steps:
       # Always run provisioning scripts from the trusted default branch, never the PR head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,7 +187,7 @@ jobs:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_PREVIEW_ENVIRONMENT_ID: ${{ secrets.DOKPLOY_PREVIEW_ENVIRONMENT_ID }}
-          PREVIEW_BASE_DOMAIN: ${{ secrets.PREVIEW_BASE_DOMAIN }}
+          PREVIEW_BASE_DOMAIN: ${{ vars.PREVIEW_BASE_DOMAIN || secrets.PREVIEW_BASE_DOMAIN }}
           PREVIEW_POSTGRES_PASSWORD: ${{ secrets.PREVIEW_POSTGRES_PASSWORD }}
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
           # Spotify OAuth: the preview completes the token exchange itself, so it needs the app creds and the
@@ -274,7 +282,7 @@ jobs:
   verify:
     name: Verify preview
     needs: [preflight, deploy]
-    if: needs.deploy.outputs.preview_url != ''
+    if: needs.deploy.outputs.deployed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -294,8 +302,16 @@ jobs:
       - name: Check the preview
         working-directory: perf
         env:
-          PREVIEW_URL: ${{ needs.deploy.outputs.preview_url }}
+          PR: ${{ needs.preflight.outputs.pr }}
+          PREVIEW_BASE_DOMAIN: ${{ vars.PREVIEW_BASE_DOMAIN || secrets.PREVIEW_BASE_DOMAIN }}
         run: |
+          set -euo pipefail
+          if [[ -z "$PR" || -z "$PREVIEW_BASE_DOMAIN" ]]; then
+            echo "::error::PR and PREVIEW_BASE_DOMAIN must be set to derive the preview URL." >&2
+            exit 1
+          fi
+          # Keep URL format in sync with scripts/dokploy-preview.sh (host="pr-${PR}-${PREVIEW_BASE_DOMAIN}").
+          PREVIEW_URL="https://pr-${PR}-${PREVIEW_BASE_DOMAIN}"
           node node_modules/playwright-core/cli.js install --with-deps chromium
           node src/web/preview-checks.ts "$PREVIEW_URL"
 

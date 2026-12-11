@@ -44,8 +44,7 @@
     type AccountView,
     type PasskeyView
   } from '#lib/api-client.ts';
-  import { signOutAndReset } from '#lib/auth/sign-out.ts';
-  import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
+  import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { roleLabel } from '#lib/auth/capabilities.ts';
   import { formatDate } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
@@ -63,7 +62,7 @@
   const displayName = $derived(user ? user.displayName?.trim() || user.email : '');
 
   async function handleSignOut(allSessions = false) {
-    await signOutAndReset(allSessions);
+    await accountActions.signOutWithFeedback(allSessions);
   }
   let signOutEverywhereOpen = $state(false);
 
@@ -72,7 +71,6 @@
     untrack(() => settingsState.account.browserAccounts)
   );
   let accountsFailed = $state(untrack(() => settingsState.account.accountsFailed));
-  let accountSwitchingTo = $state<string | null>(null);
   // Not reactive on purpose: it only guards against a second request while one is in flight.
   let accountsInFlight = false;
 
@@ -102,13 +100,8 @@
   });
 
   async function handleSwitchAccount(account: AccountView) {
-    if (account.isActive || accountSwitchingTo) return;
-    accountSwitchingTo = account.userId;
-    try {
-      await switchAccountAndReload(account.userId);
-    } catch {
-      accountSwitchingTo = null;
-    }
+    if (account.isActive) return;
+    await accountActions.switchAccountWithFeedback(account.userId);
   }
 
   // ── account name (admin-only; demo/member writes are rejected server-side) ─────
@@ -486,7 +479,7 @@
         {@const accountName = account.displayName?.trim() || account.email}
         <GroupedList.Row
           onclick={account.isActive ? undefined : () => handleSwitchAccount(account)}
-          disabled={accountSwitchingTo !== null && accountSwitchingTo !== account.userId}
+          busy={!account.isActive && accountActions.busy}
           label={accountName}
           sublabel="{account.email} · {roleLabel(account.role)}"
           aria-label={account.isActive ? undefined : `Switch to ${accountName}`}
@@ -497,7 +490,7 @@
           {#snippet trailing()}
             {#if account.isActive}
               <span class="text-body text-muted-foreground md:text-sm">Active</span>
-            {:else if accountSwitchingTo === account.userId}
+            {:else if accountActions.switchingTo === account.userId}
               <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
               <span class="sr-only">Switching…</span>
             {:else}
@@ -507,10 +500,7 @@
         </GroupedList.Row>
       {/each}
     {/if}
-    <GroupedList.Row
-      onclick={() => location.assign('/login?switch')}
-      disabled={accountSwitchingTo !== null}
-    >
+    <GroupedList.Row onclick={() => location.assign('/login?switch')} busy={accountActions.busy}>
       {#snippet leading()}
         <span aria-hidden="true" class="bg-muted grid size-8 place-items-center rounded-full">
           <Plus class="text-primary size-[18px]" strokeWidth={2.25} />
@@ -641,12 +631,32 @@
   <GroupedList.Section
     footer="Sign out ends this account’s session here; if another account is remembered on this device you switch to it. Sign out everywhere ends all of this account’s sessions — the MusicHoarder app on your phones included — and forgets the other accounts remembered here."
   >
-    <GroupedList.Row onclick={() => handleSignOut(false)} label="Sign out" destructive />
+    <GroupedList.Row
+      onclick={() => handleSignOut(false)}
+      label="Sign out"
+      destructive
+      busy={accountActions.busy}
+    >
+      {#snippet trailing()}
+        {#if accountActions.signingOut && !accountActions.signingOutAll}
+          <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
+          <span class="sr-only">Signing out…</span>
+        {/if}
+      {/snippet}
+    </GroupedList.Row>
     <GroupedList.Row
       onclick={() => (signOutEverywhereOpen = true)}
       label="Sign out everywhere…"
       destructive
-    />
+      busy={accountActions.busy}
+    >
+      {#snippet trailing()}
+        {#if accountActions.signingOutAll}
+          <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
+          <span class="sr-only">Signing out…</span>
+        {/if}
+      {/snippet}
+    </GroupedList.Row>
   </GroupedList.Section>
 
   <AlertDialog.Root bind:open={signOutEverywhereOpen}>
@@ -661,6 +671,7 @@
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
         <AlertDialog.Action
           variant="destructive"
+          disabled={accountActions.busy}
           onclick={() => {
             signOutEverywhereOpen = false;
             void handleSignOut(true);

@@ -21,6 +21,7 @@ import {
   savePushDevice,
   savePushSubscription,
   signInAsDemo,
+  signOut,
   switchAccount,
   unfollowArtist
 } from '#lib/api-client.ts';
@@ -99,6 +100,8 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
   it.each([
     ['listAccounts', () => listAccounts(), '/api/auth/accounts'],
     ['switchAccount', () => switchAccount('user-1'), '/api/auth/switch'],
+    ['signOut', () => signOut(), '/api/auth/logout'],
+    ['signOut (all sessions)', () => signOut(true), '/api/auth/logout'],
     ['signInAsDemo', () => signInAsDemo(), '/api/auth/demo-login'],
     ['fetchCurrentUser', () => fetchCurrentUser(), '/api/auth/me'],
     ['getVersion', () => getVersion(), '/api/version'],
@@ -129,6 +132,15 @@ describe('auth and client helpers throw user-safe ApiErrors', () => {
       expect(err503.message).not.toContain('unexpected');
     }
   );
+
+  it('signOut maps 403 demo_read_only to a plain-language ApiError', async () => {
+    stubResponse(403, JSON.stringify({ error: 'demo_read_only' }));
+    const err = await catchApiError(() => signOut(true));
+    expect(err.status).toBe(403);
+    expect(err.path).toBe('/api/auth/logout');
+    expect(err.code).toBe('demo_read_only');
+    expect(err.message).toBe('This action is disabled — the demo account is read-only.');
+  });
 
   it.each([
     ['revokeSongShare', () => revokeSongShare(7)],
