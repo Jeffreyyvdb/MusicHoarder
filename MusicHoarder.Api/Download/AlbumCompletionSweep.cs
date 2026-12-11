@@ -85,6 +85,8 @@ public class AlbumCompletionSweep(
     /// <summary>Owned-song fields the sweep needs, projected before grouping.</summary>
     private sealed record SongRow(
         int Id,
+        string NormalizedArtistKey,
+        string NormalizedAlbumKey,
         string? AlbumArtist,
         string? Artist,
         string? Album,
@@ -99,6 +101,8 @@ public class AlbumCompletionSweep(
         string? SpotifyId,
         SongAcquisitionIntent Intent,
         DateTime? LikedAtUtc);
+
+    internal sealed record DueAlbumKey(int Id, string ArtistKey, string AlbumKey);
 
     /// <summary>Queues the missing tracks of eligible albums and reports what it decided.</summary>
     public async Task<AlbumCompletionSweepResult> SweepAsync(CancellationToken ct)
@@ -136,79 +140,102 @@ public class AlbumCompletionSweep(
             }
         }
 
-        // Materialize before grouping — the EF in-memory provider can't translate this GroupBy. Same
-        // preamble as CanonicalAlbumFetchService, which builds the very keys we join on.
-        var songs = await db.Songs
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.OwnerUserId == ownerId)
-            .ExcludingDemoTenant()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
-                && s.Album != null && s.Album != "")
+        var now = DateTime.UtcNow;
+
+        // Discover due canonical albums in SQL using stored normalized keys and existing composite
+        // indexes, avoiding full-library song, tracklist, and Spotify-save-date loads on idle passes.
+        var dueAlbums = await QueryDueAlbums(db, ownerId, now).ToListAsync(ct);
+
+        if (dueAlbums.Count == 0)
+        {
+            if (!await OwnerLiveAlbumSongs(db, ownerId).AnyAsync(ct))
+                return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleLibraryEmpty);
+
+            var ownerMatchedAlbumSongs = OwnerMatchedAlbumSongs(db, ownerId);
+            var hasAnyLinkedCanonical = await db.CanonicalAlbums
+                .AsNoTracking()
+                .Where(a => a.Status == CanonicalAlbumStatus.Fetched
+                    && ownerMatchedAlbumSongs.Any(s =>
+                        s.NormalizedArtistKey == a.ArtistKey && s.NormalizedAlbumKey == a.AlbumKey))
+                .AnyAsync(ct);
+
+            // Worth telling apart from "nothing due": on a young library CanonicalAlbumFetchService simply
+            // hasn't caught up yet, and the honest answer is "ask again shortly", not "nothing to do".
+            return AlbumCompletionSweepResult.Idle(hasAnyLinkedCanonical
+                ? AlbumCompletionSweepResult.IdleNoCandidates
+                : AlbumCompletionSweepResult.IdleNoCanonicalAlbums);
+        }
+
+        // Load owned SongRow records only for due (NormalizedArtistKey, NormalizedAlbumKey) pairs,
+        // including unmatched live non-duplicate files in those groups so owned-track matching and
+        // group counts remain exact.
+        var dueByKey = dueAlbums.ToDictionary(a => (a.ArtistKey, a.AlbumKey));
+        var artistKeys = dueAlbums.Select(a => a.ArtistKey).Distinct(StringComparer.Ordinal).ToList();
+        var albumKeys = dueAlbums.Select(a => a.AlbumKey).Distinct(StringComparer.Ordinal).ToList();
+
+        var candidateSongs = await OwnerLiveAlbumSongs(db, ownerId)
+            .Where(s => s.NormalizedArtistKey != null && s.NormalizedAlbumKey != null
+                && artistKeys.Contains(s.NormalizedArtistKey)
+                && albumKeys.Contains(s.NormalizedAlbumKey))
             .Select(s => new SongRow(
-                s.Id, s.AlbumArtist, s.Artist, s.Album, s.MusicBrainzId, s.DiscNumber, s.TrackNumber,
+                s.Id, s.NormalizedArtistKey!, s.NormalizedAlbumKey!,
+                s.AlbumArtist, s.Artist, s.Album, s.MusicBrainzId, s.DiscNumber, s.TrackNumber,
                 s.Title, s.IsCompilation, s.ReleaseTypes, s.EnrichmentStatus,
                 s.SourcePath, s.SpotifyId, s.AcquisitionIntent, s.LikedAtUtc))
             .ToListAsync(ct);
 
-        if (songs.Count == 0)
-            return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleLibraryEmpty);
+        var songsByDueKey = new Dictionary<(string ArtistKey, string AlbumKey), List<SongRow>>(dueByKey.Count);
+        var dueSongs = new List<SongRow>(candidateSongs.Count);
+        foreach (var song in candidateSongs)
+        {
+            var key = (song.NormalizedArtistKey, song.NormalizedAlbumKey);
+            if (!dueByKey.ContainsKey(key))
+                continue;
 
-        var groups = songs
-            .Select(s => (Song: s, ArtistRaw: s.AlbumArtist ?? s.Artist, Album: s.Album!))
-            .Where(x => !string.IsNullOrWhiteSpace(x.ArtistRaw))
-            .GroupBy(x => (
-                ArtistKey: TitleNormalizer.NormalizeForSearch(x.ArtistRaw),
-                AlbumKey: TitleNormalizer.NormalizeForSearch(x.Album)))
-            .Where(g => g.Key.ArtistKey.Length > 0 && g.Key.AlbumKey.Length > 0
-                // A canonical album only exists for groups with a matched song, so anything else can't
-                // be joined anyway. The whole group still feeds the owned-track matcher below: an
-                // unmatched file sitting in the folder is still owned and must not be re-downloaded.
-                && g.Any(x => x.Song.EnrichmentStatus == EnrichmentStatus.Matched))
-            .ToList();
+            if (!songsByDueKey.TryGetValue(key, out var list))
+            {
+                list = [];
+                songsByDueKey[key] = list;
+            }
 
-        if (groups.Count == 0)
-            return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleNoCanonicalAlbums);
+            list.Add(song);
+            dueSongs.Add(song);
+        }
 
-        var artistKeys = groups.Select(g => g.Key.ArtistKey).Distinct().ToList();
-        var canonicalAlbums = await db.CanonicalAlbums
-            .Include(a => a.Tracks)
-            .Where(a => a.Status == CanonicalAlbumStatus.Fetched && artistKeys.Contains(a.ArtistKey))
-            .ToListAsync(ct);
-        var canonicalByKey = canonicalAlbums.ToDictionary(a => (a.ArtistKey, a.AlbumKey));
+        if (dueSongs.Count == 0)
+            return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleNoCandidates);
 
-        var markers = await db.AlbumCompletionStates
-            .IgnoreQueryFilters()
-            .Where(s => s.OwnerUserId == ownerId)
-            .ToListAsync(ct);
-        var markerByAlbumId = markers.ToDictionary(m => m.CanonicalAlbumId);
+        var seeds = await LoadFillSeedsAsync(ownerId, dueSongs, opts, ct);
 
-        var now = DateTime.UtcNow;
-
-        var linked = groups
-            .Select(g => (Group: g, Canonical: canonicalByKey.GetValueOrDefault(g.Key)))
-            .Where(x => x.Canonical is not null)
-            .ToList();
-
-        // Worth telling apart from "nothing due": on a young library CanonicalAlbumFetchService simply
-        // hasn't caught up yet, and the honest answer is "ask again shortly", not "nothing to do".
-        if (linked.Count == 0)
-            return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleNoCanonicalAlbums);
-
-        var seeds = await LoadFillSeedsAsync(songs, opts, ct);
-
-        var candidates = linked
-            .Where(x => x.Group.Any(s => seeds.Contains(s.Song.Id)))
-            .Where(x => NeedsSweep(x.Canonical!, markerByAlbumId.GetValueOrDefault(x.Canonical!.Id), now))
+        var selected = dueAlbums
+            .Select(due => (Due: due, Songs: songsByDueKey.GetValueOrDefault((due.ArtistKey, due.AlbumKey))))
+            .Where(x => x.Songs is { Count: > 0 }
+                && x.Songs.Any(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
+                && x.Songs.Any(s => seeds.Contains(s.Id)))
             // Closest to complete first, so a multi-day drain finishes albums instead of scattering.
-            .OrderByDescending(x => x.Group.Count())
-            .ThenBy(x => x.Canonical!.Id)
+            .OrderByDescending(x => x.Songs!.Count)
+            .ThenBy(x => x.Due.Id)
             .Take(Math.Clamp(opts.AlbumCompletionAlbumsPerSweep, 1, 100))
             .ToList();
 
-        if (candidates.Count == 0)
+        if (selected.Count == 0)
             return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleNoCandidates);
 
+        var selectedIds = selected.Select(x => x.Due.Id).ToList();
+
+        // Hydrate full tracklists untracked and completion states tracked only for the bounded batch.
+        var canonicalById = await db.CanonicalAlbums
+            .AsNoTracking()
+            .Include(a => a.Tracks)
+            .Where(a => selectedIds.Contains(a.Id))
+            .ToDictionaryAsync(a => a.Id, ct);
+
+        var markerByAlbumId = await db.AlbumCompletionStates
+            .IgnoreQueryFilters()
+            .Where(s => s.OwnerUserId == ownerId && selectedIds.Contains(s.CanonicalAlbumId))
+            .ToDictionaryAsync(m => m.CanonicalAlbumId, ct);
+
+        var examined = 0;
         var enqueued = 0;
         var filled = 0;
         var skipped = 0;
@@ -218,12 +245,16 @@ public class AlbumCompletionSweep(
         // across the whole sweep, not per album.
         var claimedSpotifyIds = new HashSet<string>(StringComparer.Ordinal);
         var claimedTracks = await LoadInFlightTrackClaimsAsync(ownerId, ct);
-        foreach (var (group, canonical) in candidates)
+        foreach (var (due, ownedSongs) in selected)
         {
             ct.ThrowIfCancellationRequested();
+            if (!canonicalById.TryGetValue(due.Id, out var canonical))
+                continue;
+
+            examined++;
             var (queued, status) = await ProcessAlbumAsync(
-                ownerId, group.Select(x => x.Song).ToList(), canonical!,
-                markerByAlbumId.GetValueOrDefault(canonical!.Id), opts, now, claimedSpotifyIds,
+                ownerId, ownedSongs!, canonical,
+                markerByAlbumId.GetValueOrDefault(canonical.Id), opts, now, claimedSpotifyIds,
                 claimedTracks, ct);
 
             enqueued += queued;
@@ -244,15 +275,58 @@ public class AlbumCompletionSweep(
             // a step the owner paused. DownloadBackgroundService picks Pending items up on its own tick.
             logger.LogInformation(
                 "Album completion queued {Count} missing track(s) across {Albums} album(s)",
-                enqueued, candidates.Count);
+                enqueued, examined);
         }
 
         return new AlbumCompletionSweepResult(
-            AlbumsExamined: candidates.Count,
+            AlbumsExamined: examined,
             TracksQueued: enqueued,
             AlbumsFilled: filled,
             AlbumsSkipped: skipped,
             AlbumsAlreadyComplete: alreadyComplete);
+    }
+
+    private static IQueryable<SongMetadata> OwnerLiveAlbumSongs(MusicHoarderDbContext db, Guid ownerId) =>
+        db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.OwnerUserId == ownerId)
+            .ExcludingDemoTenant()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
+                && s.Album != null && s.Album != "");
+
+    private static IQueryable<SongMetadata> OwnerMatchedAlbumSongs(MusicHoarderDbContext db, Guid ownerId) =>
+        OwnerLiveAlbumSongs(db, ownerId)
+            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched
+                && s.NormalizedArtistKey != null && s.NormalizedArtistKey != ""
+                && s.NormalizedAlbumKey != null && s.NormalizedAlbumKey != "");
+
+    /// <summary>
+    /// Fetched canonical albums that have a matching live matched song for <paramref name="ownerId"/>
+    /// and are due for a sweep: never swept, re-fetched since the last look (a later edition may have
+    /// added tracks), or past their revisit timer. A skipped album has a null timer and so only ever
+    /// returns via a re-fetch — a compilation does not stop being one.
+    /// </summary>
+    internal static IQueryable<DueAlbumKey> QueryDueAlbums(
+        MusicHoarderDbContext db, Guid ownerId, DateTime now)
+    {
+        var ownerMatchedAlbumSongs = OwnerMatchedAlbumSongs(db, ownerId);
+        var ownerStates = db.AlbumCompletionStates
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(m => m.OwnerUserId == ownerId);
+
+        return db.CanonicalAlbums
+            .AsNoTracking()
+            .Where(a => a.Status == CanonicalAlbumStatus.Fetched
+                && ownerMatchedAlbumSongs.Any(s =>
+                    s.NormalizedArtistKey == a.ArtistKey && s.NormalizedAlbumKey == a.AlbumKey)
+                // Negated "already swept and not due" — since (OwnerUserId, CanonicalAlbumId) is unique,
+                // this is true iff no state exists OR FetchedAtUtc > LastSweptAtUtc OR NextSweepAfterUtc <= now.
+                && !ownerStates.Any(m => m.CanonicalAlbumId == a.Id
+                    && (a.FetchedAtUtc == null || a.FetchedAtUtc <= m.LastSweptAtUtc)
+                    && (m.NextSweepAfterUtc == null || m.NextSweepAfterUtc > now)))
+            .Select(a => new DueAlbumKey(a.Id, a.ArtistKey, a.AlbumKey));
     }
 
     /// <summary>
@@ -261,11 +335,10 @@ public class AlbumCompletionSweep(
     /// filled" cannot disagree.
     /// </summary>
     private async Task<HashSet<int>> LoadFillSeedsAsync(
-        IReadOnlyList<SongRow> songs, MusicEnricherOptions opts, CancellationToken ct)
+        Guid ownerId, IReadOnlyList<SongRow> songs, MusicEnricherOptions opts, CancellationToken ct)
     {
-        // Hosted scope: the ambient owner filter resolves to no one, so read past it. Song ids are
-        // global, and every row here is the owner's.
-        var saveDates = await SpotifySaveDates.LoadAsync(db, ct, allTenants: true);
+        var saveDates = await SpotifySaveDates.LoadForOwnerSongsAsync(
+            db, ownerId, songs.Select(s => s.Id), songs.Select(s => s.SpotifyId), ct);
         var seeds = new HashSet<int>();
         foreach (var song in songs)
         {
@@ -280,18 +353,6 @@ public class AlbumCompletionSweep(
         }
 
         return seeds;
-    }
-
-    /// <summary>
-    /// Never swept, the canonical album has been re-fetched since the last look (a later edition may
-    /// have added tracks), or the revisit timer has come due. A skipped album has a null timer and so
-    /// only ever returns via a re-fetch — a compilation does not stop being one.
-    /// </summary>
-    private static bool NeedsSweep(CanonicalAlbum canonical, AlbumCompletionState? marker, DateTime now)
-    {
-        if (marker is null) return true;
-        if (canonical.FetchedAtUtc is { } fetched && fetched > marker.LastSweptAtUtc) return true;
-        return marker.NextSweepAfterUtc is { } next && next <= now;
     }
 
     /// <summary>
