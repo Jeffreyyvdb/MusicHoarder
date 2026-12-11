@@ -726,7 +726,7 @@
 {#snippet provenanceFooterPlaceholder()}
   <span
     aria-hidden="true"
-    class="bg-muted inline-block h-[0.75em] w-3/5 animate-pulse rounded-full align-middle"
+    class="bg-muted inline-block h-[0.75em] w-3/5 animate-pulse rounded-full align-middle motion-reduce:animate-none"
   ></span>
 {/snippet}
 

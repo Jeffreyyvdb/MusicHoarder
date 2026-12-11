@@ -47,10 +47,6 @@
 
     <ItemGroup>
         <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.1" />
-        <!-- Aspire 13.6.5 asks only for Npgsql EF >= 10.0.3, which resolves to 10.x and pins EF Core
-             Relational at 10. Referenced directly so the provider matches EF Core 11; drop this once
-             the Aspire integration depends on Npgsql EF 11 itself. -->
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
         <!-- The Design package below raises this project's EF Core to its own version, but it is
              private, so projects that reference this one (perf/seed, the tests) would only see the
              lower version Npgsql asks for: the seed then fails with CS1705, and the tests run against

@@ -2,13 +2,16 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type AtRule, type Container, type Rule } from 'postcss';
+import { parse as parseSvelte } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import Button from './components/ui/button/button.svelte';
 import Input from './components/ui/input/input.svelte';
 import InputGroup from './components/ui/input-group/input-group.svelte';
 import SearchField from './components/ui/search-field/search-field.svelte';
 import Switch from './components/ui/switch/switch.svelte';
 import Textarea from './components/ui/textarea/textarea.svelte';
+import Toggle from './components/ui/toggle/toggle.svelte';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appCssPath = resolve(here, '../app.css');
@@ -180,6 +183,130 @@ describe('shared control primitives render semantic borders and focus rings', ()
     expect(sw).toContain('data-[state=checked]:border-transparent');
     expect(sw).toContain('data-[state=checked]:bg-primary');
     expect(sw).not.toContain('contrast-more:data-[state=unchecked]:ring-1');
+  });
+
+  it('applies border-control-border and focus-ring on Button (bordered) and Toggle (outline)', () => {
+    const borderedButton = render(Button, { props: { variant: 'bordered' } }).body;
+    expect(borderedButton).toContain('border-control-border');
+    expect(borderedButton).toContain('focus-ring');
+    expect(borderedButton).not.toContain('border-border');
+    expect(borderedButton).not.toContain('border-transparent');
+
+    const borderedLink = render(Button, {
+      props: { variant: 'bordered', href: '/pipeline' }
+    }).body;
+    expect(borderedLink).toContain('border-control-border');
+    expect(borderedLink).toContain('focus-ring');
+    expect(borderedLink).not.toContain('border-border');
+    expect(borderedLink).not.toContain('border-transparent');
+
+    const outlineToggle = render(Toggle, { props: { variant: 'outline' } }).body;
+    expect(outlineToggle).toContain('border-control-border');
+    expect(outlineToggle).toContain('focus-ring');
+    expect(outlineToggle).not.toContain('border-border');
+  });
+
+  it('migrates all six feature outlined controls onto Button bordered without border-border on interactive controls', () => {
+    const featureFiles = [
+      'components/v2/FollowingV2.svelte',
+      'components/v2/ArtistActionsV2.svelte',
+      'components/v2/LibraryOverviewV2.svelte',
+      'components/pipeline/PipelineStageCard.svelte',
+      'components/v2/inbox/InboxTagReviewV2.svelte',
+      'components/review/BeforeAfterView.svelte'
+    ];
+
+    const interactiveElements = new Set(['button', 'a']);
+    const interactiveComponents = new Set(['Button', 'Popover.Trigger']);
+
+    const collectClassStrings = (node: unknown, out: string[]): void => {
+      if (Array.isArray(node)) {
+        for (const item of node) collectClassStrings(item, out);
+        return;
+      }
+      if (!node || typeof node !== 'object') return;
+      const record = node as Record<string, unknown>;
+      if (record.type === 'Text' && typeof record.data === 'string') {
+        out.push(record.data);
+        return;
+      }
+      if (record.type === 'Literal' && typeof record.value === 'string') {
+        out.push(record.value);
+        return;
+      }
+      if (
+        record.type === 'TemplateElement' &&
+        record.value &&
+        typeof (record.value as Record<string, unknown>).raw === 'string'
+      ) {
+        out.push((record.value as Record<string, unknown>).raw as string);
+        return;
+      }
+      for (const [key, value] of Object.entries(record)) {
+        if (key === 'metadata' || key === 'parent') continue;
+        collectClassStrings(value, out);
+      }
+    };
+
+    const getStaticAttr = (attributes: unknown[], name: string): string | null => {
+      for (const attr of attributes) {
+        if (!attr || typeof attr !== 'object') continue;
+        const a = attr as Record<string, unknown>;
+        if (a.type !== 'Attribute' || a.name !== name) continue;
+        const parts: string[] = [];
+        collectClassStrings(a.value, parts);
+        return parts.join(' ');
+      }
+      return null;
+    };
+
+    for (const rel of featureFiles) {
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      let borderedButtonCount = 0;
+      const offendingControls: string[] = [];
+
+      const visit = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) visit(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        const nodeType = record.type;
+        const nodeName = typeof record.name === 'string' ? record.name : '';
+
+        if (
+          (nodeType === 'RegularElement' && interactiveElements.has(nodeName)) ||
+          (nodeType === 'Component' && interactiveComponents.has(nodeName))
+        ) {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          if (
+            nodeType === 'Component' &&
+            nodeName === 'Button' &&
+            getStaticAttr(attrs, 'variant')?.trim() === 'bordered'
+          ) {
+            borderedButtonCount += 1;
+          }
+          const classText = getStaticAttr(attrs, 'class') ?? '';
+          if (/(?:^|[\s:])border-border(?=$|\s)/.test(classText)) {
+            offendingControls.push(`${rel}: <${nodeName}> has border-border (${classText})`);
+          }
+        }
+
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          visit(value);
+        }
+      };
+
+      visit(ast.fragment);
+
+      expect(borderedButtonCount, `${rel} should use <Button variant="bordered">`).toBeGreaterThan(
+        0
+      );
+      expect(offendingControls).toEqual([]);
+    }
   });
 
   it('applies 2px inset focus rings on DropdownMenu and Command item primitives', () => {

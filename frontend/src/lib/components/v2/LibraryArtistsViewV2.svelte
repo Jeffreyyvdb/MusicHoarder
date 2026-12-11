@@ -11,6 +11,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
+  import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
   import { buildArtistGroups, fetchArtistImages, type ArtistPortrait } from '#lib/api-client.ts';
   import { formatCount } from '#lib/formatters.ts';
@@ -162,22 +163,13 @@
           </span>
         </span>
       </DropdownMenu.CheckboxItem>
-      {#if unreleased.canFilter}
-        <DropdownMenu.CheckboxItem
-          checked={unreleased.only}
-          onCheckedChange={(v) => (unreleased.only = v)}
-          closeOnSelect={false}
-        >
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span>Unreleased only</span>
-            <span class="text-muted-foreground pointer-coarse:text-footnote text-xs"
-              >{unreleased.detail}</span
-            >
-          </span>
-          <span class="text-muted-foreground tabular-nums">{unreleased.count.toLocaleString()}</span
-          >
-        </DropdownMenu.CheckboxItem>
-      {/if}
+      <UnreleasedFilterMenuItem
+        canFilter={unreleased.canFilter}
+        checked={unreleased.only}
+        detail={unreleased.detail}
+        count={unreleased.count}
+        onCheckedChange={(v) => (unreleased.only = v)}
+      />
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {/snippet}

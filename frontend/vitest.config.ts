@@ -21,7 +21,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const invariants = process.env.MH_INVARIANTS === '1';
 
 const SONGS_CLIENT_RE =
-  /\/(?:songs|library-feed|playlists|pipeline-controls)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
+  /\/(?:songs|library-feed|playlists|quality-detail-loader|pipeline-controls)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
 const SVELTE_CLIENT_ENTRY = join(import.meta.dirname, 'node_modules/svelte/src/index-client.js');
 
 export default defineConfig({

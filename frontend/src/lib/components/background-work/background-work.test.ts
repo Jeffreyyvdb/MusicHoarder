@@ -59,7 +59,7 @@ describe('PanelView', () => {
   it('marks the allowance ceilings on its hourly chart and keys them', () => {
     const panel = FIXTURE_DETAILS['transcription-allowance'].panels[0];
     const body = html(PanelView, { panel });
-    expect(body).toContain('Our hourly ceiling 6,000 s');
+    expect(body).toContain('Our hourly ceiling 1,200 s');
     expect(body).toContain('role="slider"');
     expect(body).toContain('border-dashed');
   });
