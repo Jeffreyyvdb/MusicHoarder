@@ -94,6 +94,40 @@ describe('user-safe ApiError formatting in throwIfFailed', () => {
     expect(rateErr.code).toBe('rate_limited');
     expect(rateErr.message).toBe('Too many requests. Please wait a moment and try again.');
   });
+
+  it.each([
+    [400, 'email_required', 'Enter a valid email address.'],
+    [
+      400,
+      'email_is_owner_or_demo',
+      'That email belongs to the server owner or demo account and cannot be invited.'
+    ],
+    [
+      500,
+      'frontend_base_url_not_configured',
+      'The server does not have a public web address configured for invite links.'
+    ],
+    [
+      409,
+      'invite_state_changed',
+      'This invite was already accepted, revoked, or replaced. Refresh and try again.'
+    ],
+    [503, 'send_failed', 'Could not send the email. Check your email configuration and try again.'],
+    [400, 'last_admin', 'Someone has to stay an administrator.'],
+    [400, 'cannot_change_own_capabilities', 'You cannot change your own access.'],
+    [400, 'cannot_promote_disabled_account', 'A removed account cannot be made an administrator.'],
+    [400, 'unknown_capability', 'That permission is not recognized by this server.']
+  ])(
+    'maps People API error code %s to plain-language guidance while preserving ApiError.code',
+    async (status, code, expectedMessage) => {
+      stubResponse(status, JSON.stringify({ error: code }));
+      const err = await catchApiError(() => fetchWishlist());
+      expect(err.status).toBe(status);
+      expect(err.code).toBe(code);
+      expect(err.message).toBe(expectedMessage);
+      expect(err.message).not.toContain('_');
+    }
+  );
 });
 
 describe('auth and client helpers throw user-safe ApiErrors', () => {
