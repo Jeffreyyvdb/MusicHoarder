@@ -172,7 +172,7 @@
 
 <PageToolbarV2 {title} {back} largeTitle={false} collapseAfter={heroTitleEl} grouped>
   {#snippet actions()}
-    <Button variant="ghost" size="icon" aria-label="Refresh" onclick={load} disabled={loading}>
+    <Button variant="ghost" size="icon" aria-label="Refresh" onclick={load} busy={loading}>
       <RefreshCw class={cn(loading && 'animate-spin')} aria-hidden="true" />
     </Button>
   {/snippet}

@@ -449,7 +449,7 @@
             label={capability.label}
             sublabel={capability.hint}
             checked={implied || has(friend, capability.key)}
-            disabled={implied || (capabilityBusy[key] ?? false)}
+            disabled={implied}
             busy={capabilityBusy[key] ?? false}
             onCheckedChange={(checked) => void setCapability(friend, capability.key, checked)}
             ariaLabel={`${capability.label} for ${friend.email}`}
@@ -543,7 +543,7 @@
             {/snippet}
           </FieldRow>
         {/if}
-        <GroupedList.Row onclick={() => handleAddGrant(friend)} disabled={grantBusy === friend.id}>
+        <GroupedList.Row onclick={() => handleAddGrant(friend)} busy={grantBusy === friend.id}>
           <span class="text-body text-primary md:text-sm">Share with {name}</span>
           {#snippet trailing()}
             {#if grantBusy === friend.id}
@@ -623,7 +623,7 @@
         disabled={isCreating}
         onCheckedChange={(v) => (sendEmail = v)}
       />
-      <GroupedList.Row onclick={submitInvite} disabled={isCreating || !inviteEmail.trim()}>
+      <GroupedList.Row onclick={submitInvite} busy={isCreating} disabled={!inviteEmail.trim()}>
         <span
           class="text-body md:text-sm {isCreating || !inviteEmail.trim()
             ? 'text-muted-foreground-dim'
