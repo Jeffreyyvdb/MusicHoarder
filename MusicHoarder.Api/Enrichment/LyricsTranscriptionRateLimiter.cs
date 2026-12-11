@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Enrichment;
 ///
 /// This sits at the HTTP layer rather than in <see cref="LyricsProbeBudget"/> on purpose. Providers meter
 /// transcription two ways at once — audio-seconds AND requests — and the two bind at completely different
-/// times: thirty-second probe windows exhaust a 20/minute request allowance while barely denting an
+/// times: thirty-second probe windows exhaust a 10/minute request allowance while barely denting an
 /// hourly audio budget. A limiter that only counts one of them lets the other run straight into 429s.
 /// It also has to sit BELOW the retry loop, because a retry is another request against the provider's
 /// count; a caller-level gate would meter one attempt and then fire three.
