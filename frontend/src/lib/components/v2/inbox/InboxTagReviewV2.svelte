@@ -57,6 +57,7 @@
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
   import { QueueSelection } from './queue-selection.svelte';
+  import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
   import { copySongDossierWithToast } from './track-detail-actions';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
@@ -123,15 +124,11 @@
           (skippedCount > 0 ? ` · ${skippedCount} skipped` : '')
   );
 
-  // Report the live count to whoever passes `oncount`. The callback is invoked
-  // via untrack() so the effect depends only on `loading`/`tracks` — not on the
-  // `oncount` prop's identity. A parent passing a fresh inline arrow on every
-  // render would otherwise re-run this effect each time it re-renders, and a
-  // parent that writes the count into its own state on every call turns that
-  // into a self-sustaining loop → effect_update_depth_exceeded.
-  $effect(() => {
-    const n = loading ? null : tracks.length;
-    untrack(() => oncount?.(n));
+  publishQueueCount({
+    loading: () => loading,
+    error: () => error,
+    count: () => tracks.length,
+    oncount: () => oncount
   });
 
   // Render-only grouping of the flat queue by album (artist + album), biggest group

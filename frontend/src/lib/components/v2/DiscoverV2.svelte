@@ -28,7 +28,7 @@
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatCompactCount } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
-  import DiscoverPlaylistCard from '#lib/components/discover/DiscoverPlaylistCard.svelte';
+  import PlaylistTileCard from '#lib/components/PlaylistTileCard.svelte';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import PlaylistGridSkeleton from '#lib/components/spotify/PlaylistGridSkeleton.svelte';
   import TrackListSkeleton from '#lib/components/spotify/TrackListSkeleton.svelte';
@@ -57,6 +57,11 @@
   });
   function playlistHref(id: string): string {
     return `/discover?playlist=${encodeURIComponent(SPOTIFY + id)}`;
+  }
+  function playlistSubtitle(playlist: DiscoverPlaylistSummary): string {
+    const followers = `${formatCompactCount(playlist.followers)} follower${playlist.followers === 1 ? '' : 's'}`;
+    if (playlist.trackCount === null || playlist.trackCount === undefined) return followers;
+    return `${followers} · ${playlist.trackCount.toLocaleString()} track${playlist.trackCount === 1 ? '' : 's'}`;
   }
   let detail = $state<DiscoverPlaylistDetail | null>(null);
   let loadingDetail = $state(false);
@@ -579,11 +584,17 @@
           class="grid grid-cols-2 gap-x-4 gap-y-5 px-4 pt-2 pb-4 sm:grid-cols-3 md:grid-cols-4 md:px-7 md:pt-4 lg:grid-cols-5"
         >
           {#each playlists as playlist (playlist.id)}
-            <DiscoverPlaylistCard
-              {playlist}
+            <PlaylistTileCard
+              title={playlist.title}
+              subtitle={playlistSubtitle(playlist)}
+              coverUrl={playlist.coverUrl}
               href={playlistHref(playlist.id)}
               onOpen={rememberGridScroll}
-              onQuickSubscribe={() => subscribe(playlist)}
+              completed={playlist.subscribed}
+              completedLabel="Subscribed"
+              onAction={() => subscribe(playlist)}
+              actionAriaLabel="Subscribe to {playlist.title}"
+              actionTitle="Subscribe"
               isBusy={busyKeys.has(playlist.id)}
             />
           {/each}

@@ -1,6 +1,6 @@
-import { untrack } from 'svelte';
 import { toast } from 'svelte-sonner';
 import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
+import { publishQueueCount } from './queue-count.svelte';
 
 export type DedupQueueActionError = {
   key: string;
@@ -17,7 +17,7 @@ export type DedupQueueOptions = {
   fetch: () => Promise<void>;
   /** Total remaining items in the queue (drives `oncount` and empty-state detection). */
   total: () => number;
-  /** Optional callback reporting the current queue count (`null` while loading). */
+  /** Optional callback reporting the current queue count (`null` while loading or errored). */
   oncount?: (n: number | null) => void;
   /** Fallback error message when a non-quiet load fails with a non-Error value. */
   loadErrorMessage: string;
@@ -48,10 +48,11 @@ export class DedupQueueController {
       container: () => this.queueContainer
     });
 
-    // untrack the callback identity — see InboxTagReviewV2 for the loop this avoids.
-    $effect(() => {
-      const n = this.loading ? null : this.#opts.total();
-      untrack(() => this.#opts.oncount?.(n));
+    publishQueueCount({
+      loading: () => this.loading,
+      error: () => this.error,
+      count: () => this.#opts.total(),
+      oncount: () => this.#opts.oncount
     });
 
     $effect(() => {

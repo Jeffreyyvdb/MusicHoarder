@@ -67,17 +67,22 @@ describe('DedupQueueController', () => {
     }
   });
 
-  it('sets error on initial load failure without toasting, and recovers on retry', async () => {
+  it('sets error on initial load failure without toasting, keeps oncount null, and recovers on retry', async () => {
+    const oncount = vi.fn();
+    let count = $state(0);
     const fetcher = vi
       .fn<() => Promise<void>>()
       .mockRejectedValueOnce(new Error('Network down'))
-      .mockResolvedValueOnce(undefined);
+      .mockImplementationOnce(async () => {
+        count = 4;
+      });
 
     let controller!: InstanceType<typeof DedupQueueController>;
     const cleanup = $effect.root(() => {
       controller = new DedupQueueController({
         fetch: fetcher,
-        total: () => 0,
+        total: () => count,
+        oncount,
         loadErrorMessage: 'Failed to load items',
         reloadErrorMessage: 'Failed to reload items'
       });
@@ -86,13 +91,18 @@ describe('DedupQueueController', () => {
     try {
       flushSync();
       await vi.waitFor(() => expect(controller.loading).toBe(false));
+      flushSync();
 
       expect(controller.error).toBe('Network down');
       expect(toastError).not.toHaveBeenCalled();
+      expect(oncount).toHaveBeenLastCalledWith(null);
+      expect(oncount).not.toHaveBeenCalledWith(0);
 
       await controller.load();
+      flushSync();
       expect(controller.loading).toBe(false);
       expect(controller.error).toBeNull();
+      expect(oncount).toHaveBeenLastCalledWith(4);
     } finally {
       cleanup();
     }

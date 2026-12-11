@@ -6,12 +6,14 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Enrichment;
 
 /// <summary>
-/// The meter for transcription <b>audio-seconds</b>, the unit the provider's quota is counted in (Groq's free
-/// whisper tier allows 7,200 per hour and 28,800 per day). Every request is recorded here, whoever made it,
-/// and the background sweeps are held below <see cref="LyricsTimingOptions.AudioSecondsPerHour"/> and
-/// <see cref="LyricsTimingOptions.AudioSecondsPerDay"/> of <i>total</i> spend. The gap between those ceilings
-/// and the provider's own limits is therefore always left for the requests a person makes by hand, which are
-/// never refused here: the provider is the authority on whether they fit.
+/// The meter for transcription <b>audio-seconds and requests</b>, the two units the provider's quota is counted
+/// in besides the per-minute rate (Groq's free whisper tier allows 1,800 audio-seconds an hour, 7,200 a day and
+/// 100 requests a day). Every request is recorded here, whoever made it, retries included, and the background
+/// sweeps are held below <see cref="LyricsTimingOptions.AudioSecondsPerHour"/>,
+/// <see cref="LyricsTimingOptions.AudioSecondsPerDay"/> and <see cref="LyricsTimingOptions.RequestsPerDay"/> of
+/// <i>total</i> spend. The gap between those ceilings and the provider's own limits is therefore always left
+/// for the requests a person makes by hand, which are never refused here: the provider is the authority on
+/// whether they fit.
 ///
 /// The meter is persisted (<see cref="TranscriptionAudioSpend"/>) and loaded once per process. In memory alone
 /// it forgot its spend on every deploy, so the sweeps could spend a full allowance per restart, and a day with
@@ -26,13 +28,15 @@ public sealed class TranscriptionAudioBudget(
     public const int UnknownDurationSeconds = 300;
 
     /// <summary>
-    /// What Groq's free whisper tier allows, in audio-seconds (https://console.groq.com/docs/rate-limits). Our
-    /// ceilings sit below these, but they are Groq's limits only: <see cref="IsGroq"/> says whether the
-    /// configured provider is the one they belong to.
+    /// What Groq's free whisper tier allows per model from 2026-12-14, in audio-seconds and requests
+    /// (https://console.groq.com/docs/rate-limits). Our ceilings sit below these, but they are Groq's limits
+    /// only: <see cref="IsGroq"/> says whether the configured provider is the one they belong to.
     /// </summary>
-    public const int GroqFreeTierAudioSecondsPerHour = 7200;
+    public const int GroqFreeTierAudioSecondsPerHour = 1800;
 
-    public const int GroqFreeTierAudioSecondsPerDay = 28800;
+    public const int GroqFreeTierAudioSecondsPerDay = 7200;
+
+    public const int GroqFreeTierRequestsPerDay = 100;
 
     /// <summary>How many days of spend the Background work page charts.</summary>
     public const int HistoryDays = 30;
@@ -159,24 +163,31 @@ public sealed class TranscriptionAudioBudget(
             if (IsBackground(purpose))
             {
                 var opts = options.CurrentValue;
-                var wait = Max(
-                    WaitForRoom(spend, now, Hour, opts.AudioSecondsPerHour, audioSeconds),
-                    WaitForRoom(spend, now, Day, opts.AudioSecondsPerDay, audioSeconds));
+                var hourWait = WaitForRoom(spend, now, Hour, opts.AudioSecondsPerHour, audioSeconds);
+                var dayWait = WaitForRoom(spend, now, Day, opts.AudioSecondsPerDay, audioSeconds);
+                var requestWait = WaitForRoom(spend, now, Day, opts.RequestsPerDay, 1, _ => 1);
 
                 // The probes' own share is held here too, not only by the pass that starts them, so a re-upload
                 // after a failed request cannot carry the probes past it.
+                var probeWait = TimeSpan.Zero;
                 if (purpose == TranscriptionPurpose.TimingProbe)
                 {
-                    wait = Max(wait, WaitForRoom(
-                        spend.Where(e => e.Purpose == purpose).ToList(), now, Day, opts.ProbeAudioSecondsPerDay, audioSeconds));
+                    probeWait = WaitForRoom(
+                        spend.Where(e => e.Purpose == purpose).ToList(), now, Day, opts.ProbeAudioSecondsPerDay, audioSeconds);
                 }
+
+                var wait = Max(Max(hourWait, dayWait), Max(requestWait, probeWait));
                 if (wait > TimeSpan.Zero)
                 {
+                    var spent = requestWait == wait ? "daily request"
+                        : dayWait == wait ? "daily audio"
+                        : hourWait == wait ? "hourly audio"
+                        : "daily timing-probe audio";
                     logger.LogDebug(
-                        "Transcription budget: no room for {Seconds:F0}s of background audio for another {Wait}.",
-                        audioSeconds, wait);
+                        "Transcription budget: no room for {Seconds:F0}s of background audio for another {Wait} ({Spent}).",
+                        audioSeconds, wait, spent);
                     throw new TranscriptionRateLimitedException(
-                        "The background share of the transcription quota is spent for now.", wait);
+                        $"The background share of the {spent} transcription allowance is spent for now.", wait);
                 }
             }
 
@@ -262,20 +273,23 @@ public sealed class TranscriptionAudioBudget(
         => spend.RemoveAll(e => e.AtUtc <= now - Day);
 
     /// <summary>
-    /// How long until <paramref name="audioSeconds"/> more fits under <paramref name="limit"/> in a rolling
+    /// How long until <paramref name="amount"/> more fits under <paramref name="limit"/> in a rolling
     /// <paramref name="window"/>: zero when it fits now, else the moment enough of the oldest spend ages out.
+    /// <paramref name="weight"/> says what a row counts for: its audio-seconds by default, or 1 to count requests.
     /// </summary>
     internal static TimeSpan WaitForRoom(
-        List<TranscriptionAudioSpend> spend, DateTime now, TimeSpan window, double limit, double audioSeconds)
+        List<TranscriptionAudioSpend> spend, DateTime now, TimeSpan window, double limit, double amount,
+        Func<TranscriptionAudioSpend, double>? weight = null)
     {
+        weight ??= e => e.AudioSeconds;
         var inWindow = spend.Where(e => e.AtUtc > now - window).ToList();
-        var excess = inWindow.Sum(e => e.AudioSeconds) + audioSeconds - limit;
+        var excess = inWindow.Sum(weight) + amount - limit;
         if (excess <= 0)
             return TimeSpan.Zero;
 
         foreach (var e in inWindow)
         {
-            excess -= e.AudioSeconds;
+            excess -= weight(e);
             if (excess <= 0)
                 return e.AtUtc + window - now;
         }

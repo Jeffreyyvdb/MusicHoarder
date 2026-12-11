@@ -157,7 +157,10 @@ validate_patch_path() {
   fi
 
   case "$p" in
-    .github|.github/*|.githooks|.githooks/*|scripts/check-*.sh|scripts/looping-*.sh|scripts/lint-shell-and-workflows.sh)
+    .github|.github/*|.githooks|.githooks/*|.claude|.claude/*|\
+    Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|\
+    docker|docker/*|scripts|scripts/*|frontend/scripts|frontend/scripts/*|\
+    MusicHoarder.AppHost|MusicHoarder.AppHost/*)
       echo "::error::fix.patch is not allowed to modify protected path '${p}'." >&2
       exit 1
       ;;

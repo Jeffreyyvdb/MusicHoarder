@@ -6,6 +6,7 @@ import {
   firstUrl,
   initials,
   linkCaption,
+  linkProvider,
   linkSegments,
   mergeMessages,
   messagePreview,
@@ -54,6 +55,39 @@ describe('sharedLink', () => {
       'https://en.wikipedia.org/wiki/Air_(band)'
     );
   });
+
+  it('ignores malformed URL fragments and picks the first valid http(s) URL', () => {
+    expect(firstUrl('check http://:80')).toBeNull();
+    expect(firstUrl('bad https://[invalid token')).toBeNull();
+    expect(firstUrl('bare http://')).toBeNull();
+    expect(firstUrl('broken http://:80 real https://youtu.be/dQw4w9WgXcQ')).toBe(
+      'https://youtu.be/dQw4w9WgXcQ'
+    );
+    expect(sharedLink({ text: 'check http://:80' })).toBeNull();
+    expect(
+      sharedLink({
+        url: 'https://[invalid',
+        text: 'broken http://:80 real https://youtu.be/dQw4w9WgXcQ'
+      })
+    ).toBe('https://youtu.be/dQw4w9WgXcQ');
+  });
+});
+
+describe('linkProvider', () => {
+  it('identifies Spotify and YouTube URLs and returns null for others or malformed input', () => {
+    expect(linkProvider('https://open.spotify.com/track/5W3cjX2J3tjhG8zb6u0qHn')).toBe('spotify');
+    expect(linkProvider('https://spotify.link/abc')).toBe('spotify');
+    expect(linkProvider('https://spotify.app.link/abc')).toBe('spotify');
+    expect(linkProvider('https://youtu.be/dQw4w9WgXcQ')).toBe('youtube');
+    expect(linkProvider('https://music.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('youtube');
+    expect(linkProvider('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('youtube');
+    expect(linkProvider('https://example.com/song')).toBeNull();
+    expect(linkProvider('http://:80')).toBeNull();
+    expect(linkProvider('https://[invalid')).toBeNull();
+    expect(linkProvider('javascript:alert(1)')).toBeNull();
+    expect(linkProvider(null)).toBeNull();
+    expect(linkProvider(undefined)).toBeNull();
+  });
 });
 
 describe('linkSegments', () => {
@@ -72,6 +106,25 @@ describe('linkSegments', () => {
 
   it('is plain text when there is no link', () => {
     expect(linkSegments('<b>not html</b>')).toEqual([{ kind: 'text', value: '<b>not html</b>' }]);
+  });
+
+  it('keeps malformed URL tokens as plain text segments', () => {
+    expect(linkSegments('check http://:80 and https://[invalid')).toEqual([
+      { kind: 'text', value: 'check http://:80 and https://[invalid' }
+    ]);
+
+    const mixed = 'broken http://:80 real https://youtu.be/dQw4w9WgXcQ!';
+    const segments = linkSegments(mixed);
+    expect(segments).toEqual([
+      { kind: 'text', value: 'broken http://:80 real ' },
+      {
+        kind: 'link',
+        value: 'https://youtu.be/dQw4w9WgXcQ',
+        href: 'https://youtu.be/dQw4w9WgXcQ'
+      },
+      { kind: 'text', value: '!' }
+    ]);
+    expect(segments.map((s) => s.value).join('')).toBe(mixed);
   });
 });
 
