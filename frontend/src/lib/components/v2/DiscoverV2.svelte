@@ -8,17 +8,9 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import {
-    Compass,
-    Link2,
-    Loader2,
-    ListMusic,
-    AlertCircle,
-    Plus,
-    CircleCheck,
-    Gift
-  } from '@lucide/svelte';
+  import { Compass, Link2, Loader2, ListMusic, Plus, CircleCheck, Gift } from '@lucide/svelte';
   import {
     fetchDiscoverPlaylists,
     fetchDiscoverPlaylist,
@@ -31,7 +23,6 @@
   } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
-  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { discoverSearchAnnouncement } from '#lib/announcements.ts';
   import { albumTint } from '#lib/album-tint.ts';
@@ -120,10 +111,6 @@
       if (token !== playlistsReq) return;
       if (!quiet) {
         playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
-        liveAnnouncer.announce(playlistsError, {
-          politeness: 'assertive',
-          channel: 'discover-error'
-        });
       }
     } finally {
       if (token === playlistsReq && !quiet) loadingPlaylists = false;
@@ -172,10 +159,6 @@
       if (token !== detailReq) return;
       if (!quiet) {
         detailError = err instanceof Error ? err.message : 'Failed to load playlist';
-        liveAnnouncer.announce(detailError, {
-          politeness: 'assertive',
-          channel: 'discover-detail-error'
-        });
       }
     } finally {
       if (token === detailReq && !quiet) loadingDetail = false;
@@ -443,17 +426,14 @@
 
         <!-- Tracks -->
         {#if detailError}
-          <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">{detailError}</p>
-            <Button
-              variant="outline"
-              class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-              onclick={() => loadDetail(p.id)}
-            >
-              Retry
-            </Button>
-          </div>
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load tracks"
+            detail={detailError}
+            onRetry={() => loadDetail(p.id)}
+            retrying={loadingDetail}
+            announceChannel="discover-detail-error"
+          />
         {:else if loadingDetail && detail.tracks.length === 0}
           <TrackListSkeleton />
         {:else if detail.tracks.length === 0}
@@ -507,17 +487,15 @@
           </ul>
         {/if}
       {:else if detailError}
-        <div class="flex flex-col items-center justify-center px-6 py-16 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{detailError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={() => playlistParam && loadDetail(playlistParam)}
-          >
-            Retry
-          </Button>
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load playlist"
+          detail={detailError}
+          onRetry={() => (playlistParam ? loadDetail(playlistParam) : undefined)}
+          retrying={loadingDetail}
+          announceChannel="discover-detail-error"
+          class="py-16"
+        />
       {:else}
         <!-- A deep link: nothing to seed the header from until the playlist arrives. -->
         <div
@@ -579,15 +557,14 @@
       </PageToolbarV2>
 
       {#if playlistsError}
-        <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{playlistsError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={() => loadPlaylists()}>Retry</Button
-          >
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load playlists"
+          detail={playlistsError}
+          onRetry={() => loadPlaylists()}
+          retrying={loadingPlaylists}
+          announceChannel="discover-error"
+        />
       {:else if loadingPlaylists}
         <PlaylistGridSkeleton />
       {:else if playlists.length === 0}

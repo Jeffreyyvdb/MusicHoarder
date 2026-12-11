@@ -1,18 +1,11 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { onMount } from 'svelte';
-  import {
-    Download,
-    FlaskConical,
-    Loader2,
-    Play,
-    RefreshCw,
-    Repeat,
-    TriangleAlert
-  } from '@lucide/svelte';
+  import { Download, FlaskConical, Loader2, Play, RefreshCw, Repeat } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as Table from '#lib/components/ui/table/index.js';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
@@ -287,14 +280,14 @@
       {/if}
 
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load the trial"
-            sublabel={error}
-          />
-        </GroupedList.Section>
+        <LoadErrorState
+          variant="row"
+          title="Couldn't load the trial"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+          announceChannel="grader-trial-error"
+        />
       {:else if loading && !report}
         <GroupedList.Section>
           {#each Array(5) as _, i (i)}

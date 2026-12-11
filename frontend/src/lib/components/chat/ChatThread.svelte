@@ -4,12 +4,13 @@
   import { barGlass } from '#lib/glass/surfaces.ts';
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';
-  import { ArrowUp, Loader2, MessageCircle, Reply, TriangleAlert, X } from '@lucide/svelte';
+  import { ArrowUp, Loader2, MessageCircle, Reply, X } from '@lucide/svelte';
   import { slide } from 'svelte/transition';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import {
     ApiError,
@@ -118,10 +119,6 @@
       if (e instanceof ApiError && (e.status === 404 || e.status === 403)) notFound = true;
       else {
         error = e instanceof Error ? e.message : 'Could not load this conversation.';
-        liveAnnouncer.announce(`Couldn't load this conversation. ${error}`, {
-          politeness: 'assertive',
-          channel: 'chat-error'
-        });
       }
     } finally {
       if (id === conversationId) loading = false;
@@ -444,11 +441,13 @@
         hint="It may belong to another account signed in on this device."
       />
     {:else if error}
-      <EmptyState
-        icon={TriangleAlert}
+      <LoadErrorState
+        variant="empty"
         title="Couldn’t load this conversation"
-        hint={error}
-        action={{ label: 'Try again', onclick: () => void openConversation(conversationId) }}
+        detail={error}
+        retryLabel="Try again"
+        onRetry={() => openConversation(conversationId)}
+        announceChannel="chat-error"
       />
     {:else}
       {#if hasMore}

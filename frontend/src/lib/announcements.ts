@@ -102,3 +102,74 @@ export function wishlistFilterAnnouncement(
 export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'desc'): string {
   return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
 }
+
+export function videoVolumeAnnouncement(level: number): string {
+  const pct = Math.round(Math.max(0, Math.min(1, level)) * 100);
+  return `Volume ${pct}%`;
+}
+
+export function videoSkipAnnouncement(totalSeconds: number): string | null {
+  if (totalSeconds === 0) return null;
+  const abs = Math.abs(totalSeconds);
+  const unit = abs === 1 ? 'second' : 'seconds';
+  return totalSeconds < 0 ? `Back ${abs} ${unit}` : `Forward ${abs} ${unit}`;
+}
+
+export function videoClipEndedAnnouncement(): string {
+  return 'Clip ended — song continues.';
+}
+
+export function musicVideoAuditAnnouncement(
+  audit: {
+    measured: number;
+    staticCount: number;
+    staticBytes: number;
+    totalBytes: number;
+    more?: boolean;
+  },
+  reclaimedBytes = 0
+): string {
+  if (audit.measured === 0) {
+    return 'No stored videos could be measured.';
+  }
+  const checked = `${audit.measured} ${audit.measured === 1 ? 'video' : 'videos'}`;
+  if (audit.staticCount === 0) {
+    return `Scanned ${checked}: no still-image videos found.`;
+  }
+  const stillLabel = audit.staticCount === 1 ? 'still image' : 'still images';
+  const reclaimedPart =
+    reclaimedBytes > 0 ? `, ${Math.round(reclaimedBytes / 1024 / 1024)} MB reclaimed` : '';
+  return `Scanned ${checked}: ${audit.staticCount} ${stillLabel} found${reclaimedPart}.`;
+}
+
+export function qualityListAnnouncement(shown: number, total: number | null): string {
+  if (shown === 0) return 'No tracks in this bucket.';
+  if (total != null && total > shown) {
+    return `Showing ${shown.toLocaleString()} of ${total.toLocaleString()} tracks.`;
+  }
+  return `${shown.toLocaleString()} ${shown === 1 ? 'track' : 'tracks'}.`;
+}
+
+export function historySummaryAnnouncement(opts: {
+  count: number;
+  totalEvents: number;
+  problemCount: number;
+  problemsOnly: boolean;
+  anythingInWindow: boolean;
+}): string {
+  if (opts.count === 0) {
+    if (opts.problemsOnly && !opts.anythingInWindow) {
+      return 'Nothing went wrong in this range.';
+    }
+    if (opts.anythingInWindow) {
+      return 'Nothing in the categories you picked.';
+    }
+    return 'Nothing happened in this range.';
+  }
+  const eventLabel = `${opts.totalEvents.toLocaleString()} ${opts.totalEvents === 1 ? 'event' : 'events'}`;
+  if (opts.problemCount > 0 && !opts.problemsOnly) {
+    const verb = opts.problemCount === 1 ? 'needs' : 'need';
+    return `${eventLabel}, ${opts.problemCount.toLocaleString()} ${verb} a look.`;
+  }
+  return `${eventLabel}.`;
+}

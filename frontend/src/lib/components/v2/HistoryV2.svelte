@@ -29,6 +29,8 @@
     type HistoryRangeKey
   } from '#lib/history.ts';
   import { cn } from '#lib/utils.ts';
+  import { historySummaryAnnouncement } from '#lib/announcements.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { createHistoryFeedLoader } from './history-feed-loader.ts';
 
   // The History feed. A desktop keeps its chip bands in the toolbar (range, Problems, the ten
@@ -193,6 +195,40 @@
     void selected;
     void problemsOnly;
     void load();
+  });
+
+  let lastHistoryStatusKey: string | null = null;
+  $effect(() => {
+    if (forbidden || error || (range === 'custom' && dateWindow === null)) {
+      lastHistoryStatusKey = 'suppressed';
+      return;
+    }
+    const nextKey = loading
+      ? 'loading'
+      : `ready:${summaries.length}:${totalEvents}:${problemCount}:${problemsOnly}:${anythingInWindow}`;
+    if (nextKey === lastHistoryStatusKey) return;
+    const isFirstRender = lastHistoryStatusKey === null;
+    lastHistoryStatusKey = nextKey;
+    if (loading) {
+      liveAnnouncer.announce('Loading history…', {
+        politeness: 'polite',
+        channel: 'history-status'
+      });
+    } else if (!isFirstRender) {
+      liveAnnouncer.announce(
+        historySummaryAnnouncement({
+          count: summaries.length,
+          totalEvents,
+          problemCount,
+          problemsOnly,
+          anythingInWindow
+        }),
+        {
+          politeness: 'polite',
+          channel: 'history-status'
+        }
+      );
+    }
   });
 
   const rangeItems = HISTORY_RANGES.map((r) => ({ value: r.key, label: r.label }));

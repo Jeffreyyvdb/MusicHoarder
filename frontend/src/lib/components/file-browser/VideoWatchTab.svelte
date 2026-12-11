@@ -20,7 +20,9 @@
 
 <script lang="ts">
   import { Pause, Play } from '@lucide/svelte';
+  import { videoClipEndedAnnouncement } from '#lib/announcements.ts';
   import { getSongVideoStreamUrl } from '#lib/api-client.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
@@ -254,6 +256,18 @@
 
   const isCurrentSong = $derived(isCurrent ?? playerStore.currentSong?.id === songId);
   const isPlaying = $derived(isCurrentSong && playerStore.isPlaying);
+
+  let wasClipOverNotice = false;
+  $effect(() => {
+    const showingClipOver = clipOver && isCurrentSong;
+    if (showingClipOver && !wasClipOverNotice) {
+      liveAnnouncer.announce(videoClipEndedAnnouncement(), {
+        politeness: 'polite',
+        channel: 'video-clip-ended'
+      });
+    }
+    wasClipOverNotice = showingClipOver;
+  });
   const effectiveDuration = $derived(
     isCurrentSong && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
   );

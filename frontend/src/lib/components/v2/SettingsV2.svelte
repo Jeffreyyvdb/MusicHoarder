@@ -12,6 +12,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PurgeStatusBanner, {
     purgeAnnouncement
@@ -31,6 +32,7 @@
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
@@ -106,7 +108,6 @@
   import {
     BellOff,
     Check,
-    CircleAlert,
     CircleArrowUp,
     CircleCheck,
     Copy,
@@ -933,9 +934,17 @@
   async function copyRedirectUri() {
     if (!(await copyText(redirectUri))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'settings-copy'
+      });
       return;
     }
     redirectCopied = true;
+    liveAnnouncer.announce('Redirect URI copied.', {
+      politeness: 'polite',
+      channel: 'settings-copy'
+    });
     setTimeout(() => (redirectCopied = false), 2000);
   }
 
@@ -946,9 +955,17 @@
   async function copyUpdateCommand() {
     if (!(await copyText(UPDATE_CMD))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'settings-copy'
+      });
       return;
     }
     updateCmdCopied = true;
+    liveAnnouncer.announce('Update command copied.', {
+      politeness: 'polite',
+      channel: 'settings-copy'
+    });
     setTimeout(() => (updateCmdCopied = false), 2000);
   }
 
@@ -977,12 +994,8 @@
   }
 
   // ── progress announcements ─────────────────────────────────────────────────────
-  // One polite live region for the page, mounted from the start and outside the {#key} below, so
-  // a section change never re-creates it: a status region inserted already holding its text is
-  // not announced, which is why the banners' own could only ever say how a job ended. Only
-  // changes seen on this visit are spoken — a purge that finished last week, loaded with the
-  // page, is not news.
-  let liveMessage = $state('');
+  // Only changes seen on this visit are spoken — a purge that finished last week, loaded with the
+  // page, is not news. Routed through the root LiveAnnouncer so section switches never recreate it.
   let purgeSeen: string | null = null;
   let stagedSeen: string | null = null;
 
@@ -991,7 +1004,10 @@
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
     if (purgeSeen !== null && status !== purgeSeen && snapshot) {
-      liveMessage = purgeAnnouncement(snapshot) || liveMessage;
+      const msg = purgeAnnouncement(snapshot);
+      if (msg) {
+        liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
+      }
     }
     purgeSeen = status;
   });
@@ -1001,7 +1017,10 @@
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
     if (stagedSeen !== null && status !== stagedSeen && snapshot) {
-      liveMessage = releaseAnnouncement(snapshot) || liveMessage;
+      const msg = releaseAnnouncement(snapshot);
+      if (msg) {
+        liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
+      }
     }
     stagedSeen = status;
   });
@@ -1050,9 +1069,9 @@
     title={label}
   >
     {#if copied}
-      <Check class="text-primary size-4" />
+      <Check class="text-primary size-4" aria-hidden="true" />
     {:else}
-      <Copy class="size-4" />
+      <Copy class="size-4" aria-hidden="true" />
     {/if}
   </Button>
 {/snippet}
@@ -1064,24 +1083,25 @@
     <GroupedList.Section
       footer="The paths, providers and switches here come from this server’s settings. Check that the server is running, then try again."
     >
-      <GroupedList.Row
-        onclick={() => (loadAttempt += 1)}
-        label="Couldn’t load this server’s settings"
-      >
-        {#snippet leading()}
-          <CircleAlert class="text-destructive-text size-[22px]" aria-hidden="true" />
-        {/snippet}
-        {#snippet trailing()}
-          <span class="text-body text-primary md:text-sm">Try again</span>
-        {/snippet}
-      </GroupedList.Row>
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load this server’s settings"
+        retryLabel="Try again"
+        retrying={isLoading}
+        onRetry={() => {
+          if (isLoading) return;
+          isLoading = true;
+          loadAttempt += 1;
+        }}
+      />
     </GroupedList.Section>
   {/if}
 {/snippet}
 
 {#snippet loadingSection()}
   <div class="flex items-center justify-center py-16" role="status" aria-label="Loading">
-    <Loader2 class="text-muted-foreground size-6 animate-spin" />
+    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
   </div>
 {/snippet}
 
@@ -1513,6 +1533,8 @@
     {admin}
     {demo}
     onRetry={() => {
+      if (isLoading) return;
+      isLoading = true;
       providersFailed = false;
       loadAttempt += 1;
     }}
@@ -1524,7 +1546,7 @@
       for (const mod of updated.providers) syncSettingsForModule(mod);
     }}
     onAnnounce={(message) => {
-      liveMessage = message;
+      liveAnnouncer.announce(message, { politeness: 'polite', channel: 'settings-status' });
     }}
   />
 
@@ -1877,14 +1899,15 @@
     >
       {#if browserAccounts === null}
         {#if accountsFailed}
-          <GroupedList.Row
-            onclick={() => (accountsFailed = false)}
-            label="Couldn’t load the account list"
-          >
-            {#snippet trailing()}
-              <span class="text-body text-primary md:text-sm">Try again</span>
-            {/snippet}
-          </GroupedList.Row>
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn’t load the account list"
+            retryLabel="Try again"
+            onRetry={() => {
+              accountsFailed = false;
+            }}
+          />
         {:else}
           <GroupedList.Row label="Loading accounts…">
             {#snippet trailing()}
@@ -2154,7 +2177,6 @@
 <!-- ───────────────────────────────── the page ───────────────────────────────── -->
 
 <div class="bg-background-grouped flex min-h-0 flex-1" bind:clientWidth={pageWidth}>
-  <p class="sr-only" role="status">{liveMessage}</p>
   {#if showPaneList}
     <!-- Desktop: the pane list, like macOS System Settings' sidebar. Its own scroller; its
          header lines up with the nav bar's 48px row and hairline across the split. -->

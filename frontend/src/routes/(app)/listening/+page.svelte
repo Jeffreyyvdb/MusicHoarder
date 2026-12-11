@@ -4,8 +4,8 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import ListeningActivity from '#lib/components/listening/ListeningActivity.svelte';
   import ListeningClock from '#lib/components/listening/ListeningClock.svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
@@ -283,10 +283,13 @@
     aria-busy={busy}
   >
     {#if error && !stats}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{error}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void load(range)}>Retry</Button>
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load listening stats"
+        detail={error}
+        onRetry={() => load(range)}
+        class="py-16"
+      />
     {:else if !stats}
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3" role="status" aria-label="Loading">
         {#each Array(6) as _, i (i)}

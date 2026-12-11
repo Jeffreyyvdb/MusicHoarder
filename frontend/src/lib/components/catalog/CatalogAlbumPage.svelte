@@ -1,11 +1,12 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Disc3, Download, Play, TriangleAlert } from '@lucide/svelte';
+  import { Disc3, Download, Play } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
@@ -221,11 +222,11 @@
       hint="The catalog has no album under this address."
     />
   {:else if load.state.status === 'error'}
-    <EmptyState
-      icon={TriangleAlert}
+    <LoadErrorState
+      variant="empty"
       title="Could not load this album"
-      hint={load.state.message}
-      action={{ label: 'Retry', onclick: load.retry }}
+      detail={load.state.message}
+      onRetry={load.retry}
     />
   {:else if album}
     <div

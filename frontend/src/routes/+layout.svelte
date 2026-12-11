@@ -8,6 +8,7 @@
   import { toast } from 'svelte-sonner';
   import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import Analytics from '#lib/components/Analytics.svelte';
+  import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
   import { installBottomInsetTracker } from '#lib/hooks/viewport-insets.svelte.ts';
   import { installDynamicType } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -123,6 +124,7 @@
 
 <ModeWatcher defaultMode="system" disableHeadScriptInjection />
 <Analytics />
+<LiveAnnouncer />
 <!-- Top offsets are the library defaults plus the status-bar inset an installed (home-screen) app
      draws under; in a browser tab the inset is 0. On a phone inside the app, toasts rise from the
      bottom instead, just above the tab bar / decision toolbar and the MiniPlayer

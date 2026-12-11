@@ -223,6 +223,7 @@ public sealed class AuthService : IAuthService
 
         var ended = await demoSessions
             .Where(s => s.RevokedAtUtc != null || s.ExpiresAtUtc <= nowUtc)
+            .OrderBy(s => s.IssuedAtUtc).ThenBy(s => s.Id)
             .Take(DemoTrimBatch)
             .ToListAsync(ct).ConfigureAwait(false);
         // Every live session but the new one, which always stays: oldest first, so a backlog

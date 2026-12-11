@@ -1,9 +1,9 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-tailwind-v3-utilities,
-// local/no-substring-search and local/no-match-in-filter for the markup of .svelte files, which
-// oxlint's JS plugins never see (they get the <script> blocks only, and cannot report outside
-// them). The class rules check the same strings the rule does there: class attribute text, and
-// string and template literals in markup expressions. The search rules check the expressions in
-// markup, such as an {#each}.
+// local/no-substring-search, local/no-match-in-filter and local/no-empty-state-load-error for the
+// markup of .svelte files, which oxlint's JS plugins never see (they get the <script> blocks only,
+// and cannot report outside them). The class rules check the same strings the rule does there:
+// class attribute text, and string and template literals in markup expressions. The search rules
+// check the expressions in markup, such as an {#each}.
 // Usage: bun oxlint/svelte-markup.mjs [dir | file.svelte...]   (default: src)
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -57,6 +57,49 @@ function collectStrings(node, inAttribute, inCn, found) {
 
 const LIST_FILTER = /^(filter|find|some|every)$/;
 const LOWER_CASE = /^to(Locale)?LowerCase$/;
+const ERROR_ICONS = new Set(['TriangleAlert', 'AlertCircle']);
+export const emptyStateLoadErrorMessage =
+  'Do not render <EmptyState> with an error icon (TriangleAlert or AlertCircle) for load failures: use <LoadErrorState> from #lib/components/ui/load-error-state/index.ts so load errors include role="alert", assertive live announcements, and guarded Retry.';
+
+function iconExpressionName(expr) {
+  if (!expr || typeof expr !== 'object') return null;
+  if (expr.type === 'Identifier') return expr.name;
+  if (expr.type === 'MemberExpression' && !expr.computed && expr.property?.type === 'Identifier')
+    return expr.property.name;
+  return null;
+}
+
+function emptyStateErrorIcon(componentNode) {
+  for (const attr of componentNode.attributes ?? []) {
+    if (attr.type !== 'Attribute' || attr.name !== 'icon') continue;
+    const value = attr.value;
+    const tag = Array.isArray(value)
+      ? value.find((part) => part?.type === 'ExpressionTag')
+      : value?.type === 'ExpressionTag'
+        ? value
+        : null;
+    const name = iconExpressionName(tag?.expression);
+    if (name && ERROR_ICONS.has(name)) return name;
+  }
+  return null;
+}
+
+/** Adds [start offset, message] for each <EmptyState icon={TriangleAlert|AlertCircle}> in `node`. */
+function collectEmptyStateLoadErrors(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectEmptyStateLoadErrors(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (node.type === 'Component' && node.name === 'EmptyState' && emptyStateErrorIcon(node)) {
+    found.push([node.start, `local(no-empty-state-load-error): ${emptyStateLoadErrorMessage}`]);
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectEmptyStateLoadErrors(child, found);
+  }
+  return found;
+}
 
 /** Whether `node` holds a call to matchesQuery anywhere below it. */
 function callsMatchesQuery(node) {
@@ -109,9 +152,16 @@ export function checkSvelteMarkup(path, source) {
     !relPath.startsWith(TAILWIND_V3_EXEMPT_PREFIX) &&
     (/bg-gradient-to-/.test(source) || /![a-z-]/.test(source));
   const search = /matchesQuery|LowerCase/.test(source);
-  if (!opacity && !tailwindV3 && !search && !/overflow-x-/.test(source)) return [];
+  const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
+  if (!opacity && !tailwindV3 && !search && !emptyStateError && !/overflow-x-/.test(source))
+    return [];
   const { fragment } = parse(source, { modern: true });
   const problems = [];
+  if (emptyStateError)
+    for (const [start, message] of collectEmptyStateLoadErrors(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
   if (search)
     for (const [start, message] of collectSearches(fragment, [])) {
       const [line, column] = lineColumn(source, start);

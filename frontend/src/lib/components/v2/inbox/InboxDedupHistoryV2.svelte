@@ -4,6 +4,7 @@
   import { fetchDedupActions, revertDedupAction, type DedupAction } from '#lib/api-client.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import { formatDateTime } from '#lib/formatters.ts';
@@ -20,7 +21,8 @@
 
   let actions = $state<DedupAction[]>([]);
   let loading = $state(true);
-  let error = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
+  let revertError = $state<string | null>(null);
   let reverting = $state<string | null>(null);
   let historyContainer = $state<HTMLElement | null>(null);
   const queueFocus = new QueueFocus({
@@ -31,11 +33,11 @@
   async function load(quiet = false) {
     try {
       if (!quiet) loading = true;
-      error = null;
       const res = await fetchDedupActions();
       actions = res.actions ?? [];
+      loadError = null;
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Failed to load action history';
+      loadError = err instanceof Error ? err.message : 'Failed to load action history';
     } finally {
       loading = false;
     }
@@ -53,13 +55,13 @@
     queueFocus.capture({ itemKey: key });
     try {
       reverting = key;
-      error = null;
+      revertError = null;
       await revertDedupAction(action.source, action.batchTicks);
       toast.success(`Reverted the ${(SOURCE_LABELS[action.source] ?? 'change').toLowerCase()}`);
       await load(true);
       onreverted?.();
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Revert failed';
+      revertError = err instanceof Error ? err.message : 'Revert failed';
     } finally {
       reverting = null;
       await queueFocus.restore();
@@ -81,7 +83,7 @@
   const hasAutoHeal = $derived(actions.some((a) => !a.revertible && !a.reverted));
 </script>
 
-{#if !loading && actions.length === 0 && !error}
+{#if !loading && actions.length === 0 && !loadError && !revertError}
   <!-- Nothing to show, nothing to say. -->
 {:else}
   <GroupedList.Section
@@ -91,15 +93,24 @@
     class="focus-visible:ring-ring rounded-xl focus-visible:ring-2 focus-visible:outline-hidden"
     header="Recent cleanup actions"
   >
-    {#if error}
-      <p role="alert" class="text-destructive-text text-subheadline px-4 py-3 md:text-sm">
-        {error}
-      </p>
-    {/if}
-    {#if loading && actions.length === 0}
+    {#if loadError}
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn't load action history"
+        detail={loadError}
+        onRetry={() => load()}
+        retrying={loading}
+      />
+    {:else if loading && actions.length === 0}
       <div class="text-body text-muted-foreground flex min-h-11 items-center gap-2 px-4 md:text-sm">
         <Loader2 class="size-4 animate-spin" /> Loading…
       </div>
+    {/if}
+    {#if revertError}
+      <p role="alert" class="text-destructive-text text-subheadline px-4 py-3 md:text-sm">
+        {revertError}
+      </p>
     {/if}
     {#each actions as action (dedupKey(action))}
       {@const key = dedupKey(action)}
