@@ -4,6 +4,7 @@
   import {
     AlertCircle,
     ChevronRight,
+    Ellipsis,
     ListMusic,
     Loader2,
     MessageCircle,
@@ -11,24 +12,17 @@
     MonitorPlay,
     Music
   } from '@lucide/svelte';
-  import { untrack, type Snippet } from 'svelte';
+  import { untrack, type Component, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import LyricsPanel from '#lib/components/file-browser/LyricsPanel.svelte';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
-  import VideoWatchTab, {
-    type VideoHousing
-  } from '#lib/components/file-browser/VideoWatchTab.svelte';
+  import type { VideoHousing } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
-  import LyricsSubmenu from '#lib/components/file-browser/now-playing/LyricsSubmenu.svelte';
   import NowPlayingLayout, {
     type QueuePreviewEntry
   } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
-  import NowPlayingMoreMenuShell from '#lib/components/file-browser/now-playing/NowPlayingMoreMenuShell.svelte';
-  import PlaybackSpeedSubmenu from '#lib/components/file-browser/now-playing/PlaybackSpeedSubmenu.svelte';
-  import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
-  import VideoSubmenu from '#lib/components/file-browser/now-playing/VideoSubmenu.svelte';
   import {
     coverDimAlpha,
     DIM_UNKNOWN
@@ -59,9 +53,9 @@
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { trackUmamiEvent } from '#lib/analytics/umami.ts';
-  import { fetchChatShareContext } from '#lib/api-client.ts';
   import {
     externalReferrer,
+    fetchChatShareContext,
     fetchShareLyrics,
     reportSharePlay,
     reportShareVisit,
@@ -575,6 +569,40 @@
   });
 
   const hasLyricsMenu = $derived(hasShareTranslation || lyricsDoc.canToggleSynced);
+
+  type ShareMoreMenuProps = {
+    open?: boolean;
+    hasLyricsMenu: boolean;
+    viewerDoc: typeof lyricsDoc;
+    showTranslation: boolean;
+    lyricsView: typeof lyricsView;
+    onLyricsViewChange: (v: typeof lyricsView) => void;
+    onShowLyrics: () => void;
+    hasVideo: boolean;
+  };
+  let ShareMoreMenu = $state.raw<Component<ShareMoreMenuProps> | null>(null);
+  let moreMenuOpen = $state(false);
+  let moreMenuLoading = false;
+
+  function openMoreMenu() {
+    if (ShareMoreMenu) {
+      moreMenuOpen = true;
+      return;
+    }
+    if (moreMenuLoading) return;
+    moreMenuLoading = true;
+    void import('./ShareMoreMenuContent.svelte')
+      .then((mod) => {
+        ShareMoreMenu = mod.default;
+        moreMenuOpen = true;
+      })
+      .catch(() => {
+        toast.error("Couldn't load the menu. Check your connection and try again.");
+      })
+      .finally(() => {
+        moreMenuLoading = false;
+      });
+  }
 </script>
 
 <svelte:head>
@@ -703,18 +731,20 @@
 {/snippet}
 
 {#snippet videoLyrics()}
-  <VideoLyricsOverlay
-    doc={lyricsDoc}
-    currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
-    {secondarySynced}
-    {secondaryPlain}
-    loading={lyricsLoading ||
-      (!lyricsReady &&
-        !lyricsError &&
-        Boolean(activeTrack?.hasSyncedLyrics || activeTrack?.hasPlainLyrics))}
-    error={lyricsError}
-    onRetry={retryLyrics}
-  />
+  {#await import('#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte') then { default: VideoLyricsOverlay }}
+    <VideoLyricsOverlay
+      doc={lyricsDoc}
+      currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
+      {secondarySynced}
+      {secondaryPlain}
+      loading={lyricsLoading ||
+        (!lyricsReady &&
+          !lyricsError &&
+          Boolean(activeTrack?.hasSyncedLyrics || activeTrack?.hasPlainLyrics))}
+      error={lyricsError}
+      onRetry={retryLyrics}
+    />
+  {/await}
 {/snippet}
 
 {#snippet videoHousing(housing: VideoHousing)}
@@ -753,19 +783,49 @@
           )}
         >
           {#if activeTrack.isInstrumental || lyricsReady}
-            {#key activeTrack.id}
-              <LyricsPanel
-                variant="theater"
-                readOnly
-                songId={activeTrack.id}
-                doc={lyricsDoc}
-                isInstrumental={activeTrack.isInstrumental}
-                currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
-                onSeek={(timeMs) => handleSeek(timeMs / 1000)}
-                {secondarySynced}
-                {secondaryPlain}
-              />
-            {/key}
+            <LazyOverlay
+              active={content === 'lyrics' && (activeTrack.isInstrumental || lyricsReady)}
+              load={() => import('#lib/components/file-browser/LyricsPanel.svelte')}
+              keepMounted={false}
+            >
+              {#snippet children(LyricsPanelView)}
+                {#key activeTrack.id}
+                  <LyricsPanelView
+                    variant="theater"
+                    readOnly
+                    songId={activeTrack.id}
+                    doc={lyricsDoc}
+                    isInstrumental={activeTrack.isInstrumental}
+                    currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
+                    onSeek={(timeMs) => handleSeek(timeMs / 1000)}
+                    {secondarySynced}
+                    {secondaryPlain}
+                  />
+                {/key}
+              {/snippet}
+              {#snippet fallback()}
+                <div
+                  class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
+                >
+                  <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
+                </div>
+              {/snippet}
+              {#snippet error(retry)}
+                <div
+                  class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
+                >
+                  <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
+                  <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
+                  <Button
+                    variant="gray"
+                    class="h-9 rounded-full px-4 pointer-coarse:h-11"
+                    onclick={retry}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              {/snippet}
+            </LazyOverlay>
           {:else if lyricsLoading}
             <div
               class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
@@ -789,23 +849,51 @@
       </div>
     {:else if (content === 'video' || content === 'lyrics-video') && activeTrack.hasVideo}
       <div class={cn('flex min-h-0 flex-1 flex-col', !wide.current && 'px-4 py-3')}>
-        <VideoWatchTab
-          songId={activeTrack.id}
-          streamUrl={shareVideoStreamUrl(data.token, activeTrack.id)}
-          isCurrent={isCurrentlyLoaded}
-          offsetMs={activeTrack.videoOffsetMs ?? 0}
-          title={activeTrack.title}
-          artist={displayArtist}
-          fallbackDuration={activeDurationSeconds}
-          housing={monitor}
-          lyricsVisible={content === 'lyrics-video'}
-          lyricsAvailability={lyricsState}
-          onToggleLyrics={pressLyrics}
-          lyricsOverlay={videoLyrics}
-          syncedLyrics={lyricsDoc.synced}
-          {secondarySynced}
-          onPlayRequest={handlePlayToggle}
-        />
+        <LazyOverlay
+          active={(content === 'video' || content === 'lyrics-video') && activeTrack.hasVideo}
+          load={() => import('#lib/components/file-browser/VideoWatchTab.svelte')}
+          keepMounted={false}
+        >
+          {#snippet children(VideoWatchTabView)}
+            <VideoWatchTabView
+              songId={activeTrack.id}
+              streamUrl={shareVideoStreamUrl(data.token, activeTrack.id)}
+              isCurrent={isCurrentlyLoaded}
+              offsetMs={activeTrack.videoOffsetMs ?? 0}
+              title={activeTrack.title}
+              artist={displayArtist}
+              fallbackDuration={activeDurationSeconds}
+              housing={monitor}
+              lyricsVisible={content === 'lyrics-video'}
+              lyricsAvailability={lyricsState}
+              onToggleLyrics={pressLyrics}
+              lyricsOverlay={videoLyrics}
+              syncedLyrics={lyricsDoc.synced}
+              {secondarySynced}
+              onPlayRequest={handlePlayToggle}
+            />
+          {/snippet}
+          {#snippet fallback()}
+            <div
+              class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
+            >
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading video…
+            </div>
+          {/snippet}
+          {#snippet error(retry)}
+            <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+              <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
+              <p class="text-subheadline text-muted-foreground">Couldn’t load video player.</p>
+              <Button
+                variant="gray"
+                class="h-9 rounded-full px-4 pointer-coarse:h-11"
+                onclick={retry}
+              >
+                Retry
+              </Button>
+            </div>
+          {/snippet}
+        </LazyOverlay>
       </div>
     {:else if content === 'queue' && isAlbumShare}
       <div
@@ -1059,25 +1147,42 @@
         {modeContent}
       >
         {#snippet headerRight()}
-          <NowPlayingMoreMenuShell
-            class="focus-visible:ring-ring relative z-10 focus-visible:ring-2"
-          >
-            {#if hasLyricsMenu}
-              <LyricsSubmenu
-                viewerDoc={lyricsDoc}
-                showTranslation={hasShareTranslation}
-                {lyricsView}
-                onLyricsViewChange={(v) => (lyricsView = v)}
-                onShowLyrics={() => {
-                  if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
-                }}
-              />
-            {/if}
-            {#if activeTrack?.hasVideo}
-              <VideoSubmenu playable />
-            {/if}
-            <PlaybackSpeedSubmenu />
-          </NowPlayingMoreMenuShell>
+          {#if ShareMoreMenu}
+            <ShareMoreMenu
+              bind:open={moreMenuOpen}
+              {hasLyricsMenu}
+              viewerDoc={lyricsDoc}
+              showTranslation={hasShareTranslation}
+              {lyricsView}
+              onLyricsViewChange={(v) => (lyricsView = v)}
+              onShowLyrics={() => {
+                if (content !== 'lyrics' && content !== 'lyrics-video') mode = 'lyrics';
+              }}
+              hasVideo={Boolean(activeTrack?.hasVideo)}
+            />
+          {:else}
+            <Button
+              variant="ghost"
+              size="icon"
+              class="group/more focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 aria-expanded:bg-transparent"
+              aria-label="More"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              onclick={openMoreMenu}
+              onkeydown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  openMoreMenu();
+                }
+              }}
+            >
+              <span
+                class="bg-secondary group-hover/more:bg-secondary-hover flex size-8 items-center justify-center rounded-full transition-colors"
+              >
+                <Ellipsis class="size-5" />
+              </span>
+            </Button>
+          {/if}
         {/snippet}
       </NowPlayingLayout>
     </main>

@@ -21,7 +21,7 @@
 <script lang="ts">
   import { Pause, Play } from '@lucide/svelte';
   import { videoClipEndedAnnouncement } from '#lib/announcements.ts';
-  import { getSongVideoStreamUrl } from '#lib/api-client.ts';
+  import { getSongVideoStreamUrl } from '#lib/media-urls.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';

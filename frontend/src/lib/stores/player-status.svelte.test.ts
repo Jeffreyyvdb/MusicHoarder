@@ -12,9 +12,12 @@ vi.mock('svelte-sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() })
 }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
+  reportSongPlayed: vi.fn(async () => {})
+}));
+vi.mock('#lib/media-urls.ts', () => ({
+  artistOfSong: () => '',
+  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   toPlayerSong: vi.fn()
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
@@ -115,6 +118,7 @@ afterEach(() => {
 
 async function loadPlayer() {
   const mod = await import('./player.svelte.ts');
+  await mod.preloadPlayerLibraryDeps();
   const { toast } = await import('svelte-sonner');
   return { ...mod, toast };
 }

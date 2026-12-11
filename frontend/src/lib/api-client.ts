@@ -6,15 +6,28 @@ import {
   type AssertionMode,
   type PasskeySignalInfo
 } from '#lib/webauthn-client.ts';
-import { formatOf } from '#lib/audio-formats.ts';
 import type {
   BackgroundJobDetail,
   BackgroundJobId,
   BackgroundWorkSummary
 } from '#lib/background-work/types.ts';
+import {
+  catalogFullUrl,
+  coverThumbUrl,
+  coverUrlForSong,
+  coverVersionOf,
+  getCoverVersion,
+  getSongCoverUrl,
+  getSongStreamUrl,
+  getSongVideoStreamUrl,
+  isOwnCoverUrl,
+  resetCoverVersions,
+  setCoverVersions,
+  toPlayerSong
+} from '#lib/media-urls.ts';
+import { fetchChatShareContext } from '#lib/share-client.ts';
 import { API_PREFIX, LIBRARY_ALBUMS_PATH, LIBRARY_SONGS_PATH } from '#lib/library-requests.ts';
 import { isRefusal } from '#lib/refusal.ts';
-import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
   parseCommandEvent,
@@ -32,6 +45,18 @@ import {
   type PlaybackStateReport,
   type PlaybackStateResponse
 } from '#lib/playback-sync/wire.ts';
+
+export {
+  catalogFullUrl,
+  coverThumbUrl,
+  coverUrlForSong,
+  fetchChatShareContext,
+  getSongCoverUrl,
+  getSongStreamUrl,
+  getSongVideoStreamUrl,
+  isOwnCoverUrl,
+  toPlayerSong
+};
 
 export interface ApiStats {
   tracks?: {
@@ -2822,10 +2847,6 @@ export async function translateSongLyrics(songId: number): Promise<TranslateLyri
   );
 }
 
-export function getSongStreamUrl(songId: number): string {
-  return `${API_PREFIX}/songs/${songId}/stream`;
-}
-
 // ── Music videos (muted clip behind the full-screen player, slaved to the audio clock) ─────
 
 export interface SongVideoInfo {
@@ -2896,10 +2917,6 @@ export async function getSongVideoInfoUntilSettled(
       if (opts.signal.aborted) throw err;
     }
   }
-}
-
-export function getSongVideoStreamUrl(songId: number): string {
-  return `${API_PREFIX}/songs/${songId}/video/stream`;
 }
 
 /**
@@ -3032,27 +3049,6 @@ export async function deleteSongVideo(songId: number): Promise<void> {
 }
 
 /**
- * Proxy URL for a track's album artwork. The endpoint 404s when the track has no art. Pass `size`
- * (CSS px) to get a small cached WebP thumbnail instead of the full-resolution original — the backend
- * clamps to its nearest size bucket. Omit `size` for the original (downloads / full-screen).
- */
-export function getSongCoverUrl(songId: number, size?: number, version?: string | null): string {
-  const base = `${API_PREFIX}/songs/${songId}/cover`;
-  const params = new URLSearchParams();
-  if (size) params.set('size', String(Math.round(size)));
-  // The cover's content version: when present, the API answers with an immutable Cache-Control,
-  // so a changed cover (new version) is a new URL and never a stale cached one.
-  if (version) params.set('v', version);
-  const qs = params.size > 0 ? `?${params.toString()}` : '';
-  return `${base}${qs}`;
-}
-
-/** Marks our cover-endpoint URLs so {@link coverThumbUrl} only appends a size to those. */
-function isOwnCoverUrl(url: string): boolean {
-  return url.startsWith(`${API_PREFIX}/songs/`) && url.includes('/cover');
-}
-
-/**
  * Artist portrait endpoint: redirects to a verified Spotify/Deezer portrait (cached server-side by
  * normalized name) or 404s — callers fall back to an album cover / initials tile on error.
  */
@@ -3126,26 +3122,6 @@ export async function fetchArtistImages(
     })
   );
   return map;
-}
-
-/**
- * Appends a `?size=` thumbnail request to a cover URL **only** when it points at our own cover
- * endpoint; external URLs (e.g. a Spotify CDN image) are returned unchanged.
- */
-export function coverThumbUrl(url: string | null | undefined, size: number): string | null {
-  if (!url) return null;
-  if (!isOwnCoverUrl(url)) return url;
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}size=${Math.round(size)}`;
-}
-
-/**
- * Cover URL for a song: an explicit {@link ApiSong.albumArt} (Spotify pages), else the lazy
- * cover endpoint when the backend flagged {@link ApiSong.hasCoverArt}, else null (initials tile).
- */
-export function coverUrlForSong(song: ApiSong): string | null {
-  if (song.albumArt) return song.albumArt;
-  return song.hasCoverArt ? getSongCoverUrl(song.id, undefined, coverVersionOf(song)) : null;
 }
 
 // ── One cover per album folder, for track rows ───────────────────────────────
@@ -3239,27 +3215,19 @@ export function electFolderCovers(songs: readonly ApiSong[]): Map<number, number
  */
 let folderCoverIds: ReadonlyMap<number, number> = new Map();
 
-/** Cover version token per song id, from the last songs list — used when a row borrows another track's cover URL. */
-let coverVersionById: ReadonlyMap<number, string> = new Map();
-
-/** The row's own cover version, falling back to the id-keyed map (shared rows carry the field; older lists may not). */
-function coverVersionOf(song: ApiSong): string | null | undefined {
-  return song.coverVersion ?? coverVersionById.get(song.id);
-}
-
 function rememberFolderCovers(songs: readonly ApiSong[]): void {
   folderCoverIds = electFolderCovers(songs);
   const versions = new Map<number, string>();
   for (const song of songs) {
     if (song.coverVersion) versions.set(song.id, song.coverVersion);
   }
-  coverVersionById = versions;
+  setCoverVersions(versions);
 }
 
 /** Forget the shared row covers. Called from sign-out alongside the other client-side resets. */
 export function resetFolderCovers(): void {
   folderCoverIds = new Map();
-  coverVersionById = new Map();
+  resetCoverVersions();
 }
 
 /**
@@ -3275,7 +3243,7 @@ export function rowCoverUrlForSong(song: ApiSong): string | null {
   if (song.albumArt) return song.albumArt;
   if (!song.hasCoverArt) return null;
   const standInId = folderCoverIds.get(song.id) ?? song.id;
-  return getSongCoverUrl(standInId, undefined, coverVersionById.get(standInId));
+  return getSongCoverUrl(standInId, undefined, getCoverVersion(standInId));
 }
 
 /**
@@ -3287,23 +3255,6 @@ export function rowCoverUrlForSong(song: ApiSong): string | null {
 export function rowCoverFallbackForSong(song: ApiSong): string | null {
   if (song.albumArt || !song.hasCoverArt || !folderCoverIds.has(song.id)) return null;
   return getSongCoverUrl(song.id, undefined, coverVersionOf(song));
-}
-
-/**
- * Map an {@link ApiSong} to the minimal {@link PlayerSong} the audio store
- * needs, applying the same title/artist fallbacks used across the play call
- * sites. `fallbackArtist` is typically the owning album's artist.
- */
-export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong {
-  return {
-    id: song.id,
-    title: (song.title ?? song.fileName).trim() || song.fileName,
-    artist: (song.artist ?? fallbackArtist).trim() || fallbackArtist,
-    streamUrl: getSongStreamUrl(song.id),
-    coverUrl: coverUrlForSong(song),
-    album: song.album ?? null,
-    format: formatOf(song.extension)
-  };
 }
 
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
@@ -3547,19 +3498,6 @@ export async function markChatRead(conversationId: string): Promise<void> {
   await requestJson<unknown>(`/api/chat/conversations/${encodeURIComponent(conversationId)}/read`, {
     method: 'POST'
   });
-}
-
-/** The conversation a share link you opened was put in, and who shared it; null when there is none. */
-export async function fetchChatShareContext(
-  token: string
-): Promise<{ conversationId: string; ownerName: string } | null> {
-  try {
-    return await requestJson<{ conversationId: string; ownerName: string }>(
-      `/api/chat/share-links/${encodeURIComponent(token)}`
-    );
-  } catch {
-    return null;
-  }
 }
 
 /** The chat stream (server-sent events), through the same-origin proxy. */
@@ -4541,10 +4479,6 @@ export function catalogPreviewUrl(deezerId: string): string {
 }
 
 /** An `<audio>` source: the whole song. Only after {@link resolveCatalogFullSong} succeeded. */
-export function catalogFullUrl(deezerId: string): string {
-  return `${API_PREFIX}/api/catalog/full/${encodeURIComponent(deezerId)}`;
-}
-
 /** Finds the YouTube audio for a catalog track (about 4 s cold, instant once warm). */
 export async function resolveCatalogFullSong(deezerId: string): Promise<CatalogFullSong> {
   return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`);
