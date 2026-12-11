@@ -6,7 +6,6 @@
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { BottomSheet, BottomSheetAction } from '#lib/components/ui/bottom-sheet/index.ts';
-  import CommandPalette from '#lib/components/CommandPalette.svelte';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
 
   let dialogOpen = $state(false);
@@ -168,4 +167,7 @@
   </ul>
 </BottomSheet>
 
-<CommandPalette />
+<!-- Loaded as the app layout loads it, so the palette stays its own chunk in the build. -->
+{#await import('#lib/components/CommandPalette.svelte') then { default: CommandPalette }}
+  <CommandPalette />
+{/await}
