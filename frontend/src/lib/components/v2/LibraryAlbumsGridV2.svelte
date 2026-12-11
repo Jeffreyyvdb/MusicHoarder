@@ -8,6 +8,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
@@ -118,6 +119,11 @@
       return;
     }
     openMenu(album, { x: e.clientX, y: e.clientY }, tile);
+  }
+  function openMenuFromButton(e: MouseEvent, album: AlbumSummary) {
+    const button = e.currentTarget as HTMLElement;
+    const rect = button.getBoundingClientRect();
+    openMenu(album, { x: rect.left, y: rect.bottom }, button);
   }
 
   // A library's grid is hundreds or thousands of tiles, and building every cover, badge, button
@@ -309,15 +315,23 @@
       {/if}
     </a>
     {#if filled}
-      <!-- Desktop only: a hover play button. Sibling of the album link (never nested inside <a>),
-           placed in an aspect-square overlay matching the cover box so corner alignment stays
-           fixed even when edition metadata adds a third text line. -->
+      <!-- Action buttons sibling to the album link (never nested inside <a>), placed in an
+           aspect-square overlay matching the cover box so corner alignment stays fixed even when
+           edition metadata adds a third text line. -->
       <div
         class={cn(
           'pointer-events-none absolute aspect-square',
           shelf ? 'inset-x-0 top-0' : 'inset-x-1 top-1'
         )}
       >
+        {#if menu}
+          <MoreActionsButton
+            label={`More actions for ${album.title}`}
+            expanded={menuOpen && menuAlbum?.key === album.key}
+            onclick={(e) => openMenuFromButton(e, album)}
+            class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
+          />
+        {/if}
         <button
           type="button"
           aria-label={`Play ${album.title}`}

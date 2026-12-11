@@ -234,4 +234,62 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     );
     expect(rendered.body).not.toContain('role="img"');
   });
+
+  it('renders More actions button on built tiles only when menu is enabled, in grid and shelf layouts', () => {
+    const filler = Array.from({ length: 36 }, (_, idx) =>
+      makeAlbum({
+        key: `filler-${idx}`,
+        title: `Album ${idx}`,
+        artist: `Artist ${idx}`,
+        year: 2000 + idx
+      })
+    );
+    const deferredTile = makeAlbum({
+      key: 'deferred-37',
+      title: 'Deep Cut',
+      artist: 'Late Artist',
+      year: 2024
+    });
+
+    const gridWithMenu = render(LibraryAlbumsGridV2, {
+      props: {
+        albums: [...filler, deferredTile],
+        menu: true,
+        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+      }
+    });
+
+    expect(gridWithMenu.body).toContain('aria-label="More actions for Album 0"');
+    expect(gridWithMenu.body).toContain('aria-haspopup="menu"');
+    expect(gridWithMenu.body).toContain('aria-expanded="false"');
+    // Unbuilt tile beyond FIRST_FILL does not mount the More actions button yet.
+    expect(gridWithMenu.body).not.toContain('aria-label="More actions for Deep Cut"');
+
+    // Never nested inside <a> and never hidden on coarse pointers.
+    const moreButtonMatch = gridWithMenu.body.match(
+      /<button[^>]*aria-label="More actions for Album 0"[^>]*>/
+    );
+    expect(moreButtonMatch?.[0]).toContain('size-9');
+    expect(moreButtonMatch?.[0]).not.toContain('pointer-coarse:hidden');
+
+    const gridWithoutMenu = render(LibraryAlbumsGridV2, {
+      props: {
+        albums: [filler[0]],
+        menu: false,
+        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+      }
+    });
+    expect(gridWithoutMenu.body).not.toContain('aria-label="More actions for Album 0"');
+
+    const shelfWithMenu = render(LibraryAlbumsGridV2, {
+      props: {
+        albums: [deferredTile],
+        layout: 'shelf',
+        menu: true,
+        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+      }
+    });
+    expect(shelfWithMenu.body).toContain('aria-label="More actions for Deep Cut"');
+    expect(shelfWithMenu.body).toContain('aria-haspopup="menu"');
+  });
 });
