@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -316,30 +315,17 @@ public sealed class LyricsTimingProbe(
         => budget.SpendAsync(
             purpose,
             length,
-            retry => transcriber.TranscribeClipAsync(audioFilePath, start, length, BuildPrompt(song), ct, retry),
+            retry => transcriber.TranscribeClipAsync(audioFilePath, start, length, LyricsOf(song), ct, retry),
             ct);
 
     private static LyricsProbeResult Suspect(string issue, Location at)
         => new(LyricsSyncStatus.Suspect, issue, at.Offset, at.Confidence, true);
 
-    /// <summary>The song's own words, for Whisper's prompt. Plain lyrics if we have them, else the LRC's text.</summary>
-    private static string? BuildPrompt(SongMetadata song)
-    {
-        var text = song.PlainLyrics;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            var sb = new StringBuilder();
-            foreach (var line in LyricsTimingValidator.ParseLrc(song.SyncedLyrics))
-                sb.Append(line.Text).Append(' ');
-            text = sb.ToString();
-        }
-
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
-
-        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return string.Join(' ', words.Take(150));
-    }
+    /// <summary>The song's own words: plain lyrics if we have them, else the LRC's text.</summary>
+    private static string? LyricsOf(SongMetadata song)
+        => string.IsNullOrWhiteSpace(song.PlainLyrics)
+            ? string.Join('\n', LyricsTimingValidator.ParseLrc(song.SyncedLyrics).Select(l => l.Text))
+            : song.PlainLyrics;
 
     private static string FormatSeconds(double seconds)
     {

@@ -67,6 +67,36 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
     }
 
     [FfmpegFact]
+    public async Task the_language_of_the_lyrics_is_sent_only_when_it_is_clear_and_not_english()
+    {
+        var audio = MakeSilence();
+        var provider = new RecordingProvider(HttpStatusCode.OK);
+        const string french = """
+            Je marche dans la rue et je pense à toi
+            Tu m'as dit que c'est pas pour moi mais je n'en sais rien
+            Quand on est tous les deux il ne faut pas que tu t'en ailles
+            Et si tu es là, je suis comme avec ma mère
+            """;
+
+        const string english = """
+            I was walking down the road with you and all of my friends
+            We never knew what it was that we had to do
+            And now they tell me that this is how the story ends
+            But I will be there when you are looking for me too
+            """;
+        Assert.Equal("en", LyricsLanguage.Detect(english));
+
+        await Wire(provider).TranscribeClipAsync(audio, 0, 2, french);
+        Assert.Equal("fr", provider.LastLanguage);
+
+        await Wire(provider).TranscribeClipAsync(audio, 0, 2, "hello");
+        Assert.Null(provider.LastLanguage);
+
+        await Wire(provider).TranscribeClipAsync(audio, 0, 2, english);
+        Assert.Null(provider.LastLanguage);
+    }
+
+    [FfmpegFact]
     public async Task a_400_is_not_retried()
     {
         var audio = MakeSilence();
@@ -116,16 +146,20 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
     {
         public int Uploads { get; private set; }
         public string? LastPrompt { get; private set; }
+        public string? LastLanguage { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Uploads++;
+            LastLanguage = null;
             if (request.Content is MultipartFormDataContent form)
             {
                 foreach (var part in form)
                 {
                     if (part.Headers.ContentDisposition?.Name?.Trim('"') == "prompt")
                         LastPrompt = await part.ReadAsStringAsync(ct);
+                    if (part.Headers.ContentDisposition?.Name?.Trim('"') == "language")
+                        LastLanguage = await part.ReadAsStringAsync(ct);
                 }
             }
 

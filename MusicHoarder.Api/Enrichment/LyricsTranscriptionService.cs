@@ -78,16 +78,18 @@ public interface ILyricsTranscriptionService
     /// timing affordable — the check only needs to see enough of the track to tell whether the LRC's claims
     /// land where the words actually are.
     /// </summary>
-    /// <param name="promptText">
-    /// Optional lyric text seeded into Whisper's <c>prompt</c>. Whisper conditions on it, so feeding it the
-    /// words we expect markedly raises how many it gets right — which is exactly what the alignment then
-    /// scores on. Free: the prompt is not audio and does not touch the audio-seconds budget.
+    /// <param name="lyrics">
+    /// The song's lyrics, when it has any. Their opening words are seeded into Whisper's <c>prompt</c>: Whisper
+    /// conditions on it, so feeding it the words we expect markedly raises how many it gets right — which is
+    /// exactly what the alignment then scores on. Free: the prompt is not audio and does not touch the
+    /// audio-seconds budget. Their language is sent too, when it is clear and not English
+    /// (<see cref="LyricsLanguage"/>).
     /// </param>
     Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
         string audioFilePath,
         double startSeconds,
         double lengthSeconds,
-        string? promptText = null,
+        string? lyrics = null,
         CancellationToken ct = default,
         Func<CancellationToken, Task>? beforeRetry = null);
 }
@@ -146,7 +148,7 @@ public sealed class LyricsTranscriptionService(
             // that coin-flip at the source.
             var (referenceText, referenceLrclibId) = await ResolveReferenceLyricsAsync(song, ct);
 
-            var response = await UploadWithRetryAsync(tempMp3, opts, BuildPrompt(referenceText), beforeRetry, ct);
+            var response = await UploadWithRetryAsync(tempMp3, opts, referenceText, beforeRetry, ct);
             var words = ToTimedWords(response.Words);
             var transcriptText = NullIfBlank(response.Text);
 
@@ -215,7 +217,7 @@ public sealed class LyricsTranscriptionService(
         string audioFilePath,
         double startSeconds,
         double lengthSeconds,
-        string? promptText = null,
+        string? lyrics = null,
         CancellationToken ct = default,
         Func<CancellationToken, Task>? beforeRetry = null)
     {
@@ -234,7 +236,7 @@ public sealed class LyricsTranscriptionService(
         try
         {
             await TranscodeToMp3Async(audioFilePath, tempMp3, ct, start, lengthSeconds);
-            var response = await UploadWithRetryAsync(tempMp3, opts, promptText, beforeRetry, ct);
+            var response = await UploadWithRetryAsync(tempMp3, opts, lyrics, beforeRetry, ct);
 
             // The clip's clock starts at zero; put the words back on the track's clock so the caller can
             // compare them with an LRC without having to remember the window it asked for.
@@ -420,12 +422,15 @@ public sealed class LyricsTranscriptionService(
     private async Task<WhisperVerboseResponse> UploadWithRetryAsync(
         string mp3Path,
         LyricsTranscriptionOptions opts,
-        string? promptText,
+        string? lyrics,
         Func<CancellationToken, Task>? beforeRetry,
         CancellationToken ct)
     {
         var url = $"{opts.BaseUrl.TrimEnd('/')}/audio/transcriptions";
-        promptText = CapPrompt(promptText);
+        var promptText = CapPrompt(BuildPrompt(lyrics));
+        // Whisper wrongly hearing English is what costs a song its words. English lyrics it took for another
+        // language still came out in English, and forcing the language made them no better.
+        var language = LyricsLanguage.Detect(lyrics) is var detected and not "en" ? detected : null;
         var maxAttempts = Math.Max(0, opts.MaxRetries) + 1;
 
         // Whether the last attempt sent audio the provider may have counted: a 429 is a refusal, not a run.
@@ -459,6 +464,8 @@ public sealed class LyricsTranscriptionService(
             form.Add(new StringContent("word"), "timestamp_granularities[]");
             if (!string.IsNullOrWhiteSpace(promptText))
                 form.Add(new StringContent(promptText), "prompt");
+            if (language is not null)
+                form.Add(new StringContent(language), "language");
 
             using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = form };
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.ApiKey);

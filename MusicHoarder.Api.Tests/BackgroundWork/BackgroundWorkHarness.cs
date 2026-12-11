@@ -122,7 +122,7 @@ internal sealed class BackgroundWorkHarness : IDisposable
             => throw new NotSupportedException();
 
         public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null,
+            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null,
             CancellationToken ct = default, Func<CancellationToken, Task>? beforeRetry = null)
             => throw new NotSupportedException();
     }

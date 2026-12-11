@@ -39,7 +39,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
             => Task.FromResult(result);
 
         public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
+            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
             => Task.FromResult<IReadOnlyList<TimedWord>>(Array.Empty<TimedWord>());
     }
@@ -53,7 +53,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
             => throw new TranscriptionRateLimitedException("429 from the provider", retryAfter);
 
         public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
+            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
             => throw new NotSupportedException();
     }
@@ -68,7 +68,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
             => transcribe();
 
         public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
+            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
             => throw new NotSupportedException();
     }
