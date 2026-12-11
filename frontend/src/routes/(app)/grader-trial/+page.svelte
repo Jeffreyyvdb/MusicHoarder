@@ -1,18 +1,11 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { onMount } from 'svelte';
-  import {
-    Download,
-    FlaskConical,
-    Loader2,
-    Play,
-    RefreshCw,
-    Repeat,
-    TriangleAlert
-  } from '@lucide/svelte';
+  import { Download, FlaskConical, Loader2, Play, RefreshCw, Repeat } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as Table from '#lib/components/ui/table/index.js';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
@@ -50,7 +43,6 @@
   } from '#lib/grader-trial.ts';
   import { cn } from '#lib/utils.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
-  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // The grader trial: the chat grader and the decision models (Jev) grade the same dossiers, the
   // decision models in shadow. This page shows what the trial has measured and asks for the one
@@ -62,16 +54,6 @@
   let queue = $state<GraderTrialQueueItem[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
-  let lastAnnouncedError: string | null = null;
-  $effect(() => {
-    if (error && error !== lastAnnouncedError) {
-      liveAnnouncer.announce(`Couldn't load the trial. ${error}`, {
-        politeness: 'assertive',
-        channel: 'grader-trial-error'
-      });
-    }
-    lastAnnouncedError = error;
-  });
   let busy = $state<string | null>(null);
   /** Per queue item: the "no source supports this identity" box, ticked before pressing Wrong. */
   let unsupported = $state<Record<string, boolean>>({});
@@ -298,16 +280,14 @@
       {/if}
 
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            role="alert"
-            aria-live="off"
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load the trial"
-            sublabel={error}
-          />
-        </GroupedList.Section>
+        <LoadErrorState
+          variant="row"
+          title="Couldn't load the trial"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+          announceChannel="grader-trial-error"
+        />
       {:else if loading && !report}
         <GroupedList.Section>
           {#each Array(5) as _, i (i)}

@@ -470,10 +470,9 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(bgWork).toContain('aria-live="off"');
 
     const graderTrial = readSrc('routes/(app)/grader-trial/+page.svelte');
-    expect(graderTrial).toContain("channel: 'grader-trial-error'");
-    expect(graderTrial).toContain("politeness: 'assertive'");
-    expect(graderTrial).toContain('role="alert"');
-    expect(graderTrial).toContain('aria-live="off"');
+    expect(graderTrial).toContain('<LoadErrorState');
+    expect(graderTrial).toContain('announceChannel="grader-trial-error"');
+    expect(graderTrial).toContain('onRetry={load}');
 
     const dirRow = readSrc('lib/components/directories/DirectoryTreeRow.svelte');
     expect(dirRow).toContain('`directory-files-${node.path}`');

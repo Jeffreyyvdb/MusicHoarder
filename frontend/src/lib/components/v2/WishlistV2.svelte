@@ -85,6 +85,7 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -404,10 +405,12 @@
       }
     },
     onErrorAnnounce: (message) => {
-      liveAnnouncer.announce(message, {
-        politeness: 'assertive',
-        channel: 'wishlist-error'
-      });
+      if (errorIsPermission) {
+        liveAnnouncer.announce(message, {
+          politeness: 'assertive',
+          channel: 'wishlist-error'
+        });
+      }
     }
   });
 
@@ -952,15 +955,14 @@
         </p>
       </div>
     {:else if error}
-      <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-        <p class="text-body text-muted-foreground md:text-sm">{error}</p>
-        <Button
-          variant="outline"
-          class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-          onclick={() => loadItems()}>Retry</Button
-        >
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load wishlist"
+        detail={error}
+        onRetry={() => loadItems()}
+        retrying={loading}
+        announceChannel="wishlist-error"
+      />
     {:else if sectionsPending}
       <!-- Nothing yet: a spinner here would be pushed down when the sections above it land. -->
       <span role="status" class="sr-only">Loading the wishlist…</span>
