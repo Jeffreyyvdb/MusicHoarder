@@ -1,6 +1,6 @@
 # Streaming-FLAC acquisition sidecar for MusicHoarder. Opt-in and off by default — pulled from GHCR
 # only when the `spotiflac` Compose profile is active; never part of the published api/frontend images.
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # Runtime dependencies for `mornye` and its extensions:
 # - tini: reaps zombie Chromium/Xvfb/Node child processes when running as PID 1

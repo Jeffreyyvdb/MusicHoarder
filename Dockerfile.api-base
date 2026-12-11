@@ -29,7 +29,7 @@ ARG YTDLP_SHA256=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c42704
 ADD --chmod=755 --checksum=sha256:${YTDLP_SHA256} \
     https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux /yt-dlp
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30
 
 # The deploy job sets this to the ISO week (aspire-deploy.yml). It is not used: a RUN is rebuilt
 # when an ARG above it changes, so the cached apt layer below is at most a week old and picks up

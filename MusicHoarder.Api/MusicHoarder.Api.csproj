@@ -39,7 +39,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.6.5" />
+        <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.1" />
         <!-- Aspire 13.6.5 asks only for Npgsql EF >= 10.0.3, which resolves to 10.x and pins EF Core
              Relational at 10. Referenced directly so the provider matches EF Core 11; drop this once
              the Aspire integration depends on Npgsql EF 11 itself. -->

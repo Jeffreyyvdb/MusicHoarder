@@ -3,7 +3,6 @@
   import { skinLook, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { cn, mediaFocusRingClass } from '#lib/utils.ts';
-  import { glassSlider } from '#lib/glass/glass-controls.svelte.ts';
   import { isKnobClick, knobAngleToVolume, stepVolumeLevel, VOLUME_STEP } from './volume-knob.ts';
 
   /**
@@ -122,7 +121,6 @@
     }}
     onpointercancel={endDrag}
     onkeydown={onKeyDown}
-    {@attach glassSlider(() => level)}
   >
     <div
       class={cn(
