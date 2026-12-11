@@ -2,8 +2,6 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import { cn, type WithElementRef } from '#lib/utils.js';
-  import { glassSurface } from '#lib/glass/glass.svelte.ts';
-  import { panelGlass } from '#lib/glass/surfaces.ts';
 
   type Props = WithElementRef<Omit<HTMLAttributes<HTMLDivElement>, 'children'>> & {
     /** Section header — a short sentence-case label, or a snippet for anything richer. */
@@ -70,7 +68,6 @@
     aria-labelledby={header ? headerId : undefined}
     data-slot="grouped-list-content"
     class={cn('bg-card text-card-foreground overflow-hidden rounded-xl', contentClass)}
-    {@attach glassSurface(panelGlass)}
   >
     {@render children()}
   </div>

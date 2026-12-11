@@ -2,6 +2,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ChevronDown,
+    ChevronsUp,
+    ChevronUp,
     Disc3,
     Flag,
     Heart,
@@ -56,6 +59,16 @@
     showArtist?: boolean;
     /** On a playlist's page, for a song added there: removes it from that playlist. */
     onremove?: () => void;
+    /** On a playlist's page: moves this row up one position within its reorderable section. */
+    onmoveup?: () => void;
+    /** On a playlist's page: moves this row down one position within its reorderable section. */
+    onmovedown?: () => void;
+    /** On a playlist's page: moves this row to the top of its reorderable section. */
+    onmovetotop?: () => void;
+    /** Extra attributes forwarded to the ⋯ trigger (e.g. `data-playlist-menu`, `data-drag-ignore`). */
+    triggerProps?: Record<string, unknown>;
+    /** Forwarded to `RowActionMenuShell` for custom focus return on close. */
+    onCloseAutoFocus?: (e: Event) => void;
     /** Classes for the ⋯ trigger (a desktop row hides it until hover). */
     class?: string;
   };
@@ -67,6 +80,11 @@
     showAlbum = true,
     showArtist = true,
     onremove,
+    onmoveup,
+    onmovedown,
+    onmovetotop,
+    triggerProps,
+    onCloseAutoFocus,
     class: className
   }: Props = $props();
 
@@ -147,6 +165,24 @@
     songDetail.open(song.id, albumKey, { mode: 'info' });
   }
 
+  let suppressAutoFocus = false;
+
+  function runMove(action: () => void) {
+    // Let the caller return focus to the moved row's menu trigger instead of bits-ui
+    // restoring focus to the pre-move DOM position.
+    suppressAutoFocus = true;
+    action();
+  }
+
+  function handleCloseAutoFocus(e: Event) {
+    if (suppressAutoFocus) {
+      e.preventDefault();
+      suppressAutoFocus = false;
+      return;
+    }
+    onCloseAutoFocus?.(e);
+  }
+
   // Read only once the menu or sheet is open, so a row that is never opened never builds it.
   const groups = $derived.by((): RowAction[][] => {
     const playback: RowAction[] = [
@@ -184,6 +220,16 @@
         run: () => void goto(`/track/${song.id}`)
       });
     }
+    const reorder: RowAction[] = [];
+    if (onmoveup) {
+      reorder.push({ label: 'Move up', icon: ChevronUp, run: () => runMove(onmoveup) });
+    }
+    if (onmovedown) {
+      reorder.push({ label: 'Move down', icon: ChevronDown, run: () => runMove(onmovedown) });
+    }
+    if (onmovetotop) {
+      reorder.push({ label: 'Move to top', icon: ChevronsUp, run: () => runMove(onmovetotop) });
+    }
     const removal: RowAction[] = [];
     if (onremove) {
       removal.push({
@@ -201,7 +247,7 @@
         destructive: true
       });
     }
-    return [playback, library, about, removal].filter((group) => group.length > 0);
+    return [playback, library, about, reorder, removal].filter((group) => group.length > 0);
   });
 </script>
 
@@ -210,11 +256,13 @@
   {groups}
   triggerLabel="More for {title}"
   triggerClass={className}
+  {triggerProps}
   sheetTitle={title}
   sheetDescription={[artistOf(song), song.album].filter(Boolean).join(' · ')}
   onOpenChange={(next) => {
     if (next) lookUpShare();
   }}
+  onCloseAutoFocus={handleCloseAutoFocus}
 />
 
 <LazyOverlay

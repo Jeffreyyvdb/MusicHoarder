@@ -27,6 +27,7 @@ shell_scripts=(
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
+  scripts/looping-validate-triage.sh
   .githooks/commit-msg
   .githooks/pre-push
   frontend/scripts/ci-checks.sh
