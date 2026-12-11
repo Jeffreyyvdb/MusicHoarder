@@ -115,6 +115,11 @@
     if (id != null) songDetail.open(id);
   }
 
+  function openLyrics() {
+    const id = playerStore.currentSong?.id;
+    if (id != null) songDetail.open(id, undefined, { mode: 'lyrics' });
+  }
+
   // The account's session, when the bar shows it playing on another device ("Playing on iPhone")
   // or remembered from one ("Last played on iPhone"). The line is its own target and opens the
   // device picker; tinted only while the music is live somewhere. With the music here and no
@@ -764,7 +769,7 @@
               variant="ghost"
               size="icon"
               class="text-muted-foreground hover:text-foreground size-8"
-              onclick={openNowPlaying}
+              onclick={openLyrics}
               data-mh-np-opener
               aria-label="Lyrics"
             >

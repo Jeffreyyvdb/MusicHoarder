@@ -45,11 +45,14 @@ public sealed class TranscriptionAllowanceInsight(
         double HourSpent,
         double DaySpent,
         TimeSpan HourWait,
-        TimeSpan DayWait)
+        TimeSpan DayWait,
+        TimeSpan RequestWait,
+        int Requests)
     {
+        public int RequestsLeft => Math.Max(0, Options.RequestsPerDay - Requests);
         public double HourLeft => Math.Max(0, Options.AudioSecondsPerHour - HourSpent);
         public double DayLeft => Math.Max(0, Options.AudioSecondsPerDay - DaySpent);
-        public TimeSpan Wait => HourWait > DayWait ? HourWait : DayWait;
+        public TimeSpan Wait => new[] { HourWait, DayWait, RequestWait }.Max();
     }
 
     private async Task<Ledger> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
@@ -70,7 +73,9 @@ public sealed class TranscriptionAllowanceInsight(
             HourSpent: spend.Where(e => e.AtUtc > now - Hour).Sum(e => e.AudioSeconds),
             DaySpent: lastDay.Sum(e => e.AudioSeconds),
             HourWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Hour, opts.AudioSecondsPerHour, smallestRequest),
-            DayWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Day, opts.AudioSecondsPerDay, smallestRequest));
+            DayWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Day, opts.AudioSecondsPerDay, smallestRequest),
+            RequestWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Day, opts.RequestsPerDay, 1, _ => 1),
+            Requests: lastDay.Count);
     }
 
     public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
@@ -89,9 +94,11 @@ public sealed class TranscriptionAllowanceInsight(
         {
             runtime = new JobRuntime(
                 BackgroundJobState.Waiting,
-                l.HourWait >= l.DayWait
-                    ? "Background transcription is waiting for the hourly audio allowance."
-                    : "Background transcription is waiting for the daily audio allowance.",
+                l.RequestWait == l.Wait
+                    ? "Background transcription is waiting for the daily request allowance."
+                    : l.HourWait >= l.DayWait
+                        ? "Background transcription is waiting for the hourly audio allowance."
+                        : "Background transcription is waiting for the daily audio allowance.",
                 l.Now + l.Wait, l.Now + l.Wait, l.Now, lastBackground);
         }
         else
@@ -126,7 +133,7 @@ public sealed class TranscriptionAllowanceInsight(
         var perPurpose = Series.Select((s, i) => new BackgroundPanels.Segment(
             s.Key, s.Label, (long)Math.Round(lastDay.Where(e => SeriesOf(e.Purpose) == i).Sum(e => e.AudioSeconds)), s.Tone));
 
-        var requests = lastDay.Count;
+        var requests = l.Requests;
 
         var hourLimits = new List<SeriesLimitDto>
         {
@@ -148,6 +155,13 @@ public sealed class TranscriptionAllowanceInsight(
                 "Kept for manual runs",
                 Math.Max(0, TranscriptionAudioBudget.GroqFreeTierAudioSecondsPerDay - l.DaySpent),
                 $"left of Groq's {BackgroundText.Duration(TranscriptionAudioBudget.GroqFreeTierAudioSecondsPerDay)} a day on the free tier",
+                BackgroundTone.Good)]
+            : [];
+        FigureDto[] requestsKeptForManualRuns = l.OnGroq
+            ? [BackgroundPanels.Count(
+                "Requests kept for manual runs",
+                Math.Max(0, TranscriptionAudioBudget.GroqFreeTierRequestsPerDay - requests),
+                $"left of Groq's {TranscriptionAudioBudget.GroqFreeTierRequestsPerDay} a day on the free tier",
                 BackgroundTone.Good)]
             : [];
         var panels = new List<BackgroundPanelDto>
@@ -177,7 +191,10 @@ public sealed class TranscriptionAllowanceInsight(
                     l.DayLeft <= 0 ? BackgroundTone.Warning : BackgroundTone.Neutral),
                 BackgroundPanels.Duration("Left today", l.DayLeft, "for background work", l.DayLeft <= 0 ? BackgroundTone.Warning : BackgroundTone.Good),
                 ..keptForManualRuns,
-                BackgroundPanels.Count("Requests in the last 24 hours", requests),
+                BackgroundPanels.Count("Requests in the last 24 hours", requests,
+                    $"of a {o.RequestsPerDay:N0} background ceiling",
+                    l.RequestsLeft <= 0 ? BackgroundTone.Warning : BackgroundTone.Neutral),
+                ..requestsKeptForManualRuns,
                 BackgroundPanels.Duration("Average request", requests == 0 ? 0 : l.DaySpent / requests, "of audio each"),
             ]),
         };

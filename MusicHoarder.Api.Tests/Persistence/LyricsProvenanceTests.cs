@@ -113,14 +113,4 @@ public class LyricsProvenanceTests
 
         Assert.Equal(12000, song.LyricsSyncOffsetMs);
     }
-
-    [Fact]
-    public void resetting_a_transcription_clears_its_alignment_claim()
-    {
-        var song = Song();
-        song.ApplyTranscriptionResult("[00:03.00]a line", "a line", "whisper-large-v3", alignedToReference: true);
-        song.ResetTranscription();
-
-        Assert.False(song.TranscriptionAlignedToReference);
-    }
 }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { Check, Loader2, RefreshCw, Merge, Split } from '@lucide/svelte';
   import {
     fetchArtistDuplicates,
@@ -20,6 +19,7 @@
   import InboxDedupHistoryV2 from './InboxDedupHistoryV2.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { snapshotDedupKeys, toastWithUndo } from './dedup-undo';
+  import { publishQueueCount } from './queue-count.svelte';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
 
@@ -43,10 +43,11 @@
 
   const total = $derived((report?.clusters.length ?? 0) + (report?.combinedCredits.length ?? 0));
 
-  // untrack the callback identity — see InboxTagReviewV2 for the loop this avoids.
-  $effect(() => {
-    const n = loading ? null : total;
-    untrack(() => oncount?.(n));
+  publishQueueCount({
+    loading: () => loading,
+    error: () => error,
+    count: () => total,
+    oncount: () => oncount
   });
 
   async function load(quiet = false) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { Bell, BellOff, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
+  import { Bell, BellOff, Loader2, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -19,8 +19,8 @@
     type ChatPerson
   } from '#lib/api-client.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
+  import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
-  import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
@@ -216,9 +216,15 @@
                 <Button
                   variant="gray"
                   class="text-primary h-11 rounded-full md:h-8"
-                  onclick={() => void switchAccountAndReload(target.userId)}
+                  busy={accountActions.busy}
+                  onclick={() => void accountActions.switchAccountWithFeedback(target.userId)}
                 >
-                  Switch
+                  {#if accountActions.switchingTo === target.userId}
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                    Switching…
+                  {:else}
+                    Switch
+                  {/if}
                 </Button>
               {/snippet}
             </GroupedList.Row>

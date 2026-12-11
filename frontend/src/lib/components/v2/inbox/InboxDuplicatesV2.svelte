@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { Check, CircleCheck, Loader2, RefreshCw, Pin, Unlink } from '@lucide/svelte';
   import {
     fetchDuplicates,
@@ -28,6 +27,7 @@
   import { coverUrlForSongId } from './song-cover';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { QueueSelection } from './queue-selection.svelte';
+  import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
 
   type Props = { oncount?: (n: number | null) => void };
@@ -47,12 +47,11 @@
     items: () => groupIds
   });
 
-  // Invoke via untrack() so this effect tracks `loading`/`groups` only, not the
-  // `oncount` prop identity — see the note in InboxTagReviewV2 for why tracking
-  // it loops (effect_update_depth_exceeded).
-  $effect(() => {
-    const n = loading ? null : groups.length;
-    untrack(() => oncount?.(n));
+  publishQueueCount({
+    loading: () => loading,
+    error: () => error,
+    count: () => groups.length,
+    oncount: () => oncount
   });
 
   // A quiet reload (after a decision) keeps the page in place instead of flashing the skeleton.

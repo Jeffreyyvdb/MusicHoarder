@@ -1,15 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { ArrowUpDown, Heart } from '@lucide/svelte';
+  import { Heart } from '@lucide/svelte';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
+  import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
@@ -24,9 +23,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
   import {
-    ALBUM_SORT_OPTIONS,
     getArtistImageUrl,
-    isAlbumSortKey,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
     sortAlbums,
@@ -285,56 +282,6 @@
   });
 </script>
 
-{#snippet albumsMenu()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          aria-label="Sort and filter"
-          title="Sort and filter"
-        >
-          <ArrowUpDown />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
-      <DropdownMenu.RadioGroup
-        value={albumSort}
-        onValueChange={(v) => {
-          if (isAlbumSortKey(v)) onAlbumSortChange(v);
-        }}
-      >
-        <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
-          Sort by
-        </DropdownMenu.GroupHeading>
-        {#each ALBUM_SORT_OPTIONS as option (option.key)}
-          <DropdownMenu.RadioItem value={option.key}>{option.label}</DropdownMenu.RadioItem>
-        {/each}
-      </DropdownMenu.RadioGroup>
-      {#if canFilterUnreleased}
-        <DropdownMenu.Separator />
-        <!-- The two confidence tiers used to live in a hover tooltip; they are a resting footnote now. -->
-        <DropdownMenu.CheckboxItem
-          checked={unreleasedOnly}
-          onCheckedChange={(v) => onUnreleasedOnlyChange(v)}
-          closeOnSelect={false}
-        >
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span>Unreleased only</span>
-            <span class="text-muted-foreground pointer-coarse:text-footnote text-xs"
-              >{unreleasedDetail}</span
-            >
-          </span>
-          <span class="text-muted-foreground tabular-nums">{unreleasedCount.toLocaleString()}</span>
-        </DropdownMenu.CheckboxItem>
-      {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{/snippet}
-
 <!-- An artist's song row: the phone row design (48pt art, title over album, ⋯). Used in flow for
      Popular (5–10 rows) and virtually positioned inside the Tracks list (`virtual = true`). -->
 {#snippet artistSongRow(
@@ -446,7 +393,15 @@
     collapseAfter={artistHeroTitle}
   >
     {#snippet actions()}
-      {@render albumsMenu()}
+      <LibraryAlbumsMenuV2
+        {albumSort}
+        {onAlbumSortChange}
+        {canFilterUnreleased}
+        {unreleasedOnly}
+        {onUnreleasedOnlyChange}
+        {unreleasedDetail}
+        {unreleasedCount}
+      />
     {/snippet}
   </PageToolbarV2>
 

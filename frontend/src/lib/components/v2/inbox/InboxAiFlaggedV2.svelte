@@ -43,6 +43,7 @@
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
   import { QueueSelection } from './queue-selection.svelte';
+  import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
   import { copySongDossierWithToast } from './track-detail-actions';
 
@@ -62,13 +63,11 @@
     items: () => offenderIds
   });
 
-  // Invoke via untrack() so this effect tracks `loading`/`offenders` only, not
-  // the `oncount` prop identity — see the note in InboxTagReviewV2 for why
-  // tracking it loops (effect_update_depth_exceeded). A failed load has no figure
-  // to hand over (null), so the badge keeps the server's count instead of 0.
-  $effect(() => {
-    const n = loading || error ? null : offenders.length;
-    untrack(() => oncount?.(n));
+  publishQueueCount({
+    loading: () => loading,
+    error: () => error,
+    count: () => offenders.length,
+    oncount: () => oncount
   });
 
   async function load(quiet = false) {
