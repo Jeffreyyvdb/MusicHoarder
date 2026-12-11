@@ -26,6 +26,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { isAbortError } from '#lib/quality-poll.ts';
   import { createGradingRunController } from '#lib/quality/grading-run.svelte.ts';
   import {
     QUALITY_BUCKETS,
@@ -90,11 +91,20 @@
     return Number.isInteger(n) && n > 0 ? n : null;
   });
 
+  let overviewController: AbortController | null = null;
+
   async function loadOverview() {
+    if (destroyed) return;
+    overviewController?.abort();
+    const controller = new AbortController();
+    overviewController = controller;
     try {
       // Grading progress is the admin's to see; everyone else (the demo account) gets the rollups alone.
-      const [ov] = await Promise.all([fetchQualityOverview(), gradingRun.loadProgress()]);
-      if (destroyed) return;
+      const [ov] = await Promise.all([
+        fetchQualityOverview(controller.signal),
+        gradingRun.loadProgress()
+      ]);
+      if (destroyed || controller.signal.aborted) return;
       overview = ov;
       error = null;
       if (!categoryInit) {
@@ -102,10 +112,11 @@
         category = ov.silentFailureCount > 0 ? 'silent' : ov.flaggedCount > 0 ? 'flagged' : 'all';
       }
     } catch (e) {
-      if (destroyed) return;
+      if (destroyed || controller.signal.aborted || isAbortError(e)) return;
       error = e instanceof Error ? e.message : 'Failed to load quality overview';
     } finally {
-      if (!destroyed) isLoading = false;
+      if (overviewController === controller) overviewController = null;
+      if (!destroyed && !controller.signal.aborted) isLoading = false;
     }
   }
 
@@ -114,6 +125,8 @@
     return () => {
       destroyed = true;
       gradingRun.destroy();
+      overviewController?.abort();
+      overviewController = null;
     };
   });
 
