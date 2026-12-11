@@ -131,8 +131,8 @@ public class SongMetadata
     /// Normalized album-artist key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
     /// <c>AlbumArtist ?? Artist</c>), matching <see cref="CanonicalAlbum.ArtistKey"/> so album queries
     /// can filter in PostgreSQL via a composite index instead of scanning the owner's library. Note:
-    /// private-setter columns are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
-    /// <c>SongColumnSet</c>, so do not read them on light-projected entities.
+    /// private-setter columns are omitted by <c>SongColumnSet</c>, so do not read them on
+    /// light-projected entities.
     /// </summary>
     public string? NormalizedArtistKey { get; private set; } = string.Empty;
 
@@ -294,8 +294,8 @@ public class SongMetadata
 
     /// <summary>True when <see cref="Fingerprint"/> is non-empty. Stored as a boolean so list and
     /// stats queries never have to detoast the multi-kilobyte Chromaprint text column. Note:
-    /// private-setter flags are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
-    /// <c>SongColumnSet</c>, so do not read them on light-projected entities.</summary>
+    /// private-setter flags are omitted by <c>SongColumnSet</c>, so do not read them on
+    /// light-projected entities.</summary>
     public bool HasFingerprint { get; private set; }
 
     /// <summary>
@@ -1174,18 +1174,6 @@ public class SongMetadata
         EnrichmentError = null;
     }
 
-    public void MarkEnrichmentNeedsReview(string reason)
-    {
-        var now = DateTime.UtcNow;
-        EnrichmentStatus = EnrichmentStatus.NeedsReview;
-        EnrichmentLastAttemptedAtUtc = now;
-        EnrichedAtUtc = now;
-        EnrichmentError = reason;
-        MatchedBy = null;
-        MatchConfidence = null;
-        MatchWarnings = null;
-    }
-
     // Records a provider's sub-threshold/needs-review hit on the row's review-bookkeeping
     // fields without overwriting Artist/Title/Album/IDs. Only "promotes" the row's
     // MatchedBy/MatchConfidence when the new confidence beats the previously-recorded one,
@@ -1739,19 +1727,6 @@ public class SongMetadata
         TranscriptionError = Truncate(error, MaxErrorLength);
         TranscribedAtUtc = DateTime.UtcNow;
         TranscriptionWordsStampUtc = LyricsTextChangedAtUtc;
-    }
-
-    public void ResetTranscription()
-    {
-        TranscriptionStatus = TranscriptionStatus.NotRequested;
-        TranscribedSyncedLyrics = null;
-        TranscribedPlainLyrics = null;
-        TranscribedAtUtc = null;
-        TranscriptionModel = null;
-        TranscriptionError = null;
-        TranscriptionAlignedToReference = false;
-        TranscriptionWordsStampUtc = null;
-        LyricsLineTimingJson = null;
     }
 
     // --- Lyrics timing validation lifecycle ---
