@@ -242,6 +242,10 @@
   }
 
   // ── quick-play & shared context menu ───────────────────────────────────────
+  function isPinnedItem(item: LibraryFeedItem): item is LibraryPinnedItem {
+    return item.kind === 'pinned-liked' || item.kind === 'pinned-local';
+  }
+
   function isPlayable(item: LibraryFeedItem): boolean {
     return hasPlayableLibraryTracks(item, {
       trackListSongs: songsStore.trackListSongs,
@@ -476,6 +480,150 @@
   {/each}
 {/snippet}
 
+{#snippet libraryListRow(item: LibraryFeedItem)}
+  {@const playable = isPlayable(item)}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <li
+    data-library-item=""
+    oncontextmenu={(e) => onItemContextMenu(e, item)}
+    class="group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors"
+  >
+    <a
+      href={item.href}
+      class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-xl py-2 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
+    >
+      <div
+        class="flex min-w-0 flex-1 items-center gap-3.5"
+        use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+      >
+        {#if isPinnedItem(item)}
+          {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
+        {:else}
+          {@render collectionArt(item, 'list')}
+        {/if}
+        <div class="min-w-0 flex-1">
+          <p
+            class={cn(
+              'text-body truncate md:text-[15px]',
+              isPinnedItem(item) ? 'font-semibold' : 'font-medium'
+            )}
+          >
+            {item.title}
+          </p>
+          {#if isPinnedItem(item)}
+            <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+              <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
+                {item.subtitle}
+              </span>
+              {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                <span
+                  class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
+                >
+                  {item.needsReviewCount} review
+                </span>
+              {/if}
+            </div>
+          {:else}
+            <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
+              {item.subtitle}
+            </p>
+          {/if}
+        </div>
+      </div>
+    </a>
+    {#if playable}
+      <button
+        type="button"
+        aria-label={`Play ${item.title}`}
+        onclick={() => playItem(item)}
+        class={cn(
+          'focus-visible:ring-ring absolute top-2 left-2 z-10 grid size-14 place-items-center bg-black/55 text-white opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:hidden',
+          item.kind === 'artist' ? 'rounded-full' : 'rounded-[6px]'
+        )}
+      >
+        <span
+          class="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full shadow-md"
+        >
+          <Play class="size-3.5 translate-x-px" fill="currentColor" aria-hidden="true" />
+        </span>
+      </button>
+    {/if}
+    <button
+      type="button"
+      aria-label={`More actions for ${item.title}`}
+      aria-haspopup="menu"
+      aria-expanded={menuOpen && menuItem?.id === item.id}
+      onclick={(e) => openMenuFromButton(e, item)}
+      class="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring relative z-10 mr-1 grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+    >
+      <Ellipsis class="size-4" aria-hidden="true" />
+    </button>
+  </li>
+{/snippet}
+
+{#snippet libraryGridCard(item: LibraryFeedItem)}
+  {@const playable = isPlayable(item)}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    data-library-item=""
+    oncontextmenu={(e) => onItemContextMenu(e, item)}
+    class="group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5"
+  >
+    <a
+      href={item.href}
+      class="focus-visible:ring-ring flex flex-col rounded-xl after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+    >
+      <div
+        class="flex flex-col gap-2"
+        use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+      >
+        {#if isPinnedItem(item)}
+          <div class="relative">
+            {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
+            {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+              <span
+                class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
+              >
+                {item.needsReviewCount} review
+              </span>
+            {/if}
+          </div>
+        {:else}
+          {@render collectionArt(item, 'grid')}
+        {/if}
+        <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
+          <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+          {#if isPinnedItem(item)}
+            <p
+              class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
+            >
+              <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+              <span class="truncate">{item.subtitle}</span>
+            </p>
+          {:else}
+            <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
+              {item.subtitle}
+            </p>
+          {/if}
+        </div>
+      </div>
+    </a>
+    {#if playable}
+      <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
+        <button
+          type="button"
+          aria-label={`Play ${item.title}`}
+          onclick={() => playItem(item)}
+          class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
+        >
+          <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <ScrollArea bind:viewportRef={viewport} class="min-h-0 flex-1">
   <PageToolbarV2
     title="Your Library"
@@ -622,120 +770,11 @@
     {:else if viewMode === 'list'}
       <ul class="-mx-2 flex flex-col">
         {#each queriedPinned as item (item.id)}
-          {@const playable = isPlayable(item)}
-          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-          <li
-            data-library-item=""
-            oncontextmenu={(e) => onItemContextMenu(e, item)}
-            class="group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors"
-          >
-            <a
-              href={item.href}
-              class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-xl py-2 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <div
-                class="flex min-w-0 flex-1 items-center gap-3.5"
-                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
-              >
-                {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
-                <div class="min-w-0 flex-1">
-                  <p class="text-body truncate font-semibold md:text-[15px]">{item.title}</p>
-                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-                    <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-                    <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
-                      {item.subtitle}
-                    </span>
-                    {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
-                      <span
-                        class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
-                      >
-                        {item.needsReviewCount} review
-                      </span>
-                    {/if}
-                  </div>
-                </div>
-              </div>
-            </a>
-            {#if playable}
-              <button
-                type="button"
-                aria-label={`Play ${item.title}`}
-                onclick={() => playItem(item)}
-                class="focus-visible:ring-ring absolute top-2 left-2 z-10 grid size-14 place-items-center rounded-[6px] bg-black/55 text-white opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:hidden"
-              >
-                <span
-                  class="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full shadow-md"
-                >
-                  <Play class="size-3.5 translate-x-px" fill="currentColor" aria-hidden="true" />
-                </span>
-              </button>
-            {/if}
-            <button
-              type="button"
-              aria-label={`More actions for ${item.title}`}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen && menuItem?.id === item.id}
-              onclick={(e) => openMenuFromButton(e, item)}
-              class="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring relative z-10 mr-1 grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <Ellipsis class="size-4" aria-hidden="true" />
-            </button>
-          </li>
+          {@render libraryListRow(item)}
         {/each}
 
         {#each queriedItems as item (item.id)}
-          {@const playable = isPlayable(item)}
-          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-          <li
-            data-library-item=""
-            oncontextmenu={(e) => onItemContextMenu(e, item)}
-            class="group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors"
-          >
-            <a
-              href={item.href}
-              class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-xl py-2 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <div
-                class="flex min-w-0 flex-1 items-center gap-3.5"
-                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
-              >
-                {@render collectionArt(item, 'list')}
-                <div class="min-w-0 flex-1">
-                  <p class="text-body truncate font-medium md:text-[15px]">{item.title}</p>
-                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
-                    {item.subtitle}
-                  </p>
-                </div>
-              </div>
-            </a>
-            {#if playable}
-              <button
-                type="button"
-                aria-label={`Play ${item.title}`}
-                onclick={() => playItem(item)}
-                class={cn(
-                  'focus-visible:ring-ring absolute top-2 left-2 z-10 grid size-14 place-items-center bg-black/55 text-white opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:hidden',
-                  item.kind === 'artist' ? 'rounded-full' : 'rounded-[6px]'
-                )}
-              >
-                <span
-                  class="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full shadow-md"
-                >
-                  <Play class="size-3.5 translate-x-px" fill="currentColor" aria-hidden="true" />
-                </span>
-              </button>
-            {/if}
-            <button
-              type="button"
-              aria-label={`More actions for ${item.title}`}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen && menuItem?.id === item.id}
-              onclick={(e) => openMenuFromButton(e, item)}
-              class="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring relative z-10 mr-1 grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <Ellipsis class="size-4" aria-hidden="true" />
-            </button>
-          </li>
+          {@render libraryListRow(item)}
         {/each}
       </ul>
     {:else}
@@ -743,95 +782,11 @@
         class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
       >
         {#each queriedPinned as item (item.id)}
-          {@const playable = isPlayable(item)}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            data-library-item=""
-            oncontextmenu={(e) => onItemContextMenu(e, item)}
-            class="group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5"
-          >
-            <a
-              href={item.href}
-              class="focus-visible:ring-ring flex flex-col rounded-xl after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-            >
-              <div
-                class="flex flex-col gap-2"
-                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
-              >
-                <div class="relative">
-                  {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
-                  {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
-                    <span
-                      class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
-                    >
-                      {item.needsReviewCount} review
-                    </span>
-                  {/if}
-                </div>
-                <div class="min-w-0 px-0.5">
-                  <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
-                  <p
-                    class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
-                  >
-                    <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-                    <span class="truncate">{item.subtitle}</span>
-                  </p>
-                </div>
-              </div>
-            </a>
-            {#if playable}
-              <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
-                <button
-                  type="button"
-                  aria-label={`Play ${item.title}`}
-                  onclick={() => playItem(item)}
-                  class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
-                >
-                  <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
-                </button>
-              </div>
-            {/if}
-          </div>
+          {@render libraryGridCard(item)}
         {/each}
 
         {#each queriedItems as item (item.id)}
-          {@const playable = isPlayable(item)}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            data-library-item=""
-            oncontextmenu={(e) => onItemContextMenu(e, item)}
-            class="group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5"
-          >
-            <a
-              href={item.href}
-              class="focus-visible:ring-ring flex flex-col rounded-xl after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-            >
-              <div
-                class="flex flex-col gap-2"
-                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
-              >
-                {@render collectionArt(item, 'grid')}
-                <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
-                  <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
-                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
-                    {item.subtitle}
-                  </p>
-                </div>
-              </div>
-            </a>
-            {#if playable}
-              <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
-                <button
-                  type="button"
-                  aria-label={`Play ${item.title}`}
-                  onclick={() => playItem(item)}
-                  class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
-                >
-                  <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
-                </button>
-              </div>
-            {/if}
-          </div>
+          {@render libraryGridCard(item)}
         {/each}
       </div>
     {/if}
