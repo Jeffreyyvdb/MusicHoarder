@@ -364,7 +364,12 @@ jobs:
             --type ios \
             --file "$IPA" \
             --apiKey "$KEY_ID" \
-            --apiIssuer "$ISSUER_ID"
+            --apiIssuer "$ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/altool.log"
+          # altool from Xcode 26 on can exit 0 after a refused upload, so read what it printed too.
+          if grep -qE 'UPLOAD FAILED|ERROR: |Failed to upload' "$RUNNER_TEMP/altool.log"; then
+            echo "::error title=iOS TestFlight::altool reported a failed upload, see the log above."
+            exit 1
+          fi
 
       - name: Remove the API key
         if: always() && env.KEY_PATH != ''
