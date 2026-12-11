@@ -194,14 +194,14 @@ public sealed class LrcLibService(
                 var ours = (double)song.DurationSeconds.Value;
                 var timed = results.Where(r => r.Duration > 0).ToList();
                 var sameLength = timed
-                    .Where(r => Math.Abs(r.Duration - ours) <= LyricsTimingValidator.DurationToleranceSeconds)
+                    .Where(r => Math.Abs(r.Duration!.Value - ours) <= LyricsTimingValidator.DurationToleranceSeconds)
                     .ToList();
 
                 if (sameLength.Count > 0)
                 {
                     // Closest length first, so a re-recording that squeaks inside the tolerance still loses
                     // to an exact match.
-                    candidates = sameLength.OrderBy(r => Math.Abs(r.Duration - ours)).ToList();
+                    candidates = sameLength.OrderBy(r => Math.Abs(r.Duration!.Value - ours)).ToList();
                 }
                 else if (timed.Count > 0)
                 {
@@ -238,7 +238,7 @@ public sealed class LrcLibService(
     }
 
     private static LyricsResult BuildResult(
-        string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double duration = 0)
+        string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? duration = null)
     {
         var synced = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics.Trim();
         var plain = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics.Trim();
@@ -261,8 +261,10 @@ public sealed class LrcLibService(
         [JsonPropertyName("albumName")]
         public string? AlbumName { get; set; }
 
+        // LRCLIB sends "duration": null on some entries; a non-nullable double would throw and take every
+        // other entry in a /api/search list down with it.
         [JsonPropertyName("duration")]
-        public double Duration { get; set; }
+        public double? Duration { get; set; }
 
         [JsonPropertyName("instrumental")]
         public bool Instrumental { get; set; }
