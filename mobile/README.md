@@ -314,7 +314,7 @@ call to a method a build lacks never answers.
 
 On an iPhone, an album, a playlist or the favourites can be kept on the phone with the round arrow
 button beside Play and Shuffle, and one song from its row menu. What is kept plays without a
-connection. **Settings** shows how much there is and removes it all. A browser and the Android app
+connection. **Settings**, under your account, shows how much there is and removes it all. A browser and the Android app
 have no `Downloads` plugin, so the web app offers no downloads there.
 
 | Part | Does |

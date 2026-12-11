@@ -28,8 +28,12 @@
         return `Download ${collection.title}`;
       case 'working':
         return `${waitsForWifi ? 'Waiting for Wi-Fi' : 'Downloading'}, ${status.ready} of ${status.total} songs`;
-      case 'partial':
-        return `Download the missing ${status.total - status.ready} songs`;
+      case 'partial': {
+        const missing = status.total - status.ready;
+        return missing === 1
+          ? 'Download the missing song'
+          : `Download the missing ${missing} songs`;
+      }
       case 'ready':
         return `${collection.title} is downloaded`;
     }
