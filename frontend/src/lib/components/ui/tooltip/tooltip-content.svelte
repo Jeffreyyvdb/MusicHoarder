@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Tooltip as TooltipPrimitive } from 'bits-ui';
   import { cn } from '#lib/utils.js';
-  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import TooltipPortal from './tooltip-portal.svelte';
   import type { ComponentProps } from 'svelte';
   import type { WithoutChildrenOrChild } from '#lib/utils.js';
@@ -32,7 +31,6 @@
       className
     )}
     {...restProps}
-    {@attach glassSurface({ material: 'tinted', swell: false, pull: false })}
   >
     {@render children?.()}
     <TooltipPrimitive.Arrow>
