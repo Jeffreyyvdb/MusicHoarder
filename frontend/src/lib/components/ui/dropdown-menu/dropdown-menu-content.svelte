@@ -4,7 +4,7 @@
   import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
   import type { ComponentProps } from 'svelte';
   import { GlassPopupSurface, glassQueue } from 'liquid-glass-svelte';
-  import { glassMenuContent, useGlassMenu } from '#lib/glass/glass-menu.svelte.ts';
+  import { glassMenuContent, glassSubMenu, useGlassMenu } from '#lib/glass/glass-menu.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -13,15 +13,22 @@
     portalProps,
     class: className,
     children,
+    detached = false,
     ...restProps
   }: DropdownMenuPrimitive.ContentProps & {
     portalProps?: WithoutChildrenOrChild<ComponentProps<typeof DropdownMenuPortal>>;
+    /**
+     * The menu's trigger is hidden and the menu opens at a point (`customAnchor`). The glass grows
+     * a menu out of its trigger, and a hidden trigger has no box to grow from, so under the Glass
+     * theme this menu is a glass card instead, like a submenu.
+     */
+    detached?: boolean;
   } = $props();
 
   const glass = useGlassMenu();
 </script>
 
-{#if glass?.on}
+{#if glass?.on && !detached}
   <!-- The Glass theme: the library's popup content (GlassDropdownMenuContent's markup) on bits-ui's
        element. The glass forces the content's overflow visible, so the list is what scrolls a menu
        capped by a max height. -->
@@ -65,10 +72,13 @@
       {align}
       class={cn(
         'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 bg-popover text-popover-foreground data-[side=inline-start]:slide-in-from-right-2 data-[side=inline-end]:slide-in-from-left-2 z-50 w-(--bits-dropdown-menu-anchor-width) min-w-32 origin-(--bits-floating-transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl p-1 shadow-[0_10px_40px_rgb(0_0_0/0.18)] ring-1 duration-100 focus-visible:outline-hidden data-closed:overflow-hidden pointer-coarse:min-w-60',
+        glass?.on &&
+          'rounded-2xl data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
         className
       )}
       {children}
       {...restProps}
+      {@attach glassSubMenu(glass)}
     />
   </DropdownMenuPortal>
 {/if}

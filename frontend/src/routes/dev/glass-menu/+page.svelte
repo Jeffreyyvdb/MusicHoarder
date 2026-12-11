@@ -9,6 +9,12 @@
   let showHidden = $state(false);
   let sort = $state('name');
   let subChosen = $state('');
+  let detachedOpen = $state(false);
+  let detachedAt = $state({ x: 0, y: 0 });
+  const detachedAnchor = $derived.by(() => {
+    const { x, y } = detachedAt;
+    return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+  });
 
   const rowActions: RowAction[][] = [0, 1, 2].map((g) =>
     Array.from({ length: 8 }, (_, i) => ({
@@ -100,6 +106,29 @@
       triggerProps={{ 'data-probe': 'trigger-row' }}
       sheetTitle="Row actions"
     />
+
+    <!-- YourLibraryV2's shape: one menu for every row, opened at a point from a hidden trigger. -->
+    <button
+      type="button"
+      data-probe="open-detached"
+      class="rounded-full bg-black/70 px-4 py-2 text-white"
+      onclick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        detachedAt = { x: r.left, y: r.bottom };
+        detachedOpen = true;
+      }}>Detached</button
+    >
+    <DropdownMenu.Root bind:open={detachedOpen}>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <span {...props} tabindex="-1" aria-hidden="true" class="sr-only"></span>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content data-probe="content-detached" customAnchor={detachedAnchor} detached>
+        <DropdownMenu.Item onSelect={() => (chosen = 'Detached one')}>One</DropdownMenu.Item>
+        <DropdownMenu.Item>Two</DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   </div>
   <p class="mt-6 text-black">
     chosen: <span data-probe="chosen">{chosen}</span> · hidden:

@@ -313,6 +313,7 @@ const triggerGlass = (page: Page, sel: string) =>
   check(`${run} (2): once the menu is gone, the ghost trigger is plain again`, back, JSON.stringify(await bare(TI)))
 
   await scrolls(page, run)
+  await detached(page, run)
   check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400))
   await done()
 }
@@ -347,6 +348,24 @@ async function scrolls(page: Page, run: Run): Promise<void> {
   await shot(page, run, '4-scrolled')
   await page.keyboard.press('Escape')
   await gone(page, C)
+}
+
+/** A menu opened at a point from a hidden trigger has no trigger to swell out of: it is a glass card. */
+async function detached(page: Page, run: Run): Promise<void> {
+  const D = content('detached')
+  await page.click('[data-probe=open-detached]')
+  const card = await until(page, (s) => {
+    const el = document.querySelector(s)
+    const canvas = el?.firstElementChild
+    if (!el?.hasAttribute('data-glass-ready') || !(canvas instanceof HTMLCanvasElement)) return false
+    const box = canvas.getBoundingClientRect()
+    return box.width > el.getBoundingClientRect().width && box.height > 0 && window.__probe.painted(canvas)
+  }, D)
+  const marks = await page.evaluate((s) => document.querySelector(s)?.getAttributeNames().filter((a) => a.startsWith('data-glass')), D)
+  check(`${run} (6): a menu opened at a point from a hidden trigger is a painted glass card around its items`, card, JSON.stringify(marks))
+  await shot(page, run, '6-detached')
+  await page.keyboard.press('Escape')
+  check(`${run} (6): Escape closes it`, await gone(page, D))
 }
 
 // ── The theme off ────────────────────────────────────────────────────────────────────────────────
