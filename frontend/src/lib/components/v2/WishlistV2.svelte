@@ -1323,6 +1323,7 @@
         </span>
 
         <Badge
+          glass={false}
           class="{statusBadgeClass(item.status)} gap-1.5"
           title={item.status === 'Downloaded' && songId == null
             ? 'Downloaded — being added to your library'
