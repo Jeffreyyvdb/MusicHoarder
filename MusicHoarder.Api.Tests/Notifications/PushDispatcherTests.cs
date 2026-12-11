@@ -194,6 +194,31 @@ public class PushDispatcherTests
         Assert.Empty(apns.Sent);
     }
 
+    [Fact]
+    public async Task Dispatch_caps_targets_per_user_even_if_extra_rows_exist()
+    {
+        var options = TestChat.NewOptions();
+        var rows = new List<object>();
+        for (var i = 0; i < PushDispatcher.MaxSubscriptionsPerUser + 5; i++)
+            rows.Add(TestPush.Subscription(Alice, $"https://fcm.googleapis.com/fcm/send/sub-{i:D2}"));
+        for (var i = 0; i < PushDispatcher.MaxDevicesPerUser + 5; i++)
+            rows.Add(TestPush.Device(Alice, i.ToString("x64")));
+        await SeedAsync(options, rows.ToArray());
+
+        var web = new RecordingWebSender();
+        var apns = new RecordingApnsSender();
+
+        PushDispatchResult result;
+        await using (var db = TestChat.Db(options))
+            result = await TestPush.Dispatcher(db, web, apns).SendAsync(Chat(Alice), CancellationToken.None);
+
+        Assert.Equal(PushDispatcher.MaxSubscriptionsPerUser, web.Sent.Count);
+        Assert.Equal(PushDispatcher.MaxDevicesPerUser, apns.Sent.Count);
+        Assert.Equal(new PushDispatchResult(
+            Targets: PushDispatcher.MaxSubscriptionsPerUser + PushDispatcher.MaxDevicesPerUser,
+            Delivered: PushDispatcher.MaxSubscriptionsPerUser + PushDispatcher.MaxDevicesPerUser), result);
+    }
+
     private static string Wire(WebPushMessage message) =>
         JsonSerializer.Serialize(message.Payload, message.Payload.GetType(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
