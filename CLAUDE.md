@@ -24,6 +24,12 @@ ruff format --check sidecars/spotiflac invariants tools/yetracker-import  # Pyth
 ruff format sidecars/spotiflac invariants tools/yetracker-import          # auto-format Python in place
 mypy sidecars/spotiflac invariants tools/yetracker-import                 # Python type check (matches CI)
 python -m unittest discover -s sidecars/spotiflac -p "test_*.py"          # spotiflac sidecar unit tests
+pip install -r invariants/requirements.txt                                # Z3 solver for invariants/ proofs
+python3 -I invariants/albums/anchor_key.py                                # Z3 album anchor-key proof
+python3 -I invariants/audio/catalog_expiry.py                             # Z3 catalog expiry proof
+python3 -I invariants/audio/wav_range.py                                  # Z3 WAV range proof
+python3 -I invariants/formatters/relative_time_monotone.py                # Z3 relative-time monotonicity proof
+python3 -I invariants/player/floor_draw.py                                # Z3 shuffle floor-draw proof (~195s)
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 cd mobile && bun run check                                        # Capacitor config TypeScript check
 cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `cd mobile && bun run sync`)
@@ -46,7 +52,7 @@ Local git hooks in `.githooks/` are configured automatically by `dotnet build` (
 - `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) and `dotnet format whitespace` for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, `bun run check` for `perf/` and `mobile/` TypeScript changes, `ruff`/`mypy` (when on `PATH`) for Python (`*.py` / `pyproject.toml`) changes, `shellcheck` (when on `PATH`) for shell scripts, and `scripts/check-action-pinning.sh`, `scripts/check-workflow-permissions.sh`, `scripts/check-workflow-timeouts.sh`, and `actionlint` (when on `PATH`) for GitHub Actions workflows.
 - Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
-Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`) and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover (`.github/workflows/release.yml` and `.github/workflows/ios-testflight.yml` enforce the Android and iOS native unit tests before publishing). Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
+Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`), `z3-invariants` (`invariants/**/*.py`), and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover (`.github/workflows/release.yml` and `.github/workflows/ios-testflight.yml` enforce the Android and iOS native unit tests before publishing). Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.
 
 ## How rules are kept here
 

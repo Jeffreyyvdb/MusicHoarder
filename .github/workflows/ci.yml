@@ -221,6 +221,43 @@ jobs:
         with:
           seconds: 480
 
+  z3-invariants:
+    # Runs the five Z3 unbounded-arithmetic proof scripts under invariants/. Kept separate from
+    # spotiflac (60s budget) and invariants (480s budget) because floor_draw.py takes ~195s.
+    # Not a required check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: invariants/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r invariants/requirements.txt
+
+      - name: Run fast Z3 invariant proofs
+        run: |
+          set -euo pipefail
+          python3 -I invariants/albums/anchor_key.py
+          python3 -I invariants/audio/catalog_expiry.py
+          python3 -I invariants/audio/wav_range.py
+          python3 -I invariants/formatters/relative_time_monotone.py
+
+      - name: Run floor_draw Z3 invariant proof
+        run: python3 -I invariants/player/floor_draw.py
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 360
+
   spotiflac:
     runs-on: ubuntu-latest
     timeout-minutes: 10
