@@ -34,6 +34,15 @@
   }
 }
 
+/* Minimum 24x24px interactive target box per WCAG 2.2 SC 2.5.8 (Technique C42). Expands the real
+ * box model so pointer hitboxes, assistive technology frames, and :focus-visible outlines match. */
+@utility mh-target-min {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
+}
+
 /*
  * MusicHoarder design tokens — Apple's system palette under shadcn's names.
  *

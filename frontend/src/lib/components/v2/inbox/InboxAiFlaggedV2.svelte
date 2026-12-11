@@ -529,7 +529,7 @@
                       <Tooltip.Root>
                         <Tooltip.Trigger
                           type="button"
-                          class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                          class="mh-target-min text-muted-foreground hover:text-foreground focus-visible:ring-ring gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                         >
                           <sev.icon class="{sev.text} size-3.5" aria-hidden="true" />
                           {issueLabel(issue.code)}
