@@ -343,6 +343,232 @@ public class SongProvenanceTests
         Assert.Empty(result.Groups);
     }
 
+    [Fact]
+    public async Task LoadForSongsAsync_MatchesLoadAsync_ForPlaylistMovesUnlikesAndUnrelatedRows()
+    {
+        var likedAt = new DateTime(2026, 5, 10, 12, 0, 0, DateTimeKind.Utc);
+        var playlistAddedAt = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
+        await using var db = NewContext();
+
+        var movedSong = Song($"{DownloadDir}/moved.opus", "Moved Track");
+        movedSong.SpotifyId = "sp-moved-enriched";
+        var unlikedSong = Song($"{DownloadDir}/unliked.opus", "Unliked Track");
+        unlikedSong.SpotifyId = "sp-unliked";
+        var matchedBySongIdOnly = Song($"{DownloadDir}/by-song.opus", "By Song Id");
+        var unrelatedSong = Song($"{DownloadDir}/unrelated.opus", "Unrelated Track");
+        unrelatedSong.SpotifyId = "sp-unrelated";
+        db.Songs.AddRange(movedSong, unlikedSong, matchedBySongIdOnly, unrelatedSong);
+
+        var playlist = new WishlistSource
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.Playlist,
+            Name = "Late Night",
+            TracksRecordedAtUtc = likedAt,
+        };
+        var liked = new WishlistSource
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.LikedSongs,
+            Name = "Liked Songs",
+        };
+        db.WishlistSources.AddRange(playlist, liked);
+        await db.SaveChangesAsync();
+
+        var movedItem = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = playlist,
+            Title = "Moved Track",
+            Artist = "Daft Punk",
+            SpotifyTrackId = "sp-moved-item",
+            SpotifyAddedAtUtc = playlistAddedAt,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = movedSong.Id,
+        };
+        var unlikedItem = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = playlist,
+            Title = "Unliked Track",
+            Artist = "Daft Punk",
+            SpotifyTrackId = "sp-unliked",
+            SpotifyAddedAtUtc = playlistAddedAt,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = unlikedSong.Id,
+        };
+        var unrelatedItem = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = playlist,
+            Title = "Unrelated Track",
+            Artist = "Other",
+            SpotifyTrackId = "sp-unrelated",
+            SpotifyAddedAtUtc = playlistAddedAt,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = unrelatedSong.Id,
+        };
+        db.WishlistItems.AddRange(movedItem, unlikedItem, unrelatedItem);
+        await db.SaveChangesAsync();
+
+        // Moved item is no longer on playlist, now in Liked Songs; unliked item is also only in Liked Songs
+        // listing, but its match row is SourceApiPage (confirmed unlike).
+        db.WishlistSourceTracks.AddRange(
+            new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 0, WishlistItemId = movedItem.Id },
+            new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 1, WishlistItemId = unlikedItem.Id },
+            new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 2, WishlistItemId = unrelatedItem.Id });
+
+        db.SpotifyTrackLibraryMatches.AddRange(
+            new SpotifyTrackLibraryMatch
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                SpotifyTrackId = "sp-moved-item",
+                MatchedSongId = null,
+                Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync,
+                SpotifyAddedAtUtc = likedAt,
+            },
+            new SpotifyTrackLibraryMatch
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                SpotifyTrackId = "sp-unliked",
+                MatchedSongId = unlikedSong.Id,
+                Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceApiPage,
+                SpotifyAddedAtUtc = null,
+            },
+            new SpotifyTrackLibraryMatch
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                SpotifyTrackId = "sp-by-song-only",
+                MatchedSongId = matchedBySongIdOnly.Id,
+                Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync,
+                SpotifyAddedAtUtc = likedAt.AddDays(-2),
+            },
+            new SpotifyTrackLibraryMatch
+            {
+                OwnerUserId = WellKnownUsers.OwnerId,
+                SpotifyTrackId = "sp-unrelated",
+                MatchedSongId = unrelatedSong.Id,
+                Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync,
+                SpotifyAddedAtUtc = likedAt.AddDays(-5),
+            });
+        await db.SaveChangesAsync();
+
+        var full = await SpotifySaveDates.LoadAsync(db, CancellationToken.None);
+        var scoped = await SpotifySaveDates.LoadForSongsAsync(
+            db,
+            [movedSong.Id, unlikedSong.Id, matchedBySongIdOnly.Id],
+            [movedSong.SpotifyId, unlikedSong.SpotifyId, matchedBySongIdOnly.SpotifyId],
+            CancellationToken.None);
+
+        foreach (var song in new[] { movedSong, unlikedSong, matchedBySongIdOnly })
+        {
+            Assert.Equal(full.LinkFor(song.Id), scoped.LinkFor(song.Id));
+            Assert.Equal(
+                full.SaveDateFor(song.Id, song.SpotifyId, full.LinkFor(song.Id)?.SpotifyAddedAtUtc),
+                scoped.SaveDateFor(song.Id, song.SpotifyId, scoped.LinkFor(song.Id)?.SpotifyAddedAtUtc));
+        }
+
+        // Case-insensitive C# lookup after SQL filtering still matches the loaded track id.
+        Assert.Equal(likedAt, scoped.SaveDateFor(movedSong.Id, "SP-MOVED-ITEM", null));
+        // Unrelated rows were not loaded into the scoped instance.
+        Assert.Null(scoped.LinkFor(unrelatedSong.Id));
+        Assert.Null(scoped.SaveDateFor(unrelatedSong.Id, unrelatedSong.SpotifyId, null));
+    }
+
+    [Fact]
+    public async Task Build_AlbumFill_SingleTrackLookup_LoadsScopedSaveDatesForOutOfBatchSeeds()
+    {
+        var likedAt = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Utc);
+        var playlistAt = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+        await using var db = NewContext();
+
+        // Live seed: originally from a playlist, later moved to Liked Songs (and NOT in requested songIds).
+        var liveSeed = Song($"{DownloadDir}/01 One More Time.opus", "One More Time");
+        liveSeed.SpotifyId = "sp-omt-enriched";
+        liveSeed.AcquiredAtUtc = playlistAt;
+
+        // Soft-deleted seed: originally from a Spotify playlist (also NOT in requested songIds).
+        var deletedSeed = Song($"{DownloadDir}/04 Harder Better.opus", "Harder Better");
+        deletedSeed.AcquiredAtUtc = playlistAt.AddDays(-1);
+        deletedSeed.SoftDelete();
+
+        var filled = Song($"{DownloadDir}/02 Aerodynamic.opus", "Aerodynamic", SongAcquisitionIntent.AlbumFill);
+        db.Songs.AddRange(liveSeed, deletedSeed, filled);
+
+        var playlist = new WishlistSource
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.Playlist,
+            Name = "Late Night",
+            TracksRecordedAtUtc = likedAt,
+        };
+        var liked = new WishlistSource
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.LikedSongs,
+            Name = "Liked Songs",
+        };
+        db.WishlistSources.AddRange(playlist, liked);
+        var album = AddCanonicalAlbum(db);
+        await db.SaveChangesAsync();
+
+        var liveItem = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = playlist,
+            Title = "One More Time",
+            Artist = "Daft Punk",
+            SpotifyTrackId = "sp-omt-item",
+            SpotifyAddedAtUtc = playlistAt,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = liveSeed.Id,
+        };
+        var deletedItem = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = playlist,
+            Title = "Harder Better",
+            Artist = "Daft Punk",
+            SpotifyTrackId = "sp-hb-item",
+            SpotifyAddedAtUtc = playlistAt.AddDays(-1),
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSongId = deletedSeed.Id,
+        };
+        db.WishlistItems.AddRange(liveItem, deletedItem);
+        AddFillItem(db, filled, album.Id, likedAt.AddHours(1));
+        await db.SaveChangesAsync();
+
+        db.WishlistSourceTracks.AddRange(
+            new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 0, WishlistItemId = liveItem.Id },
+            new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 0, WishlistItemId = deletedItem.Id });
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SpotifyTrackId = "sp-omt-item",
+            MatchedSongId = null,
+            Source = MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync,
+            SpotifyAddedAtUtc = likedAt,
+        });
+        await db.SaveChangesAsync();
+
+        // Request ONLY the single filled track (like NowPlayingInfo Track Details).
+        var singleResult = await Build(db, filled.Id);
+        // Compare against requesting all three tracks together (like AlbumPage).
+        var albumResult = await Build(db, liveSeed.Id, deletedSeed.Id, filled.Id);
+
+        var singleFill = Assert.Single(singleResult.Groups);
+        var albumFill = albumResult.Groups.Single(g => g.Reason == nameof(ProvenanceReason.AlbumFill));
+
+        Assert.Equal(albumFill.Explanation, singleFill.Explanation);
+        Assert.Equal(albumFill.Fill!.Seeds, singleFill.Fill!.Seeds);
+        Assert.Equal(2, singleFill.Fill.Seeds.Count);
+        Assert.Equal("Liked on Spotify", singleFill.Fill.Seeds[0].Label);
+        Assert.Equal(likedAt, singleFill.Fill.Seeds[0].AtUtc);
+        Assert.False(singleFill.Fill.Seeds[0].IsDeleted);
+        Assert.Equal("From Spotify playlist “Late Night”", singleFill.Fill.Seeds[1].Label);
+        Assert.True(singleFill.Fill.Seeds[1].IsDeleted);
+    }
+
     private static Task<SongProvenanceResponse> Build(MusicHoarderDbContext db, params int[] ids) =>
         SongProvenanceService.BuildAsync(db, ids, DownloadDir, SyncedDir, AlbumTitleThreshold, CancellationToken.None);
 

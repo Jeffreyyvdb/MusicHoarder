@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Spotify;
 namespace MusicHoarder.Api.Persistence;
 
 public class MusicHoarderDbContext : DbContext
@@ -246,6 +247,9 @@ public class MusicHoarderDbContext : DbContext
             // not a partial index on "<> Explicit": the hot query wants the default value, which a
             // filtered index excluding it cannot serve.
             entity.HasIndex(e => new { e.OwnerUserId, e.AcquisitionIntent });
+            // Serves SongProvenanceService.DescribeFillsAsync without filtering out soft-deleted seed
+            // songs (the index on (OwnerUserId, DeletedAtUtc, NormalizedAlbumKey, ...) leads with DeletedAtUtc).
+            entity.HasIndex(e => new { e.OwnerUserId, e.AcquisitionIntent, e.NormalizedAlbumKey });
             // Supports identifier-based lookups / dedupe by ISRC.
             entity.HasIndex(e => e.Isrc);
             // Drives the lyrics backfill + re-check sweeps, which scan by lyrics state and take the
@@ -598,6 +602,9 @@ public class MusicHoarderDbContext : DbContext
             // Speeds up SpotifySaveDates.LoadAsync and LibraryChangeStamp liked-sync scans.
             entity.HasIndex(e => new { e.OwnerUserId, e.Source })
                 .HasFilter("\"SpotifyAddedAtUtc\" IS NOT NULL");
+            // Speeds up scoped SpotifySaveDates.LoadForSongsAsync lookups by matched song id.
+            entity.HasIndex(e => new { e.OwnerUserId, e.MatchedSongId })
+                .HasFilter($"\"Source\" = '{SpotifyLibraryComparisonService.SourceLikedSync}' AND \"SpotifyAddedAtUtc\" IS NOT NULL AND \"MatchedSongId\" IS NOT NULL");
 
             entity.HasQueryFilter(m => !hasUser || m.OwnerUserId == FilterUserId);
         });

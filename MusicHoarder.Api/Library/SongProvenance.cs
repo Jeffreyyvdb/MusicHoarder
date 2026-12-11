@@ -140,7 +140,12 @@ public static class SongProvenanceService
             .ToListAsync(ct);
         if (songs.Count == 0) return Empty;
 
-        var saveDates = await SpotifySaveDates.LoadAsync(db, ct);
+        var saveDates = await SpotifySaveDates.LoadForSongsAsync(
+            db,
+            songs.Select(s => s.Id),
+            songs.Select(s => s.SpotifyId),
+            ct);
+        var loadedSaveDateSongIds = songs.Select(s => s.Id).ToHashSet();
         var classified = songs
             .Select(s => Classify(s, saveDates, downloadDirectory, syncedSourceDirectory))
             .ToList();
@@ -162,7 +167,7 @@ public static class SongProvenanceService
         var fills = classified.Where(c => c.Reason == ProvenanceReason.AlbumFill).ToList();
         if (fills.Count > 0)
             groups.AddRange(await DescribeFillsAsync(
-                db, fills, saveDates, downloadDirectory, syncedSourceDirectory, albumTitleThreshold, ct));
+                db, fills, saveDates, loadedSaveDateSongIds, downloadDirectory, syncedSourceDirectory, albumTitleThreshold, ct));
 
         return new SongProvenanceResponse(Summarize(groups), groups.FirstOrDefault()?.Reason, groups);
     }
@@ -276,6 +281,7 @@ public static class SongProvenanceService
         MusicHoarderDbContext db,
         List<Classified> fills,
         SpotifySaveDates saveDates,
+        HashSet<int> loadedSaveDateSongIds,
         string? downloadDirectory,
         string? syncedSourceDirectory,
         double albumTitleThreshold,
@@ -317,12 +323,19 @@ public static class SongProvenanceService
         {
             var wanted = albums.Select(a => (a.ArtistKey, a.AlbumKey)).ToHashSet();
             var wantedAlbums = albums.Where(a => mistaken.Contains(a.Id)).Select(a => a.AlbumKey).ToHashSet();
+            var wantedAlbumKeys = albums.Select(a => a.AlbumKey).Distinct().ToList();
+            // Filter by NormalizedAlbumKey in PostgreSQL via (OwnerUserId, AcquisitionIntent, NormalizedAlbumKey)
+            // without filtering DeletedAtUtc so soft-deleted seed songs stay visible.
             var candidates = await SelectFacts(db.Songs
                     .AsNoTracking()
                     .Where(s => s.AcquisitionIntent == SongAcquisitionIntent.Explicit
                         && !s.IsDuplicate
-                        && s.Album != null && s.Album != ""))
+                        && s.Album != null && s.Album != ""
+                        && s.NormalizedAlbumKey != null
+                        && wantedAlbumKeys.Contains(s.NormalizedAlbumKey)))
                 .ToListAsync(ct);
+
+            var matched = new List<(SongFacts Song, (string ArtistKey, string AlbumKey) Key, bool ByKey, bool ByAlbum)>();
             foreach (var song in candidates)
             {
                 var key = (
@@ -331,8 +344,25 @@ public static class SongProvenanceService
                 var byKey = wanted.Contains(key);
                 var byAlbum = wantedAlbums.Contains(key.Item2);
                 if (!byKey && !byAlbum) continue;
+                matched.Add((song, key, byKey, byAlbum));
+            }
 
-                var classified = Classify(song, saveDates, downloadDirectory, syncedSourceDirectory);
+            var extraSeeds = matched
+                .Where(m => !loadedSaveDateSongIds.Contains(m.Song.Id))
+                .Select(m => m.Song)
+                .ToList();
+            var extraSaveDates = extraSeeds.Count > 0
+                ? await SpotifySaveDates.LoadForSongsAsync(
+                    db,
+                    extraSeeds.Select(s => s.Id),
+                    extraSeeds.Select(s => s.SpotifyId),
+                    ct)
+                : null;
+
+            foreach (var (song, key, byKey, byAlbum) in matched)
+            {
+                var seedSaveDates = loadedSaveDateSongIds.Contains(song.Id) ? saveDates : extraSaveDates!;
+                var classified = Classify(song, seedSaveDates, downloadDirectory, syncedSourceDirectory);
                 if (byKey)
                 {
                     if (!seedsByKey.TryGetValue(key, out var list)) seedsByKey[key] = list = [];
@@ -341,7 +371,7 @@ public static class SongProvenanceService
 
                 if (byAlbum)
                 {
-                    if (!seedsByAlbum.TryGetValue(key.Item2, out var list)) seedsByAlbum[key.Item2] = list = [];
+                    if (!seedsByAlbum.TryGetValue(key.AlbumKey, out var list)) seedsByAlbum[key.AlbumKey] = list = [];
                     list.Add(classified);
                 }
             }
