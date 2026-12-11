@@ -456,6 +456,16 @@
   }
 </script>
 
+{#snippet setupLink(setup: { href: string; label: string })}
+  <a
+    href={setup.href}
+    class="mh-target-min text-primary focus-visible:outline-ring mt-1 w-fit gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+  >
+    <span>{setup.label}</span>
+    <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+  </a>
+{/snippet}
+
 {#if demo}
   <GroupedList.Section
     header="Provider modules"
@@ -606,13 +616,7 @@
                   </span>
                 </label>
                 {#if setup}
-                  <a
-                    href={setup.href}
-                    class="text-primary focus-visible:outline-ring mt-1 inline-flex w-fit items-center gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                  >
-                    <span>{setup.label}</span>
-                    <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
-                  </a>
+                  {@render setupLink(setup)}
                 {/if}
               </div>
 
@@ -703,13 +707,7 @@
                   {/if}
                 </span>
               </label>
-              <a
-                href={setup.href}
-                class="text-primary focus-visible:outline-ring mt-1 inline-flex w-fit items-center gap-0.5 rounded text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                <span>{setup.label}</span>
-                <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
-              </a>
+              {@render setupLink(setup)}
             </div>
             {#if moduleBusy}
               <span class="col-start-3 row-start-1 ml-3 flex items-center">

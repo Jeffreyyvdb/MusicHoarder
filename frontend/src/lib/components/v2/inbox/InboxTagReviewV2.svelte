@@ -47,6 +47,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
+  import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from '#lib/webmcp/events.ts';
@@ -129,7 +130,7 @@
   // parent that writes the count into its own state on every call turns that
   // into a self-sustaining loop → effect_update_depth_exceeded.
   $effect(() => {
-    const n = loading ? null : remainingCount;
+    const n = loading ? null : tracks.length;
     untrack(() => oncount?.(n));
   });
 
@@ -368,6 +369,7 @@
       decisions = { ...decisions, [track.id]: 'accept' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
+      void songsStore.loadSongs({ silent: true });
       const title = editedMetadata[track.id]?.title || track.title || track.fileName;
       // Ten seconds, not sonner's four: long enough to notice the wrong one went, read the
       // toast and reach it.
@@ -390,6 +392,7 @@
   async function undoAccept(songId: number, title: string) {
     try {
       await resetSongEnrichment(songId, true, true);
+      void songsStore.loadSongs({ silent: true });
       toast.success(`Restored the original tags of “${title}”`, {
         description: 'Re-matching it now. It comes back here if it still needs review.'
       });
@@ -409,6 +412,7 @@
       decisions = { ...decisions, [track.id]: 'reject' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
+      void songsStore.loadSongs({ silent: true });
       const title = track.title || track.fileName;
       toast.success(`Rejected “${title}”`, {
         duration: 10_000,
@@ -425,6 +429,7 @@
   async function undoReject(songId: number, title: string) {
     try {
       await resetSongEnrichment(songId, true, false);
+      void songsStore.loadSongs({ silent: true });
       toast.success(`Undid rejection of “${title}”`, {
         description: 'Re-matching it now. It comes back here if it still needs review.'
       });
@@ -454,6 +459,7 @@
           (res.skippedCount > 0 ? ` · ${res.skippedCount} skipped` : '')
       );
       await loadQueue();
+      void songsStore.loadSongs({ silent: true });
     } catch (err) {
       bulkConfirming = false;
       error = err instanceof Error ? err.message : 'Failed to bulk approve';
