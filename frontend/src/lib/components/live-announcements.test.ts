@@ -526,8 +526,17 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
 
     const settingsV2 = readSrc('lib/components/v2/SettingsV2.svelte');
     expect(settingsV2).toContain("channel: 'settings-copy'");
-    expect(settingsV2).toContain("channel: 'settings-status'");
     expect(settingsV2).not.toContain('<p class="sr-only" role="status">{liveMessage}</p>');
+
+    const sourcesSection = readSrc('lib/components/settings/SourcesSection.svelte');
+    expect(sourcesSection).toContain("channel: 'settings-copy'");
+    expect(sourcesSection).toContain("channel: 'settings-status'");
+
+    const providersSection = readSrc('lib/components/settings/ProvidersSection.svelte');
+    expect(providersSection).toContain("channel: 'settings-status'");
+
+    const outputSection = readSrc('lib/components/settings/OutputSection.svelte');
+    expect(outputSection).toContain("channel: 'settings-status'");
 
     const peopleCard = readSrc('lib/components/settings/PeopleCard.svelte');
     expect(peopleCard).toContain("channel: 'people-copy'");
