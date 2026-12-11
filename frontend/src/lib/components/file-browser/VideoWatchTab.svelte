@@ -310,12 +310,16 @@
   });
   const activeTrackUrl = $derived(captionsUrl || generatedTrackUrl);
 
-  // Keep the native TextTrack mode synchronized with the closed-captions toggle (WCAG G87):
-  // `'showing'` when visible, `'hidden'` otherwise so it stays toggleable without forcing open.
+  // The lyrics overlay follows the audio clock (it outlives a clip shorter than its song) and
+  // moves clear of the control bar; native cues do neither. So the track only takes over where
+  // the overlay can't be seen: in Picture-in-Picture, or when the caller passes no overlay.
+  const nativeCaptions = $derived(Boolean(activeTrackUrl) && (pipActive || !lyricsOverlay));
+
+  // `'hidden'` rather than `'disabled'` otherwise, so the track stays toggleable (WCAG G87).
   $effect(() => {
     const track = trackEl?.track;
     if (!track) return;
-    const desiredMode: TextTrackMode = lyricsVisible ? 'showing' : 'hidden';
+    const desiredMode: TextTrackMode = lyricsVisible && nativeCaptions ? 'showing' : 'hidden';
     if (track.mode !== desiredMode) {
       track.mode = desiredMode;
     }
@@ -324,7 +328,7 @@
   // Mirror native Picture-in-Picture / browser caption toggles back to the app toggle.
   $effect(() => {
     const el = videoEl;
-    if (!el || !activeTrackUrl || !el.textTracks) return;
+    if (!el || !nativeCaptions || !el.textTracks) return;
     const onTextTrackChange = () => {
       const track = trackEl?.track;
       if (!track) return;
@@ -1140,7 +1144,7 @@
       aria-label={isCurrentSong ? 'Toggle playback' : 'Play this song'}
     ></button>
 
-    {#if lyricsVisible && lyricsOverlay && !activeTrackUrl}
+    {#if lyricsVisible && lyricsOverlay && !nativeCaptions}
       <div
         class={cn(
           'mh-video-lyrics-scrim pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col px-4 pt-4 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-6 sm:pb-6',
