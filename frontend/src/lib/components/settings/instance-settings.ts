@@ -33,7 +33,7 @@ export const GROUPS: readonly GroupInfo[] = [
     id: 'lyrics',
     title: 'Lyrics',
     about:
-      'Transcribes lyrics through a speech-to-text endpoint. The alignment and translation models run on the AI grading endpoint and key.'
+      'Transcribes lyrics through a speech-to-text endpoint. With a Gemini API key, songs that have no official lyrics go to Gemini Transcribe first. The alignment and translation models run on the AI grading endpoint and key.'
   },
   {
     id: 'navidrome',
@@ -54,6 +54,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'LyricsTranscription:BaseUrl': 'Endpoint URL',
   'LyricsTranscription:Model': 'Transcription model',
   'LyricsTranscription:LlmModel': 'Alignment model',
+  'LyricsTranscription:GeminiApiKey': 'Gemini API key',
   'LyricsTranslation:Model': 'Translation model',
   'Navidrome:BaseUrl': 'Server URL',
   'Navidrome:Username': 'Username',

@@ -630,6 +630,11 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
             sp.GetRequiredService<ILogger<LlmLyricsAligner>>()));
+        services.AddSingleton(sp => new GeminiTranscriptionClient(
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
+            sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
+            sp.GetRequiredService<IProviderRegistry>(),
+            sp.GetRequiredService<ILogger<GeminiTranscriptionClient>>()));
         services.AddSingleton<ILyricsTranscriptionService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan);
@@ -641,7 +646,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
                 sp.GetRequiredService<ILogger<LyricsTranscriptionService>>(),
-                sp.GetRequiredService<IProviderRegistry>());
+                sp.GetRequiredService<IProviderRegistry>(),
+                sp.GetRequiredService<GeminiTranscriptionClient>());
         });
 
         // The transcription audio meter. A singleton on purpose: it is one allowance for every caller (the

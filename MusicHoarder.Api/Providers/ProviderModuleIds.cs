@@ -30,6 +30,7 @@ public static class ProviderModuleIds
     public const string LyricsAppleMusic = "lyrics:apple-music";
     public const string LyricsGenius = "lyrics:genius";
     public const string LyricsAiTranscription = "lyrics:ai-transcription";
+    public const string LyricsGeminiTranscription = "lyrics:gemini-transcription";
     public const string LyricsAiTranslation = "lyrics:ai-translation";
 
     // Album covers
