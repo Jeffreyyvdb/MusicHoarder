@@ -11,8 +11,9 @@
  *
  * Like the hardware skin it marks `<html>` (`data-mh-glass`), app.html does the same before the
  * first frame, and components never read the flag: they ask for glass through `glassSurface`
- * (glass.ts), which is a no-op while the theme is off.
+ * (glass.svelte.ts), which is a no-op while the theme is off.
  */
+import { tick } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
 
@@ -53,6 +54,61 @@ function isActive(): boolean {
   return enabled && !hardwareMode.active && !wantsOpaque();
 }
 
+const FIELDS = 'input, textarea';
+
+type KeptField = {
+  field: HTMLInputElement | HTMLTextAreaElement;
+  index: number;
+  start: number | null;
+  end: number | null;
+  direction: 'forward' | 'backward' | 'none' | null;
+};
+
+/**
+ * Switching the theme swaps a field's wrapper, or a dialog's body, for the other look's, and with
+ * it the native field: the one being typed in is noted first, by its place among the page's fields
+ * (a swap moves none of them)...
+ */
+function keepField(): KeptField | null {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+  const index = [...document.querySelectorAll(FIELDS)].indexOf(field);
+  let start: number | null = null;
+  let end: number | null = null;
+  let direction: KeptField['direction'] = null;
+  try {
+    start = field.selectionStart;
+    end = field.selectionEnd;
+    direction = field.selectionDirection;
+  } catch {
+    // A field type with no selection (a checkbox, a range).
+  }
+  return { field, index, start, end, direction };
+}
+
+/** ...and its replacement takes the focus and the selection back. */
+function restoreField(kept: KeptField | null): void {
+  if (!kept || kept.field.isConnected) return;
+  const field = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FIELDS)[
+    kept.index
+  ];
+  if (!field || field.tagName !== kept.field.tagName || field.value !== kept.field.value) return;
+  field.focus({ preventScroll: true });
+  if (kept.start === null || kept.end === null) return;
+  try {
+    field.setSelectionRange(kept.start, kept.end, kept.direction ?? undefined);
+  } catch {
+    // As above.
+  }
+}
+
+/** Called synchronously where the switch happens, before Svelte swaps anything. */
+function keepFocusAcrossSwitch(): void {
+  if (typeof document === 'undefined') return;
+  const kept = keepField();
+  if (kept) void tick().then(() => restoreField(kept));
+}
+
 export const glassMode = {
   /** The user's own switch (the Appearance menu shows it). */
   get enabled(): boolean {
@@ -70,6 +126,8 @@ export const glassMode = {
     if (initialised || typeof document === 'undefined') return;
     initialised = true;
     enabled = read();
+    // Registered before the MediaQuery's own listener, so the field is noted before the switch.
+    matchMedia(GLASS_OPAQUE_QUERY).addEventListener('change', keepFocusAcrossSwitch);
     $effect.root(() => {
       $effect(() => {
         document.documentElement.toggleAttribute('data-mh-glass', isActive());
@@ -77,12 +135,13 @@ export const glassMode = {
     });
   },
   setEnabled(on: boolean): void {
+    if (on !== enabled) keepFocusAcrossSwitch();
     enabled = on;
     write(on);
   }
 };
 
-/** For glass.ts: the one question a surface asks, without importing the switch itself. */
+/** For glass.svelte.ts: the one question a surface asks, without importing the switch itself. */
 export function glassActive(): boolean {
   return isActive();
 }
