@@ -116,8 +116,9 @@ When invoked by `.github/workflows/looping.yml` (`triage` job):
 
 3. **Optional scoped fix.** If you found the root cause and a small, clearly-scoped fix is warranted:
    - Edit source and test files directly in the repository working tree using `Edit`/`Write`.
-   - **Never modify protected paths**: `.github/`, `.githooks/`, `scripts/check-*.sh`, `scripts/looping-*.sh`,
-     or `scripts/lint-shell-and-workflows.sh`. The downstream validator rejects any patch touching them.
+   - **Never modify protected paths**: `.github/`, `.githooks/`, `.claude/`, `Dockerfile` / `Dockerfile.*`
+     (at any path), `docker/`, `scripts/`, `frontend/scripts/`, or `MusicHoarder.AppHost/`. The downstream
+     validator rejects any patch touching them.
    - Verify with the allowed check commands:
      - `bun --cwd frontend run check`
      - `bun --cwd frontend run lint`

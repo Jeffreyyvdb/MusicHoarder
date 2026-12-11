@@ -4943,6 +4943,7 @@ export async function signOut(allSessions = false): Promise<SignOutResult> {
     method: 'POST',
     cache: 'no-store'
   });
+  await throwIfFailed('/api/auth/logout', response);
   const body = (await response.json().catch(() => ({}))) as { fallback?: AccountView | null };
   return { fallback: body.fallback ?? null };
 }
