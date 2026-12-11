@@ -13,7 +13,6 @@
  * first frame, and components never read the flag: they ask for glass through `glassSurface`
  * (glass.svelte.ts), which is a no-op while the theme is off.
  */
-import { tick } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
 
@@ -106,7 +105,9 @@ function restoreField(kept: KeptField | null): void {
 function keepFocusAcrossSwitch(): void {
   if (typeof document === 'undefined') return;
   const kept = keepField();
-  if (kept) void tick().then(() => restoreField(kept));
+  // After the task, not the next microtask: a system setting reaches the MediaQuery through a
+  // listener of its own that runs after this one, and Svelte swaps the field once that has run.
+  if (kept) setTimeout(() => restoreField(kept), 0);
 }
 
 export const glassMode = {
