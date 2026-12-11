@@ -22,6 +22,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -46,7 +47,7 @@
     type ChipKey,
     type SortKey
   } from '#lib/track-list-view.svelte.ts';
-  import type { ApiSong } from '#lib/api-client.ts';
+  import { rowCoverUrlForSong, type ApiSong } from '#lib/api-client.ts';
   import { parseBrowseFilter, applyBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount, formatFileSize, formatTotalDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -123,6 +124,15 @@
   const trackListBase = $derived(songsStore.trackListSongs);
   const tracksScoped = $derived(applyBrowseFilter(trackListBase, browse));
   const unreleased = createUnreleasedFilter();
+
+  /** Newest first, as a list of favourites is played. Empty outside their own view. */
+  const favourites = $derived.by(() => {
+    if (!favouritesView) return [];
+    const likedAt = (song: ApiSong) => songsStore.likedAtOf(song) ?? '';
+    return trackListBase
+      .filter((song) => likedAt(song) !== '')
+      .toSorted((a, b) => likedAt(b).localeCompare(likedAt(a)));
+  });
 
   const listView = createTrackListView({
     songs: () => tracksScoped,
@@ -326,12 +336,29 @@
   {/if}
 {/snippet}
 
+<!-- The favourites only: the whole library is more than a phone holds. All of them, whatever is
+     typed in the search field. -->
+{#snippet downloadButton()}
+  {#if favouritesView}
+    <DownloadButton
+      collection={{
+        id: 'favourites',
+        title: CHIP_LABELS['mh-liked'],
+        subtitle: '',
+        artwork: favourites[0] ? rowCoverUrlForSong(favourites[0]) : null
+      }}
+      songs={favourites}
+    />
+  {/if}
+{/snippet}
+
 {#snippet desktopPlayButtons(onplay: () => void, disabled = false)}
   <div class="flex shrink-0 gap-2">
     <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" {disabled} onclick={onplay}>
       <Play class="size-4" fill="currentColor" /> Play
     </Button>
     <ShuffleToggle scope={shuffleScopes.library} appearance="sm" />
+    {@render downloadButton()}
   </div>
 {/snippet}
 
@@ -342,6 +369,7 @@
         <Play fill="currentColor" /> Play
       </Button>
       <ShuffleToggle scope={shuffleScopes.library} appearance="pill" class="flex-1" />
+      {@render downloadButton()}
     </div>
   {:else}
     {@render desktopPlayButtons(onplay, disabled)}

@@ -15,18 +15,24 @@ import { APP_HOME } from '#lib/app-home.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
 import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
+import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
 import { chatStore } from '#lib/stores/chat.svelte.ts';
 import { forgetPushOnSignOut } from '#lib/push/web-push.ts';
+import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
 
 export async function signOutAndReset(allSessions = false): Promise<void> {
+  // Hours of downloading, perhaps minutes before a flight: never gone on one stray tap.
+  const kept = downloadsStore.library.songs.size;
+  if (kept > 0 && !(await signOutPrompt.ask(kept))) return;
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
   // Before either exit below: a home screen must not keep the last track of an account that left.
   await clearWidgets();
   await clearNativeSkips();
+  await downloadsStore.forget();
   if (fallback) {
     // The server promoted a parked account. A hard reload (not `goto`) resets every module
     // singleton for the new identity — same reasoning as `switch-account.ts`.

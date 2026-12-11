@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "bun test test",
     "sync": "node scripts/prepare-www.mjs && cap sync",
     "open:ios": "cap open ios",
     "open:android": "cap open android",

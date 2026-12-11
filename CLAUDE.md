@@ -32,9 +32,10 @@ python3 -I invariants/formatters/relative_time_monotone.py                # Z3 r
 python3 -I invariants/player/floor_draw.py                                # Z3 shuffle floor-draw proof (~195s)
 cd perf && bun run check && bun run test                          # perf type check + unit tests
 cd mobile && bun run check                                        # Capacitor config TypeScript check
+cd mobile && bun run test                                         # the bundled offline page's player
 cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `cd mobile && bun run sync`)
 cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest  # Android native audio plugin unit tests (run `cd mobile && bun run sync` first)
-cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' shared module unit tests (macOS/Xcode; run `cd mobile && bun install` first)
+cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' and downloads' shared module unit tests (macOS/Xcode; run `cd mobile && bun install` first)
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/check-action-pinning.sh                              # verify GitHub Actions workflows and composite actions pin external uses to commit SHAs

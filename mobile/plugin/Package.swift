@@ -18,10 +18,17 @@ let package = Package(
             name: "WidgetBridge",
             path: "ios/Sources/WidgetBridge"
         ),
+        // The music kept on the device, as far as it needs no Capacitor and no network: what is
+        // kept for whom, and where. Apart from the plugin so it can be tested.
+        .target(
+            name: "OfflineMusic",
+            path: "ios/Sources/OfflineMusic"
+        ),
         .target(
             name: "NativeAudioPlugin",
             dependencies: [
                 "WidgetBridge",
+                "OfflineMusic",
                 .product(name: "Capacitor", package: "capacitor-ios")
             ],
             path: "ios/Sources/NativeAudioPlugin",
@@ -31,6 +38,11 @@ let package = Package(
             name: "WidgetBridgeTests",
             dependencies: ["WidgetBridge"],
             path: "ios/Tests/WidgetBridgeTests"
+        ),
+        .testTarget(
+            name: "OfflineMusicTests",
+            dependencies: ["OfflineMusic"],
+            path: "ios/Tests/OfflineMusicTests"
         )
     ]
 )

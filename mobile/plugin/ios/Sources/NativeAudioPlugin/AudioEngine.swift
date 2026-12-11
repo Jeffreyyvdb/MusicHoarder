@@ -44,7 +44,9 @@ final class AudioEngine: NSObject {
     }
 
     /// How many tracks past the current one are kept in the queue player.
-    static let maxUpcoming = 20
+    /// The web app sends 20; the offline page sends as many as this takes, since nothing has to be
+    /// fetched for them and a locked phone must play on for a whole flight.
+    static let maxUpcoming = 100
     /// How long the page has to pick up a lock-screen command before it is carried out here.
     private static let remoteAckTimeout: TimeInterval = 0.5
     /// How long a widget's Play may take to become audible before it is reported as failed.
@@ -334,6 +336,7 @@ final class AudioEngine: NSObject {
             "seq": seq,
             "index": max(0, trail.count - 1),
             "trail": trail,
+            "upcoming": upcoming.map(\.track.url.absoluteString),
             "status": status,
             "position": position.isFinite ? max(0, position) : 0,
             "duration": duration.isFinite && duration > 0 ? duration : 0,
@@ -371,9 +374,12 @@ final class AudioEngine: NSObject {
     }
 
     private func makeEntry(_ track: Track, cookies: [HTTPCookie]) -> Entry {
-        let asset = AVURLAsset(url: track.url, options: [
-            AVURLAssetHTTPCookiesKey: Self.cookies(cookies, for: track.url)
-        ])
+        // A downloaded track plays from the device, and keeps its stream's address as its name:
+        // the page never has to know which of the two it hears.
+        let asset = DownloadCenter.shared.localAudio(for: track.url).map { AVURLAsset(url: $0) }
+            ?? AVURLAsset(url: track.url, options: [
+                AVURLAssetHTTPCookiesKey: Self.cookies(cookies, for: track.url)
+            ])
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain // a slowed song keeps its pitch
         let entry = Entry(track: track, item: item)
@@ -832,6 +838,10 @@ final class AudioEngine: NSObject {
         }
         if artwork?.url == url { return }
         artworkTask?.cancel()
+        if let image = DownloadCenter.shared.localArt(for: url).flatMap({ UIImage(contentsOfFile: $0.path) }) {
+            artwork = (url, MPMediaItemArtwork(boundsSize: image.size) { _ in image }, image)
+            return // `trackChanged`, the caller, publishes it
+        }
         withCookies { [weak self] cookies in
             guard let self, self.current?.track.artworkUrl == url else { return }
             var request = URLRequest(url: url)

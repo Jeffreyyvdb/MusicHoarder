@@ -21,6 +21,7 @@
   import StagedSourceReleaseBanner, {
     releaseAnnouncement
   } from '#lib/components/settings/StagedSourceReleaseBanner.svelte';
+  import DownloadsCard from '#lib/components/settings/DownloadsCard.svelte';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
   import PeopleCard from '#lib/components/settings/PeopleCard.svelte';
   import ProviderModulesPanel from '#lib/components/settings/ProviderModulesPanel.svelte';
@@ -2066,6 +2067,9 @@
         {/if}
       </GroupedList.Section>
     {/if}
+
+    <!-- Renders only in the iPhone app. -->
+    <DownloadsCard />
 
     {#if !demo}
       <!-- Renders only in Safari on iPhone/iPad. -->
