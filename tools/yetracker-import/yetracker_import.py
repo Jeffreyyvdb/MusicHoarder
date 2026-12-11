@@ -32,6 +32,7 @@ import json
 import os
 import re
 import sys
+from typing import Any
 
 ParsedName = collections.namedtuple("ParsedName", "title alt_titles producers featured references version")
 
@@ -276,7 +277,7 @@ def parse_og_filenames(notes):
 
 
 def process_sheet(path, sheet_name):
-    rows_out = []
+    rows_out: list[dict[str, Any]] = []
     with open(path, newline="", encoding="utf-8") as fh:
         reader = csv.reader(fh)
         raw_rows = list(reader)
@@ -437,7 +438,7 @@ def discover_sheet_files(raw_dir):
     " - " identifies the sheet; a bare "<Sheet>.csv" works too. Sorted iteration keeps the pick
     deterministic when a tab was downloaded more than once.
     """
-    found = {}
+    found: dict[str, str] = {}
     for entry in sorted(os.listdir(raw_dir)):
         if not entry.lower().endswith(".csv"):
             continue
@@ -490,7 +491,7 @@ def main():
     # Dedupe across sheets by (title, era), keeping the first occurrence; merge the list fields and
     # backfill scalars the winner is missing (a song can be listed on several sheets with different
     # columns filled in).
-    by_key = {}
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     order = []
     for r in all_rows:
         # An AI fake or a third-party remix usually carries the same title and era as the song it

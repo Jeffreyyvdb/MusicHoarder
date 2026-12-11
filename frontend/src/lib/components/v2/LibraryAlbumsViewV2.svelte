@@ -1,21 +1,19 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { ArrowUpDown, Disc3, Search } from '@lucide/svelte';
+  import { Disc3, Search } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
+  import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
   import YourLibraryV2 from '#lib/components/v2/YourLibraryV2.svelte';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
-    ALBUM_SORT_OPTIONS,
     buildArtistGroups,
     fetchAlbumCanonicalStatuses,
     fetchAlbums,
@@ -246,56 +244,6 @@
   <SearchField bind:value={query} label="Search albums" />
 {/snippet}
 
-{#snippet albumsMenu()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          aria-label="Sort and filter"
-          title="Sort and filter"
-        >
-          <ArrowUpDown />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
-      <DropdownMenu.RadioGroup
-        value={albumSort}
-        onValueChange={(v) => {
-          if (isAlbumSortKey(v)) albumSort = v;
-        }}
-      >
-        <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
-          Sort by
-        </DropdownMenu.GroupHeading>
-        {#each ALBUM_SORT_OPTIONS as option (option.key)}
-          <DropdownMenu.RadioItem value={option.key}>{option.label}</DropdownMenu.RadioItem>
-        {/each}
-      </DropdownMenu.RadioGroup>
-      {#if unreleased.canFilter}
-        <DropdownMenu.Separator />
-        <DropdownMenu.CheckboxItem
-          checked={unreleased.only}
-          onCheckedChange={(v) => (unreleased.only = v)}
-          closeOnSelect={false}
-        >
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span>Unreleased only</span>
-            <span class="text-muted-foreground pointer-coarse:text-footnote text-xs"
-              >{unreleased.detail}</span
-            >
-          </span>
-          <span class="text-muted-foreground tabular-nums">{unreleased.count.toLocaleString()}</span
-          >
-        </DropdownMenu.CheckboxItem>
-      {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{/snippet}
-
 {#snippet albumsEmpty()}
   {#if albumFilterError}
     <LoadErrorState
@@ -453,7 +401,15 @@
       matches={gridMatches}
     >
       {#snippet actions()}
-        {@render albumsMenu()}
+        <LibraryAlbumsMenuV2
+          {albumSort}
+          onAlbumSortChange={(v) => (albumSort = v)}
+          canFilterUnreleased={unreleased.canFilter}
+          unreleasedOnly={unreleased.only}
+          onUnreleasedOnlyChange={(v) => (unreleased.only = v)}
+          unreleasedDetail={unreleased.detail}
+          unreleasedCount={unreleased.count}
+        />
       {/snippet}
     </PageToolbarV2>
 
