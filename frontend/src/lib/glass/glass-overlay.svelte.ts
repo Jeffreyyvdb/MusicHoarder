@@ -13,6 +13,7 @@
  */
 import type { Attachment } from 'svelte/attachments';
 import {
+  GLASS_PANE,
   glassPane as pane,
   glassSheet as sheet,
   glassSkip as skip,
@@ -55,9 +56,14 @@ export function glassPane(): Attachment<HTMLElement> {
   return (el) => (glassActive() ? pane()(el) : undefined);
 }
 
-/** On a bottom sheet's content: the pane, following the sheet while it slides or is dragged on a phone. */
+/**
+ * On a bottom sheet's content: the pane, following the sheet while it slides or is dragged on a
+ * phone. The bars it covers there are left out of its picture: they are words and icons of their
+ * own, and through a sheet they were a ghost behind its text.
+ */
 export function glassSheet(compact: () => boolean): Attachment<HTMLElement> {
-  return (el) => (glassActive() ? sheet(compact)(el) : undefined);
+  return (el) =>
+    glassActive() ? sheet(compact, { ...GLASS_PANE, except: '.mh-chrome' })(el) : undefined;
 }
 
 /** On Sonner's list: every toast that shows is a glass toast for as long as it does. */

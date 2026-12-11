@@ -512,13 +512,17 @@ async function followsNavigation(browser) {
     webgl2: true
   });
   await page.locator('[data-mh-tabbar][data-glass-ready]').waitFor({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Play', exact: true }).first().waitFor();
+  await page.waitForTimeout(1500);
   const redder = (wanted) =>
     page
       .waitForFunction(
         (want) => {
           const canvas = document.querySelector('[data-mh-tabbar] > canvas');
           const context2d = canvas.getContext('2d');
-          const [r, g] = context2d.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+          // Above the middle: the dev server's data switch lies behind the lower half.
+          const at = [canvas.width >> 1, Math.round(canvas.height * 0.35)];
+          const [r, g] = context2d.getImageData(...at, 1, 1).data;
           return r > g + 40 === want;
         },
         wanted,
