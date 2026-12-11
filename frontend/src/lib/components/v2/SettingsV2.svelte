@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { poll } from '#lib/poll.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
-  import { refreshAll } from '$app/navigation';
+  import { beforeNavigate, goto, refreshAll } from '$app/navigation';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { page } from '$app/state';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -214,6 +214,68 @@
     // People list.
     const target = sectionHref(id);
     if (page.url.pathname + page.url.search !== target) void replaceUrl(target);
+  }
+
+  // ── instance settings drafts & leave guard ─────────────────────────────────────
+  // Lazy-mount InstanceSettingsCard the first time an admin opens Keys and integrations so
+  // non-admin and demo accounts never fetch instance settings, then keep it mounted in a hidden
+  // container so pane switches preserve unsaved drafts and staged removals in memory.
+  let instanceMounted = $state(false);
+  let instanceDirty = $state(false);
+  let instanceCard = $state<{ discardAll: () => void } | null>(null);
+  let instanceScrollViewport = $state<HTMLElement | null>(null);
+  let leaveDialogOpen = $state(false);
+  let pendingLeaveHref = $state<string | null>(null);
+  let bypassLeaveGuard = false;
+  let wasInstanceSection = false;
+
+  $effect(() => {
+    if (section === 'instance' && canSee('instance')) instanceMounted = true;
+  });
+
+  $effect(() => {
+    const isInstance = section === 'instance';
+    if (isInstance && !wasInstanceSection && instanceScrollViewport) {
+      instanceScrollViewport.scrollTop = 0;
+    }
+    wasInstanceSection = isInstance;
+  });
+
+  function handleBeforeUnload(event: BeforeUnloadEvent) {
+    if (!instanceDirty) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+
+  beforeNavigate((navigation) => {
+    if (!instanceDirty || bypassLeaveGuard) return;
+    if (navigation.willUnload) {
+      navigation.cancel();
+      return;
+    }
+    const toUrl = navigation.to?.url;
+    if (!toUrl || toUrl.pathname === page.url.pathname) return;
+    navigation.cancel();
+    pendingLeaveHref = `${toUrl.pathname}${toUrl.search}${toUrl.hash}`;
+    leaveDialogOpen = true;
+  });
+
+  function cancelLeave() {
+    leaveDialogOpen = false;
+    pendingLeaveHref = null;
+  }
+
+  function confirmLeave() {
+    const target = pendingLeaveHref;
+    leaveDialogOpen = false;
+    pendingLeaveHref = null;
+    instanceCard?.discardAll();
+    instanceDirty = false;
+    if (!target) return;
+    bypassLeaveGuard = true;
+    void goto(target).finally(() => {
+      bypassLeaveGuard = false;
+    });
   }
 
   // The selected pane is marked the way the app sidebar beside it marks the current page — a grey
@@ -1104,7 +1166,7 @@
   <!-- One list, two presentations: the phone's Settings root (rows push ?tab=X) and the
        desktop pane list (rows select a pane in place, the current one highlighted). Built from
        the visible sections, so role gating lives in one place (sections.ts). -->
-  {#snippet row(id: SectionId, icon?: typeof Users, value?: string)}
+  {#snippet row(id: SectionId, icon?: typeof Users, value?: string, unsaved = false)}
     {#if canSee(id)}
       {@const selected = pane && section === id}
       <GroupedList.Row
@@ -1117,7 +1179,19 @@
         {selected}
         chevron={!pane}
         class={pane ? `${PANE_ROW} ${selected ? PANE_SELECTED : ''}` : undefined}
-      />
+      >
+        {#snippet trailing()}
+          {#if unsaved}
+            <span
+              data-slot="unsaved-indicator"
+              class="bg-primary size-2 shrink-0 rounded-full"
+              title="Unsaved changes"
+              aria-hidden="true"
+            ></span>
+            <span class="sr-only">Unsaved changes</span>
+          {/if}
+        {/snippet}
+      </GroupedList.Row>
     {/if}
   {/snippet}
 
@@ -1157,7 +1231,7 @@
 
   {#if canSee('instance')}
     <GroupedList.Section headingLevel={pane ? undefined : 2} header="Server">
-      {@render row('instance', KeyRound)}
+      {@render row('instance', KeyRound, undefined, instanceDirty)}
     </GroupedList.Section>
   {/if}
 
@@ -2186,6 +2260,8 @@
 
 <!-- ───────────────────────────────── the page ───────────────────────────────── -->
 
+<svelte:window onbeforeunload={handleBeforeUnload} />
+
 <div class="bg-background-grouped flex min-h-0 flex-1" bind:clientWidth={pageWidth}>
   {#if showPaneList}
     <!-- Desktop: the pane list, like macOS System Settings' sidebar. Its own scroller; its
@@ -2221,7 +2297,26 @@
       </div>
     </ScrollArea>
   </div>
-  {#if section !== 'providers'}
+  <!-- Keep admin instance-setting drafts alive across pane switches once first opened. -->
+  {#if instanceMounted && canSee('instance')}
+    <div class="min-h-0 min-w-0 flex-1" class:hidden={section !== 'instance'}>
+      <ScrollArea
+        class="h-full"
+        viewportClass="overscroll-contain"
+        bind:viewportRef={instanceScrollViewport}
+      >
+        <PageToolbarV2 title={barTitle} back={barBack} {largeTitle} grouped />
+        <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
+          <InstanceSettingsCard
+            bind:this={instanceCard}
+            active={section === 'instance'}
+            bind:dirty={instanceDirty}
+          />
+        </div>
+      </ScrollArea>
+    </div>
+  {/if}
+  {#if section !== 'providers' && section !== 'instance'}
     {#key `${section}|${person ?? ''}`}
       <ScrollArea class="min-h-0 min-w-0 flex-1" viewportClass="overscroll-contain">
         <PageToolbarV2 title={barTitle} back={barBack} {largeTitle} grouped />
@@ -2241,8 +2336,6 @@
             {@render updatesSection()}
           {:else if section === 'diagnostics'}
             {@render diagnosticsSection()}
-          {:else if section === 'instance'}
-            <InstanceSettingsCard />
           {:else if isLoading}
             {@render loadingSection()}
           {:else}
@@ -2258,3 +2351,25 @@
     {/key}
   {/if}
 </div>
+
+<AlertDialog.Root
+  bind:open={leaveDialogOpen}
+  onOpenChange={(open) => {
+    if (!open) pendingLeaveHref = null;
+  }}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Unsaved changes</AlertDialog.Title>
+      <AlertDialog.Description>
+        You have unsaved changes in Keys and integrations. Leaving Settings will discard them.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel onclick={cancelLeave}>Keep editing</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={confirmLeave}>
+        Discard changes
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

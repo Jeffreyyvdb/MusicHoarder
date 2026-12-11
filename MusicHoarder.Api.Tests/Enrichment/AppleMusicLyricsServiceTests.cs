@@ -4,6 +4,7 @@ using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.RateLimiting;
 using MusicHoarder.Api.Tests.Playback;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -444,13 +445,17 @@ public class AppleMusicLyricsServiceTests
     [Fact]
     public void Backoff_DoublesUpToSixHours_ResetsOnAnswer_AndIgnoresFailuresWhileClosed()
     {
-        var backoff = new PaxsenixBackoff();
+        var backoff = new ExponentialCooldownGate(
+            failuresToTrip: 5,
+            firstCooldown: TimeSpan.FromMinutes(10),
+            maxCooldown: TimeSpan.FromHours(6),
+            resetCounterOnTrip: true);
         var now = Start;
 
         // First trip: 10 minutes.
         for (var i = 0; i < 4; i++)
             Assert.Null(backoff.Failed(now));
-        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now));
+        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now)?.Until);
         Assert.True(backoff.IsClosed(now + TimeSpan.FromMinutes(9)));
 
         // Late in-flight failures arriving while the gate is already closed must not pre-charge the next run.
@@ -462,7 +467,7 @@ public class AppleMusicLyricsServiceTests
         Assert.False(backoff.IsClosed(now));
         for (var i = 0; i < 4; i++)
             Assert.Null(backoff.Failed(now));
-        Assert.Equal(now + TimeSpan.FromMinutes(20), backoff.Failed(now));
+        Assert.Equal(now + TimeSpan.FromMinutes(20), backoff.Failed(now)?.Until);
 
         // Subsequent trips double until capped at 6 hours (40m, 80m, 160m, 320m, 360m).
         var expectedMinutes = new[] { 40, 80, 160, 320, 360, 360 };
@@ -471,7 +476,7 @@ public class AppleMusicLyricsServiceTests
             now += TimeSpan.FromHours(7);
             for (var i = 0; i < 4; i++)
                 Assert.Null(backoff.Failed(now));
-            Assert.Equal(now + TimeSpan.FromMinutes(minutes), backoff.Failed(now));
+            Assert.Equal(now + TimeSpan.FromMinutes(minutes), backoff.Failed(now)?.Until);
         }
 
         // Any answer resets both the failure run and the cooldown back to 10 minutes.
@@ -479,6 +484,6 @@ public class AppleMusicLyricsServiceTests
         backoff.Answered();
         for (var i = 0; i < 4; i++)
             Assert.Null(backoff.Failed(now));
-        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now));
+        Assert.Equal(now + TimeSpan.FromMinutes(10), backoff.Failed(now)?.Until);
     }
 }
