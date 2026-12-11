@@ -49,7 +49,7 @@
     type PasskeyPlatform
   } from '#lib/components/settings/passkey-copy.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { avatar } from '#lib/components/v2/AccountPanel.svelte';
+  import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';

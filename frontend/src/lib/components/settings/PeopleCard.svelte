@@ -28,7 +28,7 @@
   import { validateGrantFields, type GrantScope } from '#lib/components/settings/field-wiring.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
-  import { avatar } from '#lib/components/v2/AccountPanel.svelte';
+  import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { formatDate } from '#lib/formatters.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {

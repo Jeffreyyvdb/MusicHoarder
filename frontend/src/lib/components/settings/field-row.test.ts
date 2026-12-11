@@ -9,7 +9,7 @@ vi.mock('$app/state', () => ({
   page: { data: {} }
 }));
 
-vi.mock('#lib/components/v2/AccountPanel.svelte', () => ({
+vi.mock('#lib/components/v2/AccountAvatar.svelte', () => ({
   avatar: createRawSnippet(() => ({ render: () => '<span></span>' }))
 }));
 
