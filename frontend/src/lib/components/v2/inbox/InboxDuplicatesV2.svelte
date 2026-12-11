@@ -174,8 +174,8 @@
             ? `${Math.round(m.similarity * 100)}% acoustic match`
             : 'Acoustic match'
         );
-      else if (r === 'acoustid') chips.push('Same AcoustID');
-      else if (r === 'isrc') chips.push('Same ISRC');
+      else if (r === 'acoustid') chips.push('Same acoustic ID');
+      else if (r === 'isrc') chips.push('Same recording code');
       else if (r === 'metadata') chips.push('Metadata match');
     }
     return chips;

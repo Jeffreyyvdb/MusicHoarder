@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { reasonFor, confidencePercent } from './review-helpers';
+import type { ApiSong, EnrichmentDetail } from './api-client';
+import { buildTimeline, reasonFor, confidencePercent } from './review-helpers';
 
 describe('reasonFor', () => {
   it('returns no_fingerprint when the fingerprint is missing', () => {
@@ -44,5 +45,71 @@ describe('confidencePercent', () => {
   it('returns null when confidence is unknown', () => {
     expect(confidencePercent({ matchConfidence: null })).toBeNull();
     expect(confidencePercent({ matchConfidence: undefined })).toBeNull();
+  });
+});
+
+describe('buildTimeline', () => {
+  it('emits plain-language descriptions and sentence-case stage labels', () => {
+    const track = {
+      fileName: 'track02.flac',
+      hasFingerprint: true
+    } as ApiSong;
+    const detail = {
+      indexedAtUtc: '2026-10-01T14:22:01.120Z',
+      libraryBuiltAtUtc: '2026-10-01T14:22:02.920Z',
+      enrichmentStatus: 'Complete',
+      source: { title: null, artist: null },
+      providerAttempts: [
+        {
+          provider: 'AcoustID',
+          status: 'Matched',
+          attemptedAtUtc: '2026-10-01T14:22:02.110Z',
+          candidate: { title: 'Midnight City', matchedBy: 'AcoustID', matchConfidence: 0.98 }
+        },
+        {
+          provider: 'MusicBrainz',
+          status: 'Matched',
+          attemptedAtUtc: '2026-10-01T14:22:02.500Z',
+          candidate: { title: 'Midnight City', matchedBy: 'MusicBrainz', matchConfidence: 0.95 }
+        }
+      ]
+    } as unknown as EnrichmentDetail;
+
+    const events = buildTimeline(track, detail);
+
+    expect(events.map((e) => ({ key: e.key, stage: e.stage, description: e.description }))).toEqual(
+      [
+        {
+          key: 'scan',
+          stage: 'Scan',
+          description: 'Discovered track02.flac · No embedded track tags'
+        },
+        {
+          key: 'fp',
+          stage: 'Fingerprint',
+          description: 'Audio fingerprint created'
+        },
+        {
+          key: 'attempt:AcoustID:2026-10-01T14:22:02.110Z',
+          stage: 'Fingerprint lookup',
+          description: 'AcoustID matched · Midnight City'
+        },
+        {
+          key: 'attempt:MusicBrainz:2026-10-01T14:22:02.500Z',
+          stage: 'Metadata',
+          description: 'MusicBrainz matched · Midnight City'
+        },
+        {
+          key: 'write',
+          stage: 'Written',
+          description: 'Saved to library'
+        }
+      ]
+    );
+
+    for (const ev of events) {
+      expect(ev.stage).not.toBe('FP LOOKUP');
+      expect(ev.description).not.toMatch(/ID3|Chromaprint/i);
+    }
   });
 });

@@ -1390,10 +1390,10 @@
       footer="Read-only: both are configured with server environment variables."
     >
       <GroupedList.Row
-        label="Soulseek (slskd)"
+        label="Soulseek"
         sublabel={soulseekStatus?.configured
           ? soulseekStatus.version
-            ? `slskd ${soulseekStatus.version}`
+            ? `Version ${soulseekStatus.version}`
             : undefined
           : soulseekSyncLoaded && soulseekStatus
             ? 'Searches the Soulseek network for better-quality copies of your tracks.'

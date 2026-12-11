@@ -111,7 +111,7 @@
       c.lastGeneratedAtUtc = null;
       setBanner({
         type: 'success',
-        message: `Syncing “${c.name}” — generating its .m3u8 in the background. Refreshing…`
+        message: `Syncing “${c.name}” — generating its playlist file in the background. Refreshing…`
       });
       setTimeout(() => void load(true), 4000);
       setTimeout(() => void load(true), 12000);
@@ -145,7 +145,7 @@
       // this is an Undo rather than a confirmation in front of every switch — held for ten
       // seconds, not sonner's four, so there is time to read it and reach Undo.
       toast(`Stopped syncing “${c.name}”`, {
-        description: 'Its .m3u8 file was removed from your library.',
+        description: 'Its playlist file was removed from your library.',
         duration: 10_000,
         action: { label: 'Undo', onClick: () => void onSubscribe(c) }
       });
@@ -240,7 +240,7 @@
 
 {#snippet regenerateItem()}
   <DropdownMenu.Item disabled={regenerating || subscribedCount === 0} onSelect={onRegenerate}>
-    <FileAudio /> Regenerate .m3u8 files
+    <FileAudio /> Regenerate playlist files
   </DropdownMenu.Item>
 {/snippet}
 
@@ -250,7 +250,7 @@
          not-connected states say the same thing where it's actually needed. -->
     <PageToolbarV2
       title="Playlist sync"
-      meta="{subscribedCount.toLocaleString()} of {collections.length.toLocaleString()} mirrored as .m3u8"
+      meta="{subscribedCount.toLocaleString()} of {collections.length.toLocaleString()} synced as playlist files"
       actions={compact ? undefined : regenerateAction}
       more={compact ? regenerateItem : undefined}
     />
@@ -405,7 +405,7 @@
           {/each}
         </ul>
         <p class="text-footnote text-muted-foreground px-4 pt-2 md:px-7 md:text-xs">
-          Synced collections are written as .m3u8 playlists in your library, for Navidrome, Plex and
+          Synced collections are written as playlist files in your library, for Navidrome, Plex and
           Jellyfin. Turning one off removes its file; turning it back on writes it again.
         </p>
       {/if}

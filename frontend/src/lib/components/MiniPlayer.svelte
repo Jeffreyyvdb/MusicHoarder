@@ -40,7 +40,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
-  import { formatDuration } from '#lib/formatters.ts';
+  import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import {
     isPlaybackBusy,
     playbackStatusLabel,
@@ -605,8 +605,9 @@
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progress * 100)}
-            aria-valuetext={`${formatDuration(playerStore.currentTime)} of ${formatDuration(playerStore.duration)}`}
+            aria-valuetext={`${formatElapsed(playerStore.currentTime)} of ${formatDuration(playerStore.duration)}`}
             aria-label="Seek"
+            aria-disabled={!canSeek || undefined}
             class={cn(
               "group/seek relative flex h-3 w-full max-w-[440px] cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']",
               mediaFocusRingClass

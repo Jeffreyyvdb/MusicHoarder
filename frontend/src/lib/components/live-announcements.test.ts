@@ -17,6 +17,7 @@ import {
   pipelineStateAnnouncement,
   qualityGradingErrorAnnouncement,
   qualityListAnnouncement,
+  quoteJumpAnnouncement,
   versionUpdateAnnouncement,
   videoClipEndedAnnouncement,
   videoSkipAnnouncement,
@@ -190,6 +191,22 @@ describe('Global banners and announcement copy helpers', () => {
     expect(incomingChatAnnouncement('Sam', [peerMsg, { ...peerMsg, id: 3 }])).toBe(
       '2 new messages from Sam'
     );
+
+    expect(quoteJumpAnnouncement('Alex', peerMsg)).toBe(
+      'Jumped to message from Alex: Check out this album'
+    );
+    expect(quoteJumpAnnouncement('Alex', { ...peerMsg, mine: true })).toBe(
+      'Jumped to your message: Check out this album'
+    );
+    expect(
+      quoteJumpAnnouncement('   ', { ...peerMsg, text: '', link: { url: 'https://example.com' } })
+    ).toBe('Jumped to message from sender: shared a link');
+    expect(
+      quoteJumpAnnouncement('Alex', {
+        ...peerMsg,
+        text: 'a'.repeat(200)
+      })
+    ).toBe(`Jumped to message from Alex: ${'a'.repeat(157)}…`);
 
     expect(pipelineStateAnnouncement(null, 'idle')).toBeNull();
     expect(pipelineStateAnnouncement('idle', 'running')).toBe('Import pipeline running.');
@@ -438,10 +455,13 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
 
   it('wires quality, background work, grader trial, directory tree, QualityList, and HistoryV2 announcements', () => {
     const qualityPage = readSrc('routes/(app)/quality/+page.svelte');
-    expect(qualityPage).toContain('qualityGradingErrorAnnouncement(gradingError)');
-    expect(qualityPage).toContain("channel: 'quality-grading-error'");
-    expect(qualityPage).toContain('role="alert"');
-    expect(qualityPage).toContain('aria-live="off"');
+    expect(qualityPage).toContain('<GradingNotices');
+
+    const gradingNotices = readSrc('lib/components/quality/GradingNotices.svelte');
+    expect(gradingNotices).toContain('qualityGradingErrorAnnouncement(gradingError)');
+    expect(gradingNotices).toContain("channel: 'quality-grading-error'");
+    expect(gradingNotices).toContain('role="alert"');
+    expect(gradingNotices).toContain('aria-live="off"');
 
     const bgWork = readSrc('lib/components/background-work/BackgroundWorkSection.svelte');
     expect(bgWork).toContain("channel: 'background-work-error'");
@@ -498,5 +518,17 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     const peopleCard = readSrc('lib/components/settings/PeopleCard.svelte');
     expect(peopleCard).toContain("channel: 'people-copy'");
     expect(peopleCard).toContain("channel: 'people-loading'");
+  });
+
+  it('makes chat message items programmatically focusable with focus-visible styling and wires quote jump announcements', () => {
+    const chatThread = readSrc('lib/components/chat/ChatThread.svelte');
+    expect(chatThread).toMatch(
+      /<li[\s\S]*?id=\{messageElementId\(message\.id\)\}[\s\S]*?tabindex="-1"/
+    );
+    expect(chatThread).toContain('focus-visible:ring-ring');
+    expect(chatThread).toContain('focus-visible:ring-2');
+    expect(chatThread).toContain('focus-visible:outline-hidden');
+    expect(chatThread).toContain('createShowMessage(');
+    expect(chatThread).toContain('liveAnnouncer.announce(message, options)');
   });
 });

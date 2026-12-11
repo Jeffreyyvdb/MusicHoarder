@@ -305,7 +305,7 @@
       <AlertDialog.Description>
         Each album gets one identity, and {splitTrackTotal.toLocaleString()}
         {splitTrackTotal === 1 ? 'track is' : 'tracks are'} re-tagged to match it, built files in place.
-        A heal can’t be reverted from Recent dedup actions.
+        A heal can’t be reverted from Recent cleanup actions.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

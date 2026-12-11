@@ -66,6 +66,7 @@
   let grade = $state<SongQualityGradeView | null>(null);
   let detailLoaded = $state(false);
   let reenriching = $state(false);
+  let technicalDetailsOpen = $state(false);
   let loadSeq = 0;
 
   // A track ingested within the store's 30s revalidation window may not be in songsById yet.
@@ -104,6 +105,7 @@
 
   $effect(() => {
     const id = songId;
+    technicalDetailsOpen = false;
     untrack(() => {
       if (!songsStore.loaded || songsStore.songsById.has(id)) {
         songsStore.revalidate();
@@ -210,7 +212,7 @@
       events.push({
         key: 'ai-grade',
         time: grade.gradedAtUtc,
-        stage: 'AI GRADE',
+        stage: 'AI grade',
         tint,
         provider: grade.model
           ? { label: grade.model, color: providerColor('Spotify'), pct: grade.score ?? null }
@@ -564,43 +566,53 @@
         <GroupedList.Row label="Size" value={formatFileSize(song.fileSizeBytes)} />
       </GroupedList.Section>
 
-      {#if detail?.fingerprint || song.musicBrainzId}
-        <GroupedList.Section
-          headingLevel={3}
-          header="Identifiers"
-          footer="Tap an identifier to copy it."
-        >
-          {#if detail?.fingerprint}
-            <!-- The chromaprint is long: the row shows its head and copies the whole thing. -->
-            {@render copyRow(
-              'Fingerprint',
-              `${detail.fingerprint.slice(0, 22)}…`,
-              detail.fingerprint
-            )}
-          {/if}
-          {#if song.musicBrainzId}
-            {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
-          {/if}
-        </GroupedList.Section>
-      {/if}
-
-      <!-- Source → Destination paths. Admin only: a shared track publishes neither path, so for
-           anyone else this could only claim, wrongly, that the track was never built. -->
+      <!-- Owner-only technical details: fingerprint hash, database ID, and server paths.
+           Collapsed by default so everyday listeners and owners see a clean summary first. -->
       {#if isOwner}
         <GroupedList.Section
-          headingLevel={3}
-          header="Location"
-          footer={destinationPath
-            ? undefined
-            : 'Not written to the library yet — it lands there once it clears review and the build runs.'}
+          footer={technicalDetailsOpen
+            ? destinationPath
+              ? 'Tap an identifier or path to copy it.'
+              : 'Tap an identifier or path to copy it. Not written to the library yet — it lands there once it clears review and the build runs.'
+            : undefined}
         >
-          {#if sourcePath}
-            {@render copyRow('Source path', sourcePath, sourcePath)}
-          {/if}
-          {#if destinationPath}
-            {@render copyRow('Library path', destinationPath, destinationPath)}
-          {:else}
-            <GroupedList.Row label="Library path" value="Not built yet" />
+          <GroupedList.Row
+            onclick={() => (technicalDetailsOpen = !technicalDetailsOpen)}
+            aria-expanded={technicalDetailsOpen}
+            label="Technical details"
+            sublabel="Fingerprint hash, MusicBrainz recording ID, and library paths"
+          >
+            {#snippet trailing()}
+              <ChevronRight
+                class={cn(
+                  'text-muted-foreground-dim size-4 transition-transform duration-200',
+                  technicalDetailsOpen && 'rotate-90'
+                )}
+                strokeWidth={2.5}
+                aria-hidden="true"
+              />
+            {/snippet}
+          </GroupedList.Row>
+          {#if technicalDetailsOpen}
+            {#if detail?.fingerprint}
+              <!-- The fingerprint is long: the row shows its head and copies the whole thing. -->
+              {@render copyRow(
+                'Fingerprint',
+                `${detail.fingerprint.slice(0, 22)}…`,
+                detail.fingerprint
+              )}
+            {/if}
+            {#if song.musicBrainzId}
+              {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
+            {/if}
+            {#if sourcePath}
+              {@render copyRow('Source path', sourcePath, sourcePath)}
+            {/if}
+            {#if destinationPath}
+              {@render copyRow('Library path', destinationPath, destinationPath)}
+            {:else}
+              <GroupedList.Row label="Library path" value="Not built yet" />
+            {/if}
           {/if}
         </GroupedList.Section>
       {/if}

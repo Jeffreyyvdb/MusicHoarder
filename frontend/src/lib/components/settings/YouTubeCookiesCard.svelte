@@ -13,6 +13,7 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { Textarea } from '#lib/components/ui/textarea/index.ts';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
@@ -220,7 +221,7 @@
   {:else if !loadError}
     <GroupedList.Row label="Account" disabled>
       {#snippet trailing()}
-        <Loader2 class="text-muted-foreground size-4 animate-spin" aria-label="Loading" />
+        <Spinner class="text-muted-foreground" />
       {/snippet}
     </GroupedList.Row>
   {/if}

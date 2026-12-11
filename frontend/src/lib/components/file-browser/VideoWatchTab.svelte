@@ -1064,7 +1064,7 @@
     {#if lyricsVisible && lyricsOverlay}
       <div
         class={cn(
-          'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col bg-linear-to-t from-black/85 via-black/55 to-transparent px-4 pt-5 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-10 sm:pb-6',
+          'mh-video-lyrics-scrim pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col px-4 pt-4 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-6 sm:pb-6',
           controlsVisible && (expanded ? 'bottom-28' : 'bottom-14')
         )}
       >
