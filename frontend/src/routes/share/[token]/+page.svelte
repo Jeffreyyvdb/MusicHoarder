@@ -982,7 +982,7 @@
       <Button
         variant="gray"
         class="mt-1 h-9 rounded-full px-5 pointer-coarse:h-11"
-        disabled={retryingShare}
+        busy={retryingShare}
         onclick={retryShareLoad}
       >
         {#if retryingShare}

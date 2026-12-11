@@ -230,7 +230,7 @@
     <span class="text-body text-primary md:text-sm">Replace cookies…</span>
   </GroupedList.Row>
   {#if status && status.source !== 'none'}
-    <GroupedList.Row icon={RefreshCw} onclick={checkAgain} disabled={checking}>
+    <GroupedList.Row icon={RefreshCw} onclick={checkAgain} busy={checking}>
       <span class="text-body text-primary md:text-sm">{checking ? 'Checking…' : 'Check again'}</span
       >
       {#snippet trailing()}
@@ -259,7 +259,7 @@
     <BottomSheet.Action onclick={() => (sheetOpen = false)}>Cancel</BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
-    <BottomSheet.Action prominent onclick={save} disabled={saving || draft.trim().length === 0}>
+    <BottomSheet.Action prominent onclick={save} busy={saving} disabled={draft.trim().length === 0}>
       {#if saving}
         <Loader2 class="size-4 animate-spin" aria-hidden="true" />
       {/if}
