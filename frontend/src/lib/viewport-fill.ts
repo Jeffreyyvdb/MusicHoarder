@@ -227,11 +227,23 @@ export function carryBuiltTiles(
   built: ReadonlySet<string>,
   items: readonly { readonly key: string }[],
   firstScreen: number
+): ReadonlySet<string>;
+export function carryBuiltTiles<T>(
+  built: ReadonlySet<string>,
+  items: readonly T[],
+  firstScreen: number,
+  keyOf: (item: T) => string
+): ReadonlySet<string>;
+export function carryBuiltTiles<T>(
+  built: ReadonlySet<string>,
+  items: readonly T[],
+  firstScreen: number,
+  keyOf: (item: T) => string = (item) => (item as { readonly key: string }).key
 ): ReadonlySet<string> {
   const next = new Set<string>();
   let added = false;
   for (let i = 0; i < items.length; i++) {
-    const { key } = items[i];
+    const key = keyOf(items[i]);
     if (built.has(key)) next.add(key);
     else if (i < firstScreen) {
       next.add(key);
