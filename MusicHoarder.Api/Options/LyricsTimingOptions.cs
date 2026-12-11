@@ -8,9 +8,10 @@ namespace MusicHoarder.Api.Options;
 ///
 /// The free arithmetic checks (<c>LyricsTimingValidator</c>) always run and are not configurable. What this
 /// section governs is the paid half: a short Whisper window per suspect song, and the budget that keeps it
-/// inside a free-tier plan. The defaults are sized for Groq's free tier, whose transcription quota is
-/// measured in <b>audio-seconds</b> (7,200/hour and 28,800/day for whisper-large-v3-turbo) rather than
-/// requests — which is exactly why the probe listens to 30 seconds of a song instead of all of it.
+/// inside a free-tier plan. The defaults are sized for Groq's free tier from 2026-12-14, which meters
+/// <b>audio-seconds</b> (1,800/hour, 7,200/day) and <b>requests</b> (10/minute, 100/day) per model, and each
+/// background ceiling leaves a share of its limit for transcriptions someone asks for by hand. The probe
+/// listens to 30 seconds of a song rather than all of it to spare the audio, but costs a request all the same.
 /// </summary>
 public class LyricsTimingOptions
 {
@@ -38,17 +39,26 @@ public class LyricsTimingOptions
 
     /// <summary>
     /// The background sweeps stop once total transcription spend in the rolling hour reaches this, manual runs
-    /// included. Groq's free whisper tier allows 7,200, so the difference is kept for the AI lyrics button.
+    /// included. Groq's free whisper tier allows 1,800, so the default keeps 600 seconds (two or three whole
+    /// songs) an hour for the AI lyrics button.
     /// </summary>
     [Range(0, 1_000_000)]
-    public int AudioSecondsPerHour { get; set; } = 6000;
+    public int AudioSecondsPerHour { get; set; } = 1200;
 
     /// <summary>
-    /// The same ceiling over the rolling day. Groq's free whisper tier allows 28,800, so the default keeps
-    /// 8,800 seconds (about thirty whole songs) a day for transcriptions someone asks for by hand.
+    /// The same ceiling over the rolling day. Groq's free whisper tier allows 7,200, so the default keeps
+    /// 1,800 seconds (about eight whole songs) a day for transcriptions someone asks for by hand.
     /// </summary>
     [Range(0, 10_000_000)]
-    public int AudioSecondsPerDay { get; set; } = 20000;
+    public int AudioSecondsPerDay { get; set; } = 5400;
+
+    /// <summary>
+    /// The same ceiling over requests in the rolling day, counted over the same rows as the audio, manual runs
+    /// and retries included. Every probe is a request however short its audio, so on Groq's free tier (100 a
+    /// day) this binds before the audio does. The default keeps 25 a day for manual runs.
+    /// </summary>
+    [Range(0, 1_000_000)]
+    public int RequestsPerDay { get; set; } = 75;
 
     public int BackgroundAudioCeilingSeconds => Math.Min(AudioSecondsPerHour, AudioSecondsPerDay);
 
@@ -113,18 +123,18 @@ public class LyricsTimingOptions
     /// cap keeps re-syncs from crowding the probes out. <c>0</c> turns automatic re-syncs off.
     /// </summary>
     [Range(0, 1000)]
-    public int AutoResyncPerDay { get; set; } = 30;
+    public int AutoResyncPerDay { get; set; } = 5;
 
     /// <summary>
     /// Most audio the probe pass sends in a rolling day. The probes and the AI sync pass share the background
     /// ceiling, and a probe sweep through an unprobed back catalogue would otherwise take all of it, leaving
-    /// songs with no LRC at all waiting behind songs whose LRC is most likely fine. The default is two hundred
+    /// songs with no LRC at all waiting behind songs whose LRC is most likely fine. The default is thirty
     /// thirty-second windows; whatever the probes leave goes to AI sync. A song is only started while the share
     /// still covers two windows (a probe may need a second one to prove a shift), so a share below twice
     /// <see cref="ProbeWindowSeconds"/> runs no probes at all.
     /// </summary>
     [Range(0, 10_000_000)]
-    public int ProbeAudioSecondsPerDay { get; set; } = 6000;
+    public int ProbeAudioSecondsPerDay { get; set; } = 900;
 
     /// <summary>
     /// Whether the sweep gives AI-timed lyrics to songs that have no LRC: a full transcription, forced-aligned

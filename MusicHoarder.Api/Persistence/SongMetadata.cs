@@ -131,8 +131,8 @@ public class SongMetadata
     /// Normalized album-artist key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
     /// <c>AlbumArtist ?? Artist</c>), matching <see cref="CanonicalAlbum.ArtistKey"/> so album queries
     /// can filter in PostgreSQL via a composite index instead of scanning the owner's library. Note:
-    /// private-setter columns are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
-    /// <c>SongColumnSet</c>, so do not read them on light-projected entities.
+    /// private-setter columns are omitted by <c>SongColumnSet</c>, so do not read them on
+    /// light-projected entities.
     /// </summary>
     public string? NormalizedArtistKey { get; private set; } = string.Empty;
 
@@ -294,8 +294,8 @@ public class SongMetadata
 
     /// <summary>True when <see cref="Fingerprint"/> is non-empty. Stored as a boolean so list and
     /// stats queries never have to detoast the multi-kilobyte Chromaprint text column. Note:
-    /// private-setter flags are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
-    /// <c>SongColumnSet</c>, so do not read them on light-projected entities.</summary>
+    /// private-setter flags are omitted by <c>SongColumnSet</c>, so do not read them on
+    /// light-projected entities.</summary>
     public bool HasFingerprint { get; private set; }
 
     /// <summary>
@@ -897,14 +897,13 @@ public class SongMetadata
         // still builds; that time relaxation lives in LibraryBuildQuery, not this pure predicate.
         && (LyricsStatus != LyricsStatus.NotFetched || !IsReadyForLyricsFetch);
 
-    public string TrackLabel
+    public string TrackLabel => FormatTrackLabel(Artist, Title, FileName);
+
+    internal static string FormatTrackLabel(string? artist, string? title, string fileName)
     {
-        get
-        {
-            var artist = string.IsNullOrWhiteSpace(Artist) ? "<unknown-artist>" : Artist;
-            var title = string.IsNullOrWhiteSpace(Title) ? "<unknown-title>" : Title;
-            return $"{artist} - {title} [{FileName}]";
-        }
+        var displayArtist = string.IsNullOrWhiteSpace(artist) ? "<unknown-artist>" : artist;
+        var displayTitle = string.IsNullOrWhiteSpace(title) ? "<unknown-title>" : title;
+        return $"{displayArtist} - {displayTitle} [{fileName}]";
     }
 
     // --- Enrichment lifecycle ---
@@ -1172,18 +1171,6 @@ public class SongMetadata
         EnrichmentStatus = match.RecommendedStatus;
         EnrichedAtUtc = DateTime.UtcNow;
         EnrichmentError = null;
-    }
-
-    public void MarkEnrichmentNeedsReview(string reason)
-    {
-        var now = DateTime.UtcNow;
-        EnrichmentStatus = EnrichmentStatus.NeedsReview;
-        EnrichmentLastAttemptedAtUtc = now;
-        EnrichedAtUtc = now;
-        EnrichmentError = reason;
-        MatchedBy = null;
-        MatchConfidence = null;
-        MatchWarnings = null;
     }
 
     // Records a provider's sub-threshold/needs-review hit on the row's review-bookkeeping
@@ -1741,19 +1728,6 @@ public class SongMetadata
         TranscriptionWordsStampUtc = LyricsTextChangedAtUtc;
     }
 
-    public void ResetTranscription()
-    {
-        TranscriptionStatus = TranscriptionStatus.NotRequested;
-        TranscribedSyncedLyrics = null;
-        TranscribedPlainLyrics = null;
-        TranscribedAtUtc = null;
-        TranscriptionModel = null;
-        TranscriptionError = null;
-        TranscriptionAlignedToReference = false;
-        TranscriptionWordsStampUtc = null;
-        LyricsLineTimingJson = null;
-    }
-
     // --- Lyrics timing validation lifecycle ---
 
     /// <summary>Clears every timing verdict, including a measured offset. Call whenever the LRC text changes.</summary>
@@ -1769,13 +1743,17 @@ public class SongMetadata
         LyricsSyncProbeAttempts = 0;
     }
 
+    /// <summary>Normalizes a timing verdict issue the same way <see cref="ApplyLyricsSyncVerdict"/> persists it.</summary>
+    internal static string? NormalizeLyricsSyncIssue(LyricsSyncStatus status, string? issue) =>
+        status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
+            ? null
+            : Truncate(issue, MaxErrorLength);
+
     /// <summary>Records a verdict from the free (arithmetic) checks or from the AI probe.</summary>
     public void ApplyLyricsSyncVerdict(LyricsSyncStatus status, string? issue, double? confidence = null)
     {
         LyricsSyncStatus = status;
-        LyricsSyncIssue = status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
-            ? null
-            : Truncate(issue, MaxErrorLength);
+        LyricsSyncIssue = NormalizeLyricsSyncIssue(status, issue);
         LyricsSyncCheckedAtUtc = DateTime.UtcNow;
         if (confidence is not null)
             LyricsSyncConfidence = confidence;

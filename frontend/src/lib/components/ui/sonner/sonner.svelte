@@ -71,7 +71,7 @@
   richColors={false}
 >
   {#snippet loadingIcon()}
-    <Loader2Icon class="size-4 animate-spin" />
+    <Loader2Icon class="size-4 animate-spin motion-reduce:animate-none motion-reduce:opacity-65" />
   {/snippet}
   {#snippet successIcon()}
     <CircleCheckIcon class="text-primary size-4" />

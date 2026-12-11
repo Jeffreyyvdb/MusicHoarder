@@ -20,7 +20,19 @@ import { forgetPushOnSignOut } from '#lib/push/web-push.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
 
-export async function signOutAndReset(allSessions = false): Promise<void> {
+export interface SignOutResetOptions {
+  /**
+   * Runs only after the server confirms sign-out and local stores are reset, right before
+   * soft-navigating to `/login`. Callers use this to drop module-level caches without clearing
+   * them prematurely when `/api/auth/logout` fails.
+   */
+  onBeforeNavigate?: () => void;
+}
+
+export async function signOutAndReset(
+  allSessions = false,
+  options?: SignOutResetOptions
+): Promise<{ reloaded: boolean }> {
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
@@ -31,7 +43,7 @@ export async function signOutAndReset(allSessions = false): Promise<void> {
     // The server promoted a parked account. A hard reload (not `goto`) resets every module
     // singleton for the new identity — same reasoning as `switch-account.ts`.
     location.assign(APP_HOME);
-    return;
+    return { reloaded: true };
   }
   // Drop cached user data so it can't leak into the next session — including who shared what,
   // or the next account would briefly see the previous one's "Shared by …" attribution.
@@ -42,5 +54,7 @@ export async function signOutAndReset(allSessions = false): Promise<void> {
   resetGrantors();
   resetFolderCovers();
   resetTrackLyrics();
+  options?.onBeforeNavigate?.();
   await goto('/login', { refreshAll: true });
+  return { reloaded: false };
 }

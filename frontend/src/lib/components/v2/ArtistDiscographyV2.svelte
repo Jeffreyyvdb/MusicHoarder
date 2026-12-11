@@ -94,9 +94,11 @@
     >
       {#each { length: 5 } as _, i (i)}
         <div class="flex w-[140px] shrink-0 flex-col gap-2 md:w-[160px]">
-          <div class="bg-muted aspect-square animate-pulse rounded-md"></div>
-          <div class="bg-muted h-3 w-3/4 animate-pulse rounded"></div>
-          <div class="bg-muted h-3 w-1/2 animate-pulse rounded"></div>
+          <div
+            class="bg-muted aspect-square animate-pulse rounded-md motion-reduce:animate-none"
+          ></div>
+          <div class="bg-muted h-3 w-3/4 animate-pulse rounded motion-reduce:animate-none"></div>
+          <div class="bg-muted h-3 w-1/2 animate-pulse rounded motion-reduce:animate-none"></div>
         </div>
       {/each}
     </div>

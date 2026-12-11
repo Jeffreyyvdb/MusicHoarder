@@ -94,17 +94,6 @@ public class SongMetadataLyricsTranslationTests
         Assert.Null(song.RomanizedSyncedLyrics);
     }
 
-    [Fact]
-    public void ResetTranscription_DoesNotClearTranslation()
-    {
-        var song = SongWithTranslation();
-
-        song.ResetTranscription();
-
-        Assert.Equal(LyricsTranslationStatus.Completed, song.LyricsTranslationStatus);
-        Assert.Equal("[00:01.00]7abibi", song.RomanizedSyncedLyrics);
-    }
-
     // --- Staleness ---
 
     [Fact]

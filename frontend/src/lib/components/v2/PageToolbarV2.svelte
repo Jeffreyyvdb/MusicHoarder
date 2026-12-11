@@ -366,7 +366,8 @@
 <!-- The subtitle's line, kept while its text loads: same type style, so the same line height. -->
 {#snippet metaPlaceholder(textClass: string)}
   <p aria-hidden="true" class={cn('max-w-full', textClass)}>
-    <span class="bg-muted inline-block h-[0.75em] w-full animate-pulse rounded-full align-middle"
+    <span
+      class="bg-muted inline-block h-[0.75em] w-full animate-pulse rounded-full align-middle motion-reduce:animate-none"
     ></span>
   </p>
 {/snippet}

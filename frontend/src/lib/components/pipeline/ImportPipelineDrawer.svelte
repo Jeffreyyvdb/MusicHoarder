@@ -157,12 +157,17 @@
     <div class="flex min-w-0 items-center gap-3">
       {#if anyRunning}
         <span
-          class="bg-primary relative inline-flex size-2.5 shrink-0 animate-pulse rounded-full"
+          class="bg-primary ring-primary/25 relative inline-flex size-2.5 shrink-0 rounded-full ring-2"
           aria-hidden="true"
         ></span>
       {/if}
       <div class="min-w-0">
-        <h2 id={headingId} class="text-sm font-semibold">Import pipeline</h2>
+        <div class="flex items-center gap-2">
+          <h2 id={headingId} class="text-sm font-semibold">Import pipeline</h2>
+          {#if anyRunning}
+            <span class="text-primary text-xs font-medium">Running</span>
+          {/if}
+        </div>
         <div class="text-muted-foreground flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
           <span class="truncate">{sourcePath}</span>
           <ArrowRight class="size-3 shrink-0" />
