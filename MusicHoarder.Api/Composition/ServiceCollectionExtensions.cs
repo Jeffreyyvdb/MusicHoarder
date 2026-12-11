@@ -783,10 +783,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IVapidKeyStore, VapidKeyStore>();
         services.AddSingleton<IWebPushSender, WebPushSender>();
         services.AddHttpClient(WebPushSender.HttpClientName, client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(15);
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("MusicHoarder-WebPush");
-        });
+            {
+                client.Timeout = TimeSpan.FromSeconds(15);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("MusicHoarder-WebPush");
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         // The iPhone app is a web view without Web Push: it is reached through APNs, once the
         // operator configures a key (Apns:*). One dispatcher sends every notification both ways.
         services
@@ -801,6 +802,7 @@ public static class ServiceCollectionExtensions
             client.DefaultRequestVersion = System.Net.HttpVersion.Version20;
             client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         });
+        services.AddSingleton<PushTestLimiter>();
         services.AddScoped<IPushDispatcher, PushDispatcher>();
         services.AddHttpClient(LinkPreviewService.HttpClientName, client =>
             {

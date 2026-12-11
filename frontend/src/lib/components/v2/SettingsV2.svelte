@@ -52,6 +52,14 @@
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
+    clearPushAskDismissed,
+    disablePush,
+    enablePush,
+    pushState,
+    pushUnblockHint,
+    type PushState
+  } from '#lib/push/web-push.ts';
+  import {
     fetchSpotifyCredentials,
     saveSpotifyCredentials,
     fetchSpotifyStatus,
@@ -72,6 +80,7 @@
     deletePasskey,
     syncPasskeysWithPasswordManager,
     updateDisplayName,
+    sendTestPush,
     sync,
     soulseek,
     type AccountView,
@@ -95,6 +104,7 @@
   import { formatDate, formatFileSize } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
   import {
+    BellOff,
     Check,
     CircleAlert,
     CircleArrowUp,
@@ -107,6 +117,7 @@
     Loader2,
     Plus,
     Radar,
+    Share,
     Trash2,
     TrendingUp,
     Users
@@ -311,6 +322,73 @@
   let passkeySupported = $state(false);
   // In the app shell passkeys are off (see isPasskeySupported); say so instead of blaming a browser.
   const inApp = isNativeShell();
+  const unblockHint = pushUnblockHint(inApp);
+
+  // ── push notifications (per account on this device) ────────────────────────────
+  let pushStatus = $state<PushState | null>(null);
+  let pushWorking = $state(false);
+  let pushTesting = $state(false);
+
+  $effect(() => {
+    if (section !== 'account' || !user || demo) return;
+    let cancelled = false;
+    void pushState(user.id).then((s) => {
+      if (!cancelled) pushStatus = s;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  async function handlePushToggle(next: boolean) {
+    if (!user || pushWorking) return;
+    const userId = user.id;
+    pushWorking = true;
+    try {
+      if (next) {
+        // Called directly inside the change handler so iOS Safari accepts the user gesture.
+        const result = await enablePush(userId);
+        pushStatus = result;
+        if (result === 'on') {
+          clearPushAskDismissed(userId);
+          toast.success('Notifications are on');
+        } else if (result === 'denied') {
+          toast.error(`Notifications are blocked. ${unblockHint}`);
+        } else if (result === 'unavailable') {
+          toast.error('Notifications are turned off.');
+        }
+      } else {
+        await disablePush(userId);
+        pushStatus = 'off';
+        toast.success('Notifications are off on this device');
+      }
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : next
+            ? 'Could not turn on notifications.'
+            : 'Could not turn off notifications.'
+      );
+    } finally {
+      pushWorking = false;
+    }
+  }
+
+  async function handleTestPush() {
+    if (pushTesting) return;
+    pushTesting = true;
+    try {
+      const result = await sendTestPush();
+      if (result.delivered === 0)
+        toast.error('No device of yours is set up for notifications yet.');
+      else toast.success('Test notification sent');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not send a test notification.');
+    } finally {
+      pushTesting = false;
+    }
+  }
   let platform = $state<PasskeyPlatform>('other');
   let passkeys = $state<PasskeyView[]>([]);
   let passkeysLoading = $state(false);
@@ -1749,6 +1827,48 @@
         onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
       />
     </GroupedList.Section>
+
+    {#if !demo && pushStatus && pushStatus !== 'unsupported'}
+      <GroupedList.Section
+        headingLevel={2}
+        header="Notifications"
+        footer="Saved per account on this device."
+      >
+        {#if pushStatus === 'on' || pushStatus === 'off'}
+          <SwitchRow
+            label="Push notifications on this device"
+            sublabel="Messages, shared songs, and new releases"
+            checked={pushStatus === 'on'}
+            busy={pushWorking}
+            disabled={pushWorking}
+            onCheckedChange={handlePushToggle}
+          />
+          {#if pushStatus === 'on'}
+            {@render actionRow('Send a test notification', handleTestPush, {
+              busy: pushTesting
+            })}
+          {/if}
+        {:else if pushStatus === 'denied'}
+          <GroupedList.Row
+            icon={BellOff}
+            label="Notifications are blocked"
+            sublabel={unblockHint}
+          />
+        {:else if pushStatus === 'install'}
+          <GroupedList.Row
+            icon={Share}
+            label="Get notified on this iPhone"
+            sublabel="Add MusicHoarder to your Home Screen (Share → Add to Home Screen), then turn notifications on there."
+          />
+        {:else if pushStatus === 'unavailable'}
+          <GroupedList.Row
+            icon={BellOff}
+            label="Notifications are unavailable"
+            sublabel="Notifications are turned off on this server."
+          />
+        {/if}
+      </GroupedList.Section>
+    {/if}
 
     <GroupedList.Section
       headingLevel={2}

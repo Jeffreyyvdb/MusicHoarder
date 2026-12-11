@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Switch as SwitchPrimitive } from 'bits-ui';
   import { cn, type WithoutChildrenOrChild } from '#lib/utils.js';
-  import { glassSwitch } from '#lib/glass/glass-controls.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -18,8 +17,7 @@
 	iOS switch. Touch gets the iOS geometry (51×31 track, 27px white thumb with its two-layer
 	shadow); a mouse keeps the compact desktop size. The off track keeps the translucent
 	--switch-off fill with a 1px --control-border stroke (≥ 3:1 in light, dark, and Increase
-	Contrast); Increase Contrast also edges the thumb. Under the Glass theme it is drawn as
-	liquid-glass-svelte's Switch, still this bits-ui switch underneath (glass-controls.svelte.ts).
+	Contrast); Increase Contrast also edges the thumb.
 -->
 <SwitchPrimitive.Root
   bind:ref
@@ -31,7 +29,6 @@
     className
   )}
   {...restProps}
-  {@attach glassSwitch(() => ({ checked, disabled: !!restProps.disabled }))}
 >
   <SwitchPrimitive.Thumb
     data-slot="switch-thumb"
