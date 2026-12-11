@@ -127,6 +127,23 @@ export function changesFor(
   return values;
 }
 
+/** Groups that have at least one unsaved edit or staged removal. */
+export function dirtyGroupsFor(
+  groups: readonly SettingsGroup[],
+  drafts: Readonly<Record<string, Draft>>,
+  problemKeys: ReadonlySet<string> = new Set()
+): SettingsGroup[] {
+  return groups.filter((g) => Object.keys(changesFor(g.settings, drafts, problemKeys)).length > 0);
+}
+
+/** Human-readable summary for the sticky save bar. */
+export function unsavedChangesLabel(changeCount: number, groupCount: number): string {
+  if (changeCount <= 0) return '';
+  const changeWord = changeCount === 1 ? 'change' : 'changes';
+  if (groupCount > 1) return `${changeCount} unsaved ${changeWord} across ${groupCount} groups`;
+  return `${changeCount} unsaved ${changeWord}`;
+}
+
 /** Saved values the server ignores that touch any of these settings. */
 export function problemsFor(
   problems: readonly InstanceSettingsProblem[],
