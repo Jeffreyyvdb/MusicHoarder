@@ -39,7 +39,8 @@ const twMergeConfig = {
             'caption-2'
           ]
         }
-      ]
+      ],
+      'focus-ring': ['focus-ring', 'focus-ring-inset', 'focus-ring-destructive']
     }
   }
 };
@@ -89,14 +90,11 @@ export function scrollStripToActive(
  * Shared look for the naked-glyph transport controls (MiniPlayer, SongTransport):
  * bare solid glyph, no disc, no hover wash, press-scale for feedback.
  *
- * The focus ring is the part that matters. The shadcn button base paints
- * `focus-visible:border-ring` + a 3px `ring-ring/50` on a `rounded-lg` box, which
- * frames a bare play triangle in a green rectangle. Here it's a thin ring shaped
- * to the round glyph instead — still a clear keyboard focus indicator, but it
- * hugs the control rather than boxing it.
+ * Keeps a circular `rounded-full` shape with `focus-ring` so the focus outline hugs the round
+ * glyph instead of boxing a bare play triangle in a rectangle.
  */
 export const transportGlyphClass =
-  'text-foreground hover:text-foreground rounded-full bg-transparent transition-transform duration-100 ease-out hover:bg-transparent active:scale-90 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-ring/60 dark:hover:bg-transparent';
+  'text-foreground hover:text-foreground rounded-full bg-transparent transition-transform duration-100 ease-out hover:bg-transparent active:scale-90 focus-visible:border-transparent focus-ring dark:hover:bg-transparent';
 
 /**
  * Shared two-color `:focus-visible` indicator for interactive media controls (sliders, touch

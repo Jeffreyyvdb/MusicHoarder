@@ -66,7 +66,7 @@
     aria-expanded={expanded}
     aria-controls={compareId}
     aria-label={expanded ? 'Hide the comparison' : 'Compare with the possible match'}
-    class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 relative grid shrink-0 place-items-center rounded-full focus-visible:ring-3 focus-visible:outline-hidden {extra}"
+    class="text-muted-foreground hover:text-foreground focus-ring relative grid shrink-0 place-items-center rounded-full {extra}"
     onclick={toggleCompare}
   >
     {#if expanded}
@@ -88,7 +88,7 @@
     <button
       type="button"
       aria-label="In library — open the song"
-      class="text-primary focus-visible:ring-ring/50 relative -mr-1 grid size-8 shrink-0 place-items-center rounded-full after:absolute after:-inset-1.5 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="text-primary focus-ring relative -mr-1 grid size-8 shrink-0 place-items-center rounded-full after:absolute after:-inset-1.5"
       onclick={openInLibrary}
     >
       <CircleCheck class="size-[22px]" aria-hidden="true" />
