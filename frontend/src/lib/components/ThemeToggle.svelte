@@ -89,7 +89,7 @@
     bind:this={triggerEl}
     type="button"
     class={clsx(
-      'focus-visible:border-ring focus-visible:ring-ring/50 inline-flex size-full shrink-0 items-center justify-center rounded-lg border bg-clip-padding whitespace-nowrap transition-colors duration-[120ms] ease-out select-none focus-visible:ring-3 focus-visible:outline-hidden',
+      'focus-ring inline-flex size-full shrink-0 items-center justify-center rounded-lg border bg-clip-padding whitespace-nowrap transition-colors duration-[120ms] ease-out select-none',
       variantClasses
     )}
     aria-label="Change theme"

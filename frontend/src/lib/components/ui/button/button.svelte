@@ -5,7 +5,7 @@
 
   export const buttonVariants = tv(
     {
-      base: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 active:not-aria-[haspopup]:scale-[0.97] aria-invalid:ring-3 [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[120ms] ease-out focus-visible:outline-hidden select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+      base: "focus-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium active:not-aria-[haspopup]:scale-[0.97] aria-invalid:ring-3 [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[120ms] ease-out select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
       variants: {
         variant: {
           // Prominent (iOS "filled"): the one or two most likely actions in a view.
@@ -38,7 +38,7 @@
           // Tinted red. The rest tint is light enough that the label clears 4.5:1 on every
           // surface it lands on, #2C2C2E dialogs included (4.64 dark, 5.10 light over grouped).
           destructive:
-            'bg-destructive/10 hover:bg-destructive/15 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/12 text-destructive-text focus-visible:border-destructive/40 dark:hover:bg-destructive/18 aria-expanded:bg-destructive/15',
+            'bg-destructive/10 hover:bg-destructive/15 focus-ring-destructive dark:bg-destructive/12 text-destructive-text dark:hover:bg-destructive/18 aria-expanded:bg-destructive/15',
           link: 'text-primary underline-offset-4 hover:underline'
         },
         size: {

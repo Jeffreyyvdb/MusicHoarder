@@ -487,7 +487,7 @@
         <FieldRow label="Share" for="grant-scope-{friend.id}">
           <select
             id="grant-scope-{friend.id}"
-            class="bg-input border-control-border focus-visible:border-ring focus-visible:ring-ring/50 h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-3 focus-visible:outline-hidden md:h-8 md:px-2.5 md:text-sm"
+            class="bg-input border-control-border focus-visible:border-ring focus-ring h-11 w-full rounded-lg border px-3 text-base md:h-8 md:px-2.5 md:text-sm"
             value={scopeOf(friend.id)}
             onchange={(e) => {
               grantScope = { ...grantScope, [friend.id]: e.currentTarget.value as GrantScope };

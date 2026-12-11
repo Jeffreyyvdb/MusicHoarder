@@ -48,7 +48,7 @@
     bind:ref={viewportRef}
     data-slot="scroll-area-viewport"
     class={cn(
-      'cn-scroll-area-viewport focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:outline-hidden focus-visible:outline-1',
+      'cn-scroll-area-viewport focus-ring-inset size-full rounded-[inherit] transition-[color,box-shadow]',
       viewportClass
     )}
   >

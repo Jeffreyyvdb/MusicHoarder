@@ -48,7 +48,7 @@
             type="button"
             title={ins.code}
             onclick={() => onSelectIssue?.(ins.code)}
-            class="bg-muted hover:bg-secondary-hover focus-visible:ring-ring/50 block rounded-lg px-3 py-2 text-left transition-colors focus-visible:ring-3 focus-visible:outline-hidden active:scale-[0.99]"
+            class="bg-muted hover:bg-secondary-hover focus-ring block rounded-lg px-3 py-2 text-left transition-colors active:scale-[0.99]"
           >
             <div class="min-w-0">
               <div class="truncate text-[12.5px] font-medium">{issueLabel(ins.code)}</div>
