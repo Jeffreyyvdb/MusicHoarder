@@ -414,7 +414,7 @@
             {#each [0, 1] as line (line)}
               <p class={cn(line === 1 && 'md:hidden')}>
                 <span
-                  class="bg-muted inline-block h-[0.75em] w-64 max-w-full animate-pulse rounded-full align-middle"
+                  class="bg-muted inline-block h-[0.75em] w-64 max-w-full animate-pulse rounded-full align-middle motion-reduce:animate-none"
                 ></span>
               </p>
             {/each}

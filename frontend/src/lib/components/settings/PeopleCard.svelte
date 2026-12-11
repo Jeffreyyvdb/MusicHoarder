@@ -26,6 +26,11 @@
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
   import { validateGrantFields, type GrantScope } from '#lib/components/settings/field-wiring.ts';
+  import {
+    describeInviteCreatedOutcome,
+    describePeopleError,
+    validateInviteEmail
+  } from '#lib/components/settings/people-invite.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
@@ -137,18 +142,14 @@
     try {
       const created = await createFriendInvite(email, opts.sendEmail || undefined);
       if (created.inviteUrl) mintedUrls = { ...mintedUrls, [created.id]: created.inviteUrl };
-      if (created.emailSent) toast.success(`Invite emailed to ${created.email}.`);
-      else if (created.emailInLogs)
-        toast.info('No email service configured — copy the link instead.');
-      else if (opts.rotate) toast.success('New link created — the old one stopped working.');
-      else toast.success('Invite link created — copy it and send it over.');
+      const outcome = describeInviteCreatedOutcome(created, Boolean(opts.rotate));
+      if (outcome.tone === 'warning') toast.warning(outcome.message);
+      else if (outcome.tone === 'info') toast.info(outcome.message);
+      else toast.success(outcome.message);
       if (!opts.rotate) inviteEmail = '';
       await refresh();
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Could not create the invite.';
-      const message = raw.includes('400')
-        ? "That email already belongs to this server's own account."
-        : raw;
+      const message = describePeopleError(err, 'Could not create the invite.');
       if (!opts.rotate) inviteError = message;
       toast.error(message);
     } finally {
@@ -158,13 +159,13 @@
 
   function submitInvite() {
     if (isCreating) return;
-    const email = inviteEmail.trim();
-    if (!email) {
-      inviteError = 'Enter an email address.';
+    const validationError = validateInviteEmail(inviteEmail);
+    if (validationError) {
+      inviteError = validationError;
       return;
     }
     inviteError = null;
-    void handleCreateInvite(email, { sendEmail });
+    void handleCreateInvite(inviteEmail.trim(), { sendEmail });
   }
 
   async function copyLink(inviteId: string) {
@@ -192,7 +193,7 @@
       toast.success(`Invite for ${invite.email} revoked.`);
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not revoke the invite.');
+      toast.error(describePeopleError(err, 'Could not revoke the invite.'));
     }
   }
 
@@ -236,7 +237,7 @@
       toast.success('Shared.');
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not share that.');
+      toast.error(describePeopleError(err, 'Could not share that.'));
     } finally {
       grantBusy = null;
     }
@@ -377,14 +378,7 @@
       save: () => run
     });
     if (err) {
-      const message = err instanceof Error ? err.message : 'Could not change that.';
-      toast.error(
-        message.includes('last_admin')
-          ? 'Someone has to stay an administrator.'
-          : message.includes('cannot_change_own_capabilities')
-            ? 'You cannot change your own access.'
-            : message
-      );
+      toast.error(describePeopleError(err, 'Could not change that.'));
       // The server refused, so re-read rather than trusting the local revert alone.
       await refresh();
     }

@@ -57,6 +57,7 @@ jobs:
     outputs:
       kind: ${{ steps.tag.outputs.kind }}
       mh_version: ${{ steps.tag.outputs.mh_version }}
+      frontend_build: ${{ steps.frontend_build.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,6 +235,21 @@ jobs:
           subject-digest: ${{ steps.images.outputs.frontend_digest }}
           push-to-registry: true
 
+      # SvelteKit names a build by the time it ran, so the number cannot be predicted, only read back.
+      # The deploy job waits for the instance to serve exactly this one. It may well be the number
+      # already live: a commit that leaves frontend/ alone reuses the cached build layer.
+      - name: Read the frontend's build number
+        id: frontend_build
+        if: steps.tag.outputs.kind == 'edge'
+        env:
+          IMAGE: ${{ steps.images.outputs.frontend_name }}@${{ steps.images.outputs.frontend_digest }}
+        run: |
+          set -euo pipefail
+          version=$(docker run --rm --entrypoint cat "$IMAGE" /app/build/client/_app/version.json | jq -r '.version // empty')
+          [ -n "$version" ] || { echo "::error::No build number in ${IMAGE} (/app/build/client/_app/version.json)"; exit 1; }
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Frontend build ${version}"
+
   # The spotiflac sidecar keeps its own tags: both stacks pull ${SPOTIFLAC_VERSION:-latest}, and :latest
   # follows main (an edge run points it at main's sidecar), while a release only adds :X.Y.Z so
   # SPOTIFLAC_VERSION can pin one. An image is built once per content of sidecars/spotiflac, keyed by
@@ -372,9 +388,9 @@ jobs:
       # running: on 2026-11-16 a deploy logged "Done" in 5s and left the stack on the previous build
       # while this job went green. So the job now waits until the instance actually SERVES this
       # build — the API's /api/version (through the frontend's proxy) must report this run's
-      # MH_VERSION, and the frontend's SvelteKit build hash must have changed — fires the webhook a
-      # second time if it has not after a few minutes (a second deploy is what got it out of that
-      # state), and fails the run if that does not help either. Set the DEPLOY_PUBLIC_URL repo
+      # MH_VERSION, and the frontend the build number read from the image this run pushed — fires the
+      # webhook a second time if it has not after a few minutes (a second deploy is what got it out
+      # of that state), and fails the run if that does not help either. Set the DEPLOY_PUBLIC_URL repo
       # variable (the instance's origin, no trailing slash) to turn the check on; without it the
       # job only fires the webhook, as before.
       - name: Redeploy Dokploy and wait until the new build is live
@@ -384,6 +400,7 @@ jobs:
           REPO: ${{ github.repository }}
           PUBLIC_URL: ${{ vars.DEPLOY_PUBLIC_URL }}
           EXPECTED_VERSION: ${{ needs.push.outputs.mh_version }}
+          EXPECTED_FRONTEND: ${{ needs.push.outputs.frontend_build }}
         run: |
           set -euo pipefail
           if [ -z "${WEBHOOK_URL:-}" ]; then
@@ -427,24 +444,16 @@ jobs:
             exit 0
           fi
 
-          # The frontend's build hash is a timestamp, so the only thing to compare it with is what was
-          # served before. A re-run against an instance already on this build has no "before" worth
-          # comparing (the API already reports it), so it checks the API alone.
-          baseline_api=$(api_version)
-          baseline_frontend=$(frontend_build)
-          echo "Before: API ${baseline_api:-unreachable}, frontend build ${baseline_frontend:-unreachable}; expecting API ${EXPECTED_VERSION}."
-          check_frontend=true
-          if [ "${baseline_api}" = "${EXPECTED_VERSION}" ] || [ -z "${baseline_frontend}" ]; then check_frontend=false; fi
+          before_api=$(api_version)
+          before_frontend=$(frontend_build)
+          echo "Before: API ${before_api:-unreachable}, frontend build ${before_frontend:-unreachable}; expecting API ${EXPECTED_VERSION}, frontend build ${EXPECTED_FRONTEND}."
 
           is_live() {
             local api frontend
             api=$(api_version)
             frontend=$(frontend_build)
             echo "  API ${api:-unreachable}, frontend build ${frontend:-unreachable}"
-            [ "${api}" = "${EXPECTED_VERSION}" ] || return 1
-            if [ "${check_frontend}" = true ]; then
-              [ -n "${frontend}" ] && [ "${frontend}" != "${baseline_frontend}" ] || return 1
-            fi
+            [ "${api}" = "${EXPECTED_VERSION}" ] && [ "${frontend}" = "${EXPECTED_FRONTEND}" ]
           }
 
           # Up to 5 minutes per attempt: the API applies migrations on start and Swarm rolls one
@@ -462,10 +471,10 @@ jobs:
             echo "Deploy attempt ${attempt}:"
             fire_webhook
             if wait_until_live; then
-              echo "Live: ${PUBLIC_URL} serves ${EXPECTED_VERSION}."
+              echo "Live: ${PUBLIC_URL} serves API ${EXPECTED_VERSION}, frontend build ${EXPECTED_FRONTEND}."
               exit 0
             fi
-            echo "::warning::Attempt ${attempt}: Dokploy accepted the redeploy, but the instance still serves the previous build after 5 minutes."
+            echo "::warning::Attempt ${attempt}: Dokploy accepted the redeploy, but the instance does not serve both halves of this build after 5 minutes."
           done
-          echo "::error::Dokploy reported the deploy done, but ${PUBLIC_URL} never started serving ${EXPECTED_VERSION} (two attempts). Check the compose's Deployments log and Containers tab in Dokploy."
+          echo "::error::Dokploy reported the deploy done, but ${PUBLIC_URL} never started serving API ${EXPECTED_VERSION} with frontend build ${EXPECTED_FRONTEND} (two attempts). Check the compose's Deployments log and Containers tab in Dokploy."
           exit 1

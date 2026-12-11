@@ -27,6 +27,7 @@
   const isMobile = new IsMobile();
 
   let open = $state(false);
+  let triggerEl = $state<HTMLElement | null>(null);
   let serverDialogOpen = $state(false);
   let serverConfirmOpen = $state(false);
 
@@ -52,6 +53,11 @@
     if (!handingOff) return;
     handingOff = false;
     event.preventDefault();
+  }
+  function restoreTriggerFocus(event: Event) {
+    if (!triggerEl?.isConnected) return;
+    event.preventDefault();
+    triggerEl.focus({ preventScroll: true });
   }
 
   const admin = $derived(isAdmin(user));
@@ -103,6 +109,7 @@
 {#if user}
   {#if isMobile.current}
     <button
+      bind:this={triggerEl}
       type="button"
       aria-label={label}
       aria-haspopup="dialog"
@@ -138,6 +145,7 @@
   {:else}
     <DropdownMenu.Root bind:open>
       <DropdownMenu.Trigger
+        bind:ref={triggerEl}
         aria-label={label}
         class={cn(
           'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
@@ -163,7 +171,11 @@
     }}
   >
     {#snippet children(ChangeServerDialogsView)}
-      <ChangeServerDialogsView bind:serverDialogOpen bind:serverConfirmOpen />
+      <ChangeServerDialogsView
+        bind:serverDialogOpen
+        bind:serverConfirmOpen
+        onCloseAutoFocus={restoreTriggerFocus}
+      />
     {/snippet}
   </LazyOverlay>
 {/if}

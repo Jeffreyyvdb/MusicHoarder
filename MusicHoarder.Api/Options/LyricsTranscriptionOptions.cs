@@ -42,13 +42,13 @@ public class LyricsTranscriptionOptions
     /// Requests per rolling minute this app will send to the transcription endpoint, enforced locally by
     /// <c>LyricsTranscriptionRateLimiter</c> before the call leaves.
     ///
-    /// Providers meter transcription by requests as well as by audio — Groq's free tier allows 20 whisper
-    /// requests a minute — and that ceiling binds long before any audio budget when the timing probe is
-    /// sending thirty-second windows. The default leaves headroom under 20 so a sweep in full flight cannot
-    /// starve a transcription the user just asked for.
+    /// Providers meter transcription by requests as well as by audio — Groq's free tier allows 10 whisper
+    /// requests a minute from 2026-12-14 — and that ceiling binds long before any audio budget when the timing
+    /// probe is sending thirty-second windows. The default leaves headroom under 10 so a sweep in full flight
+    /// cannot starve a transcription the user just asked for.
     /// </summary>
     [Range(1, 1000)]
-    public int RequestsPerMinute { get; set; } = 15;
+    public int RequestsPerMinute { get; set; } = 8;
 
     /// <summary>
     /// Longest a single call will wait for a rate-limit slot before giving up. Background work treats a
