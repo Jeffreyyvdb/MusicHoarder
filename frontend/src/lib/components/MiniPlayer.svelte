@@ -26,7 +26,7 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { glassSeek, glassSlider } from '#lib/glass/glass-controls.svelte.ts';
-  import { chromeGlass } from '#lib/glass/surfaces.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
@@ -301,7 +301,7 @@
       }}
       class="mh-mini-enter mh-glass mh-chrome fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] z-40 flex h-(--mh-player-h) touch-none items-center rounded-full pr-1 select-none"
       out:fly={miniExit()}
-      {@attach glassSurface({ ...chromeGlass, swell: false })}
+      {@attach glassSurface(barGlass)}
     >
       {#if deviceLine}
         <!-- The music is on another device: the art and the title open Now Playing as usual, and
@@ -487,7 +487,7 @@
       data-mh-mini="wide"
       class="mh-mini-enter mh-glass mh-chrome fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 overflow-hidden rounded-2xl"
       out:fly={miniExit()}
-      {@attach glassSurface({ ...chromeGlass, swell: false })}
+      {@attach glassSurface(barGlass)}
     >
       <div class="flex h-16 items-center gap-3 px-4">
         <!-- LEFT: transport. Apple Music bar style: naked solid glyphs, no hover

@@ -375,6 +375,39 @@ if (process.env.GLASS_PROBE_BASELINE) {
   })
   check(`${run} (toggle group): dark highlight keeps the 14% tint`, Math.abs(highlightAlpha - 0.14) < 0.01, String(highlightAlpha))
   await shot(page, run, 'page-dark')
+  const playback = page.locator('[data-probe=playback]')
+  await playback.scrollIntoViewIfNeeded()
+  await page.mouse.move(1, 1)
+  await playback.locator('canvas').waitFor()
+  await page.waitForTimeout(1200)
+  const paints = await playback.evaluate(async (host) => {
+    const input = host.previousElementSibling as HTMLInputElement
+    const canvas = host.querySelector('canvas')!
+    const context = canvas.getContext('2d')!
+    const original = context.drawImage
+    let count = 0
+    context.drawImage = ((...args: Parameters<typeof original>) => {
+      count++
+      original.apply(context, args)
+    }) as typeof original
+    const advance = async (position: number) => {
+      input.value = String(position / host.clientWidth)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame)
+    }
+    try {
+      const start = canvas.toDataURL()
+      await advance(100)
+      for (let pixel = 101; pixel <= 110; pixel++) await advance(pixel)
+      const changed = canvas.toDataURL() !== start
+      const moving = count
+      await advance(110.2)
+      return { moving, still: count - moving, changed, attached: canvas.isConnected }
+    } finally {
+      context.drawImage = original
+    }
+  })
+  check(`${run} (playback): a seek and ten ticks paint at most once per position, then stop`, paints.attached && paints.changed && paints.moving > 0 && paints.moving <= 11 && paints.still === 0, JSON.stringify(paints))
   check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400))
   await done()
 }

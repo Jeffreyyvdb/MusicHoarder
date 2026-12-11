@@ -24,15 +24,23 @@ const WRAPPER_CSS = `
 `;
 
 /**
+ * The library's field casts the wide, deep shadow of its cards, made for a lone field on a hero. On
+ * a page's own white, with rows and buttons right under a field, that is a grey smear over them.
+ */
+const SHADOW = { shadow: 0.55, shadowSoftness: 0.8, shadowOffset: 0.35 };
+
+/**
  * On the element that is the field's body, while the theme is on: glass while the field is near the
  * viewport, nothing (its own look) while it is far. Switching the theme adds or removes it live.
  */
 export function glassField(): Attachment<HTMLElement> {
   return (host) => {
     if (!glassActive()) return;
-    return withEngine(({ glassField: field, injectGlassCss }) => {
+    return withEngine(({ glassField: field, GLASS_FIELD, injectGlassCss }) => {
       injectGlassCss('mh-glass-field', WRAPPER_CSS);
-      return field()(host);
+      return field({
+        options: { ...GLASS_FIELD, optics: { ...GLASS_FIELD.optics, ...SHADOW } }
+      })(host);
     });
   };
 }

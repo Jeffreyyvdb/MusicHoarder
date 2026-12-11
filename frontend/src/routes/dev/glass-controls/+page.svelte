@@ -9,6 +9,7 @@
   import { Toggle } from '#lib/components/ui/toggle/index.ts';
   import VolumeControl from '#lib/components/file-browser/now-playing/VolumeControl.svelte';
   import Scrubber from '#lib/components/file-browser/Scrubber.svelte';
+  import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
 
   let wifi = $state(true);
   let small = $state(false);
@@ -18,6 +19,7 @@
   let lyrics = $state('synced');
   let bold = $state(false);
   let seeked = $state(-1);
+  let playback = $state(0);
   const many = $state(Array.from({ length: 40 }, (_, i) => i % 3 === 0));
 </script>
 
@@ -114,5 +116,21 @@
     {#each many as _, i (i)}
       <Switch bind:checked={many[i]} aria-label="Setting {i + 1}" />
     {/each}
+  </section>
+  <section class="mt-8 grid gap-2">
+    <input
+      type="range"
+      aria-label="Playback position"
+      min="0"
+      max="1"
+      step="any"
+      bind:value={playback}
+    />
+    <div
+      aria-hidden="true"
+      data-probe="playback"
+      class="relative h-4 w-[400px]"
+      {@attach glassSeek(() => playback)}
+    ></div>
   </section>
 </div>

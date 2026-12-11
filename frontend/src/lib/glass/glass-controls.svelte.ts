@@ -40,7 +40,7 @@ export const glassSeek = whileOn<() => number>((fraction) => (element) => {
     if (entry) width = Math.round(entry.contentRect.width);
   });
   observer.observe(element);
-  const detach = slider(() => position)(element);
+  const detach = slider(() => position, { playback: true })(element);
   return () => {
     observer.disconnect();
     detach?.();

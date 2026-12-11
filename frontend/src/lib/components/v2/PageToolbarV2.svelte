@@ -761,8 +761,10 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
   }
 
-  /* A status dot or a word (the pipeline's live dot) keeps clear of the capsule's round ends. */
-  .nav-items > :global(:not([data-slot='button'], [data-slot='dropdown-menu-trigger'], button, a)) {
+  /* A status dot or a word (the pipeline's live dot) keeps clear of the capsule's round ends. The
+     Glass theme's canvas is a child too, and it places itself: a margin would slide it off. */
+  .nav-items
+    > :global(:not([data-slot='button'], [data-slot='dropdown-menu-trigger'], button, a, canvas)) {
     margin-inline: 12px;
   }
 </style>

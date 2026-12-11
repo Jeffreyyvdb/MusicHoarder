@@ -501,6 +501,70 @@ async function scrollsUnderGlass(browser) {
 }
 
 /**
+ * A tab bar stands still while the pages change behind it: it has to show the page that is there
+ * now. And on every page the glass sits on its host: a rule meant for the host's own children (the
+ * margin between a toolbar's items) once moved the canvas 12px aside.
+ */
+async function followsNavigation(browser) {
+  const scenario = SCENARIOS.find(({ name }) => name === 'phone-tracks');
+  const { context, page, errors } = await openScenario(browser, scenario, {
+    glass: true,
+    webgl2: true
+  });
+  await page.locator('[data-mh-tabbar][data-glass-ready]').waitFor({ timeout: 20_000 });
+  const redder = (wanted) =>
+    page
+      .waitForFunction(
+        (want) => {
+          const canvas = document.querySelector('[data-mh-tabbar] > canvas');
+          const context2d = canvas.getContext('2d');
+          const [r, g] = context2d.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+          return r > g + 40 === want;
+        },
+        wanted,
+        { timeout: 15_000 }
+      )
+      .then(
+        () => true,
+        () => false
+      );
+  await page.evaluate(() => {
+    const block = document.createElement('div');
+    block.style.cssText = 'position:absolute;inset:0;z-index:1;background:#e00000';
+    document.querySelector('main').firstElementChild.append(block);
+  });
+  check(await redder(true), 'navigation: the tab bar shows what came in behind it');
+  for (const path of ['/library', '/artists', '/playlists', '/settings']) {
+    await page.evaluate((href) => {
+      const link = document.createElement('a');
+      link.href = href;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }, path);
+    await page.waitForURL(`**${path}`);
+    if (path === '/library')
+      check(await redder(false), 'navigation: the tab bar drops the colours of the page before');
+    await page.waitForTimeout(1500);
+    const off = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-glass-host][data-glass-ready] > canvas')].flatMap(
+        (canvas) => {
+          const host = canvas.parentElement.getBoundingClientRect();
+          const glass = canvas.getBoundingClientRect();
+          const aside = glass.x + glass.width / 2 - host.x - host.width / 2;
+          return Math.abs(aside) > 2
+            ? [`${canvas.parentElement.className.slice(0, 40)}: ${aside}`]
+            : [];
+        }
+      )
+    );
+    check(off.length === 0, `navigation: ${path}: every glass sits on its host`, off.join(' | '));
+  }
+  check(errors.length === 0, 'navigation: no page errors', errors.join(' | ').slice(0, 300));
+  await context.close();
+}
+
+/**
  * Copies the fixture in as a route and waits until a browser renders this copy. The dev server can
  * answer with the one it compiled for the last run for a moment after the file changes, and it
  * reloads its route manifest as the route appears.
@@ -558,6 +622,8 @@ async function main() {
     }
     if (!offOnly && (!only || only === 'desktop-tracks') && cookies.length > 0)
       await scrollsUnderGlass(browser);
+    if (!offOnly && (!only || only === 'phone-tracks') && cookies.length > 0)
+      await followsNavigation(browser);
   } finally {
     rmSync(fixtureDir, { recursive: true, force: true });
     await browser.close();

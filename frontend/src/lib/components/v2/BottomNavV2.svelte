@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Search } from '@lucide/svelte';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
-  import { chromeGlass } from '#lib/glass/surfaces.ts';
+  import { barGlass, chromeGlass } from '#lib/glass/surfaces.ts';
   import { page } from '$app/state';
   import { tabFor, tabsFor, type NavTab } from '#lib/nav.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -66,7 +66,7 @@
     <div
       data-mh-tabbar=""
       class="mh-glass mh-chrome pointer-events-auto flex h-(--mh-tabbar-h) min-w-0 flex-1 items-stretch rounded-full p-1"
-      {@attach glassSurface({ ...chromeGlass, swell: false })}
+      {@attach glassSurface(barGlass)}
     >
       {#each tabs as tab (tab.id)}
         {@const isActive = tab.id === activeId}
