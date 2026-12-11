@@ -244,6 +244,38 @@ describe('startQueue', () => {
     expect(player.isMiniPlayerDismissed).toBe(false);
   });
 
+  it('restoreMiniPlayer clears isMiniPlayerDismissed without interrupting playback or queue position', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 1);
+    audio.currentTime = 42;
+    player.dismissMiniPlayer();
+    expect(player.isMiniPlayerDismissed).toBe(true);
+
+    player.restoreMiniPlayer();
+
+    expect(player.isMiniPlayerDismissed).toBe(false);
+    expect(audio.paused).toBe(false);
+    expect(audio.currentTime).toBe(42);
+    expect(player.currentSong?.id).toBe(2);
+    expect(player.upNext.map((s) => s.id)).toEqual([3]);
+  });
+
+  it('restoreMiniPlayer does not resume paused audio', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    player.pause();
+    audio.currentTime = 19;
+    player.dismissMiniPlayer();
+    expect(player.isMiniPlayerDismissed).toBe(true);
+
+    player.restoreMiniPlayer();
+
+    expect(player.isMiniPlayerDismissed).toBe(false);
+    expect(audio.paused).toBe(true);
+    expect(audio.currentTime).toBe(19);
+    expect(player.currentSong?.id).toBe(1);
+  });
+
   it('does nothing for an index outside the queue', async () => {
     const player = await freshStore();
     await player.startQueue(QUEUE, 5);
