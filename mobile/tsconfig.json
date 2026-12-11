@@ -7,10 +7,12 @@
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    "allowJs": true,
+    "checkJs": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["capacitor.config.ts"]
+  "include": ["capacitor.config.ts", "scripts/prepare-www.mjs"]
 }

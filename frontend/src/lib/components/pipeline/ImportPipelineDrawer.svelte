@@ -27,6 +27,8 @@
     pipelineActivityMilestoneAnnouncement
   } from '#lib/announcements.ts';
 
+  const headingId = $props.id();
+
   const snap = $derived(pipelineOverlay.snapshot);
   const overview = $derived(pipelineOverlay.overview);
   const rates = $derived(pipelineOverlay.rates);
@@ -96,6 +98,7 @@
 </script>
 
 <aside
+  aria-labelledby={headingId}
   class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t md:flex"
   transition:fly={{ y: 40, duration: 250, easing: cubicOut, opacity: 0 }}
 >
@@ -108,8 +111,8 @@
         ></span>
       {/if}
       <div class="min-w-0">
-        <div class="flex items-center gap-2 text-sm font-semibold">
-          <span>Import pipeline</span>
+        <div class="flex items-center gap-2">
+          <h2 id={headingId} class="text-sm font-semibold">Import pipeline</h2>
           {#if anyRunning}
             <span class="text-primary text-xs font-medium">Running</span>
           {/if}
