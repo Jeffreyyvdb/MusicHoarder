@@ -45,7 +45,7 @@
         class={cn(
           'absolute inset-0 -z-10 rounded-[inherit] [[data-glass-moving]_&]:opacity-0',
           (ctx.variant || variant) === 'segmented'
-            ? 'bg-segmented-thumb shadow-[0_1px_2px_rgb(0_0_0/0.12)]'
+            ? 'bg-segmented-thumb shadow-[0_1px_2px_rgb(0_0_0/0.12)] dark:bg-white/[0.14] dark:shadow-none'
             : 'bg-muted'
         )}
       ></span>

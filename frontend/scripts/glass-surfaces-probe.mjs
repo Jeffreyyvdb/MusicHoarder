@@ -129,8 +129,8 @@ const SCENARIOS = [
     path: '/tracks',
     size: DESKTOP,
     surfaces: [
-      { name: 'sidebar', selector: '[data-slot="sidebar-inner"]' },
-      { name: 'toolbar', selector: 'header[data-mh-navbar]' }
+      { name: 'sidebar', selector: '[data-slot="sidebar-inner"]', cssOnly: true },
+      { name: 'toolbar', selector: 'header[data-mh-navbar]', cssOnly: true }
     ]
   },
   {
@@ -155,8 +155,12 @@ const SCENARIOS = [
     path: '/settings',
     size: DESKTOP,
     surfaces: [
-      { name: 'badge', selector: '[data-slot="badge"]', count: 3 },
-      { name: 'grouped-list', selector: '[data-slot="grouped-list-content"]', count: 3 }
+      {
+        name: 'grouped-list',
+        selector: '[data-slot="grouped-list-content"]',
+        count: 3,
+        cssOnly: true
+      }
     ]
   },
   {
@@ -189,6 +193,7 @@ const SCENARIOS = [
     size: PHONE,
     signedIn: false,
     surfaces: [
+      { name: 'badge', selector: '[data-fixture="badges"] [data-slot="badge"]', count: 3 },
       { name: 'discover-card-action', selector: '[data-fixture="discover-card"] button' },
       { name: 'spotify-card-action', selector: '[data-fixture="spotify-card"] button' },
       { name: 'lyrics-retry', selector: '[data-fixture="lyrics-overlay"] button' },
@@ -304,6 +309,21 @@ async function themeOn(browser, scenario) {
       total = await elements(page, surface);
     } catch {
       check(false, `${surface.name}: theme on: the surface is on the page`);
+      continue;
+    }
+    if (surface.cssOnly) {
+      const styled = await page.locator(surface.selector).evaluateAll((elements) =>
+        elements.every((element) => {
+          const style = getComputedStyle(element);
+          return (
+            !element.matches('[data-glass-host]') &&
+            !element.querySelector(':scope > canvas') &&
+            (style.backdropFilter !== 'none' || style.backgroundColor !== 'rgba(0, 0, 0, 0)')
+          );
+        })
+      );
+      check(styled, `${surface.name}: theme on: CSS surface without a lens`);
+      await shoot(page, surface, 'on');
       continue;
     }
     const states = [];
@@ -462,24 +482,20 @@ async function scrollsUnderGlass(browser) {
     glass: true,
     webgl2: true
   });
-  const bar = page.locator('header[data-mh-navbar]').first();
-  await page.waitForFunction(
-    () => document.querySelector('header[data-mh-navbar]')?.hasAttribute('data-glass-ready'),
-    null,
-    { timeout: 20_000 }
-  );
+  const bar = page.locator('[data-mh-mini="wide"][data-glass-ready]');
+  await bar.waitFor({ timeout: 20_000 });
   const frame = () =>
     bar.evaluate((element) => element.querySelector(':scope > canvas').toDataURL());
   const before = await frame();
-  const wheel = page.locator('[data-slot="scroll-area"]').first();
+  const wheel = page.locator('[data-slot="scroll-area"]:has(header[data-mh-navbar])').first();
   const box = await wheel.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 700);
   await page.waitForTimeout(1500);
   const after = await frame();
   const stillReady = await bar.evaluate((element) => element.hasAttribute('data-glass-ready'));
-  check(stillReady, 'scroll: the toolbar keeps its glass while the list scrolls under it');
-  check(before !== after, 'scroll: the toolbar glass is redrawn from what scrolled under it');
+  check(stillReady, 'scroll: the MiniPlayer keeps its glass while the list scrolls under it');
+  check(before !== after, 'scroll: the MiniPlayer glass is redrawn from what scrolled under it');
   check(errors.length === 0, 'scroll: no page errors', errors.join(' | ').slice(0, 300));
   await context.close();
 }

@@ -25,12 +25,7 @@
   import { navBack } from '#lib/stores/nav-back.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
-  import { chromeGlass, panelGlass } from '#lib/glass/surfaces.ts';
-
-  // The bar sticks inside the page's scroller, so its glass takes the picture behind it again on every
-  // scroll frame. Naming the scroller as that picture's root limits each one to what can be under the
-  // bar, instead of walking the whole page.
-  const SCROLLER = '[data-slot="scroll-area-viewport"]';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // The page's navigation bar — the one page-header idiom, now shaped like UIKit's.
   //
@@ -560,7 +555,6 @@
     data-mh-navbar=""
     class="border-separator sticky top-0 z-20 shrink-0 border-b bg-(--page-bg)"
     style:--page-bg={pageBg}
-    {@attach glassSurface({ ...panelGlass, backdrop: SCROLLER })}
   >
     <!-- With tabs, three columns: the tabs sit in the middle of the bar whatever the title beside
          them says, so a count that arrives after the page (the title's meta) cannot push them
@@ -650,6 +644,11 @@
 <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 
 <style>
+  :global(html[data-mh-glass]) header[data-mh-navbar] {
+    background-color: color-mix(in oklab, var(--page-bg) 80%, transparent);
+    backdrop-filter: blur(20px) saturate(150%);
+  }
+
   /* The scroll edge: no bar background — a band behind the bar that is solid page colour at
      the top, fades out over the 16px below the bar, and softly blurs what passes under it. It
      fades in only once the large title has gone (data-collapsed on the bar). */

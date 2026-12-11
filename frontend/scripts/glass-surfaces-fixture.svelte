@@ -4,6 +4,7 @@
   import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
   import InboxDecisionBar from '#lib/components/v2/inbox/InboxDecisionBar.svelte';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+  import { Badge } from '#lib/components/ui/badge/index.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
 
   // The surfaces glass-surfaces-probe.mjs cannot reach in the running app, because they need data
@@ -54,6 +55,11 @@
   </div>
 
   <div class="mt-8 flex justify-center">
+    <div data-fixture="badges">
+      <Badge>Default</Badge>
+      <Badge variant="secondary">Secondary</Badge>
+      <Badge variant="warning">Warning</Badge>
+    </div>
     <Tooltip.Provider>
       <Tooltip.Root>
         <Tooltip.Trigger class="rounded-md bg-white/70 px-3 py-1.5 text-sm">Trigger</Tooltip.Trigger

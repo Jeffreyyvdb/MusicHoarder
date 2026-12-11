@@ -828,6 +828,14 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   }
 }
 
+html:not(.dark) [data-glass-slider][data-glass-ready] > canvas {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
+
+[data-glass-slider][data-glass-ready] .mh-buffer-shimmer {
+  visibility: visible;
+}
+
 /* Indeterminate buffering shimmer along the audio seek bar (MiniPlayer, Scrubber).
    Under prefers-reduced-motion, replace the sweeping highlight with a static subtle opacity cue. */
 @keyframes mh-buffer-shimmer {

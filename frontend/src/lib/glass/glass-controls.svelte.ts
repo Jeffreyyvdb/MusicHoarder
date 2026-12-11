@@ -33,6 +33,20 @@ export const glassSwitch = whileOn<() => GlassSwitchState>(toggle);
 /** On a role="slider" the app draws itself (the seek bar, the volume); `fraction` is where it stands. */
 export const glassSlider = whileOn<() => number>(slider);
 
+export const glassSeek = whileOn<() => number>((fraction) => (element) => {
+  let width = $state(0);
+  const position = $derived(width > 0 ? Math.round(fraction() * width) / width : fraction());
+  const observer = new ResizeObserver(([entry]) => {
+    if (entry) width = Math.round(entry.contentRect.width);
+  });
+  observer.observe(element);
+  const detach = slider(() => position)(element);
+  return () => {
+    observer.disconnect();
+    detach?.();
+  };
+});
+
 /** On a read-only progress bar's track, filled in the host's `--glass-fill` (else `--primary`). */
 export const glassTrack = whileOn<() => number>(track);
 

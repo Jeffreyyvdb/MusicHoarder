@@ -367,6 +367,13 @@ if (process.env.GLASS_PROBE_BASELINE) {
   await shot(page, run, 'page')
   await page.evaluate(() => document.documentElement.classList.add('dark'))
   await page.waitForTimeout(400)
+  const highlightAlpha = await page.locator('[data-probe=group] [data-glass-highlight]').evaluate((highlight) => {
+    const context = document.createElement('canvas').getContext('2d')!
+    context.fillStyle = getComputedStyle(highlight).backgroundColor
+    context.fillRect(0, 0, 1, 1)
+    return context.getImageData(0, 0, 1, 1).data[3]! / 255
+  })
+  check(`${run} (toggle group): dark highlight keeps the 14% tint`, Math.abs(highlightAlpha - 0.14) < 0.01, String(highlightAlpha))
   await shot(page, run, 'page-dark')
   check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400))
   await done()

@@ -283,6 +283,8 @@
         // Under the Glass theme: text in the glass's tone, and a centred sheet in the pane's corners.
         glassOverlay.on && [
           'data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
+          compact &&
+            'after:pointer-events-none after:absolute after:inset-0 after:-z-1 after:rounded-[inherit] data-[glass-tone=dark]:after:bg-black/65 data-[glass-tone=light]:after:bg-white/65',
           !compact && 'rounded-3xl'
         ]
       )}
