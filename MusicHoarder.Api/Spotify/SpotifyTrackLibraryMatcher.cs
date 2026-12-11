@@ -22,7 +22,7 @@ namespace MusicHoarder.Api.Spotify;
 /// </summary>
 public static partial class SpotifyTrackLibraryMatcher
 {
-    private const double FuzzyThreshold = 85.0;
+    private const int FuzzyThreshold = 85;
 
     internal static (ComparisonMatchStatus Status, ComparisonMatchedTrack? Track, double? Confidence)
         FindBestMatch(SpotifyTrackItem likedSong, TrackIndex index)
@@ -32,31 +32,73 @@ public static partial class SpotifyTrackLibraryMatcher
 
         var normalizedArtist = Normalize(likedSong.Artist);
         var normalizedTitle = Normalize(likedSong.Title);
-        TrackIndexEntry? bestFuzzy = null;
-        double bestScore = 0;
+        if (string.IsNullOrWhiteSpace(normalizedArtist) || string.IsNullOrWhiteSpace(normalizedTitle))
+            return (ComparisonMatchStatus.NotInLibrary, null, null);
 
-        foreach (var entry in index.Entries)
+        var queryArtistKey = new FuzzyKey(normalizedArtist);
+        FuzzyKey? queryTitleKey = null;
+        TrackIndexEntry? bestFuzzy = null;
+        var bestCombinedSum = 0;
+        var bestIndex = int.MaxValue;
+
+        foreach (var group in index.ArtistGroups)
         {
-            if (string.IsNullOrWhiteSpace(entry.NormalizedArtist) || string.IsNullOrWhiteSpace(entry.NormalizedTitle))
+            int artistScore;
+            if (string.Equals(normalizedArtist, group.NormalizedArtist, StringComparison.Ordinal))
+            {
+                artistScore = 100;
+            }
+            else
+            {
+                if (FuzzyTextMatch.WeightedRatioCeiling(queryArtistKey, group.ArtistKey) < FuzzyThreshold)
+                    continue;
+
+                artistScore = Fuzz.WeightedRatio(normalizedArtist, group.NormalizedArtist);
+                if (artistScore < FuzzyThreshold)
+                    continue;
+            }
+
+            // Even a perfect title score (100) cannot beat the current best combined score.
+            if (artistScore + 100 < bestCombinedSum)
                 continue;
 
-            var artistScore = Fuzz.WeightedRatio(normalizedArtist, entry.NormalizedArtist);
-            var titleScore = Fuzz.WeightedRatio(normalizedTitle, entry.NormalizedTitle);
-
-            if (artistScore >= FuzzyThreshold && titleScore >= FuzzyThreshold)
+            foreach (var item in group.Entries)
             {
-                var combinedScore = (artistScore + titleScore) / 200.0;
-                if (combinedScore > bestScore)
+                var minTitleScore = bestCombinedSum - artistScore + (item.EntryIndex < bestIndex ? 0 : 1);
+                if (minTitleScore < FuzzyThreshold)
+                    minTitleScore = FuzzyThreshold;
+                if (minTitleScore > 100)
+                    continue;
+
+                int titleScore;
+                if (string.Equals(normalizedTitle, item.Entry.NormalizedTitle, StringComparison.Ordinal))
                 {
-                    bestScore = combinedScore;
-                    bestFuzzy = entry;
+                    titleScore = 100;
+                }
+                else
+                {
+                    queryTitleKey ??= new FuzzyKey(normalizedTitle);
+                    if (FuzzyTextMatch.WeightedRatioCeiling(queryTitleKey, item.TitleKey) < minTitleScore)
+                        continue;
+
+                    titleScore = Fuzz.WeightedRatio(normalizedTitle, item.Entry.NormalizedTitle);
+                    if (titleScore < minTitleScore)
+                        continue;
+                }
+
+                var combinedSum = artistScore + titleScore;
+                if (combinedSum > bestCombinedSum || (combinedSum == bestCombinedSum && item.EntryIndex < bestIndex))
+                {
+                    bestCombinedSum = combinedSum;
+                    bestIndex = item.EntryIndex;
+                    bestFuzzy = item.Entry;
                 }
             }
         }
 
         if (bestFuzzy is not null)
         {
-            return (ComparisonMatchStatus.PossibleMatch, ToMatchedTrack(bestFuzzy), Math.Round(bestScore, 2));
+            return (ComparisonMatchStatus.PossibleMatch, ToMatchedTrack(bestFuzzy), Math.Round(bestCombinedSum / 200.0, 2));
         }
 
         return (ComparisonMatchStatus.NotInLibrary, null, null);
@@ -277,9 +319,20 @@ internal sealed class TrackIndex
         return new TrackIndex(tracks);
     }
 
+    private ArtistFuzzyGroup[]? _artistGroups;
+
     public IReadOnlyList<TrackIndexEntry> Entries { get; }
     public Dictionary<string, List<TrackIndexEntry>> BySpotifyId { get; }
     public Dictionary<string, List<TrackIndexEntry>> ByNormalizedArtistTitle { get; }
+    internal bool HasArtistGroups => _artistGroups is not null;
+
+    /// <summary>
+    /// Entries with non-empty normalized artist and title, grouped by <see cref="TrackIndexEntry.NormalizedArtist"/>
+    /// with one precomputed artist <see cref="FuzzyKey"/> per group. Built lazily on the first fuzzy lookup so
+    /// exact-match-only callers (such as wishlist ownership checks) pay no fuzzy-index setup cost.
+    /// </summary>
+    internal IReadOnlyList<ArtistFuzzyGroup> ArtistGroups =>
+        _artistGroups ?? LazyInitializer.EnsureInitialized(ref _artistGroups, BuildArtistGroups);
 
     public TrackIndex(IReadOnlyList<TrackIndexEntry> entries)
     {
@@ -301,6 +354,37 @@ internal sealed class TrackIndex
         }
     }
 
+    private ArtistFuzzyGroup[] BuildArtistGroups()
+    {
+        var grouped = new Dictionary<string, List<IndexedTrackEntry>>(StringComparer.Ordinal);
+        var order = new List<string>();
+
+        for (var i = 0; i < Entries.Count; i++)
+        {
+            var entry = Entries[i];
+            if (string.IsNullOrWhiteSpace(entry.NormalizedArtist) || string.IsNullOrWhiteSpace(entry.NormalizedTitle))
+                continue;
+
+            if (!grouped.TryGetValue(entry.NormalizedArtist, out var list))
+            {
+                list = [];
+                grouped[entry.NormalizedArtist] = list;
+                order.Add(entry.NormalizedArtist);
+            }
+
+            list.Add(new IndexedTrackEntry(entry, i));
+        }
+
+        var groups = new ArtistFuzzyGroup[order.Count];
+        for (var i = 0; i < order.Count; i++)
+        {
+            var normalizedArtist = order[i];
+            groups[i] = new ArtistFuzzyGroup(normalizedArtist, [.. grouped[normalizedArtist]]);
+        }
+
+        return groups;
+    }
+
     private static void Add(Dictionary<string, List<TrackIndexEntry>> map, string key, TrackIndexEntry entry)
     {
         if (map.TryGetValue(key, out var list))
@@ -308,4 +392,35 @@ internal sealed class TrackIndex
         else
             map[key] = [entry];
     }
+}
+
+internal sealed class ArtistFuzzyGroup
+{
+    public string NormalizedArtist { get; }
+    public FuzzyKey ArtistKey { get; }
+    public IndexedTrackEntry[] Entries { get; }
+
+    public ArtistFuzzyGroup(string normalizedArtist, IndexedTrackEntry[] entries)
+    {
+        NormalizedArtist = normalizedArtist;
+        ArtistKey = new FuzzyKey(normalizedArtist);
+        Entries = entries;
+    }
+}
+
+internal sealed class IndexedTrackEntry
+{
+    private FuzzyKey? _titleKey;
+
+    public TrackIndexEntry Entry { get; }
+    public int EntryIndex { get; }
+    public bool HasTitleKey => _titleKey is not null;
+
+    public IndexedTrackEntry(TrackIndexEntry entry, int entryIndex)
+    {
+        Entry = entry;
+        EntryIndex = entryIndex;
+    }
+
+    public FuzzyKey TitleKey => _titleKey ??= new FuzzyKey(Entry.NormalizedTitle);
 }

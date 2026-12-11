@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { ArrowRight, Plus } from '@lucide/svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import * as Table from '#lib/components/ui/table/index.js';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -160,16 +161,17 @@
                     {row.embedded || '(empty)'}
                   </span>
                   {#if canUseEmbedded(row)}
-                    <!-- 20px glyph in a dense table row; the hit area grows to 44px on touch. -->
-                    <button
-                      type="button"
+                    <!-- Compact icon button in a dense table row; the hit area grows to 44px on touch. -->
+                    <Button
+                      variant="bordered"
+                      size="icon-xs"
                       title="Copy embedded value into final"
                       aria-label={`Use the embedded ${row.label.toLowerCase()}`}
-                      class="text-muted-foreground hover:text-primary border-border hover:border-primary relative grid size-5 shrink-0 place-items-center rounded border pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
+                      class="text-muted-foreground hover:text-primary hover:border-primary relative rounded pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
                       onclick={() => oncopy(row.key, row.embedded)}
                     >
                       <Plus class="size-3" />
-                    </button>
+                    </Button>
                   {/if}
                 </div>
               </Table.Cell>

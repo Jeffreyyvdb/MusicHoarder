@@ -167,6 +167,13 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  [data-skin="hardware"] [data-kit="code-cursor"][data-idle] {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 [data-skin="hardware"] [data-kit="code"] li[data-pending] {
   visibility: hidden;
 }

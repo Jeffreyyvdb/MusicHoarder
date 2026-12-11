@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ListeningRecentStream } from '#lib/api-client.ts';
 import {
   activityBuckets,
+  activityBucketUnit,
   clockArcs,
   dayKeyAt,
   formatHours,
@@ -114,6 +115,16 @@ describe('activityBuckets', () => {
     );
     expect(buckets.map((b) => b.key)).toEqual(['2021', '2022', '2023', '2024', '2025', '2026']);
     expect(buckets[0].streams).toBe(1);
+  });
+});
+
+describe('activityBucketUnit', () => {
+  it('matches the bucket granularity of the loaded range', () => {
+    expect(activityBucketUnit('4w', 28)).toBe('day');
+    expect(activityBucketUnit('6m', 26)).toBe('week');
+    expect(activityBucketUnit('1y', 12)).toBe('month');
+    expect(activityBucketUnit('all', 12)).toBe('month');
+    expect(activityBucketUnit('all', 6)).toBe('year');
   });
 });
 

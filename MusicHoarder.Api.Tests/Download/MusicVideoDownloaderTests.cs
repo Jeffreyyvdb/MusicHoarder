@@ -73,7 +73,7 @@ public class MusicVideoDownloaderTests
         MusicVideoDownloader.SongTarget.For(artist, title);
 
     [Fact]
-    public void PickBestCandidate_PrefersOfficialVideoOverOfficialAudio()
+    public void RankCandidates_PrefersOfficialVideoOverOfficialAudio()
     {
         // The search order mimics YouTube relevance: the audio upload ranks first (it's the popular
         // one), but the scorer must still pick the actual music video.
@@ -85,11 +85,11 @@ public class MusicVideoDownloaderTests
         };
         var target = Target("BabyChiefDoit", "Riley N Lamilton (Lunchbreak Freestyle)");
 
-        Assert.Equal("vid", MusicVideoDownloader.PickBestCandidate(candidates, 212_000, target)?.Id);
+        Assert.Equal("vid", MusicVideoDownloader.RankCandidates(candidates, 212_000, target).FirstOrDefault()?.Id);
     }
 
     [Fact]
-    public void PickBestCandidate_RejectsWrongSongOfficialVideo()
+    public void RankCandidates_RejectsWrongSongOfficialVideo()
     {
         // Regression: the artist's unrelated official video must NOT win just because it is a real
         // video — with only wrong-song and audio-only options, nothing qualifies.
@@ -101,11 +101,11 @@ public class MusicVideoDownloaderTests
         var target = Target(
             "BabyChiefDoit", "Lyrical Lemonade, BabyChiefDoit - Riley N Lamilton (Lunchbreak Freestyle) [Official Audio]");
 
-        Assert.Null(MusicVideoDownloader.PickBestCandidate(candidates, 145_000, target));
+        Assert.Null(MusicVideoDownloader.RankCandidates(candidates, 145_000, target).FirstOrDefault());
     }
 
     [Fact]
-    public void PickBestCandidate_PenalizesTopicChannelsAndWrongDurations()
+    public void RankCandidates_PenalizesTopicChannelsAndWrongDurations()
     {
         var candidates = new List<MusicVideoDownloader.SearchCandidate>
         {
@@ -114,11 +114,11 @@ public class MusicVideoDownloaderTests
             new("plain", "Song Name", "Artist", 220),
         };
         Assert.Equal("plain",
-            MusicVideoDownloader.PickBestCandidate(candidates, 212_000, Target("Artist", "Song Name"))?.Id);
+            MusicVideoDownloader.RankCandidates(candidates, 212_000, Target("Artist", "Song Name")).FirstOrDefault()?.Id);
     }
 
     [Fact]
-    public void PickBestCandidate_TieBreaksBySearchOrder()
+    public void RankCandidates_TieBreaksBySearchOrder()
     {
         var candidates = new List<MusicVideoDownloader.SearchCandidate>
         {
@@ -127,13 +127,13 @@ public class MusicVideoDownloaderTests
         };
 
         Assert.Equal("first",
-            MusicVideoDownloader.PickBestCandidate(candidates, 212_000, Target("Artist", "Song"))?.Id);
+            MusicVideoDownloader.RankCandidates(candidates, 212_000, Target("Artist", "Song")).FirstOrDefault()?.Id);
     }
 
     [Fact]
-    public void PickBestCandidate_EmptyList_ReturnsNull()
+    public void RankCandidates_EmptyList_ReturnsEmpty()
     {
-        Assert.Null(MusicVideoDownloader.PickBestCandidate([], 200_000, Target("Artist", "Song")));
+        Assert.Null(MusicVideoDownloader.RankCandidates([], 200_000, Target("Artist", "Song")).FirstOrDefault());
     }
 
     [Theory]
@@ -185,7 +185,7 @@ public class MusicVideoDownloaderTests
     }
 
     [Fact]
-    public void PickBestCandidate_PrefersTheArtistsVideoOverAnotherArtistsSameTitle()
+    public void RankCandidates_PrefersTheArtistsVideoOverAnotherArtistsSameTitle()
     {
         // The wrong one ranks first on YouTube and is the "better" upload by every other signal.
         var candidates = new List<MusicVideoDownloader.SearchCandidate>
@@ -195,7 +195,7 @@ public class MusicVideoDownloaderTests
         };
 
         Assert.Equal("offset",
-            MusicVideoDownloader.PickBestCandidate(candidates, 200_000, Target("Offset", "Trickin'"))?.Id);
+            MusicVideoDownloader.RankCandidates(candidates, 200_000, Target("Offset", "Trickin'")).FirstOrDefault()?.Id);
     }
 
     // The common case, which must keep its full score: the artist named in the title (however it is
@@ -317,7 +317,7 @@ public class MusicVideoDownloaderTests
 
         Assert.True(MusicVideoDownloader.ScoreCandidate(wrong, 200_000, target) < 75);
         Assert.Equal(75, MusicVideoDownloader.ScoreCandidate(right, 200_000, target));
-        Assert.Equal("right", MusicVideoDownloader.PickBestCandidate([wrong, right], 200_000, target)?.Id);
+        Assert.Equal("right", MusicVideoDownloader.RankCandidates([wrong, right], 200_000, target).FirstOrDefault()?.Id);
     }
 
     [Theory]

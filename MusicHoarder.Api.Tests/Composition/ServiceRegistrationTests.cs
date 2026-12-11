@@ -44,4 +44,26 @@ public sealed class ServiceRegistrationTests
         await using var scope = app.Services.CreateAsyncScope();
         Assert.IsType<ArtistImageService>(scope.ServiceProvider.GetRequiredService<IArtistImageService>());
     }
+
+    [Fact]
+    public async Task EnrichNpgsqlDbContext_enables_retry_execution_strategy_without_throwing()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:musichoarderdb"] = "Host=127.0.0.1;Port=5432;Database=musichoarder;Username=postgres;Password=postgres",
+        });
+        builder.Services.AddDbContext<MusicHoarderDbContext>((sp, options) =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            options.UseNpgsql(configuration.GetConnectionString("musichoarderdb"));
+        });
+        builder.EnrichNpgsqlDbContext<MusicHoarderDbContext>();
+
+        await using var app = builder.Build();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        Assert.True(db.Database.CreateExecutionStrategy().RetriesOnFailure);
+    }
 }

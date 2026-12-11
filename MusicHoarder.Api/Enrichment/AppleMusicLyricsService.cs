@@ -28,7 +28,7 @@ public interface IAppleMusicLyricsService
 /// (<see cref="IAppleMusicCatalogService"/>); a hit counts only when it is our song by title, artist and
 /// length, since a search always answers. Paxsenix is an unofficial, closed-source hobby server, so every
 /// failure is reported as "nothing" and a run of failures stops the requests for a while
-/// (<see cref="PaxsenixBackoff"/>) instead of a 20k-song backfill hammering a server that is down.
+/// (<see cref="ExponentialCooldownGate"/>) instead of a 20k-song backfill hammering a server that is down.
 /// </summary>
 public sealed partial class AppleMusicLyricsService(
     HttpClient httpClient,
@@ -38,7 +38,11 @@ public sealed partial class AppleMusicLyricsService(
     TimeProvider time) : IAppleMusicLyricsService
 {
     private readonly ReconfigurableRateLimiter _rateLimiter = new();
-    private readonly PaxsenixBackoff _backoff = new();
+    private readonly ExponentialCooldownGate _backoff = new(
+        failuresToTrip: 5,
+        firstCooldown: TimeSpan.FromMinutes(10),
+        maxCooldown: TimeSpan.FromHours(6),
+        resetCounterOnTrip: true);
 
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
     {
@@ -219,8 +223,8 @@ public sealed partial class AppleMusicLyricsService(
     private void Failed(string reason, int songId)
     {
         logger.LogWarning("Paxsenix lyrics request for SongId={SongId} failed: {Reason}", songId, reason);
-        if (_backoff.Failed(time.GetUtcNow()) is { } until)
-            logger.LogWarning("Paxsenix failed several times in a row; not asking it again until {Until}", until);
+        if (_backoff.Failed(time.GetUtcNow()) is { } trip)
+            logger.LogWarning("Paxsenix failed several times in a row; not asking it again until {Until}", trip.Until);
     }
 
     private static LyricsResult? ToResult(PaxsenixLyrics body, AppleMusicCatalogTrack hit)
@@ -299,52 +303,4 @@ public sealed partial class AppleMusicLyricsService(
         [property: JsonPropertyName("type")] string? Type,
         [property: JsonPropertyName("lrc")] string? Lrc,
         [property: JsonPropertyName("plain")] string? Plain);
-}
-
-/// <summary>
-/// Stops asking Paxsenix after a run of failures (5xx, 403/429, timeouts, a body that is not JSON): a
-/// cooldown that doubles each time it trips again, reset by any answer, including "not found".
-/// </summary>
-internal sealed class PaxsenixBackoff
-{
-    private const int FailuresToTrip = 5;
-    private static readonly TimeSpan FirstCooldown = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan MaxCooldown = TimeSpan.FromHours(6);
-
-    private readonly Lock _lock = new();
-    private int _consecutiveFailures;
-    private TimeSpan _lastCooldown = TimeSpan.Zero;
-    private DateTimeOffset _closedUntil = DateTimeOffset.MinValue;
-
-    public bool IsClosed(DateTimeOffset now)
-    {
-        lock (_lock) return now < _closedUntil;
-    }
-
-    public void Answered()
-    {
-        lock (_lock)
-        {
-            _consecutiveFailures = 0;
-            _lastCooldown = TimeSpan.Zero;
-        }
-    }
-
-    /// <returns>When the requests resume, if this failure tripped the gate.</returns>
-    public DateTimeOffset? Failed(DateTimeOffset now)
-    {
-        lock (_lock)
-        {
-            // A request sent before the gate closed that fails afterwards is not a new run of failures.
-            if (now < _closedUntil || ++_consecutiveFailures < FailuresToTrip)
-                return null;
-
-            _lastCooldown = _lastCooldown == TimeSpan.Zero
-                ? FirstCooldown
-                : TimeSpan.FromTicks(Math.Min(_lastCooldown.Ticks * 2, MaxCooldown.Ticks));
-            _closedUntil = now + _lastCooldown;
-            _consecutiveFailures = 0;
-            return _closedUntil;
-        }
-    }
 }

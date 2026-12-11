@@ -786,13 +786,9 @@ public partial class MusicVideoDownloader(
         return score;
     }
 
-    internal static SearchCandidate? PickBestCandidate(
-        List<SearchCandidate> candidates, int? songDurationMs, SongTarget target) =>
-        RankCandidates(candidates, songDurationMs, target).FirstOrDefault();
-
     /// <summary>
-    /// The plausible candidates, best first. Separate from <see cref="PickBestCandidate"/> because
-    /// the probe needs to walk past a static top hit, and the candidate picker shows the whole list.
+    /// The plausible candidates, best first — returned as a ranked list so the probe can walk past
+    /// a static top hit and the candidate picker can show the whole list.
     /// </summary>
     internal static List<SearchCandidate> RankCandidates(
         List<SearchCandidate> candidates, int? songDurationMs, SongTarget target) =>

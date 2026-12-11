@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { Bell, BellOff, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
+  import { Bell, BellOff, Loader2, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -19,8 +20,8 @@
     type ChatPerson
   } from '#lib/api-client.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
+  import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
-  import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
@@ -165,6 +166,18 @@
     if (!demo) void chatStore.refresh();
   });
 
+  let newMessageButtonRef = $state<HTMLElement | null>(null);
+  let chatListBodyRef = $state<HTMLDivElement | null>(null);
+
+  async function handleNotificationsFocusLeave() {
+    await tick();
+    const target =
+      chatListBodyRef?.querySelector<HTMLElement>('ul[aria-label="Conversations"] a[href]') ??
+      chatListBodyRef?.querySelector<HTMLElement>('button') ??
+      newMessageButtonRef;
+    target?.focus();
+  }
+
   const showList = $derived(!compact || conversationId == null);
   const showThread = $derived(conversationId != null);
 </script>
@@ -193,7 +206,13 @@
     >
       {#snippet actions()}
         {#if !demo}
-          <Button variant="ghost" size="icon" aria-label="New message" onclick={newMessage}>
+          <Button
+            bind:ref={newMessageButtonRef}
+            variant="ghost"
+            size="icon"
+            aria-label="New message"
+            onclick={newMessage}
+          >
             <SquarePen aria-hidden="true" />
           </Button>
         {/if}
@@ -216,9 +235,15 @@
                 <Button
                   variant="gray"
                   class="text-primary h-11 rounded-full md:h-8"
-                  onclick={() => void switchAccountAndReload(target.userId)}
+                  busy={accountActions.busy}
+                  onclick={() => void accountActions.switchAccountWithFeedback(target.userId)}
                 >
-                  Switch
+                  {#if accountActions.switchingTo === target.userId}
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                    Switching…
+                  {:else}
+                    Switch
+                  {/if}
                 </Button>
               {/snippet}
             </GroupedList.Row>
@@ -226,95 +251,102 @@
         {/if}
 
         {#if user}
-          <NotificationsRow userId={user.id} status={push} onchange={(s) => (push = s)} />
+          <NotificationsRow
+            userId={user.id}
+            status={push}
+            onchange={(s) => (push = s)}
+            onFocusLeave={handleNotificationsFocusLeave}
+          />
         {/if}
 
-        {#if !chatStore.loaded}
-          <div class="flex flex-col" aria-busy="true">
-            {#each Array(5) as _, i (i)}
-              <div class="flex items-center gap-3 px-4 py-3 md:px-3">
-                <Skeleton class="size-12 shrink-0 rounded-full" />
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <Skeleton class="h-4 w-1/3" />
-                  <Skeleton class="h-3 w-2/3" />
+        <div bind:this={chatListBodyRef} class="flex flex-col">
+          {#if !chatStore.loaded}
+            <div class="flex flex-col" aria-busy="true">
+              {#each Array(5) as _, i (i)}
+                <div class="flex items-center gap-3 px-4 py-3 md:px-3">
+                  <Skeleton class="size-12 shrink-0 rounded-full" />
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton class="h-4 w-1/3" />
+                    <Skeleton class="h-3 w-2/3" />
+                  </div>
                 </div>
-              </div>
-            {/each}
-          </div>
-        {:else if chatStore.failed && conversations.length === 0}
-          <LoadErrorState
-            variant="empty"
-            title="Couldn’t load your chats"
-            retryLabel="Try again"
-            onRetry={() => chatStore.refresh()}
-          />
-        {:else if conversations.length === 0}
-          <EmptyState
-            icon={MessageCircle}
-            title="No chats yet"
-            hint="Pick Send to… on a song or an album, or start a new message. Songs from Spotify and YouTube can be shared straight into MusicHoarder too."
-            action={{ label: 'New message', onclick: newMessage }}
-          />
-        {:else}
-          <ul class="flex flex-col md:gap-0.5" aria-label="Conversations">
-            {#each conversations as conversation (conversation.id)}
-              {@const selected = conversation.id === conversationId}
-              {@const unreadHere = conversation.unreadCount > 0}
-              <li>
-                <a
-                  href={`/chats/${conversation.id}`}
-                  aria-current={selected ? 'page' : undefined}
-                  class={cn(
-                    'focus-visible:ring-ring flex items-center gap-3 px-4 py-2.5 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:rounded-xl md:px-3',
-                    selected ? 'bg-secondary' : 'md:hover:bg-accent'
-                  )}
-                >
-                  <ChatAvatar person={conversation.members[0]} size={compact ? 52 : 44} />
-                  <span class="min-w-0 flex-1 border-b py-1 md:border-b-0">
-                    <span class="flex items-baseline gap-2">
-                      <span
-                        class={cn(
-                          'text-body min-w-0 flex-1 truncate md:text-sm',
-                          unreadHere ? 'font-semibold' : 'font-medium'
-                        )}
-                      >
-                        {conversationTitle(conversation)}
-                      </span>
-                      <span
-                        class={cn(
-                          'text-footnote shrink-0 tabular-nums md:text-xs',
-                          unreadHere ? 'text-primary' : 'text-muted-foreground'
-                        )}
-                      >
-                        {conversation.lastMessage
-                          ? listTimeLabel(conversation.lastMessageAtUtc)
-                          : ''}
-                      </span>
-                    </span>
-                    <span class="flex items-center gap-2">
-                      <span
-                        class={cn(
-                          'text-subheadline min-w-0 flex-1 truncate md:text-[13px]',
-                          unreadHere ? 'text-foreground' : 'text-muted-foreground'
-                        )}
-                      >
-                        {messagePreview(conversation.lastMessage)}
-                      </span>
-                      {#if unreadHere}
+              {/each}
+            </div>
+          {:else if chatStore.failed && conversations.length === 0}
+            <LoadErrorState
+              variant="empty"
+              title="Couldn’t load your chats"
+              retryLabel="Try again"
+              onRetry={() => chatStore.refresh()}
+            />
+          {:else if conversations.length === 0}
+            <EmptyState
+              icon={MessageCircle}
+              title="No chats yet"
+              hint="Pick Send to… on a song or an album, or start a new message. Songs from Spotify and YouTube can be shared straight into MusicHoarder too."
+              action={{ label: 'New message', onclick: newMessage }}
+            />
+          {:else}
+            <ul class="flex flex-col md:gap-0.5" aria-label="Conversations">
+              {#each conversations as conversation (conversation.id)}
+                {@const selected = conversation.id === conversationId}
+                {@const unreadHere = conversation.unreadCount > 0}
+                <li>
+                  <a
+                    href={`/chats/${conversation.id}`}
+                    aria-current={selected ? 'page' : undefined}
+                    class={cn(
+                      'focus-visible:ring-ring flex items-center gap-3 px-4 py-2.5 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:rounded-xl md:px-3',
+                      selected ? 'bg-secondary' : 'md:hover:bg-accent'
+                    )}
+                  >
+                    <ChatAvatar person={conversation.members[0]} size={compact ? 52 : 44} />
+                    <span class="min-w-0 flex-1 border-b py-1 md:border-b-0">
+                      <span class="flex items-baseline gap-2">
                         <span
-                          class="bg-primary text-primary-foreground text-caption-2 grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 font-semibold tabular-nums"
-                          aria-label={`${conversation.unreadCount} unread`}
+                          class={cn(
+                            'text-body min-w-0 flex-1 truncate md:text-sm',
+                            unreadHere ? 'font-semibold' : 'font-medium'
+                          )}
                         >
-                          {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+                          {conversationTitle(conversation)}
                         </span>
-                      {/if}
+                        <span
+                          class={cn(
+                            'text-footnote shrink-0 tabular-nums md:text-xs',
+                            unreadHere ? 'text-primary' : 'text-muted-foreground'
+                          )}
+                        >
+                          {conversation.lastMessage
+                            ? listTimeLabel(conversation.lastMessageAtUtc)
+                            : ''}
+                        </span>
+                      </span>
+                      <span class="flex items-center gap-2">
+                        <span
+                          class={cn(
+                            'text-subheadline min-w-0 flex-1 truncate md:text-[13px]',
+                            unreadHere ? 'text-foreground' : 'text-muted-foreground'
+                          )}
+                        >
+                          {messagePreview(conversation.lastMessage)}
+                        </span>
+                        {#if unreadHere}
+                          <span
+                            class="bg-primary text-primary-foreground text-caption-2 grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 font-semibold tabular-nums"
+                            aria-label={`${conversation.unreadCount} unread`}
+                          >
+                            {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+                          </span>
+                        {/if}
+                      </span>
                     </span>
-                  </span>
-                </a>
-              </li>
-            {/each}
-          </ul>
-        {/if}
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
       {/if}
     </div>
   </div>

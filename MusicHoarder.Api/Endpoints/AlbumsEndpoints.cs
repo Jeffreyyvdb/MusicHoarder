@@ -178,20 +178,7 @@ public static class AlbumsEndpoints
 
         // Sort in memory to match GET /songs (InvariantCulture + deterministic Id tie-break)
         // without paying for an unindexed 5-column COALESCE sort in PostgreSQL.
-        var names = StringComparer.InvariantCulture;
-        songs.Sort((a, b) =>
-        {
-            var cmp = names.Compare(a.Artist ?? string.Empty, b.Artist ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Album ?? string.Empty, b.Album ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = (a.TrackNumber ?? 0).CompareTo(b.TrackNumber ?? 0);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Title ?? string.Empty, b.Title ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.FileName, b.FileName);
-            return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
-        });
+        SongListOrdering.SortInPlace(songs, s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id));
 
         var saveDates = await SpotifySaveDates.LoadAsync(db, ct);
 

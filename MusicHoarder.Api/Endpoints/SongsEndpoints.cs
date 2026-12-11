@@ -469,20 +469,7 @@ public static class SongsEndpoints
         // 10k+ wide tuples spends ~150ms sorting in Postgres. InvariantCulture matches the
         // locale-aware alphabetical ordering used by AlbumProjection.Names, and Id provides a
         // deterministic final tie-breaker since List.Sort is unstable and SQL returns unordered rows.
-        var names = StringComparer.InvariantCulture;
-        songs.Sort((a, b) =>
-        {
-            var cmp = names.Compare(a.Artist ?? string.Empty, b.Artist ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Album ?? string.Empty, b.Album ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = (a.TrackNumber ?? 0).CompareTo(b.TrackNumber ?? 0);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Title ?? string.Empty, b.Title ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.FileName, b.FileName);
-            return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
-        });
+        SongListOrdering.SortInPlace(songs, s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id));
 
         var projected = songs.Select(s =>
         {
