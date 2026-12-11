@@ -256,7 +256,7 @@
             {g.members.length} copies
           </span>
           {#if g.confidence === 'suspected'}
-            <Badge variant="warning" glass={false}>Suspected</Badge>
+            <Badge variant="warning">Suspected</Badge>
           {/if}
         </div>
       {/snippet}

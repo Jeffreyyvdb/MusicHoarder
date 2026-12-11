@@ -24,6 +24,8 @@
     issueLabel
   } from '#lib/quality-ui.ts';
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -191,8 +193,10 @@
   const reviewHref = $derived(row ? `/track/${row.songId}` : '#');
   const writeLabel = $derived(bucket === 'flagged' ? 'Will write to' : 'Current write');
 
+  const canRegrade = $derived(isAdmin(page.data.user));
+
   async function onRegrade() {
-    if (!row) return;
+    if (!row || !canRegrade) return;
     regradeBusy = true;
     try {
       const r = await gradeSong(row.songId);
@@ -409,24 +413,24 @@
   {/if}
 {/snippet}
 
+{#snippet regradeAction()}
+  <Button onclick={onRegrade} disabled={regradeBusy} class="rounded-full">
+    {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
+        aria-hidden="true"
+      />{/if}
+    <span class="max-md:sr-only">Re-grade</span>
+  </Button>
+{/snippet}
+
 {#if layout === 'page'}
   <PageToolbarV2
     title={row ? cleanDisplayName(title) || 'Track' : 'Track'}
     meta={position}
     largeTitle={false}
     {back}
+    actions={row && canRegrade ? regradeAction : undefined}
     grouped
   >
-    {#snippet actions()}
-      {#if row}
-        <Button onclick={onRegrade} disabled={regradeBusy} class="rounded-full">
-          {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-              aria-hidden="true"
-            />{/if}
-          <span class="max-md:sr-only">Re-grade</span>
-        </Button>
-      {/if}
-    {/snippet}
     {#snippet more()}
       {#if row}
         <DropdownMenu.Item onSelect={onCopy}>
@@ -505,17 +509,19 @@
         >
           <ExternalLink aria-hidden="true" /> Open in review
         </Button>
-        <Button
-          size="sm"
-          class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
-          disabled={regradeBusy}
-          onclick={onRegrade}
-        >
-          {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-              aria-hidden="true"
-            />{/if}
-          Re-grade
-        </Button>
+        {#if canRegrade}
+          <Button
+            size="sm"
+            class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
+            disabled={regradeBusy}
+            onclick={onRegrade}
+          >
+            {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
+                aria-hidden="true"
+              />{/if}
+            Re-grade
+          </Button>
+        {/if}
       </div>
     {/if}
   </div>

@@ -161,6 +161,114 @@ public class PushDeviceEndpointsTests
         Assert.Equal(("test", "/chats"), (sent.Notification.Type, sent.Notification.Url));
     }
 
+    [Fact]
+    public async Task Web_push_subscriptions_are_capped_per_user_by_evicting_the_oldest()
+    {
+        var options = TestChat.NewOptions();
+        var cap = PushDispatcher.MaxSubscriptionsPerUser;
+        await Subscribe(options, Friend, "https://fcm.googleapis.com/fcm/send/friend");
+
+        for (var i = 1; i <= cap + 5; i++)
+        {
+            var outcome = await Subscribe(options, Owner, $"https://fcm.googleapis.com/fcm/send/sub-{i:D2}");
+            Assert.Equal(StatusCodes.Status204NoContent, outcome.Status);
+        }
+
+        // Re-registering an existing endpoint at the cap remains idempotent without evicting another row.
+        var existingEndpoint = $"https://fcm.googleapis.com/fcm/send/sub-{cap + 5:D2}";
+        var refresh = await Subscribe(options, Owner, existingEndpoint);
+        Assert.Equal(StatusCodes.Status204NoContent, refresh.Status);
+
+        await using var check = TestChat.Db(options);
+        var ownerSubs = await check.WebPushSubscriptions.Where(s => s.UserId == Owner.Id).OrderBy(s => s.Id).ToListAsync();
+        Assert.Equal(cap, ownerSubs.Count);
+        Assert.DoesNotContain(ownerSubs, s => s.Endpoint == "https://fcm.googleapis.com/fcm/send/sub-01");
+        Assert.Contains(ownerSubs, s => s.Endpoint == existingEndpoint);
+        Assert.Single(await check.WebPushSubscriptions.Where(s => s.UserId == Friend.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Apns_devices_are_capped_per_user_by_evicting_the_oldest()
+    {
+        var options = TestChat.NewOptions();
+        var cap = PushDispatcher.MaxDevicesPerUser;
+        await Register(options, Friend, DeviceToken(0), "production");
+
+        for (var i = 1; i <= cap + 5; i++)
+        {
+            var outcome = await Register(options, Owner, DeviceToken(i), "production");
+            Assert.Equal(StatusCodes.Status204NoContent, outcome.Status);
+        }
+
+        // Re-registering an existing token at the cap remains idempotent without evicting another row.
+        var latestToken = DeviceToken(cap + 5);
+        var refresh = await Register(options, Owner, latestToken, "development");
+        Assert.Equal(StatusCodes.Status204NoContent, refresh.Status);
+
+        await using var check = TestChat.Db(options);
+        var ownerDevices = await check.ApnsDevices.Where(d => d.UserId == Owner.Id).OrderBy(d => d.Id).ToListAsync();
+        Assert.Equal(cap, ownerDevices.Count);
+        Assert.DoesNotContain(ownerDevices, d => d.Token == DeviceToken(1));
+        Assert.Contains(ownerDevices, d => d.Token == latestToken && d.Environment == ApnsEnvironment.Development);
+        Assert.Single(await check.ApnsDevices.Where(d => d.UserId == Friend.Id).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("", "AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("not-base64!!!", "AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", "AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("BAQEBAQEBAQEBAQEBAQE", "AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("BAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAA")]
+    [InlineData("BAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "not-base64!!!")]
+    [InlineData("BAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "")]
+    public async Task Malformed_web_push_keys_are_refused_at_registration(string p256dh, string auth)
+    {
+        var options = TestChat.NewOptions();
+
+        var outcome = await RouteHarness.SendAsync(
+            Owner, "POST", "/api/push/subscriptions", Services(options),
+            new PushEndpoints.SubscribeRequest("https://fcm.googleapis.com/fcm/send/bad-keys", new PushEndpoints.PushKeys(p256dh, auth)));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, outcome.Status);
+        Assert.Equal("invalid_subscription", outcome.Error);
+        await using var check = TestChat.Db(options);
+        Assert.Empty(await check.WebPushSubscriptions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Rapid_test_notifications_are_rate_limited_per_user()
+    {
+        var options = TestChat.NewOptions();
+        using var limiter = new PushTestLimiter();
+        Action<IServiceCollection> services = s =>
+        {
+            Services(options, limiter: limiter)(s);
+            s.AddSingleton<IPushDispatcher>(sp => TestPush.Dispatcher(sp.GetRequiredService<MusicHoarderDbContext>()));
+        };
+
+        for (var i = 0; i < PushTestLimiter.PermitsPerMinute; i++)
+        {
+            var ok = await RouteHarness.SendAsync(Owner, "POST", "/api/push/test", services);
+            Assert.Equal(StatusCodes.Status200OK, ok.Status);
+        }
+
+        var limited = await RouteHarness.SendAsync(Owner, "POST", "/api/push/test", services);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, limited.Status);
+        Assert.Equal("push_test_rate_limited", limited.Error);
+
+        // Another user has their own bucket and is unaffected.
+        var otherUser = await RouteHarness.SendAsync(Friend, "POST", "/api/push/test", services);
+        Assert.Equal(StatusCodes.Status200OK, otherUser.Status);
+    }
+
+    private static string DeviceToken(int index) => index.ToString("x64");
+
+    private static Task<RouteOutcome> Subscribe(
+        DbContextOptions<MusicHoarderDbContext> options, CurrentUser caller, string endpoint) =>
+        RouteHarness.SendAsync(
+            caller, "POST", "/api/push/subscriptions", Services(options),
+            new PushEndpoints.SubscribeRequest(endpoint, new PushEndpoints.PushKeys(TestPush.ValidP256dh(), TestPush.ValidAuth())));
+
     private static Task<RouteOutcome> Register(
         DbContextOptions<MusicHoarderDbContext> options, CurrentUser caller, string? token, string environment) =>
         RouteHarness.SendAsync(
@@ -168,12 +276,16 @@ public class PushDeviceEndpointsTests
             new PushEndpoints.RegisterDeviceRequest(token, environment, BundleId));
 
     private static Action<IServiceCollection> Services(
-        DbContextOptions<MusicHoarderDbContext> options, bool apns = true, bool enabled = true) => services =>
+        DbContextOptions<MusicHoarderDbContext> options, bool apns = true, bool enabled = true, PushTestLimiter? limiter = null) => services =>
     {
         services.AddSingleton(_ => TestChat.Db(options));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WebPushOptions { Enabled = enabled }));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(TestPush.Apns(apns)));
         services.AddSingleton<IVapidKeyStore, NoVapidKeys>();
+        if (limiter is not null)
+            services.AddSingleton(limiter);
+        else
+            services.AddSingleton<PushTestLimiter>();
     };
 
     private sealed class NoVapidKeys : IVapidKeyStore
