@@ -897,14 +897,13 @@ public class SongMetadata
         // still builds; that time relaxation lives in LibraryBuildQuery, not this pure predicate.
         && (LyricsStatus != LyricsStatus.NotFetched || !IsReadyForLyricsFetch);
 
-    public string TrackLabel
+    public string TrackLabel => FormatTrackLabel(Artist, Title, FileName);
+
+    internal static string FormatTrackLabel(string? artist, string? title, string fileName)
     {
-        get
-        {
-            var artist = string.IsNullOrWhiteSpace(Artist) ? "<unknown-artist>" : Artist;
-            var title = string.IsNullOrWhiteSpace(Title) ? "<unknown-title>" : Title;
-            return $"{artist} - {title} [{FileName}]";
-        }
+        var displayArtist = string.IsNullOrWhiteSpace(artist) ? "<unknown-artist>" : artist;
+        var displayTitle = string.IsNullOrWhiteSpace(title) ? "<unknown-title>" : title;
+        return $"{displayArtist} - {displayTitle} [{fileName}]";
     }
 
     // --- Enrichment lifecycle ---
@@ -1769,13 +1768,17 @@ public class SongMetadata
         LyricsSyncProbeAttempts = 0;
     }
 
+    /// <summary>Normalizes a timing verdict issue the same way <see cref="ApplyLyricsSyncVerdict"/> persists it.</summary>
+    internal static string? NormalizeLyricsSyncIssue(LyricsSyncStatus status, string? issue) =>
+        status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
+            ? null
+            : Truncate(issue, MaxErrorLength);
+
     /// <summary>Records a verdict from the free (arithmetic) checks or from the AI probe.</summary>
     public void ApplyLyricsSyncVerdict(LyricsSyncStatus status, string? issue, double? confidence = null)
     {
         LyricsSyncStatus = status;
-        LyricsSyncIssue = status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
-            ? null
-            : Truncate(issue, MaxErrorLength);
+        LyricsSyncIssue = NormalizeLyricsSyncIssue(status, issue);
         LyricsSyncCheckedAtUtc = DateTime.UtcNow;
         if (confidence is not null)
             LyricsSyncConfidence = confidence;
