@@ -345,7 +345,8 @@
       {#if anyEditable}
         <GroupedList.Row
           onclick={() => void save(group)}
-          disabled={!changed || saving !== null}
+          busy={saving === group.id}
+          disabled={!changed || (saving !== null && saving !== group.id)}
           aria-label="Save {group.title}"
         >
           <span
