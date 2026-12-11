@@ -24,15 +24,22 @@ let realApiPromise: Promise<LyricsDocApi> | null = null;
 
 function loadRealApi(): Promise<LyricsDocApi> {
   if (cachedRealApi) return Promise.resolve(cachedRealApi);
-  realApiPromise ??= import('#lib/api-client.ts').then((mod) => {
-    cachedRealApi = {
-      fetchTrackLyrics: mod.fetchTrackLyrics,
-      lastFetchedTrackLyrics: mod.lastFetchedTrackLyrics,
-      recheckSongLyrics: mod.recheckSongLyrics,
-      verifyLyricsTiming: mod.verifyLyricsTiming
-    };
-    return cachedRealApi;
-  });
+  realApiPromise ??= import('#lib/api-client.ts').then(
+    (mod) => {
+      cachedRealApi = {
+        fetchTrackLyrics: mod.fetchTrackLyrics,
+        lastFetchedTrackLyrics: mod.lastFetchedTrackLyrics,
+        recheckSongLyrics: mod.recheckSongLyrics,
+        verifyLyricsTiming: mod.verifyLyricsTiming
+      };
+      return cachedRealApi;
+    },
+    (err: unknown) => {
+      // Forgotten, or "Try again" would get this same failure back until a reload.
+      realApiPromise = null;
+      throw err;
+    }
+  );
   return realApiPromise;
 }
 

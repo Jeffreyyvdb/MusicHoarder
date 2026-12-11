@@ -1742,7 +1742,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         // An instrumental window: the probe records an attempt with an inconclusive verdict, which is all the
         // probe-pass tests need to see which songs were listened to.
         public async Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
-            string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
+            string audioFilePath, double startSeconds, double lengthSeconds, string? lyrics = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
         {
             ClipCalls.Add(audioFilePath);
