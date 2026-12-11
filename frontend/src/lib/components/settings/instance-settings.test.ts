@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { InstanceSettingView } from '#lib/api-client.ts';
 import {
   changesFor,
+  dirtyGroupsFor,
   groupSettings,
   initialDrafts,
   problemsFor,
   splitErrors,
+  unsavedChangesLabel,
   type Draft
 } from './instance-settings';
 
@@ -144,5 +148,90 @@ describe('problems and errors', () => {
       'Navidrome needs a URL, user and password together.',
       'Username: Pinned.'
     ]);
+  });
+});
+
+describe('dirtyGroupsFor and unsavedChangesLabel', () => {
+  const acoustid = setting({
+    key: 'MusicEnricher:AcoustIdApiKey',
+    group: 'acoustid',
+    kind: 'secret',
+    source: 'saved',
+    hasValue: true,
+    hasSavedValue: true,
+    value: null,
+    defaultValue: null
+  });
+  const sender = setting({
+    key: 'Resend:FromAddress',
+    group: 'email',
+    kind: 'email',
+    source: 'default',
+    hasValue: false,
+    hasSavedValue: false,
+    value: '',
+    defaultValue: ''
+  });
+  const allSettings = [acoustid, sender, ...group, pinned];
+  const allGroups = groupSettings(allSettings);
+
+  it('returns no dirty groups when untouched or when only pinned fields are edited', () => {
+    const drafts = initialDrafts(allSettings);
+    expect(dirtyGroupsFor(allGroups, drafts)).toEqual([]);
+    drafts[pinned.key].text = 'http://other';
+    expect(dirtyGroupsFor(allGroups, drafts)).toEqual([]);
+  });
+
+  it('tracks edited text fields and staged secret removals across multiple groups', () => {
+    const drafts = initialDrafts(allSettings);
+    drafts[acoustid.key].clear = true;
+    drafts[sender.key].text = 'Music <noreply@example.com>';
+    drafts[model.key].text = 'other/model';
+
+    expect(dirtyGroupsFor(allGroups, drafts).map((g) => g.id)).toEqual([
+      'acoustid',
+      'email',
+      'ai-grading'
+    ]);
+  });
+
+  it('formats singular, plural, and multi-group unsaved summaries', () => {
+    expect(unsavedChangesLabel(0, 0)).toBe('');
+    expect(unsavedChangesLabel(1, 1)).toBe('1 unsaved change');
+    expect(unsavedChangesLabel(2, 1)).toBe('2 unsaved changes');
+    expect(unsavedChangesLabel(2, 2)).toBe('2 unsaved changes across 2 groups');
+    expect(unsavedChangesLabel(3, 2)).toBe('3 unsaved changes across 2 groups');
+  });
+});
+
+describe('SettingsV2 and InstanceSettingsCard draft preservation wiring', () => {
+  const here = import.meta.dirname;
+  const cardSrc = readFileSync(resolve(here, 'InstanceSettingsCard.svelte'), 'utf8');
+  const settingsSrc = readFileSync(resolve(here, '../v2/SettingsV2.svelte'), 'utf8');
+
+  it('keeps drafts strictly in memory without writing to browser storage', () => {
+    expect(cardSrc).not.toMatch(/localStorage|sessionStorage/);
+  });
+
+  it('lazy-mounts InstanceSettingsCard in a persistent hidden container and resets scroll', () => {
+    expect(settingsSrc).toContain(
+      "if (section === 'instance' && canSee('instance')) instanceMounted = true;"
+    );
+    expect(settingsSrc).toContain("{#if instanceMounted && canSee('instance')}");
+    expect(settingsSrc).toContain("class:hidden={section !== 'instance'}");
+    expect(settingsSrc).toContain('instanceScrollViewport.scrollTop = 0');
+    expect(settingsSrc).toContain("section !== 'providers' && section !== 'instance'");
+  });
+
+  it('wires unsaved indicator, sticky save bar, and navigation/unload guards', () => {
+    expect(cardSrc).toContain('data-slot="instance-sticky-save-bar"');
+    expect(cardSrc).toContain('export function discardAll()');
+    expect(cardSrc).toContain('async function saveAll()');
+    expect(settingsSrc).toContain('data-slot="unsaved-indicator"');
+    expect(settingsSrc).toContain('onbeforeunload={handleBeforeUnload}');
+    expect(settingsSrc).toContain('beforeNavigate(');
+    expect(settingsSrc).toContain('Unsaved changes');
+    expect(settingsSrc).toContain('Keep editing');
+    expect(settingsSrc).toContain('Discard changes');
   });
 });

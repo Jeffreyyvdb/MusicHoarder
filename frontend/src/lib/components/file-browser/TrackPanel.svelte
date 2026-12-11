@@ -768,6 +768,7 @@
         onToggleLyrics={pressLyrics}
         lyricsOverlay={videoLyrics}
         syncedLyrics={viewerDoc.synced}
+        secondarySynced={ai.secondarySynced}
         onPlayRequest={handlePlayToggle}
       />
     </div>

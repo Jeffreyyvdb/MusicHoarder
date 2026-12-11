@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -363,16 +364,17 @@
     <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-7 pt-2 pb-6 md:gap-8 md:pt-4">
       {#if pipelineRunning}
         <div class="px-4 md:px-7">
-          <a
+          <Button
+            variant="bordered"
             href="/pipeline"
             data-mh-live-pipeline-pill=""
-            class="border-border bg-card hover:bg-accent focus-visible:ring-ring inline-flex max-w-full items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden md:text-[13px]"
+            class="bg-card dark:bg-card hover:bg-accent h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs md:text-[13px]"
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
             ></span>
             <span class="truncate">Pipeline running</span>
             <ChevronRight class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
-          </a>
+          </Button>
         </div>
       {/if}
 

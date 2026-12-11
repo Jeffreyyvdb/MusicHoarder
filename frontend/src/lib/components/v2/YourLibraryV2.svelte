@@ -75,6 +75,7 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
 
   // Unified "Your Library" view at `/library`: pinned Liked Songs & Local Files (admin) above
   // an interleaved collection of playlists, albums, and artists with instant filtering, sorting,
@@ -199,6 +200,40 @@
     })
   );
   const queriedTotalCount = $derived(queriedPinned.length + queriedItems.length);
+
+  // Defer heavy item subtrees (Cover/PlaylistCover, long-press gesture listeners, hover Play and
+  // overflow buttons, and artistPortraitFor reactivity) until an item is within two screens of the
+  // viewport or takes focus. Every item keeps its link, title, subtitle, and art placeholder box so
+  // scroll height, scroll restoration, find-in-page, and keyboard navigation stay unchanged.
+  const FIRST_FILL = $derived(compact ? 20 : viewMode === 'grid' ? 36 : 24);
+  let itemsContainer = $state<HTMLElement | null>(null);
+  let builtKeys = $state.raw<ReadonlySet<string>>(
+    carryBuiltTiles(
+      new Set(),
+      untrack(() => queriedItems),
+      untrack(() => FIRST_FILL),
+      (item) => item.id
+    )
+  );
+  $effect(() => {
+    const container = itemsContainer;
+    const list = queriedItems;
+    const firstFill = FIRST_FILL;
+    // Before the container check: a list that emptied has no container, and must still be forgotten.
+    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, list, firstFill, (item) => item.id)));
+    if (!container) return;
+    // A new watcher per list or view-mode switch: a changed list or switched container can hold
+    // items that did not exist a moment ago.
+    const watcher = watchNearViewport(container, {
+      attribute: 'data-library-key',
+      onnear: (keys) =>
+        untrack(() => {
+          const fresh = keys.filter((key) => !builtKeys.has(key));
+          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
+        })
+    });
+    return () => watcher.destroy();
+  });
 
   const isLoading = $derived(songsStore.isLoading && !songsStore.loaded);
   const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
@@ -477,59 +512,80 @@
   {/each}
 {/snippet}
 
-{#snippet libraryListRow(item: LibraryFeedItem)}
-  {@const playable = isPlayable(item)}
+{#snippet libraryListRow(item: LibraryFeedItem, built = true, deferred = false, key?: string)}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <li
     data-library-item=""
+    data-library-key={key}
     oncontextmenu={(e) => onItemContextMenu(e, item)}
-    class="group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors"
+    class={cn(
+      'group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors',
+      deferred && 'mh-deferred-row'
+    )}
   >
     <a
       href={item.href}
       class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-xl py-2 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
     >
-      <div
-        class="flex min-w-0 flex-1 items-center gap-3.5"
-        use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
-      >
-        {#if isPinnedItem(item)}
-          {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
-        {:else}
-          {@render collectionArt(item, 'list')}
-        {/if}
-        <div class="min-w-0 flex-1">
-          <p
-            class={cn(
-              'text-body truncate md:text-[15px]',
-              isPinnedItem(item) ? 'font-semibold' : 'font-medium'
-            )}
-          >
-            {item.title}
-          </p>
+      {#if built}
+        <div
+          class="flex min-w-0 flex-1 items-center gap-3.5"
+          use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+        >
           {#if isPinnedItem(item)}
-            <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-              <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-              <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
-                {item.subtitle}
-              </span>
-              {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
-                <span
-                  class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
-                >
-                  {item.needsReviewCount} review
-                </span>
-              {/if}
-            </div>
+            {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
           {:else}
+            {@render collectionArt(item, 'list')}
+          {/if}
+          <div class="min-w-0 flex-1">
+            <p
+              class={cn(
+                'text-body truncate md:text-[15px]',
+                isPinnedItem(item) ? 'font-semibold' : 'font-medium'
+              )}
+            >
+              {item.title}
+            </p>
+            {#if isPinnedItem(item)}
+              <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
+                  {item.subtitle}
+                </span>
+                {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                  <span
+                    class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
+                  >
+                    {item.needsReviewCount} review
+                  </span>
+                {/if}
+              </div>
+            {:else}
+              <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
+                {item.subtitle}
+              </p>
+            {/if}
+          </div>
+        </div>
+      {:else}
+        <div class="flex min-w-0 flex-1 items-center gap-3.5">
+          <div
+            aria-hidden="true"
+            class={cn(
+              'bg-muted size-14 shrink-0',
+              item.kind === 'artist' ? 'rounded-full' : 'rounded-[6px]'
+            )}
+          ></div>
+          <div class="min-w-0 flex-1">
+            <p class="text-body truncate font-medium md:text-[15px]">{item.title}</p>
             <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
               {item.subtitle}
             </p>
-          {/if}
+          </div>
         </div>
-      </div>
+      {/if}
     </a>
-    {#if playable}
+    {#if built && isPlayable(item)}
       <button
         type="button"
         aria-label={`Play ${item.title}`}
@@ -546,80 +602,105 @@
         </span>
       </button>
     {/if}
-    <MoreActionsButton
-      label={`More actions for ${item.title}`}
-      expanded={menuOpen && menuItem?.id === item.id}
-      onclick={(e) => openMenuFromButton(e, item)}
-      class="relative z-10 mr-1"
-    />
+    {#if built}
+      <MoreActionsButton
+        label={`More actions for ${item.title}`}
+        expanded={menuOpen && menuItem?.id === item.id}
+        onclick={(e) => openMenuFromButton(e, item)}
+        class="relative z-10 mr-1"
+      />
+    {/if}
   </li>
 {/snippet}
 
-{#snippet libraryGridCard(item: LibraryFeedItem)}
-  {@const playable = isPlayable(item)}
+{#snippet libraryGridCard(item: LibraryFeedItem, built = true, deferred = false, key?: string)}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     data-library-item=""
+    data-library-key={key}
     oncontextmenu={(e) => onItemContextMenu(e, item)}
-    class="group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5"
+    class={cn(
+      'group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5',
+      deferred && 'mh-deferred-tile'
+    )}
   >
     <a
       href={item.href}
       class="focus-visible:ring-ring flex flex-col rounded-xl after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
     >
-      <div
-        class="flex flex-col gap-2"
-        use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
-      >
-        {#if isPinnedItem(item)}
-          <div class="relative">
-            {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
-            {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
-              <span
-                class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
+      {#if built}
+        <div
+          class="flex flex-col gap-2"
+          use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+        >
+          {#if isPinnedItem(item)}
+            <div class="relative">
+              {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
+              {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                <span
+                  class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
+                >
+                  {item.needsReviewCount} review
+                </span>
+              {/if}
+            </div>
+          {:else}
+            {@render collectionArt(item, 'grid')}
+          {/if}
+          <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
+            <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+            {#if isPinnedItem(item)}
+              <p
+                class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
               >
-                {item.needsReviewCount} review
-              </span>
+                <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                <span class="truncate">{item.subtitle}</span>
+              </p>
+            {:else}
+              <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
+                {item.subtitle}
+              </p>
             {/if}
           </div>
-        {:else}
-          {@render collectionArt(item, 'grid')}
-        {/if}
-        <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
-          <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
-          {#if isPinnedItem(item)}
-            <p
-              class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
-            >
-              <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-              <span class="truncate">{item.subtitle}</span>
-            </p>
-          {:else}
+        </div>
+      {:else}
+        <div class="flex flex-col gap-2">
+          <div
+            aria-hidden="true"
+            class={cn(
+              'bg-muted aspect-square w-full',
+              item.kind === 'artist' ? 'rounded-full' : 'rounded-[8px]'
+            )}
+          ></div>
+          <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
+            <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
             <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
               {item.subtitle}
             </p>
-          {/if}
+          </div>
         </div>
-      </div>
-    </a>
-    <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
-      <MoreActionsButton
-        label={`More actions for ${item.title}`}
-        expanded={menuOpen && menuItem?.id === item.id}
-        onclick={(e) => openMenuFromButton(e, item)}
-        class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
-      />
-      {#if playable}
-        <button
-          type="button"
-          aria-label={`Play ${item.title}`}
-          onclick={() => playItem(item)}
-          class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
-        >
-          <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
-        </button>
       {/if}
-    </div>
+    </a>
+    {#if built}
+      <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
+        <MoreActionsButton
+          label={`More actions for ${item.title}`}
+          expanded={menuOpen && menuItem?.id === item.id}
+          onclick={(e) => openMenuFromButton(e, item)}
+          class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
+        />
+        {#if isPlayable(item)}
+          <button
+            type="button"
+            aria-label={`Play ${item.title}`}
+            onclick={() => playItem(item)}
+            class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
+          >
+            <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
+          </button>
+        {/if}
+      </div>
+    {/if}
   </div>
 {/snippet}
 
@@ -767,25 +848,36 @@
         />
       {/if}
     {:else if viewMode === 'list'}
-      <ul class="-mx-2 flex flex-col">
+      <ul bind:this={itemsContainer} class="-mx-2 flex flex-col">
         {#each queriedPinned as item (item.id)}
           {@render libraryListRow(item)}
         {/each}
 
-        {#each queriedItems as item (item.id)}
-          {@render libraryListRow(item)}
+        {#each queriedItems as item, i (item.id)}
+          {@render libraryListRow(
+            item,
+            i < FIRST_FILL || builtKeys.has(item.id),
+            i >= FIRST_FILL,
+            item.id
+          )}
         {/each}
       </ul>
     {:else}
       <div
+        bind:this={itemsContainer}
         class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
       >
         {#each queriedPinned as item (item.id)}
           {@render libraryGridCard(item)}
         {/each}
 
-        {#each queriedItems as item (item.id)}
-          {@render libraryGridCard(item)}
+        {#each queriedItems as item, i (item.id)}
+          {@render libraryGridCard(
+            item,
+            i < FIRST_FILL || builtKeys.has(item.id),
+            i >= FIRST_FILL,
+            item.id
+          )}
         {/each}
       </div>
     {/if}
@@ -843,3 +935,21 @@
   actionLabel="Create"
   onsubmit={createPlaylist}
 />
+
+<style>
+  /* Below-the-fold rows and tiles skip off-screen layout/paint; older browsers keep containment. */
+  .mh-deferred-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 72px;
+  }
+  .mh-deferred-tile {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 13rem;
+  }
+  @supports not (content-visibility: auto) {
+    .mh-deferred-row,
+    .mh-deferred-tile {
+      contain: layout style paint;
+    }
+  }
+</style>

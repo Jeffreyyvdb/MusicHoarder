@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210182229_AddSongNormalizedArtistCredits";
+    public override string LastMigrationId => "20261211215944_AddProvenanceLookupIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2562,6 +2562,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("DeletedAtUtc", "LyricsStatus", "LyricsNextRecheckAfterUtc");
 
+                b.HasIndex("OwnerUserId", "AcquisitionIntent", "NormalizedAlbumKey");
+
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "AcquiredAtUtc");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "EnrichmentStatus");
@@ -3223,6 +3225,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MatchStatus");
 
                 b.HasIndex("UpdatedAtUtc");
+
+                b.HasIndex("OwnerUserId", "MatchedSongId")
+                    .HasFilter("\"Source\" = 'liked_sync' AND \"SpotifyAddedAtUtc\" IS NOT NULL AND \"MatchedSongId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Source")
                     .HasFilter("\"SpotifyAddedAtUtc\" IS NOT NULL");

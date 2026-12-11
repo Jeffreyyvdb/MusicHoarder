@@ -84,7 +84,8 @@
  *   · --accent (row hover/press, selection) · --input (field fill — a FILL, not a stroke)
  * Because they are translucent, never stack an opacity modifier on them (`bg-muted/50`,
  * `dark:bg-input/30`): the alphas multiply to nothing. Hover on a secondary fill is
- * --secondary-hover. A control that keeps a stroke uses the opaque --border.
+ * --secondary-hover. Interactive controls with strokes use the opaque --control-border, while
+ * decorative dividers keep --border.
  *
  * Text is tokens only: foreground · muted-foreground · muted-foreground-dim · destructive-text ·
  * warning-text · primary (tappable things and the now-playing title). Contrast (WCAG 2) is noted
@@ -542,11 +543,7 @@
     ::after {
       transition-duration: 0.01ms !important;
       animation-duration: 0.01ms !important;
-    }
-    .animate-spin,
-    .animate-pulse,
-    [data-loading] {
-      animation-duration: revert !important;
+      animation-iteration-count: 1 !important;
     }
     /* A crossfade between two static states is the substitute Reduce Motion asks for, not
        motion to remove. Without this the clamp turns it into a hard pop (e.g. the video backdrop
