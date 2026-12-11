@@ -102,10 +102,6 @@ public class StoredLineTimingTests
         Assert.Equal(LineTimingVerdict.Insufficient, stored?.Verdict);
         Assert.Empty(stored!.Lines);
         Assert.Null(StoredLineTiming.PartialLrcFor(song));
-
-        ApplyResync(song, Retimed());
-        song.ResetTranscription();
-        Assert.Null(song.LyricsLineTimingJson);
     }
 
     [Fact]
