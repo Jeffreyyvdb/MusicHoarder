@@ -23,6 +23,26 @@ public static class WebPushCrypto
     private static readonly byte[] NonceInfo = Encoding.ASCII.GetBytes("Content-Encoding: nonce\0");
 
     /// <summary>
+    /// Whether <paramref name="p256dh"/> is a base64url-encoded 65-byte uncompressed P-256 point
+    /// (starting with <c>0x04</c>) and <paramref name="auth"/> is a base64url-encoded 16-byte secret.
+    /// </summary>
+    public static bool IsValidSubscriptionKeys(string? p256dh, string? auth)
+    {
+        if (string.IsNullOrEmpty(p256dh) || p256dh.Length > 128 || string.IsNullOrEmpty(auth) || auth.Length > 64)
+            return false;
+        try
+        {
+            var uaPublic = WebEncoders.Base64UrlDecode(p256dh);
+            var authSecret = WebEncoders.Base64UrlDecode(auth);
+            return uaPublic.Length == 65 && uaPublic[0] == 0x04 && authSecret.Length == 16;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Encrypts <paramref name="plaintext"/> to one browser subscription, returning the request body
     /// (header + ciphertext). A fresh ephemeral key and salt every call.
     /// </summary>

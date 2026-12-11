@@ -6,7 +6,7 @@
 # so a source change runs `bun run build` and replaces the small build layer, and nothing else:
 # the runtime's node_modules layer changes only when a dependency does.
 
-FROM oven/bun:1-alpine AS deps
+FROM oven/bun:1-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 # sharing=locked: the two installs share one download cache and may start together.
@@ -15,7 +15,7 @@ RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache,sharing=locked \
 
 # Runtime dependencies only, in a stage of their own: pruning the build stage's node_modules
 # instead would run again after every source change.
-FROM oven/bun:1-alpine AS prod-deps
+FROM oven/bun:1-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS prod-deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache,sharing=locked \
@@ -34,7 +34,7 @@ ENV NODE_ENV=production
 RUN bun run build
 
 # ─────────────────────────────────────────────────────────
-FROM oven/bun:1-alpine AS runtime
+FROM oven/bun:1-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
