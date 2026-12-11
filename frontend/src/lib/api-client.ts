@@ -982,23 +982,135 @@ export function sortAlbums(albums: AlbumSummary[], key: AlbumSortKey): AlbumSumm
 // exactly what calling the key function from the comparator gave, just without redoing the work.
 
 /**
+ * Shared 32-bit Murmur3-finalized djb2 hash used by {@link seededOrder} and
+ * {@link topKSeededOrder}.
+ */
+function seededHash(s: string): number {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
  * A seeded "random" order that stays stable across silent background refetches and back
  * navigations: hashing the seed before each item's key and running a 32-bit Murmur3 finalizer
  * ensures consecutive seeds (such as adjacent calendar days) and prefix-sharing keys produce
  * independent shuffles while staying deterministic for the same seed.
  */
 export function seededOrder<T>(items: readonly T[], keyOf: (item: T) => string, seed: string): T[] {
-  const hash = (s: string): number => {
-    let h = 5381;
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-    return (h ^ (h >>> 16)) >>> 0;
-  };
   return items
-    .map((item) => ({ item, k: hash(`${seed}\0${keyOf(item)}`) }))
+    .map((item) => ({ item, k: seededHash(`${seed}\0${keyOf(item)}`) }))
     .sort((a, b) => a.k - b.k)
     .map((d) => d.item);
+}
+
+/**
+ * Bounded top-K equivalent of `seededOrder(items, keyOf, seed).slice(0, limit)`.
+ * Preserves exact hash order and stable tie-breaking (earlier input index wins) in O(N) average
+ * time without allocating or sorting the full array.
+ */
+export function topKSeededOrder<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  seed: string,
+  limit: number
+): T[] {
+  if (limit <= 0 || items.length === 0) return [];
+  const top: { item: T; k: number }[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const k = seededHash(`${seed}\0${keyOf(item)}`);
+    if (top.length === limit && k >= top[limit - 1].k) continue;
+    let pos = top.length;
+    while (pos > 0 && k < top[pos - 1].k) pos--;
+    if (top.length < limit) {
+      top.splice(pos, 0, { item, k });
+    } else {
+      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = { item, k };
+    }
+  }
+  return top.map((d) => d.item);
+}
+
+/**
+ * Bounded top-K equivalent of `sortAlbumsByRecency(albums.filter(predicate)).slice(0, limit)`.
+ * Preserves exact `addedAtUtc` descending order, artist-then-title tie-breaking, and input-order
+ * stability without sorting the entire album list.
+ */
+export function topAlbumsByRecency(
+  albums: readonly AlbumSummary[],
+  limit: number,
+  predicate?: (album: AlbumSummary) => boolean
+): AlbumSummary[] {
+  if (limit <= 0 || albums.length === 0) return [];
+  const top: { album: AlbumSummary; added: number }[] = [];
+  const compare = (
+    a: { album: AlbumSummary; added: number },
+    b: { album: AlbumSummary; added: number }
+  ): number => b.added - a.added || byArtistThenTitle(a.album, b.album);
+
+  for (let i = 0; i < albums.length; i++) {
+    const album = albums[i];
+    if (predicate && !predicate(album)) continue;
+    const added = album.addedAtUtc ? Date.parse(album.addedAtUtc) : 0;
+    if (top.length === limit) {
+      const worst = top[limit - 1];
+      if (added < worst.added) continue;
+      if (added === worst.added && byArtistThenTitle(album, worst.album) >= 0) continue;
+      if (Number.isNaN(added) && compare({ album, added }, worst) >= 0) continue;
+    }
+    const entry = { album, added };
+    let pos = top.length;
+    while (pos > 0 && compare(entry, top[pos - 1]) < 0) pos--;
+    if (top.length < limit) {
+      top.splice(pos, 0, entry);
+    } else {
+      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = entry;
+    }
+  }
+  return top.map((d) => d.album);
+}
+
+type SongLikedAtReader = (song: ApiSong) => string | null | undefined;
+
+/**
+ * Server-fetched liked timestamp reader for building base shelf indexes before live
+ * `likeOverrides` are layered on top.
+ */
+export const baseSongLikedAt: SongLikedAtReader = (song) => song.likedAtUtc;
+
+/**
+ * Bounded top-K equivalent of
+ * `sortSongsByRecentlyLiked(songs.filter((s) => Boolean(likedAtOf(s))), likedAtOf).slice(0, limit)`.
+ * Preserves exact descending timestamp order and input-order stability on ties.
+ */
+export function topSongsByRecentlyLiked(
+  songs: readonly ApiSong[],
+  limit: number,
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): ApiSong[] {
+  if (limit <= 0 || songs.length === 0) return [];
+  const top: { song: ApiSong; at: number }[] = [];
+  for (let i = 0; i < songs.length; i++) {
+    const song = songs[i];
+    const likedAt = likedAtOf(song);
+    if (!likedAt) continue;
+    const at = Date.parse(likedAt);
+    if (top.length === limit && !(at > top[limit - 1].at)) continue;
+    let pos = top.length;
+    while (pos > 0 && at > top[pos - 1].at) pos--;
+    if (top.length < limit) {
+      top.splice(pos, 0, { song, at });
+    } else {
+      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = { song, at };
+    }
+  }
+  return top.map((d) => d.song);
 }
 
 /** Most recent `lastPlayedAtUtc` across an album's songs, epoch ms (0 = never played). */

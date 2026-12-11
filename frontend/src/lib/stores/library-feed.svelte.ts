@@ -4,6 +4,7 @@ import {
   buildLibraryPinned,
   type LibraryCollectionItem,
   type LibraryFeed,
+  type LibraryFeedBase,
   type LibraryPinnedItem
 } from '#lib/library-feed.ts';
 import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -18,7 +19,10 @@ import { songsStore } from '#lib/stores/songs.svelte.ts';
  * - track plays update only the indexed collection items in O(|playStats|) without rebuilding
  *   `base` or invalidating `pinned`.
  */
-function createLibraryFeedSlice(isAdmin: boolean): LibraryFeed {
+function createLibraryFeedSlice(isAdmin: boolean): {
+  feed: LibraryFeed;
+  readonly base: LibraryFeedBase;
+} {
   const base = $derived(
     buildLibraryFeedBase({
       isAdmin,
@@ -35,23 +39,28 @@ function createLibraryFeedSlice(isAdmin: boolean): LibraryFeed {
   const pinned = $derived(buildLibraryPinned(base, likedCount));
 
   return {
-    get pinned(): LibraryPinnedItem[] {
-      return pinned;
+    feed: {
+      get pinned(): LibraryPinnedItem[] {
+        return pinned;
+      },
+      get items(): LibraryCollectionItem[] {
+        return items;
+      },
+      get localTrackCount(): number {
+        return base.localTrackCount;
+      },
+      get localNeedsReviewCount(): number {
+        return base.localNeedsReviewCount;
+      },
+      get likedCount(): number {
+        return likedCount;
+      },
+      get hasSynced(): boolean {
+        return base.hasSynced;
+      }
     },
-    get items(): LibraryCollectionItem[] {
-      return items;
-    },
-    get localTrackCount(): number {
-      return base.localTrackCount;
-    },
-    get localNeedsReviewCount(): number {
-      return base.localNeedsReviewCount;
-    },
-    get likedCount(): number {
-      return likedCount;
-    },
-    get hasSynced(): boolean {
-      return base.hasSynced;
+    get base(): LibraryFeedBase {
+      return base;
     }
   };
 }
@@ -67,7 +76,12 @@ class LibraryFeedStore {
   #member = createLibraryFeedSlice(false);
 
   feedFor(isAdmin: boolean): LibraryFeed {
-    return isAdmin ? this.#admin : this.#member;
+    return (isAdmin ? this.#admin : this.#member).feed;
+  }
+
+  /** Structural base of the feed, unaffected by live play-stat overlays or standard likes. */
+  baseFor(isAdmin: boolean): LibraryFeedBase {
+    return (isAdmin ? this.#admin : this.#member).base;
   }
 }
 

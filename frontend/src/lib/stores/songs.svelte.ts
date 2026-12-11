@@ -624,6 +624,10 @@ export const songsStore = {
   get playsShown() {
     return playStats;
   },
+  /** Changes whenever a local like override is applied or cleared; for O(|likeOverrides|) overlays. */
+  get likeOverrides() {
+    return likeOverrides;
+  },
   /** The library's album cards: built songs only, folder-split albums folded together. */
   get albums() {
     return albums;
