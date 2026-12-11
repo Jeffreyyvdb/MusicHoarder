@@ -44,6 +44,17 @@ describe('modal sheet forms and chat composer accessibility contracts', () => {
     expect(source).toContain('aria-describedby={noteHintId}');
   });
 
+  it('ReportDownloadSheet wires radioGroup keyboard handling, roving tabindex, and busy disabling without display:contents', () => {
+    const source = readComponent('v2/ReportDownloadSheet.svelte');
+
+    expect(source).toContain("from '#lib/components/review/radio-group.ts'");
+    expect(source).toContain('role="radiogroup"');
+    expect(source).toContain('use:radioGroup');
+    expect(source).toContain('tabindex={radioTabIndex(index, selectedIndex)}');
+    expect(source).toContain('disabled={busy}');
+    expect(source).not.toMatch(/role="radiogroup"[^>]*class="contents"/);
+  });
+
   it('ChatThread uses ChatComposerField and gives the compact glass form a focus-visible ring', () => {
     const source = readComponent('chat/ChatThread.svelte');
 

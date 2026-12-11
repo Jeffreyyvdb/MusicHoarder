@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { SpotifyApiPlaylist } from '#lib/api-client.ts';
   import { ListMusic, Plus, Loader2 } from '@lucide/svelte';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // One Spotify playlist in the grid — the same cover tile as Discover's: the art with the title
   // and meta under it, no card. The tile opens the playlist (a link to its own page); the corner
@@ -61,6 +63,7 @@
       disabled={isAdding}
       onclick={() => onAddToWishlist?.()}
       class="focus-visible:ring-ring/50 absolute top-1.5 right-1.5 grid size-8 place-items-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur-md transition-[background-color,transform] duration-150 after:absolute after:-inset-1.5 hover:bg-black/65 focus-visible:ring-3 focus-visible:outline-hidden active:scale-[0.94] disabled:opacity-60"
+      {@attach glassSurface(chromeGlass)}
     >
       {#if isAdding}
         <Loader2 class="size-4 animate-spin" aria-hidden="true" />
