@@ -188,7 +188,8 @@
   />
 
   {#if load.state.status === 'loading'}
-    <div aria-busy="true" aria-label="Loading album">
+    <div role="status" aria-busy="true">
+      <span class="sr-only">Loading album</span>
       <div
         class="flex flex-col items-center px-4 pt-2 md:flex-row md:items-end md:gap-7 md:px-7"
         aria-hidden="true"

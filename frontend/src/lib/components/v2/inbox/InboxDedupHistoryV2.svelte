@@ -91,7 +91,7 @@
     data-queue-root=""
     tabindex={-1}
     class="focus-visible:ring-ring rounded-xl focus-visible:ring-2 focus-visible:outline-hidden"
-    header="Recent dedup actions"
+    header="Recent cleanup actions"
   >
     {#if loadError}
       <LoadErrorState

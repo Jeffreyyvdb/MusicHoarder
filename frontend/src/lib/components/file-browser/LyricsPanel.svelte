@@ -486,7 +486,9 @@
                   // on the dimmed cover; on the share page 3.97:1 light, both over the 3:1 large-bold
                   // floor). Static lyrics (no tracking) read at full contrast.
                   theater && isActive && 'text-foreground',
-                  theater && (isPast || isFuture) && 'text-foreground/55',
+                  theater &&
+                    (isPast || isFuture) &&
+                    'text-foreground/55 contrast-more:text-foreground/70',
                   theater && !isTracking && 'text-foreground',
                   seekable &&
                     (theater

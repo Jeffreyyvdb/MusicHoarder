@@ -6,6 +6,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { prefersReducedMotion } from '#lib/motion.ts';
@@ -290,7 +291,7 @@
   />
 {:else if !data}
   <div class="flex justify-center py-12">
-    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-label="Loading" />
+    <Spinner class="text-muted-foreground size-6" />
   </div>
 {:else}
   <div

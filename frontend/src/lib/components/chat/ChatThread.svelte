@@ -38,7 +38,7 @@
   import { cn } from '#lib/utils.ts';
   import ChatComposerField from './ChatComposerField.svelte';
   import ChatMessageView from './ChatMessageView.svelte';
-  import { createChatThreadActions } from './chat-thread-actions.ts';
+  import { createChatThreadActions, createShowMessage } from './chat-thread-actions.ts';
 
   // One conversation: its messages, oldest at the top, and the composer.
   //
@@ -244,28 +244,27 @@
 
   const messageElementId = (id: number) => `chat-message-${id}`;
 
-  /** Scroll to the message a quote stands for, loading earlier pages until it is there. */
-  async function showMessage(id: number) {
-    const threadId = conversationId;
-    const target = () => document.getElementById(messageElementId(id));
-    for (let pages = 0; !target() && pages < 20; pages++) {
-      if (!hasMore) break;
-      await loadOlder();
-      await tick();
-      if (threadId !== conversationId) return;
+  /** Scroll to, focus, and announce the message a quote stands for, loading earlier pages until it is there. */
+  const showMessage = createShowMessage({
+    getConversationId: () => conversationId,
+    getMessages: () => messages,
+    getHasMore: () => hasMore,
+    getTitle: () => title,
+    loadOlder,
+    waitTick: tick,
+    getTargetElement: (id) => document.getElementById(messageElementId(id)),
+    prefersReducedMotion,
+    getHighlightId: () => highlightId,
+    setHighlightId: (next) => {
+      highlightId = next;
+    },
+    toastError: (message) => {
+      toast.error(message);
+    },
+    announce: (message, options) => {
+      liveAnnouncer.announce(message, options);
     }
-    if (threadId !== conversationId) return;
-    const el = target();
-    if (!el) {
-      toast.error('That message is no longer here.');
-      return;
-    }
-    el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-    highlightId = id;
-    setTimeout(() => {
-      if (highlightId === id) highlightId = null;
-    }, 1200);
-  }
+  });
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && replyTo) {
@@ -475,7 +474,11 @@
                 {dayLabel(message.createdAtUtc)}
               </li>
             {/if}
-            <li id={messageElementId(message.id)}>
+            <li
+              id={messageElementId(message.id)}
+              tabindex="-1"
+              class="focus-visible:ring-ring rounded-2xl focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+            >
               <ChatMessageView
                 {message}
                 senderName={title}

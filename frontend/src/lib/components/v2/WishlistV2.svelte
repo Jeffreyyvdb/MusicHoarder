@@ -147,7 +147,7 @@
     wishlistCountLabel
   } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
-  import { createWishlistItemsLoader } from './wishlist-items-loader.ts';
+  import { createWishlistItemsLoader, type WishlistPageSource } from './wishlist-items-loader.ts';
 
   type Filter = WishlistItemStatus | 'All';
 
@@ -180,6 +180,7 @@
   let sources = $state<WishlistSource[]>([]);
   let items = $state<WishlistItem[]>([]);
   let total = $state(0);
+  let serverFailedCount = $state(0);
   // Album completion's queue, kept apart from the list you curated. Collapsed by default: it's
   // machinery you occasionally want to inspect, not something to scroll past every visit.
   // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
@@ -189,6 +190,10 @@
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
+  let loadingMoreUser = $state(false);
+  let loadingMoreAlbumFill = $state(false);
+  let loadMoreUserError = $state<string | null>(null);
+  let loadMoreAlbumFillError = $state<string | null>(null);
   let statusFilter = $state<Filter>('All');
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -345,6 +350,10 @@
   const wishlistLoader = createWishlistItemsLoader<Filter>({
     getFilter: () => statusFilter,
     isAdmin: () => admin,
+    getItems: () => items,
+    getTotal: () => total,
+    getAlbumFillItems: () => albumFillItems,
+    getAlbumFillTotal: () => albumFillTotal,
     fetchPage: fetchWishlist,
     hasRequestsInFlight,
     isPermissionError,
@@ -355,9 +364,18 @@
       error = nextError;
       errorIsPermission = isPermission;
     },
+    onLoadingMoreChange: (source, next) => {
+      if (source === 'user') loadingMoreUser = next;
+      else loadingMoreAlbumFill = next;
+    },
+    onLoadMoreErrorChange: (source, nextError) => {
+      if (source === 'user') loadMoreUserError = nextError;
+      else loadMoreAlbumFillError = nextError;
+    },
     onSuccess: (result, activeFilter, quiet, announceFilter) => {
       items = result.items;
       total = result.total;
+      serverFailedCount = result.failedCount;
       albumFillItems = result.albumFillItems;
       albumFillTotal = result.albumFillTotal;
       unfilteredInFlight = result.hasOutstanding ?? false;
@@ -374,6 +392,16 @@
           ),
           { politeness: 'polite', channel: 'wishlist-filter' }
         );
+      }
+    },
+    onAppendPage: (source, nextItems, nextTotal, nextFailedCount) => {
+      if (source === 'user') {
+        items = nextItems;
+        total = nextTotal;
+        if (nextFailedCount != null) serverFailedCount = nextFailedCount;
+      } else {
+        albumFillItems = nextItems;
+        albumFillTotal = nextTotal;
       }
     },
     onErrorAnnounce: (message) => {
@@ -526,6 +554,9 @@
       if (items.some((i) => i.id === item.id)) {
         items = items.filter((i) => i.id !== item.id);
         total = Math.max(0, total - 1);
+        if (item.status === 'Failed' || item.status === 'NotFound') {
+          serverFailedCount = Math.max(0, serverFailedCount - 1);
+        }
       }
       if (albumFillItems.some((i) => i.id === item.id)) {
         albumFillItems = albumFillItems.filter((i) => i.id !== item.id);
@@ -683,12 +714,16 @@
   );
 
   // The subtitle is the list's status summary: how many items this view holds, how many failed
-  // (failed and not found, as Retry failed treats them — counted only when the whole list is
-  // loaded, so the number is never short), then what the downloader is doing.
+  // (failed and not found, as Retry failed treats them — counted server-side so lists larger than
+  // one page still report the full count, adjusted for pending undoable removals), then what the
+  // downloader is doing.
+  const pendingFailedRemovals = $derived(
+    items.filter(
+      (i) => pendingRemoval.has(i.id) && (i.status === 'Failed' || i.status === 'NotFound')
+    ).length
+  );
   const failedCount = $derived(
-    statusFilter === 'All' && items.length >= total
-      ? visibleItems.filter((i) => i.status === 'Failed' || i.status === 'NotFound').length
-      : 0
+    statusFilter === 'All' ? Math.max(0, serverFailedCount - pendingFailedRemovals) : 0
   );
   const meta = $derived.by(() => {
     // Nothing until the list has loaded: "0 queued" over a spinner is not a status.
@@ -703,6 +738,40 @@
     return parts.join(' · ');
   });
 </script>
+
+{#snippet loadMoreRow(
+  source: WishlistPageSource,
+  shown: number,
+  rowTotal: number,
+  busy: boolean,
+  rowError: string | null
+)}
+  <GroupedList.Row
+    class="md:px-7"
+    onclick={() => wishlistLoader.loadMore(source)}
+    {busy}
+    value="Showing {shown.toLocaleString()} of {rowTotal.toLocaleString()}"
+  >
+    <span
+      class={cn(
+        'text-body flex items-center gap-2 font-medium md:text-sm',
+        busy ? 'text-muted-foreground' : 'text-primary'
+      )}
+    >
+      {#if busy}
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+        Loading…
+      {:else}
+        Load more
+      {/if}
+    </span>
+    {#if rowError}
+      <span role="alert" class="text-footnote text-destructive-text mt-0.5 md:text-xs">
+        {rowError} — Try again
+      </span>
+    {/if}
+  </GroupedList.Row>
+{/snippet}
 
 {#snippet sectionHeader(title: string, count?: number, first = false)}
   <h2
@@ -921,6 +990,15 @@
             {@render itemRow(item)}
           {/each}
         </ul>
+        {#if items.length < total}
+          {@render loadMoreRow(
+            'user',
+            visibleItems.length,
+            visibleTotal,
+            loadingMoreUser,
+            loadMoreUserError
+          )}
+        {/if}
       {/if}
 
       <!-- Deliberately outside the "you have items" branch: turning album completion on for the
@@ -953,6 +1031,15 @@
                 {@render itemRow(item)}
               {/each}
             </ul>
+            {#if albumFillItems.length < albumFillTotal}
+              {@render loadMoreRow(
+                'albumfill',
+                visibleAlbumFill.length,
+                visibleAlbumFillTotal,
+                loadingMoreAlbumFill,
+                loadMoreAlbumFillError
+              )}
+            {/if}
           {/if}
         </div>
       {/if}

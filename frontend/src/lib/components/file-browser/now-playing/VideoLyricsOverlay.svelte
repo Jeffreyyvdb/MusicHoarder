@@ -54,7 +54,7 @@
 
 {#if isLoading}
   <div
-    class="flex items-center justify-center gap-2 text-sm text-white/85 [text-shadow:0_2px_8px_#000] sm:text-base"
+    class="flex items-center justify-center gap-2 text-sm text-white/90 [text-shadow:0_2px_8px_#000] sm:text-base"
     role="status"
   >
     <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
@@ -66,12 +66,12 @@
     role="alert"
   >
     <p class="flex items-center justify-center gap-1.5">
-      <AlertCircle class="size-4 shrink-0 text-white/80" aria-hidden="true" />
+      <AlertCircle class="size-4 shrink-0 text-white/90" aria-hidden="true" />
       <span>Couldn’t load lyrics.</span>
     </p>
     <button
       type="button"
-      class="pointer-events-auto inline-flex h-9 items-center justify-center rounded-full bg-white/15 px-4 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/25 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-hidden pointer-coarse:h-11"
+      class="pointer-events-auto inline-flex h-9 items-center justify-center rounded-full border border-white/60 bg-white/15 px-4 text-sm font-medium text-white transition-colors hover:bg-white/25 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-hidden pointer-coarse:h-11"
       data-drag-ignore
       onclick={handleRetry}
     >
@@ -87,7 +87,7 @@
     </p>
     {#if secondaryText}
       <p
-        class="mt-2 text-center text-base text-balance text-white/80 [text-shadow:0_2px_8px_#000] sm:text-xl"
+        class="mt-2 text-center text-base text-balance text-white/90 [text-shadow:0_2px_8px_#000] sm:text-xl"
       >
         {secondaryText}
       </p>
@@ -104,10 +104,10 @@
     data-drag-ignore
   >
     {plainText}
-    {#if secondaryPlain}<p class="mt-3 text-white/80">{secondaryPlain}</p>{/if}
+    {#if secondaryPlain}<p class="mt-3 text-white/90">{secondaryPlain}</p>{/if}
   </div>
 {:else}
-  <p class="text-center text-sm text-white/80 [text-shadow:0_2px_8px_#000] sm:text-base">
+  <p class="text-center text-sm text-white/90 [text-shadow:0_2px_8px_#000] sm:text-base">
     No lyrics available for this song.
   </p>
 {/if}
