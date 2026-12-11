@@ -59,7 +59,7 @@
   </span>
   <span class="text-subheadline text-muted-foreground flex min-w-0 items-center gap-1.5 md:text-xs">
     {#if needsReview}
-      <Badge variant="warning" class="shrink-0">Review</Badge>
+      <Badge variant="warning" glass={false} class="shrink-0">Review</Badge>
     {/if}
     {#if liked}
       <Heart
