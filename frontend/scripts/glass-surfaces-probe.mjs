@@ -125,13 +125,6 @@ async function dragQueueRow(page) {
  */
 const SCENARIOS = [
   {
-    name: 'landing',
-    path: '/',
-    size: DESKTOP,
-    signedIn: false,
-    surfaces: [{ name: 'landing-nav', selector: 'header.sticky' }]
-  },
-  {
     name: 'desktop-tracks',
     path: '/tracks',
     size: DESKTOP,
@@ -199,7 +192,6 @@ const SCENARIOS = [
       { name: 'discover-card-action', selector: '[data-fixture="discover-card"] button' },
       { name: 'spotify-card-action', selector: '[data-fixture="spotify-card"] button' },
       { name: 'lyrics-retry', selector: '[data-fixture="lyrics-overlay"] button' },
-      { name: 'theme-toggle', selector: '[data-fixture="theme-toggle"] button' },
       { name: 'decision-bar', selector: '[role="toolbar"][aria-label="Review decision"]' }
     ]
   },

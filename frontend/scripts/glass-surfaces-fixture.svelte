@@ -3,7 +3,6 @@
   import PlaylistCard from '#lib/components/spotify/PlaylistCard.svelte';
   import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
   import InboxDecisionBar from '#lib/components/v2/inbox/InboxDecisionBar.svelte';
-  import ThemeToggle from '#lib/components/ThemeToggle.svelte';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
 
@@ -52,10 +51,6 @@
 
   <div data-fixture="lyrics-overlay" class="mt-8 max-w-md bg-black/40 p-6 text-center">
     <VideoLyricsOverlay {doc} currentTimeMs={null} error />
-  </div>
-
-  <div data-fixture="theme-toggle" class="mt-6 flex justify-center">
-    <ThemeToggle variant="outline" />
   </div>
 
   <div class="mt-8 flex justify-center">
