@@ -63,7 +63,7 @@
   import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
-  import { canChangeServer, changeServer } from '#lib/native/shell.ts';
+  import { canChangeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
@@ -85,9 +85,11 @@
     close: () => void;
     /** Hand off to the storage breakdown dialog (the container closes, the dialog opens). */
     onstorage: () => void;
+    /** Hand off to the change-server dialog (the container closes, the dialog opens). */
+    onchangeserver: () => void;
   };
 
-  const { presentation, close, onstorage }: Props = $props();
+  const { presentation, close, onstorage, onchangeserver }: Props = $props();
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
@@ -407,6 +409,15 @@
           label="Settings"
           chevron
         />
+        {#if serverChangeable}
+          <GroupedList.Row
+            onclick={onchangeserver}
+            icon={Server}
+            label="Change server"
+            sublabel={serverHost}
+            chevron
+          />
+        {/if}
         {#if looping.active}
           <GroupedList.Row onclick={reportProblem} icon={Bug} label="Report a problem" />
         {/if}
@@ -431,14 +442,6 @@
 
       <div class="flex flex-col gap-1">
         <GroupedList.Section>
-          {#if serverChangeable}
-            <GroupedList.Row
-              onclick={() => void changeServer()}
-              icon={Server}
-              label="Change server"
-              sublabel={serverHost}
-            />
-          {/if}
           <GroupedList.Row onclick={signOut} label="Sign out" destructive />
         </GroupedList.Section>
         {@render versionLine()}
@@ -600,12 +603,13 @@
       {/if}
     {/if}
 
-    <DropdownMenu.Separator />
     {#if serverChangeable}
-      <DropdownMenu.Item onSelect={() => void changeServer()}>
+      <DropdownMenu.Item onSelect={onchangeserver}>
         <Server /> Change server
       </DropdownMenu.Item>
     {/if}
+
+    <DropdownMenu.Separator />
     <DropdownMenu.Item variant="destructive" onSelect={signOut}>
       <LogOut /> Sign out
     </DropdownMenu.Item>
