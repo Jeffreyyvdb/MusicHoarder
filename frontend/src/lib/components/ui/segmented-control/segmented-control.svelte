@@ -15,6 +15,7 @@
 <script lang="ts" generics="T extends string">
   import { untrack } from 'svelte';
   import { cn } from '#lib/utils.js';
+  import { glassControlsOn, glassSegments } from '#lib/glass/glass-controls.svelte.ts';
   import { findTablistWiringWarning, segmentedPanelId, segmentedTabId } from './ids.ts';
 
   type Props = {
@@ -125,6 +126,7 @@
       'bg-muted relative grid min-h-8 w-full auto-cols-fr grid-flow-col rounded-[9px] p-0.5 select-none forced-colors:border',
       className
     )}
+    {@attach glassSegments(() => ({ value: value ?? null }))}
   >
     {#if selectedIndex >= 0}
       <span
@@ -165,6 +167,14 @@
           <span class={cn('font-normal tabular-nums', !selected && 'text-muted-foreground')}
             >{item.count}</span
           >
+        {/if}{#if selected && glassControlsOn()}
+          <!-- The Glass theme's lens settles into this, in the thumb's colour and corners. (Last,
+               and with no space before it, so the markup is as it was while the theme is off.) -->
+          <span
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="bg-segmented-thumb absolute inset-0 -z-10 rounded-[7px] shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] [[data-glass-moving]_&]:opacity-0"
+          ></span>
         {/if}
       </button>
     {/each}
