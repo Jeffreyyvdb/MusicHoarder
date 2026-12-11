@@ -286,6 +286,7 @@
           detail={error}
           onRetry={load}
           retrying={loading}
+          announceChannel="grader-trial-error"
         />
       {:else if loading && !report}
         <GroupedList.Section>

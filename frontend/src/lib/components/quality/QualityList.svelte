@@ -8,7 +8,9 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { VERDICT_DOT, issueLabel, verdictBadge } from '#lib/quality-ui.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
+  import { qualityListAnnouncement } from '#lib/announcements.ts';
   import { coverUrlForSongId } from '#lib/components/v2/inbox/song-cover.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Check, Loader2, TriangleAlert, EarOff, History } from '@lucide/svelte';
 
@@ -56,6 +58,30 @@
   );
 
   const rowTitle = (s: QualitySongRow) => s.title?.trim() || cleanDisplayName(s.fileName);
+
+  let lastAnnouncementKey: string | null = null;
+  $effect(() => {
+    if (error || retrying) {
+      lastAnnouncementKey = 'error';
+      return;
+    }
+    const isInitialLoad = loading && songs.length === 0;
+    const nextKey = isInitialLoad ? 'loading' : `ready:${songs.length}:${total ?? ''}`;
+    if (nextKey === lastAnnouncementKey) return;
+    const isFirstRender = lastAnnouncementKey === null;
+    lastAnnouncementKey = nextKey;
+    if (isInitialLoad) {
+      liveAnnouncer.announce('Loading tracks…', {
+        politeness: 'polite',
+        channel: 'quality-list-status'
+      });
+    } else if (!isFirstRender) {
+      liveAnnouncer.announce(qualityListAnnouncement(songs.length, total), {
+        politeness: 'polite',
+        channel: 'quality-list-status'
+      });
+    }
+  });
 </script>
 
 <!-- The row's text and status capsules, shared by both presentations. Every capsule pairs its

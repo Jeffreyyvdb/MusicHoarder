@@ -5,6 +5,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import type { StorageRoot } from '#lib/api-client.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { categoryMeta, originMeta, rootLabel } from '#lib/storage-usage-meta.ts';
   import { formatBytesShort, formatFileSize, formatRelativeTime } from '#lib/formatters.ts';
@@ -22,6 +23,32 @@
   const snap = $derived(storageUsage.snapshot);
   const computing = $derived(storageUsage.computing);
   const error = $derived(storageUsage.error);
+
+  let wasComputing = false;
+  let lastAnnouncedError: string | null = null;
+  $effect(() => {
+    if (!storageUsage.dialogOpen) {
+      wasComputing = false;
+      lastAnnouncedError = null;
+      return;
+    }
+    if (computing && !wasComputing) {
+      liveAnnouncer.announce(snap ? 'Measuring storage…' : 'Measuring your folders…', {
+        politeness: 'polite',
+        channel: 'storage-breakdown-status'
+      });
+    }
+    wasComputing = computing;
+
+    const errorMessage = error ? (snap ? 'Storage refresh failed.' : error) : null;
+    if (errorMessage && errorMessage !== lastAnnouncedError) {
+      liveAnnouncer.announce(errorMessage, {
+        politeness: 'assertive',
+        channel: 'storage-breakdown-error'
+      });
+    }
+    lastAnnouncedError = errorMessage;
+  });
 
   // The bar is drawn against the volume when one could be probed, so the unfilled remainder reads as
   // "the rest of the disk"; without a volume it is drawn against what we manage.
@@ -88,7 +115,7 @@
     <div
       class="text-muted-foreground flex flex-col items-center justify-center gap-2 px-8 py-12 text-center"
     >
-      <Loader2 class="size-5 animate-spin" />
+      <Loader2 class="size-5 animate-spin" aria-hidden="true" />
       <span class="text-callout md:text-sm">Measuring your folders…</span>
       <span class="text-footnote max-w-xs md:text-xs">
         The first measurement walks every managed folder. A large library takes a few minutes.
@@ -97,7 +124,7 @@
   {:else if !snap}
     <div class="text-muted-foreground flex flex-col items-center gap-4 px-8 py-12 text-center">
       <span class="text-callout flex items-center gap-2 md:text-sm">
-        <AlertTriangle class="text-warning-text size-4 shrink-0" />
+        <AlertTriangle class="text-warning-text size-4 shrink-0" aria-hidden="true" />
         {error ?? 'No measurement yet.'}
       </span>
       <Button
@@ -314,7 +341,7 @@
         <GroupedList.Row onclick={() => storageUsage.refresh()} disabled={computing}>
           <span class="text-body text-primary flex items-center gap-2 md:text-sm">
             {#if computing}
-              <Loader2 class="size-4 animate-spin" /> Measuring…
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Measuring…
             {:else}
               Measure again
             {/if}

@@ -25,6 +25,7 @@
     type LyricScrollAnchor
   } from '#lib/lyrics/scroll-anchor.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import LyricsStatusBadge from './LyricsStatusBadge.svelte';
   import AiLyricsBadge from './AiLyricsBadge.svelte';
   import { isAdmin } from '#lib/auth/capabilities.ts';
@@ -285,6 +286,39 @@
 
   // Only offered while there is a synced position to jump back to.
   const showSyncPill = $derived(hasParsedLines && isTracking && !followActive);
+
+  let lastLoadState: string | null = null;
+  $effect(() => {
+    const state = isInstrumental ? null : doc.loadState;
+    if (state !== lastLoadState) {
+      if (state === 'loading') {
+        liveAnnouncer.announce('Loading lyrics…', {
+          politeness: 'polite',
+          channel: 'lyrics-load'
+        });
+      } else if (state === 'error') {
+        liveAnnouncer.announce('Failed to load lyrics.', {
+          politeness: 'assertive',
+          channel: 'lyrics-error'
+        });
+      }
+      lastLoadState = state;
+    }
+  });
+
+  let lastRecheckState: string | null = null;
+  $effect(() => {
+    const state = doc.recheckState;
+    if (state !== lastRecheckState) {
+      if (state === 'unchanged') {
+        liveAnnouncer.announce('No lyrics were added or updated.', {
+          politeness: 'polite',
+          channel: 'lyrics-recheck'
+        });
+      }
+      lastRecheckState = state;
+    }
+  });
 </script>
 
 {#snippet recheckButton(label: string)}
@@ -298,10 +332,10 @@
       onclick={() => doc.recheck()}
     >
       {#if doc.recheckState === 'checking'}
-        <Loader2 class="size-3.5 animate-spin" />
+        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
         Searching lyrics sources…
       {:else}
-        <RefreshCw class="size-3.5" />
+        <RefreshCw class="size-3.5" aria-hidden="true" />
         {label}
       {/if}
     </Button>
@@ -313,7 +347,7 @@
 
 {#if isInstrumental}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
-    <Music class="text-muted-foreground size-10" />
+    <Music class="text-muted-foreground size-10" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground">
       This track is instrumental — no lyrics expected.
     </p>
@@ -321,12 +355,12 @@
   </div>
 {:else if doc.loadState === 'loading'}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
-    <Loader2 class="text-muted-foreground size-8 animate-spin" />
+    <Loader2 class="text-muted-foreground size-8 animate-spin" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground">Loading lyrics…</p>
   </div>
 {:else if doc.loadState === 'error'}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
-    <AlertCircle class="text-destructive-text size-8" />
+    <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground">Failed to load lyrics.</p>
     <Button
       variant="gray"
@@ -338,7 +372,7 @@
   </div>
 {:else if !doc.hasAny}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
-    <FileText class="text-muted-foreground size-10" />
+    <FileText class="text-muted-foreground size-10" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground max-w-xs text-balance">
       {#if doc.status === 'NotFound'}
         No lyrics found for this track.

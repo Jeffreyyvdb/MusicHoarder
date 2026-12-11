@@ -5,6 +5,7 @@
   import { formatMoment } from '#lib/background-work/format.ts';
   import type { BackgroundJobId, BackgroundWorkSummary } from '#lib/background-work/types.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import BackgroundJobItem from './BackgroundJobItem.svelte';
 
   type Props = {
@@ -17,6 +18,18 @@
   let { summary, error = null, onopen, header, now = Date.now() }: Props = $props();
 
   const isMobile = new IsMobile();
+
+  let lastAnnouncedError: string | null = null;
+  $effect(() => {
+    const activeError = !summary && error ? error : null;
+    if (activeError && activeError !== lastAnnouncedError) {
+      liveAnnouncer.announce(activeError, {
+        politeness: 'assertive',
+        channel: 'background-work-error'
+      });
+    }
+    lastAnnouncedError = activeError;
+  });
 </script>
 
 <GroupedList.Section
@@ -43,6 +56,8 @@
     {/if}
   {:else if error}
     <div
+      role="alert"
+      aria-live="off"
       class="text-subheadline text-muted-foreground bg-card rounded-xl px-4 py-6 text-center md:text-sm"
     >
       {error}

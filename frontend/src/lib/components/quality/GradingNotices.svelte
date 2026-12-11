@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { qualityGradingErrorAnnouncement } from '#lib/announcements.ts';
   import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
   import { instanceGroupHref } from '#lib/components/settings/sections.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import type { GradingRunController } from '#lib/quality/grading-run.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { Loader2, TriangleAlert } from '@lucide/svelte';
 
   /**
@@ -22,6 +24,25 @@
   };
 
   const { run, target, progressLabel, unavailable = false }: Props = $props();
+
+  let lastGradingErrorKey: string | null = null;
+  $effect(() => {
+    const gradingError = run.lastError;
+    if (!gradingError) {
+      lastGradingErrorKey = null;
+      return;
+    }
+    const key = `${gradingError.code ?? ''}:${gradingError.message ?? ''}`;
+    if (key === lastGradingErrorKey) return;
+    lastGradingErrorKey = key;
+    const message = qualityGradingErrorAnnouncement(gradingError);
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'assertive',
+        channel: 'quality-grading-error'
+      });
+    }
+  });
 </script>
 
 {#if !run.aiGradingConfigured || unavailable}
@@ -45,7 +66,12 @@
 
 {#if run.lastError}
   <GroupedList.Section>
-    <GroupedList.Row icon={TriangleAlert} iconClass="bg-destructive/12 text-destructive-text">
+    <GroupedList.Row
+      role="alert"
+      aria-live="off"
+      icon={TriangleAlert}
+      iconClass="bg-destructive/12 text-destructive-text"
+    >
       <span class="text-subheadline md:text-[12.5px]">
         {#if run.lastError.code === 'out_of_credits'}
           AI quality grading is paused — your OpenRouter account is out of credits. Add credits at
