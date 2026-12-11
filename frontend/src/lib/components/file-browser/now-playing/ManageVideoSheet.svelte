@@ -16,6 +16,7 @@
     type SongVideoCandidate,
     type VideoMotion
   } from '#lib/api-client.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import ActionSheet from './ActionSheet.svelte';
@@ -89,6 +90,37 @@
     const id = video.songId;
     if (!open || id === null || listFor === id || info?.status === 'Fetching') return;
     untrack(() => void loadCandidates(false));
+  });
+
+  // Announce candidate picker search transitions once the picker is open.
+  let lastPickerStatus: string | null = null;
+  let lastPickerError: string | null = null;
+  $effect(() => {
+    if (!open || !pickerOpen) {
+      lastPickerStatus = null;
+      lastPickerError = null;
+      return;
+    }
+    const nextStatus = candidatesLoading
+      ? 'Searching YouTube for video candidates…'
+      : !candidatesError && candidates && candidates.length === 0
+        ? 'No candidates found for this song.'
+        : null;
+    if (nextStatus && nextStatus !== lastPickerStatus) {
+      liveAnnouncer.announce(nextStatus, {
+        politeness: 'polite',
+        channel: 'manage-video-search'
+      });
+    }
+    lastPickerStatus = nextStatus;
+
+    if (candidatesError && candidatesError !== lastPickerError) {
+      liveAnnouncer.announce(candidatesError, {
+        politeness: 'assertive',
+        channel: 'manage-video-search-error'
+      });
+    }
+    lastPickerError = candidatesError;
   });
 
   async function loadCandidates(refresh: boolean) {
@@ -253,6 +285,7 @@
         : info?.status === 'Ready' && info.fileMissing
           ? 'The saved video file is missing — download it again to restore it.'
           : undefined}
+      footerRole={info?.status === 'Failed' && info.lastError ? 'alert' : undefined}
     >
       <GroupedList.Row label="Status">
         <span
@@ -264,7 +297,10 @@
           {statusText}
         </span>
         {#snippet trailing()}
-          {#if problem?.busy}<Loader2 class="text-muted-foreground size-4 animate-spin" />{/if}
+          {#if problem?.busy}<Loader2
+              class="text-muted-foreground size-4 animate-spin"
+              aria-hidden="true"
+            />{/if}
         {/snippet}
       </GroupedList.Row>
       {#if video.playable}
@@ -324,9 +360,10 @@
             </span>
           </GroupedList.Row>
         {:else if candidatesLoading}
-          <GroupedList.Row label="Searching YouTube…">
+          <GroupedList.Row label="Searching YouTube…" role="status" aria-live="off">
             {#snippet trailing()}<Loader2
                 class="text-muted-foreground size-4 animate-spin"
+                aria-hidden="true"
               />{/snippet}
           </GroupedList.Row>
         {:else if candidatesError}
@@ -334,7 +371,11 @@
             <span class="text-body text-destructive-text md:text-sm">{candidatesError}</span>
           </GroupedList.Row>
         {:else if candidates && candidates.length === 0}
-          <GroupedList.Row label="No candidates found for this song" />
+          <GroupedList.Row
+            label="No candidates found for this song"
+            role="status"
+            aria-live="off"
+          />
           <GroupedList.Row onclick={() => void loadCandidates(true)}>
             <span class="text-body text-primary md:text-sm">Search again</span>
           </GroupedList.Row>
@@ -406,7 +447,7 @@
                       onclick={() => onCheck(candidate.videoId)}
                     >
                       {#if probing.has(candidate.videoId)}
-                        <Loader2 class="size-3.5 animate-spin" />
+                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                       {/if}
                       Check
                     </Button>

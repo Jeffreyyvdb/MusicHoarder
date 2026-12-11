@@ -38,6 +38,7 @@
   import type { NavBack } from '#lib/nav.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
   import { coverUrlForSongId } from '#lib/components/v2/inbox/song-cover.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import {
     Check,
@@ -91,7 +92,14 @@
         fetchEnrichmentDetail(id),
         fetchSongQualityGrade(id)
       ]);
-      if (d.status === 'fulfilled') details = { ...details, [id]: d.value };
+      if (d.status === 'fulfilled') {
+        details = { ...details, [id]: d.value };
+      } else if (row?.songId === id) {
+        liveAnnouncer.announce('Could not load provenance dossier.', {
+          politeness: 'assertive',
+          channel: 'quality-detail-dossier-error'
+        });
+      }
       if (g.status === 'fulfilled') grades = { ...grades, [id]: g.value };
     } finally {
       loadingIds.delete(id);
@@ -101,6 +109,34 @@
   const detail = $derived(row ? (details[row.songId] ?? null) : null);
   const grade = $derived(row ? (grades[row.songId] ?? null) : null);
   const loading = $derived(row ? loadingIds.has(row.songId) && !details[row.songId] : false);
+
+  let announcedDossierLoadingFor: number | null = null;
+  $effect(() => {
+    const id = row?.songId ?? null;
+    if (loading && !detail && id !== null) {
+      if (announcedDossierLoadingFor !== id) {
+        announcedDossierLoadingFor = id;
+        liveAnnouncer.announce('Loading provenance dossier…', {
+          politeness: 'polite',
+          channel: 'quality-detail-dossier-loading'
+        });
+      }
+    } else {
+      announcedDossierLoadingFor = null;
+    }
+  });
+
+  let wasPageTrackLoading = false;
+  $effect(() => {
+    const isPageTrackLoading = layout === 'page' && !row;
+    if (isPageTrackLoading && !wasPageTrackLoading) {
+      liveAnnouncer.announce('Loading track…', {
+        politeness: 'polite',
+        channel: 'quality-detail-track-loading'
+      });
+    }
+    wasPageTrackLoading = isPageTrackLoading;
+  });
 
   // Prefer the freshly-fetched grade; fall back to the list row so the header paints instantly.
   const verdict = $derived(grade?.verdict ?? row?.verdict);
@@ -365,6 +401,8 @@
 {#snippet dossier()}
   {#if loading && !detail}
     <div
+      role="status"
+      aria-live="off"
       class="text-muted-foreground text-subheadline flex items-center gap-2 py-8 md:text-[12.5px]"
     >
       <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading provenance dossier…
@@ -446,7 +484,9 @@
   </PageToolbarV2>
 
   {#if !row}
-    <p class="text-body text-muted-foreground px-8 py-14 text-center">Loading track…</p>
+    <p role="status" aria-live="off" class="text-body text-muted-foreground px-8 py-14 text-center">
+      Loading track…
+    </p>
   {:else}
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 pt-3 pb-8 md:px-7">
       {@render head(64)}

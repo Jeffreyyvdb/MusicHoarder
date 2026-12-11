@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { AlertTriangle, Loader2 } from '@lucide/svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import TimelineList from '#lib/components/v2/TimelineList.svelte';
   import {
     fetchAlbumTimeline,
@@ -24,11 +25,17 @@
   let timeline = $state<AlbumTimelineResponse | null>(null);
   let loading = $state(false);
   let loadError = $state<string | null>(null);
+  let retryCount = $state(0);
 
-  // Fetch lazily on first open; refetch when the dialog targets a different album.
+  function retry() {
+    retryCount += 1;
+  }
+
+  // Fetch lazily on first open; refetch when the dialog targets a different album or retries.
   $effect(() => {
     const a = artist;
     const t = album;
+    void retryCount;
     timeline = null;
     loadError = null;
     if (!open || !a || !t) return;
@@ -84,25 +91,28 @@
   {/snippet}
 
   {#if loading}
-    <div
-      class="text-muted-foreground text-subheadline flex items-center justify-center gap-2 py-10 md:text-sm"
-    >
-      <Loader2 class="size-4 animate-spin" />
-      Loading timeline…
-    </div>
+    <SheetStatusNotice
+      kind="loading"
+      message="Loading timeline…"
+      announce={open}
+      announceChannel="album-timeline-loading"
+    />
   {:else if loadError}
-    <div
-      class="bg-card text-muted-foreground text-subheadline flex items-center justify-center gap-2 rounded-xl px-4 py-8 md:text-sm"
-    >
-      <AlertTriangle class="text-warning-text size-4" aria-hidden="true" />
-      {loadError}
-    </div>
+    <LoadErrorState
+      variant="banner"
+      class="mx-0"
+      title="Couldn't load the album timeline"
+      detail={loadError}
+      announceChannel="album-timeline-error"
+      onRetry={retry}
+    />
   {:else if events.length === 0}
-    <div
-      class="bg-card text-muted-foreground text-subheadline rounded-xl px-4 py-8 text-center md:text-sm"
-    >
-      No events recorded for this album yet.
-    </div>
+    <SheetStatusNotice
+      kind="empty"
+      message="No events recorded for this album yet."
+      announce={open}
+      announceChannel="album-timeline-empty"
+    />
   {:else}
     <TimelineList {events} showDate />
     <p class="text-footnote text-muted-foreground mt-2 px-1">
