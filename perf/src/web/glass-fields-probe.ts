@@ -13,6 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
+import { withoutComments } from './glass-markup.ts'
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '')
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-fields-probe')
@@ -303,7 +304,7 @@ const allReady = (page: Page) =>
   const html = await page.evaluate(() => document.querySelector('form')!.outerHTML.replaceAll('><', '>\n<') + '\n' + document.querySelector('[data-probe=many]')!.outerHTML.replaceAll('><', '>\n<'))
   writeFileSync(join(out, 'off.html'), html)
   if (baseline && existsSync(baseline)) {
-    const strip = (s: string) => s.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim()
+    const strip = (s: string) => withoutComments(s).replace(/\s+/g, ' ').trim()
     const same = strip(html) === strip(readFileSync(baseline, 'utf8'))
     check(`${run} (j): the markup equals the baseline captured before the theme (comment anchors aside)`, same)
   } else {

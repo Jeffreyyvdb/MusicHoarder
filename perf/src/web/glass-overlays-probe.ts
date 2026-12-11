@@ -14,6 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { withoutComments } from './glass-markup.ts'
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '')
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-overlays')
@@ -235,8 +236,7 @@ function compare(name: string, html: string): void {
   const file = join(baseline, `off-${name}.html`)
   if (!existsSync(file)) return check(`off (f): ${name} markup matches the baseline`, false, `no ${file}`)
   const strip = (text: string) =>
-    text
-      .replace(/<!--[^>]*-->/g, '')
+    withoutComments(text)
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)

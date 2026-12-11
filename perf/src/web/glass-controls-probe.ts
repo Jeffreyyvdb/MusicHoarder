@@ -14,6 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
+import { withoutComments } from './glass-markup.ts'
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '')
 const out = process.argv[3] ?? join(process.env.HOME ?? '.', '.cache/glass-controls-probe')
@@ -229,7 +230,7 @@ async function controlsBehave(page: Page, run: Run): Promise<void> {
 /** The markup of every region, Svelte's empty comment anchors taken out. */
 const markup = (page: Page) =>
   page.evaluate((regions) => Object.fromEntries(regions.map((r) => [r, document.querySelector(`[data-probe=${r}]`)!.outerHTML])), REGIONS)
-const stripAnchors = (html: string) => html.replace(/<!--[^>]*-->/g, '')
+const stripAnchors = withoutComments
 const anchors = (html: string) => (html.match(/<!--[^>]*-->/g) ?? []).length
 
 if (process.env.GLASS_PROBE_BASELINE) {
