@@ -77,6 +77,35 @@ public class FriendsEndpointsTests
         // Even though IsConsoleFallback was false before sending, the actual delivery was Console.
         Assert.False(GetProperty<bool>(response, "EmailSent"));
         Assert.True(GetProperty<bool>(response, "EmailInLogs"));
+        Assert.False(GetProperty<bool>(response, "EmailSendFailed"));
+    }
+
+    [Fact]
+    public async Task CreateInvite_returns_200_with_invite_metadata_and_emailSendFailed_when_sender_throws()
+    {
+        var (options, auth) = Setup();
+        await using var db = OwnerContext(options);
+        var sender = new ThrowingInviteSender();
+
+        var result = await FriendsEndpoints.CreateInvite(
+            new FriendsEndpoints.CreateInviteRequest("friend@example.com", SendEmail: true),
+            new DefaultHttpContext(), db, OwnerAccessor(), auth, sender, Frontend(), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+
+        var response = Value(result);
+        var id = GetProperty<Guid>(response, "Id");
+        Assert.NotEqual(Guid.Empty, id);
+        Assert.Equal("friend@example.com", GetProperty<string>(response, "Email"));
+        Assert.StartsWith("https://app.test/invite/", GetProperty<string>(response, "InviteUrl"));
+        Assert.True(GetProperty<DateTime>(response, "ExpiresAtUtc") > DateTime.UtcNow);
+        Assert.False(GetProperty<bool>(response, "EmailSent"));
+        Assert.False(GetProperty<bool>(response, "EmailInLogs"));
+        Assert.True(GetProperty<bool>(response, "EmailSendFailed"));
+
+        await using var verify = new MusicHoarderDbContext(options);
+        var saved = Assert.Single(await verify.Invites.ToListAsync());
+        Assert.Equal(id, saved.Id);
     }
 
     private sealed class FlippingInviteSender : IMagicLinkSender
@@ -86,6 +115,15 @@ public class FriendsEndpointsTests
             => Task.FromResult(LinkDelivery.Console);
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
             => Task.FromResult(LinkDelivery.Console);
+    }
+
+    private sealed class ThrowingInviteSender : IMagicLinkSender
+    {
+        public bool IsConsoleFallback => false;
+        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
+            => throw new InvalidOperationException("SMTP unavailable");
+        public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
+            => throw new InvalidOperationException("SMTP unavailable");
     }
 
     [Fact]

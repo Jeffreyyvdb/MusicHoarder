@@ -56,9 +56,9 @@
   {/if}
 
   {#if page}
-    <button
-      type="button"
-      class="border-border hover:border-foreground focus-visible:ring-ring text-subheadline relative inline-flex h-8 items-center gap-1.5 rounded-full border px-4 font-semibold transition-colors after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-50 md:text-sm"
+    <Button
+      variant="bordered"
+      class="hover:border-foreground text-subheadline relative rounded-full px-4 font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] md:text-sm"
       aria-pressed={follow ? 'true' : 'false'}
       disabled={!canFollow || page.followBusy}
       title={canFollow ? undefined : 'Waiting for the catalog to confirm who this is'}
@@ -72,7 +72,7 @@
         class={page.followBusy ? 'opacity-0' : undefined}
       />
       {#if page.followBusy}<Spinner class="absolute inset-0 m-auto size-3.5" />{/if}
-    </button>
+    </Button>
 
     {#if follow}
       <DropdownMenu.Root>

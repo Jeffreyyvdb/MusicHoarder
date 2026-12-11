@@ -230,6 +230,7 @@ public static class FriendsEndpoints
         var inviteUrl = $"{frontendBase}/invite/{Uri.EscapeDataString(minted.RawToken)}";
 
         LinkDelivery? delivery = null;
+        var emailSendFailed = false;
         if (body.SendEmail == true)
         {
             var inviter = await db.Users.AsNoTracking()
@@ -240,8 +241,9 @@ public static class FriendsEndpoints
             }
             catch (Exception)
             {
-                // The invite itself was minted; the owner still has the URL to hand over manually.
-                return Results.Json(new { error = "send_failed", inviteUrl }, statusCode: 503);
+                // The invite itself was minted; return its full metadata and one-time URL so the
+                // admin can copy and share it manually even though email delivery failed.
+                emailSendFailed = true;
             }
         }
 
@@ -253,6 +255,7 @@ public static class FriendsEndpoints
             minted.Invite.ExpiresAtUtc,
             EmailSent = delivery == LinkDelivery.Email,
             EmailInLogs = delivery == LinkDelivery.Console,
+            EmailSendFailed = emailSendFailed,
         });
     }
 

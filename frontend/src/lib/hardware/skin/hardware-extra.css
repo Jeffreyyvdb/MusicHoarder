@@ -461,6 +461,13 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  [data-skin="hardware"] [data-kit="skeleton-block"] {
+    animation: none;
+    background: #d6d6d0;
+  }
+}
+
 [data-skin="hardware"] [data-kit="segmented"] {
   grid-template-columns: none;
   grid-auto-flow: column;

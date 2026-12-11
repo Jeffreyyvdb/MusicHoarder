@@ -9,11 +9,12 @@
   import { fetchChatPeople, sendChatToPeople, type ChatPerson } from '#lib/api-client.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
-  import { linkCaption, sharedLink } from '#lib/chat/chat-text.ts';
+  import { linkCaption, linkProvider, sharedLink } from '#lib/chat/chat-text.ts';
   import {
     clearPendingShare,
     pendingShareFrom,
     readPendingShare,
+    toSearchParams,
     type PendingShare
   } from '#lib/chat/pending-share.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -28,30 +29,31 @@
   const demo = $derived(isDemo(page.data.user));
 
   // Taken once, as the page opens: from the URL, or from what /share-target stored before a sign-in.
-  // The stored copy is cleared at once — the app shell brings it back only until this page opens.
-  const shared: PendingShare | null = pendingShareFrom(page.url.searchParams) ?? readPendingShare();
-  clearPendingShare();
-  const url = $derived(shared ? sharedLink(shared) : null);
+  // Keeping the payload in the URL lets reloads survive; localStorage is cleared once the URL holds it.
+  const fromParams = pendingShareFrom(page.url.searchParams);
+  const shared: PendingShare | null = fromParams ?? readPendingShare();
+  const url = shared ? sharedLink(shared) : null;
   // With no link at all, what was shared is the message itself.
-  const sharedText = $derived(shared && !url ? (shared.text ?? shared.title) : null);
-  const provider = $derived.by(() => {
-    if (!url) return null;
-    const host = new URL(url).hostname;
-    if (/(^|\.)spotify\.(com|link|app\.link)$/.test(host)) return 'spotify' as const;
-    if (/(^|\.)(youtube\.com|youtu\.be)$/.test(host)) return 'youtube' as const;
-    return null;
-  });
+  const sharedText = shared && !url ? (shared.text ?? shared.title) : null;
+  const provider = linkProvider(url);
 
   const peopleResource = createAsyncResource(() => fetchChatPeople(), {
     fallbackError: 'Could not load people.'
   });
   const people = $derived(peopleResource.data ?? []);
   let selected = $state<string[]>([]);
-  let note = $state('');
+  let note = $state(sharedText ?? '');
   let sending = $state(false);
 
   $effect(() => {
-    if (sharedText && !note) note = sharedText;
+    if (fromParams) {
+      clearPendingShare();
+      return;
+    }
+    if (!shared) return;
+    void replaceUrl(`/chats/share?${toSearchParams(shared)}`).then(() => {
+      clearPendingShare();
+    });
   });
 
   $effect(() => {

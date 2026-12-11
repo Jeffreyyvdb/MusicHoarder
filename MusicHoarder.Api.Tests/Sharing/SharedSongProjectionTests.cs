@@ -11,8 +11,22 @@ namespace MusicHoarder.Api.Tests.Sharing;
 
 public class SharedSongProjectionTests(ITestOutputHelper output)
 {
+    private static readonly IReadOnlySet<string> HeavyColumns = new HashSet<string>
+    {
+        nameof(SongMetadata.Fingerprint),
+        nameof(SongMetadata.PlainLyrics),
+        nameof(SongMetadata.SyncedLyrics),
+        nameof(SongMetadata.TranscribedPlainLyrics),
+        nameof(SongMetadata.TranscribedSyncedLyrics),
+        nameof(SongMetadata.RomanizedPlainLyrics),
+        nameof(SongMetadata.RomanizedSyncedLyrics),
+        nameof(SongMetadata.TranslatedPlainLyrics),
+        nameof(SongMetadata.TranslatedSyncedLyrics),
+        nameof(SongMetadata.LastWrittenTagsJson),
+    };
+
     private static readonly string[] AlwaysOmittedHeavyColumns =
-        SongMetadataLightQuery.HeavyColumns
+        HeavyColumns
             .Except([
                 nameof(SongMetadata.TranscribedPlainLyrics),
                 nameof(SongMetadata.TranscribedSyncedLyrics),

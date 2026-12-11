@@ -22,7 +22,8 @@ import {
   videoClipEndedAnnouncement,
   videoSkipAnnouncement,
   videoVolumeAnnouncement,
-  wishlistFilterAnnouncement
+  wishlistFilterAnnouncement,
+  wishlistLoadMoreAnnouncement
 } from '#lib/announcements.ts';
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
 
@@ -233,6 +234,19 @@ describe('Global banners and announcement copy helpers', () => {
     expect(wishlistFilterAnnouncement('Failed', false, 0)).toBe('No wishlist items (failed).');
     expect(wishlistFilterAnnouncement('All', true, 0)).toBe('No wishlist items yet.');
     expect(wishlistFilterAnnouncement('Pending', false, 3)).toBe('Pending filter: 3 items.');
+
+    expect(wishlistLoadMoreAnnouncement(0, 200, 200)).toBe(
+      'No more tracks loaded. Showing 200 of 200.'
+    );
+    expect(wishlistLoadMoreAnnouncement(1, 201, 201)).toBe(
+      'Loaded 1 more track. Showing 201 of 201.'
+    );
+    expect(wishlistLoadMoreAnnouncement(50, 250, 450)).toBe(
+      'Loaded 50 more tracks. Showing 250 of 450.'
+    );
+    expect(wishlistLoadMoreAnnouncement(200, 1200, 1500)).toBe(
+      'Loaded 200 more tracks. Showing 1,200 of 1,500.'
+    );
   });
 });
 
@@ -529,5 +543,21 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(chatThread).toContain('focus-visible:outline-hidden');
     expect(chatThread).toContain('createShowMessage(');
     expect(chatThread).toContain('liveAnnouncer.announce(message, options)');
+  });
+
+  it('wires WishlistV2 pagination live announcements, removes nested role="alert" from loadMoreRow, and adds tabindex="-1" focus targets', () => {
+    const wishlist = readSrc('lib/components/v2/WishlistV2.svelte');
+    expect(wishlist).toContain('wishlistLoadMoreAnnouncement(');
+    expect(wishlist).toContain("'wishlist-load-more-user'");
+    expect(wishlist).toContain("'wishlist-load-more-albumfill'");
+    expect(wishlist).toContain("'wishlist-load-more-error-user'");
+    expect(wishlist).toContain("'wishlist-load-more-error-albumfill'");
+    expect(wishlist).toContain('source != null || errorIsPermission');
+    expect(wishlist).not.toContain('role="alert"');
+    expect(wishlist).toMatch(
+      /<li[\s\S]*?data-wishlist-item-id=\{item\.id\}[\s\S]*?tabindex="-1"[\s\S]*?focus-visible:ring-ring/
+    );
+    expect(wishlist).toContain('bind:ref={albumFillToggleRef}');
+    expect(wishlist).toMatch(/<h2[\s\S]*?bind:this=\{requestedHeadingRef\}[\s\S]*?tabindex="-1"/);
   });
 });

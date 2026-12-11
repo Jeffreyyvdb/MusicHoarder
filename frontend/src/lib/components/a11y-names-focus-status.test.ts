@@ -30,7 +30,16 @@ const mockState = {
   currentTime: 65,
   duration: 210,
   volume: 0.75,
-  isPlaying: true
+  isPlaying: true,
+  isPanelMounted: false,
+  isMiniPlayerDismissed: false,
+  playbackStatus: 'playing' as
+    | 'playing'
+    | 'paused'
+    | 'loading'
+    | 'buffering'
+    | 'reconnecting'
+    | 'failed'
 };
 
 vi.mock('$app/navigation', () => ({
@@ -51,10 +60,13 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
       return mockState.currentSong;
     },
     get isPanelMounted() {
-      return false;
+      return mockState.isPanelMounted;
     },
     get isMiniPlayerDismissed() {
-      return false;
+      return mockState.isMiniPlayerDismissed;
+    },
+    get playbackStatus() {
+      return mockState.playbackStatus;
     },
     get currentTime() {
       return mockState.currentTime;
@@ -83,7 +95,8 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     seek: vi.fn(),
     setVolume: vi.fn(),
     toggleMute: vi.fn(),
-    dismissMiniPlayer: vi.fn()
+    dismissMiniPlayer: vi.fn(),
+    restoreMiniPlayer: vi.fn()
   }
 }));
 
@@ -162,6 +175,9 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.hasOtherDevices = false;
     mockState.currentTime = 65;
     mockState.duration = 210;
+    mockState.isPanelMounted = false;
+    mockState.isMiniPlayerDismissed = false;
+    mockState.playbackStatus = 'playing';
     mockState.currentSong = {
       id: 42,
       title: 'Midnight Drive',
@@ -266,6 +282,84 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     expect(disabledSlider).not.toBeNull();
     expect(disabledSlider![0]).toContain('aria-valuetext="0:00 of —"');
     expect(disabledSlider![0]).toContain('aria-disabled="true"');
+  });
+
+  it('renders the mobile floating restore pill with 44px target, glass chrome, focus-ring, 24px cover, live equalizer, and accessible track label', () => {
+    mockState.isMobile = true;
+    mockState.isMiniPlayerDismissed = true;
+    mockState.playbackStatus = 'playing';
+    const { body } = render(MiniPlayer);
+
+    const pillMatch = body.match(
+      /<button\b[^>]*data-mh-mini-restore="compact"[^>]*>([\s\S]*?)<\/button>/
+    );
+    expect(pillMatch).not.toBeNull();
+    const [fullTag, inner] = pillMatch!;
+
+    expect(fullTag).toContain('aria-label="Show player, Midnight Drive by The Neon Echoes"');
+    expect(fullTag).toContain('mh-glass');
+    expect(fullTag).toContain('mh-chrome');
+    expect(fullTag).toContain('min-h-11');
+    expect(fullTag).toContain('min-w-11');
+    expect(fullTag).toContain('focus-ring');
+    expect(fullTag).not.toContain('focus-visible:outline-hidden');
+    expect(fullTag).toContain('bottom-(--mh-player-bottom)');
+    expect(inner).toContain('width: 24px; height: 24px');
+    expect(inner).toContain('mh-eq is-playing');
+    expect(textFromHtml(inner)).toBe('Show player');
+
+    mockState.playbackStatus = 'paused';
+    const pausedBody = render(MiniPlayer).body;
+    expect(pausedBody).toContain('data-mh-mini-restore="compact"');
+    expect(pausedBody).not.toContain('mh-eq is-playing');
+  });
+
+  it('renders the desktop floating restore pill with thumbnail, Show player trigger, and quick play/pause button', () => {
+    mockState.isMobile = false;
+    mockState.isMiniPlayerDismissed = true;
+    mockState.playbackStatus = 'playing';
+    const { body } = render(MiniPlayer);
+
+    expect(body).toContain('data-mh-mini-restore="wide"');
+    expect(body).toContain('role="group"');
+    expect(body).toContain('mh-glass');
+    expect(body).toContain('mh-chrome');
+
+    const triggerMatch = body.match(
+      /<button\b[^>]*data-mh-mini-restore-trigger[^>]*>([\s\S]*?)<\/button>/
+    );
+    expect(triggerMatch).not.toBeNull();
+    expect(triggerMatch![0]).toContain(
+      'aria-label="Show player, Midnight Drive by The Neon Echoes"'
+    );
+    expect(triggerMatch![0]).toContain('focus-ring');
+    expect(triggerMatch![1]).toContain('width: 24px; height: 24px');
+    expect(textFromHtml(triggerMatch![1])).toBe('Show player');
+
+    const toggleMatch = body.match(
+      /<button\b[^>]*data-mh-mini-restore-toggle[^>]*>[\s\S]*?<\/button>/
+    );
+    expect(toggleMatch).not.toBeNull();
+    expect(toggleMatch![0]).toContain('focus-ring');
+    expect(toggleMatch![0]).toContain('aria-label="Pause"');
+  });
+
+  it('hides the restore pill when playback stops or when Now Playing is mounted', () => {
+    mockState.isMobile = true;
+    mockState.isMiniPlayerDismissed = true;
+
+    mockState.currentSong = null;
+    expect(render(MiniPlayer).body).not.toContain('data-mh-mini-restore');
+
+    mockState.currentSong = {
+      id: 42,
+      title: 'Midnight Drive',
+      artist: 'The Neon Echoes',
+      album: 'Night Tapes',
+      coverUrl: null
+    };
+    mockState.isPanelMounted = true;
+    expect(render(MiniPlayer).body).not.toContain('data-mh-mini-restore');
   });
 });
 

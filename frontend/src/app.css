@@ -84,7 +84,8 @@
  *   · --accent (row hover/press, selection) · --input (field fill — a FILL, not a stroke)
  * Because they are translucent, never stack an opacity modifier on them (`bg-muted/50`,
  * `dark:bg-input/30`): the alphas multiply to nothing. Hover on a secondary fill is
- * --secondary-hover. A control that keeps a stroke uses the opaque --border.
+ * --secondary-hover. Interactive controls with strokes use the opaque --control-border, while
+ * decorative dividers keep --border.
  *
  * Text is tokens only: foreground · muted-foreground · muted-foreground-dim · destructive-text ·
  * warning-text · primary (tappable things and the now-playing title). Contrast (WCAG 2) is noted
@@ -127,10 +128,11 @@
   --destructive: #cc272e;
   --destructive-foreground: #ffffff;
   --destructive-text: #b71824;
-  /* Warning: a fill/dot, and a text tone for it (5.28:1 on white, 4.73 on grouped; 4.53 on the
-     warning Badge's /6 tint over grouped). */
-  --warning: #ff9500;
-  --warning-text: #c93400;
+  /* Warning: a fill/dot (4.18:1 on white, 3.84 on sidebar, 3.75 on grouped, 3.63 on --muted
+     over white; 5.02 with black label), and a text tone for it (5.39:1 on bg-warning/15 over
+     white, 4.99 on sidebar, 4.87 on grouped). */
+  --warning: #b86800;
+  --warning-text: #b02e00;
   /* Opaque, used sparingly (a control that keeps a stroke, the sidebar edge). List hairlines use
      --separator, which is translucent like UIKit's. */
   --border: #e5e5ea;
@@ -291,8 +293,8 @@
     --sidebar-ring: #005c1a;
     /* 8.21:1 on white. */
     --destructive-text: #9f0f1a;
-    /* 7.16:1 on white, 6.42 on grouped. */
-    --warning-text: #a52a00;
+    /* 6.58:1 on bg-warning/15 over grouped. */
+    --warning-text: #8f2200;
     --secondary: rgb(120 120 128 / 0.29);
     --secondary-hover: rgb(120 120 128 / 0.43);
     --muted: rgb(118 118 128 / 0.22);
@@ -345,11 +347,11 @@
 :root {
   --viz-good: #008300;
   --viz-neutral: #2a78d6;
-  --viz-ai: #e87ba4;
-  --viz-pending: #8e8e93;
-  --viz-warning: #eda100;
+  --viz-ai: #c23b72;
+  --viz-pending: #6c6c70;
+  --viz-warning: #b56500;
   --viz-bad: #e34948;
-  --viz-muted: #d1d1d6;
+  --viz-muted: #7e7e83;
 }
 .dark {
   --viz-good: #0ca30c;
@@ -358,7 +360,7 @@
   --viz-pending: #8e8e93;
   --viz-warning: #d99a00;
   --viz-bad: #e66767;
-  --viz-muted: #48484a;
+  --viz-muted: #7c7c80;
 }
 @media (prefers-contrast: more) {
   :root {
@@ -366,9 +368,9 @@
     --viz-neutral: #1a5fb4;
     --viz-ai: #b8396b;
     --viz-pending: #636366;
-    --viz-warning: #a86a00;
+    --viz-warning: #995700;
     --viz-bad: #b8191f;
-    --viz-muted: #aeaeb2;
+    --viz-muted: #6c6c70;
   }
   .dark {
     --viz-good: #4ce070;
@@ -377,7 +379,7 @@
     --viz-pending: #aeaeb2;
     --viz-warning: #ffc43d;
     --viz-bad: #ff8a82;
-    --viz-muted: #636366;
+    --viz-muted: #98989d;
   }
 }
 
@@ -541,11 +543,7 @@
     ::after {
       transition-duration: 0.01ms !important;
       animation-duration: 0.01ms !important;
-    }
-    .animate-spin,
-    .animate-pulse,
-    [data-loading] {
-      animation-duration: revert !important;
+      animation-iteration-count: 1 !important;
     }
     /* A crossfade between two static states is the substitute Reduce Motion asks for, not
        motion to remove. Without this the clamp turns it into a hard pop (e.g. the video backdrop

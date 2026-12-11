@@ -45,48 +45,6 @@ public sealed class StreamingFlacSidecarClient(
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// Readiness probe: true when the sidecar answers <c>GET /health</c> 2xx with at least one working
-    /// lossless provider. Used to skip work when no upstream source is up. Any failure ⇒ false.
-    /// </summary>
-    public async Task<bool> IsHealthyAsync(CancellationToken ct)
-    {
-        var opts = options.CurrentValue;
-        if (!opts.HasEndpoint)
-            return false;
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, BuildUrl(opts.SidecarUrl, "/health"));
-            using var response = await httpClient.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
-                return false;
-
-            var json = await response.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                return false;
-
-            // A sidecar that is up but has no working lossless provider can't fulfil anything.
-            if (root.TryGetProperty("providers", out var providers) && providers.ValueKind == JsonValueKind.Array)
-                return providers.GetArrayLength() > 0;
-
-            return root.TryGetProperty("status", out var status)
-                && status.ValueKind == JsonValueKind.String
-                && string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogDebug(ex, "streaming-flac sidecar health check failed");
-            return false;
-        }
-    }
-
-    /// <summary>
     /// Asks the sidecar to acquire <paramref name="spotifyUrl"/> as a single lossless file named
     /// <c>{filenameStem}.flac</c> inside <paramref name="outputDir"/> (the shared staging dir, mounted
     /// into the sidecar at the same absolute path). <paramref name="isrc"/>, when known, is that track's

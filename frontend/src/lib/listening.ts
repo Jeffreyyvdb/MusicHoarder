@@ -145,6 +145,15 @@ export function activityBuckets(
   });
 }
 
+export function activityBucketUnit(
+  range: ListeningRange,
+  bucketCount: number
+): 'day' | 'week' | 'month' | 'year' {
+  if (range === '4w') return 'day';
+  if (range === '6m') return 'week';
+  return range === '1y' || bucketCount > 6 ? 'month' : 'year';
+}
+
 export type ClockArc = { hour: number; path: string; level: number; streams: number };
 
 /** The 24 ring segments of the listening clock, midnight at the top and clockwise. `level` is 0 to 1. */
