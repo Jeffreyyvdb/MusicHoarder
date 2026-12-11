@@ -25,7 +25,6 @@ import { playerStore } from '#lib/stores/player.svelte.ts';
 import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { shuffle } from '#lib/utils.ts';
-import { createInboxTools } from './admin-tools.ts';
 import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from './events.ts';
 import { createListenTools, type LibraryView, type PlayerPort } from './listen-tools.ts';
 import { findModelContext, registerTools, type ModelContextTool } from './model-context.ts';
@@ -38,7 +37,8 @@ async function library(): Promise<LibraryView> {
     songs: songsStore.builtSongs,
     songsById: songsStore.songsById,
     albums: songsStore.albums,
-    artists: songsStore.leadArtistGroups
+    artists: songsStore.leadArtistGroups,
+    likedAtOf: (s) => songsStore.likedAtOf(s)
   };
 }
 
@@ -72,7 +72,7 @@ const player: PlayerPort = {
   startQueue: (songs, index) => playerStore.startQueue(songs, index),
   pause: () => playerStore.pause(),
   resume: () => playerStore.resume(),
-  next: () => playerStore.playNext(),
+  next: () => playerStore.playNext('assistant'),
   previous: () => playerStore.playPrevious(),
   seek: (seconds) => playerStore.seek(seconds)
 };
@@ -92,12 +92,13 @@ function waitUntilPlaying(timeoutMs: number): Promise<boolean> {
 
 async function setLiked(songId: number, liked: boolean): Promise<boolean> {
   const song = songsStore.songsById.get(songId);
-  if (song && Boolean(song.likedAtUtc) !== liked) await songsStore.toggleLike(songId);
-  return Boolean(songsStore.songsById.get(songId)?.likedAtUtc);
+  if (song && Boolean(songsStore.likedAtOf(song)) !== liked) await songsStore.toggleLike(songId);
+  const after = songsStore.songsById.get(songId);
+  return after ? Boolean(songsStore.likedAtOf(after)) : false;
 }
 
 /** The tools this account gets. Exported for the tests. */
-export function toolsFor(user: SessionUser): ModelContextTool[] {
+export async function toolsFor(user: SessionUser): Promise<ModelContextTool[]> {
   const demo = isDemo(user);
   const tools = createListenTools({
     library,
@@ -118,6 +119,7 @@ export function toolsFor(user: SessionUser): ModelContextTool[] {
 
   // The Inbox is admin's, and demo's to look at; a member has none.
   if (isAdmin(user) || demo) {
+    const { createInboxTools } = await import('./admin-tools.ts');
     tools.push(
       ...createInboxTools({
         counts: async (includeNames) => {
@@ -153,6 +155,15 @@ export function installWebMcp(user: SessionUser | null | undefined): () => void 
   const context = findModelContext();
   if (!context || !user) return () => {};
   const controller = new AbortController();
-  void registerTools(context, toolsFor(user), controller.signal);
+  void toolsFor(user)
+    .then((tools) => {
+      if (controller.signal.aborted) return;
+      return registerTools(context, tools, controller.signal);
+    })
+    .catch((err) => {
+      if (!controller.signal.aborted) {
+        console.warn('[webmcp] could not load tools', err);
+      }
+    });
   return () => controller.abort();
 }

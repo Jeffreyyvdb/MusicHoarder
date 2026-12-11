@@ -12,13 +12,20 @@ namespace MusicHoarder.Api.History.Sources;
 public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySource
 {
     private const string SyncedDetail = "Line-by-line synced lyrics";
+    private static readonly IReadOnlySet<string> DeclaredCategories =
+        new HashSet<string>(StringComparer.Ordinal) { ActivityCategory.Lyrics };
 
+    public IReadOnlySet<string> Categories => DeclaredCategories;
 
-    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+    public Task<IReadOnlyList<HistorySummary>> CollectAsync(ActivityWindow window, CancellationToken ct)
+        => CollectAsync(db, window, ct);
+
+    public async Task<IReadOnlyList<HistorySummary>> CollectAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
         var summaries = new List<HistorySummary>();
 
-        var fetched = await db.Songs
+        var fetched = await context.Songs
             .AsNoTracking()
             .Where(s => s.LyricsLastAttemptedAtUtc != null
                 && s.LyricsLastAttemptedAtUtc >= window.FromUtc && s.LyricsLastAttemptedAtUtc <= window.ToUtc)
@@ -68,9 +75,9 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
                 .Select(s => new ActivityItem(s.Id, s.Title, s.Album, s.AlbumArtist ?? s.Artist, s.At)),
             rows => $"Lyrics lookup failed for {ActivityText.Plural(rows.Count, "track")} of {ActivityText.Quote(rows[0].Album)}"));
 
-        summaries.AddRange(await CollectTimingAsync(window, ct));
-        summaries.AddRange(await CollectTranscriptionAsync(window, ct));
-        summaries.AddRange(await CollectTranslationAsync(window, ct));
+        summaries.AddRange(await CollectTimingAsync(context, window, ct));
+        summaries.AddRange(await CollectTranscriptionAsync(context, window, ct));
+        summaries.AddRange(await CollectTranslationAsync(context, window, ct));
         return summaries;
     }
 
@@ -79,9 +86,10 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
     /// was repaired, and one that still looks wrong. "Checked and fine" runs over the whole library and
     /// says nothing worth reading.
     /// </summary>
-    private async Task<List<HistorySummary>> CollectTimingAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectTimingAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var rows = await db.Songs
+        var rows = await context.Songs
             .AsNoTracking()
             .Where(s => s.LyricsSyncCheckedAtUtc != null
                 && s.LyricsSyncCheckedAtUtc >= window.FromUtc && s.LyricsSyncCheckedAtUtc <= window.ToUtc
@@ -121,9 +129,10 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
         return summaries;
     }
 
-    private async Task<List<HistorySummary>> CollectTranscriptionAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectTranscriptionAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var rows = await db.Songs
+        var rows = await context.Songs
             .AsNoTracking()
             .Where(s => s.TranscribedAtUtc != null
                 && s.TranscribedAtUtc >= window.FromUtc && s.TranscribedAtUtc <= window.ToUtc)
@@ -186,9 +195,10 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
         return summaries;
     }
 
-    private async Task<List<HistorySummary>> CollectTranslationAsync(ActivityWindow window, CancellationToken ct)
+    private static async Task<List<HistorySummary>> CollectTranslationAsync(
+        MusicHoarderDbContext context, ActivityWindow window, CancellationToken ct)
     {
-        var rows = await db.Songs
+        var rows = await context.Songs
             .AsNoTracking()
             .Where(s => s.LyricsTranslatedAtUtc != null
                 && s.LyricsTranslatedAtUtc >= window.FromUtc && s.LyricsTranslatedAtUtc <= window.ToUtc
@@ -215,7 +225,19 @@ public sealed class LyricsActivitySource(MusicHoarderDbContext db) : IActivitySo
         [LyricsOrigin.Lrclib] when allSynced => "From LRCLIB, timed line by line",
         [LyricsOrigin.Lrclib] => "From LRCLIB",
         [LyricsOrigin.Genius] => "From Genius",
-        _ => "From LRCLIB and Genius",
+        [LyricsOrigin.AppleMusic] when allSynced => "From Apple Music, timed line by line",
+        [LyricsOrigin.AppleMusic] => "From Apple Music",
+        _ => "From " + JoinNames([.. origins.Order().Select(OriginName)]),
+    };
+
+    private static string JoinNames(IReadOnlyList<string> names) =>
+        names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+
+    private static string OriginName(LyricsOrigin origin) => origin switch
+    {
+        LyricsOrigin.Genius => "Genius",
+        LyricsOrigin.AppleMusic => "Apple Music",
+        _ => "LRCLIB",
     };
 
     private static string ModelSuffix(string? model) =>

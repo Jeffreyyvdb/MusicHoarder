@@ -35,14 +35,20 @@ scan (or click **Scan** in the UI).
 
 ## Real deployment
 
-For anything beyond a same-machine trial, add an `.env` next to the compose file and set the
-five **Core** values (see the table below):
+For anything beyond a same-machine trial, add an `.env` next to the compose file, set the
+five **Core** bootstrap values (see [Tier 1](#tier-1-container-bootstrap-and-stack-settings-env)
+below), and start the stack once:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/.env.example -o .env
 nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, OWNER_EMAIL, PUBLIC_BASE_URL
 docker compose up -d
 ```
+
+Once signed in, configure API keys and integrations live in **Settings → Server → Keys and
+integrations** (AcoustID, Resend email, AI quality grading, AI lyrics transcription/translation,
+Navidrome) and **Settings → Sources** (Spotify app credentials and YouTube cookies) — no container
+restart required.
 
 The stack starts three containers: PostgreSQL, the API (`api`), and the frontend.
 Migrations apply automatically on first boot.
@@ -55,36 +61,107 @@ Point your reverse proxy at the frontend (`:3000`).
 > The official images are **public**, so no GitHub login or token is needed to pull them. (Only
 > relevant if you publish your own *private* fork: then `docker login ghcr.io` first.)
 
+### Verifying images
+
+Every official container image (`api`, `frontend`, `api-base`, and `spotiflac`) is published with a
+GitHub build provenance attestation stored in both GitHub and GHCR. With the
+[GitHub CLI](https://cli.github.com/), verify an image before deploying:
+
+```bash
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/api:latest --owner Jeffreyyvdb
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/frontend:latest --owner Jeffreyyvdb
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/api-base:latest --owner Jeffreyyvdb
+gh attestation verify oci://ghcr.io/jeffreyyvdb/musichoarder/spotiflac:latest --owner Jeffreyyvdb
+```
+
+Replace `:latest` with any pinned version tag (e.g. `:2.5.1` or `:edge`) or immutable `@sha256:...`
+digest. The command confirms the image digest, source repository, and workflow that built it.
+
 ## Configuration
 
-All values are set in `.env`. The compose file maps them onto the app's environment variables
-for you. See [`.env.example`](../.env.example) for the annotated source of truth.
+MusicHoarder splits configuration into two tiers. See [`.env.example`](../.env.example) for the
+annotated source of truth.
+
+- **Tier 1 — Container bootstrap and stack settings (`.env`)**: infrastructure, host paths,
+  volume mounts, download/sync stack features, and telemetry needed when containers start.
+- **Tier 2 — Runtime integrations (Settings UI, with optional `.env` pinning)**: API keys and
+  service connections managed live in **Settings → Server → Keys and integrations**
+  (`/settings?tab=instance`) and **Settings → Sources** (`/settings?tab=sources`). Changes saved
+  in the UI take effect immediately without restarting containers. If you prefer GitOps or
+  declarative Portainer stacks, uncomment any Tier 2 variable in `.env` — environment values take
+  precedence and render read-only in the UI.
 
 Nothing is strictly required for a localhost trial — every value defaults. The first five
 (**Core**) must be set for any real deployment.
 
-| Variable | Trial default | Purpose |
-|----------|:-------------:|---------|
+### Tier 1: Container bootstrap and stack settings (`.env`)
+
+#### Core bootstrap values
+
+| Variable | Default | Purpose |
+|----------|:-------:|---------|
 | `POSTGRES_PASSWORD` | `musichoarder-dev` | Password for the bundled Postgres. Trial default is OK only because Postgres isn't published on the host; use a long random string for real installs. |
 | `MUSIC_SOURCE_PATH` | `./music-source` | Host path to your existing library. Mounted **read-only**; never modified. |
 | `MUSIC_DESTINATION_PATH` | `./music-destination` | Host path where the cleaned, organized copy is written. |
 | `OWNER_EMAIL` | `owner@musichoarder.local` | Admin account; sign in with this address. Just an identifier unless Resend is configured. |
 | `PUBLIC_BASE_URL` | `http://localhost:3000` | The external URL you reach the app at (used for magic links + Spotify redirects). Set for LAN/proxy access. |
+
+#### Optional server and stack features
+
+| Variable | Default | Purpose |
+|----------|:-------:|---------|
 | `MUSICHOARDER_VERSION` | `latest` | Pin a release (`2`, `2.5`, `2.5.1`) instead of `latest`. See [Updating](#updating). |
-| `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, the `musichoarder-dpkeys`, download and `musichoarder-content` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
-| `ACOUSTID_API_KEY` | — | Audio-fingerprint identification. Strongly recommended (see below). |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | — | Spotify metadata enrichment + OAuth. |
-| `DEMO_USER_EMAIL` | — | Read-only demo account (defaults to `demo@musichoarder.local`). |
-| `RESEND_API_KEY` / `RESEND_FROM_ADDRESS` | — | Send magic-link emails. Blank → link printed to logs. |
-| `QUALITY_GRADING_*` | — | Optional AI quality grading (OpenAI-compatible). |
-| `LYRICS_TRANSCRIPTION_API_KEY` | — | Experimental AI lyrics transcription + compare. **Blank → the feature is hidden in the UI.** Groq recommended; see below. |
-| `LYRICS_TRANSCRIPTION_BASE_URL` / `_MODEL` / `_LLM_MODEL` | — | Transcription endpoint, Whisper model, and (optional) cleanup LLM for the above. |
-| `PUBLIC_UMAMI_*` | — | Optional self-hosted Umami analytics. |
-| `OTEL_EXPORTER_OTLP_*` | — | Optional OpenTelemetry export to any OTLP receiver. Blank → off. |
-| `PUBLIC_LOOPING_URL` | — | Optional [Looping](https://github.com/Jeffreyyvdb/looping) problem-report inbox. Blank loads nothing. |
+| `DEMO_USER_EMAIL` | `demo@musichoarder.local` | Read-only demo account address. |
+| `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, `musichoarder-dpkeys`, downloads and `musichoarder-content` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
+| `AUTO_SCAN_INTERVAL_MINUTES` | `15` | How often the source library is re-scanned so newly copied files are picked up without clicking Scan. `0` disables it. |
+| `SCAN_SETTLE_SECONDS` | `60` | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. `0` disables the guard. |
+| `ENABLE_BUILD_NEEDS_REVIEW` | `false` | When `true`, also writes "needs review" tracks into the destination folder. |
+| `STORAGE_MODE` | `Folders` | `Folders` writes tagged copies into `MUSIC_DESTINATION_PATH`; `Hosted` stores each download once in the content store with tags in Postgres (for instances without a folder-reading media server). |
+| `ENABLE_AUDIO_ASSET_ADOPTION` | `false` | When `true`, adopts existing source files into the content store without moving or modifying them. |
+| `AUDIO_ASSET_ADOPTION_CONCURRENCY` | `2` | Worker concurrency for audio asset adoption. |
+| `ENABLE_WISHLIST_DOWNLOADS` | `false` | Enables wishlist downloads in the UI and worker pipeline. |
+| `AUTO_DOWNLOAD_WISHLIST` | `false` | Automatically downloads newly wishlisted tracks in the background (requires `ENABLE_WISHLIST_DOWNLOADS=true`). |
+| `DOWNLOAD_PROVIDER_1` / `DOWNLOAD_PROVIDER_2` / `DOWNLOAD_PROVIDER_3` / `DOWNLOAD_PROVIDER_4` | `spotiflac`, `slskd`, `yt-dlp`, — | Ordered wishlist download fallback chain. Unconfigured providers are skipped; leave a slot blank to drop it. |
+| `SLSKD_URL` / `SLSKD_API_KEY` | — | REST endpoint and API key for your self-hosted [slskd](https://github.com/slskd/slskd) instance. |
+| `SLSKD_DOWNLOADS_HOST_PATH` | `/dev/null` | Host bind mount for slskd's completed-downloads directory. |
+| `SLSKD_DOWNLOADS_DIR` | `/data/slskd-downloads` | Container path where the slskd completed-downloads directory is mounted. |
+| `YTDLP_COOKIES_HOST_PATH` | `/dev/null` | Host bind mount for a YouTube `cookies.txt` file (mounted read-only at `/data/cookies/youtube.txt`). You can also upload YouTube cookies at runtime in **Settings → Sources**. |
+| `YTDLP_COOKIES_PATH` | — | Container path to a yt-dlp cookies file (e.g. `/data/cookies/youtube.txt`) when using a host bind mount. |
+| `YTDLP_EXTRA_ARGS` | — | Extra CLI flags passed to `yt-dlp` (e.g. proxy or extractor args). |
+| `COMPOSE_PROFILES` | — | Set to `spotiflac` to start the optional streaming-FLAC sidecar service. |
+| `SPOTIFLAC_SIDECAR_URL` | — | Internal URL of the streaming-FLAC sidecar (e.g. `http://spotiflac:8000`). |
+| `SPOTIFLAC_VERSION` | `latest` | Pin the `spotiflac` sidecar image tag independently of `MUSICHOARDER_VERSION`. |
+| `SPOTIFLAC_TIDAL_CUSTOM_API` / `SPOTIFLAC_QOBUZ_LOCAL_API_URL` / `SPOTIFLAC_REGISTRIES` | — | Optional self-hosted Tidal/Qobuz backends or extension registry URLs for the `spotiflac` sidecar. |
+| `SYNC_MODE` | `Off` | Instance-to-instance sync mode: `Off`, `Push`, or `Receive`. |
+| `SYNC_API_KEY` / `SYNC_REMOTE_URL` | — | Shared secret and receiver API origin (`https://…`) for instance sync. |
+| `SYNC_SOURCE_DIR` | `/data/synced-source` | Container path where a `Receive` instance stores synced source files. |
+| `APNS_TEAM_ID` / `APNS_KEY_ID` / `APNS_PRIVATE_KEY` / `APNS_BUNDLE_ID` | — / `com.musichoarder.app` | Notifications for the iPhone app, for an operator who builds the app under their own Apple developer team. See [`mobile/README.md`](../mobile/README.md#notifications). Blank → the app gets none; browsers are unaffected. |
+| `PUBLIC_UMAMI_SRC` / `PUBLIC_UMAMI_WEBSITE_ID` / `PUBLIC_UMAMI_RECORDER_SRC` | — | Optional self-hosted Umami analytics script URL, website ID, and session recorder URL. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_HEADERS` | — / `grpc` / — | Optional OpenTelemetry export to any OTLP receiver. Blank endpoint → off. |
+| `PUBLIC_LOOPING_URL` | — | Optional [Looping](https://github.com/Jeffreyyvdb/looping) problem-report inbox origin. Blank loads nothing. |
 | `WEBMCP_ORIGIN_TRIAL_TOKEN` | — | Optional Chrome origin-trial token for WebMCP, registered for your instance's origin. Lets an AI agent in Chrome search, play and manage playlists in an open MusicHoarder tab. |
-| `AUTO_SCAN_INTERVAL_MINUTES` | — | How often the source library is re-scanned so newly copied files are picked up without clicking Scan. Defaults to `15`; `0` disables it. |
-| `SCAN_SETTLE_SECONDS` | — | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. Defaults to `60`; `0` disables the guard. |
+
+### Tier 2: Runtime integrations (Settings UI, with optional `.env` pinning)
+
+Leave these commented out in `.env` to manage them live in the web UI without restarting
+containers. Uncommenting a variable in `.env` pins that field read-only in Settings and overrides
+any value saved in the database.
+
+| Variable | Default | Managed in Settings UI | Purpose |
+|----------|:-------:|------------------------|---------|
+| `ACOUSTID_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | Audio-fingerprint identification. Strongly recommended (see below). |
+| `RESEND_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | Send magic-link sign-in emails via Resend. Blank → link printed to API logs. |
+| `RESEND_FROM_ADDRESS` | `noreply@musichoarder.local` | **Server → Keys and integrations** (`?tab=instance`) | Verified sender address for Resend magic-link emails. |
+| `QUALITY_GRADING_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | API key for optional AI quality grading (OpenAI-compatible). |
+| `QUALITY_GRADING_BASE_URL` | `https://openrouter.ai/api/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible base URL for AI quality grading (also reused by lyrics cleanup/translation). |
+| `QUALITY_GRADING_MODEL` | `deepseek/deepseek-v4-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID used for AI quality grading. |
+| `LYRICS_TRANSCRIPTION_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | AI lyrics transcription + sync. **Blank → the feature is hidden in the UI.** Groq recommended. |
+| `LYRICS_TRANSCRIPTION_BASE_URL` | `https://api.groq.com/openai/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible Whisper transcription endpoint. |
+| `LYRICS_TRANSCRIPTION_MODEL` | `whisper-large-v3` | **Server → Keys and integrations** (`?tab=instance`) | Whisper model ID for audio transcription. |
+| `LYRICS_TRANSCRIPTION_LLM_MODEL` | `google/gemini-2.5-flash-lite` | **Server → Keys and integrations** (`?tab=instance`) | Optional cleanup LLM for songs with no existing lyrics (reuses AI grading credentials). |
+| `LYRICS_TRANSLATION_MODEL` | `google/gemini-2.5-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID for on-demand lyrics translation and romanization (reuses AI grading credentials). |
+| `NAVIDROME_URL` / `NAVIDROME_USERNAME` / `NAVIDROME_PASSWORD` | — | **Server → Keys and integrations** (`?tab=instance`) | Two-way song like/star sync over Navidrome's Subsonic API. |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | — | **Sources** (`?tab=sources`) | Spotify metadata enrichment and OAuth. |
 
 ## First login
 
@@ -139,25 +216,39 @@ web form:
 
 ## Optional integrations
 
+Runtime integrations (AcoustID, Resend, AI quality grading, AI lyrics transcription and
+translation, and Navidrome) can be configured live in **Settings → Server → Keys and integrations**
+without restarting containers; Spotify app credentials and YouTube cookies can be configured live
+in **Settings → Sources**. You can also pin any of their environment variables in `.env` if you
+prefer declarative management.
+
 - **AcoustID** — identifies tracks by their actual audio. Get a free key at
-  <https://acoustid.org/new-application> and set `ACOUSTID_API_KEY`. Without it, most tracks land
-  in the review queue rather than matching automatically.
-- **Spotify** — register an app at <https://developer.spotify.com/dashboard>, set
-  `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`, and add the redirect URI
-  `<PUBLIC_BASE_URL>/api/spotify/callback` in the Spotify dashboard.
-- **AI quality grading** — point `QUALITY_GRADING_*` at any OpenAI-compatible endpoint
-  (OpenRouter by default) to let an LLM grade match/metadata quality for triage.
-- **AI lyrics transcription (experimental)** — set `LYRICS_TRANSCRIPTION_API_KEY` to enable, in a
-  track's **Lyrics** tab, transcribing the audio into synced lyrics (for songs LRCLIB has none for)
-  and comparing them side-by-side with LRCLIB, then choosing which version the player shows **and
-  embeds into the file**. The whole feature is **hidden until the key is set**.
-  [**Groq**](https://console.groq.com) is recommended (fast, cheap, has a free tier): set
-  `LYRICS_TRANSCRIPTION_BASE_URL=https://api.groq.com/openai/v1` and
-  `LYRICS_TRANSCRIPTION_MODEL=whisper-large-v3` (already the compose defaults). Songs that *do* have
-  LRCLIB lyrics are timed by deterministic forced alignment (no LLM); songs with *no* lyrics at all
-  optionally use a fast cleanup LLM (`LYRICS_TRANSCRIPTION_LLM_MODEL`) via the `QUALITY_GRADING_*` creds.
-  The background defaults are sized for Groq's free tier (10 requests a minute, 100 a day, 30 minutes of
-  audio an hour, 2 hours a day) and leave a share of each limit for runs you start by hand.
+  <https://acoustid.org/new-application> and enter it in **Settings → Server → Keys and
+  integrations** (or pin `ACOUSTID_API_KEY`). Without it, most tracks land in the review queue
+  rather than matching automatically.
+- **Spotify** — register an app at <https://developer.spotify.com/dashboard>, enter the Client ID
+  and Client Secret in **Settings → Sources** (or pin `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`),
+  and add the redirect URI `<PUBLIC_BASE_URL>/api/spotify/callback` in the Spotify dashboard.
+- **AI quality grading** — configure an OpenAI-compatible endpoint (OpenRouter by default) in
+  **Settings → Server → Keys and integrations** (or pin `QUALITY_GRADING_*`) to let an LLM grade
+  match/metadata quality for triage.
+- **AI lyrics transcription & translation** — configure a transcription API key in **Settings →
+  Server → Keys and integrations** (or pin `LYRICS_TRANSCRIPTION_API_KEY`) to enable, in a track's
+  **Lyrics** tab, transcribing the audio into synced lyrics (for songs LRCLIB has none for) and
+  comparing them side-by-side with LRCLIB, then choosing which version the player shows **and
+  embeds into the file**. The transcription feature is **hidden until the key is set**.
+  [**Groq**](https://console.groq.com) is recommended (fast, cheap, has a free tier): the compose
+  defaults already point at `https://api.groq.com/openai/v1` and `whisper-large-v3`. Songs that
+  *do* have LRCLIB lyrics are timed by deterministic forced alignment (no LLM); songs with *no*
+  lyrics at all optionally use a fast cleanup LLM (`LYRICS_TRANSCRIPTION_LLM_MODEL`) via the AI
+  grading credentials. On-demand lyrics translation and romanization also reuse the AI grading
+  credentials with `LYRICS_TRANSLATION_MODEL` (default `google/gemini-2.5-flash`).
+  The background transcription defaults are sized for Groq's free tier (10 requests a minute, 100 a
+  day, 30 minutes of audio an hour, 2 hours a day) and leave a share of each limit for runs you start
+  by hand.
+- **Navidrome** — two-way song like/star sync over Navidrome's Subsonic API. Enter your server
+  URL, username, and password in **Settings → Server → Keys and integrations** (or pin
+  `NAVIDROME_URL`, `NAVIDROME_USERNAME`, and `NAVIDROME_PASSWORD`).
 - **Umami analytics** — set `PUBLIC_UMAMI_SRC` (full `…/script.js` URL) and
   `PUBLIC_UMAMI_WEBSITE_ID` to load a self-hosted Umami tracker.
 - **OpenTelemetry (logs, traces, metrics)** — off by default; the app's logs still go to

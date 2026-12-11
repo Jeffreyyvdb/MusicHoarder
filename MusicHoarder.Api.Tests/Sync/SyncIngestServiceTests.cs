@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -101,7 +100,7 @@ public class SyncIngestServiceTests : IDisposable
         // every push miss — and every miss wrote yet another copy.
         await using var db = CreateDbContext();
         var duplicate = Song(1, "/lib/dup.mp3", fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         var canonical = Song(2, "/lib/keeper.mp3", fingerprint: "FP1");
         db.Songs.AddRange(duplicate, canonical);
         await db.SaveChangesAsync();
@@ -124,7 +123,7 @@ public class SyncIngestServiceTests : IDisposable
     {
         await using var db = CreateDbContext();
         var duplicate = Song(1, "/lib/dup.mp3", artist: "Artist", title: "Song", durationMs: 200_000);
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         var canonical = Song(2, "/lib/keeper.mp3", artist: "Artist", title: "Song", durationMs: 200_000);
         db.Songs.AddRange(duplicate, canonical);
         await db.SaveChangesAsync();
@@ -276,7 +275,7 @@ public class SyncIngestServiceTests : IDisposable
         await using var db = CreateDbContext();
         var duplicate = Song(1, $"{syncedDir.Replace('\\', '/')}/Artist/track [aaaa].opus",
             extension: ".opus", bitrate: 128, fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate); // FileSizeBytes = 1000
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -361,7 +360,7 @@ public class SyncIngestServiceTests : IDisposable
         // making the next push miss again. One track reached 1,347 copies this way.
         await using var db = CreateDbContext();
         var duplicate = Song(1, "/lib/a.opus", extension: ".opus", bitrate: 128, fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99);
+        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
         db.Songs.Add(duplicate);
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -423,9 +422,36 @@ public class SyncIngestServiceTests : IDisposable
         Assert.True(File.Exists(song.SourcePath));
     }
 
+    [Fact]
+    public async Task Ingest_Replace_MovesTheRequestThatFetchedTheOldFileToTheNewOne()
+    {
+        await using var db = CreateDbContext();
+        db.Songs.Add(Song(7, "/lib/a.opus", extension: ".opus", bitrate: 128,
+            fingerprint: "FP-old", acoustId: "AC1", durationMs: 200_000));
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Owner,
+            Title = "Song",
+            Artist = "Artist",
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedFilePath = "/lib/a.opus",
+            DownloadedSongId = 7,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var response = await CreateService(db).IngestAsync(
+            Payload(fingerprint: "FP-new", acoustId: "AC1", extension: ".flac", bitrate: 900), Bytes(128), default);
+
+        Assert.Equal(SyncUploadOutcome.Replaced, response.Outcome);
+        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(song.SourcePath, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadedFilePath);
+    }
+
     /// <summary>
-    /// The enrichment refresh sweep flips the matched song to Pending after the upload loaded it and
-    /// before it saves. The upload's approval must still leave the song Matched: a locked song left in
+    /// The enrichment refresh sweep flips the matched song to Pending after the upload loaded it, while
+    /// it writes the file. The upload's approval must still leave the song Matched: a locked song left in
     /// Pending is skipped by the orchestrator forever. Two connections, so Postgres only.
     /// </summary>
     [PostgresFact]
@@ -454,11 +480,11 @@ public class SyncIngestServiceTests : IDisposable
         var sweep = EnrichmentRetrySweepTests.CreateService(
             sweepDb, channel,
             enabled: new HashSet<EnrichmentProvider> { EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI });
-        var sweepBeforeSave = new BeforeFirstSave(sweep.RefreshStaleStatusesAsync);
-        await using var db = database.NewContext(interceptors: sweepBeforeSave);
+        var upload = new BeforeFirstRead(Bytes(128), () => sweep.RefreshStaleStatusesAsync(default));
+        await using var db = database.NewContext();
 
         var response = await CreateService(db).IngestAsync(
-            Payload(fingerprint: "FP-new", acoustId: "AC1", extension: ".flac", bitrate: 900), Bytes(128), default);
+            Payload(fingerprint: "FP-new", acoustId: "AC1", extension: ".flac", bitrate: 900), upload, default);
 
         Assert.Equal(SyncUploadOutcome.Replaced, response.Outcome);
         Assert.True(channel.Reader.TryRead(out var flipped), "the sweep flipped the song before the upload saved");
@@ -469,21 +495,93 @@ public class SyncIngestServiceTests : IDisposable
         Assert.Equal(EnrichmentStatus.Matched, stored.EnrichmentStatus);
     }
 
-    /// <summary>Runs an action once, as the context starts its first save.</summary>
-    private sealed class BeforeFirstSave(Func<CancellationToken, Task> action) : SaveChangesInterceptor
+    /// <summary>
+    /// The timing probe shifts the song's old lyrics (and records the offset) while the upload is writing its
+    /// file. The upload then stores the pusher's lyrics, which no offset was measured for: the row it loaded
+    /// before the file had no offset, so a save from that copy would leave the probe's offset and verdict
+    /// on the new lines. Two connections, so Postgres only.
+    /// </summary>
+    [PostgresFact]
+    public async Task Ingest_Replace_ClearsATimingOffsetAppliedWhileTheFileWasWritten()
     {
-        private bool _fired;
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        int songId;
+        await using (var seed = database.NewContext())
         {
-            if (!_fired)
-            {
-                _fired = true;
-                await action(ct);
-            }
-            return result;
+            var song = Song(0, "/lib/a.opus", extension: ".opus", bitrate: 128,
+                fingerprint: "FP-old", acoustId: "AC1", durationMs: 200_000);
+            song.ApplyLyricsResult("[00:10.00] old words\n[00:20.00] more old words", "old words", false, 5, 200);
+            seed.Songs.Add(song);
+            await seed.SaveChangesAsync();
+            songId = song.Id;
         }
+
+        await using var probeDb = database.NewContext();
+        var upload = new BeforeFirstRead(Bytes(128), async () =>
+        {
+            var song = await probeDb.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == songId);
+            song.RecordLyricsSyncProbeAttempt();
+            LyricsTimingCheckService.ApplyProbeResult(
+                song, new LyricsProbeResult(LyricsSyncStatus.Corrected, null, 20, 0.9, SpentBudget: true),
+                new LyricsTimingOptions());
+            await probeDb.SaveChangesAsync();
+        });
+        await using var db = database.NewContext();
+
+        var response = await CreateService(db).IngestAsync(
+            Payload(fingerprint: "FP-new", acoustId: "AC1", extension: ".flac", bitrate: 900), upload, default);
+
+        Assert.Equal(SyncUploadOutcome.Replaced, response.Outcome);
+        Assert.True(upload.Fired);
+        await using var read = database.NewContext();
+        var stored = await read.Songs.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == songId);
+        Assert.Equal("[00:01.00] la la la", stored.SyncedLyrics);
+        Assert.Null(stored.LyricsSyncOffsetMs);
+        Assert.Null(stored.LyricsSyncShiftedAtUtc);
+        Assert.Equal(LyricsSyncStatus.NotChecked, stored.LyricsSyncStatus);
+        Assert.Equal(0, stored.LyricsSyncProbeAttempts);
+    }
+
+    /// <summary>An upload body that runs an action once, the first time it is read.</summary>
+    private sealed class BeforeFirstRead(MemoryStream inner, Func<Task> action) : Stream
+    {
+        public bool Fired { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            await FireAsync();
+            return await inner.ReadAsync(buffer, ct);
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+        {
+            await FireAsync();
+            return await inner.ReadAsync(buffer.AsMemory(offset, count), ct);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            FireAsync().GetAwaiter().GetResult();
+            return inner.Read(buffer, offset, count);
+        }
+
+        private async Task FireAsync()
+        {
+            if (Fired)
+                return;
+            Fired = true;
+            await action();
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]

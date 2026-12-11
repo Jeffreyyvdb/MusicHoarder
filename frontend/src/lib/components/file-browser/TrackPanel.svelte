@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    Airplay,
     ChevronRight,
     Heart,
     Info,
@@ -9,7 +8,7 @@
     MonitorPlay,
     MonitorSpeaker
   } from '@lucide/svelte';
-  import { untrack, type Component, type Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -21,9 +20,11 @@
   } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import { skinHousing } from '#lib/hardware/hardware-mode.svelte.ts';
   import NowPlayingInfo from '#lib/components/file-browser/now-playing/NowPlayingInfo.svelte';
+  import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
   import NowPlayingLayout, {
     type QueuePreviewEntry
   } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
   import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
   import NowPlayingLyrics from '#lib/components/file-browser/now-playing/NowPlayingLyrics.svelte';
   import NowPlayingMoreMenu from '#lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte';
@@ -33,8 +34,9 @@
   import ActionSheet from '#lib/components/file-browser/now-playing/ActionSheet.svelte';
   import {
     lyricsAvailability,
-    videoAvailability,
-    type MediaAvailability
+    lyricsOnNextSong,
+    mediaPress,
+    videoAvailability
   } from '#lib/components/file-browser/now-playing/media-availability.ts';
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
@@ -54,7 +56,7 @@
   } from '#lib/api-client.ts';
   import { formatDuration, formatFileSize } from '#lib/formatters.ts';
   import { createAiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
-  import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import { createNowPlayingLyricsDocs } from '#lib/lyrics/now-playing-docs.svelte.ts';
   import { lyricsSourceUrl } from '#lib/lyrics-source.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -146,36 +148,8 @@
     ai.syncToSong();
   });
 
-  // The stored LRCLIB lyrics and the AI transcription, each as a document the viewer, the
-  // compare view and the ⋯ menu share — so "Check the timing" works from the artwork view too,
-  // and a remounted viewer keeps what was loaded.
-  const lrclibDoc = createLyricsDoc({
-    songId: () => song.id,
-    // The song's own lyrics response, once it lands, is fresher than the library row.
-    synced: () => (ai.officialLyrics ? ai.officialLyrics.synced : (song.syncedLyrics ?? undefined)),
-    plain: () => (ai.officialLyrics ? ai.officialLyrics.plain : (song.plainLyrics ?? undefined)),
-    hasSynced: () =>
-      ai.officialLyrics ? Boolean(ai.officialLyrics.synced) : (song.hasSyncedLyrics ?? false),
-    hasPlain: () =>
-      ai.officialLyrics ? Boolean(ai.officialLyrics.plain) : (song.hasPlainLyrics ?? false),
-    status: () => ai.lyricsStatus,
-    provenance: () => ai.lrclibProvenance,
-    trustProvidedProvenance: true
-  });
-  const aiDoc = createLyricsDoc({
-    songId: () => song.id,
-    // A fresh transcription replaces the text wholesale for the same song.
-    key: () =>
-      `${song.id}:${ai.transcription?.at ?? ''}:${ai.transcription?.synced?.length ?? 0}:${ai.transcription?.plain?.length ?? 0}`,
-    synced: () => ai.transcription?.synced,
-    plain: () => ai.transcription?.plain,
-    hasSynced: () => Boolean(ai.transcription?.synced),
-    hasPlain: () => Boolean(ai.transcription?.plain),
-    status: () => 'Fetched',
-    provenance: () => ai.aiProvenance,
-    trustProvidedProvenance: true,
-    fetchable: false
-  });
+  // The stored LRCLIB lyrics and the AI transcription as documents (see now-playing-docs).
+  const { lrclibDoc, aiDoc } = createNowPlayingLyricsDocs({ song: () => song, ai });
   $effect(() => lrclibDoc.syncToSong());
   $effect(() => lrclibDoc.ensureLoaded());
   $effect(() => aiDoc.syncToSong());
@@ -205,7 +179,8 @@
   const lyricsWhy = $derived(ai.isInstrumental ? 'instrumental' : 'none for this song');
   // The panel mounts on each open, so it starts on the artwork. A request that names a mode (a row
   // menu's "Song info") switches to it. One that names none is the host following playback to the
-  // next song: the view the listener picked stays, except Lyrics for a song that has none.
+  // next song: the view the listener picked stays, except Lyrics for a song that has none — decided
+  // once that song's own lyrics answer lands (this effect re-runs on `ai.lyricsSettled` until then).
   let appliedSeq: number | null = null;
   let appliedSongId: number | null = null;
   $effect(() => {
@@ -213,14 +188,20 @@
     const id = song.id;
     if (appliedSeq === seq && appliedSongId === id) return;
     const freshRequest = appliedSeq !== seq;
+    if (freshRequest && requestedMode) mode = requestedMode;
+    else {
+      const current = untrack(() => mode);
+      if (current === 'lyrics' || current === 'lyrics-video') {
+        const next = lyricsOnNextSong({
+          lyrics: untrack(() => lyrics),
+          settled: ai.lyricsSettled
+        });
+        if (next === 'wait') return;
+        if (next === 'leave') mode = current === 'lyrics' ? 'player' : 'video';
+      }
+    }
     appliedSeq = seq;
     appliedSongId = id;
-    if (freshRequest && requestedMode) mode = requestedMode;
-    else if (untrack(() => lyrics) !== 'ready') {
-      const current = untrack(() => mode);
-      if (current === 'lyrics') mode = 'player';
-      else if (current === 'lyrics-video') mode = 'video';
-    }
   });
 
   // The Queue is the queue loaded on this device: offered while there is one, and left (back to the
@@ -293,17 +274,23 @@
     } else mode = content === target ? 'player' : target;
   }
 
-  // A toggle that is on always turns off, whatever the song has.
   function pressLyrics() {
-    if (lyrics === 'ready' || content === 'lyrics' || content === 'lyrics-video')
-      toggleMode('lyrics');
-    else if (lyrics === 'offer') lyricsOfferOpen = true;
+    const press = mediaPress(lyrics, content === 'lyrics' || content === 'lyrics-video');
+    if (press === 'toggle') toggleMode('lyrics');
+    else if (press === 'offer') lyricsOfferOpen = true;
+    else toast(ai.isInstrumental ? 'This song is instrumental' : 'No lyrics for this song');
   }
 
   function pressVideo() {
-    if (videoState === 'ready' || content === 'video' || content === 'lyrics-video')
-      toggleMode('video');
-    else if (videoState === 'offer') videoOfferOpen = true;
+    const press = mediaPress(videoState, content === 'video' || content === 'lyrics-video');
+    if (press === 'toggle') toggleMode('video');
+    else if (press === 'offer') videoOfferOpen = true;
+    else
+      toast(
+        video.settled && video.songId === song.id
+          ? 'No music video for this song'
+          : 'Still checking for a music video'
+      );
   }
 
   async function recheckLyrics() {
@@ -311,7 +298,7 @@
     await lrclibDoc.recheck();
     if (song.id !== id) return;
     if (lrclibDoc.hasAny) toggleMode('lyrics');
-    else toast('LRCLIB still has nothing for this track');
+    else toast('Still no lyrics found for this track');
   }
 
   function findVideo() {
@@ -344,7 +331,7 @@
         ? 'Re-sync these lyrics to the audio and add a pronunciation guide + translation — one go.'
         : 'Transcribe the audio and add a pronunciation guide + translation — one go.'
       : ai.canTranscribe
-        ? 'Transcribe the audio with AI to compare against LRCLIB.'
+        ? 'Transcribe the audio with AI to compare against the existing lyrics.'
         : 'Generate a pronunciation guide + English translation to sing along.'
   );
   function startEnhance() {
@@ -377,11 +364,11 @@
     lrclibDoc.status === 'NotFound'
       ? 'No lyrics found for this track.'
       : lrclibDoc.status === 'Failed'
-        ? 'The last lyrics fetch failed.'
-        : 'Lyrics are fetched automatically after a metadata match.'
+        ? 'Couldn’t load lyrics last time.'
+        : 'Lyrics are added automatically once the track is matched.'
   );
   const lyricsOfferActions = $derived([
-    { label: 'Check LRCLIB again', onAction: () => void recheckLyrics() },
+    { label: 'Search for lyrics again', onAction: () => void recheckLyrics() },
     // Picking it here is the confirmation: a second sheet would ask the same question again.
     ...(ai.canEnhance ? [{ label: ai.enhanceLabel, onAction: startEnhance }] : [])
   ]);
@@ -447,13 +434,13 @@
       ext ? (song.bitRate ? `${ext} ${song.bitRate}` : ext) : null,
       formatDuration(song.durationSeconds),
       formatFileSize(song.fileSizeBytes),
-      song.hasSyncedLyrics || song.lrclibId ? 'LRC' : null
+      song.hasSyncedLyrics || song.lrclibId ? 'Synced lyrics' : null
     ]
       .filter((part) => part && part !== '—')
       .join(' · ')
   );
 
-  const isLiked = $derived(Boolean(song.likedAtUtc));
+  const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
   async function toggleLike() {
     try {
       await songsStore.toggleLike(song.id);
@@ -602,64 +589,22 @@
   {/if}
 {/snippet}
 
-<!-- Lyrics and video can stay pressed together. -->
-{#snippet modeButton(
-  target: DetailMode,
-  label: string,
-  Icon: Component<{ class?: string }>,
-  availability: MediaAvailability = 'ready',
-  why = '',
-  onpress: () => void = () => toggleMode(target)
-)}
-  {@const mediaToggle = target === 'lyrics' || target === 'video'}
-  {@const active = content === target || (content === 'lyrics-video' && mediaToggle)}
-  {@const none = availability === 'none' && !active}
-  {@const name = none ? `${label} — ${why}` : label}
-  <button
-    type="button"
-    class={cn(
-      'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-      none
-        ? 'text-muted-foreground-dim'
-        : active
-          ? 'text-foreground'
-          : 'text-muted-foreground pointer-fine:hover:text-foreground'
-    )}
-    aria-pressed={mediaToggle || !wide.current ? active : undefined}
-    aria-current={!mediaToggle && wide.current && active ? 'true' : undefined}
-    aria-label={name}
-    title={name}
-    disabled={none}
-    onclick={onpress}
-  >
-    <span
-      class={cn(
-        'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
-        active && 'bg-[var(--np-fill)]'
-      )}
-    >
-      <Icon class="size-[22px]" />
-    </span>
-  </button>
-{/snippet}
-
 <!-- Lyrics · AirPlay (only where Safari reports a receiver) · Devices (signed in, not the demo) ·
      Video (when watchable) · Info · Queue (while a queue is loaded here). While the music plays on
      another device, the line under the row says where, and opens the same picker. -->
 {#snippet bottomRow()}
   <div class="flex items-center justify-evenly" data-mh-rocker>
-    {@render modeButton('lyrics', 'Lyrics', MessageSquareQuote, lyrics, lyricsWhy, pressLyrics)}
-    {#if playerStore.airPlayAvailable && isCurrentlyLoaded}
-      <button
-        type="button"
-        class="text-muted-foreground focus-visible:ring-ring flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
-        aria-label="AirPlay"
-        title="AirPlay"
-        onclick={() => playerStore.showAirPlayPicker()}
-      >
-        <Airplay class="size-[22px]" />
-      </button>
-    {/if}
+    <NowPlayingModeButton
+      label="Lyrics"
+      icon={MessageSquareQuote}
+      active={content === 'lyrics' || content === 'lyrics-video'}
+      mediaToggle
+      wide={wide.current}
+      availability={lyrics}
+      why={lyricsWhy}
+      onclick={pressLyrics}
+    />
+    <AirPlayButton visible={isCurrentlyLoaded} />
     {#if showDevices}
       <DevicePicker nested>
         {#snippet trigger(props)}
@@ -688,17 +633,31 @@
         {/snippet}
       </DevicePicker>
     {/if}
-    {@render modeButton(
-      'video',
-      'Video',
-      MonitorPlay,
-      videoState,
-      'none for this song',
-      pressVideo
-    )}
-    {@render modeButton('info', 'Info', Info)}
+    <NowPlayingModeButton
+      label="Video"
+      icon={MonitorPlay}
+      active={content === 'video' || content === 'lyrics-video'}
+      mediaToggle
+      wide={wide.current}
+      availability={videoState}
+      why="none for this song"
+      onclick={pressVideo}
+    />
+    <NowPlayingModeButton
+      label="Info"
+      icon={Info}
+      active={content === 'info'}
+      wide={wide.current}
+      onclick={() => toggleMode('info')}
+    />
     {#if queueAvailable}
-      {@render modeButton('queue', 'Queue', ListMusic)}
+      <NowPlayingModeButton
+        label="Queue"
+        icon={ListMusic}
+        active={content === 'queue'}
+        wide={wide.current}
+        onclick={() => toggleMode('queue')}
+      />
     {/if}
   </div>
   {#if deviceLine}
@@ -808,6 +767,7 @@
         lyricsAvailability={lyrics}
         onToggleLyrics={pressLyrics}
         lyricsOverlay={videoLyrics}
+        syncedLyrics={viewerDoc.synced}
         onPlayRequest={handlePlayToggle}
       />
     </div>
@@ -910,11 +870,6 @@
     description={lyricsOfferDescription}
     actions={lyricsOfferActions}
   />
-  <ActionSheet
-    bind:open={videoOfferOpen}
-    title={videoOfferTitle}
-    description="Find one automatically, or pick from the search results."
-    actions={videoOfferActions}
-  />
+  <ActionSheet bind:open={videoOfferOpen} title={videoOfferTitle} actions={videoOfferActions} />
   <ManageVideoSheet bind:open={manageVideoOpen} {video} title={`${trackTitle} — ${trackArtist}`} />
 {/if}

@@ -1,30 +1,11 @@
-<script lang="ts" module>
-  import { songDetail } from '#lib/stores/song-detail.svelte.ts';
-  import { buttonVariants } from '#lib/components/ui/button/index.ts';
-  import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { cn } from '#lib/utils.ts';
-
-  /** The ⋯ trigger's classes, worked out once: what `Button variant="ghost" size="icon"` renders. */
-  const RESTING_TRIGGER = cn(
-    buttonVariants({ variant: 'ghost', size: 'icon' }),
-    'text-muted-foreground hover:text-foreground aria-expanded:text-foreground shrink-0 rounded-full pointer-coarse:size-11'
-  );
-
-  // Compact (below md) presents the actions as a bottom sheet, md+ as a menu at the ⋯ button. One
-  // query for every row, made on first use: a list renders hundreds of these menus.
-  let compactQuery: IsMobile | undefined;
-  function isCompact(): boolean {
-    compactQuery ??= new IsMobile();
-    return compactQuery.current;
-  }
-</script>
-
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ChevronDown,
+    ChevronsUp,
+    ChevronUp,
     Disc3,
-    Ellipsis,
     Flag,
     Heart,
     HeartOff,
@@ -41,19 +22,14 @@
     UsersRound
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import type { Component } from 'svelte';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
-  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
-  import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
-  import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
-  import ReportDownloadSheet from '#lib/components/v2/ReportDownloadSheet.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
   import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
+  import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { queueSong } from '#lib/queue/queue-actions.ts';
@@ -83,6 +59,16 @@
     showArtist?: boolean;
     /** On a playlist's page, for a song added there: removes it from that playlist. */
     onremove?: () => void;
+    /** On a playlist's page: moves this row up one position within its reorderable section. */
+    onmoveup?: () => void;
+    /** On a playlist's page: moves this row down one position within its reorderable section. */
+    onmovedown?: () => void;
+    /** On a playlist's page: moves this row to the top of its reorderable section. */
+    onmovetotop?: () => void;
+    /** Extra attributes forwarded to the ⋯ trigger (e.g. `data-playlist-menu`, `data-drag-ignore`). */
+    triggerProps?: Record<string, unknown>;
+    /** Forwarded to `RowActionMenuShell` for custom focus return on close. */
+    onCloseAutoFocus?: (e: Event) => void;
     /** Classes for the ⋯ trigger (a desktop row hides it until hover). */
     class?: string;
   };
@@ -94,6 +80,11 @@
     showAlbum = true,
     showArtist = true,
     onremove,
+    onmoveup,
+    onmovedown,
+    onmovetotop,
+    triggerProps,
+    onCloseAutoFocus,
     class: className
   }: Props = $props();
 
@@ -108,37 +99,17 @@
   const canReport = $derived(admin && song.originKind === 'Downloaded');
 
   const title = $derived(titleOf(song));
-  const isLiked = $derived(Boolean(song.likedAtUtc));
+  const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
   const albumHref = $derived(
     song.album ? `/library?album=${encodeURIComponent(albumKeyForSong(song))}` : null
   );
   const artistHref = $derived(`/library?artist=${encodeURIComponent(artistOf(song))}`);
 
-  let open = $state(false);
-  // A list builds one of these per row, and the menu machinery (the popper, its anchor, the focus
-  // and dismiss layers) was close to half of what a row cost to create, paid again for every row
-  // a scroll or a search brings in. Until it is first opened the menu is only its ⋯ button.
-  let mounted = $state(false);
-  // Set while the menu is open from a touch-and-hold or a right-click: the content then anchors at
-  // that point instead of at the ⋯ button, the way an iOS context menu grows from the finger.
-  let anchor = $state<LongPressPoint | null>(null);
-  const customAnchor = $derived.by(() => {
-    const point = anchor;
-    if (!point) return null;
-    return { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) };
-  });
-
-  function setOpen(next: boolean) {
-    if (next) mounted = true;
-    open = next;
-    if (next) lookUpShare();
-    else anchor = null;
-  }
+  let shell: RowActionMenuShell | undefined;
 
   /** Open the menu at a point — the row's long-press and right-click. */
   export function openAt(point: LongPressPoint) {
-    anchor = point;
-    setOpen(true);
+    shell?.openAt(point);
   }
 
   // ── Share link… ───────────────────────────────────────────────────────────────
@@ -162,28 +133,20 @@
   }
 
   // ── the rest ───────────────────────────────────────────────────────────────
+  // Loaded and mounted on first use via LazyOverlay (kept mounted afterwards so close animations
+  // and focus restoration stay intact; resets on chunk load failure so retry works).
   let friendsOpen = $state(false);
-  // Mounted on first use and then kept, so the sheet animates out instead of vanishing: a list
-  // renders one of these menus per row, and most never share anything.
-  let friendsMounted = $state(false);
   function openFriends() {
-    friendsMounted = true;
     friendsOpen = true;
   }
 
-  // Mounted on first use, like the friends sheet.
   let playlistOpen = $state(false);
-  let playlistMounted = $state(false);
   function openAddToPlaylist() {
-    playlistMounted = true;
     playlistOpen = true;
   }
 
-  // Mounted on first use, like the friends sheet.
   let reportOpen = $state(false);
-  let reportMounted = $state(false);
   function openReport() {
-    reportMounted = true;
     reportOpen = true;
   }
 
@@ -202,12 +165,23 @@
     songDetail.open(song.id, albumKey, { mode: 'info' });
   }
 
-  type RowAction = {
-    label: string;
-    icon: Component;
-    run: () => void;
-    destructive?: boolean;
-  };
+  let suppressAutoFocus = false;
+
+  function runMove(action: () => void) {
+    // Let the caller return focus to the moved row's menu trigger instead of bits-ui
+    // restoring focus to the pre-move DOM position.
+    suppressAutoFocus = true;
+    action();
+  }
+
+  function handleCloseAutoFocus(e: Event) {
+    if (suppressAutoFocus) {
+      e.preventDefault();
+      suppressAutoFocus = false;
+      return;
+    }
+    onCloseAutoFocus?.(e);
+  }
 
   // Read only once the menu or sheet is open, so a row that is never opened never builds it.
   const groups = $derived.by((): RowAction[][] => {
@@ -246,6 +220,16 @@
         run: () => void goto(`/track/${song.id}`)
       });
     }
+    const reorder: RowAction[] = [];
+    if (onmoveup) {
+      reorder.push({ label: 'Move up', icon: ChevronUp, run: () => runMove(onmoveup) });
+    }
+    if (onmovedown) {
+      reorder.push({ label: 'Move down', icon: ChevronDown, run: () => runMove(onmovedown) });
+    }
+    if (onmovetotop) {
+      reorder.push({ label: 'Move to top', icon: ChevronsUp, run: () => runMove(onmovetotop) });
+    }
     const removal: RowAction[] = [];
     if (onremove) {
       removal.push({
@@ -263,167 +247,59 @@
         destructive: true
       });
     }
-    return [playback, library, about, removal].filter((group) => group.length > 0);
+    return [playback, library, about, reorder, removal].filter((group) => group.length > 0);
   });
-
-  // The sheet closes before its action runs, as an iOS action sheet does, so the sheet or page
-  // the action opens is the only thing on screen.
-  function pick(action: RowAction) {
-    setOpen(false);
-    action.run();
-  }
 </script>
 
-{#if !mounted || isCompact()}
-  <!-- A plain element with the trigger's look: the Button component and an icon component per row
-       were, after the menu itself, most of what was left of a row's cost. On a phone it stays the
-       trigger, for the sheet below. -->
-  <button
-    type="button"
-    data-slot="button"
-    aria-label="More for {title}"
-    aria-haspopup={isCompact() ? 'dialog' : 'menu'}
-    aria-expanded={open}
-    class={cn(RESTING_TRIGGER, className)}
-    onclick={(e) => {
-      // The row behind this button plays or opens the song on click; the menu must not.
-      e.stopPropagation();
-      setOpen(true);
-    }}
-    onkeydown={(e) => {
-      // Rows handle Enter/Space themselves; keep the button's own key press from reaching them.
-      e.stopPropagation();
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setOpen(true);
-      }
-    }}
-  >
-    <!-- lucide's ellipsis, inline -->
-    <svg
-      class="size-5"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle
-        cx="5"
-        cy="12"
-        r="1"
-      />
-    </svg>
-  </button>
-{:else}
-  <DropdownMenu.Root bind:open={() => open, setOpen}>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          aria-label="More for {title}"
-          class={cn(
-            'text-muted-foreground hover:text-foreground aria-expanded:text-foreground shrink-0 rounded-full pointer-coarse:size-11',
-            className
-          )}
-          onclick={(e: MouseEvent) => {
-            // The row behind this button plays or opens the song on click; the menu must not.
-            e.stopPropagation();
-            (props.onclick as ((ev: MouseEvent) => void) | undefined)?.(e);
-          }}
-          onkeydown={(e: KeyboardEvent) => {
-            // Rows handle Enter/Space themselves; keep the trigger's own key press from reaching them.
-            e.stopPropagation();
-            (props.onkeydown as ((ev: KeyboardEvent) => void) | undefined)?.(e);
-          }}
-        >
-          <Ellipsis class="size-5" />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <!-- Capped at the room the screen has: opened from a row mid-way down a phone, the full menu is
-       taller than the space on either side, and it would run off the top, Play and all. -->
-    <DropdownMenu.Content
-      {customAnchor}
-      side="bottom"
-      align={anchor ? 'start' : 'end'}
-      class="max-h-(--bits-dropdown-menu-content-available-height) w-60 pointer-coarse:w-72"
-    >
-      {#each groups as group, i (i)}
-        {#if i > 0}<DropdownMenu.Separator />{/if}
-        <DropdownMenu.Group>
-          {#each group as action (action.label)}
-            <DropdownMenu.Item
-              variant={action.destructive ? 'destructive' : 'default'}
-              onSelect={action.run}
-            >
-              <action.icon />
-              {action.label}
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Group>
-      {/each}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{/if}
+<RowActionMenuShell
+  bind:this={shell}
+  {groups}
+  triggerLabel="More for {title}"
+  triggerClass={className}
+  {triggerProps}
+  sheetTitle={title}
+  sheetDescription={[artistOf(song), song.album].filter(Boolean).join(' · ')}
+  onOpenChange={(next) => {
+    if (next) lookUpShare();
+  }}
+  onCloseAutoFocus={handleCloseAutoFocus}
+/>
 
-{#if mounted && isCompact()}
-  <!-- showClose off: Cancel is the way out, at the bottom where the thumb is (see ActionSheet). -->
-  <BottomSheet.Root
-    bind:open={() => open, setOpen}
-    {title}
-    description={[artistOf(song), song.album].filter(Boolean).join(' · ')}
-    showClose={false}
-  >
-    <div class="flex flex-col gap-4">
-      {#each groups as group, i (i)}
-        <GroupedList.Section>
-          {#each group as action (action.label)}
-            <GroupedList.Row
-              label={action.label}
-              destructive={action.destructive}
-              onclick={() => pick(action)}
-            >
-              {#snippet trailing()}
-                <action.icon
-                  aria-hidden="true"
-                  class={cn(
-                    'size-5',
-                    action.destructive ? 'text-destructive-text' : 'text-muted-foreground'
-                  )}
-                />
-              {/snippet}
-            </GroupedList.Row>
-          {/each}
-        </GroupedList.Section>
-      {/each}
-      <GroupedList.Section>
-        <GroupedList.Row onclick={() => setOpen(false)}>
-          <span class="text-body text-primary text-center font-semibold">Cancel</span>
-        </GroupedList.Row>
-      </GroupedList.Section>
-    </div>
-  </BottomSheet.Root>
-{/if}
+<LazyOverlay
+  active={playlistOpen}
+  load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+  onError={() => (playlistOpen = false)}
+>
+  {#snippet children(AddToPlaylistSheetView)}
+    <AddToPlaylistSheetView bind:open={playlistOpen} songIds={[song.id]} label={title} />
+  {/snippet}
+</LazyOverlay>
 
-{#if playlistMounted}
-  <AddToPlaylistSheet bind:open={playlistOpen} songIds={[song.id]} label={title} />
-{/if}
+<LazyOverlay
+  active={reportOpen}
+  load={() => import('#lib/components/v2/ReportDownloadSheet.svelte')}
+  onError={() => (reportOpen = false)}
+>
+  {#snippet children(ReportDownloadSheetView)}
+    <ReportDownloadSheetView bind:open={reportOpen} songId={song.id} label={title} />
+  {/snippet}
+</LazyOverlay>
 
-{#if reportMounted}
-  <ReportDownloadSheet bind:open={reportOpen} songId={song.id} label={title} />
-{/if}
-
-{#if friendsMounted && song.album}
+{#if song.album}
+  {@const albumName = song.album}
   <!-- Grants are per album (or wider), so sharing a song with someone shares its album; the sheet
        names the album it is about to share. -->
-  <ShareWithFriendDialog
-    bind:open={friendsOpen}
-    artist={(song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)}
-    album={song.album}
-  />
+  <LazyOverlay
+    active={friendsOpen}
+    load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
+    onError={() => (friendsOpen = false)}
+  >
+    {#snippet children(ShareWithFriendDialogView)}
+      <ShareWithFriendDialogView
+        bind:open={friendsOpen}
+        artist={(song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)}
+        album={albumName}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}

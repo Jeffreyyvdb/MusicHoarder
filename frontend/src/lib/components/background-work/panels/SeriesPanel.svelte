@@ -9,7 +9,7 @@
     timeTicks
   } from '#lib/background-work/chart-math.ts';
   import { formatDayBucket, formatHourBucket, formatValue } from '#lib/background-work/format.ts';
-  import { scrub } from '#lib/background-work/scrub.ts';
+  import { scrub } from '#lib/chart-scrub.ts';
   import { toneColor, toneFills } from '#lib/background-work/tone.ts';
   import type { SeriesPanel } from '#lib/background-work/types.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -252,8 +252,8 @@
       <caption>{panel.title}</caption>
       <thead>
         <tr>
-          <th>{panel.bucket === 'hour' ? 'Hour' : 'Day'}</th>
-          {#each panel.series as s (s.key)}<th>{s.label}</th>{/each}
+          <th scope="col">{panel.bucket === 'hour' ? 'Hour' : 'Day'}</th>
+          {#each panel.series as s (s.key)}<th scope="col">{s.label}</th>{/each}
         </tr>
       </thead>
       <tbody>

@@ -2,10 +2,12 @@
   import { Check, Users } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
 
@@ -14,30 +16,38 @@
   type Props = {
     people: ChatPerson[];
     loading?: boolean;
+    error?: string | null;
+    retrying?: boolean;
+    onretry?: () => void;
     /** Ids picked so far (multiple mode). */
     selected?: string[];
     multiple?: boolean;
     onpick: (person: ChatPerson) => void;
   };
-  const { people, loading = false, selected = [], multiple = false, onpick }: Props = $props();
+  const {
+    people,
+    loading = false,
+    error = null,
+    retrying = false,
+    onretry,
+    selected = [],
+    multiple = false,
+    onpick
+  }: Props = $props();
 
   let query = $state('');
 
+  const peopleIndex = $derived(indexForSearch(people, (p) => [p.name, p.email]));
   const ordered = $derived.by(() => {
     const recency = new Map<string, number>();
     chatStore.conversations.forEach((c, index) => {
       for (const m of c.members) if (!recency.has(m.id)) recency.set(m.id, index);
     });
-    const q = query.trim().toLowerCase();
-    return people
-      .filter(
-        (p) => !q || p.name.toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q)
-      )
-      .sort(
-        (a, b) =>
-          (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-            (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
-      );
+    return filterBySearch(peopleIndex, searchTerms(query)).sort(
+      (a, b) =>
+        (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
+    );
   });
 </script>
 
@@ -46,7 +56,15 @@
     <SearchField bind:value={query} label="Search people" class="mx-4 md:mx-0" />
   {/if}
 
-  {#if loading}
+  {#if error || retrying}
+    <LoadErrorState
+      variant="row"
+      title="Couldn't load people"
+      detail="MusicHoarder couldn't reach the server. Try again in a moment."
+      {retrying}
+      onRetry={() => onretry?.()}
+    />
+  {:else if loading}
     <GroupedList.Section>
       {#each Array(3) as _, i (i)}
         <div class="flex items-center gap-3 px-4 py-2.5">

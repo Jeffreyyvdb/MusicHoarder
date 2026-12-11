@@ -7,6 +7,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { fetchChatPeople, sendChatToPeople, type ChatPerson } from '#lib/api-client.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
   import { linkCaption, sharedLink } from '#lib/chat/chat-text.ts';
   import {
@@ -17,6 +18,7 @@
   } from '#lib/chat/pending-share.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import ChatComposerField from './ChatComposerField.svelte';
   import PeoplePicker from './PeoplePicker.svelte';
 
   // Where the phone's share sheet lands: "Share" in Spotify or YouTube, then MusicHoarder (the
@@ -40,8 +42,10 @@
     return null;
   });
 
-  let people = $state<ChatPerson[]>([]);
-  let loading = $state(true);
+  const peopleResource = createAsyncResource(() => fetchChatPeople(), {
+    fallbackError: 'Could not load people.'
+  });
+  const people = $derived(peopleResource.data ?? []);
   let selected = $state<string[]>([]);
   let note = $state('');
   let sending = $state(false);
@@ -52,10 +56,10 @@
 
   $effect(() => {
     if (demo) return;
-    fetchChatPeople()
-      .then((list) => (people = list))
-      .catch(() => (people = []))
-      .finally(() => (loading = false));
+    void peopleResource.load();
+    return () => {
+      peopleResource.cancel();
+    };
   });
 
   function toggle(person: ChatPerson) {
@@ -117,20 +121,28 @@
               sublabel={linkCaption({ url, provider, kind: null })}
             />
           {/if}
-          <div class="px-4 py-2">
-            <textarea
+          <GroupedList.Row>
+            <ChatComposerField
               bind:value={note}
-              rows="2"
-              maxlength="4000"
+              surface="grouped"
+              rows={2}
               placeholder={url ? 'Add a message (optional)' : 'Message'}
               aria-label="Message"
-              autocapitalize="sentences"
-              class="placeholder:text-muted-foreground w-full resize-none bg-transparent py-1 text-[16px] focus-visible:outline-hidden md:text-sm"
-            ></textarea>
-          </div>
+            />
+          </GroupedList.Row>
         </GroupedList.Section>
 
-        <PeoplePicker {people} {loading} {selected} multiple onpick={toggle} />
+        <PeoplePicker
+          {people}
+          loading={peopleResource.isIdle ||
+            (peopleResource.isLoading && !peopleResource.isRetrying)}
+          error={peopleResource.error}
+          retrying={peopleResource.isRetrying}
+          onretry={() => void peopleResource.retry()}
+          {selected}
+          multiple
+          onpick={toggle}
+        />
 
         <div class="flex gap-3 px-4 md:px-0">
           <Button variant="gray" class="h-12 flex-1 rounded-full md:h-10" onclick={cancel}

@@ -38,7 +38,7 @@ const CATEGORY_META: Record<StorageCategoryKey, StorageCategoryMeta> = {
   },
   soulseekStaging: {
     label: 'Soulseek staging',
-    description: "slskd's completed-downloads folder",
+    description: 'Completed downloads from Soulseek',
     color: 'bg-orange-500'
   },
   videos: { label: 'Music videos', description: 'Clips and their thumbnails', color: 'bg-chart-5' },
@@ -52,7 +52,11 @@ const CATEGORY_META: Record<StorageCategoryKey, StorageCategoryMeta> = {
     description: 'Resized covers; safe to delete, regenerates',
     color: 'bg-teal-500'
   },
-  playlists: { label: 'Playlists', description: 'Exported m3u8 files', color: 'bg-violet-500' },
+  playlists: {
+    label: 'Playlists',
+    description: 'Exported playlist files',
+    color: 'bg-violet-500'
+  },
   untracked: {
     label: 'Untracked audio',
     description: 'Audio files no library track points at',

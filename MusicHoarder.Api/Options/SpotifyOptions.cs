@@ -59,15 +59,17 @@ public class SpotifyOptions
     /// HMAC-SHA256 key that signs the OAuth <c>state</c> so the relay can verify it is one we issued (the state
     /// carries the originating environment's origin, which the relay bounces the browser back to — an unsigned value
     /// would be an open redirect of the auth code). Must be identical in the relay (frontend) and every API that
-    /// completes an exchange. When empty, an opaque random state is used and no relay-origin validation occurs
-    /// (offline/standalone dev only).
+    /// completes an exchange. When empty, the API signs with a random per-process key instead: the callback still
+    /// rejects any state it did not issue, but the relay cannot verify it, and a state does not survive an API restart
+    /// or validate on another replica. That suits a self-hosted instance with a direct redirect and offline dev. When
+    /// set, <c>Frontend:PublicBaseUrl</c> must be set too: the state's origin is what ties it to this deployment.
     /// </summary>
     public string OAuthStateSigningKey { get; set; } = string.Empty;
 
     /// <summary>
     /// Maximum age (minutes) of a signed OAuth <c>state</c> accepted on the callback. Guards against replay of a stale
-    /// authorization. The default of 10 minutes is the effective TTL in every environment (prod, preview, local) once
-    /// the signing key is set. Ignored when <see cref="OAuthStateSigningKey"/> is empty.
+    /// authorization. The default of 10 minutes is the effective TTL in every environment (prod, preview, local,
+    /// self-hosted), with or without <see cref="OAuthStateSigningKey"/>.
     /// </summary>
     public int OAuthStateTtlMinutes { get; set; } = 10;
 
@@ -99,7 +101,8 @@ public class SpotifyOptions
     /// and enqueues it to a Sync push target, exactly as a manual like would. Additive only: it never
     /// removes a like (unliking on Spotify does <em>not</em> unlike here), an already-liked song is left
     /// untouched (no re-sync), and fuzzy "possible" matches are deliberately excluded so an uncertain
-    /// match can't like the wrong track. Has no effect when
+    /// match can't like the wrong track. A song unliked here is not liked again while the like mirror
+    /// has yet to remove it from Liked Songs. Has no effect when
     /// <see cref="LibraryMatchSyncIntervalMinutes"/> is 0 (the sweep never runs).
     /// <para>
     /// Defaults to <c>false</c>: on a large library this hearted thousands of tracks, and the local
@@ -109,6 +112,14 @@ public class SpotifyOptions
     /// </para>
     /// </summary>
     public bool AutoLikeMatchedSongs { get; set; } = false;
+
+    /// <summary>
+    /// How often (minutes) the Spotify like mirror sweeps, 0 = no periodic sweep (a like or unlike made
+    /// here still wakes it). The sweep saves the owner's MusicHoarder likes to Spotify Liked Songs and
+    /// removes them on unlike, and picks up likes written by other paths (Navidrome, instance sync, the
+    /// auto-like above).
+    /// </summary>
+    public int LikeMirrorIntervalMinutes { get; set; } = 30;
 
     /// <summary>
     /// How often the wishlist sync runs a <em>full</em> sweep — every auto-synced source (Liked Songs

@@ -153,7 +153,7 @@ public class ArtistImageLookupScopeTests
 
         var deezer = new CountingDeezer();
         var spotify = new CountingSpotify();
-        var service = new ArtistImageService(
+        var service = ArtistImageServices.FromCatalogs(
             db,
             deezer,
             spotify,
@@ -164,8 +164,7 @@ public class ArtistImageLookupScopeTests
             {
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
-            }),
-            NullLogger<ArtistImageService>.Instance);
+            }));
         return (service, prefetcher, deezer, spotify);
     }
 
@@ -207,6 +206,9 @@ public class ArtistImageLookupScopeTests
 
         public Task<SpotifyAlbumDetail?> GetAlbumAsync(string clientId, string clientSecret, string albumId, CancellationToken ct = default)
             => Task.FromResult<SpotifyAlbumDetail?>(null);
+
+        public Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
+            => throw new NotSupportedException();
 
         public Task<string?> SearchTrackIdByIsrcAsync(string clientId, string clientSecret, string isrc, CancellationToken ct = default)
             => Task.FromResult<string?>(null);

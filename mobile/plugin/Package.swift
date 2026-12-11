@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MusichoarderNativeAudio",
-    platforms: [.iOS(.v15)],
+    platforms: [.iOS(.v16)],
     products: [
         .library(name: "MusichoarderNativeAudio", targets: ["NativeAudioPlugin"]),
         // What the Home Screen widgets and the app share. The widget extension links this alone:
@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "MusichoarderWidgetBridge", targets: ["WidgetBridge"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", from: "8.0.0")
+        .package(name: "capacitor-ios", path: "../ios/App/CapApp-SPM/symlinks/capacitor-ios")
     ],
     targets: [
         .target(
@@ -22,8 +22,7 @@ let package = Package(
             name: "NativeAudioPlugin",
             dependencies: [
                 "WidgetBridge",
-                .product(name: "Capacitor", package: "capacitor-swift-pm"),
-                .product(name: "Cordova", package: "capacitor-swift-pm")
+                .product(name: "Capacitor", package: "capacitor-ios")
             ],
             path: "ios/Sources/NativeAudioPlugin",
             resources: [.copy("PrivacyInfo.xcprivacy")]

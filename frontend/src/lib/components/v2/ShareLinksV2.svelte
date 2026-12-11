@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Link2, RefreshCw, TriangleAlert } from '@lucide/svelte';
+  import { Link2, RefreshCw } from '@lucide/svelte';
   import { page } from '$app/state';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import ShareLinkDetail from '#lib/components/shares/ShareLinkDetail.svelte';
@@ -7,7 +7,9 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import {
     ApiError,
@@ -76,7 +78,8 @@
   const activeOpens = $derived(active.reduce((sum, r) => sum + r.views, 0));
 
   const headerMeta = $derived.by(() => {
-    if (!loaded || forbidden || error) return undefined;
+    if (forbidden || error) return undefined;
+    if (!loaded) return null;
     if (view === 'revoked') return countLabel(revoked.length, 'revoked link', 'revoked links');
     return `${countLabel(active.length, 'active link', 'active links')} · ${countLabel(activeOpens, 'open', 'opens')}`;
   });
@@ -95,6 +98,8 @@
     if (view === 'revoked') params.set('view', 'revoked');
     return `/shares?${params}`;
   }
+
+  const tabIdPrefix = $props.id();
 
   function rowSublabel(row: ShareStatsRow): string {
     const kind = shareKindLine(row);
@@ -132,6 +137,7 @@
         tabs={forbidden ? undefined : tabs}
         activeTab={view}
         onselectTab={selectView}
+        {tabIdPrefix}
         grouped
       >
         {#snippet actions()}
@@ -142,31 +148,22 @@
         {/snippet}
       </PageToolbarV2>
 
-      <div class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
+      <div
+        {...!forbidden ? tabpanelProps(tabIdPrefix, view) : {}}
+        class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6"
+      >
         {#if forbidden}
           {@render message(
             'Share links are for administrators',
             'This page lists the public links an administrator has made to songs and albums, and how often each was opened.'
           )}
         {:else if error}
-          <GroupedList.Section>
-            <GroupedList.Row
-              icon={TriangleAlert}
-              iconClass="bg-destructive/12 text-destructive-text"
-              label="Couldn't load share links"
-              sublabel={error}
-            >
-              {#snippet trailing()}
-                <Button
-                  variant="ghost"
-                  class="text-primary hover:text-primary h-11 md:h-8"
-                  onclick={load}
-                >
-                  Retry
-                </Button>
-              {/snippet}
-            </GroupedList.Row>
-          </GroupedList.Section>
+          <LoadErrorState
+            title="Couldn't load share links"
+            detail={error}
+            onRetry={load}
+            retrying={loading}
+          />
         {:else if !loaded}
           <GroupedList.Section>
             {#each Array(4) as _, i (i)}
@@ -216,7 +213,6 @@
                     size={44}
                     corner={6}
                     dprCap={3}
-                    caption={false}
                   />
                 {/snippet}
               </GroupedList.Row>

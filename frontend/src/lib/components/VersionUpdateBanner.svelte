@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { X } from '@lucide/svelte';
   import { fetchLatestVersion, type LatestVersionInfo } from '#lib/api-client.ts';
+  import { versionUpdateAnnouncement } from '#lib/announcements.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // Shell banner policy: the AppShellV2 suppresses this notice while a
   // higher-priority banner (library offline / grading error) is visible, so at
@@ -19,6 +21,18 @@
   const show = $derived(
     info?.updateAvailable === true && info.latest !== null && dismissedVersion !== info.latest
   );
+
+  let lastAnnounced: string | null = null;
+  $effect(() => {
+    if (!show || !info?.latest || suppressed) {
+      lastAnnounced = null;
+      return;
+    }
+    const message = versionUpdateAnnouncement(info.latest);
+    if (message === lastAnnounced) return;
+    lastAnnounced = message;
+    liveAnnouncer.announce(message, { politeness: 'polite', channel: 'banner-update' });
+  });
 
   async function refresh(): Promise<void> {
     try {
@@ -63,7 +77,6 @@
 -->
 {#if show && info && !suppressed}
   <div
-    aria-live="polite"
     data-mh-banner=""
     class="border-separator text-muted-foreground flex h-9 shrink-0 items-center gap-2.5 border-b px-4 text-[13px] sm:px-7"
   >
@@ -95,7 +108,7 @@
       type="button"
       onclick={dismiss}
       aria-label="Dismiss update notice"
-      class="hover:bg-secondary-hover hover:text-foreground focus-visible:ring-ring/60 relative -mr-2 grid size-8 shrink-0 place-items-center rounded-full transition-colors after:absolute after:-inset-1.5 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden"
+      class="hover:bg-secondary-hover hover:text-foreground focus-ring relative -mr-2 grid size-8 shrink-0 place-items-center rounded-full transition-colors after:absolute after:-inset-1.5 after:content-['']"
     >
       <X class="size-3.5" />
     </button>

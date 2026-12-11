@@ -38,13 +38,12 @@
       {coverUrl}
       {size}
       {corner}
-      caption={false}
       class={cn(
-        '!h-full !w-full transition-shadow duration-[400ms]',
-        playing ? '!shadow-[0_24px_60px_rgb(0_0_0/0.5)]' : '!shadow-[0_10px_28px_rgb(0_0_0/0.35)]'
+        'h-full! w-full! transition-shadow duration-[400ms]',
+        playing ? 'shadow-[0_24px_60px_rgb(0_0_0/0.5)]!' : 'shadow-[0_10px_28px_rgb(0_0_0/0.35)]!'
       )}
     />
   </div>
 {:else}
-  <Cover {artist} {title} {coverUrl} {size} {corner} caption={false} class={className} />
+  <Cover {artist} {title} {coverUrl} {size} {corner} class={className} />
 {/if}

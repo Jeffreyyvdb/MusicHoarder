@@ -35,6 +35,7 @@ import {
   sendPlaybackCommand,
   toPlayerSong
 } from '#lib/api-client.ts';
+import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
@@ -59,6 +60,7 @@ import {
   nowPlayingElsewhere,
   resolveAdoptQueue,
   sessionLine,
+  sessionPlace,
   shouldApplySession,
   showsSession,
   snapshotReportFor,
@@ -257,9 +259,9 @@ const activeDevice = $derived(
   effective ? (devices.find((d) => d.deviceId === effective.activeDeviceId) ?? null) : null
 );
 
-const line = $derived(
-  showing ? sessionLine(mode, view, isSameBrowser(activeDevice, deviceId, installId)) : null
-);
+const sameBrowserActive = $derived(isSameBrowser(activeDevice, deviceId, installId));
+const line = $derived(showing ? sessionLine(mode, view, sameBrowserActive) : null);
+const place = $derived(showing ? sessionPlace(mode, view, sameBrowserActive) : null);
 
 const entries = $derived.by((): DeviceEntry[] => {
   if (!enabled || !deviceId) return [];
@@ -361,6 +363,7 @@ function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'
   // A reconnect's snapshot (the server ends every stream after a few minutes) mostly repeats the
   // session already shown; only a change clears a scrub waiting on a remembered session.
   if (next?.version !== session?.version) rememberedSeekMs = null;
+  const startedElsewhere = startsPlayingElsewhere(session, next);
   lastVersion = next?.version ?? null;
   session = next;
   const at = monotonic();
@@ -369,6 +372,36 @@ function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'
   expireClaim();
   settleCommands();
   checkSuperseded();
+  if (next && startedElsewhere) yieldCatalogPlayback(next);
+}
+
+/**
+ * Another device has just started the session. A transition, not a state: starting a catalog track
+ * here pauses a device that was already playing (see `pauseSessionElsewhere`), and until that
+ * command lands its session still reads as playing.
+ */
+function startsPlayingElsewhere(
+  before: PlaybackSession | null,
+  next: PlaybackSession | null
+): boolean {
+  if (!next?.isPlaying || !next.live || !next.activeDeviceId || next.activeDeviceId === deviceId) {
+    return false;
+  }
+  return !(before?.isPlaying && before.live && before.activeDeviceId === next.activeDeviceId);
+}
+
+/**
+ * Catalog tracks are in nobody's session, so nothing else would make this device step aside. A
+ * catalog pick still resolving counts too: once its lookup answers it would start beside the other
+ * device, and `pause()` is what drops it.
+ */
+function yieldCatalogPlayback(s: PlaybackSession): void {
+  const song = localPlayback.song;
+  const playing = song !== null && isCatalogSong(song) && localPlayback.playing();
+  const pick = localPlayback.loading();
+  if (!playing && !(pick !== null && isCatalogSong(pick))) return;
+  localPlayback.pause();
+  announceElsewhere(s);
 }
 
 function onOverview(overview: PlaybackOverview): void {
@@ -519,8 +552,13 @@ async function flushReport(): Promise<void> {
   if (!state || !isSessionTrack(state.song)) {
     queuedReport = null;
     claimPending = false;
-    // Held here as playing all the same: the session itself says what stopped.
-    const stopped = request.stopped && !claim ? stoppedReport() : null;
+    const catalog = state !== null && isCatalogSong(state.song);
+    if (catalog && claim) pauseSessionElsewhere();
+    // Held here as playing all the same: the session itself says what stopped. A command that
+    // moved this device onto a catalog track (a Next from the phone) is still acknowledged, or
+    // its sender would report this device unreachable.
+    const ack = catalog ? request.inResponseTo : null;
+    const stopped = (request.stopped && !claim) || catalog ? stoppedReport(ack) : null;
     if (!stopped) return;
     report = stopped;
   } else {
@@ -552,6 +590,10 @@ async function flushReport(): Promise<void> {
     reportInFlight = false;
     if (queuedReport && enabled) armReport(REPORT_PROMPT_MS);
   }
+}
+
+function pauseSessionElsewhere(): void {
+  if (mode === 'remote' && view?.isPlaying) command('pause');
 }
 
 /** Read through a function: TypeScript would otherwise keep the pre-`await` narrowing. */
@@ -597,9 +639,10 @@ function buildReport(
  * playing, with nothing of it loaded, can truthfully say. Not a claim, and not an acknowledgement.
  * Null once the session no longer names this device as playing.
  */
-function stoppedReport(): PlaybackStateReport | null {
+function stoppedReport(inResponseTo: string | null = null): PlaybackStateReport | null {
   const s = session;
-  if (!s || !deviceId || snapshotReportFor(s, deviceId, false) !== 'stopped') return null;
+  if (!s || !deviceId || s.activeDeviceId !== deviceId) return null;
+  if (!inResponseTo && snapshotReportFor(s, deviceId, false) !== 'stopped') return null;
   return {
     deviceId,
     installId,
@@ -607,7 +650,7 @@ function stoppedReport(): PlaybackStateReport | null {
     deviceKind,
     client: 'web',
     claim: false,
-    inResponseTo: null,
+    inResponseTo,
     songId: s.songId,
     title: s.title,
     artist: s.artist,
@@ -924,6 +967,9 @@ const remote: PlayerRemote = {
   get active() {
     return showing;
   },
+  get heldByReachableDevice() {
+    return mode === 'remote';
+  },
   get song() {
     return shownSong;
   },
@@ -970,7 +1016,7 @@ const hooks: PlaybackSyncHooks = {
   playIntent: onPlayIntent,
   changed: onLocalChange,
   restoreGate,
-  playHere: (step) => void playHere(step)
+  playHere
 };
 
 // ── lifecycle ────────────────────────────────────────────────────────────────
@@ -1041,7 +1087,7 @@ function start(user: SessionUser | null | undefined): void {
     });
   });
 
-  // eslint-disable-next-line local/no-bare-poll -- Connect's heartbeat keeps its own rules (CLAUDE.md, playback sync)
+  // eslint-disable-next-line local/no-bare-poll -- Connect's heartbeat keeps its own rules (PlaybackCoordinator)
   heartbeat = setInterval(() => {
     expireClaim();
     if (!enabled || !localPlayback.song || !holdsSessionHere()) return;
@@ -1122,6 +1168,10 @@ export const playbackSync = {
   /** "Playing on iPhone" / "Paused on MacBook" / "Last played on iPhone"; null when local. */
   get line() {
     return line;
+  },
+  /** "iPhone" / "Another tab": the line's place alone, for the wide mini bar; null wherever `line` is. */
+  get place() {
+    return place;
   },
   /** Another reachable device holds the session. */
   get isRemote() {

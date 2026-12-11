@@ -18,6 +18,11 @@ namespace MusicHoarder.Api.Wishlist;
 /// older likes the shallow window missed. New tracks are appended as Pending items; when any were added and
 /// auto-download is enabled it kicks the download worker directly so it doesn't wait out its idle poll.
 /// Mirrors the structure of <see cref="SpotifyLibraryMatchBackgroundService"/>.
+/// <para>
+/// A full sweep also syncs the public sources (Deezer, YouTube, archived Spotify playlists) of every
+/// other account whose requests are fetched (<see cref="DownloadOwners"/>), and every source an
+/// owner's request quota cut short (<see cref="WishlistSource.CutShortByQuota"/>), auto-synced or not.
+/// </para>
 /// </summary>
 public class WishlistSyncBackgroundService(
     IServiceScopeFactory scopeFactory,
@@ -93,66 +98,147 @@ public class WishlistSyncBackgroundService(
         }
     }
 
+    internal const int MaxConcurrentSources = 3;
+
+    private sealed record SyncWorkItem(Guid OwnerId, int SourceId, string Name);
+
     /// <summary>
-    /// Runs one sync sweep and returns how many new items were added, kicking the download worker if any
-    /// were. A full sweep pages every auto-synced source to completion; a fast poll touches only
-    /// Liked-Songs sources and stops after <see cref="SpotifyOptions.WishlistFastPollMaxPages"/>
-    /// newest-first pages. Internal so a single sweep can be unit-tested without the polling loop.
+    /// Runs one sync sweep and returns how many new items were added, kicking the download worker as soon
+    /// as the first chunk of library-owner items persists. A full sweep pages every auto-synced source to
+    /// completion; a fast poll touches only Liked-Songs sources and stops after
+    /// <see cref="SpotifyOptions.WishlistFastPollMaxPages"/> newest-first pages. Independent sources run
+    /// with bounded concurrency in isolated scopes. Internal so a single sweep can be unit-tested without
+    /// the polling loop.
     /// </summary>
     internal async Task<int> SyncOnceAsync(bool full, CancellationToken ct)
     {
         var ownerId = ownerLookup.OwnerUserId;
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        var workItems = new List<SyncWorkItem>();
 
+        using (var discoveryScope = scopeFactory.CreateScope())
+        {
+            var db = discoveryScope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            workItems.AddRange(await CollectOwnerSourcesAsync(db, ownerId, full, ct));
+
+            // The fast poll is Liked Songs only, which nobody but the library owner has. Items added for
+            // another account wait for the download worker's own poll: the kick below starts a job, which
+            // clears a paused Download step, and that step is the library owner's to pause.
+            if (full)
+            {
+                var owners = await DownloadOwners.EligibleAsync(db, enricherOptions.Value.StorageMode, ct);
+                foreach (var other in owners.Where(id => id != ownerId))
+                    workItems.AddRange(await CollectOwnerSourcesAsync(db, other, full, ct));
+            }
+        }
+
+        if (workItems.Count == 0)
+            return 0;
+
+        int? maxPages = full ? null : Math.Max(1, spotifyOptions.Value.WishlistFastPollMaxPages);
+        var added = 0;
+        var downloadKicked = 0;
+        SpotifyRateLimitException? rateLimited = null;
+        using var rateLimitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        async Task MaybeKickDownloadOnceAsync(int batchAdded, CancellationToken kickCt)
+        {
+            if (batchAdded <= 0 || Interlocked.Exchange(ref downloadKicked, 1) != 0)
+                return;
+            await MaybeKickDownloadAsync(batchAdded, kickCt);
+        }
+
+        try
+        {
+            await Parallel.ForEachAsync(
+                workItems,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = MaxConcurrentSources,
+                    CancellationToken = rateLimitCts.Token,
+                },
+                async (item, itemCt) =>
+                {
+                    try
+                    {
+                        using var taskScope = scopeFactory.CreateScope();
+                        var db = taskScope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+                        var wishlist = taskScope.ServiceProvider.GetRequiredService<IWishlistService>();
+                        var source = await db.WishlistSources
+                            .IgnoreQueryFilters()
+                            .FirstOrDefaultAsync(s => s.Id == item.SourceId, itemCt);
+                        if (source is null)
+                            return;
+
+                        var isLibraryOwner = LibraryOwner.Owns(item.OwnerId);
+                        Func<int, CancellationToken, Task>? onBatchPersisted = isLibraryOwner
+                            ? (batchAdded, batchCt) => MaybeKickDownloadOnceAsync(batchAdded, batchCt)
+                            : null;
+
+                        var result = await wishlist.SyncSourceAsync(item.OwnerId, source, itemCt, maxPages, onBatchPersisted);
+                        Interlocked.Add(ref added, result.Added);
+                        if (isLibraryOwner && result.Added > 0)
+                            await MaybeKickDownloadOnceAsync(result.Added, itemCt);
+                    }
+                    catch (SpotifyRateLimitException ex)
+                    {
+                        Interlocked.CompareExchange(ref rateLimited, ex, null);
+                        await rateLimitCts.CancelAsync();
+                    }
+                    catch (OperationCanceledException) when (rateLimitCts.IsCancellationRequested && !ct.IsCancellationRequested)
+                    {
+                        // Sibling source hit SpotifyRateLimitException; stop the sweep and retry next tick.
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(ex, "Wishlist sync failed for source {SourceId} ({Name})", item.SourceId, LogSanitizer.ForLog(item.Name));
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (rateLimited is not null)
+        {
+            // Expected when rateLimitCts was canceled by a sibling task hitting SpotifyRateLimitException.
+        }
+
+        if (rateLimited is not null)
+            throw rateLimited;
+
+        return added;
+    }
+
+    private static async Task<List<SyncWorkItem>> CollectOwnerSourcesAsync(
+        MusicHoarderDbContext db, Guid ownerId, bool full, CancellationToken ct)
+    {
         // IgnoreQueryFilters: this runs in a hosted-service scope where ICurrentUserAccessor has no HTTP
         // user, so the multi-tenant filter would resolve to OwnerUserId == Guid.Empty and hide the owner's
         // rows — silently disabling auto-sync.
         var sourcesQuery = db.WishlistSources
             .IgnoreQueryFilters()
-            .Where(s => s.OwnerUserId == ownerId && s.AutoSync);
+            .AsNoTracking()
+            .Where(s => s.OwnerUserId == ownerId && (s.AutoSync || s.CutShortByQuota));
         if (!full)
             sourcesQuery = sourcesQuery.Where(s => s.SourceType == WishlistSourceType.LikedSongs);
 
-        var sources = await sourcesQuery.ToListAsync(ct);
-        if (sources.Count == 0) return 0;
+        var sources = await sourcesQuery
+            .Select(s => new { s.Id, s.Name, s.SourceType })
+            .ToListAsync(ct);
+        if (sources.Count == 0)
+            return [];
 
-        // Spotify-backed sources (Liked Songs, Spotify playlists) need a connected account; Deezer and
-        // YouTube playlists are read from public listings regardless. Gate only the Spotify-dependent
-        // sources on connectivity so a Deezer- or YouTube-only user's subscriptions still resync when
-        // Spotify isn't connected.
-        var connected = await db.SpotifySettings
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .AnyAsync(s => !string.IsNullOrEmpty(s.AccessToken) && !string.IsNullOrEmpty(s.RefreshToken), ct);
-        if (!connected)
-            sources = sources.Where(s => !s.NeedsSpotify).ToList();
-        if (sources.Count == 0) return 0;
+        // Spotify-backed sources (Liked Songs, Spotify playlists) are read through the library owner's
+        // Spotify account, so only their own sync, and only while that account is connected; Deezer and
+        // YouTube playlists and archived Spotify playlists are read from public listings regardless.
+        // Gate only the Spotify-dependent sources so a Deezer- or YouTube-only user's subscriptions
+        // still resync when Spotify isn't connected.
+        var spotify = LibraryOwner.Owns(ownerId)
+            && await db.SpotifySettings
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(s => s.OwnerUserId == ownerId
+                    && !string.IsNullOrEmpty(s.AccessToken) && !string.IsNullOrEmpty(s.RefreshToken), ct);
+        if (!spotify)
+            sources = sources.Where(s => s.SourceType is not (WishlistSourceType.LikedSongs or WishlistSourceType.Playlist)).ToList();
 
-        int? maxPages = full ? null : Math.Max(1, spotifyOptions.Value.WishlistFastPollMaxPages);
-
-        var wishlist = scope.ServiceProvider.GetRequiredService<IWishlistService>();
-        var added = 0;
-        foreach (var source in sources)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                var result = await wishlist.SyncSourceAsync(ownerId, source, ct, maxPages);
-                added += result.Added;
-            }
-            catch (SpotifyRateLimitException)
-            {
-                throw; // bubble to the outer handler; retry the whole sweep next tick
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Wishlist sync failed for source {SourceId} ({Name})", source.Id, LogSanitizer.ForLog(source.Name));
-            }
-        }
-
-        if (added > 0) await MaybeKickDownloadAsync(added, ct);
-        return added;
+        return sources.Select(s => new SyncWorkItem(ownerId, s.Id, s.Name)).ToList();
     }
 
     /// <summary>

@@ -41,7 +41,10 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
 
     private static readonly EnrichmentMatchData MatchB = MatchA with
     {
-        Album = "Other Album", MusicBrainzReleaseId = "rel-b", Year = 2015, RecommendedStatus = EnrichmentStatus.NeedsReview,
+        Album = "Other Album",
+        MusicBrainzReleaseId = "rel-b",
+        Year = 2015,
+        RecommendedStatus = EnrichmentStatus.NeedsReview,
     };
 
     private static readonly AlbumIdentity HealIdentity = new(
@@ -73,7 +76,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         ("HealAlbumIdentity", s => s.HealAlbumIdentity(HealIdentity, DateTime.UtcNow)),
         ("MarkSourceReleased", s => s.MarkSourceReleased()),
         ("LinkAsset", s => s.AudioAssetId = 7),
-        ("MarkAsDuplicate", s => s.MarkAsDuplicate(99)),
+        ("MarkAsDuplicate", s => s.MarkAsDuplicate(99, DuplicateFlagOwner.Detection)),
         ("ClearDuplicate", s => s.ClearDuplicate()),
         ("AddProviderAttempt", s =>
         {
@@ -87,7 +90,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
         ("MarkLyricsFailed", s => s.MarkLyricsFailed()),
         ("ApplyTranscriptionResult", s => s.ApplyTranscriptionResult("[00:01.00] b", "b", "m")),
         ("ApplyHeardNoSinging", s => s.ApplyHeardNoSinging("m")),
-        ("ApplyLyricsSyncOffset", s => s.ApplyLyricsSyncOffset("[00:02.00] a", 100, 0.9)),
+        ("ApplyLyricsSyncOffset", s => s.ApplyLyricsSyncOffset("[00:02.00] a", 100, 0.9, probeVersion: 1)),
     ];
 
     private sealed record Machine(string Name, string[] Actions, Func<SongMetadata, string> Key);
@@ -342,7 +345,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     {
         var song = Fresh();
         song.ApplyLyricsResult(null, null, instrumental: true);
-        song.ApplyLyricsSyncOffset("[00:02.00] a", 100, 0.9);
+        song.ApplyLyricsSyncOffset("[00:02.00] a", 100, 0.9, probeVersion: 1);
         Assert.Equal(LyricsStatus.Instrumental, song.LyricsStatus);
         Assert.NotNull(song.SyncedLyrics);
 

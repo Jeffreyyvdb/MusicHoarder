@@ -13,7 +13,7 @@ public sealed class BackgroundWorkStatus(TimeProvider time)
     private const int MaxReasonLength = 200;
 
     private readonly Dictionary<(string Job, string Source), JobRuntime> _reports = [];
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     public void Working(string jobId, string source = "")
         => Set(jobId, source, now => (BackgroundJobState.Working, null, null, null));

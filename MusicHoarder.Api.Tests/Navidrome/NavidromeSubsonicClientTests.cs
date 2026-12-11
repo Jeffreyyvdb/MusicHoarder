@@ -31,7 +31,9 @@ public class NavidromeSubsonicClientTests
 
         // The token is md5(password + salt) — never the raw password.
         var salt = q["s"]!;
+#pragma warning disable CA5351 // Subsonic protocol mandates MD5(password + salt) for token auth.
         var expected = Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(Password + salt)));
+#pragma warning restore CA5351
         Assert.Equal(expected, q["t"]);
         Assert.DoesNotContain(Password, uri.Query);
     }
@@ -79,6 +81,37 @@ public class NavidromeSubsonicClientTests
     {
         var client = Client(new CapturingHandler("""{"subsonic-response":{"status":"failed","error":{"code":40,"message":"nope"}}}"""));
         Assert.False(await client.PingAsync(default));
+    }
+
+    [Fact]
+    public async Task ForConnection_StaysPinnedToCapturedServerEvenWhenLiveOptionsChange()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var monitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-a:4533",
+            Username = "alice",
+            Password = "pw-a",
+        });
+        var client = new NavidromeSubsonicClient(
+            new HttpClient(handler), monitor, NullLogger<NavidromeSubsonicClient>.Instance);
+        var bound = client.ForConnection(NavidromeConnection.From(monitor.CurrentValue)!);
+
+        // Live options switch to server B before the bound client sends its next request.
+        monitor.CurrentValue = new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-b:4533",
+            Username = "bob",
+            Password = "pw-b",
+        };
+
+        await bound.StarAsync("navA-song-1", default);
+
+        var uri = handler.LastRequest!;
+        Assert.Equal("nav-a", uri.Host);
+        Assert.Equal("alice", HttpUtility.ParseQueryString(uri.Query)["u"]);
     }
 
     private static INavidromeClient Client(CapturingHandler handler)

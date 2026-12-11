@@ -3,8 +3,8 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /*
- * Exhaustive scan of every .ts and .svelte file under src/ (tests excluded) for two rules CLAUDE.md
- * states and nothing enforces:
+ * Exhaustive scan of every .ts and .svelte file under src/ (tests excluded) for two rules nothing
+ * else enforces:
  *  - GET /songs leaves out every null-valued property (SongsEndpoints.SongsListJson,
  *    WhenWritingNull) while patchSong writes explicit nulls, so a nullable ApiSong field is
  *    compared with `== null` / `??`, never `=== null` / `!== null` / `=== undefined` / `!== undefined`;
@@ -61,8 +61,8 @@ describe(`song fields across ${FILES.length} source files`, () => {
       }
     }
     const notSongs = [
-      'lib/components/v2/LibraryV2.svelte: albumFilter.artist !== null',
-      'lib/components/v2/LibraryV2.svelte: albumFilter.year !== null',
+      'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.artist !== null',
+      'lib/components/v2/LibraryAlbumsViewV2.svelte: albumFilter.year !== null',
       'lib/navigation/tab-stacks.ts: e.title === undefined'
     ];
     expect(
@@ -76,6 +76,7 @@ describe(`song fields across ${FILES.length} source files`, () => {
       'lib/api-client.ts: (a, b) => b.playCount',
       'lib/api-client.ts: a.playCount',
       'lib/api-client.ts: (song) => song.lastPlayedAtUtc',
+      'lib/library-feed.ts: song.lastPlayedAtUtc',
       'lib/stores/songs.svelte.ts: before.playCount'
     ];
     const hits: string[] = [];
@@ -96,6 +97,33 @@ describe(`song fields across ${FILES.length} source files`, () => {
     expect(
       hits.filter((h) => !allowed.includes(h)),
       'row play stats read only through playStatsOf'
+    ).toEqual([]);
+  });
+
+  it('reads likedAtUtc off a row only in the store and default helper accessors', () => {
+    const allowed = [
+      'lib/api-client.ts: (song) => song.likedAtUtc',
+      'lib/library-feed.ts: (song: ApiSong) => song.likedAtUtc',
+      'lib/stores/songs.svelte.ts: result.likedAtUtc',
+      'lib/stores/songs.svelte.ts: song.likedAtUtc',
+      'lib/stores/songs.svelte.ts: s.likedAtUtc',
+      'lib/track-list-view.svelte.ts: (song) => song.likedAtUtc',
+      'lib/track-list-view.svelte.ts: (song: ApiSong) => song.likedAtUtc',
+      'lib/track-list-view.svelte.ts: (s) => Boolean(s.likedAtUtc',
+      'lib/webmcp/listen-tools.ts: (song) => song.likedAtUtc'
+    ];
+    const hits: string[] = [];
+    for (const file of FILES) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(
+        /(?:\(song(?:: ApiSong)?\) => song|\(s\) => Boolean\(s|[\w$)?]+)\??\.likedAtUtc\b/g
+      )) {
+        hits.push(`${relative(SRC, file)}: ${m[0]}`);
+      }
+    }
+    expect(
+      hits.filter((h) => !allowed.includes(h)),
+      'row likedAtUtc read only through likedAtOf'
     ).toEqual([]);
   });
 });

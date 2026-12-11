@@ -1,35 +1,16 @@
 <script lang="ts">
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import { fetchSettings, updateSettings } from '#lib/api-client.ts';
-  import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
+  import { updateSettings } from '#lib/api-client.ts';
 
   /**
    * Asks the admin, once, whether the background sweep may give songs AI-timed lyrics. It sends whole
    * songs to the transcription provider, which bills per minute unless it is a free tier, so the server
-   * keeps it off until someone answers. Shown only while the server says nobody has
-   * (`autoSyncChosen: false`); dismissing it without an answer asks again on the next visit. The answer
-   * can be changed in Settings.
+   * keeps it off until someone answers. The `(app)` layout checks `shouldAskAboutAutoSync` after the
+   * cold-load delay and dynamically mounts this dialog only when an answer is needed; dismissing it
+   * without an answer asks again on the next visit. The answer can be changed in Settings.
    */
-  const ASK_DELAY_MS = 2000;
-
-  let open = $state(false);
-
-  $effect(() => {
-    let cancelled = false;
-    // The library's cold load goes first; this question can wait a moment.
-    const timer = setTimeout(() => {
-      fetchSettings()
-        .then((settings) => {
-          if (!cancelled) open = shouldAskAboutAutoSync(settings.lyricsTranscription);
-        })
-        .catch(() => {});
-    }, ASK_DELAY_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  });
+  let open = $state(true);
 
   async function answer(autoSync: boolean) {
     open = false;

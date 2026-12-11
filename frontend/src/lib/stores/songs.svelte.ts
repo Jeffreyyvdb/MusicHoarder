@@ -35,8 +35,9 @@ import { isTrackListSong } from '#lib/track-list-view.svelte.ts';
 /**
  * Every row the caller may see. `$state.raw`: the rows are plain objects and the array is replaced,
  * never edited in place — a deep proxy over thousands of rows of seventy fields put a trap, and
- * a signal per field read, between every filter, sort and render and the data. A change to one
- * row goes through {@link patchSong}, which swaps that row and the array.
+ * a signal per field read, between every filter, sort and render and the data. Local plays and
+ * likes live in sidecar maps ({@link playStats}, {@link likeOverrides}) beside the rows so tapping
+ * a heart or starting a track does not replace the array or cascade across every derived view.
  */
 let songs = $state.raw<ApiSong[]>([]);
 /**
@@ -64,7 +65,9 @@ const DETAIL_ALBUMS: AlbumQuery = { builtOnly: false, merge: false };
  *
  * One rule keeps them honest: **a validator is only ever set in the same statement block as the
  * rows it came with, and is dropped the moment the store's copy stops being those rows** — on
- * sign-out ({@link reset}), and when a row is changed locally ({@link patchSong}). So a non-null
+ * sign-out ({@link reset}), and when local plays are noted ({@link notePlayed}). Confirmed likes
+ * advance the server ETag (`LibraryChangeStamp`), while `songs` still matches the server-sent
+ * array under `songsEtag` with local like changes layered via {@link likeOverrides}. So a non-null
  * validator always means "the array held is exactly what the server sent under this tag", and a
  * load with nothing held asks for the list outright. Memory only, like the rows: a reload or
  * another account starts with none.
@@ -91,6 +94,17 @@ export type PlayStats = Pick<ApiSong, 'playCount' | 'lastPlayedAtUtc'>;
  * palette's "recently played" read. `$state.raw`, and replaced like the rows.
  */
 let playStats = $state.raw<ReadonlyMap<number, PlayStats>>(new Map());
+/**
+ * Likes toggled here since the rows were fetched, by song id; read through {@link likedAtOf}.
+ * Kept beside {@link songs} for the same reason as {@link playStats}: replacing the full array on
+ * every heart tap forced two full-library derived recomputations (~100 ms on 10,000-song mobile
+ * libraries) and invalidated `songsEtag` even on failed or reverted likes.
+ */
+let likeOverrides = $state.raw<ReadonlyMap<number, string | null>>(new Map());
+/** Bumped only when a like override flips a song's `isTrackListSong` membership. */
+let trackListMembershipVersion = $state(0);
+/** Incremented on `reset()` so an in-flight `toggleLike` from a prior session cannot write back. */
+let resetGen = 0;
 /**
  * Plays noted and not shown yet. The player notes a play right after `play()`, and whatever that
  * changed would re-derive in the same task, ahead of the browser asking for the audio. So a play
@@ -159,6 +173,7 @@ async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
       songs = loaded.data;
       songsEtag = loaded.etag;
       forgetPlays(); // the server's counts are the truth again
+      forgetLikes(); // the server's likes are the truth again
       // Read AFTER the await: the fetch populates the api-client's copy as it resolves.
       grantors = currentGrantors();
     }
@@ -300,44 +315,64 @@ function closeLive(): void {
 // ── likes + plays (optimistic local mutation) ────────────────────────────────
 
 function findSong(id: number): ApiSong | undefined {
-  return songs.find((s) => s.id === id);
+  return viewHolds > 0 ? untrack(() => songsById.get(id)) : songs.find((s) => s.id === id);
 }
 
 /**
- * Change one row: a new object in a new array, so everything derived from the list sees it. The
- * rows are not proxies, so assigning to a field of one would change nothing on screen.
+ * A song's effective liked timestamp, including local toggles since its row was fetched.
+ * The row's own `likedAtUtc` goes stale at the first heart tap, so read this instead.
  */
-function patchSong(id: number, patch: Partial<ApiSong>): void {
-  const index = songs.findIndex((s) => s.id === id);
-  if (index < 0) return;
-  const next = songs.slice();
-  next[index] = { ...songs[index], ...patch };
-  songs = next;
-  // No longer the rows the server sent, so its validator no longer describes them: the next load
-  // asks for the list itself and overwrites this, as a refresh after a like or a play always has.
-  songsEtag = null;
+function likedAtOf(song: Pick<ApiSong, 'id' | 'likedAtUtc'>): string | null {
+  const override = likeOverrides.get(song.id);
+  return override !== undefined ? override : (song.likedAtUtc ?? null);
+}
+
+/** Update `likeOverrides` for one song and bump `trackListSongs` only if membership flipped. */
+function applyLikeOverride(song: ApiSong, value: string | null, remove = false): void {
+  const wasInTrackList = isTrackListSong(song, likedAtOf);
+  const next = new Map(likeOverrides);
+  if (remove) next.delete(song.id);
+  else next.set(song.id, value);
+  likeOverrides = next;
+  const isInTrackList = isTrackListSong(song, likedAtOf);
+  if (wasInTrackList !== isInTrackList) trackListMembershipVersion += 1;
+}
+
+/** Drop local like overrides: the rows they were layered on top of are gone. */
+function forgetLikes(): void {
+  if (likeOverrides.size > 0) likeOverrides = new Map();
 }
 
 /**
- * Toggle a song's liked state. Updates the store row optimistically (see {@link patchSong}, so
- * every view reacts) and reverts on API failure — callers surface the thrown error (e.g. demo
- * read-only) however they like.
+ * Toggle a song's liked state. Updates {@link likeOverrides} optimistically (leaving `songs` and
+ * `songsEtag` untouched so full-library deriveds stay cached), reconciles the server timestamp on
+ * success, and restores the previous override on failure — callers surface the thrown error (e.g.
+ * demo read-only) however they like.
  */
 async function toggleLike(id: number): Promise<void> {
   const song = findSong(id);
   if (!song) return;
-  const previous = song.likedAtUtc ?? null;
+  const gen = resetGen;
+  const hadOverride = likeOverrides.has(id);
+  const previousOverride = likeOverrides.get(id) ?? null;
+  const previous = likedAtOf(song);
   const liking = !previous;
-  patchSong(id, { likedAtUtc: liking ? new Date().toISOString() : null });
+  applyLikeOverride(song, liking ? new Date().toISOString() : null);
   try {
     const result = liking ? await likeSong(id) : await unlikeSong(id);
-    patchSong(id, { likedAtUtc: result.likedAtUtc });
+    if (gen !== resetGen) return;
+    const current = findSong(id);
+    if (!current) return;
+    applyLikeOverride(current, result.likedAtUtc);
     // Liking an album-fill track promotes it to "yours", which can move the album's added-date and
     // so its place in "Recently added". That rule is the server's now, so ask it again rather than
     // keeping a second copy here — it is one small request, and only on a real like.
-    if (song.acquisitionIntent === 'AlbumFill' || song.isAlbumFill) void refreshAlbums();
+    if (current.acquisitionIntent === 'AlbumFill' || current.isAlbumFill) void refreshAlbums();
   } catch (err) {
-    patchSong(id, { likedAtUtc: previous });
+    if (gen === resetGen) {
+      const current = findSong(id);
+      if (current) applyLikeOverride(current, previousOverride, !hadOverride);
+    }
     throw err;
   }
 }
@@ -415,8 +450,10 @@ function playStatsOf(song: Pick<ApiSong, 'id' | 'playCount' | 'lastPlayedAtUtc'>
  * songs/albums until a refetch lands. Call on sign-out (see `signOutAndReset`).
  */
 function reset(): void {
+  resetGen += 1;
   songs = [];
   forgetPlays();
+  forgetLikes();
   lastBuilt = -1;
   albumDtos = [];
   detailAlbumDtos = [];
@@ -462,7 +499,17 @@ const detailAlbums = $derived(hydrateAlbums(detailAlbumDtos, songsById));
 /** Songs built into the library — what the album and artist grids are made of. */
 const builtSongs = $derived(songs.filter(isBuiltSong));
 /** What My tracks covers (see `isTrackListSong`). */
-const trackListSongs = $derived(songs.filter(isTrackListSong));
+const trackListSongs = $derived.by(() => {
+  void trackListMembershipVersion;
+  // Read `likeOverrides` untracked so standard track likes (which do not change membership) do not
+  // re-filter the entire library; membership-changing likes bump `trackListMembershipVersion`.
+  const overrides = untrack(() => likeOverrides);
+  const likedAt = (s: ApiSong) => {
+    const override = overrides.get(s.id);
+    return override !== undefined ? override : (s.likedAtUtc ?? null);
+  };
+  return songs.filter((s) => isTrackListSong(s, likedAt));
+});
 /** The Artists grid's default: built songs grouped by lead artist. */
 const leadArtistGroups = $derived(buildArtistGroups(builtSongs, { primaryOnly: true }));
 /**
@@ -480,6 +527,36 @@ const enrichmentStatusCounts = $derived.by(() => {
   for (const s of songs) counts[mapEnrichmentStatus(s.enrichmentStatus)] += 1;
   return counts;
 });
+/** Count of server-liked tracks in `trackListSongs` (recomputes only when `trackListSongs` changes). */
+const baseFavouritesCount = $derived.by(() => {
+  let count = 0;
+  for (const s of trackListSongs) {
+    if (s.likedAtUtc) count += 1;
+  }
+  return count;
+});
+/**
+ * Effective favourites count in `trackListSongs`, layering `likeOverrides` in O(|likeOverrides|)
+ * so tapping a heart on a 10,000-song library never scans the whole list.
+ */
+const favouritesCount = $derived.by(() => {
+  const overrides = likeOverrides;
+  let count = baseFavouritesCount;
+  if (overrides.size === 0) return count;
+  const likedAt = (s: ApiSong) => {
+    const override = overrides.get(s.id);
+    return override !== undefined ? override : (s.likedAtUtc ?? null);
+  };
+  for (const [id, override] of overrides) {
+    const song = songsById.get(id);
+    if (!song || !isTrackListSong(song, likedAt)) continue;
+    const wasLiked = Boolean(song.likedAtUtc);
+    const isLiked = Boolean(override);
+    if (!wasLiked && isLiked) count += 1;
+    else if (wasLiked && !isLiked) count -= 1;
+  }
+  return count;
+});
 /**
  * The Listen pages' sizes as their own pages count them — the Tracks list, the Albums grid and the
  * Artists grid — or null before the library has loaded. The sidebar's badges read this, so a badge
@@ -490,6 +567,7 @@ const libraryCounts = $derived(
     ? null
     : {
         tracks: trackListSongs.length,
+        favourites: favouritesCount,
         albums: albums.length,
         artists: leadArtistGroups.length
       }
@@ -502,6 +580,8 @@ function retainViews(): () => void {
   if (viewHolds++ === 0) {
     releaseViews = $effect.root(() => {
       $effect(() => {
+        void songsById;
+        void albums;
         void builtSongs;
         void trackListSongs;
         void leadArtistGroups;
@@ -632,6 +712,7 @@ export const songsStore = {
   startLive,
   stopLive,
   toggleLike,
+  likedAtOf,
   notePlayed,
   playStatsOf,
   reset

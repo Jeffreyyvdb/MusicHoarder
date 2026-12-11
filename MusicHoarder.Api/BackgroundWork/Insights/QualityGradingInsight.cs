@@ -40,17 +40,17 @@ public sealed class QualityGradingInsight(
         double RatePerDay,
         string? OffReason);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
 
-        var songs = await db.Songs.AsNoTracking().WhereGradeable()
+        var songs = await context.Songs.AsNoTracking().WhereGradeable()
             .Select(s => new { s.Id, s.EnrichedAtUtc })
             .ToListAsync(ct);
         var gradeable = songs.Select(s => s.Id).ToHashSet();
 
-        var latest = (await db.SongQualityGrades.AsNoTracking().LatestPerSong()
+        var latest = (await context.SongQualityGrades.AsNoTracking().LatestPerSong()
                 .Select(g => new
                 {
                     g.Id, g.SongId, g.GradedAtUtc, g.Score, g.Verdict, g.PromptVersion, g.Model,
@@ -64,7 +64,7 @@ public sealed class QualityGradingInsight(
         var maybeBlankIds = latest.Values.Where(g => g.MaybeBlank).Select(g => g.Id).ToList();
         var blank = maybeBlankIds.Count == 0
             ? []
-            : (await db.SongQualityGrades.AsNoTracking()
+            : (await context.SongQualityGrades.AsNoTracking()
                     .Where(g => maybeBlankIds.Contains(g.Id))
                     .Select(g => new { g.Id, g.Verdict, g.Summary, g.RawResponseJson })
                     .ToListAsync(ct))
@@ -93,18 +93,18 @@ public sealed class QualityGradingInsight(
         }
 
         var monthAgo = now.AddDays(-DailyBuckets);
-        var recent = (await db.SongQualityGrades.AsNoTracking()
+        var recent = (await context.SongQualityGrades.AsNoTracking()
                 .Where(g => g.GradedAtUtc > monthAgo)
                 .Select(g => new { g.GradedAtUtc, g.Verdict })
                 .ToListAsync(ct))
             .Select(g => (g.GradedAtUtc, g.Verdict))
             .ToList();
-        var oldest = await db.SongQualityGrades.AsNoTracking().MinAsync(g => (DateTime?)g.GradedAtUtc, ct);
+        var oldest = await context.SongQualityGrades.AsNoTracking().MinAsync(g => (DateTime?)g.GradedAtUtc, ct);
         var rate = EtaEstimator.RatePerDay(
             recent.Count(g => g.GradedAtUtc > now.AddDays(-RateWindowDays)), oldest, now, RateWindowDays);
 
         var enabled = (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
-        var offReason = !opts.IsConfigured
+        var offReason = !opts.HasCredentials
             ? "Off: no grading model is configured."
             : !enabled
                 ? "Off: quality grading is switched off in Settings."
@@ -115,8 +115,11 @@ public sealed class QualityGradingInsight(
         return new Data(now, songs.Count, waiting, current, histogram, outdated, recent, rate, offReason);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
     {
@@ -139,7 +142,7 @@ public sealed class QualityGradingInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
 
         var segments = new List<BackgroundPanels.Segment>(
             Verdicts.Select(v => new BackgroundPanels.Segment(v.Verdict.ToString().ToLowerInvariant(), v.Label, d.Current[v.Verdict], v.Tone)))

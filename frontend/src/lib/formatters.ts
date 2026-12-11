@@ -13,6 +13,12 @@ export function formatDuration(seconds: number | null | undefined): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+/** A playhead: like {@link formatDuration}, but "0:00" at the start rather than a dash. */
+export function formatElapsed(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 1) return '0:00';
+  return formatDuration(seconds);
+}
+
 /**
  * "4 h 21 min" / "21 min" / "48 sec" — for totals (an album, a list, a playlist). One style
  * everywhere: minutes are the finest unit once there is a minute to show (Apple Music's album
@@ -228,6 +234,11 @@ export function localDayKey(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** A count with its noun, singular for exactly one: "1 track", "1,284 tracks". */
+export function formatCount(count: number, one: string, many = `${one}s`): string {
+  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
 /** A large count in its short form: 33574029 reads "33.6M". */

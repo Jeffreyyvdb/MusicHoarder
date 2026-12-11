@@ -21,11 +21,11 @@ public record LyricsTimingVerdict(LyricsSyncStatus Status, string? Issue);
 /// further apart the longer the song plays, which is exactly what "the timestamps are very off" looks like.
 /// A length disagreement between the two recordings is the cheapest possible tell, and it is decisive.
 ///
-/// Everything here is deliberately conservative: a Suspect verdict costs a paid AI probe, and an <see
-/// cref="LyricsSyncStatus.Ok"/> verdict is only ever "nothing provably wrong", never "verified correct" —
-/// a uniformly shifted LRC passes every check below and only the probe can see it.
+/// Everything here is deliberately conservative: a Suspect verdict costs a paid AI probe, and a pass is only
+/// ever <see cref="LyricsSyncStatus.Plausible"/> ("nothing provably wrong"), never <see cref="LyricsSyncStatus.Ok"/>:
+/// a uniformly shifted LRC passes every check below and only the probe can hear it.
 /// </summary>
-public static class LyricsTimingValidator
+public static partial class LyricsTimingValidator
 {
     /// <summary>How far the LRCLIB entry's own track length may differ from ours before the LRC is suspect.</summary>
     public const double DurationToleranceSeconds = 4.0;
@@ -39,7 +39,7 @@ public static class LyricsTimingValidator
     /// <summary>An LRC that stops before this fraction of the track is only suspect if the tail is also long.</summary>
     private const double MinCoverageRatio = 0.5;
 
-    /// <summary>...and "long" means this many seconds of unaccounted-for track, so real outros stay Ok.</summary>
+    /// <summary>...and "long" means this many seconds of unaccounted-for track, so real outros still pass.</summary>
     private const double MinUncoveredTailSeconds = 60.0;
 
     /// <summary>
@@ -118,7 +118,7 @@ public static class LyricsTimingValidator
                 FormatIssue("the first line does not start until {0} into the track", FormatDuration(lines[0].Start)));
         }
 
-        return new LyricsTimingVerdict(LyricsSyncStatus.Ok, null);
+        return new LyricsTimingVerdict(LyricsSyncStatus.Plausible, null);
     }
 
     /// <summary>
@@ -126,7 +126,8 @@ public static class LyricsTimingValidator
     /// taggers use a colon before the fraction). Minutes run 1-3 digits for long tracks. Kept in lockstep with
     /// <c>frontend/src/lib/lyrics/parse-lrc.ts</c> and <c>android/.../data/Lyrics.kt</c>.
     /// </summary>
-    private static readonly Regex TimestampTag = new(@"\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
+    [GeneratedRegex(@"\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]")]
+    private static partial Regex TimestampTag();
 
     /// <summary>
     /// Parses LRC text into time-ordered lines. Metadata-only tags (<c>[ar:...]</c>) carry no mm:ss and are
@@ -143,7 +144,7 @@ public static class LyricsTimingValidator
         {
             var stamps = new List<double>();
             var lastTagEnd = 0;
-            foreach (Match m in TimestampTag.Matches(raw))
+            foreach (Match m in TimestampTag().Matches(raw))
             {
                 var minutes = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
                 var seconds = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);

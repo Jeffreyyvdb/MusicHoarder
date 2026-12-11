@@ -7,6 +7,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Enrichment.AlbumTracklist;
+using MusicHoarder.Api.History;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
@@ -20,10 +21,9 @@ public static class AlbumsEndpoints
 {
     public static IEndpointRouteBuilder MapAlbumsEndpoints(this IEndpointRouteBuilder app)
     {
-        // The read-only album GETs deliberately have no RequireAdmin: the demo account (UserRole.Demo)
-        // must be able to browse album data too. Auth is still mandatory (RequireAuthMiddleware) and
-        // every owner-scoped table is filtered by the EF global query filter — same posture as the
-        // songs GETs.
+        // GET /api/albums has no RequireAdmin so members and the demo can browse albums (scoped to
+        // the caller's own + shared rows, without host paths for members). /detail and /timeline
+        // inspect canonical albums and folder-level write events, so they are admin-only with demo read.
         app.MapGet("/api/albums", ListAlbums)
             .WithName("ListAlbums")
             .WithSummary("Every album the caller may see, grouped server-side: destination folder first, then folded by name. Carries track ids rather than track rows — clients join them against GET /songs.")
@@ -33,7 +33,9 @@ public static class AlbumsEndpoints
         app.MapGet("/api/albums/detail", GetAlbumDetail)
             .WithName("GetAlbumDetail")
             .WithSummary("Combined per-album payload: reconciled canonical tracklist (owned-annotated) plus the latest reconciliation grade, resolved in one request.")
-            .WithTags("Library");
+            .WithTags("Library")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPost("/api/albums/canonical-status", GetCanonicalStatuses)
             .WithName("GetAlbumCanonicalStatuses")
@@ -44,7 +46,9 @@ public static class AlbumsEndpoints
         app.MapGet("/api/albums/timeline", GetAlbumTimeline)
             .WithName("GetAlbumTimeline")
             .WithSummary("Chronological provenance timeline for an album: discovery, per-provider enrichment rollups, canonical resolution, AI grades, and destination writes.")
-            .WithTags("Library");
+            .WithTags("Library")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPost("/api/albums/tracks/{canonicalTrackId:int}/acquire", AcquireCanonicalTrack)
             .WithName("AcquireCanonicalTrack")
@@ -71,10 +75,12 @@ public static class AlbumsEndpoints
     ///
     /// <para>
     /// No <c>RequireAdmin</c>, matching the other album GETs: the demo account must be able to browse,
-    /// auth is mandatory via <c>RequireAuthMiddleware</c>, and a member owns no song rows so the
-    /// own-rows half is empty for them by construction. No <c>ExcludingDemoTenant()</c> either — that
-    /// guards all-tenant sweeps running with the filter off, and this is a request-path read where a
-    /// demo session should see the demo library.
+    /// auth is mandatory via <c>RequireAuthMiddleware</c>, and the own-rows half reads through the
+    /// ambient filter, so it only ever holds the caller's rows. A caller whose self slice does not
+    /// <see cref="LibrarySlice.ShowsHostDetails"/> groups those rows by name, as a grantee does, so no
+    /// card key is a folder on the server. No <c>ExcludingDemoTenant()</c> either — that guards
+    /// all-tenant sweeps running with the filter off, and this is a request-path read where a demo
+    /// session should see the demo library.
     /// </para>
     ///
     /// <para>
@@ -145,7 +151,7 @@ public static class AlbumsEndpoints
         MusicHoarderDbContext db, ILibraryScope scope, bool builtOnly, bool unreleased, CancellationToken ct)
     {
         var self = scope.Slices[0];
-        // Stamp: every Songs row of the caller.
+        // Stamp: every Songs row of the caller, and whether they may see host paths.
         var query = scope.SongsFor(db, self);
         if (builtOnly)
             query = query.Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null));
@@ -154,7 +160,10 @@ public static class AlbumsEndpoints
             .Select(s => new
             {
                 s.Id, s.FileName, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist, s.Artists,
-                s.Title, s.TrackNumber, s.Year, s.DurationSeconds, s.FileSizeBytes,
+                s.Title, s.TrackNumber, s.Year,
+                // Same fallback as the songs list, so a card's length matches its rows.
+                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
+                s.FileSizeBytes,
                 s.Genre, s.Label, s.CatalogNumber, s.Upc, s.ReleaseDate, s.MusicBrainzReleaseId,
                 s.HasCoverArt, s.PlayCount, s.LikedAtUtc, s.AcquisitionIntent, s.LibraryBuildStatus,
                 s.AudioAssetId, s.SpotifyId,
@@ -198,7 +207,7 @@ public static class AlbumsEndpoints
                     or ReleaseClassification.LikelyUnreleased;
             }
             return new AlbumTrackRow(
-                s.Id, s.FileName, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist, s.Artists,
+                s.Id, s.FileName, self.ShowsHostDetails ? s.DestinationPath : null, s.Album, s.AlbumArtist, s.Artist, s.Artists,
                 s.Title, s.TrackNumber, s.Year, s.DurationSeconds, s.FileSizeBytes,
                 s.Genre, s.Label, s.CatalogNumber, s.Upc, s.ReleaseDate, s.MusicBrainzReleaseId,
                 s.HasCoverArt, s.PlayCount, s.LikedAtUtc,
@@ -379,12 +388,28 @@ public static class AlbumsEndpoints
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
         IOptionsMonitor<QualityGradingOptions> gradingOptions,
-        CancellationToken ct)
+        CancellationToken ct,
+        ICurrentUserAccessor? currentUser = null)
     {
         var artistKey = TitleNormalizer.NormalizeForSearch(artist);
         var albumKey = TitleNormalizer.NormalizeForSearch(album);
         if (artistKey.Length == 0 || albumKey.Length == 0)
             return Results.NotFound(new { message = "Album not specified." });
+
+        if (currentUser?.User is { IsDemo: true } demo)
+        {
+            var artistLower = artist.ToLowerInvariant();
+            var albumLower = album.ToLowerInvariant();
+            var demoOwnsAlbum = await db.Songs.AnyAsync(s => s.OwnerUserId == demo.Id
+                && s.DeletedAtUtc == null
+                && s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
+                && s.Album != null && s.Album.ToLower() == albumLower
+                && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower
+                && (year == null || s.Year == year), ct);
+            if (!demoOwnsAlbum)
+                return Results.NotFound(new { message = "Album not found." });
+        }
 
         // Resolve the canonical album once (with its tracks) — both the tracklist and the grade hang
         // off this single lookup, so there's no duplicate resolve.
@@ -429,6 +454,8 @@ public static class AlbumsEndpoints
             var ownedQuery = db.Songs
                 .AsNoTracking()
                 .Where(s => s.DeletedAtUtc == null
+                    && s.NormalizedAlbumKey == albumKey
+                    && s.NormalizedArtistKey == artistKey
                     && s.Album != null && s.Album.ToLower() == albumLower
                     && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower);
             if (year is not null)
@@ -581,7 +608,7 @@ public static class AlbumsEndpoints
     /// Assembles the album's provenance timeline server-side (the inputs span five tables none of
     /// which the album page fetches raw). Per-track noise is rolled up: one event per enrichment
     /// provider ("matched x of y tracks"), one per write-event summary (via the History feed's
-    /// <see cref="HistoryEndpoints.RollUp"/>), one per AI grade row. All grouping happens in memory
+    /// <see cref="LibraryWriteRollUp.RollUp"/>), one per AI grade row. All grouping happens in memory
     /// after materializing (keeps the EF InMemory test provider happy and the queries trivial).
     /// </summary>
     internal static async Task<IResult> GetAlbumTimeline(
@@ -602,6 +629,8 @@ public static class AlbumsEndpoints
         var members = await db.Songs
             .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null
+                && s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
                 && s.Album != null && s.Album.ToLower() == albumLower
                 && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower)
             .Select(s => new MemberSong(s.Id, s.Title, s.IndexedAtUtc, s.LibraryBuiltAtUtc, s.ManuallyApprovedAtUtc, s.DestinationPath))
@@ -762,7 +791,7 @@ public static class AlbumsEndpoints
         if (writeEvents.Count > 0)
         {
             var titleById = members.ToDictionary(m => m.Id, m => m.Title);
-            foreach (var summary in HistoryEndpoints.RollUp(writeEvents, titleById))
+            foreach (var summary in LibraryWriteRollUp.RollUp(writeEvents, titleById))
             {
                 var (stage, tint) = summary.Kind switch
                 {

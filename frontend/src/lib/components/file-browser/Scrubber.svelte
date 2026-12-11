@@ -1,38 +1,73 @@
 <script lang="ts">
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { isPlaybackBusy } from '#lib/playback-status.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
-  import { formatDuration } from '#lib/formatters.ts';
-  import { cn } from '#lib/utils.ts';
+  import { formatDuration, formatElapsed } from '#lib/formatters.ts';
+  import { cn, mediaFocusRingClass } from '#lib/utils.ts';
 
   type Props = {
     /** Whether this is the currently-loaded track. When false, the fill locks at 0%. */
     isActive: boolean;
     /** Optional fixed duration (seconds) override when no audio is loaded. */
     fallbackDuration?: number;
+    /**
+     * Optional seek handler used when `isActive` is false (e.g. starting playback at a scrubbed
+     * timestamp on `/share/[token]` before first play). When omitted, scrubbing stays disabled
+     * until `isActive` is true.
+     */
+    onSeek?: (seconds: number) => void;
+    /**
+     * Where a scrub is pointing: the time under a hovering mouse, or under a dragging finger or
+     * mouse, as the share of the bar it sits at; null when it leaves. The video player hangs its
+     * frame preview on it.
+     */
+    onscrub?: (at: { time: number; ratio: number } | null) => void;
   };
 
-  const { isActive, fallbackDuration = 0 }: Props = $props();
-
-  const effectiveDuration = $derived(
-    isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
-  );
-  const effectiveCurrentTime = $derived(isActive ? playerStore.currentTime : 0);
-  const progress = $derived(
-    isActive && effectiveDuration > 0
-      ? Math.max(0, Math.min(1, playerStore.currentTime / effectiveDuration))
-      : 0
-  );
-  const canSeek = $derived(isActive && effectiveDuration > 0);
+  const { isActive, fallbackDuration = 0, onSeek, onscrub }: Props = $props();
 
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
   let dragging = $state(false);
+  // Pre-play drag preview ratio when `isActive` is false: shown live while dragging and committed
+  // once via `onSeek` on pointer release so dragging doesn't fire a load per pointermove.
+  let previewRatio = $state<number | null>(null);
+
+  const effectiveDuration = $derived(
+    isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
+  );
+  const effectiveCurrentTime = $derived(
+    isActive
+      ? playerStore.currentTime
+      : previewRatio !== null
+        ? previewRatio * effectiveDuration
+        : 0
+  );
+  const progress = $derived(
+    isActive && effectiveDuration > 0
+      ? Math.max(0, Math.min(1, playerStore.currentTime / effectiveDuration))
+      : previewRatio !== null
+        ? previewRatio
+        : 0
+  );
+  const canSeek = $derived((isActive || onSeek != null) && effectiveDuration > 0);
+  const isBuffering = $derived(isActive && isPlaybackBusy(playerStore.playbackStatus));
+
+  function ratioAt(target: HTMLElement, clientX: number): number | null {
+    const rect = target.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  }
 
   function seekToClientX(target: HTMLElement, clientX: number) {
-    const rect = target.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    playerStore.seek(ratio * effectiveDuration);
+    const ratio = ratioAt(target, clientX);
+    if (ratio === null) return;
+    if (isActive) {
+      playerStore.seek(ratio * effectiveDuration);
+    } else {
+      previewRatio = ratio;
+    }
+    onscrub?.({ time: ratio * effectiveDuration, ratio });
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -46,38 +81,47 @@
   function onPointerMove(e: PointerEvent) {
     if (!canSeek) return;
     const target = e.currentTarget as HTMLElement;
-    if (!target.hasPointerCapture(e.pointerId)) return;
+    if (!target.hasPointerCapture(e.pointerId)) {
+      if (e.pointerType !== 'mouse' || !onscrub) return;
+      const ratio = ratioAt(target, e.clientX);
+      if (ratio !== null) onscrub({ time: ratio * effectiveDuration, ratio });
+      return;
+    }
     seekToClientX(target, e.clientX);
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: PointerEvent) {
+    if (dragging) (e.currentTarget as HTMLElement).blur();
+    const pendingRatio = previewRatio;
     dragging = false;
+    previewRatio = null;
+    if (!isActive && pendingRatio !== null && e.type === 'pointerup') {
+      onSeek?.(pendingRatio * effectiveDuration);
+    }
+    // A mouse is still over the bar after a drag, so its hover preview stays.
+    if (e.pointerType !== 'mouse' || e.type === 'pointercancel') onscrub?.(null);
   }
 
   function onKeyDown(e: KeyboardEvent) {
     if (!canSeek) return;
-    const next = seekTargetForKey(e.key, playerStore.currentTime, effectiveDuration);
+    const next = seekTargetForKey(e.key, effectiveCurrentTime, effectiveDuration);
     if (next === null) return;
     e.preventDefault();
-    playerStore.seek(next);
-  }
-
-  // formatDuration reads "—" at 0 seconds (right for a not-yet-loaded total), which would
-  // announce as "em dash" for the elapsed side at the very start of a track — so the elapsed
-  // half of aria-valuetext gets its own zero-is-zero formatter.
-  function formatElapsed(seconds: number): string {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
+    if (isActive) {
+      playerStore.seek(next);
+    } else {
+      onSeek?.(next);
+    }
   }
 </script>
 
 <!-- The iOS Now Playing scrubber: a 4px capsule that grows to 8px while it is being dragged (and
      on hover/focus with a mouse), filled in the label colour — Apple fills progress with the text
-     colour, not the tint, which stays reserved for things you tap. No thumb on touch, as on iOS:
-     the finger is the thumb and the bar's growth is the feedback. A fine pointer gets a thumb on
-     hover/focus/drag so a click target is visible. The root is 16px tall; an invisible `after:`
+     colour, not the tint, which stays reserved for things you tap. No thumb on touch-only
+     interactions, as on iOS: the finger is the thumb and the bar's growth is the feedback. A fine
+     pointer gets a thumb on hover/drag so a click target is visible, and keyboard `:focus-visible`
+     always reveals both the focus ring and the thumb (including on coarse-pointer tablets paired
+     with an external keyboard). The root is 16px tall; an invisible `after:`
      pseudo-element grows the hit area to 44px without moving the bar: 20px up, 8px down, because
      the times row sits 6px under it and the speed capsule there is a control of its own. The
      pseudo-element needs its horizontal insets too — with only `inset-y` it has no width and
@@ -93,7 +137,8 @@
   aria-disabled={!canSeek || undefined}
   data-dragging={dragging || undefined}
   class={cn(
-    "group/seek relative z-10 flex h-4 w-full touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-top-5 after:-bottom-2 after:content-[''] focus-visible:outline-hidden",
+    "group/seek relative z-10 flex h-4 w-full touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-top-5 after:-bottom-2 after:content-['']",
+    mediaFocusRingClass,
     canSeek ? 'cursor-pointer' : 'cursor-default'
   )}
   onpointerdown={onPointerDown}
@@ -101,6 +146,9 @@
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
   onlostpointercapture={onPointerUp}
+  onpointerleave={(e) => {
+    if (!dragging && e.pointerType === 'mouse') onscrub?.(null);
+  }}
   onkeydown={onKeyDown}
 >
   <div
@@ -113,11 +161,17 @@
       class="bg-foreground absolute inset-0 origin-left rounded-full"
       style="transform: scaleX({progress})"
     ></div>
+    {#if isBuffering}
+      <span
+        aria-hidden="true"
+        class="mh-buffer-shimmer via-foreground/45 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-linear-to-r from-transparent to-transparent"
+      ></span>
+    {/if}
   </div>
   <div
     class={cn(
-      'pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-opacity pointer-coarse:hidden pointer-fine:group-hover/seek:opacity-100 pointer-fine:group-focus-visible/seek:opacity-100',
-      dragging && 'opacity-100'
+      'pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-opacity group-focus-visible/seek:opacity-100 pointer-fine:group-hover/seek:opacity-100',
+      dragging && 'pointer-fine:opacity-100'
     )}
     style="left: {progress * 100}%"
   ></div>

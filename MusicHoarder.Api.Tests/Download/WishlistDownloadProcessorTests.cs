@@ -6,10 +6,11 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Download;
 
-public class WishlistDownloadProcessorTests : IDisposable
+public partial class WishlistDownloadProcessorTests : IDisposable
 {
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
     private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
@@ -363,7 +364,7 @@ public class WishlistDownloadProcessorTests : IDisposable
 
         Assert.Equal(1, reset);
         var byTrack = await db.WishlistItems.IgnoreQueryFilters()
-            .ToDictionaryAsync(w => w.SpotifyTrackId, w => w.Status);
+            .ToDictionaryAsync(w => w.SpotifyTrackId!, w => w.Status);
         Assert.Equal(WishlistItemStatus.Pending, byTrack["track-stuck"]);   // reclaimed
         Assert.Equal(WishlistItemStatus.Pending, byTrack["track-pending"]); // untouched
         Assert.Equal(WishlistItemStatus.Downloaded, byTrack["track-done"]); // untouched
@@ -741,6 +742,33 @@ public class WishlistDownloadProcessorTests : IDisposable
     }
 
     [Fact]
+    public async Task ProcessBatch_AnotherLibrarysItem_IsNeverClaimedInFolderStorage()
+    {
+        // A folder-mode download is built into the library owner's destination tree, so nobody else's
+        // request is fetched there, and nothing of theirs is: no audio, no video.
+        await using var db = CreateDbContext();
+        var item = MakePending("track-1");
+        item.OwnerUserId = TestUsers.FriendId;
+        item.DownloadMusicVideo = true;
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+
+        var videos = new FakeMusicVideoDownloader
+        {
+            OnDownload = _ => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", "vid-1", null),
+        };
+        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
+        var processor = CreateProcessor(provider, downloadMusicVideos: true, videoDownloader: videos);
+
+        var result = await processor.ProcessBatchAsync(db, TestUsers.FriendId, default);
+
+        Assert.Equal((0, 0), result);
+        Assert.Equal(0, provider.Calls);
+        Assert.Empty(videos.Calls);
+        Assert.Equal(WishlistItemStatus.Pending, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
+    }
+
+    [Fact]
     public async Task LinkDownloadedItems_SameSourceVideo_PromotesToReadyRow_KeepingExactOffset()
     {
         await using var db = CreateDbContext();
@@ -900,6 +928,7 @@ public class WishlistDownloadProcessorTests : IDisposable
             videoChannel ?? new MusicVideoChannel(),
             artworkEmbedder ?? new FakeDownloadArtworkEmbedder(),
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
+            TestDownloadedSongRows.Create(),
             options,
             NullLogger<WishlistDownloadProcessor>.Instance);
     }

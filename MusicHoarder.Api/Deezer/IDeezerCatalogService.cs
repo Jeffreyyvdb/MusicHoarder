@@ -33,10 +33,34 @@ public interface IDeezerCatalogService
     /// <summary>Artist search hits with portrait URLs (<c>GET /search/artist</c>).</summary>
     Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default);
 
-    /// <summary>Fetches an album with its full tracklist (<c>GET /album/{id}</c>); null if not found.</summary>
+    /// <summary>Album search for a free-text query with the caller's own limit (1-50): hits carry
+    /// cover, kind and track count. A failed request reads as no hits.</summary>
+    Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumsAsync(string query, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
+
+    /// <summary>Artist search for a free-text query with the caller's own limit (1-50).</summary>
+    Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>([]);
+
+    /// <summary>An artist's most played tracks (<c>GET /artist/{id}/top</c>), most played first. Null
+    /// when the request failed, which is not the same as an artist with no tracks.</summary>
+    Task<IReadOnlyList<DeezerCatalogTrack>?> GetArtistTopTracksAsync(string artistId, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeezerCatalogTrack>?>(null);
+
+    /// <summary>
+    /// An album with its whole tracklist (<c>GET /album/{id}</c>, then every page of
+    /// <c>/album/{id}/tracks</c>, which alone carries disc and position). Null when Deezer has no such
+    /// album; throws <see cref="HttpRequestException"/> when the album or any page of its tracklist
+    /// could not be read, so a caller never takes part of a tracklist for the whole.
+    /// </summary>
     Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default);
 
-    /// <summary>An artist by id (<c>GET /artist/{id}</c>), or null.</summary>
+    /// <summary>An album's largest cover, read without its tracklist; null when it cannot be read.</summary>
+    async Task<string?> GetAlbumCoverUrlAsync(string albumId, CancellationToken ct = default) =>
+        (await GetAlbumAsync(albumId, ct))?.CoverUrl;
+
+    /// <summary>An artist by id (<c>GET /artist/{id}</c>); null when Deezer has no such artist, and
+    /// throws <see cref="HttpRequestException"/> when it could not be read.</summary>
     Task<DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default) =>
         Task.FromResult<DeezerArtistCandidate?>(null);
 

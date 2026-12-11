@@ -8,12 +8,44 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
 public class AlbumDetailEndpointTests
 {
     private const string CurrentModel = "openai/gpt-4o-mini";
+
+    [Fact]
+    public async Task Demo_can_only_read_canonical_details_for_its_own_albums()
+    {
+        var caller = new TestCurrentUserAccessor(TestCurrentUserAccessor.DemoUser);
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options;
+        await using var db = new MusicHoarderDbContext(options, caller);
+        db.CanonicalAlbums.Add(new CanonicalAlbum
+        {
+            ArtistKey = "daft punk",
+            AlbumKey = "discovery",
+            Status = CanonicalAlbumStatus.Fetched,
+            Tracks = [new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 1, Title = "One More Time" }],
+        });
+        db.Songs.Add(OwnedSong("/owner/track.flac", "Daft Punk", "Discovery"));
+        await db.SaveChangesAsync();
+
+        Task<IResult> GetDetail() => AlbumsEndpoints.GetAlbumDetail(
+            "Daft Punk", "Discovery", null, null, db, EnrichOpts(), GradeOpts(), CancellationToken.None, caller);
+
+        Assert.Equal(StatusCodes.Status404NotFound, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await GetDetail()).StatusCode);
+
+        var demoSong = OwnedSong("/demo/track.flac", "Daft Punk", "Discovery");
+        demoSong.OwnerUserId = WellKnownUsers.DemoId;
+        db.Songs.Add(demoSong);
+        await db.SaveChangesAsync();
+
+        Assert.Equal("linked", GetProperty<string>(Value(await GetDetail()), "status"));
+    }
 
     [Fact]
     public async Task GetAlbumDetail_Linked_ReturnsTracklistAndGrade()
@@ -394,38 +426,38 @@ public class AlbumDetailEndpointTests
     private static CanonicalAlbumQualityGrade Grade(
         int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
         int? promptVersion = null, string? model = CurrentModel) => new()
-    {
-        CanonicalAlbumId = albumId,
-        OwnerUserId = WellKnownUsers.OwnerId,
-        Verdict = verdict,
-        Score = score,
-        PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
-        Model = model,
-        GradedAtUtc = at ?? DateTime.UtcNow,
-    };
+        {
+            CanonicalAlbumId = albumId,
+            OwnerUserId = WellKnownUsers.OwnerId,
+            Verdict = verdict,
+            Score = score,
+            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            Model = model,
+            GradedAtUtc = at ?? DateTime.UtcNow,
+        };
 
     private static SongMetadata OwnedSong(
         string sourcePath, string albumArtist, string album, string? mbid = null, int? trackNumber = null,
         string? title = null, int? year = null, string? destinationPath = null) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        AlbumArtist = albumArtist,
-        Artist = albumArtist,
-        Album = album,
-        Year = year,
-        MusicBrainzId = mbid,
-        TrackNumber = trackNumber,
-        Title = title,
-        DestinationPath = destinationPath,
-        LibraryBuildStatus = destinationPath is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            AlbumArtist = albumArtist,
+            Artist = albumArtist,
+            Album = album,
+            Year = year,
+            MusicBrainzId = mbid,
+            TrackNumber = trackNumber,
+            Title = title,
+            DestinationPath = destinationPath,
+            LibraryBuildStatus = destinationPath is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
+        };
 
     private static MusicHoarderDbContext NewContext()
     {

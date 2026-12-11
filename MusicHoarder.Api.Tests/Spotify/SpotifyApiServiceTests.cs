@@ -390,6 +390,36 @@ public class SpotifyApiServiceTests
         Assert.Equal(0, result.Total);
     }
 
+    [Fact]
+    public async Task A_rate_limit_too_long_to_wait_out_still_reaches_a_reader_as_an_http_429()
+    {
+        await using var db = CreateDb();
+        SeedConnectedSettings(db);
+        var service = CreateService(db, new RateLimitHandler([(HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2))]));
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.GetLikedSongsAsync());
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_rate_limit_too_long_to_wait_out_reaches_the_bound_library_with_spotifys_retry_after()
+    {
+        await using var db = CreateDb();
+        SeedConnectedSettings(db);
+        var service = CreateService(db, new RateLimitHandler(
+        [
+            (HttpStatusCode.OK, """{"id":"me"}""", TimeSpan.Zero),
+            (HttpStatusCode.TooManyRequests, "{}", TimeSpan.FromHours(2)),
+        ]));
+        var library = await service.BindLibraryAsync();
+
+        var ex = await Assert.ThrowsAsync<SpotifyRateLimitException>(() => library.SaveAsync(["0000000000000000000001"]));
+
+        Assert.Equal("me", library.AccountId);
+        Assert.Equal(TimeSpan.FromHours(2), ex.RetryAfter);
+    }
+
     private static MusicHoarderDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()

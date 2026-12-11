@@ -36,7 +36,7 @@ internal sealed class CleanEditSweep(
     /// </summary>
     internal const int ConsecutiveFailuresBeforeStopping = 5;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private CancellationTokenSource? _cancel;
     private Guid? _owner;
     private CleanEditSweepProgress _progress = new(false, false, 0, 0, 0, 0, 0, null, null, null, null);

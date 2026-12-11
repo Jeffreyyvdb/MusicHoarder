@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Artists;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using static MusicHoarder.Api.Tests.Artists.ArtistTestKit;
 
@@ -8,6 +12,32 @@ namespace MusicHoarder.Api.Tests.Artists;
 
 public class ArtistReleaseQueuerTests
 {
+    [Fact]
+    public async Task Queue_PersistsTheResolvedSpotifyId()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Albums["d"] = Album("d", "Discovery", "Daft Punk", "Aerodynamic");
+        var queuer = new ArtistReleaseQueuer(db, deezer, new SpotifyIdentity(),
+            Microsoft.Extensions.Options.Options.Create(EnricherOptions()), NullLogger<ArtistReleaseQueuer>.Instance);
+
+        await queuer.QueueAsync(
+            Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("spotify-track", item.SpotifyTrackId);
+    }
+
+    private sealed class SpotifyIdentity : IAlbumCompletionIdentityResolver
+    {
+        public Task<IReadOnlyDictionary<int, string>> ResolveSpotifyTrackIdsAsync(
+            CanonicalAlbum album, IReadOnlyList<CanonicalAlbumTrack> tracks, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>
+            {
+                [Assert.Single(tracks).Id] = "spotify-track",
+            });
+    }
+
     [Fact]
     public async Task Queue_QueuesTheTracksTheOwnerIsMissing()
     {
@@ -152,6 +182,30 @@ public class ArtistReleaseQueuerTests
     }
 
     [Fact]
+    public async Task Queue_ForAMember_AnotherArtistsReleaseOfTheSameTitleIsNotThisOnesTombstone()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Albums["a"] = Album("a", "Stay", "Artist A", "Stay");
+        deezer.Albums["b"] = Album("b", "Stay", "Artist B", "Stay");
+        var queuer = Queuer(db, deezer);
+        await queuer.QueueAsync(
+            TestUsers.FriendId, "Artist A", ["a"], ArtistReleaseKinds.Single, WishlistItemOrigin.ArtistRequest, 100, true, default);
+        var theirs = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        theirs.Status = WishlistItemStatus.NotFound;
+        await db.SaveChangesAsync();
+
+        var result = await queuer.QueueAsync(
+            TestUsers.FriendId, "Artist B", ["b"], ArtistReleaseKinds.Single, WishlistItemOrigin.ArtistRequest, 100, true, default);
+
+        Assert.Equal((1, 0, 0), (result.Queued, result.Requeued, result.AlreadyQueued));
+        var items = await db.WishlistItems.IgnoreQueryFilters().OrderBy(w => w.Artist).ToListAsync();
+        Assert.Equal(
+            [("Artist A", WishlistItemStatus.NotFound), ("Artist B", WishlistItemStatus.Pending)],
+            items.Select(i => (i.Artist, i.Status)));
+    }
+
+    [Fact]
     public async Task Queue_StopsAtTheTrackBudget()
     {
         await using var db = NewContext();
@@ -196,5 +250,20 @@ public class ArtistReleaseQueuerTests
 
         Assert.NotNull(result.Error);
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Queue_AReleaseWhoseTracklistCannotBeReadWholeIsAnError_AndQueuesNothing()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService { AlbumFailure = new HttpRequestException("page 2 failed") };
+        deezer.Albums["d"] = Album("d", "Discovery", "Daft Punk", "Aerodynamic");
+
+        var result = await Queuer(db, deezer).QueueAsync(
+            Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
+
+        Assert.NotNull(result.Error);
+        Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await db.CanonicalAlbums.ToListAsync());
     }
 }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import { page } from '$app/state';
@@ -10,23 +9,25 @@
     gradeAllSongs,
     gradeOutdatedSongs,
     type QualityOverview,
-    type QualityProgress,
-    type QualityCategory,
-    type QualitySongRow
+    type QualityCategory
   } from '#lib/api-client.ts';
+  import GradingNotices from '#lib/components/quality/GradingNotices.svelte';
   import QualityStatusCards from '#lib/components/quality/QualityStatusCards.svelte';
   import QualityFixesRow from '#lib/components/quality/QualityFixesRow.svelte';
   import QualityList from '#lib/components/quality/QualityList.svelte';
   import QualityDetail from '#lib/components/quality/QualityDetail.svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { isAbortError } from '#lib/quality-poll.ts';
+  import { createGradingRunController } from '#lib/quality/grading-run.svelte.ts';
   import {
     QUALITY_BUCKETS,
     VERDICT_TABS,
@@ -34,17 +35,9 @@
     qualityCategoryLabel
   } from '#lib/quality-ui.ts';
   import { cn } from '#lib/utils.ts';
-  import {
-    ChevronDown,
-    History,
-    Loader2,
-    RefreshCw,
-    Sparkles,
-    TriangleAlert,
-    X
-  } from '@lucide/svelte';
+  import { ChevronDown, History, Loader2, RefreshCw, Sparkles, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   // The AI-quality workbench. Two shapes, split at lg rather than the usual md, because the
   // master-detail needs the width:
@@ -59,21 +52,35 @@
   let overview = $state<QualityOverview | null>(null);
   let isLoading = $state(true);
   let error = $state<string | null>(null);
-  let busy = $state(false);
-  let polling = $state(false);
-  // Assume configured until the API tells us otherwise, so the button doesn't flash disabled.
-  let gradingConfigured = $state(true);
-  let gradingError = $state<QualityProgress['lastError']>(null);
-  /** The running grade pass, for a determinate bar while it drains. */
-  let gradeProgress = $state<{ processed: number; total: number } | null>(null);
+  let destroyed = false;
+
+  const admin = $derived(isAdmin(page.data.user));
+  const gradingRun = createGradingRunController({
+    user: () => page.data.user,
+    fetchProgress: fetchQualityProgress,
+    gradeAll: gradeAllSongs,
+    gradeOutdated: gradeOutdatedSongs,
+    onComplete: () => loadOverview()
+  });
+
+  const gradeDisabledTitle = $derived(
+    !gradingRun.aiGradingConfigured
+      ? 'AI quality grading is not turned on for this server'
+      : !gradingRun.aiGradingEnabled
+        ? 'AI quality grading is turned off in Settings'
+        : undefined
+  );
 
   let category = $state<QualityCategory>('silent');
   let categoryInit = false;
-  let songs = $state<QualitySongRow[]>([]);
-  let songsTotal = $state(0);
-  let songsLoading = $state(false);
-  let songsLoaded = $state(false);
-  let reqSeq = 0;
+  const songsResource = createAsyncResource(
+    (cat: QualityCategory) => fetchQualitySongs(cat, 0, 300),
+    { fallbackError: 'Failed to load quality tracks' }
+  );
+  const songs = $derived(songsResource.data?.items ?? []);
+  const songsTotal = $derived(songsResource.data?.total ?? 0);
+  const songsLoading = $derived(songsResource.isLoading && !songsResource.isRetrying);
+  const songsLoaded = $derived(songsResource.isReady);
   let issueFilter = $state<string | null>(null);
 
   const narrowQuery = new IsMobile(1024);
@@ -84,56 +91,54 @@
     return Number.isInteger(n) && n > 0 ? n : null;
   });
 
+  let overviewController: AbortController | null = null;
+
   async function loadOverview() {
+    if (destroyed) return;
+    overviewController?.abort();
+    const controller = new AbortController();
+    overviewController = controller;
     try {
       // Grading progress is the admin's to see; everyone else (the demo account) gets the rollups alone.
-      const [ov, progress] = await Promise.all([
-        fetchQualityOverview(),
-        isAdmin(page.data.user) ? fetchQualityProgress() : null
+      const [ov] = await Promise.all([
+        fetchQualityOverview(controller.signal),
+        gradingRun.loadProgress()
       ]);
+      if (destroyed || controller.signal.aborted) return;
       overview = ov;
-      gradingConfigured = progress?.aiGradingConfigured ?? true;
-      gradingError = progress?.lastError ?? null;
       error = null;
       if (!categoryInit) {
         categoryInit = true;
         category = ov.silentFailureCount > 0 ? 'silent' : ov.flaggedCount > 0 ? 'flagged' : 'all';
       }
     } catch (e) {
+      if (destroyed || controller.signal.aborted || isAbortError(e)) return;
       error = e instanceof Error ? e.message : 'Failed to load quality overview';
     } finally {
-      isLoading = false;
+      if (overviewController === controller) overviewController = null;
+      if (!destroyed && !controller.signal.aborted) isLoading = false;
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     void loadOverview();
+    return () => {
+      destroyed = true;
+      gradingRun.destroy();
+      overviewController?.abort();
+      overviewController = null;
+    };
   });
 
   // Reload the list whenever the category changes (or the overview reloads after a re-grade).
   $effect(() => {
     if (!overview) return;
     const cat = category;
-    void loadSongs(cat);
+    void songsResource.load(cat);
+    return () => {
+      songsResource.cancel();
+    };
   });
-
-  async function loadSongs(cat: QualityCategory) {
-    const seq = ++reqSeq;
-    songsLoading = true;
-    try {
-      const result = await fetchQualitySongs(cat, 0, 300);
-      if (seq !== reqSeq) return; // a newer request superseded this one
-      songs = result.items;
-      songsTotal = result.total;
-    } catch {
-      if (seq === reqSeq) songs = [];
-    } finally {
-      if (seq === reqSeq) {
-        songsLoading = false;
-        songsLoaded = true;
-      }
-    }
-  }
 
   function withDetail(id: number | null): string {
     const url = new URL(page.url.href);
@@ -230,7 +235,9 @@
   const headerMeta = $derived(
     lib
       ? `${lib.graded.toLocaleString()} of ${overview?.gradeableTotal.toLocaleString()} graded · ${coveragePct}% coverage${avgScore != null ? ` · avg ${avgScore}` : ''}`
-      : 'An AI grader checks each enrichment so you can benchmark the algorithm'
+      : isLoading
+        ? null
+        : 'An AI grader checks each enrichment so you can benchmark the algorithm'
   );
 
   const tabCounts = $derived<Record<QualityCategory, number>>({
@@ -246,53 +253,32 @@
     verified: overview?.verifiedCleanCount ?? 0
   });
 
-  async function pollUntilDone() {
-    if (polling) return;
-    polling = true;
-    try {
-      for (let i = 0; i < 600; i++) {
-        const p = await fetchQualityProgress();
-        gradingConfigured = p.aiGradingConfigured ?? true;
-        gradingError = p.lastError ?? null;
-        gradeProgress = p.total ? { processed: p.processed ?? 0, total: p.total } : null;
-        if (!p.active) break;
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-      await loadOverview();
-    } finally {
-      polling = false;
-      gradeProgress = null;
-    }
-  }
-
   // Re-grading the library queues every gradeable song for the LLM — whatever changed since its
   // last grade spends OpenRouter credits — and it is now the one tint-filled control on the page,
   // so it asks first. The outdated-only pass (a smaller, deliberate choice in More) does not.
   let confirmGradeAll = $state(false);
 
   async function onGradeAll() {
-    busy = true;
-    try {
-      const r = await gradeAllSongs();
-      toast.success(`Queued ${r.enqueued.toLocaleString()} songs for grading`);
-      void pollUntilDone();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to start grading');
-    } finally {
-      busy = false;
+    const result = await gradingRun.start('all');
+    if (result.status === 'started') {
+      toast.success(`Queued ${result.enqueued.toLocaleString()} songs for grading`);
+    } else if (result.status === 'empty') {
+      toast.success('Everything is up to date', { description: 'No songs needed grading.' });
+    } else if (result.status === 'error') {
+      toast.error(result.error instanceof Error ? result.error.message : 'Failed to start grading');
     }
   }
 
   async function onGradeOutdated() {
-    busy = true;
-    try {
-      const r = await gradeOutdatedSongs();
-      toast.success(`Queued ${r.enqueued.toLocaleString()} outdated songs for re-grading`);
-      void pollUntilDone();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to start grading');
-    } finally {
-      busy = false;
+    const result = await gradingRun.start('outdated');
+    if (result.status === 'started') {
+      toast.success(`Queued ${result.enqueued.toLocaleString()} outdated songs for re-grading`);
+    } else if (result.status === 'empty') {
+      toast.success('Everything is up to date', {
+        description: 'No outdated songs needed re-grading.'
+      });
+    } else if (result.status === 'error') {
+      toast.error(result.error instanceof Error ? result.error.message : 'Failed to start grading');
     }
   }
 
@@ -304,29 +290,33 @@
   }
 </script>
 
+{#snippet gradeActions()}
+  <Button
+    onclick={() => (confirmGradeAll = true)}
+    disabled={!gradingRun.canTrigger}
+    title={gradeDisabledTitle}
+    class="rounded-full"
+  >
+    {#if gradingRun.running}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
+        aria-hidden="true"
+      />{/if}
+    <span class="max-md:sr-only">Re-grade library</span>
+  </Button>
+{/snippet}
+
 <!-- ── the list page's nav bar (both shapes) ─────────────────────────────────── -->
 {#snippet listToolbar()}
-  <PageToolbarV2 title="AI quality" meta={headerMeta} metaFrom="lg" grouped>
-    {#snippet actions()}
-      <Button
-        onclick={() => (confirmGradeAll = true)}
-        disabled={busy || polling || !gradingConfigured}
-        title={gradingConfigured ? undefined : 'AI grading is not configured on the server'}
-        class="rounded-full"
-      >
-        {#if busy || polling}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-            aria-hidden="true"
-          />{/if}
-        <span class="max-md:sr-only">Re-grade library</span>
-      </Button>
-    {/snippet}
+  <PageToolbarV2
+    title="AI quality"
+    meta={headerMeta}
+    metaFrom="lg"
+    actions={admin ? gradeActions : undefined}
+    grouped
+  >
     {#snippet more()}
-      {#if overview && overview.outdatedCount > 0}
+      {#if admin && overview && overview.outdatedCount > 0}
         <!-- Grades made with an older prompt or model: re-grade just those. -->
-        <DropdownMenu.Item
-          onSelect={onGradeOutdated}
-          disabled={busy || polling || !gradingConfigured}
-        >
+        <DropdownMenu.Item onSelect={onGradeOutdated} disabled={!gradingRun.canTrigger}>
           <History />
           Re-grade {overview.outdatedCount.toLocaleString()} outdated
         </DropdownMenu.Item>
@@ -341,60 +331,7 @@
 
 <!-- Configuration, credit and failure notices, and a running pass's progress. -->
 {#snippet notices()}
-  {#if !gradingConfigured}
-    <GroupedList.Section>
-      <GroupedList.Row icon={TriangleAlert} iconClass="bg-warning/15 text-warning-text">
-        <span class="text-subheadline md:text-[12.5px]">
-          AI grading is not configured on the server, so grading does nothing. Set
-          <code class="font-mono text-[0.92em]">QUALITY_GRADING_API_KEY</code> (and optionally
-          <code class="font-mono text-[0.92em]">QUALITY_GRADING_MODEL</code>) in the deployment
-          environment and redeploy.
-        </span>
-      </GroupedList.Row>
-    </GroupedList.Section>
-  {/if}
-  {#if gradingError}
-    <GroupedList.Section>
-      <GroupedList.Row icon={TriangleAlert} iconClass="bg-destructive/12 text-destructive-text">
-        <span class="text-subheadline md:text-[12.5px]">
-          {#if gradingError.code === 'out_of_credits'}
-            AI quality grading is paused — your OpenRouter account is out of credits. Add credits at
-            <a
-              href="https://openrouter.ai/settings/credits"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary font-medium underline">openrouter.ai/settings/credits</a
-            >
-            and grading resumes automatically.
-          {:else}
-            AI quality grading is failing: {gradingError.message ?? 'unknown error'}.
-          {/if}
-        </span>
-      </GroupedList.Row>
-    </GroupedList.Section>
-  {/if}
-  {#if polling}
-    <GroupedList.Section footer="Rollups refresh when it finishes.">
-      <GroupedList.Row
-        label={gradeProgress
-          ? `Grading ${gradeProgress.processed.toLocaleString()} of ${gradeProgress.total.toLocaleString()}`
-          : 'Grading in progress'}
-      >
-        {#snippet leading()}<Loader2
-            class="text-muted-foreground size-5 animate-spin"
-            aria-hidden="true"
-          />{/snippet}
-        {#if gradeProgress}
-          <LinearProgress
-            label="Grading progress"
-            value={gradeProgress.processed}
-            max={gradeProgress.total}
-            class="mt-1.5 mb-0.5"
-          />
-        {/if}
-      </GroupedList.Row>
-    </GroupedList.Section>
-  {/if}
+  <GradingNotices run={gradingRun} target="tracks" progressLabel="Grading progress" />
 {/snippet}
 
 <!-- The list section's header on the drill-down: which songs it shows, as a pull-down of every
@@ -409,7 +346,7 @@
           <button
             {...props}
             type="button"
-            class="text-primary focus-visible:ring-ring/50 relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
+            class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
           >
             {qualityCategoryLabel(category)}
             <span class="text-muted-foreground font-normal tabular-nums"
@@ -460,7 +397,7 @@
     onclick={() => (issueFilter = null)}
     aria-label="Clear the issue filter {label}"
     title={issueFilter ?? undefined}
-    class="bg-primary/12 text-primary focus-visible:ring-ring/50 relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
+    class="bg-primary/12 text-primary focus-ring relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
   >
     <span>{label}</span>
     <X class="size-3" aria-hidden="true" />
@@ -504,14 +441,13 @@
         {@render notices()}
 
         {#if error}
-          <GroupedList.Section>
-            <GroupedList.Row
-              icon={TriangleAlert}
-              iconClass="bg-destructive/12 text-destructive-text"
-              label="Couldn't load quality rollups"
-              sublabel={error}
-            />
-          </GroupedList.Section>
+          <LoadErrorState
+            variant="row"
+            title="Couldn't load quality rollups"
+            detail={error}
+            onRetry={loadOverview}
+            retrying={isLoading}
+          />
         {:else if isLoading}
           <div
             class="text-muted-foreground text-body flex items-center justify-center gap-2 py-10 md:text-[13px]"
@@ -533,8 +469,12 @@
             <QualityFixesRow layout="rows" topIssues={lib.topIssues} {onSelectIssue} />
             {#if lib.graded === 0}
               <p class="text-body text-muted-foreground px-8 py-8 text-center md:px-4">
-                Nothing graded yet. Use Re-grade library to start grading, or grade a single song
-                from its provenance timeline.
+                {#if admin}
+                  Nothing graded yet. Use Re-grade library to start grading, or grade a single song
+                  from its provenance timeline.
+                {:else}
+                  Nothing graded yet.
+                {/if}
               </p>
             {:else}
               <div bind:this={listAnchor} class="scroll-mt-[calc(var(--mh-navbar-h,0px)+8px)]">
@@ -543,6 +483,9 @@
                   songs={displayedSongs}
                   {selectedId}
                   loading={songsLoading}
+                  error={songsResource.error}
+                  retrying={songsResource.isRetrying}
+                  onretry={() => void songsResource.retry()}
                   total={issueFilter ? null : songsTotal}
                   hrefFor={(id) => withDetail(id)}
                   onNavigate={rememberListScroll}
@@ -570,9 +513,13 @@
               <div
                 class="bg-card text-muted-foreground rounded-xl px-4 py-10 text-center text-[13px]"
               >
-                Nothing graded yet. Use <span class="text-foreground font-medium"
-                  >Re-grade library</span
-                > to start grading, or grade a single song from the Provenance &amp; review page.
+                {#if admin}
+                  Nothing graded yet. Use <span class="text-foreground font-medium"
+                    >Re-grade library</span
+                  > to start grading, or grade a single song from the Provenance &amp; review page.
+                {:else}
+                  Nothing graded yet.
+                {/if}
               </div>
             {:else}
               <!-- Verdict chips (the same categories as the cards, by AI verdict). -->
@@ -606,6 +553,9 @@
                     {selectedId}
                     onSelect={selectSong}
                     loading={songsLoading}
+                    error={songsResource.error}
+                    retrying={songsResource.isRetrying}
+                    onretry={() => void songsResource.retry()}
                     total={issueFilter ? null : songsTotal}
                   />
                 </div>
@@ -621,25 +571,27 @@
   </div>
 {/if}
 
-<AlertDialog.Root bind:open={confirmGradeAll}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Re-grade the library?</AlertDialog.Title>
-      <AlertDialog.Description>
-        {overview
-          ? `Queues all ${overview.gradeableTotal.toLocaleString()} gradeable songs for the AI grader.`
-          : 'Queues every gradeable song for the AI grader.'}
-        Songs unchanged since their last grade are skipped; the rest use your OpenRouter credits.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        onclick={() => {
-          confirmGradeAll = false;
-          void onGradeAll();
-        }}>Re-grade</AlertDialog.Action
-      >
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+{#if admin}
+  <AlertDialog.Root bind:open={confirmGradeAll}>
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Re-grade the library?</AlertDialog.Title>
+        <AlertDialog.Description>
+          {overview
+            ? `Queues all ${overview.gradeableTotal.toLocaleString()} gradeable songs for the AI grader.`
+            : 'Queues every gradeable song for the AI grader.'}
+          Songs unchanged since their last grade are skipped; the rest use your OpenRouter credits.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+        <AlertDialog.Action
+          onclick={() => {
+            confirmGradeAll = false;
+            void onGradeAll();
+          }}>Re-grade</AlertDialog.Action
+        >
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+{/if}

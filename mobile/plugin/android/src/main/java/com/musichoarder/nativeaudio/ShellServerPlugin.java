@@ -9,6 +9,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -28,29 +30,59 @@ import org.json.JSONObject;
  * The iOS twin is `ShellServerPlugin.swift`; the web side is `mobile/www/index.html` and
  * `frontend/src/lib/native/shell.ts`.
  */
-@CapacitorPlugin(name = "ShellServer")
+@CapacitorPlugin(
+    name = "ShellServer",
+    permissions = @Permission(alias = ShellServerPlugin.LOCAL_NETWORK, strings = { LocalNetwork.PERMISSION })
+)
 public class ShellServerPlugin extends Plugin {
 
     /** Read by MainActivity. */
     public static final String PREFERENCES = "musichoarder_shell";
     public static final String KEY = "server_url";
 
+    static final String LOCAL_NETWORK = "localNetwork";
+
     private final ExecutorService network = Executors.newSingleThreadExecutor();
 
-    /** The server the app has loaded, or null when it is showing the bundled page with none. */
+    /**
+     * The server the app has loaded, or null when it is showing the bundled page with none, and
+     * whether Android keeps the app from reaching it (`localNetworkBlocked`, see LocalNetwork).
+     */
     @PluginMethod
     public void getServer(PluginCall call) {
         String loaded = getBridge().getServerUrl();
         Uri origin = loaded == null ? null : origin(Uri.parse(loaded));
+        boolean chosen = preferences(getContext()).getString(KEY, null) != null;
+        network.execute(() -> {
+            JSObject result = new JSObject();
+            result.put("url", origin == null ? JSONObject.NULL : origin.toString());
+            result.put("chosen", chosen);
+            result.put("localNetworkBlocked", origin != null && LocalNetwork.blocks(getContext(), origin.getHost()));
+            call.resolve(result);
+        });
+    }
+
+    /** Ask for the local network permission; resolves `{ granted }`. The page then loads the server again. */
+    @PluginMethod
+    public void allowLocalNetwork(PluginCall call) {
+        if (LocalNetwork.granted(getContext())) {
+            answerLocalNetwork(call);
+            return;
+        }
+        requestPermissionForAlias(LOCAL_NETWORK, call, "answerLocalNetwork");
+    }
+
+    @PermissionCallback
+    private void answerLocalNetwork(PluginCall call) {
         JSObject result = new JSObject();
-        result.put("url", origin == null ? JSONObject.NULL : origin.toString());
-        result.put("chosen", preferences(getContext()).getString(KEY, null) != null);
+        result.put("granted", LocalNetwork.granted(getContext()));
         call.resolve(result);
     }
 
     /**
      * Take `url` as the server, if it is a MusicHoarder server reachable over https, and load it.
-     * Rejected with a code the page words: `invalid`, `unreachable` or `not_musichoarder`.
+     * Rejected with a code the page words: `invalid`, `unreachable`, `not_musichoarder`, or
+     * `local_network` when the server is on the local network and the app was refused it.
      */
     @PluginMethod
     public void setServer(PluginCall call) {
@@ -60,20 +92,40 @@ public class ShellServerPlugin extends Plugin {
             return;
         }
         network.execute(() -> {
-            String failure = verify(origin);
-            if (failure != null) {
-                call.reject(
-                    failure.equals("unreachable") ? "Could not reach that address." : "That address is not a MusicHoarder server.",
-                    failure
-                );
+            if (LocalNetwork.blocks(getContext(), origin.getHost())) {
+                getBridge().executeOnMainThread(() -> requestPermissionForAlias(LOCAL_NETWORK, call, "setServerOnLocalNetwork"));
                 return;
             }
-            preferences(getContext()).edit().putString(KEY, origin.toString()).commit();
-            JSObject result = new JSObject();
-            result.put("url", origin.toString());
-            call.resolve(result);
-            reload();
+            take(call, origin);
         });
+    }
+
+    /** After the answer to the local network prompt that `setServer` asked for. */
+    @PermissionCallback
+    private void setServerOnLocalNetwork(PluginCall call) {
+        if (!LocalNetwork.granted(getContext())) {
+            call.reject("The app may not reach devices on this network.", "local_network");
+            return;
+        }
+        Uri origin = parse(call.getString("url"));
+        network.execute(() -> take(call, origin));
+    }
+
+    /** On the network thread: verify `origin`, then keep it and load it. */
+    private void take(PluginCall call, Uri origin) {
+        String failure = verify(origin);
+        if (failure != null) {
+            call.reject(
+                failure.equals("unreachable") ? "Could not reach that address." : "That address is not a MusicHoarder server.",
+                failure
+            );
+            return;
+        }
+        preferences(getContext()).edit().putString(KEY, origin.toString()).commit();
+        JSObject result = new JSObject();
+        result.put("url", origin.toString());
+        call.resolve(result);
+        reload();
     }
 
     /** Forget the choice: the app loads the build's own server again, or asks for one. */
@@ -105,6 +157,7 @@ public class ShellServerPlugin extends Plugin {
             // The widgets showed the old server's music and albums; their links would open
             // nothing on the new one.
             WidgetPublisher.get(activity).clear();
+            SkipOutbox.get(activity).forgetAll();
             activity.recreate();
         }, 100);
     }

@@ -63,5 +63,8 @@ public interface IDecisionClient
     /// <summary>True when the trial is enabled and an OpenRouter key is configured.</summary>
     bool IsConfigured { get; }
 
+    /// <summary>True when OpenRouter credentials exist and the <c>ai-grading:jev</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
+
     Task<DecisionResult> DecideAsync(DecisionRequest request, CancellationToken ct = default);
 }

@@ -4,7 +4,6 @@
   import Hardware from './Hardware.svelte';
   import ButtonGroup from './ButtonGroup.svelte';
   import Lcd from './Lcd.svelte';
-  import './skin/devices.css';
 
   let {
     housing,

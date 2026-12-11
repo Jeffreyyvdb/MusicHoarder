@@ -69,6 +69,9 @@ public class DuplicateDetectionService(
             .IgnoreQueryFilters()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
             .ExcludingDemoTenant()
+            // An upgrade's provisional row is the same recording as its target by design, and the merge
+            // sweep hard-deletes it; a link to it would outlive it by one save at most.
+            .ExcludingUpgradeProvisionals(db.UpgradeRequests.IgnoreQueryFilters())
             .OrderBy(s => s.Id)
             .ToListAsync(ct);
 
@@ -110,7 +113,12 @@ public class DuplicateDetectionService(
             suspectedPairs += outcome.Suspected;
         }
 
-        await db.SaveChangesAsync(ct);
+        if (!await db.TrySaveUnlessSongsDeletedAsync(songs.Select(s => s.Id).ToList(), ct))
+        {
+            // A song was hard-deleted while this pass ran (an upgrade merge); the next pass re-detects.
+            logger.LogInformation("Duplicate detection skipped: a song was deleted while it ran; the next run re-detects");
+            return new DuplicateDetectionResult(0, 0, 0, 0, DateTime.UtcNow - startedAt);
+        }
 
         var duration = DateTime.UtcNow - startedAt;
 
@@ -189,12 +197,17 @@ public class DuplicateDetectionService(
         var cleared = 0;
         var currentDuplicateIds = new HashSet<int>();
 
+        // Detection writes only flags that are absent or its own: the library builder's path and
+        // track-position collision flags are its to set and clear, never this run's.
+        static bool OwnedByDetection(SongMetadata song)
+            => song.IsDuplicate && song.DuplicateFlaggedBy == DuplicateFlagOwner.Detection;
+
         foreach (var cluster in clusters)
         {
             var ranked = IDuplicateDetectionService.RankKeeperFirst(cluster);
             var best = ranked[0];
 
-            if (best.IsDuplicate)
+            if (OwnedByDetection(best))
             {
                 best.ClearDuplicate();
                 cleared++;
@@ -205,15 +218,18 @@ public class DuplicateDetectionService(
                 var dup = ranked[i];
                 currentDuplicateIds.Add(dup.Id);
 
+                if (dup.IsDuplicate && dup.DuplicateFlaggedBy != DuplicateFlagOwner.Detection)
+                    continue;
+
                 if (!dup.IsDuplicate || dup.DuplicateOfId != best.Id)
                 {
-                    dup.MarkAsDuplicate(best.Id);
+                    dup.MarkAsDuplicate(best.Id, DuplicateFlagOwner.Detection);
                     flagged++;
                 }
             }
         }
 
-        foreach (var song in ownerSongs.Where(s => s.IsDuplicate && !currentDuplicateIds.Contains(s.Id)))
+        foreach (var song in ownerSongs.Where(s => OwnedByDetection(s) && !currentDuplicateIds.Contains(s.Id)))
         {
             song.ClearDuplicate();
             cleared++;

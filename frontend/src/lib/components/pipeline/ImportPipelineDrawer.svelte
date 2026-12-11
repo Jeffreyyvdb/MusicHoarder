@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import {
     ScanLine,
@@ -22,7 +21,14 @@
   } from '#lib/stores/pipeline-overlay.svelte.ts';
   import PipelineStageCard from './PipelineStageCard.svelte';
   import PipelineLogRow from './PipelineLogRow.svelte';
-  import { motionFly } from '#lib/motion.ts';
+  import { fly } from '#lib/motion.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import {
+    pipelineActivityFailureAnnouncement,
+    pipelineActivityMilestoneAnnouncement,
+    pipelineStateAnnouncement,
+    type PipelineCoarseState
+  } from '#lib/announcements.ts';
 
   const snap = $derived(pipelineOverlay.snapshot);
   const overview = $derived(pipelineOverlay.overview);
@@ -51,6 +57,62 @@
   const recent = $derived(overview?.recentActivity ?? []);
   /** Rows of the tail read at full strength; the rest step down a text tier (PipelineLogRow). */
   const LOG_FRESH_ROWS = 8;
+  const STAGE_KEYS: readonly StageKey[] = ['scan', 'fingerprint', 'enrich', 'build'];
+
+  const anyFlowing = $derived(
+    STAGE_KEYS.some((k) => pipelineOverlay.isStageRunning(k) && !pipelineOverlay.isStagePaused(k))
+  );
+  const anyPaused = $derived(STAGE_KEYS.some((k) => pipelineOverlay.isStagePaused(k)));
+  const coarseState = $derived<PipelineCoarseState>(
+    anyFlowing ? 'running' : anyPaused ? 'paused' : 'idle'
+  );
+
+  let previousCoarseState: PipelineCoarseState | null = null;
+  $effect(() => {
+    const next = coarseState;
+    const message = pipelineStateAnnouncement(previousCoarseState, next);
+    previousCoarseState = next;
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'pipeline-status',
+        throttleMs: 1000
+      });
+    }
+  });
+
+  // Route throttled milestone summaries (<= 1 per 5s) and immediate failure notices through
+  // liveAnnouncer while keeping the raw DOM log list aria-live="off" to prevent speech flooding.
+  let seenActivityIds: Set<string> | null = null;
+  $effect(() => {
+    const list = recent;
+    if (seenActivityIds === null) {
+      seenActivityIds = new Set(list.map((a) => a.id));
+      return;
+    }
+    const unseen = list.filter((a) => !seenActivityIds!.has(a.id));
+    for (const a of list) seenActivityIds.add(a.id);
+    if (unseen.length === 0) return;
+
+    const failures = unseen.filter((a) => a.kind === 'failed');
+    const failureMsg = pipelineActivityFailureAnnouncement(failures);
+    if (failureMsg) {
+      liveAnnouncer.announce(failureMsg, {
+        politeness: 'polite',
+        channel: 'pipeline-log-error'
+      });
+      return;
+    }
+
+    const milestoneMsg = pipelineActivityMilestoneAnnouncement(unseen);
+    if (milestoneMsg) {
+      liveAnnouncer.announce(milestoneMsg, {
+        politeness: 'polite',
+        channel: 'pipeline-log',
+        throttleMs: 5000
+      });
+    }
+  });
 
   // Job control. Feedback is the stage itself changing (Paused badge, pulse stopping); the store
   // toasts only on failure. Confirm state is local so the conveyor page, when it is open under
@@ -86,15 +148,16 @@
 
 <aside
   class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t md:flex"
-  transition:fly={motionFly({ y: 40, duration: 250, easing: cubicOut, opacity: 0 })}
+  transition:fly={{ y: 40, duration: 250, easing: cubicOut, opacity: 0 }}
 >
   <header class="border-border flex items-center justify-between gap-4 border-b px-5 py-3">
     <div class="flex min-w-0 items-center gap-3">
-      <span
-        class="bg-primary relative inline-flex size-2.5 shrink-0 rounded-full"
-        class:animate-pulse={anyRunning}
-        aria-hidden="true"
-      ></span>
+      {#if anyRunning}
+        <span
+          class="bg-primary relative inline-flex size-2.5 shrink-0 animate-pulse rounded-full"
+          aria-hidden="true"
+        ></span>
+      {/if}
       <div class="min-w-0">
         <div class="text-sm font-semibold">Import pipeline</div>
         <div class="text-muted-foreground flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
@@ -207,16 +270,15 @@
       <div
         class="text-muted-foreground border-border flex items-center justify-between border-b px-4 py-2.5 text-[12px] font-medium"
       >
-        <span>Live log</span>
-        {#if anyRunning}
-          <span class="inline-flex items-center gap-1.5">
-            <span class="bg-primary mh-v2-pulse size-1.5 rounded-full" aria-hidden="true"></span>
-            Live
-          </span>
-        {/if}
+        <span>Activity log</span>
       </div>
       <ScrollArea class="min-h-0 flex-1">
-        <div class="space-y-0.5 px-3 py-2">
+        <div
+          role="log"
+          aria-label="Import pipeline live log"
+          aria-live="off"
+          class="space-y-0.5 px-3 py-2"
+        >
           {#if recent.length > 0}
             {#each recent as activity, i (activity.id)}
               <PipelineLogRow {activity} older={i >= LOG_FRESH_ROWS} />

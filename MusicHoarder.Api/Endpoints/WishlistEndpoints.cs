@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Providers;
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -6,6 +8,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Wishlist;
 
@@ -13,11 +16,27 @@ namespace MusicHoarder.Api.Endpoints;
 
 public static class WishlistEndpoints
 {
+    private static readonly ConcurrentDictionary<int, byte> InFlightSnapshots = new();
+    private static readonly SemaphoreSlim SnapshotConcurrency = new(4, 4);
+
+    private static CancellationToken TryGetStoppingToken(IServiceProvider services)
+    {
+        try
+        {
+            return services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
+        }
+        catch (InvalidOperationException)
+        {
+            return CancellationToken.None;
+        }
+    }
     public static IEndpointRouteBuilder MapWishlistEndpoints(this IEndpointRouteBuilder app)
     {
-        // The two reads marked AllowDemoRead go through the per-user query filter only, so the demo
-        // account sees its own (empty) wishlist; everything else here stays admin-only.
-        var group = app.MapGroup("/api/wishlist").WithTags("Wishlist").RequireAdmin();
+        // Every route here but the two the instance's operator runs (album completion, the download
+        // trigger) works on the caller's own rows through the per-user query filter, so an account
+        // that may download uses them for its own wishlist. The two reads marked AllowDemoRead show
+        // the demo account its own (empty) one.
+        var group = app.MapGroup("/api/wishlist").WithTags("Wishlist");
 
         group.MapGet("/", async (
                 string? status,
@@ -25,6 +44,7 @@ public static class WishlistEndpoints
                 int? offset,
                 int? limit,
                 MusicHoarderDbContext db,
+                ICurrentUserAccessor currentUser,
                 CancellationToken ct) =>
             {
                 WishlistItemStatus? statusFilter = null;
@@ -39,8 +59,6 @@ public static class WishlistEndpoints
                 var skip = Math.Max(offset ?? 0, 0);
 
                 var query = db.WishlistItems.AsNoTracking().AsQueryable();
-                if (statusFilter is { } s)
-                    query = query.Where(w => w.Status == s);
 
                 // Album-completion items are a background drip and can outnumber real wishlist rows by
                 // orders of magnitude. Since this endpoint pages server-side, they'd consume every page
@@ -52,6 +70,16 @@ public static class WishlistEndpoints
                     // Artist releases are things a person asked for (or followed), so they list with the rest.
                     _ => query.Where(w => w.Origin != WishlistItemOrigin.AlbumCompletion),
                 };
+
+                var hasOutstanding = !LibraryOwner.Owns(currentUser.UserId)
+                    && await query.AnyAsync(WishlistDownloadProcessor.IsOutstanding, ct);
+                var failedCount = statusFilter is null
+                    ? await query.CountAsync(
+                        w => w.Status == WishlistItemStatus.Failed || w.Status == WishlistItemStatus.NotFound,
+                        ct)
+                    : 0;
+                if (statusFilter is { } s)
+                    query = query.Where(w => w.Status == s);
 
                 var total = await query.CountAsync(ct);
                 var items = await query
@@ -90,10 +118,14 @@ public static class WishlistEndpoints
                         w.Origin.ToString()))
                     .ToListAsync(ct);
 
-                return Results.Ok(new WishlistItemsResponse(total, skip, take, items));
+                if (!HostDetails.VisibleTo(currentUser.User))
+                    items = items.ConvertAll(item => item.WithoutHostDetails());
+
+                return Results.Ok(new WishlistItemsResponse(total, skip, take, items, hasOutstanding, failedCount));
             })
             .WithName("GetWishlist")
             .WithSummary("Paginated wishlist items, optionally filtered by status. `source` selects user-requested items (default), `albumfill`, or `all`.")
+            .RequireCapability(Capability.DownloadMusic)
             .AllowDemoRead();
 
         group.MapGet("/sources", async (MusicHoarderDbContext db, CancellationToken ct) =>
@@ -123,6 +155,7 @@ public static class WishlistEndpoints
             })
             .WithName("GetWishlistSources")
             .WithSummary("Lists the owner's wishlist sources.")
+            .RequireCapability(Capability.DownloadMusic)
             .AllowDemoRead();
 
         group.MapPost("/sources", async (
@@ -130,7 +163,10 @@ public static class WishlistEndpoints
                 IWishlistService wishlist,
                 IServiceScopeFactory scopeFactory,
                 ICurrentUserAccessor currentUser,
+                MusicHoarderDbContext db,
+                IOptions<MusicEnricherOptions> options,
                 ILoggerFactory loggerFactory,
+                HttpContext http,
                 CancellationToken ct) =>
             {
                 // Accept both the Spotify shape ({ type, playlistId }, archived Spotify playlists too) and
@@ -147,6 +183,19 @@ public static class WishlistEndpoints
                     _ => body.PlaylistId,
                 };
 
+                var ownerId = currentUser.UserId;
+                if (!LibraryOwner.Owns(ownerId) && MemberRequests.ReadsTheLibraryOwnersSpotify(type))
+                    return MemberRequests.SpotifySourceRefusal();
+                if (!LibraryOwner.Owns(ownerId) && type == WishlistSourceType.YouTubePlaylist
+                    && !MemberRequests.MayReadYouTubeList(playlistId?.Trim()))
+                    return MemberRequests.YouTubeListRefusal();
+
+                // The snapshot adds only what the caller's quota has room for, and later syncs the rest
+                // as room frees up; with no room at all there is nothing to start.
+                var room = await MemberQuotas.RequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+                if (room.IsFull)
+                    return MemberQuotas.RequestRefusal(room);
+
                 try
                 {
                     // Create the source row synchronously (fast), then snapshot its tracks off the
@@ -154,44 +203,83 @@ public static class WishlistEndpoints
                     // blow past the gateway timeout (504). The snapshot persists per page, so items
                     // appear on the wishlist progressively; auto-synced sources also self-heal on the
                     // periodic WishlistSyncBackgroundService tick if this run is interrupted.
-                    var ownerId = currentUser.UserId;
                     var source = await wishlist.CreateOrUpdateSourceAsync(ownerId, type, playlistId, body.AutoSync ?? false, ct);
 
                     var sourceId = source.Id;
-                    _ = Task.Run(async () =>
+                    var stopping = TryGetStoppingToken(http.RequestServices);
+                    // Deduplicate concurrent snapshots for the same source and bound parallel snapshot
+                    // work so repeated POSTs cannot fan out unbounded background scrapes.
+                    if (InFlightSnapshots.TryAdd(sourceId, 0))
                     {
-                        using var scope = scopeFactory.CreateScope();
-                        var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
-                        try
+                        _ = Task.Run(async () =>
                         {
-                            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-                            var svc = scope.ServiceProvider.GetRequiredService<IWishlistService>();
-                            var src = await db.WishlistSources
-                                .IgnoreQueryFilters()
-                                .FirstOrDefaultAsync(s => s.Id == sourceId, CancellationToken.None);
-                            if (src is not null)
+                            var acquired = false;
+                            try
                             {
-                                var result = await svc.SyncSourceAsync(ownerId, src, CancellationToken.None);
-
-                                // Wake the download worker now rather than waiting its idle poll, so a
-                                // just-added source's tracks start fetching immediately. Gated by the
-                                // feature switch (config) + the auto-download runtime setting (mirrors the
-                                // worker's own auto-sweep gate).
-                                var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
-                                var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
-                                var autoDownload = (await runtime.GetAsync(CancellationToken.None)).AutoDownloadWishlist;
-                                if (result.Added > 0 && opts.EnableWishlistDownloads && autoDownload)
+                                await SnapshotConcurrency.WaitAsync(stopping);
+                                acquired = true;
+                                using var scope = scopeFactory.CreateScope();
+                                var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
+                                var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+                                var svc = scope.ServiceProvider.GetRequiredService<IWishlistService>();
+                                var src = await db.WishlistSources
+                                    .IgnoreQueryFilters()
+                                    .FirstOrDefaultAsync(s => s.Id == sourceId, stopping);
+                                if (src is not null)
                                 {
                                     var jobManager = scope.ServiceProvider.GetRequiredService<JobManager>();
-                                    jobManager.TryStartJob(JobType.Download, out _, out _);
+                                    var kicked = 0;
+
+                                    async Task KickDownloadsOnceAsync(CancellationToken kickCt)
+                                    {
+                                        if (Interlocked.Exchange(ref kicked, 1) != 0)
+                                            return;
+
+                                        // Wake the download worker now rather than waiting its idle poll, so a
+                                        // just-added source's tracks start fetching immediately. Gated by the
+                                        // feature switch (config) + the auto-download runtime setting (mirrors the
+                                        // worker's own auto-sweep gate). Anyone but the library owner only wakes
+                                        // the worker, which applies those gates itself.
+                                        if (!LibraryOwner.Owns(ownerId))
+                                        {
+                                            jobManager.WakeDownloads();
+                                            return;
+                                        }
+
+                                        var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
+                                        var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
+                                        var autoDownload = (await runtime.GetAsync(kickCt)).AutoDownloadWishlist;
+                                        if (opts.EnableWishlistDownloads && autoDownload)
+                                            jobManager.TryStartJob(JobType.Download, out _, out _);
+                                    }
+
+                                    var result = await svc.SyncSourceAsync(
+                                        ownerId,
+                                        src,
+                                        stopping,
+                                        onBatchPersisted: (batchAdded, batchCt) =>
+                                            batchAdded > 0 ? KickDownloadsOnceAsync(batchCt) : Task.CompletedTask);
+
+                                    if (result.Added > 0)
+                                        await KickDownloadsOnceAsync(stopping);
                                 }
                             }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "Background wishlist snapshot failed for source {SourceId} (auto-sync will retry)", sourceId);
-                        }
-                    });
+                            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+                            {
+                            }
+                            catch (Exception ex)
+                            {
+                                var logger = loggerFactory.CreateLogger("WishlistSourceSnapshot");
+                                logger.LogWarning(ex, "Background wishlist snapshot failed for source {SourceId} (auto-sync will retry)", sourceId);
+                            }
+                            finally
+                            {
+                                if (acquired)
+                                    SnapshotConcurrency.Release();
+                                InFlightSnapshots.TryRemove(sourceId, out _);
+                            }
+                        }, CancellationToken.None);
+                    }
 
                     return Results.Json(new { sourceId, queued = true }, statusCode: StatusCodes.Status202Accepted);
                 }
@@ -209,7 +297,8 @@ public static class WishlistEndpoints
                 }
             })
             .WithName("AddWishlistSource")
-            .WithSummary("Add Liked Songs, a Spotify playlist, a Deezer discover playlist or a YouTube playlist as a wishlist source; tracks snapshot in the background.");
+            .WithSummary("Add Liked Songs, a Spotify playlist, a Deezer discover playlist or a YouTube playlist as a wishlist source; tracks snapshot in the background.")
+            .RequireMusicRequest();
 
         group.MapPatch("/sources/{id:int}", async (
                 int id,
@@ -227,7 +316,8 @@ public static class WishlistEndpoints
                 return Results.Ok(new { source.Id, source.AutoSync });
             })
             .WithName("UpdateWishlistSource")
-            .WithSummary("Toggle a wishlist source's auto-sync.");
+            .WithSummary("Toggle a wishlist source's auto-sync.")
+            .RequireMusicRequest();
 
         group.MapDelete("/sources/{id:int}", async (
                 int id,
@@ -249,55 +339,38 @@ public static class WishlistEndpoints
                 return Results.Ok(new { message = "Source removed." });
             })
             .WithName("DeleteWishlistSource")
-            .WithSummary("Remove a wishlist source (keeps already-acquired items).");
+            .WithSummary("Remove a wishlist source (keeps already-acquired items).")
+            .RequireMusicRequest();
 
-        group.MapPost("/items/{id:int}/retry", async (int id, MusicHoarderDbContext db, CancellationToken ct) =>
-            {
-                var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
-                if (item is null)
-                    return Results.NotFound(new { message = $"Wishlist item {id} not found." });
-
-                item.Requeue(DateTime.UtcNow);
-                await db.SaveChangesAsync(ct);
-                return Results.Ok(new { item.Id, status = item.Status.ToString() });
-            })
+        group.MapPost("/items/{id:int}/retry", RetryItem)
             .WithName("RetryWishlistItem")
-            .WithSummary("Reset a wishlist item to Pending so the download worker retries it.");
+            .WithSummary("Reset a wishlist item to Pending so the download worker retries it.")
+            .RequireMusicRequest();
 
-        group.MapPost("/items/retry-failed", async (MusicHoarderDbContext db, CancellationToken ct) =>
-            {
-                // Bulk-requeue every Failed/NotFound item to Pending so the next download sweep
-                // re-attempts them — used after fixing a systemic cause (e.g. a missing downloader
-                // dependency) where retrying thousands of rows one by one is impractical.
-                var now = DateTime.UtcNow;
-                var reset = await db.WishlistItems
-                    .Where(w => w.Status == WishlistItemStatus.Failed
-                        || w.Status == WishlistItemStatus.NotFound
-                        || w.Status == WishlistItemStatus.Downloading)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(w => w.Status, WishlistItemStatus.Pending)
-                        .SetProperty(w => w.LastError, (string?)null)
-                        .SetProperty(w => w.AttemptCount, 0)
-                        .SetProperty(w => w.NextAttemptAtUtc, (DateTime?)null)
-                        .SetProperty(w => w.UpdatedAtUtc, now), ct);
-
-                return Results.Ok(new { reset });
-            })
+        group.MapPost("/items/retry-failed", RetryFailed)
             .WithName("RetryFailedWishlistItems")
-            .WithSummary("Reset all Failed/NotFound items to Pending so the next download sweep retries them.");
+            .WithSummary("Reset all Failed/NotFound items to Pending so the next download sweep retries them.")
+            .RequireMusicRequest();
 
-        group.MapDelete("/items/{id:int}", async (int id, MusicHoarderDbContext db, CancellationToken ct) =>
+        group.MapDelete("/items/{id:int}", async (
+                int id, MusicHoarderDbContext db, ICurrentUserAccessor currentUser, CancellationToken ct) =>
             {
+                var ownerId = currentUser.UserId;
+                using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(ownerId, ct);
                 var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
                 if (item is null)
                     return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+
+                if (!LibraryOwner.Owns(ownerId) && item.Status == WishlistItemStatus.Downloading)
+                    return DownloadInProgress("Wait for the download to finish before removing this request.");
 
                 db.WishlistItems.Remove(item);
                 await db.SaveChangesAsync(ct);
                 return Results.Ok(new { message = "Item removed." });
             })
             .WithName("DeleteWishlistItem")
-            .WithSummary("Remove a wishlist item.");
+            .WithSummary("Remove a wishlist item.")
+            .RequireMusicRequest();
 
         group.MapPost("/complete-albums", async (
                 AlbumCompletionSweep sweep,
@@ -324,13 +397,17 @@ public static class WishlistEndpoints
             .WithSummary("Run one album-completion pass now and report what it queued, skipped, or why it did nothing.")
             .RequireAdmin();
 
-        group.MapPost("/download", (JobManager jobManager, IOptions<MusicEnricherOptions> options) =>
+        group.MapPost("/download", async (JobManager jobManager, IOptions<MusicEnricherOptions> options,
+                IProviderRegistry registry, CancellationToken ct) =>
             {
                 var opts = options.Value;
                 if (!opts.EnableWishlistDownloads)
-                    return Results.Conflict(new { message = "Wishlist downloads are disabled (MusicEnricher:EnableWishlistDownloads)." });
+                    return Results.Conflict(new { message = "Wishlist downloads are turned off in server configuration." });
                 if (string.IsNullOrWhiteSpace(opts.DownloadDirectory))
                     return Results.Conflict(new { message = "No download directory is configured (MusicEnricher:DownloadDirectory)." });
+
+                if (!await registry.HasAnyEnabledAsync(ProviderCategory.Download, ct))
+                    return Results.Conflict(new { message = "All wishlist download providers are disabled." });
 
                 if (!jobManager.TryStartJob(JobType.Download, out var jobId, out _))
                     return Results.Conflict(new { message = "A download job is already running." });
@@ -338,9 +415,122 @@ public static class WishlistEndpoints
                 return Results.Accepted("/api/enrichment/status", new { jobId });
             })
             .WithName("TriggerWishlistDownload")
-            .WithSummary("Kick off a download sweep of Pending wishlist items.");
+            .WithSummary("Kick off a download sweep of Pending wishlist items.")
+            .RequireAdmin();
 
         return app;
+    }
+
+    internal static async Task<IResult> RetryItem(
+        int id,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
+        if (item is null)
+            return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+
+        // Another account's download runs outside the claim lock, and its row must stay Downloading
+        // until it is done: a requeue would let the request be removed while it runs. Under the lock
+        // the worker cannot claim the row between the check and the save.
+        using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct);
+        var holder = QuotaHolder.Of(currentUser);
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct);
+        // The worker may have claimed or finished the download since the read, or another request may
+        // have deleted it.
+        if (claim is not null || admission.Room.Limit is not null)
+        {
+            await db.Entry(item).ReloadAsync(ct);
+            if (db.Entry(item).State == EntityState.Detached)
+                return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+        }
+        if (claim is not null && item.Status == WishlistItemStatus.Downloading)
+            return DownloadInProgress("This request is downloading now.");
+        if (MemberQuotas.RequeueAdds(item) && admission.Room.IsFull)
+        {
+            var room = await MemberQuotas.RequestsAsync(db, options.Value, holder, ct, excludingItemId: item.Id);
+            if (room.IsFull)
+                return MemberQuotas.RequestRefusal(room);
+        }
+
+        item.Requeue(DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
+        WakeForOthers(jobManager, currentUser, requeued: 1);
+        return Results.Ok(new { item.Id, status = item.Status.ToString() });
+    }
+
+    internal const string ItemDownloadingCode = "wishlist_item_downloading";
+
+    private static IResult DownloadInProgress(string detail) => Results.Problem(
+        title: "Download in progress",
+        detail: detail,
+        statusCode: StatusCodes.Status409Conflict,
+        extensions: new Dictionary<string, object?> { ["errorCode"] = ItemDownloadingCode });
+
+    /// <summary>
+    /// A retry by the library owner waits for the next sweep, as it always has. Nobody else can start
+    /// one (the trigger is the operator's), so theirs wakes the worker instead of waiting out its poll,
+    /// when it gave the worker something to do.
+    /// </summary>
+    private static void WakeForOthers(JobManager jobManager, ICurrentUserAccessor currentUser, int requeued)
+    {
+        if (requeued > 0 && !LibraryOwner.Owns(currentUser.UserId))
+            jobManager.WakeDownloads();
+    }
+
+    internal static async Task<IResult> RetryFailed(
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        // Bulk-requeue every Failed/NotFound item to Pending so the next download sweep
+        // re-attempts them — used after fixing a systemic cause (e.g. a missing downloader
+        // dependency) where retrying thousands of rows one by one is impractical.
+        // The library owner's Downloading rows are leftovers this resets as it always has. Anyone
+        // else's may be running right now (their download keeps the row Downloading until it is
+        // done), and the worker reclaims a stale one between runs anyway.
+        var now = DateTime.UtcNow;
+        var resetsDownloading = LibraryOwner.Owns(currentUser.UserId);
+        var retryable = db.WishlistItems
+            .Where(w => w.Status == WishlistItemStatus.Failed
+                || w.Status == WishlistItemStatus.NotFound
+                || (resetsDownloading && w.Status == WishlistItemStatus.Downloading));
+        Task<int> Requeue(IQueryable<WishlistItem> rows) => rows
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(w => w.Status, WishlistItemStatus.Pending)
+                .SetProperty(w => w.LastError, (string?)null)
+                .SetProperty(w => w.AttemptCount, 0)
+                .SetProperty(w => w.NextAttemptAtUtc, (DateTime?)null)
+                .SetProperty(w => w.UpdatedAtUtc, now), ct);
+
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+        var room = admission.Room;
+        if (room.Limit is null)
+        {
+            var all = await Requeue(retryable);
+            WakeForOthers(jobManager, currentUser, all);
+            return Results.Ok(new { reset = all });
+        }
+
+        // A limited caller gets back only as many parked rows as its quota has room for, in the
+        // order the downloader would claim them.
+        var parked = await retryable
+            .Where(MemberQuotas.IsNotOutstanding)
+            .OrderBy(WishlistItemOrigins.ClaimOrder)
+            .ThenByDescending(w => w.SpotifyAddedAtUtc)
+            .ThenBy(w => w.Id)
+            .Select(w => w.Id)
+            .ToListAsync(ct);
+        var allowed = parked.Take(room.Remaining).ToList();
+        var reset = await Requeue(retryable.Where(WishlistDownloadProcessor.IsOutstanding))
+            + (allowed.Count > 0 ? await Requeue(db.WishlistItems.Where(w => allowed.Contains(w.Id))) : 0);
+        WakeForOthers(jobManager, currentUser, reset);
+        return Results.Ok(new { reset, leftOut = parked.Count - allowed.Count });
     }
 }
 
@@ -367,13 +557,28 @@ public sealed record WishlistItemDto(
     string? LibraryBuildStatus,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    string Origin);
+    string Origin)
+{
+    /// <summary>
+    /// The row for a caller who may not see the host (<see cref="HostDetails"/>): no file path, and a
+    /// plain sentence where the provider or yt-dlp wrote its own error text.
+    /// </summary>
+    public WishlistItemDto WithoutHostDetails() => this with
+    {
+        DownloadedFilePath = null,
+        LastError = LastError is null
+            ? null
+            : Status == nameof(WishlistItemStatus.NotFound) ? MemberRequests.NothingFound : MemberRequests.DownloadFailed,
+    };
+}
 
 public sealed record WishlistItemsResponse(
     int Total,
     int Offset,
     int Limit,
-    IReadOnlyList<WishlistItemDto> Items);
+    IReadOnlyList<WishlistItemDto> Items,
+    bool HasOutstanding = false,
+    int FailedCount = 0);
 
 public sealed record WishlistSourceDto(
     int Id,

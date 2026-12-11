@@ -3,12 +3,14 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { musicVideoAuditAnnouncement } from '#lib/announcements.ts';
   import {
     auditStoredVideos,
     deleteSongVideo,
     type StoredVideoAudit,
     type StoredVideoAuditRow
   } from '#lib/api-client.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { Film, Loader2, Trash2 } from '@lucide/svelte';
 
   /**
@@ -36,11 +38,23 @@
   async function run() {
     loading = true;
     error = null;
+    liveAnnouncer.announce('Scanning stored music videos…', {
+      politeness: 'polite',
+      channel: 'music-video-audit'
+    });
     try {
       audit = await auditStoredVideos(50);
       removed = new Set();
+      liveAnnouncer.announce(musicVideoAuditAnnouncement(audit), {
+        politeness: 'polite',
+        channel: 'music-video-audit'
+      });
     } catch {
       error = 'Could not scan the stored videos.';
+      liveAnnouncer.announce(error, {
+        politeness: 'assertive',
+        channel: 'music-video-audit-error'
+      });
     } finally {
       loading = false;
     }
@@ -53,8 +67,16 @@
       // Mark rather than splice: the row stays visible as struck-through confirmation, and the
       // reclaimed total below stays honest without a re-scan.
       removed = new Set([...removed, row.songId]);
+      liveAnnouncer.announce(`Removed video for ${titleOf(row)}.`, {
+        politeness: 'polite',
+        channel: 'music-video-audit'
+      });
     } catch {
       error = 'Could not remove that video.';
+      liveAnnouncer.announce(error, {
+        politeness: 'assertive',
+        channel: 'music-video-audit-error'
+      });
     } finally {
       removing = null;
     }
@@ -77,7 +99,7 @@
 {#snippet footer()}
   <div class="flex flex-col gap-2">
     {#if error}
-      <StatusLine tone="error">{error}</StatusLine>
+      <StatusLine tone="error" role={null}>{error}</StatusLine>
     {/if}
     {#if audit}
       <p class="text-foreground tabular-nums">
@@ -102,7 +124,7 @@
   {#if !admin}
     <GroupedList.Row icon={Film} label="Scan stored videos" value="Hidden in the demo" disabled />
   {:else}
-    <GroupedList.Row icon={Film} onclick={run} disabled={loading}>
+    <GroupedList.Row icon={Film} onclick={run} busy={loading}>
       <span class="text-body text-primary md:text-sm">
         {loading ? 'Checking…' : audit ? 'Scan again' : 'Scan stored videos'}
       </span>
@@ -136,14 +158,14 @@
               variant="ghost"
               size="icon"
               class="text-destructive-text hover:text-destructive-text -my-2 -mr-2 pointer-coarse:size-11"
-              disabled={removing === row.songId}
+              busy={removing === row.songId}
               aria-label="Remove the video for {titleOf(row)}"
               onclick={() => (confirming = row)}
             >
               {#if removing === row.songId}
-                <Loader2 class="size-4 animate-spin" />
+                <Loader2 class="size-4 animate-spin" aria-hidden="true" />
               {:else}
-                <Trash2 class="size-[18px]" />
+                <Trash2 class="size-[18px]" aria-hidden="true" />
               {/if}
             </Button>
           {/if}

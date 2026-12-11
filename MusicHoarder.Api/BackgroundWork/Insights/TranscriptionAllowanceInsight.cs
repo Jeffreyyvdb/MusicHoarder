@@ -39,6 +39,7 @@ public sealed class TranscriptionAllowanceInsight(
     private sealed record Ledger(
         DateTime Now,
         LyricsTimingOptions Options,
+        bool TranscriberAvailable,
         bool OnGroq,
         List<TranscriptionAudioSpend> Spend,
         double HourSpent,
@@ -54,20 +55,21 @@ public sealed class TranscriptionAllowanceInsight(
         public TimeSpan Wait => new[] { HourWait, DayWait, RequestWait }.Max();
     }
 
-    private async Task<Ledger> LoadAsync(CancellationToken ct)
+    private async Task<Ledger> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
         var since = now.AddDays(-TranscriptionAudioBudget.HistoryDays);
-        var spend = await db.TranscriptionAudioSpends.AsNoTracking()
+        var spend = await context.TranscriptionAudioSpends.AsNoTracking()
             .Where(e => e.AtUtc > since)
             .OrderBy(e => e.AtUtc)
             .ToListAsync(ct);
 
         var lastDay = spend.Where(e => e.AtUtc > now - Day).ToList();
         var smallestRequest = opts.ProbeWindowSeconds;
+        var available = await transcriber.IsAvailableAsync(ct);
         return new Ledger(
-            now, opts, TranscriptionAudioBudget.IsGroq(transcription.CurrentValue), spend,
+            now, opts, available, TranscriptionAudioBudget.IsGroq(transcription.CurrentValue), spend,
             HourSpent: spend.Where(e => e.AtUtc > now - Hour).Sum(e => e.AudioSeconds),
             DaySpent: lastDay.Sum(e => e.AudioSeconds),
             HourWait: TranscriptionAudioBudget.WaitForRoom(lastDay, now, Hour, opts.AudioSecondsPerHour, smallestRequest),
@@ -76,8 +78,11 @@ public sealed class TranscriptionAllowanceInsight(
             Requests: lastDay.Count);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Ledger l)
     {
@@ -106,7 +111,7 @@ public sealed class TranscriptionAllowanceInsight(
         var perDay = (double)l.Options.AudioSecondsPerDay;
         return BackgroundJobSummaries.Build(
             BackgroundJobDefinitions.TranscriptionAllowance,
-            transcriber.IsConfigured ? null : "No transcription provider is configured, so nothing is sent for transcription.",
+            l.TranscriberAvailable ? null : "AI transcription is turned off or not configured, so nothing is sent for transcription.",
             runtime,
             lastBackground,
             new BackgroundHeadlineDto(
@@ -118,7 +123,7 @@ public sealed class TranscriptionAllowanceInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var l = await LoadAsync(ct);
+        var l = await LoadAsync(db, ct);
         var o = l.Options;
 
         var seriesDefs = Series.Select(s => new SeriesDefinitionDto(s.Key, s.Label, s.Tone)).ToList();

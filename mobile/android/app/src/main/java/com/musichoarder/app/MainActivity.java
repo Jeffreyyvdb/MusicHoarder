@@ -3,9 +3,13 @@ package com.musichoarder.app;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
 import com.getcapacitor.Logger;
+import com.musichoarder.nativeaudio.LocalNetwork;
 import com.musichoarder.nativeaudio.ShellServerPlugin;
 import com.musichoarder.nativeaudio.WidgetsPlugin;
 import java.io.ByteArrayOutputStream;
@@ -17,11 +21,39 @@ import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
+    // Granted: build the bridge again, so the web view loads the server it could not reach.
+    private final ActivityResultLauncher<String> localNetworkPrompt = registerForActivityResult(
+        new ActivityResultContracts.RequestPermission(),
+        granted -> {
+            if (granted) recreate();
+        }
+    );
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         config = configForChosenServer();
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         WidgetsPlugin.deliverLaunch(this, getIntent());
+        askForLocalNetworkIfNeeded();
+    }
+
+    /**
+     * A server chosen before the app needed Android 17's local network permission (or after it was
+     * taken back) would only time out. Ask as the app opens; a refusal leaves the bundled page's
+     * "can't reach" screen, which can ask again.
+     */
+    private void askForLocalNetworkIfNeeded() {
+        if (bridge == null || LocalNetwork.granted(this)) return;
+        String server = bridge.getServerUrl();
+        if (server == null) return;
+        String host = Uri.parse(server).getHost();
+        new Thread(() -> {
+            if (!LocalNetwork.blocks(this, host)) return;
+            runOnUiThread(() -> {
+                if (!isFinishing()) localNetworkPrompt.launch(LocalNetwork.PERMISSION);
+            });
+        }, "local-network-check").start();
     }
 
     /**

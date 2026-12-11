@@ -133,10 +133,7 @@
         {/if}
       {/if}
       {#if wide && ai.comparing}
-        <div class="flex items-center justify-between gap-2">
-          <p class="text-footnote text-muted-foreground">
-            Compare the two versions, then pick the player's default.
-          </p>
+        <div class="flex items-center justify-end gap-2">
           <Button
             variant="gray"
             class="h-8 rounded-full px-4 pointer-coarse:h-11"
@@ -152,6 +149,7 @@
           value={ai.lyricsView}
           onValueChange={(v) => ai.setLyricsView(v)}
           label="Lyrics view"
+          role="radiogroup"
           class={cn(wide ? 'w-auto self-center' : 'max-w-sm')}
         />
       {/if}

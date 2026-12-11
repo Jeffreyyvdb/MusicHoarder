@@ -2,11 +2,11 @@
   import { page } from '$app/state';
   import type { SpotifyApiPlaylist, SpotifyApiTrack } from '#lib/api-client.ts';
   import { fetchSpotifyPlaylistTracks } from '#lib/api-client.ts';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import { Clock, AlertCircle, ListMusic } from '@lucide/svelte';
+  import { Clock, ListMusic } from '@lucide/svelte';
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatTotalDuration } from '#lib/formatters.ts';
   import SpotifyTrackRow from './SpotifyTrackRow.svelte';
@@ -15,6 +15,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
 
   // A Spotify playlist, as a page pushed from the Playlists grid (/spotify?tab=playlists&
   // playlist=<id>): its own nav bar with Back to the grid, the cover centred on a phone.
@@ -65,16 +66,8 @@
     void loadTracks(0);
   });
 
-  const filteredTracks = $derived(
-    searchQuery
-      ? tracks.filter(
-          (t) =>
-            t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            t.artist.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            t.album.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-      : tracks
-  );
+  const trackIndex = $derived(indexForSearch(tracks, (t) => [t.title, t.artist, t.album]));
+  const filteredTracks = $derived(filterBySearch(trackIndex, searchTerms(searchQuery)));
 
   function toggleExpand(id: string) {
     const next = new Set(expandedMatchIds);
@@ -120,6 +113,11 @@
       largeTitle={false}
       back={{ label: 'Spotify', href: backHref }}
       search={compact ? undefined : filterField}
+      matches={{
+        shown: filteredTracks.length,
+        total: tracks.length,
+        detail: tracks.length < total ? 'on this page' : undefined
+      }}
     />
 
     <!-- Hero: the cover centred on a phone, beside the title on desktop. -->
@@ -175,17 +173,14 @@
     {/if}
 
     {#if error}
-      <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-        <p class="text-body text-muted-foreground md:text-sm">{error}</p>
-        <Button
-          variant="outline"
-          class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-          onclick={() => loadTracks(offset)}
-        >
-          Retry
-        </Button>
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load playlist tracks"
+        detail={error}
+        retrying={isLoading}
+        announceChannel="spotify-playlist-tracks-error"
+        onRetry={() => loadTracks(offset)}
+      />
     {:else if isLoading}
       <TrackListSkeleton />
     {:else}
@@ -195,10 +190,14 @@
         <span class="w-8 text-right">#</span>
         <span class="size-10"></span>
         <span class="flex-1"
-          >Title · {searchQuery ? `${filteredTracks.length} of ` : ''}{total}</span
+          >Title · {searchQuery
+            ? `${filteredTracks.length} of ${tracks.length}${tracks.length < total ? ' on this page' : ''}`
+            : total}</span
         >
         <span class="hidden max-w-[200px] md:block">Album</span>
-        <span class="w-12 text-right"><Clock class="inline size-3.5" aria-label="Duration" /></span>
+        <span class="w-12 text-right">
+          <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only">Duration</span>
+        </span>
         <span class="w-[120px] shrink-0 text-right">Library</span>
       </div>
       <div class="py-1 md:px-4 md:py-2">

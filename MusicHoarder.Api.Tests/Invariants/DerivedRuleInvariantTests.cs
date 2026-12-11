@@ -84,27 +84,27 @@ public class DerivedRuleInvariantTests
     private static IEnumerable<SongMetadata> LyricSongs(string?[] texts)
     {
         foreach (var status in Enum.GetValues<LyricsStatus>())
-        foreach (var origin in Enum.GetValues<LyricsOrigin>())
-        foreach (var synced in texts)
-        foreach (var plain in texts)
-        foreach (var tSynced in texts)
-        foreach (var tPlain in texts)
-        foreach (var preferred in Enum.GetValues<PreferredLyricsSource>())
-        foreach (var instrumental in new bool?[] { null, false, true })
-        foreach (var aligned in new[] { false, true })
-        foreach (var offset in new int?[] { null, 400 })
-        foreach (var transcription in Enum.GetValues<TranscriptionStatus>())
-        foreach (var named in new[] { true, false })
-            if (status != LyricsStatus.Instrumental || (synced is null && plain is null))
-            yield return BackgroundWorkTestData.NewSong(1, s =>
-            {
-                s.LyricsStatus = status; s.LyricsOrigin = origin; s.IsInstrumental = instrumental;
-                s.SyncedLyrics = synced; s.PlainLyrics = plain;
-                s.TranscribedSyncedLyrics = tSynced; s.TranscribedPlainLyrics = tPlain;
-                s.PreferredLyricsSource = preferred; s.TranscriptionStatus = transcription;
-                s.TranscriptionAlignedToReference = aligned; s.LyricsSyncOffsetMs = offset;
-                if (!named) s.Title = "";
-            });
+            foreach (var origin in Enum.GetValues<LyricsOrigin>())
+                foreach (var synced in texts)
+                    foreach (var plain in texts)
+                        foreach (var tSynced in texts)
+                            foreach (var tPlain in texts)
+                                foreach (var preferred in Enum.GetValues<PreferredLyricsSource>())
+                                    foreach (var instrumental in new bool?[] { null, false, true })
+                                        foreach (var aligned in new[] { false, true })
+                                            foreach (var offset in new int?[] { null, 400 })
+                                                foreach (var transcription in Enum.GetValues<TranscriptionStatus>())
+                                                    foreach (var named in new[] { true, false })
+                                                        if (status != LyricsStatus.Instrumental || (synced is null && plain is null))
+                                                            yield return BackgroundWorkTestData.NewSong(1, s =>
+                                                            {
+                                                                s.LyricsStatus = status; s.LyricsOrigin = origin; s.IsInstrumental = instrumental;
+                                                                s.SyncedLyrics = synced; s.PlainLyrics = plain;
+                                                                s.TranscribedSyncedLyrics = tSynced; s.TranscribedPlainLyrics = tPlain;
+                                                                s.PreferredLyricsSource = preferred; s.TranscriptionStatus = transcription;
+                                                                s.TranscriptionAlignedToReference = aligned; s.LyricsSyncOffsetMs = offset;
+                                                                if (!named) s.Title = "";
+                                                            });
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public class DerivedRuleInvariantTests
         }
 
         Assert.True(count > 9000, $"{count} combinations");
-        Assert.Equal(26_112, count);
+        Assert.Equal(39_168, count);
         Assert.True(disagreements.Count == 0, $"{disagreements.Count} disagreements:\n" + string.Join("\n", disagreements.Distinct().Take(20)));
     }
 
@@ -179,8 +179,13 @@ public class DerivedRuleInvariantTests
         DateTime?[] stamps = [null, t1, t2];
         string?[] paths = [null, "/m/a.flac", "/m/b.flac"];
         var rows =
-            from id in ids from m in modified from b in stamps from art in new[] { false, true }
-            from d in paths from s in paths from c in stamps
+            from id in ids
+            from m in modified
+            from b in stamps
+            from art in new[] { false, true }
+            from d in paths
+            from s in paths
+            from c in stamps
             select new StampInput(id, m, b, art, d, s, c);
         var violations = new List<string>();
         var count = 0;

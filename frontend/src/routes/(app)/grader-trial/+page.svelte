@@ -1,21 +1,18 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { onMount } from 'svelte';
-  import {
-    Download,
-    FlaskConical,
-    Loader2,
-    Play,
-    RefreshCw,
-    Repeat,
-    TriangleAlert
-  } from '@lucide/svelte';
+  import { Download, FlaskConical, Loader2, Play, RefreshCw, Repeat } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import * as Table from '#lib/components/ui/table/index.js';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
+  import { instanceGroupHref } from '#lib/components/settings/sections.ts';
   import {
     fetchGraderTrialQueue,
     fetchGraderTrialReport,
@@ -45,6 +42,7 @@
     usd
   } from '#lib/grader-trial.ts';
   import { cn } from '#lib/utils.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
 
   // The grader trial: the chat grader and the decision models (Jev) grade the same dossiers, the
   // decision models in shadow. This page shows what the trial has measured and asks for the one
@@ -60,6 +58,11 @@
   /** Per queue item: the "no source supports this identity" box, ticked before pressing Wrong. */
   let unsupported = $state<Record<string, boolean>>({});
   let saving = $state<string | null>(null);
+  let labelSectionEl = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => labelSectionEl,
+    items: () => queue.map(key)
+  });
 
   async function load() {
     // A tab switch mid-load must not let the slower, older kind land on the newer tab.
@@ -126,6 +129,8 @@
 
   async function label(item: GraderTrialQueueItem, value: GraderTrialLabelValue) {
     const k = key(item);
+    if (saving === k) return;
+    queueFocus.capture({ itemKey: k });
     saving = k;
     try {
       await saveGraderTrialLabel(item, kind, value, value === 'wrong' && !!unsupported[k]);
@@ -147,6 +152,7 @@
       });
     } finally {
       saving = null;
+      await queueFocus.restore();
     }
   }
 
@@ -165,8 +171,11 @@
       ? 'Off'
       : report
         ? `${report.comparisons.reduce((n, c) => Math.max(n, c.pairs), 0).toLocaleString()} pairs · ${report.labels.labelled} labelled`
-        : undefined
+        : loading
+          ? null
+          : undefined
   );
+  const tabIdPrefix = $props.id();
 </script>
 
 {#snippet answer(a: GraderTrialAnswer, title: string)}
@@ -211,6 +220,7 @@
       ]}
       activeTab={kind}
       onselectTab={selectKind}
+      {tabIdPrefix}
     >
       {#snippet actions()}
         <Button
@@ -253,28 +263,31 @@
     </PageToolbarV2>
 
     <div
+      {...tabpanelProps(tabIdPrefix, kind)}
       class="mx-auto flex w-full max-w-4xl flex-col gap-7 pt-2 pb-(--mh-content-pad) md:gap-6 md:px-7 md:pt-6"
     >
       {#if status && !status.configured}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-warning/15 text-warning-text"
-            label="The trial is off"
-            sublabel="It needs JevGrading:Enabled and the QualityGrading OpenRouter key. Answers recorded so far are still shown."
-          />
-        </GroupedList.Section>
+        <FeatureSetupNotice
+          title="The grader trial is off"
+          description="Add your OpenRouter API key in Keys and integrations to run the decision-model trial. Answers recorded so far are still shown."
+          nonAdminDescription="The grader trial is turned off on this server. Answers recorded so far are still shown."
+          serverNote="Also requires AI grading to be turned on in server configuration."
+          technicalDetails="Enable JevGrading:Enabled in your server configuration."
+          actionLabel="Configure AI grading in Settings"
+          settingsHref={instanceGroupHref('ai-grading')}
+          settingsLocation="Keys and integrations · AI grading"
+        />
       {/if}
 
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load the trial"
-            sublabel={error}
-          />
-        </GroupedList.Section>
+        <LoadErrorState
+          variant="row"
+          title="Couldn't load the trial"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+          announceChannel="grader-trial-error"
+        />
       {:else if loading && !report}
         <GroupedList.Section>
           {#each Array(5) as _, i (i)}
@@ -325,49 +338,64 @@
             header="Speed and price"
             footer="Per grade, retries included. Costs are what OpenRouter billed (usage.cost)."
           >
-            <div class="overflow-x-auto overflow-y-hidden" data-scroll-x>
-              <table class="w-full min-w-[520px] text-sm tabular-nums">
-                <thead>
-                  <tr class="text-muted-foreground text-left text-xs">
-                    <th class="px-4 py-2 font-medium">Grader</th>
-                    <th class="px-3 py-2 font-medium">p50</th>
-                    <th class="px-3 py-2 font-medium">p95</th>
-                    <th class="px-3 py-2 font-medium">Per 1,000</th>
-                    <th class="px-3 py-2 font-medium">No grade</th>
-                    <th class="px-3 py-2 font-medium">Attempts</th>
-                    <th class="px-3 py-2 font-medium">Flips</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-separator divide-y">
-                  {#each [incumbent, arm].filter((a) => a != null) as a (a.arm)}
-                    <tr>
-                      <td class="px-4 py-2.5">
-                        <span class="font-medium">{shortModel(a.model)}</span>
-                        <span class="text-muted-foreground block text-xs"
-                          >{a.answers.toLocaleString()} answers</span
-                        >
-                      </td>
-                      <td class="px-3 py-2.5">{ms(a.latencyP50Ms)}</td>
-                      <td class="px-3 py-2.5">{ms(a.latencyP95Ms)}</td>
-                      <td class="px-3 py-2.5">
-                        {usd(a.costPer1000Usd)}
-                        {#if a.costKnown < a.answers}<span
-                            class="text-muted-foreground block text-xs">{a.costKnown} priced</span
-                          >{/if}
-                      </td>
-                      <td class="px-3 py-2.5">{pct(a.noGradeRate)}</td>
-                      <td class="px-3 py-2.5">{num(a.averageAttempts)}</td>
-                      <td class="px-3 py-2.5">
-                        {a.stability.flipRate == null ? '—' : pct(a.stability.flipRate)}
-                        {#if a.stability.pairs > 0}<span class="text-muted-foreground block text-xs"
-                            >of {a.stability.pairs}</span
-                          >{/if}
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+            <Table.Root class="min-w-[520px] tabular-nums">
+              <Table.Caption visuallyHidden>Speed and price by grader</Table.Caption>
+              <Table.Header class="[&_tr]:border-0">
+                <Table.Row
+                  class="text-muted-foreground border-0 text-left text-xs hover:bg-transparent"
+                >
+                  <Table.Head class="text-muted-foreground h-auto px-4 py-2 font-medium"
+                    >Grader</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >p50</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >p95</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >Per 1,000</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >No grade</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >Attempts</Table.Head
+                  >
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
+                    >Flips</Table.Head
+                  >
+                </Table.Row>
+              </Table.Header>
+              <Table.Body class="divide-separator divide-y">
+                {#each [incumbent, arm].filter((a) => a != null) as a (a.arm)}
+                  <Table.Row class="border-0 hover:bg-transparent">
+                    <Table.Head scope="row" class="h-auto px-4 py-2.5 font-normal">
+                      <span class="font-medium">{shortModel(a.model)}</span>
+                      <span class="text-muted-foreground block text-xs"
+                        >{a.answers.toLocaleString()} answers</span
+                      >
+                    </Table.Head>
+                    <Table.Cell class="px-3 py-2.5">{ms(a.latencyP50Ms)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">{ms(a.latencyP95Ms)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">
+                      {usd(a.costPer1000Usd)}
+                      {#if a.costKnown < a.answers}<span class="text-muted-foreground block text-xs"
+                          >{a.costKnown} priced</span
+                        >{/if}
+                    </Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">{pct(a.noGradeRate)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">{num(a.averageAttempts)}</Table.Cell>
+                    <Table.Cell class="px-3 py-2.5">
+                      {a.stability.flipRate == null ? '—' : pct(a.stability.flipRate)}
+                      {#if a.stability.pairs > 0}<span class="text-muted-foreground block text-xs"
+                          >of {a.stability.pairs}</span
+                        >{/if}
+                    </Table.Cell>
+                  </Table.Row>
+                {/each}
+              </Table.Body>
+            </Table.Root>
             {#if incumbent && arm}
               {@const faster = ratio(incumbent.latencyP95Ms, arm.latencyP95Ms)}
               {@const cheaper = ratio(incumbent.costPer1000Usd, arm.costPer1000Usd)}
@@ -401,39 +429,49 @@
               label="Mean score difference"
               value={c.scoreMae == null ? '—' : `${num(c.scoreMae, 1)} points`}
             />
-            <div class="overflow-x-auto overflow-y-hidden px-4 py-3" data-scroll-x>
-              <table class="min-w-[420px] text-xs tabular-nums">
-                <thead>
-                  <tr class="text-muted-foreground">
-                    <th class="py-1 pr-3 text-left font-medium"
-                      ><span class="sr-only">Chat grader verdict</span></th
+            <Table.Root
+              containerClass="px-4 py-3"
+              class="w-auto min-w-[420px] text-xs tabular-nums"
+            >
+              <Table.Caption visuallyHidden>
+                Agreement confusion matrix between chat grader and decision model verdicts
+              </Table.Caption>
+              <Table.Header class="[&_tr]:border-0">
+                <Table.Row class="text-muted-foreground border-0 hover:bg-transparent">
+                  <Table.Head
+                    class="text-muted-foreground h-auto px-0 py-1 pr-3 text-left font-medium"
+                    ><span class="sr-only">Chat grader verdict</span></Table.Head
+                  >
+                  {#each report.verdictOrder as v (v)}
+                    <Table.Head
+                      class="text-muted-foreground h-auto px-2 py-1 text-right font-medium"
+                      >{v}</Table.Head
                     >
-                    {#each report.verdictOrder as v (v)}
-                      <th class="px-2 py-1 text-right font-medium">{v}</th>
-                    {/each}
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each c.confusion as row, i (i)}
-                    <tr>
-                      <th class="text-muted-foreground py-1 pr-3 text-left font-medium"
-                        >{report.verdictOrder[i]}</th
-                      >
-                      {#each row as n, j (j)}
-                        <td
-                          class={cn(
-                            'px-2 py-1 text-right',
-                            i === j ? 'font-semibold' : n > 0 ? '' : 'text-muted-foreground-dim'
-                          )}
-                        >
-                          {n}
-                        </td>
-                      {/each}
-                    </tr>
                   {/each}
-                </tbody>
-              </table>
-            </div>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {#each c.confusion as row, i (i)}
+                  <Table.Row class="border-0 hover:bg-transparent">
+                    <Table.Head
+                      scope="row"
+                      class="text-muted-foreground h-auto px-0 py-1 pr-3 text-left font-medium"
+                      >{report.verdictOrder[i]}</Table.Head
+                    >
+                    {#each row as n, j (j)}
+                      <Table.Cell
+                        class={cn(
+                          'px-2 py-1 text-right',
+                          i === j ? 'font-semibold' : n > 0 ? '' : 'text-muted-foreground-dim'
+                        )}
+                      >
+                        {n}
+                      </Table.Cell>
+                    {/each}
+                  </Table.Row>
+                {/each}
+              </Table.Body>
+            </Table.Root>
           </GroupedList.Section>
 
           <GroupedList.Section
@@ -480,18 +518,24 @@
         {/each}
 
         <GroupedList.Section
+          bind:ref={labelSectionEl}
+          data-queue-root=""
           headingLevel={2}
           header="Label"
           footer={`Is this ${kind}'s metadata right? ${report.labels.disagreementsLabelled} of ${report.labels.disagreements} disagreements and ${report.labels.agreementsLabelled} of ${report.labels.agreements} agreements labelled. About 200 labels is enough.`}
         >
           {#if queue.length === 0}
-            <p class="text-body text-muted-foreground px-4 py-8 text-center md:text-sm">
+            <p
+              tabindex="-1"
+              data-queue-empty=""
+              class="text-body text-muted-foreground focus-visible:ring-ring rounded-sm px-4 py-8 text-center focus-visible:ring-2 focus-visible:outline-hidden md:text-sm"
+            >
               Nothing to label right now.
             </p>
           {:else}
             {#each queue as item (key(item))}
               {@const k = key(item)}
-              <div class="flex flex-col gap-3 px-4 py-3.5">
+              <div data-queue-item={k} class="flex flex-col gap-3 px-4 py-3.5">
                 <div class="flex min-w-0 items-baseline justify-between gap-3">
                   <a href={subjectHref(item)} class="min-w-0 hover:underline">
                     <span class="text-body block truncate font-medium md:text-sm">
@@ -515,19 +559,22 @@
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={saving === k}
+                    busy={saving === k}
+                    data-queue-focus="right"
                     onclick={() => label(item, 'right')}>Right</Button
                   >
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={saving === k}
+                    busy={saving === k}
+                    data-queue-focus="wrong"
                     onclick={() => label(item, 'wrong')}>Wrong</Button
                   >
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={saving === k}
+                    busy={saving === k}
+                    data-queue-focus="unsure"
                     onclick={() => label(item, 'unsure')}>Unsure</Button
                   >
                   {#if kind === 'song'}

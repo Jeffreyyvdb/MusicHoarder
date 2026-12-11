@@ -1,5 +1,6 @@
 using MusicHoarder.Api.BackgroundWork;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,6 +9,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -33,6 +35,10 @@ public class LyricsTimingCheckServiceTests : IDisposable
         '\n', Enumerable.Range(0, 10).Select(i => $"[00:{10 + (i * 5):00}.00]line {i} words here"));
 
     private const string AlignedLrc = "[00:12.00]line 0 words here\n[00:17.00]line 1 words here";
+
+    // Lrc with every line 2 s later: what a retimed re-sync stores when the heard lines all ran 2 s late.
+    private static readonly string RetimedLrc = string.Join(
+        '\n', Enumerable.Range(0, 10).Select(i => $"[00:{12 + (i * 5):00}.00]line {i} words here"));
 
     private const string HeardLrc =
         "[00:12.00]these are the words the model heard\n[00:17.00]in a song nobody wrote the lyrics down for";
@@ -61,9 +67,13 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         await using var db = CreateDbContext();
         var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect);
-        var unconfirmed = AddSong(db, 2, LyricsSyncStatus.Ok);
+        var unconfirmed = AddSong(db, 2, LyricsSyncStatus.Plausible);
         var alreadyProbed = AddSong(db, 3, LyricsSyncStatus.Ok, probeAttempts: 1);
-        var showingAi = AddSong(db, 4, LyricsSyncStatus.Ok, preferred: PreferredLyricsSource.Transcribed);
+        var showingAi = AddSong(db, 4, LyricsSyncStatus.Plausible, preferred: PreferredLyricsSource.Transcribed);
+        var membersSuspect = AddSong(db, 5, LyricsSyncStatus.Suspect, owner: TestUsers.FriendId);
+        var membersUnconfirmed = AddSong(db, 6, LyricsSyncStatus.Plausible, owner: TestUsers.FriendId);
+        // An Ok no probe made comes from an API before Plausible; the free pass judges it again, the probe does not take it as Ok.
+        var legacyFreeOk = AddSong(db, 7, LyricsSyncStatus.Ok);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -71,11 +81,118 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         Assert.True(await service.RunProbePassAsync(CancellationToken.None));
 
-        // Suspect first, then the never-probed Ok song; nothing else.
+        // Suspect first, then the song only the free checks passed; nothing else, and nothing outside the
+        // library owner's library, whose budget the probe spends.
         Assert.Equal([suspect.SourcePath!, unconfirmed.SourcePath!], transcriber.ClipCalls);
         Assert.Equal(1, unconfirmed.LyricsSyncProbeAttempts);
         Assert.Equal(1, alreadyProbed.LyricsSyncProbeAttempts);
         Assert.Equal(0, showingAi.LyricsSyncProbeAttempts);
+        Assert.Equal(0, membersSuspect.LyricsSyncProbeAttempts);
+        Assert.Equal(0, membersUnconfirmed.LyricsSyncProbeAttempts);
+        Assert.Equal(0, legacyFreeOk.LyricsSyncProbeAttempts);
+    }
+
+    [Fact]
+    public async Task free_pass_judges_an_ok_no_probe_made_again_and_leaves_a_heard_ok_alone()
+    {
+        // An API from before Plausible saved the free checks' pass as Ok; one may still do so beside this one
+        // during a start-first deploy, after the migration has moved the rest.
+        await using var db = CreateDbContext();
+        var legacyFreeOk = AddSong(db, 1, LyricsSyncStatus.Ok, durationSeconds: 70);
+        var heardOk = AddSong(db, 2, LyricsSyncStatus.Ok, probeAttempts: 1, durationSeconds: 70);
+        var corrected = AddSong(db, 3, LyricsSyncStatus.Corrected, durationSeconds: 70);
+        await db.SaveChangesAsync();
+
+        Assert.True(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        Assert.Equal(LyricsSyncStatus.Plausible, legacyFreeOk.LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.Ok, heardOk.LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.Corrected, corrected.LyricsSyncStatus);
+        Assert.False(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task free_pass_judges_every_library_but_the_demo()
+    {
+        await using var db = CreateDbContext();
+        var owners = AddSong(db, 1, LyricsSyncStatus.NotChecked);
+        var members = AddSong(db, 2, LyricsSyncStatus.NotChecked, owner: TestUsers.FriendId);
+        var demos = AddSong(db, 3, LyricsSyncStatus.NotChecked, owner: WellKnownUsers.DemoId);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber();
+        Assert.True(await NewService(db, transcriber, new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        Assert.NotEqual(LyricsSyncStatus.NotChecked, owners.LyricsSyncStatus);
+        Assert.NotEqual(LyricsSyncStatus.NotChecked, members.LyricsSyncStatus);
+        Assert.Equal(LyricsSyncStatus.NotChecked, demos.LyricsSyncStatus);
+        Assert.Empty(transcriber.ClipCalls);
+    }
+
+    [Fact]
+    public async Task free_pass_never_records_ok_because_arithmetic_cannot_hear_a_constant_offset()
+    {
+        // Every line 6 s late, all well inside the track: the free checks find nothing wrong, and that is all
+        // they can say. Ok is the probe's word for timing it heard in place (2026-12-09: the free pass marked
+        // 100 of 122 songs Ok that were 2-14 s off).
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.NotChecked);
+        song.SyncedLyrics = LyricsTimingValidator.ShiftLrc(Lrc, 6);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber();
+        Assert.True(await NewService(db, transcriber, new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        Assert.Equal(LyricsSyncStatus.Plausible, song.LyricsSyncStatus);
+        Assert.Equal(0, song.LyricsSyncProbeAttempts);
+        Assert.Empty(transcriber.ClipCalls);
+    }
+
+    [Fact]
+    public async Task free_pass_does_not_judge_lyrics_that_changed_after_it_read_them()
+    {
+        // Song 2 is judged first; as its verdict is saved, other lyrics are stored on song 1 (a fetch, an edit,
+        // the shift repair). The verdict the pass worked out for song 1 is about its old lines.
+        var name = Guid.NewGuid().ToString("N");
+        var onSave = new OnSave();
+        await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(name).AddInterceptors(onSave).Options);
+        await using var other = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(name).Options);
+        AddSong(db, 1, LyricsSyncStatus.NotChecked);
+        AddSong(db, 2, LyricsSyncStatus.NotChecked);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        onSave.Once = async () =>
+        {
+            var song = await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
+            song.SetOfficialLyricsText("[00:03.00]new lines\n[00:09.00]sung later", song.PlainLyrics);
+            await other.SaveChangesAsync();
+        };
+
+        Assert.True(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
+
+        db.ChangeTracker.Clear();
+        var songs = await db.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(s => s.Id);
+        Assert.NotEqual(LyricsSyncStatus.NotChecked, songs[2].LyricsSyncStatus);
+        Assert.Equal("[00:03.00]new lines\n[00:09.00]sung later", songs[1].SyncedLyrics);
+        Assert.Equal(LyricsSyncStatus.NotChecked, songs[1].LyricsSyncStatus);
+    }
+
+    /// <summary>Runs <see cref="Once"/> the next time the context saves.</summary>
+    private sealed class OnSave : SaveChangesInterceptor
+    {
+        public Func<Task>? Once { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            var once = Once;
+            Once = null;
+            if (once is not null)
+                await once();
+            return result;
+        }
     }
 
     [Fact]
@@ -83,7 +200,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     {
         await using var db = CreateDbContext();
         var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect);
-        AddSong(db, 2, LyricsSyncStatus.Ok);
+        AddSong(db, 2, LyricsSyncStatus.Plausible);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -98,7 +215,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     public async Task probe_pass_leaves_unconfirmed_songs_alone_when_switched_off()
     {
         await using var db = CreateDbContext();
-        AddSong(db, 1, LyricsSyncStatus.Ok);
+        AddSong(db, 1, LyricsSyncStatus.Plausible);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -153,7 +270,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         Assert.Equal([song.SourcePath!], transcriber.FullCalls);
         Assert.Equal(TranscriptionStatus.Completed, song.TranscriptionStatus);
-        Assert.Equal(AlignedLrc, song.TranscribedSyncedLyrics);
+        Assert.Equal(RetimedLrc, song.TranscribedSyncedLyrics);
         Assert.Equal(PreferredLyricsSource.Transcribed, song.PreferredLyricsSource);
         Assert.Equal(LyricsProvenance.AiEnhanced, song.LyricsProvenance);
         // The built file carries the lyrics as a tag, so it is queued to be re-tagged.
@@ -180,6 +297,86 @@ public class LyricsTimingCheckServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task resync_pass_keeps_an_lrc_the_line_timer_heard_in_place_and_marks_it_ok()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
+        await db.SaveChangesAsync();
+
+        await NewService(db, new FakeTranscriber { Verdict = LineTimingVerdict.Confirmed }, new LyricsTimingOptions())
+            .RunResyncPassAsync(CancellationToken.None);
+
+        Assert.Equal(TranscriptionStatus.Completed, song.TranscriptionStatus);
+        Assert.Equal(PreferredLyricsSource.Lrclib, song.PreferredLyricsSource);
+        Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
+        Assert.Equal(LyricsSyncStatus.Ok, song.LyricsSyncStatus);
+        Assert.True(song.LyricsSyncHeard);
+    }
+
+    [Theory]
+    [InlineData(LineTimingVerdict.Insufficient)]
+    [InlineData(null)]
+    public async Task resync_pass_shows_the_aligned_resync_when_the_line_timer_heard_too_little(LineTimingVerdict? verdict)
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
+        await db.SaveChangesAsync();
+
+        await NewService(db, new FakeTranscriber { Verdict = verdict }, new LyricsTimingOptions())
+            .RunResyncPassAsync(CancellationToken.None);
+
+        Assert.Equal(PreferredLyricsSource.Transcribed, song.PreferredLyricsSource);
+        Assert.Equal(AlignedLrc, song.TranscribedSyncedLyrics);
+        Assert.Equal(LyricsSyncStatus.Suspect, song.LyricsSyncStatus);
+        // A timing is stored either way, so the backfill never takes the song again.
+        Assert.NotNull(song.LyricsLineTimingJson);
+    }
+
+    [Theory]
+    [InlineData(LineTimingVerdict.Retimed, PreferredLyricsSource.Transcribed)]
+    [InlineData(LineTimingVerdict.Confirmed, PreferredLyricsSource.Lrclib)]
+    [InlineData(LineTimingVerdict.Insufficient, PreferredLyricsSource.Transcribed)]
+    public async Task resync_pass_backfills_a_shown_resync_made_before_the_line_timer_once(
+        LineTimingVerdict verdict, PreferredLyricsSource shownAfter)
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
+        song.ApplyTranscriptionResult(AlignedLrc, "line 0 words here", "whisper-old", alignedToReference: true);
+        song.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber { Verdict = verdict };
+        var service = NewService(db, transcriber, new LyricsTimingOptions());
+        Assert.True(await service.RunResyncPassAsync(CancellationToken.None));
+
+        Assert.Equal("whisper-test", song.TranscriptionModel);
+        Assert.NotNull(song.LyricsLineTimingJson);
+        Assert.Equal(shownAfter, song.PreferredLyricsSource);
+        // The file's lyrics changed: a new re-sync, or the LRCLIB version back.
+        Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
+
+        Assert.False(await service.RunResyncPassAsync(CancellationToken.None));
+        Assert.Single(transcriber.FullCalls);
+    }
+
+    [Fact]
+    public async Task resync_pass_takes_songs_a_probe_heard_drifting_before_the_backfill()
+    {
+        await using var db = CreateDbContext();
+        var shown = AddSong(db, 2, LyricsSyncStatus.Suspect, probeAttempts: 1);
+        shown.ApplyTranscriptionResult(AlignedLrc, "line 0 words here", "whisper-old", alignedToReference: true);
+        shown.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
+        var drifting = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber();
+        await NewService(db, transcriber, new LyricsTimingOptions { AutoResyncPerDay = 1 })
+            .RunResyncPassAsync(CancellationToken.None);
+
+        Assert.Equal([drifting.SourcePath!], transcriber.FullCalls);
+    }
+
+    [Fact]
     public async Task resync_pass_only_takes_songs_a_probe_heard_drifting_that_were_never_transcribed()
     {
         await using var db = CreateDbContext();
@@ -192,6 +389,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         AddSong(db, 7, LyricsSyncStatus.Suspect, probeAttempts: 1, instrumental: true);
         AddSong(db, 8, LyricsSyncStatus.Suspect, probeAttempts: 1, owner: WellKnownUsers.DemoId);
         AddSong(db, 9, LyricsSyncStatus.Suspect, probeAttempts: 1, deleted: true);
+        AddSong(db, 10, LyricsSyncStatus.Suspect, probeAttempts: 1, owner: TestUsers.FriendId);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -369,13 +567,166 @@ public class LyricsTimingCheckServiceTests : IDisposable
             AddSong(db, id, LyricsSyncStatus.Suspect);
         await db.SaveChangesAsync();
 
+        // A song is only started while the share still covers a probe's second window, so 90 seconds pays
+        // for two one-window probes (these songs are instrumental) and stops before a third could overrun it.
         var transcriber = new FakeTranscriber();
-        var service = NewService(db, transcriber, new LyricsTimingOptions { ProbeAudioSecondsPerDay = 60, ProbeWindowSeconds = 30 });
+        var service = NewService(db, transcriber, new LyricsTimingOptions { ProbeAudioSecondsPerDay = 90, ProbeWindowSeconds = 30 });
 
         await service.RunProbePassAsync(CancellationToken.None);
         Assert.False(await service.RunProbePassAsync(CancellationToken.None));
 
         Assert.Equal(2, transcriber.ClipCalls.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task a_probe_pass_never_spends_audio_it_does_not_account_for(bool useProbeDailyCap)
+    {
+        // A song whose LRC runs 15s early, with room for exactly one probe window: either in the probe pass's
+        // own daily share, or in the background hour. The pass must stay inside the share, and any audio it
+        // does spend must be recorded as an attempt, or the same song is picked (and paid for) again forever.
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
+        var texts = Enumerable.Range(0, 40)
+            .Select(i => string.Join(' ', Enumerable.Range(0, 5).Select(w => $"w{i}x{w}")))
+            .ToArray();
+        song.SyncedLyrics = LrcBuilder.Format(texts.Select((line, i) => (10 + i * 5.0, line)).ToList());
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (start, length) => texts.SelectMany((text, i) =>
+                text.Split(' ').Select((word, j) =>
+                    new TimedWord(word, 25 + i * 5 + j * 0.4, 25 + i * 5 + (j + 1) * 0.4)))
+                .Where(word => word.Start >= start && word.Start < start + length).ToList(),
+        };
+        var opts = new LyricsTimingOptions();
+        if (useProbeDailyCap)
+            opts.ProbeAudioSecondsPerDay = 30;
+        else
+            opts.AudioSecondsPerHour = 30;
+        var service = NewService(db, transcriber, opts);
+
+        await service.RunProbePassAsync(CancellationToken.None);
+
+        var spend = await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds);
+        if (useProbeDailyCap)
+            Assert.InRange(spend, 0, 30);
+        else
+            Assert.True(spend == 0 || song.LyricsSyncProbeAttempts > 0,
+                $"Spent {spend}s on a probe with {song.LyricsSyncProbeAttempts} recorded attempts.");
+    }
+
+    /// <summary>Forty five-word lines at 0:10, 0:15, …, every word unique, as a 220s song's LRC.</summary>
+    private static readonly string[] ProbeTexts = Enumerable.Range(0, 40)
+        .Select(i => string.Join(' ', Enumerable.Range(0, 5).Select(w => $"w{i}x{w}")))
+        .ToArray();
+
+    private static string ProbeLrc() => LrcBuilder.Format(ProbeTexts.Select((line, i) => (10 + i * 5.0, line)).ToList());
+
+    /// <summary>The words of <see cref="ProbeTexts"/> sung 15s after the LRC says, inside one window.</summary>
+    private static List<TimedWord> SungLate(double start, double length)
+        => ProbeTexts.SelectMany((text, i) => text.Split(' ').Select((word, j) =>
+                new TimedWord(word, 25 + i * 5 + j * 0.4, 25 + i * 5 + (j + 1) * 0.4)))
+            .Where(word => word.Start >= start && word.Start < start + length).ToList();
+
+    [Fact]
+    public async Task the_probe_share_also_bounds_paid_re_uploads()
+    {
+        // Each clip upload fails twice before it goes through, and each retry is a paid upload of its own. The
+        // probe pass's daily share is a ceiling on all of it, not only on the first upload of each window.
+        await using var db = CreateDbContext();
+        AddSong(db, 1, LyricsSyncStatus.Suspect);
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber { ClipRetryCount = 2 };
+        var service = NewService(db, transcriber, new LyricsTimingOptions { ProbeAudioSecondsPerDay = 60 });
+        await service.RunProbePassAsync(CancellationToken.None);
+
+        var spend = await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds);
+        Assert.InRange(spend, 0, 60);
+    }
+
+    [Fact]
+    public async Task a_throttled_second_window_still_records_a_bounded_attempt()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Suspect, durationSeconds: 220);
+        song.SyncedLyrics = ProbeLrc();
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (start, length) => start != 99
+                ? throw new TranscriptionRateLimitedException("Second window is throttled.", TimeSpan.FromMinutes(10))
+                : SungLate(start, length),
+        };
+        var service = NewService(db, transcriber, new LyricsTimingOptions { EnableAutoResync = false });
+
+        Assert.True(await service.RunProbePassAsync(CancellationToken.None));
+        var stored = await db.Songs.AsNoTracking().SingleAsync();
+        Assert.Equal(LyricsSyncStatus.Suspect, stored.LyricsSyncStatus);
+        Assert.Equal(1, stored.LyricsSyncProbeAttempts);
+        Assert.Equal(30, await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds));
+    }
+
+    [Fact]
+    public async Task verdicts_already_paid_for_survive_a_cancelled_batch()
+    {
+        // Shutdown arrives just as the second song's window comes back. Both windows were listened to and
+        // paid for; both verdicts and attempts must be on disk, or they are bought again after the restart.
+        await using var db = CreateDbContext();
+        for (var id = 1; id <= 3; id++)
+            AddSong(db, id, LyricsSyncStatus.Suspect);
+        await db.SaveChangesAsync();
+
+        using var cts = new CancellationTokenSource();
+        var calls = 0;
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (_, _) =>
+            {
+                if (++calls == 2)
+                    cts.Cancel();
+                return [];
+            },
+        };
+        var service = NewService(db, transcriber, new LyricsTimingOptions());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunProbePassAsync(cts.Token));
+
+        var attempts = await db.Songs.AsNoTracking().Where(s => s.LyricsSyncProbeAttempts > 0).CountAsync();
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task a_shutdown_during_the_second_window_keeps_the_first_windows_verdict()
+    {
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, LyricsSyncStatus.Plausible, durationSeconds: 220);
+        song.SyncedLyrics = ProbeLrc();
+        await db.SaveChangesAsync();
+
+        using var cts = new CancellationTokenSource();
+        var transcriber = new FakeTranscriber
+        {
+            ClipWords = (start, length) =>
+            {
+                if (start == 99)
+                    return SungLate(start, length);
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            },
+        };
+        var service = NewService(db, transcriber, new LyricsTimingOptions { EnableAutoResync = false });
+
+        try { await service.RunProbePassAsync(cts.Token); }
+        catch (OperationCanceledException) { }
+
+        var stored = await db.Songs.AsNoTracking().SingleAsync();
+        Assert.Equal(1, stored.LyricsSyncProbeAttempts);
+        Assert.Equal(LyricsSyncStatus.Suspect, stored.LyricsSyncStatus);
     }
 
     // --- AI sync pass ---
@@ -684,7 +1035,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         AddUnsynced(db, 1);
         AddUnsynced(db, 2, plainLyrics: null, lyricsStatus: LyricsStatus.NotFound);
         AddUnsynced(db, 3, plainLyrics: null, lyricsStatus: LyricsStatus.NotFetched, title: null);
-        AddSong(db, 4, LyricsSyncStatus.Ok);
+        AddSong(db, 4, LyricsSyncStatus.Plausible);
         AddUnsynced(db, 5, transcription: TranscriptionStatus.Completed);
         AddUnsynced(db, 6, transcription: TranscriptionStatus.Failed);
         AddUnsynced(db, 7, plainLyrics: null, lyricsStatus: LyricsStatus.Instrumental, instrumental: true);
@@ -700,6 +1051,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         msOnly.DurationMs = 200_000;
         // The AI's mark with official words beside it is a leftover; the words are what count.
         AddUnsynced(db, 17, instrumental: true);
+        AddUnsynced(db, 18, owner: TestUsers.FriendId);
         await db.SaveChangesAsync();
 
         var transcriber = new FakeTranscriber();
@@ -871,7 +1223,9 @@ public class LyricsTimingCheckServiceTests : IDisposable
             {
                 using var button = new MusicHoarderDbContext(options);
                 var row = button.Songs.IgnoreQueryFilters().Single(s => s.Id == 1);
-                row.ApplyTranscriptionResult(AlignedLrc, "line 0 words here", "whisper-button", alignedToReference: true);
+                row.ApplyTranscriptionResult(
+                    AlignedLrc, "line 0 words here", "whisper-button", alignedToReference: true,
+                    StoredLineTiming.ToJson(FakeTranscriber.Timing(row, LineTimingVerdict.Retimed), "whisper-button"));
                 row.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
                 button.SaveChanges();
             },
@@ -1045,10 +1399,15 @@ public class LyricsTimingCheckServiceTests : IDisposable
     private sealed class FakeTranscriber : ILyricsTranscriptionService
     {
         public bool Aligned { get; init; } = true;
+        /// <summary>What the line timer says about the song's LRC; null when it did not run.</summary>
+        public LineTimingVerdict? Verdict { get; init; } = LineTimingVerdict.Retimed;
         public string? Heard { get; init; } = HeardLrc;
         public string? HeardPlain { get; init; }
         public Action<SongMetadata>? During { get; init; }
         public Exception? Throw { get; init; }
+        public Func<double, double, List<TimedWord>>? ClipWords { get; init; }
+        /// <summary>How many paid re-uploads each clip makes before it succeeds.</summary>
+        public int ClipRetryCount { get; init; }
         public List<string> ClipCalls { get; } = [];
         public List<string> FullCalls { get; } = [];
 
@@ -1060,19 +1419,42 @@ public class LyricsTimingCheckServiceTests : IDisposable
             During?.Invoke(song);
             if (Throw is not null)
                 throw Throw;
+            var timing = Verdict is { } verdict ? Timing(song, verdict) : null;
             return Task.FromResult(Aligned
-                ? new TranscriptionResult(AlignedLrc, "line 0 words here\nline 1 words here", "whisper-test", AlignedToReference: true)
-                : new TranscriptionResult(Heard, HeardPlain, "whisper-test"));
+                ? new TranscriptionResult(AlignedLrc, "line 0 words here\nline 1 words here", "whisper-test", AlignedToReference: true, LineTiming: timing)
+                : new TranscriptionResult(Heard, HeardPlain, "whisper-test", LineTiming: timing));
         }
+
+        /// <summary>
+        /// Retimed: every line heard 2 s after its LRC time. Confirmed: every line heard at its LRC time.
+        /// Insufficient: nothing heard.
+        /// </summary>
+        public static LyricsLineTiming Timing(SongMetadata song, LineTimingVerdict verdict)
+            => new(verdict, LyricsTimingValidator.ParseLrc(song.SyncedLyrics)
+                .Select(l => new TimedLyricLine(
+                    l.Text,
+                    l.Start,
+                    verdict switch
+                    {
+                        LineTimingVerdict.Retimed => l.Start + 2,
+                        LineTimingVerdict.Confirmed => l.Start,
+                        _ => null,
+                    },
+                    verdict == LineTimingVerdict.Insufficient ? 0 : 4,
+                    verdict == LineTimingVerdict.Insufficient ? 0 : 4,
+                    4))
+                .ToList());
 
         // An instrumental window: the probe records an attempt with an inconclusive verdict, which is all the
         // probe-pass tests need to see which songs were listened to.
-        public Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
+        public async Task<IReadOnlyList<TimedWord>> TranscribeClipAsync(
             string audioFilePath, double startSeconds, double lengthSeconds, string? promptText = null, CancellationToken ct = default,
             Func<CancellationToken, Task>? beforeRetry = null)
         {
             ClipCalls.Add(audioFilePath);
-            return Task.FromResult<IReadOnlyList<TimedWord>>([]);
+            for (var i = 0; i < ClipRetryCount; i++)
+                await beforeRetry!(ct);
+            return ClipWords?.Invoke(startSeconds, lengthSeconds) ?? [];
         }
     }
 }

@@ -13,8 +13,10 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { Textarea } from '#lib/components/ui/textarea/index.ts';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import {
     checkYouTubeCookies,
     fetchYouTubeCookies,
@@ -23,6 +25,7 @@
     type YouTubeCookieStatus
   } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     CookieFileError,
     describeExpiry,
@@ -53,7 +56,13 @@
   onMount(() => {
     void fetchYouTubeCookies().then(
       (s) => (status = s),
-      () => (loadError = 'Could not read the YouTube cookie status.')
+      () => {
+        loadError = 'Could not read the YouTube cookie status.';
+        liveAnnouncer.announce(loadError, {
+          politeness: 'assertive',
+          channel: 'youtube-cookies-error'
+        });
+      }
     );
   });
 
@@ -66,10 +75,23 @@
     checking = true;
     notice = null;
     actionError = null;
+    liveAnnouncer.announce('Checking YouTube cookies…', {
+      politeness: 'polite',
+      channel: 'youtube-cookies'
+    });
     try {
       status = await checkYouTubeCookies();
+      const summary = summarizeCheck(status?.check ?? null);
+      liveAnnouncer.announce(`YouTube cookies checked: ${summary.value}.`, {
+        politeness: summary.problem ? 'assertive' : 'polite',
+        channel: 'youtube-cookies'
+      });
     } catch {
       actionError = 'Could not check the cookies.';
+      liveAnnouncer.announce(actionError, {
+        politeness: 'assertive',
+        channel: 'youtube-cookies-error'
+      });
     } finally {
       checking = false;
     }
@@ -102,6 +124,10 @@
       draft = '';
       actionError = null;
       notice = 'Cookies saved. Downloads use them from now on.';
+      liveAnnouncer.announce(notice, {
+        politeness: 'polite',
+        channel: 'youtube-cookies'
+      });
     } catch (err) {
       sheetError = err instanceof Error ? err.message : 'Could not save the cookies.';
     } finally {
@@ -115,8 +141,16 @@
     try {
       status = await removeYouTubeCookies();
       notice = 'Uploaded cookies removed.';
+      liveAnnouncer.announce(notice, {
+        politeness: 'polite',
+        channel: 'youtube-cookies'
+      });
     } catch {
       actionError = 'Could not remove the cookies.';
+      liveAnnouncer.announce(actionError, {
+        politeness: 'assertive',
+        channel: 'youtube-cookies-error'
+      });
     }
   }
 </script>
@@ -124,19 +158,19 @@
 {#snippet footer()}
   <div class="flex flex-col gap-2">
     {#if loadError}
-      <StatusLine tone="error">{loadError}</StatusLine>
+      <StatusLine tone="error" role={null}>{loadError}</StatusLine>
     {/if}
     {#if actionError}
-      <StatusLine tone="error">{actionError}</StatusLine>
+      <StatusLine tone="error" role={null}>{actionError}</StatusLine>
     {/if}
     {#if notice}
-      <StatusLine tone="success">{notice}</StatusLine>
+      <StatusLine tone="success" role={null}>{notice}</StatusLine>
     {/if}
     <p>
-      yt-dlp needs a signed-in YouTube session to get past the bot check on a server. To get one:
-      open a private or incognito window, sign in to YouTube, export the cookies for youtube.com
-      with the “Get cookies.txt LOCALLY” extension, then close the window without signing out.
-      YouTube rotates cookies in tabs that stay open, which would sign the export out.
+      YouTube downloads need a signed-in session to get past YouTube’s bot check on a server. To get
+      one: open a private or incognito window, sign in to YouTube, export the cookies for
+      youtube.com with the “Get cookies.txt LOCALLY” extension, then close the window without
+      signing out. YouTube rotates cookies in tabs that stay open, which would sign the export out.
     </p>
   </div>
 {/snippet}
@@ -165,7 +199,7 @@
       <GroupedList.Row
         label="Updated"
         sublabel={status.refreshedAtUtc
-          ? `Renewed by yt-dlp ${formatRelativeTime(status.refreshedAtUtc)}`
+          ? `Refreshed ${formatRelativeTime(status.refreshedAtUtc)}`
           : undefined}
         value={`Uploaded ${formatRelativeTime(status.uploadedAtUtc)}`}
       />
@@ -180,14 +214,14 @@
     {:else}
       <GroupedList.Row
         label="Source"
-        sublabel="yt-dlp runs without a YouTube login."
+        sublabel="Downloads run without a YouTube login."
         value="None"
       />
     {/if}
   {:else if !loadError}
     <GroupedList.Row label="Account" disabled>
       {#snippet trailing()}
-        <Loader2 class="text-muted-foreground size-4 animate-spin" aria-label="Loading" />
+        <Spinner class="text-muted-foreground" />
       {/snippet}
     </GroupedList.Row>
   {/if}
@@ -196,7 +230,7 @@
     <span class="text-body text-primary md:text-sm">Replace cookies…</span>
   </GroupedList.Row>
   {#if status && status.source !== 'none'}
-    <GroupedList.Row icon={RefreshCw} onclick={checkAgain} disabled={checking}>
+    <GroupedList.Row icon={RefreshCw} onclick={checkAgain} busy={checking}>
       <span class="text-body text-primary md:text-sm">{checking ? 'Checking…' : 'Check again'}</span
       >
       {#snippet trailing()}
@@ -225,9 +259,9 @@
     <BottomSheet.Action onclick={() => (sheetOpen = false)}>Cancel</BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
-    <BottomSheet.Action prominent onclick={save} disabled={saving || draft.trim().length === 0}>
+    <BottomSheet.Action prominent onclick={save} busy={saving} disabled={draft.trim().length === 0}>
       {#if saving}
-        <Loader2 class="size-4 animate-spin" />
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
       {/if}
       Save
     </BottomSheet.Action>
@@ -275,6 +309,12 @@
     <Textarea
       bind:value={draft}
       aria-label="Cookies"
+      aria-invalid={sheetError ? true : undefined}
+      aria-describedby={joinDescribedBy(
+        sheetError ? 'youtube-cookies-error' : undefined,
+        'youtube-cookies-hint'
+      )}
+      oninput={() => (sheetError = null)}
       placeholder="# Netscape HTTP Cookie File"
       rows={6}
       spellcheck="false"
@@ -284,9 +324,9 @@
     />
 
     {#if sheetError}
-      <StatusLine tone="error">{sheetError}</StatusLine>
+      <StatusLine id="youtube-cookies-error" tone="error">{sheetError}</StatusLine>
     {/if}
-    <p class="text-footnote text-muted-foreground md:text-xs">
+    <p id="youtube-cookies-hint" class="text-footnote text-muted-foreground md:text-xs">
       Only youtube.com and google.com cookies are kept. They are checked with YouTube before they
       replace the current ones, and stored encrypted.
     </p>
@@ -298,8 +338,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Remove the uploaded cookies?</AlertDialog.Title>
       <AlertDialog.Description>
-        yt-dlp goes back to the server’s cookies file, or to no login when there is none. Downloads
-        can then hit YouTube’s bot check again.
+        YouTube downloads will fall back to the server’s cookies file, or to no login when there is
+        none. Downloads can then hit YouTube’s bot check again.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

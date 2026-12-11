@@ -28,6 +28,8 @@ public sealed class LyricsInsight(
     private sealed record Data(
         DateTime Now,
         LyricsTimingOptions Options,
+        bool TranscriberConfigured,
+        bool TranscriberAvailable,
         bool AutoSyncOn,
         Dictionary<string, int> Outcomes,
         int SyncedSongs,
@@ -40,15 +42,15 @@ public sealed class LyricsInsight(
         public int WithoutNeed => Outcomes.Where(o => LyricsOutcomes.NeedsNoWords(o.Key)).Sum(o => o.Value);
     }
 
-    private IQueryable<SongMetadata> AiDueQueue(LyricsTimingOptions opts)
-        => db.Songs.AsNoTracking().WhereDueForAutoSync().WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds);
+    private static IQueryable<SongMetadata> AiDueQueue(MusicHoarderDbContext context, LyricsTimingOptions opts)
+        => context.Songs.AsNoTracking().WhereDueForAutoSync().WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds);
 
-    private async Task<Data> LoadAsync(CancellationToken ct)
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
 
-        var factGroups = await db.Songs.AsNoTracking()
+        var factGroups = await context.Songs.AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
             .ExcludingDemoTenant()
             .GroupBy(s => new
@@ -83,19 +85,19 @@ public sealed class LyricsInsight(
                 synced += group.Songs;
         }
 
-        var queue = await AiDueQueue(opts)
+        var queue = await AiDueQueue(context, opts)
             .Select(s => new AiQueueSong(s.Id, s.DurationSeconds, s.DurationMs))
             .ToListAsync(ct);
         var queueSeconds = queue.Sum(s => TranscriptionAudioBudget.WholeSongSeconds(s.DurationSeconds, s.DurationMs));
 
         var weekAgo = now.AddDays(-RateWindowDays);
-        var aiSecondsThisWeek = await db.TranscriptionAudioSpends.AsNoTracking()
+        var aiSecondsThisWeek = await context.TranscriptionAudioSpends.AsNoTracking()
             .Where(e => e.Purpose == TranscriptionPurpose.AutoSync && e.AtUtc > weekAgo)
             .SumAsync(e => e.AudioSeconds, ct);
-        var oldestSpend = await db.TranscriptionAudioSpends.AsNoTracking().MinAsync(e => (DateTime?)e.AtUtc, ct);
+        var oldestSpend = await context.TranscriptionAudioSpends.AsNoTracking().MinAsync(e => (DateTime?)e.AtUtc, ct);
 
         var monthAgo = now.AddDays(-DailyBuckets);
-        var transcribed = await db.Songs.AsNoTracking()
+        var transcribed = await context.Songs.AsNoTracking()
             .Where(s => s.TranscribedAtUtc > monthAgo)
             .Select(s => new
             {
@@ -105,7 +107,7 @@ public sealed class LyricsInsight(
                 s.TranscriptionAlignedToReference,
             })
             .ToListAsync(ct);
-        var shifted = await db.Songs.AsNoTracking()
+        var shifted = await context.Songs.AsNoTracking()
             .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Corrected && s.LyricsSyncCheckedAtUtc > monthAgo)
             .Select(s => s.LyricsSyncCheckedAtUtc!.Value)
             .ToListAsync(ct);
@@ -118,14 +120,19 @@ public sealed class LyricsInsight(
             .Concat(shifted.Select(t => (t, Finished.Shifted)))
             .ToList();
 
-        var autoSyncOn = transcriber.IsConfigured && (await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled;
+        var transcriberConfigured = transcriber.IsConfigured;
+        var transcriberAvailable = await transcriber.IsAvailableAsync(ct);
+        var autoSyncOn = transcriberAvailable && (await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled;
         return new Data(
-            now, opts, autoSyncOn, outcomes, synced, queue, queueSeconds,
+            now, opts, transcriberConfigured, transcriberAvailable, autoSyncOn, outcomes, synced, queue, queueSeconds,
             EtaEstimator.RatePerDay(aiSecondsThisWeek, oldestSpend, now, RateWindowDays), finished);
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Data d)
     {
@@ -162,14 +169,16 @@ public sealed class LyricsInsight(
             return "Nothing to do right now.";
         if (d.AutoSyncOn)
             return "Resting between passes.";
-        return transcriber.IsConfigured
-            ? "Only LRCLIB look-ups run: AI sync is switched off."
-            : "Only LRCLIB look-ups run: no transcription provider is configured.";
+        if (!d.TranscriberConfigured)
+            return "Only lyrics look-ups run: no transcription provider is configured.";
+        if (!d.TranscriberAvailable)
+            return "Only lyrics look-ups run: AI transcription is switched off.";
+        return "Only lyrics look-ups run: AI sync is switched off.";
     }
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var opts = d.Options;
 
         var outcomeSegments = LyricsOutcomes.Segments
@@ -214,9 +223,9 @@ public sealed class LyricsInsight(
                 "Timing verdicts", "Songs with an LRC, and whether its timing fits the audio.", "songs",
             [
                 new("not-checked", "Not checked yet", Verdicts(LyricsSyncStatus.NotChecked), BackgroundTone.Pending),
-                new("ok-free", "Fits, by the free checks", Verdicts(LyricsSyncStatus.Ok, probed: false), BackgroundTone.Good,
-                    "Nothing provably wrong; no one has listened."),
-                new("ok-probed", "Fits, confirmed by listening", Verdicts(LyricsSyncStatus.Ok, probed: true), BackgroundTone.Good),
+                new("plausible", "Not heard yet", Verdicts(LyricsSyncStatus.Plausible) + Verdicts(LyricsSyncStatus.Ok, probed: false), BackgroundTone.Pending,
+                    "The free checks found nothing wrong; only a listen can confirm the timing."),
+                new("ok", "Fits, confirmed by listening", Verdicts(LyricsSyncStatus.Ok, probed: true), BackgroundTone.Good),
                 new("corrected", "Shifted into place by AI", Verdicts(LyricsSyncStatus.Corrected), BackgroundTone.Ai,
                     "One constant offset, measured and applied."),
                 new("suspect", "Looks wrong", Verdicts(LyricsSyncStatus.Suspect, probed: false), BackgroundTone.Warning),
@@ -233,7 +242,7 @@ public sealed class LyricsInsight(
                     opts.EnableProbeSweep
                         ? $"{BackgroundText.Count(suspectIds.Count)} flagged first, then {BackgroundText.Count(unconfirmedIds.Count)} nobody has heard"
                         : "the probe sweep is switched off"),
-                BackgroundPanels.Duration("Probe audio", probeCount * opts.ProbeWindowSeconds, $"{BackgroundText.Duration(opts.ProbeWindowSeconds)} listened to per song"),
+                BackgroundPanels.Duration("Probe audio", probeCount * opts.ProbeWindowSeconds, $"at least {BackgroundText.Duration(opts.ProbeWindowSeconds)} per song, a second window to prove a shift"),
                 BackgroundPanels.Count("Probes given up", givenUp, $"heard {opts.MaxProbeAttempts} times and still suspect", givenUp > 0 ? BackgroundTone.Warning : BackgroundTone.Neutral),
                 BackgroundPanels.Count("Re-sync queue", resync.Count, opts.EnableAutoResync ? "heard drifting, words to align to" : "automatic re-sync is switched off"),
                 BackgroundPanels.Duration("Re-sync audio", Audio(resync)),

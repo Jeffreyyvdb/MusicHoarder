@@ -1,24 +1,124 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Composition;
 
 namespace MusicHoarder.Api.Tests.Auth;
 
 /// <summary>
-/// The startup banner and the /api/auth/request-link <c>magicLinkInLogs</c> flag both key off
-/// which <see cref="IMagicLinkSender"/> the composition root picks, so pin the selection rule:
-/// blank Resend key → console fallback (links written to the logs), key set → Resend.
+/// The startup banner, the /api/auth/request-link <c>magicLinkInLogs</c> flag and the invite
+/// endpoints key off <see cref="IMagicLinkSender.IsConsoleFallback"/>. It follows the Resend key as
+/// it is now: a blank key sends through the console logger, a key saved later takes effect at once.
 /// </summary>
 public class MagicLinkSenderSelectionTests
 {
-    private static IMagicLinkSender ResolveSender(string? resendApiKey)
+    private static readonly User Member = new() { Id = Guid.NewGuid(), Role = UserRole.Member, Email = "m@example.test" };
+
+    [Fact]
+    public void Container_resolves_the_same_sender_whatever_the_key_is()
     {
+        var blank = Resolve(resendApiKey: null);
+        var keyOnly = Resolve(resendApiKey: "re_test_key");
+        var keyedWithSender = Resolve(resendApiKey: "re_test_key", fromAddress: "auth@example.com");
+
+        Assert.IsType<ResendMagicLinkSender>(blank);
+        Assert.IsType<ResendMagicLinkSender>(keyOnly);
+        Assert.IsType<ResendMagicLinkSender>(keyedWithSender);
+        Assert.True(blank.IsConsoleFallback);
+        Assert.True(keyOnly.IsConsoleFallback);
+        Assert.False(keyedWithSender.IsConsoleFallback);
+    }
+
+    [Fact]
+    public async Task Blank_key_sends_the_link_through_the_console_logger()
+    {
+        var (sender, _, logs) = Create(apiKey: "");
+
+        var delivery = await sender.SendAsync(Member, "https://example.test/auth?t=abc");
+
+        Assert.Equal(LinkDelivery.Console, delivery);
+        Assert.True(sender.IsConsoleFallback);
+        Assert.Contains(logs.Lines, l => l.Contains("[MAGIC LINK]") && l.Contains("https://example.test/auth?t=abc"));
+    }
+
+    [Fact]
+    public async Task Key_with_placeholder_sender_stays_in_console_fallback()
+    {
+        var (sender, _, logs) = Create(apiKey: "re_test_key", fromAddress: ResendOptions.PlaceholderAddress);
+
+        var delivery = await sender.SendAsync(Member, "https://example.test/auth?t=placeholder");
+
+        Assert.True(sender.IsConsoleFallback);
+        Assert.Equal(LinkDelivery.Console, delivery);
+        Assert.Contains(logs.Lines, l => l.Contains("[MAGIC LINK]") && l.Contains("https://example.test/auth?t=placeholder"));
+    }
+
+    [Fact]
+    public async Task Blank_key_sends_an_invite_through_the_console_logger()
+    {
+        var (sender, _, logs) = Create(apiKey: "  ");
+
+        var delivery = await sender.SendInviteAsync(Member, "friend@example.test", "https://example.test/invite/xyz");
+
+        Assert.Equal(LinkDelivery.Console, delivery);
+        Assert.Contains(logs.Lines, l => l.Contains("[FRIEND INVITE]") && l.Contains("https://example.test/invite/xyz"));
+    }
+
+    [Fact]
+    public void IsConsoleFallback_follows_key_and_valid_sender_when_changed_after_construction()
+    {
+        var (sender, options, _) = Create(apiKey: "");
+        Assert.True(sender.IsConsoleFallback);
+
+        // Key alone with placeholder sender does not activate Resend.
+        options.CurrentValue = new ResendOptions { ApiKey = "re_saved_later" };
+        Assert.True(sender.IsConsoleFallback);
+
+        // Adding a verified sender activates Resend.
+        options.CurrentValue = new ResendOptions { ApiKey = "re_saved_later", FromAddress = "MusicHoarder <auth@example.com>" };
+        Assert.False(sender.IsConsoleFallback);
+
+        options.CurrentValue = new ResendOptions { ApiKey = "", FromAddress = "MusicHoarder <auth@example.com>" };
+        Assert.True(sender.IsConsoleFallback);
+    }
+
+    [Fact]
+    public async Task Demo_user_never_reaches_resend_even_with_a_key_and_sender()
+    {
+        var (sender, _, logs) = Create(apiKey: "re_test_key", fromAddress: "auth@example.com");
+        var demo = new User { Id = Guid.NewGuid(), Role = UserRole.Demo, Email = "demo@example.test" };
+
+        var delivery = await sender.SendAsync(demo, "https://example.test/auth?t=demo");
+
+        Assert.Equal(LinkDelivery.Console, delivery);
+        Assert.Contains(logs.Lines, l => l.Contains("[MAGIC LINK]"));
+    }
+
+    private static (ResendMagicLinkSender Sender, MutableOptionsMonitor<ResendOptions> Options, ListLoggerProvider Logs)
+        Create(string apiKey, string? fromAddress = null)
+    {
+        var logs = new ListLoggerProvider();
+        using var factory = LoggerFactory.Create(b => b.AddProvider(logs));
+        var opts = new ResendOptions { ApiKey = apiKey };
+        if (fromAddress is not null)
+            opts.FromAddress = fromAddress;
+        var options = new MutableOptionsMonitor<ResendOptions>(opts);
+        var sender = new ResendMagicLinkSender(
+            new HttpClient(new FailingHandler()),
+            options,
+            new ConsoleMagicLinkSender(factory.CreateLogger<ConsoleMagicLinkSender>()),
+            factory.CreateLogger<ResendMagicLinkSender>());
+        return (sender, options, logs);
+    }
+
+    private static IMagicLinkSender Resolve(string? resendApiKey, string? fromAddress = null)
+    {
+        var data = new Dictionary<string, string?> { ["Resend:ApiKey"] = resendApiKey };
+        if (fromAddress is not null)
+            data["Resend:FromAddress"] = fromAddress;
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Resend:ApiKey"] = resendApiKey,
-            })
+            .AddInMemoryCollection(data)
             .Build();
 
         var services = new ServiceCollection();
@@ -29,21 +129,9 @@ public class MagicLinkSenderSelectionTests
         return services.BuildServiceProvider().GetRequiredService<IMagicLinkSender>();
     }
 
-    [Fact]
-    public void Blank_resend_key_selects_console_fallback()
+    private sealed class FailingHandler : HttpMessageHandler
     {
-        var sender = ResolveSender(resendApiKey: null);
-
-        Assert.IsType<ConsoleMagicLinkSender>(sender);
-        Assert.True(sender.IsConsoleFallback);
-    }
-
-    [Fact]
-    public void Configured_resend_key_selects_resend_sender()
-    {
-        var sender = ResolveSender(resendApiKey: "re_test_key");
-
-        Assert.IsType<ResendMagicLinkSender>(sender);
-        Assert.False(sender.IsConsoleFallback);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("The test must not reach Resend.");
     }
 }

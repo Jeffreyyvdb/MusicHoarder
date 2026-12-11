@@ -9,14 +9,18 @@ using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
+using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
 /// <summary>
 /// "Discover": Spotify's own playlists, browsed from the public Spotify Playlist Archive (Spotify's Web API
 /// permanently 404s editorial playlists for personal apps, the archive snapshots them daily). Reads are
-/// authenticated but demo-allowed (no <c>RequireAdmin</c>); only the subscribe-by-URL resolve is owner-only.
+/// authenticated but demo-allowed (no <c>RequireAdmin</c>); the subscribe-by-URL resolve is for accounts that
+/// may download, and asks the live Spotify API (the library owner's account) only for the library owner.
 /// Existing Deezer subscriptions still sync, and a pasted Deezer link still resolves.
 /// </summary>
 public static class DiscoverEndpoints
@@ -36,8 +40,14 @@ public static class DiscoverEndpoints
                 ISpotifyPlaylistArchive archive,
                 IOptions<MusicEnricherOptions> options,
                 MusicHoarderDbContext db,
+                IProviderRegistry providerRegistry,
                 CancellationToken ct) =>
             {
+                if (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+                    return Results.Json(
+                        new { error = "provider_disabled", message = "Spotify Playlist Archive is switched off in Settings." },
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
                 var take = Math.Clamp(limit ?? options.Value.DiscoverPlaylistLimit, 1, 100);
 
                 var playlists = await archive.BrowseAsync(search, take, ct);
@@ -59,8 +69,14 @@ public static class DiscoverEndpoints
                 IMemoryCache cache,
                 ICurrentUserAccessor currentUser,
                 MusicHoarderDbContext db,
+                IProviderRegistry providerRegistry,
                 CancellationToken ct) =>
             {
+                if (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+                    return Results.Json(
+                        new { error = "provider_disabled", message = "Spotify Playlist Archive is switched off in Settings." },
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
                 var archived = await archive.GetTracksAsync(id, ct);
                 if (archived is null)
                     return Results.NotFound(new
@@ -117,6 +133,8 @@ public static class DiscoverEndpoints
                 ILoggerFactory loggerFactory,
                 IYouTubePlaylistReader youTubePlaylists,
                 MusicHoarderDbContext db,
+                IProviderRegistry providerRegistry,
+                ICurrentUserAccessor currentUser,
                 CancellationToken ct) =>
             {
                 if (!PlaylistUrlParser.TryParse(body.Url, out var provider, out var playlistId))
@@ -128,15 +146,23 @@ public static class DiscoverEndpoints
 
                 if (provider == PlaylistUrlParser.YouTube)
                 {
+                    if (!LibraryOwner.Owns(currentUser.UserId) && !MemberRequests.MayReadYouTubeList(playlistId))
+                        return MemberRequests.YouTubeListRefusal();
+
                     // One page of the listing: the name, cover and video count, not every video.
-                    var read = await youTubePlaylists.ReadAsync(playlistId, maxEntries: 1, ct);
+                    var read = await youTubePlaylists.ReadAsync(playlistId, maxEntries: 1, currentUser.UserId, ct);
                     if (!read.Ok)
+                    {
+                        // The hint and the detail describe the server, so only a caller who may see the host gets them.
+                        var hostDetails = HostDetails.VisibleTo(currentUser.User);
+                        const string generic = "Could not read that YouTube playlist. It may be private, or yt-dlp is unavailable.";
                         return Results.UnprocessableEntity(new
                         {
                             error = "youtube_playlist_unreadable",
-                            message = read.Hint ?? "Could not read that YouTube playlist. It may be private, or yt-dlp is unavailable.",
-                            detail = read.Detail,
+                            message = hostDetails ? read.Hint ?? generic : generic,
+                            detail = hostDetails ? read.Detail : null,
                         });
+                    }
 
                     var youTube = read.Playlist!;
                     var youTubeSubscribed = await db.WishlistSources
@@ -148,7 +174,8 @@ public static class DiscoverEndpoints
 
                 if (provider == PlaylistUrlParser.Spotify)
                     return await ResolveSpotifyAsync(
-                        playlistId, spotifyApi, archive, db, loggerFactory.CreateLogger("Discover"), ct);
+                        playlistId, LibraryOwner.Owns(currentUser.UserId) ? spotifyApi : null, archive, db,
+                        loggerFactory.CreateLogger("Discover"), ct, providerRegistry);
 
                 var deezerPlaylist = await deezer.GetPlaylistAsync(playlistId, ct);
                 if (deezerPlaylist is null)
@@ -166,7 +193,7 @@ public static class DiscoverEndpoints
             })
             .WithName("DiscoverResolve")
             .WithSummary("Resolve a pasted Spotify/Deezer playlist URL or id, or a YouTube playlist URL, into subscribe-ready metadata. A Spotify playlist the API cannot read resolves through the Spotify Playlist Archive.")
-            .RequireAdmin();
+            .RequireMusicRequest();
 
         return app;
     }
@@ -203,7 +230,9 @@ public static class DiscoverEndpoints
         ISpotifyPlaylistArchive archive, IReadOnlyList<ArchivedPlaylist> playlists, TimeSpan deadline)
     {
         var lookups = playlists.Select(p => archive.GetCoverUrlAsync(p.Id, CancellationToken.None)).ToArray();
-        await Task.WhenAny(Task.WhenAll(lookups), Task.Delay(deadline));
+        using var delayCts = new CancellationTokenSource();
+        await Task.WhenAny(Task.WhenAll(lookups), Task.Delay(deadline, delayCts.Token));
+        await delayCts.CancelAsync();
         return lookups.Select(t => t.IsCompletedSuccessfully ? t.Result : null).ToArray();
     }
 
@@ -233,17 +262,19 @@ public static class DiscoverEndpoints
 
     /// <summary>
     /// A pasted Spotify link: the live API first (it reads the caller's own playlists, which the archive does
-    /// not hold), then the archive for the editorial playlists Spotify refuses to a personal app.
+    /// not hold), then the archive for the editorial playlists Spotify refuses to a personal app. The live API
+    /// is the library owner's Spotify account, so anyone else passes none and is answered from the archive alone.
     /// </summary>
     internal static async Task<IResult> ResolveSpotifyAsync(
         string playlistId,
-        ISpotifyApiService spotifyApi,
+        ISpotifyApiService? spotifyApi,
         ISpotifyPlaylistArchive archive,
         MusicHoarderDbContext db,
         ILogger logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
-        var live = await TryLookupSpotifyPlaylistAsync(spotifyApi, playlistId, logger, ct);
+        var live = spotifyApi is null ? null : await TryLookupSpotifyPlaylistAsync(spotifyApi, playlistId, logger, ct);
         if (live is { Found: true, Playlist: { } p })
         {
             var subscribed = await db.WishlistSources
@@ -252,9 +283,27 @@ public static class DiscoverEndpoints
                 PlaylistUrlParser.Spotify, p.SpotifyId, p.Name, p.ImageUrl, p.TrackCount, subscribed));
         }
 
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
+        {
+            return Results.NotFound(new
+            {
+                error = "not_found",
+                message = spotifyApi is null
+                    ? "Spotify playlists are not available on this server right now."
+                    : "Could not resolve that Spotify playlist via the live API, and the Spotify Playlist Archive is switched off in Settings.",
+            });
+        }
+
         var archived = await archive.GetTracksAsync(playlistId, ct);
         if (archived is null)
-            return live is null
+            return spotifyApi is null
+                ? Results.UnprocessableEntity(new
+                {
+                    error = "spotify_not_archived",
+                    message = "That playlist is not in the Spotify Playlist Archive, which is where this server reads Spotify playlists from. Search for it on the Discover page instead.",
+                })
+                : live is null
                 ? Results.UnprocessableEntity(new
                 {
                     error = "spotify_unavailable",

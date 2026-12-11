@@ -21,8 +21,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: tool-pins
@@ -31,11 +30,15 @@ concurrency:
 jobs:
   bump:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       COOLDOWN_DAYS: '3'
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Find newer releases
         id: find
@@ -59,22 +62,40 @@ jobs:
           # True when $1 is a later version than $2 (never step back below a hand-set pin).
           newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
 
-          set_arg() { for f in "${files[@]}"; do sed -i -E "s|^ARG $1=.*|ARG $1=$2|" "$f"; done; }
+          set_arg() {
+            local key="$1" val="$2" f tmp
+            for f in "${files[@]}"; do
+              tmp=$(mktemp)
+              KEY="$key" VAL="$val" awk '
+                BEGIN { prefix = "ARG " ENVIRON["KEY"] "="; val = ENVIRON["VAL"] }
+                index($0, prefix) == 1 { print prefix val; next }
+                { print }
+              ' "$f" > "$tmp"
+              cat "$tmp" > "$f"
+              rm -f "$tmp"
+            done
+          }
 
           ytdlp=$(settled_tag yt-dlp/yt-dlp)
-          if [ -n "$ytdlp" ] && newer "$ytdlp" "$(current YTDLP_VERSION)"; then
-            sha=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${ytdlp}/SHA2-256SUMS" | awk '$2 == "yt-dlp_linux" { print $1 }')
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for yt-dlp_linux in $ytdlp"; exit 1; }
-            set_arg YTDLP_VERSION "$ytdlp"; set_arg YTDLP_SHA256 "$sha"
-            summary+=("yt-dlp $ytdlp")
+          if [ -n "$ytdlp" ]; then
+            [[ "$ytdlp" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] || { echo "::error::Unexpected yt-dlp tag: $ytdlp"; exit 1; }
+            if newer "$ytdlp" "$(current YTDLP_VERSION)"; then
+              sha=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${ytdlp}/SHA2-256SUMS" | awk '$2 == "yt-dlp_linux" { print $1 }')
+              [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for yt-dlp_linux in $ytdlp"; exit 1; }
+              set_arg YTDLP_VERSION "$ytdlp"; set_arg YTDLP_SHA256 "$sha"
+              summary+=("yt-dlp $ytdlp")
+            fi
           fi
 
           deno=$(settled_tag denoland/deno)
-          if [ -n "$deno" ] && newer "$deno" "$(current DENO_VERSION)"; then
-            sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${deno}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for deno $deno"; exit 1; }
-            set_arg DENO_VERSION "$deno"; set_arg DENO_SHA256 "$sha"
-            summary+=("deno $deno")
+          if [ -n "$deno" ]; then
+            [[ "$deno" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected deno tag: $deno"; exit 1; }
+            if newer "$deno" "$(current DENO_VERSION)"; then
+              sha=$(curl -fsSL "https://github.com/denoland/deno/releases/download/${deno}/deno-x86_64-unknown-linux-gnu.zip.sha256sum" | awk '{ print $1 }')
+              [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "No checksum for deno $deno"; exit 1; }
+              set_arg DENO_VERSION "$deno"; set_arg DENO_SHA256 "$sha"
+              summary+=("deno $deno")
+            fi
           fi
 
           if [ ${#summary[@]} -eq 0 ]; then
@@ -90,6 +111,30 @@ jobs:
             echo "summary=$joined"
             echo "branch=deps/tool-pins-$slug"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        if: steps.find.outputs.changed == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Validate Dockerfile build
+        if: steps.find.outputs.changed == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          cache-from: type=gha,scope=ci-docker-api
+          cache-to: type=gha,mode=max,scope=ci-docker-api
+
+      - name: Validate Dockerfile.api-base build
+        if: steps.find.outputs.changed == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.api-base
+          push: false
+          cache-from: type=gha,scope=ci-docker-api-base
+          cache-to: type=gha,mode=max,scope=ci-docker-api-base
 
       - name: Open a pull request
         if: steps.find.outputs.changed == 'true'

@@ -1,3 +1,5 @@
+import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
+
 /**
  * Enter-to-submit that is safe for an input method editor (IME).
  *
@@ -17,4 +19,120 @@ export function isImeKeystroke(event: KeyboardEvent): boolean {
 /** True for an Enter that should act (submit, move on): Enter, and not an IME confirmation. */
 export function isSubmitEnter(event: KeyboardEvent): boolean {
   return event.key === 'Enter' && !isImeKeystroke(event);
+}
+
+const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+
+const WIDGET_ROLE_SELECTOR =
+  '[role="slider"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], ' +
+  '[role="menuitemradio"], [role="listbox"], [role="option"], [role="radiogroup"], ' +
+  '[role="textbox"], [role="combobox"], [role="spinbutton"]';
+
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+const OPEN_DIALOG_SELECTOR =
+  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+const OPEN_MENU_SELECTOR = '[role="menu"][data-state="open"]';
+
+/**
+ * Elements that claim Space themselves (activating a control, typing a space, adjusting a slider).
+ * Shared by the in-app layout and the public share player so Spacebar toggles playback only when
+ * no interactive control owns the keystroke.
+ */
+export const SPACE_OWNERS =
+  'a[href], button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), ' +
+  '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"], ' +
+  '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], ' +
+  '[role="slider"], [role="textbox"], [role="combobox"], [role="spinbutton"]';
+
+/**
+ * True when an uncaptured Spacebar keydown should toggle audio playback. Rejects repeats,
+ * modifier chords, already-handled events (such as VideoWatchTab's capture-phase Space handler),
+ * fullscreen elements, interactive controls, and open menus.
+ */
+export function canTogglePlaybackWithSpace(event: KeyboardEvent): boolean {
+  if (event.key !== ' ' || event.defaultPrevented || event.repeat) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+  if (typeof document !== 'undefined' && document.fullscreenElement) return false;
+  const target = event.target as TargetLike | null;
+  if (target && typeof target.closest === 'function' && target.closest(SPACE_OWNERS)) return false;
+  if (
+    typeof document !== 'undefined' &&
+    typeof document.querySelector === 'function' &&
+    document.querySelector(OPEN_MENU_SELECTOR)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface CharacterShortcutOptions {
+  /** Override the global single-key shortcut preference (defaults to `shortcutPrefs.enabled`). */
+  enabled?: boolean;
+  /**
+   * Element hosting the shortcut surface (for example a video player rendered inside a dialog).
+   * Dialogs that contain `owner` do not block the shortcut; dialogs outside or over it still do.
+   */
+  owner?: Element | null;
+}
+
+type TargetLike = {
+  tagName?: unknown;
+  isContentEditable?: unknown;
+  closest?: (selector: string) => Element | null;
+};
+
+/**
+ * Shared guard for global single-character (and Shift+character) shortcuts.
+ *
+ * Rejects the event when single-key shortcuts are disabled, the event was already handled, it
+ * belongs to an IME composition, a non-Shift modifier (`Meta`/`Ctrl`/`Alt`) is held, focus is
+ * inside an editable element or interactive widget role, or an open modal dialog or menu owns
+ * the keyboard. Non-character keys (Space, Escape, arrows, PageUp/Down, Home/End) should not
+ * use this guard so standard navigation keeps working when single-key shortcuts are off.
+ */
+export function canTriggerCharacterShortcut(
+  event: KeyboardEvent,
+  options?: CharacterShortcutOptions
+): boolean {
+  if (!(options?.enabled ?? shortcutPrefs.enabled)) return false;
+  if (event.defaultPrevented) return false;
+  if (isImeKeystroke(event)) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+
+  const owner = options?.owner ?? null;
+  const target = event.target as TargetLike | null;
+  if (target) {
+    const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+    if (EDITABLE_TAGS.has(tag)) return false;
+    if (target.isContentEditable) return false;
+    if (typeof target.closest === 'function') {
+      if (target.closest('[contenteditable]:not([contenteditable="false"])')) return false;
+      if (target.closest(WIDGET_ROLE_SELECTOR)) return false;
+      const dialog = target.closest(DIALOG_SELECTOR);
+      if (dialog && (!owner || !dialog.contains(owner))) return false;
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (
+      typeof document.querySelector === 'function' &&
+      document.querySelector(OPEN_MENU_SELECTOR)
+    ) {
+      return false;
+    }
+    if (owner) {
+      if (typeof document.querySelectorAll === 'function') {
+        for (const dialog of document.querySelectorAll(OPEN_DIALOG_SELECTOR)) {
+          if (!dialog.contains(owner)) return false;
+        }
+      }
+    } else if (
+      typeof document.querySelector === 'function' &&
+      document.querySelector(OPEN_DIALOG_SELECTOR)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import {
     ChevronRight,
@@ -16,10 +17,12 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -30,10 +33,8 @@
     coverUrlForSong,
     fetchEnrichmentDetail,
     fetchSongQualityGrade,
-    fetchSongs,
     mapEnrichmentStatus,
     soulseek,
-    type ApiSong,
     type EnrichmentDetail,
     type SongQualityGradeView
   } from '#lib/api-client.ts';
@@ -52,47 +53,83 @@
     formatBitrate,
     formatTotalDuration
   } from '#lib/formatters.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
 
   type Props = { songId: number };
   const { songId }: Props = $props();
 
-  // ── data layer (reuses the existing api-client) ────────────────────────────
-  let song = $state<ApiSong | null>(null);
+  // ── data layer (reads the track row from the shared songsStore) ────────────
+  const song = $derived(songsStore.songsById.get(songId) ?? null);
   let detail = $state<EnrichmentDetail | null>(null);
   let grade = $state<SongQualityGradeView | null>(null);
-  let loaded = $state(false);
-  let loadError = $state<string | null>(null);
+  let detailLoaded = $state(false);
   let reenriching = $state(false);
+  let technicalDetailsOpen = $state(false);
+  let loadSeq = 0;
 
-  async function loadAll(id: number) {
-    loaded = false;
-    loadError = null;
-    // The API has no single-song GET; resolve from the full list (the same source
-    // every other v2 surface reads), then layer the enrichment + quality detail.
-    const [songsRes, detailRes, gradeRes] = await Promise.allSettled([
-      fetchSongs(),
+  // A track ingested within the store's 30s revalidation window may not be in songsById yet.
+  // Run one conditional loadSongs({ silent: true }) per songId before declaring it not found;
+  // truly missing IDs cost only a 304 Not Modified.
+  let missingCheckedId = $state<number | null>(null);
+  let missingCheckSeq = 0;
+  let missingCheckInFlightId: number | null = null;
+  const waitingOnMissingCheck = $derived(songsStore.loaded && !song && missingCheckedId !== songId);
+
+  const songsReady = $derived(
+    (songsStore.loaded || songsStore.error != null) && !waitingOnMissingCheck
+  );
+  const loaded = $derived(songsReady && detailLoaded);
+  const loadError = $derived(!song && songsStore.error ? songsStore.error : null);
+  const notFound = $derived(songsStore.loaded && !song && !waitingOnMissingCheck);
+
+  async function loadDetail(id: number) {
+    const seq = ++loadSeq;
+    detailLoaded = false;
+    const [detailRes, gradeRes] = await Promise.allSettled([
       fetchEnrichmentDetail(id),
-      fetchSongQualityGrade(id)
+      // The API refuses a member: grades are the admin's, shown read-only to the demo.
+      isAdmin(page.data.user) || isDemo(page.data.user)
+        ? fetchSongQualityGrade(id)
+        : Promise.resolve(null)
     ]);
 
-    if (songsRes.status === 'fulfilled') {
-      song = songsRes.value.find((s) => s.id === id) ?? null;
-      if (!song) loadError = 'This track is not in the library index.';
-    } else {
-      loadError = 'Could not load the track.';
-    }
+    if (seq !== loadSeq) return;
+
     // Detail / grade are optional — a song may not be enriched or graded yet.
     detail = detailRes.status === 'fulfilled' ? detailRes.value : null;
     grade = gradeRes.status === 'fulfilled' ? gradeRes.value : null;
-    loaded = true;
+    detailLoaded = true;
   }
 
   $effect(() => {
-    void loadAll(songId);
+    const id = songId;
+    technicalDetailsOpen = false;
+    untrack(() => {
+      if (!songsStore.loaded || songsStore.songsById.has(id)) {
+        songsStore.revalidate();
+      }
+    });
+    void loadDetail(id);
   });
+
+  $effect(() => {
+    const id = songId;
+    if (!songsStore.loaded || song || missingCheckedId === id) return;
+    if (missingCheckInFlightId === id) return;
+    const seq = ++missingCheckSeq;
+    missingCheckInFlightId = id;
+    void untrack(() => songsStore.loadSongs({ silent: true })).finally(() => {
+      if (missingCheckInFlightId === id) missingCheckInFlightId = null;
+      if (seq === missingCheckSeq && songId === id) missingCheckedId = id;
+    });
+  });
+
+  function handleRetry() {
+    missingCheckedId = null;
+    void Promise.all([songsStore.loadSongs(), loadDetail(songId)]);
+  }
 
   // ── derived display values (all from REAL data) ─────────────────────────────
   const heroTitle = $derived.by(() => {
@@ -175,7 +212,7 @@
       events.push({
         key: 'ai-grade',
         time: grade.gradedAtUtc,
-        stage: 'AI GRADE',
+        stage: 'AI grade',
         tint,
         provider: grade.model
           ? { label: grade.model, color: providerColor('Spotify'), pct: grade.score ?? null }
@@ -223,7 +260,7 @@
     reenriching = true;
     try {
       await enrichSong(song.id, true);
-      await loadAll(song.id);
+      await Promise.all([songsStore.loadSongs({ silent: true }), loadDetail(song.id)]);
     } catch (err) {
       toast.error('Could not re-enrich this track', {
         description: err instanceof Error ? err.message : undefined
@@ -264,7 +301,7 @@
       case 'Downloading':
         return 'Downloading…';
       case 'AwaitingIngest':
-        return 'Awaiting ingest…';
+        return 'Waiting to scan…';
       default:
         return 'Queued…';
     }
@@ -290,7 +327,7 @@
     upgradeRequestError = null;
     try {
       await soulseek.requestUpgrade({ songId: song.id });
-      await loadAll(song.id);
+      await loadDetail(song.id);
     } catch (err) {
       upgradeRequestError = err instanceof Error ? err.message : 'Could not queue the upgrade.';
     } finally {
@@ -343,7 +380,11 @@
 <ScrollArea class="min-h-0 flex-1">
   <PageToolbarV2
     title="Timeline"
-    meta={song ? `${song.artist ?? ''} — ${song.title ?? song.fileName}` : undefined}
+    meta={song
+      ? `${song.artist ?? ''} — ${song.title ?? song.fileName}`
+      : loaded
+        ? undefined
+        : null}
     back={desktopBack}
     grouped
   >
@@ -435,12 +476,21 @@
       </div>
       <Skeleton class="mx-4 h-40 rounded-xl md:mx-0" />
       <Skeleton class="mx-4 h-28 rounded-xl md:mx-0" />
-    {:else if loadError || !song}
+    {:else if loadError}
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load this track"
+        detail={loadError}
+        onRetry={handleRetry}
+        retrying={songsStore.isLoading || !detailLoaded}
+        secondaryLink={{ label: 'Back to library', href: '/library' }}
+      />
+    {:else if notFound || !song}
       <div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
         <AlertTriangle class="text-muted-foreground size-7" aria-hidden="true" />
         <h2 class="text-headline">Track not found</h2>
         <p class="text-muted-foreground text-subheadline max-w-sm">
-          {loadError ?? 'We could not load this track.'}
+          This track is not in the library index.
         </p>
         <a
           href="/library"
@@ -461,7 +511,6 @@
           coverUrl={coverUrlForSong(song)}
           size={160}
           corner={10}
-          caption={false}
           dprCap={3}
           class="shadow-[0_8px_24px_rgb(0_0_0/0.18)] md:size-32!"
         />
@@ -517,43 +566,53 @@
         <GroupedList.Row label="Size" value={formatFileSize(song.fileSizeBytes)} />
       </GroupedList.Section>
 
-      {#if detail?.fingerprint || song.musicBrainzId}
-        <GroupedList.Section
-          headingLevel={3}
-          header="Identifiers"
-          footer="Tap an identifier to copy it."
-        >
-          {#if detail?.fingerprint}
-            <!-- The chromaprint is long: the row shows its head and copies the whole thing. -->
-            {@render copyRow(
-              'Fingerprint',
-              `${detail.fingerprint.slice(0, 22)}…`,
-              detail.fingerprint
-            )}
-          {/if}
-          {#if song.musicBrainzId}
-            {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
-          {/if}
-        </GroupedList.Section>
-      {/if}
-
-      <!-- Source → Destination paths. Admin only: a shared track publishes neither path, so for
-           anyone else this could only claim, wrongly, that the track was never built. -->
+      <!-- Owner-only technical details: fingerprint hash, database ID, and server paths.
+           Collapsed by default so everyday listeners and owners see a clean summary first. -->
       {#if isOwner}
         <GroupedList.Section
-          headingLevel={3}
-          header="Location"
-          footer={destinationPath
-            ? undefined
-            : 'Not written to the library yet — it lands there once it clears review and the build runs.'}
+          footer={technicalDetailsOpen
+            ? destinationPath
+              ? 'Tap an identifier or path to copy it.'
+              : 'Tap an identifier or path to copy it. Not written to the library yet — it lands there once it clears review and the build runs.'
+            : undefined}
         >
-          {#if sourcePath}
-            {@render copyRow('Source path', sourcePath, sourcePath)}
-          {/if}
-          {#if destinationPath}
-            {@render copyRow('Library path', destinationPath, destinationPath)}
-          {:else}
-            <GroupedList.Row label="Library path" value="Not built yet" />
+          <GroupedList.Row
+            onclick={() => (technicalDetailsOpen = !technicalDetailsOpen)}
+            aria-expanded={technicalDetailsOpen}
+            label="Technical details"
+            sublabel="Fingerprint hash, MusicBrainz recording ID, and library paths"
+          >
+            {#snippet trailing()}
+              <ChevronRight
+                class={cn(
+                  'text-muted-foreground-dim size-4 transition-transform duration-200',
+                  technicalDetailsOpen && 'rotate-90'
+                )}
+                strokeWidth={2.5}
+                aria-hidden="true"
+              />
+            {/snippet}
+          </GroupedList.Row>
+          {#if technicalDetailsOpen}
+            {#if detail?.fingerprint}
+              <!-- The fingerprint is long: the row shows its head and copies the whole thing. -->
+              {@render copyRow(
+                'Fingerprint',
+                `${detail.fingerprint.slice(0, 22)}…`,
+                detail.fingerprint
+              )}
+            {/if}
+            {#if song.musicBrainzId}
+              {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
+            {/if}
+            {#if sourcePath}
+              {@render copyRow('Source path', sourcePath, sourcePath)}
+            {/if}
+            {#if destinationPath}
+              {@render copyRow('Library path', destinationPath, destinationPath)}
+            {:else}
+              <GroupedList.Row label="Library path" value="Not built yet" />
+            {/if}
           {/if}
         </GroupedList.Section>
       {/if}
@@ -562,7 +621,7 @@
         headingLevel={3}
         header="Providers that contributed"
         footer={contributed.length === 0
-          ? 'Nothing matched. Re-enrich, or open the track in review to set the fields yourself.'
+          ? 'No music databases matched this track. Try matching it again, or open it in review to enter the track details yourself.'
           : `${contributed.length} of ${providerAttemptCount} ${providerAttemptCount === 1 ? 'provider' : 'providers'} returned data this track used.`}
       >
         {#if contributed.length === 0}
@@ -587,7 +646,7 @@
           <p
             class="bg-card text-muted-foreground text-subheadline mx-4 rounded-xl px-4 py-6 text-center md:mx-0"
           >
-            No pipeline events recorded for this track yet.
+            No activity recorded for this track yet.
           </p>
         {:else}
           <div class="mx-4 md:mx-0">
@@ -595,8 +654,7 @@
           </div>
           <p class="text-footnote text-muted-foreground px-8 pt-1.5 md:px-4">
             {timeline.length}
-            {timeline.length === 1 ? 'event' : 'events'} · {wallClock} end to end. Timestamps are real;
-            how long each step took is not recorded yet.
+            {timeline.length === 1 ? 'event' : 'events'} · {wallClock} total
           </p>
         {/if}
       </section>

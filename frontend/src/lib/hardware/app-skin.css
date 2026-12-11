@@ -215,16 +215,20 @@
   --mh-lcd-warn: #ffad33;
   --mh-lcd-bad: #ff7b6b;
   --mh-lcd-rule: rgb(236 235 229 / 0.25);
-  /* In the dark a tray is the same black screen. */
-  --mh-tray: var(--mh-lcd);
-  --mh-tray-shadow: var(--mh-lcd-shadow);
+  /* In the dark a tray is a recessed black plate — without the LCD's 6px outer bezel halo, so
+     lists, tables and grouped sections sit cleanly inside the graphite body instead of double-
+     framing every container. */
+  --mh-tray: #141412;
+  --mh-tray-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(0 0 0 / 0.75),
+    0 1px 0 rgb(255 255 255 / 0.04);
   --mh-tray-ink: var(--mh-lcd-ink);
   --mh-tray-dim: var(--mh-lcd-dim);
   --mh-tray-red: var(--mh-lcd-red);
   --mh-tray-warn: var(--mh-lcd-warn);
   --mh-tray-bad: var(--mh-lcd-bad);
   --mh-tray-rule: var(--mh-lcd-rule);
-  --mh-tray-hover: rgb(0 0 0 / 0.045);
+  --mh-tray-hover: rgb(255 255 255 / 0.04);
   --mh-field-shadow: inset 0 2px 4px rgb(0 0 0 / 0.2), inset 0 0 0 1px rgb(0 0 0 / 0.13);
   /* On a graphite key: red 5.26:1, counts 6.17. */
   --mh-key-red-ink: #ff9a75;
@@ -294,17 +298,14 @@
   font-family: 'Spec Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 
-/* The printed labels: anything that names a part rather than being the content. */
+/* The printed labels: structural labels that name a part rather than conversational titles or user
+   content (dialog/sheet/alert titles keep their sentence casing). */
 :root[data-mh-skin='hardware']
   :is(
     [data-command-group-heading],
     [data-slot='badge'],
     [data-slot='grouped-list-section'] > :first-child:not([data-slot='grouped-list-content']),
     [data-slot='dropdown-menu-label'],
-    [data-slot='card-title'],
-    [data-slot='dialog-title'],
-    [data-slot='alert-dialog-title'],
-    [data-slot='sheet-title'],
     [data-mh-tracks-head],
     [data-mh-list-head]
   ) {
@@ -381,19 +382,7 @@
   letter-spacing: 0.16em;
   overflow: visible;
 }
-:root[data-mh-skin='hardware'] [data-mh-brand] > :first-child::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 9px;
-  border-radius: 50%;
-  vertical-align: 1px;
-  background: var(--mh-led);
-  box-shadow: var(--mh-led-glow);
-}
 :root[data-mh-skin='hardware'] [data-mh-brand] > :last-child {
-  padding-left: 16px;
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.14em;
@@ -452,7 +441,8 @@
   padding-inline: 18px;
   height: 56px;
 }
-/* A banner is a line on a small LCD, set into the body under the top bar. */
+/* A banner is a line on a small LCD, set into the body under the top bar. Sentence prose stays
+   in its own casing rather than all-caps. */
 :root[data-mh-skin='hardware'] [data-mh-banner] {
   margin: 4px 22px 10px;
   min-height: 34px;
@@ -462,8 +452,6 @@
   box-shadow: var(--mh-lcd-shadow);
   color: var(--mh-lcd-dim);
   font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 :root[data-mh-skin='hardware'] [data-mh-banner] :is(.text-foreground, a) {
   color: var(--mh-lcd-ink);
@@ -489,28 +477,12 @@
   text-transform: uppercase;
   letter-spacing: 0.16em;
 }
-:root[data-mh-skin='hardware'] :is(header[data-mh-navbar] h1, h1.text-large-title)::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 10px;
-  border-radius: 50%;
-  vertical-align: 2px;
-  background: var(--mh-led);
-  box-shadow: var(--mh-led-glow);
-}
 /* The phone's large title: a bigger name on the body, still printed. */
 :root[data-mh-skin='hardware'] h1.text-large-title {
   font-size: 22px;
   line-height: 30px;
   letter-spacing: 0.1em;
   padding-top: 6px;
-}
-:root[data-mh-skin='hardware'] h1.text-large-title::before {
-  width: 9px;
-  height: 9px;
-  vertical-align: 4px;
 }
 :root[data-mh-skin='hardware'] header[data-mh-navbar] h1 + span,
 :root[data-mh-skin='hardware'] h1.text-large-title + p {
@@ -519,8 +491,11 @@
   letter-spacing: 0.12em;
 }
 
-/* Section headings inside a page are printed labels too, and links beside them read as legends. */
-:root[data-mh-skin='hardware'] [data-slot='sidebar-inset'] h2 {
+/* Structural section headings inside a page are printed labels; user-content headings (album
+   titles, filenames, track/item titles) keep their natural casing. */
+:root[data-mh-skin='hardware']
+  [data-slot='sidebar-inset']
+  h2:not([data-mh-hero-title], .font-mono, .break-words, .text-headline) {
   font-size: 12px;
   line-height: 18px;
   font-weight: 700;
@@ -623,13 +598,13 @@
     inset 0 1px 2px rgb(0 0 0 / 0.6),
     0 1px 0 rgb(255 255 255 / 0.6);
 }
-:root[data-mh-skin='hardware'] [data-slot='segmented-control'] [role='tab'] {
+:root[data-mh-skin='hardware'] [data-slot='segmented-control'] button {
   color: #b9b8b1;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
-:root[data-mh-skin='hardware'] [data-slot='segmented-control'] [role='tab'][aria-selected='true'] {
+:root[data-mh-skin='hardware'] [data-slot='segmented-control'] button[data-state='active'] {
   color: #1b1b19;
 }
 :root[data-mh-skin='hardware'] [data-slot='segmented-control-thumb'] {
@@ -762,14 +737,15 @@
   letter-spacing: inherit;
   text-transform: inherit;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button'] {
+:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='listitem'] {
   border-bottom: 0;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button']:hover {
-  background: var(--mh-tray-hover);
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='listitem']:hover {
+    background: var(--mh-tray-hover);
+  }
 }
 /* The loaded track: the whole line in red, bold. */
-:root[data-mh-skin='hardware'] [data-mh-tracks] > [aria-current='true'],
 :root[data-mh-skin='hardware'] [data-mh-tracks] > [role='listitem']:has([aria-current='true']) {
   --foreground: var(--mh-tray-red);
   --muted-foreground: var(--mh-tray-red);
@@ -777,8 +753,12 @@
   font-weight: 700;
 }
 /* The loaded track: red, with a dash at each end of the line, as the kit marks a selection. */
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::before,
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::after {
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [role='listitem']:has([aria-current='true'])::before,
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [role='listitem']:has([aria-current='true'])::after {
   content: '—';
   position: absolute;
   top: 50%;
@@ -786,13 +766,17 @@
   color: var(--mh-tray-red);
   font-weight: 700;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::before {
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [role='listitem']:has([aria-current='true'])::before {
   left: -10px;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [aria-current='true']::after {
+:root[data-mh-skin='hardware']
+  [data-mh-tracks='wide']
+  > [role='listitem']:has([aria-current='true'])::after {
   right: -10px;
 }
-:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='button'] > .mh-cover {
+:root[data-mh-skin='hardware'] [data-mh-tracks='wide'] > [role='listitem'] > .mh-cover {
   justify-self: center;
 }
 :root[data-mh-skin='hardware'] [data-mh-tracks='wide'] [data-mh-track-title] > * {
@@ -882,11 +866,14 @@
   box-shadow: var(--mh-field-shadow);
   color: var(--mh-tray-ink);
 }
+/* When an input group IS the cell inside a grouped-list tray (e.g. "From a link" in
+   ManageVideoSheet), it stays flush with the tray rather than drawing a second tray inside it. */
+:root[data-mh-skin='hardware'] [data-slot='grouped-list-content'] [data-slot='input-group'] {
+  background: transparent;
+  box-shadow: none;
+}
 :root[data-mh-skin='hardware'] :is(input, textarea)::placeholder {
   color: var(--mh-tray-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: 0.85em;
 }
 /* The phone nav bar draws its own capsule behind its search field (PageToolbarV2). */
 :root[data-mh-skin='hardware'] .nav-search [data-slot='search-field']::before {
@@ -969,7 +956,7 @@
     0 1px 0 rgb(255 255 255 / 0.6),
     0 2px 5px rgb(0 0 0 / 0.18);
 }
-/* The bezel and the glass paint over the picture (Cover is its own stacking context; the image
+/* The matte screen bezel paints over the picture (Cover is its own stacking context; the image
    sits at z-3). Every .mh-cover must be `relative isolate` like Cover: on a static one the bezel
    covers the nearest positioned ancestor instead, such as the page's scroller. */
 :root[data-mh-skin='hardware'] .mh-cover::after {
@@ -981,9 +968,22 @@
   pointer-events: none;
   border: max(2px, 3.5cqi) solid #141413;
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.1),
-    inset 0 2px 8px rgb(0 0 0 / 0.45);
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.12), transparent 40%);
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    inset 0 1px 4px rgb(0 0 0 / 0.35);
+}
+/* Small list and mini-player thumbnails inside trays stay crisp with a 1px hairline instead of a
+   heavy screen bezel and drop shadow. */
+:root[data-mh-skin='hardware']
+  :is([data-mh-tracks], [data-mh-tray-list], [data-mh-mini])
+  .mh-cover {
+  box-shadow: none;
+}
+:root[data-mh-skin='hardware']
+  :is([data-mh-tracks], [data-mh-tray-list], [data-mh-mini])
+  .mh-cover::after {
+  border-width: 1px;
+  border-color: rgb(20 20 19 / 0.55);
+  box-shadow: none;
 }
 /* No fade-in under the bezel: the picture switches on like a screen. While Cover's opacity fade
    runs, iOS WebKit composites the image on a layer of its own and paints it over the bezel above
@@ -1071,8 +1071,6 @@
 }
 :root[data-mh-skin='hardware'] [data-mh-lcd] > :first-child {
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 :root[data-mh-skin='hardware'] [data-mh-lcd] .text-muted-foreground {
   color: var(--mh-lcd-dim);
@@ -1166,12 +1164,10 @@
     inset 0 0 0 1px rgb(0 0 0 / 0.9),
     0 1px 0 rgb(255 255 255 / 0.04);
 }
-:root[data-mh-skin='hardware'] [data-mh-np='readout'] h2 {
+:root[data-mh-skin='hardware'] [data-mh-np='readout'] :is(h1, h2) {
   font-size: calc(16px * var(--mh-dt, 1));
   line-height: 1.4;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 :root[data-mh-skin='hardware'] [data-mh-np='readout'] p {
   font-size: calc(12px * var(--mh-dt, 1));
@@ -1319,7 +1315,10 @@
 :root[data-mh-skin='hardware'] [data-mh-np] [data-mh-rocker] > button:last-of-type {
   border-radius: 0 11px 11px 0;
 }
-:root[data-mh-skin='hardware'] [data-mh-np] [data-mh-rocker] > button:disabled {
+:root[data-mh-skin='hardware']
+  [data-mh-np]
+  [data-mh-rocker]
+  > button:is(:disabled, [aria-disabled='true']) {
   /* A mode with nothing to show (no lyrics, no video) is a key that will not go down. */
   color: color-mix(in srgb, var(--rk-ink) 45%, transparent);
 }
@@ -1347,7 +1346,7 @@
 }
 :root[data-mh-skin='hardware']
   [data-mh-np]
-  [data-mh-rocker]:has(> button:first-of-type:active:not(:disabled)) {
+  [data-mh-rocker]:has(> button:first-of-type:active:not(:disabled, [aria-disabled='true'])) {
   --mh-wall-l: 1.25px;
   --mh-wall-r: 2.75px;
   --shade-dir: 270deg;
@@ -1355,7 +1354,7 @@
 }
 :root[data-mh-skin='hardware']
   [data-mh-np]
-  [data-mh-rocker]:has(> button:last-of-type:active:not(:disabled)) {
+  [data-mh-rocker]:has(> button:last-of-type:active:not(:disabled, [aria-disabled='true'])) {
   --mh-wall-l: 2.75px;
   --mh-wall-r: 1.25px;
   --shade-dir: 90deg;
@@ -1363,7 +1362,9 @@
 }
 :root[data-mh-skin='hardware']
   [data-mh-np]
-  [data-mh-rocker]:has(> button:not(:first-of-type, :last-of-type):active:not(:disabled)) {
+  [data-mh-rocker]:has(
+    > button:not(:first-of-type, :last-of-type):active:not(:disabled, [aria-disabled='true'])
+  ) {
   --mh-wall-l: 1px;
   --mh-wall-r: 1px;
 }
@@ -1378,7 +1379,7 @@
   margin-inline: auto;
   padding: clamp(12px, 3vw, 22px);
   border-radius: 15px;
-  background: linear-gradient(150deg, #f7f7f2, #e8e8e2);
+  background: linear-gradient(180deg, #f8f7f3, #efeee9);
   box-shadow:
     inset 0 1px #fff,
     0 7px 24px rgb(0 0 0 / 0.22);
@@ -1440,7 +1441,7 @@
   color: var(--console-dim);
 }
 
-:root[data-mh-skin='hardware'] [data-mh-console] [data-mh-np='readout'] h2 {
+:root[data-mh-skin='hardware'] [data-mh-console] [data-mh-np='readout'] :is(h1, h2) {
   margin-top: 3px;
   font-size: calc(12px * var(--mh-dt, 1));
 }
@@ -1518,7 +1519,7 @@
   initial-value: 0px;
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button) {
+  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] [data-mh-vol-mute]) {
   --travel: 11px;
   --mh-lift: var(--travel);
   --cap-lit: 0.18;
@@ -1543,7 +1544,10 @@
   transition: --mh-lift 140ms cubic-bezier(0.45, 0, 0.15, 1);
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button)::before {
+  :is(
+    [data-mh-console-like] > [data-slot='button'],
+    [data-mh-np='volume'] [data-mh-vol-mute]
+  )::before {
   --wall: max(0px, var(--mh-lift));
   content: '';
   position: absolute;
@@ -1569,7 +1573,7 @@
   translate: 0 calc(var(--mh-lift) * -1);
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button)
+  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] [data-mh-vol-mute])
   > svg {
   width: 16px;
   height: 16px;
@@ -1579,7 +1583,7 @@
 :root[data-mh-skin='hardware']
   :is(
     [data-mh-console-like] > [data-slot='button'][aria-pressed='true'],
-    [data-mh-np='volume'] [data-muted] > button
+    [data-mh-np='volume'] [data-muted] > [data-mh-vol-mute]
   ) {
   --mh-lift: 0px;
   --cap-lit: 0.07;
@@ -1587,7 +1591,10 @@
   --cap-shade: inset 0 2px 6px rgb(0 0 0 / 0.5);
 }
 :root[data-mh-skin='hardware']
-  :is([data-mh-console-like] > [data-slot='button'], [data-mh-np='volume'] button):active {
+  :is(
+    [data-mh-console-like] > [data-slot='button'],
+    [data-mh-np='volume'] [data-mh-vol-mute]
+  ):active {
   --mh-lift: -1px;
   --cap-lit: 0.05;
   --cap: linear-gradient(180deg, #2a2a28, #1b1b1a);
@@ -1597,14 +1604,14 @@
   [data-mh-console-like]
   > [data-slot='button'][aria-pressed='true']
   > svg,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > button > svg {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > [data-mh-vol-mute] > svg {
   color: #ff8a5c;
 }
 
 /* The legends, each with the LED its key lights. Mute's and the knob's are printed by the control
    itself (the app has no words there), so they hang under it. */
 :root[data-mh-skin='hardware'] [data-mh-console-like] > small,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after,
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after,
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider'] > div::after {
   color: var(--mh-legend, var(--muted-foreground));
   font-size: 9px;
@@ -1614,7 +1621,7 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after,
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after,
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']::after,
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider'] > div::after {
   position: absolute;
@@ -1622,18 +1629,18 @@
   translate: -50% 0;
 }
 :root[data-mh-skin='hardware'] [data-mh-console-like] > small,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after {
   padding-inline-start: 10px;
   background: radial-gradient(circle at 2.5px 50%, var(--mh-led-off) 0 2.5px, transparent 3px);
 }
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] button::after {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-mute]::after {
   content: 'Mute';
   top: calc(100% + 7px);
 }
 :root[data-mh-skin='hardware']
   [data-mh-console-like]:has(> [data-slot='button'][aria-pressed='true'])
   > small,
-:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > button::after {
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-muted] > [data-mh-vol-mute]::after {
   background: radial-gradient(
     circle at 2.5px 50%,
     var(--mh-led) 0 2.5px,
@@ -1666,7 +1673,11 @@
   /* Room for the number and the name. */
   margin-bottom: calc(var(--gap) * 2 + var(--num-h) + 14px);
   border-radius: 50%;
-  cursor: ns-resize;
+  cursor: pointer;
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']:hover::before,
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']:focus-visible::before {
+  filter: drop-shadow(0 0 2px rgb(196 42 8 / 0.35));
 }
 /* The ticks reach from 80% of the dial's radius to its edge, 1px and 2px wide there. */
 :root[data-mh-skin='hardware'] [data-mh-np='volume'] [role='slider']::before {
@@ -1727,6 +1738,38 @@
   /* The fill is sized by an inline transform, which only !important can take back. */
   transform: none !important;
   rotate: calc(var(--np-volume) * 270deg - 135deg);
+}
+/* Stacked +/- single-pointer step buttons beside the FlatKnob (WCAG 2.2 SC 2.5.7 / 2.5.8). */
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-steps] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--mh-knob, 72px);
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-step] {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--card-elevated), var(--surface-sunken));
+  color: var(--foreground);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 1px 2px rgb(0 0 0 / 0.16),
+    0 0 0 1px rgb(0 0 0 / 0.12);
+  transition:
+    transform 100ms ease,
+    box-shadow 100ms ease;
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-step]:hover {
+  color: var(--primary);
+}
+:root[data-mh-skin='hardware'] [data-mh-np='volume'] [data-mh-vol-step]:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.2),
+    0 0 0 1px rgb(0 0 0 / 0.14);
 }
 
 :root[data-mh-skin='hardware'] [data-mh-console-scrub] {
@@ -1797,8 +1840,14 @@
   font-weight: 700;
 }
 
-:root[data-mh-skin='hardware'] [data-mh-console-queue] button:is(:hover, :focus-visible) {
+:root[data-mh-skin='hardware'] [data-mh-console-queue] button:is(:focus-visible, :active) {
   background: rgb(0 0 0 / 0.1);
+}
+/* Hover only where a pointer can hover: a tap leaves :hover on the button until the next tap. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-console-queue] button:hover {
+    background: rgb(0 0 0 / 0.1);
+  }
 }
 
 :root[data-mh-skin='hardware'] [data-mh-console-queue] small {
@@ -1978,6 +2027,13 @@
   font-size: 10px;
   font-weight: 600;
 }
+/* A 320pt phone gives each key about 40px: printed with full tracking, "MANAGE" and "LISTEN" were
+   cut to "MANA…" and "LIST…". */
+@media (max-width: 359px) {
+  :root[data-mh-skin='hardware'] [data-mh-tabbar] > a {
+    letter-spacing: 0.02em;
+  }
+}
 /* The count is a number, not a printed label: no tracking, which would push "99+" into the next
    key. */
 :root[data-mh-skin='hardware'] [data-mh-tabbar] [data-mh-tab-badge] {
@@ -1999,21 +2055,23 @@
   font-size: 24px;
   line-height: 1.2;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
-/* The status lines under the hero (link, provenance) read out on a small LCD. */
+/* The status lines under the hero (link, provenance) read out on a small LCD. Keep natural
+   sentence casing and clear the 6px outer bezel halo when two readouts stack. */
 :root[data-mh-skin='hardware'] [data-mh-readout] {
   border-radius: 10px;
   background: var(--mh-lcd);
   box-shadow: var(--mh-lcd-shadow);
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
-:root[data-mh-skin='hardware'] [data-mh-readout]:hover {
-  background: var(--mh-lcd);
-  filter: brightness(1.03);
+:root[data-mh-skin='hardware'] [data-mh-readout] + [data-mh-readout] {
+  margin-top: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-readout]:hover {
+    background: var(--mh-lcd);
+    filter: brightness(1.03);
+  }
 }
 :root[data-mh-skin='hardware'] [data-mh-tray-list] {
   margin: 20px 22px 24px;
@@ -2053,32 +2111,45 @@
   background: none;
   border-top: 1px dashed var(--mh-tray-rule);
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] :is([role='button'], li) {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] :is([role='listitem'], li) {
   position: relative;
 }
 :root[data-mh-skin='hardware']
   [data-mh-tray-list]
-  :is([role='button'][aria-current='true'], li:has(> [aria-current='true'])) {
+  :is([role='listitem'], li):has([aria-current='true']) {
   --foreground: var(--mh-tray-red);
   --muted-foreground: var(--mh-tray-red);
   color: var(--mh-tray-red);
   font-weight: 700;
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:hover {
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='listitem']:has([data-row-main]:active) {
   background: var(--mh-tray-hover);
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::before,
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::after {
+@media (hover: hover) and (pointer: fine) {
+  :root[data-mh-skin='hardware'] [data-mh-tray-list] [role='listitem']:has([data-row-main]):hover {
+    background: var(--mh-tray-hover);
+  }
+}
+:root[data-mh-skin='hardware']
+  [data-mh-tray-list]
+  [role='listitem']:has([aria-current='true'])::before,
+:root[data-mh-skin='hardware']
+  [data-mh-tray-list]
+  [role='listitem']:has([aria-current='true'])::after {
   content: '—';
   position: absolute;
   top: 50%;
   translate: 0 -50%;
   color: var(--mh-tray-red);
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::before {
+:root[data-mh-skin='hardware']
+  [data-mh-tray-list]
+  [role='listitem']:has([aria-current='true'])::before {
   left: -8px;
 }
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button'][aria-current='true']::after {
+:root[data-mh-skin='hardware']
+  [data-mh-tray-list]
+  [role='listitem']:has([aria-current='true'])::after {
   right: -8px;
 }
 
@@ -2091,14 +2162,13 @@
     [data-slot='button'],
     [data-slot='filter-chip'],
     [data-slot='switch'],
-    [data-slot='segmented-control'] [role='tab'],
+    [data-slot='segmented-control'] button,
     [data-mh-readout],
     [data-mh-nav-item],
     [data-mh-tabbar] > a,
     [data-mh-tabbar-search],
-    [data-mh-tracks] [role='button'],
     [data-mh-tracks] [data-row-main],
-    [data-mh-tray-list] [role='button'],
+    [data-mh-tray-list] [data-row-main],
     [data-mh-tray-list] a,
     [data-mh-np] :is(a, button, [role='slider']),
     .mh-chrome a,
@@ -2118,7 +2188,7 @@
   outline-offset: -2px;
 }
 /* Rows sit inside a clipped tray: their ring goes inside the row, or the first row's top is cut. */
-:root[data-mh-skin='hardware'] [data-mh-tracks] :is([role='button'], [data-row-main]):focus-visible,
-:root[data-mh-skin='hardware'] [data-mh-tray-list] [role='button']:focus-visible {
+:root[data-mh-skin='hardware'] [data-mh-tracks] [data-row-main]:focus-visible,
+:root[data-mh-skin='hardware'] [data-mh-tray-list] [data-row-main]:focus-visible {
   outline-offset: -2px;
 }

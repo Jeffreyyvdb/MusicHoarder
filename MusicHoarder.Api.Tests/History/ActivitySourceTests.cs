@@ -207,6 +207,10 @@ public class ActivitySourceTests
         Fetched(2, "Only Genius", LyricsOrigin.Genius);
         Fetched(3, "Both", LyricsOrigin.Lrclib);
         Fetched(4, "Both", LyricsOrigin.Genius);
+        Fetched(6, "Only Apple", LyricsOrigin.AppleMusic);
+        Fetched(7, "Three", LyricsOrigin.AppleMusic);
+        Fetched(8, "Three", LyricsOrigin.Genius);
+        Fetched(9, "Three", LyricsOrigin.Lrclib);
         var missing = AddSong(db, 5, "Track 5", "Nothing");
         missing.MarkLyricsNotFound();
         missing.LyricsLastAttemptedAtUtc = Now.AddHours(-1);
@@ -219,6 +223,8 @@ public class ActivitySourceTests
         Assert.Equal("From LRCLIB", DetailFor("Only LRCLIB"));
         Assert.Equal("From Genius", DetailFor("Only Genius"));
         Assert.Equal("From LRCLIB and Genius", DetailFor("Both"));
+        Assert.Equal("From Apple Music", DetailFor("Only Apple"));
+        Assert.Equal("From LRCLIB, Genius and Apple Music", DetailFor("Three"));
         Assert.Equal(
             "No lyrics found for 1 track of 'Nothing'",
             Assert.Single(entries, e => e.Kind == "lyrics-missing").Headline);
@@ -528,12 +534,12 @@ public class ActivitySourceTests
     private static IngestRun NewRun(
         IngestRunStatus status, int? newTracks, int? newlyBuilt, int? newReview, string? label = null,
         int totalDiscovered = 0) => new()
-    {
-        Id = Guid.NewGuid(), OwnerUserId = Owner, SourcePath = "/src", DestinationPath = "/dest",
-        StartedAtUtc = Now.AddHours(-2), EndedAtUtc = Now.AddHours(-1), Status = status,
-        TracksDiscovered = totalDiscovered, TriggerLabel = label,
-        NewTracks = newTracks, NewlyBuilt = newlyBuilt, NewReview = newReview, NewFailed = newTracks is null ? null : 0,
-    };
+        {
+            Id = Guid.NewGuid(), OwnerUserId = Owner, SourcePath = "/src", DestinationPath = "/dest",
+            StartedAtUtc = Now.AddHours(-2), EndedAtUtc = Now.AddHours(-1), Status = status,
+            TracksDiscovered = totalDiscovered, TriggerLabel = label,
+            NewTracks = newTracks, NewlyBuilt = newlyBuilt, NewReview = newReview, NewFailed = newTracks is null ? null : 0,
+        };
 
     [Fact]
     public async Task Pipeline_ExplainsAnUpdateAndASettingsChangeFromSnapshots()
@@ -654,7 +660,8 @@ public class ActivitySourceTests
 
     private sealed class NoDedupHistory : IDedupActionHistory
     {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default)
+        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DedupActionSummary>>([]);
 
         public Task<DedupActionRevertResult> RevertAsync(
@@ -664,7 +671,8 @@ public class ActivitySourceTests
 
     private sealed class StubDedupHistory(params DedupActionSummary[] actions) : IDedupActionHistory
     {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default)
+        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DedupActionSummary>>(actions);
 
         public Task<DedupActionRevertResult> RevertAsync(

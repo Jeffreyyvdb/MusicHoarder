@@ -12,8 +12,6 @@
     coverUrl?: string | null;
     /** Second-chance image when `coverUrl` errors (e.g. artist portrait 404 → album cover). */
     fallbackUrl?: string | null;
-    /** Show the artist caption strip across the bottom of the cover. Only renders at size ≥ 176. */
-    caption?: boolean;
     /** Show subtle hover-elevation. */
     interactive?: boolean;
     /**
@@ -39,7 +37,6 @@
     corner = 6,
     coverUrl = null,
     fallbackUrl = null,
-    caption = true,
     interactive = false,
     dprCap = 2,
     eager = false,
@@ -48,9 +45,6 @@
 
   const tint = $derived(albumTint(artist || 'Unknown', title || 'Unknown'));
   const initials = $derived(computeInitials(title));
-  // Nothing a person reads goes below 11px, and 11px mono only fits a legible run of the name on a
-  // cover of 176px or more; smaller placeholders carry the initials alone.
-  const showCaption = $derived(caption && size >= 176);
 
   let primaryFailed = $state(false);
   let fallbackFailed = $state(false);
@@ -99,31 +93,19 @@
     interactive && 'transition-shadow hover:shadow-md',
     className
   )}
-  style="width: {size}px; height: {size}px; border-radius: {corner}px; background: linear-gradient(135deg, {tint.from} 0%, {tint.to} 100%);"
+  style="width: {size}px; height: {size}px; border-radius: {corner}px; background: {tint.from};"
 >
-  <div class="mh-cover-grain pointer-events-none absolute inset-0"></div>
-
   {#if !hasCover}
     <!-- Artwork, not text: aria-hidden, like the <img> (alt=""). Every place a cover sits already
          names the item beside it, and read aloud the initials leaked into those names
          ("T0 track 03 …", "MD midnight drive"). -->
     <div
       aria-hidden="true"
-      class="relative z-[2] font-bold tracking-[-0.04em] text-white/95 [text-shadow:_0_1px_2px_rgba(0,0,0,0.2)]"
+      class="relative z-[2] font-bold tracking-[-0.04em] text-white/95"
       style="font-size: {size / 3.6}px;"
     >
       {initials}
     </div>
-
-    {#if showCaption}
-      <div
-        aria-hidden="true"
-        class="absolute right-[8%] bottom-[7%] left-[8%] z-[2] truncate text-center font-mono font-medium tracking-[0.08em] text-white/75 uppercase"
-        style="font-size: {Math.max(11, size / 22)}px;"
-      >
-        {artist}
-      </div>
-    {/if}
   {/if}
 
   <!-- Top layer: fades in over the tinted tile so covers appear smoothly instead of snapping in. -->
@@ -150,12 +132,6 @@
 </div>
 
 <style>
-  .mh-cover-grain {
-    background:
-      radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.25), transparent 50%),
-      radial-gradient(circle at 70% 80%, rgba(0, 0, 0, 0.2), transparent 50%);
-  }
-
   /* Ease the cover in over the tinted tile so scrolling doesn't snap-flash each image. The hardware
      skin turns this off (app-skin.css): on iOS the fading image paints over the skin's bezel.
      The class is dropped once the fade has played: moving an element in the DOM restarts its CSS

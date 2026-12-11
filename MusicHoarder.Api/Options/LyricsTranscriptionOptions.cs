@@ -27,7 +27,7 @@ public class LyricsTranscriptionOptions
     /// <summary>API key sent as <c>Authorization: Bearer</c>. Empty disables transcription. Always from env/secret.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
-    /// <summary>Transcription model id. Must support verbose_json timestamps (e.g. <c>whisper-1</c>).</summary>
+    /// <summary>Transcription model id. Must support verbose_json timestamps (e.g. <c>whisper-large-v3</c>).</summary>
     public string Model { get; set; } = "whisper-1";
 
     /// <summary>Per-call timeout. Whole-song uploads + transcription can take a while on long tracks.</summary>
@@ -87,6 +87,9 @@ public class LyricsTranscriptionOptions
     /// </summary>
     public string LlmModel { get; set; } = "google/gemini-2.5-flash-lite";
 
+    /// <summary>True when API key and base URL are present, ignoring <see cref="Enabled"/>.</summary>
+    public bool HasCredentials => !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(BaseUrl);
+
     /// <summary>True when a key is present and the feature is enabled.</summary>
-    public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(BaseUrl);
+    public bool IsConfigured => Enabled && HasCredentials;
 }

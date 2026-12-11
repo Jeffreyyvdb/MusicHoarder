@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -16,8 +17,7 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 ///
 /// <para>
 /// Every client downloads that response whole, ten thousand rows and more, so a field there costs its
-/// name and value once per song on every cold start. The rule (CLAUDE.md, "The library is thousands of
-/// rows") is that it carries only what a list or a player reads; a single track's pane fetches the
+/// name and value once per song on every cold start. The rule is that it carries only what a list or a player reads; a single track's pane fetches the
 /// rest from <c>/songs/{id}/enrichment-detail</c> or <c>/api/tracks/{id}/lyrics</c>. A perf audit on
 /// 2026-11-15 found thirteen fields each read by one detail pane only, which had crept in one by one.
 /// This test is what stops the fourteenth: adding a key fails here until it is added to the list
@@ -184,6 +184,35 @@ public class SongsListContractTests
     }
 
     [Fact]
+    public async Task A_row_with_only_a_millisecond_duration_still_has_seconds()
+    {
+        // A song enriched from a provider that reports milliseconds and never fingerprinted (the demo
+        // library): every list reads durationSeconds, so without the fallback it showed "—".
+        await using var db = NewContext();
+        var msOnly = NewSong("/ms-only.mp3");
+        msOnly.DurationSeconds = null;
+        msOnly.DurationMs = 245_900;
+        var both = NewSong("/both.mp3");
+        both.DurationSeconds = 200;
+        both.DurationMs = 245_900;
+        var neither = NewSong("/neither.mp3");
+        neither.DurationSeconds = null;
+        neither.DurationMs = null;
+        db.Songs.AddRange(msOnly, both, neither);
+        await db.SaveChangesAsync();
+
+        var rows = Rows(await ListSongsCaller.Invoke(db))
+            .ToDictionary(r => (string)r.GetType().GetProperty("SourcePath")!.GetValue(r)!);
+
+        Assert.Equal(245, Seconds(rows["/ms-only.mp3"]));
+        Assert.Equal(200, Seconds(rows["/both.mp3"]));
+        Assert.Null(Seconds(rows["/neither.mp3"]));
+
+        static int? Seconds(object row) =>
+            (int?)row.GetType().GetProperty("DurationSeconds")!.GetValue(row);
+    }
+
+    [Fact]
     public async Task Tag_reviews_queue_gets_the_original_tags_beside_the_rows()
     {
         await using var db = NewContext();
@@ -224,7 +253,7 @@ public class SongsListContractTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db);
+        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
         using var detail = JsonDocument.Parse(await Written(result));
         var root = detail.RootElement;
 
@@ -236,6 +265,63 @@ public class SongsListContractTests
         Assert.Equal(song.IndexedAtUtc, root.GetProperty("indexedAtUtc").GetDateTime());
         Assert.Equal(song.LibraryBuiltAtUtc, root.GetProperty("libraryBuiltAtUtc").GetDateTime());
         Assert.Equal("01 kind of blue", root.GetProperty("source").GetProperty("title").GetString());
+    }
+
+    // A member's own rows are described without the host behind them, as a row shared with them is:
+    // an empty source path (clients still require the key), and no destination path at all.
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task Only_a_member_reads_their_own_rows_without_host_paths(UserRole role, bool paths)
+    {
+        await using var db = NewContext();
+        var song = RealisticSong();
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(song.OwnerUserId, "caller@test.local", role, null);
+        using var body = JsonDocument.Parse(await Written(await ListSongsCaller.Invoke(db, caller: caller)));
+        var row = body.RootElement.GetProperty("songs")[0];
+
+        Assert.Equal(paths ? song.SourcePath : "", row.GetProperty("sourcePath").GetString());
+        Assert.Equal(paths, row.TryGetProperty("destinationPath", out _));
+        Assert.True(row.GetProperty("isBuilt").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task Only_a_member_reads_a_track_detail_without_host_paths_or_raw_errors(UserRole role, bool shown)
+    {
+        await using var db = NewContext();
+        var song = RealisticSong();
+        song.EnrichmentError = "could not read /srv/music/incoming/so-what.flac";
+        song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            Provider = EnrichmentProvider.AcoustID,
+            Status = ProviderAttemptStatus.Failed,
+            Error = "fpcalc: /srv/music/incoming/so-what.flac: no such file",
+            AttemptedAtUtc = DateTime.UtcNow,
+        });
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(song.OwnerUserId, "caller@test.local", role, null);
+        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(caller));
+        var json = await Written(result);
+        using var detail = JsonDocument.Parse(json);
+        var root = detail.RootElement;
+
+        Assert.Equal(shown ? song.SourcePath : "", root.GetProperty("sourcePath").GetString());
+        Assert.Equal(shown ? song.DestinationPath : null, root.GetProperty("destinationPath").GetString());
+        Assert.Equal(shown ? song.EnrichmentError : null, root.GetProperty("enrichmentError").GetString());
+        var attempt = Assert.Single(root.GetProperty("providerAttempts").EnumerateArray());
+        Assert.Equal(shown ? "fpcalc: /srv/music/incoming/so-what.flac: no such file" : null, attempt.GetProperty("error").GetString());
+        Assert.Equal(shown, json.Contains("/srv/music", StringComparison.Ordinal));
+        // What the member's own player reads stays.
+        Assert.Equal("M. Davis", root.GetProperty("composer").GetString());
     }
 
     /// <summary>The body exactly as the result writes it to the wire.</summary>

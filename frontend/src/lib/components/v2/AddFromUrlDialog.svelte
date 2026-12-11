@@ -13,8 +13,11 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     ApiError,
+    fetchSettings,
     importTrack,
     playlistProviderLabel,
     resolveDiscoverUrl,
@@ -23,22 +26,17 @@
     type DiscoverResolveResult,
     type ImportResolveResult
   } from '#lib/api-client.ts';
-
-  let {
-    open = $bindable(false),
-    initialUrl = null
-  }: {
-    open?: boolean;
-    /** A link to start from (a Spotify or YouTube link someone sent in a chat): resolved on open. */
-    initialUrl?: string | null;
-  } = $props();
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { notifyWishlistActivity } from '#lib/wishlist-progress.ts';
 
   // One BottomSheet at every width: a bottom sheet with a grabber below md (four fields in a
   // vertically-centred box used to end up under the iOS keyboard with nowhere to scroll), a centred
-  // dialog above it. iOS sheet conventions: Cancel leading, the one prominent action — Add —
-  // trailing, and the form as inset-grouped cells with 16px fields so iOS never zooms on focus.
-  const blurb =
-    'Paste a Spotify track or YouTube video to download it — or a playlist link to keep it in sync.';
+  // dialog above it. iOS sheet conventions: Cancel leading, the one prominent action — Add /
+  // Subscribe — trailing, and the form as inset-grouped cells with 16px fields so iOS never zooms
+  // on focus.
+  const blurb = 'Paste a Spotify track, YouTube video, or playlist link.';
+
+  const admin = $derived(isAdmin(page.data.user));
 
   let url = $state('');
   let resolving = $state(false);
@@ -46,7 +44,14 @@
   let title = $state('');
   let artist = $state('');
   let album = $state('');
-  let error = $state<string | null>(null);
+  type ImportError = {
+    kind: 'editorial' | 'generic';
+    message: string;
+    field: 'url' | 'title' | null;
+  };
+
+  let error = $state<ImportError | null>(null);
+  const errorId = $props.id();
   let submitting = $state(false);
   let done = $state<string | null>(null);
   let downloadVideo = $state(false);
@@ -54,10 +59,15 @@
   // A pasted playlist link resolves to a playlist to subscribe to rather than a track to add.
   let playlist = $state<DiscoverResolveResult | null>(null);
   let subscribing = $state(false);
+  // Deploy-time switch: whether subscribing also auto-downloads. null until settings load.
+  let downloadsEnabled = $state<boolean | null>(null);
+  let settingsLoaded = false;
+  // A Spotify playlist is read through the library owner's Spotify account, so only an admin may subscribe to one.
+  const spotifyBlocked = $derived(!admin && playlist?.provider === 'spotify');
 
-  // Clear transient state whenever the sheet closes so it reopens fresh. Depends only on `open`.
+  // Clear transient state whenever the sheet closes so it reopens fresh.
   $effect(() => {
-    if (!open) {
+    if (!addLinkDialog.isOpen) {
       url = '';
       resolved = null;
       title = '';
@@ -69,19 +79,44 @@
       submitting = false;
       playlist = null;
       subscribing = false;
+      return;
+    }
+
+    if (!settingsLoaded) {
+      settingsLoaded = true;
+      void (async () => {
+        try {
+          downloadsEnabled = (await fetchSettings()).downloads.enabled;
+        } catch {
+          // Non-fatal — fall back to wishlist wording.
+        }
+      })();
     }
   });
 
   // Opened with a link in hand: fill it in and look it up at once, as if it had been pasted.
   $effect(() => {
-    if (!open || !initialUrl) return;
-    const link = initialUrl;
+    const seq = addLinkDialog.seq;
+    const link = addLinkDialog.initialUrl;
+    if (!addLinkDialog.isOpen || !link) return;
+    void seq;
     // Untracked: the lookup reads the field, and typing in it must not start this again.
     untrack(() => {
       url = link;
       void onResolve();
     });
   });
+
+  function toResolveError(err: unknown, fallback: string): ImportError {
+    if (err instanceof ApiError && err.code === 'spotify_editorial_blocked') {
+      return { kind: 'editorial', message: err.message, field: 'url' };
+    }
+    return {
+      kind: 'generic',
+      message: err instanceof Error ? err.message : fallback,
+      field: 'url'
+    };
+  }
 
   async function onResolve() {
     const u = url.trim();
@@ -104,14 +139,14 @@
       downloadVideo = r.source === 'youtube';
     } catch (err) {
       if (err instanceof ApiError && err.code === 'playlist_link') {
-        // Not one track: offer to keep the playlist in sync, the way Discover's "Add link" does.
+        // Not one track: offer to keep the playlist in sync.
         try {
           playlist = await resolveDiscoverUrl(u);
         } catch (inner) {
-          error = inner instanceof Error ? inner.message : 'Could not read that playlist.';
+          error = toResolveError(inner, 'Could not read that playlist.');
         }
       } else {
-        error = err instanceof Error ? err.message : 'Could not resolve that link.';
+        error = toResolveError(err, 'Could not resolve that link.');
       }
     } finally {
       resolving = false;
@@ -124,14 +159,24 @@
     subscribing = true;
     error = null;
     try {
-      await subscribeToResolvedPlaylist(p);
+      const res = await subscribeToResolvedPlaylist(p);
+      notifyWishlistActivity();
       playlist = { ...p, subscribed: true };
+      addLinkDialog.onPlaylistSubscribed?.(p, res);
       done =
         p.provider === 'youtube'
-          ? `Subscribed to “${p.title}”. Its videos go on your wishlist as they are read.`
-          : `Subscribed to “${p.title}”. Its tracks go on your wishlist as they are read.`;
+          ? `Subscribed to “${p.title}”. Its videos go on your wishlist${
+              downloadsEnabled ? ' and download automatically' : ' as they are read'
+            }.`
+          : `Subscribed to “${p.title}”. Its tracks go on your wishlist${
+              downloadsEnabled ? ' and download automatically' : ' as they are read'
+            }.`;
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Could not subscribe to the playlist.';
+      error = {
+        kind: 'generic',
+        message: err instanceof Error ? err.message : 'Could not subscribe to the playlist.',
+        field: null
+      };
     } finally {
       subscribing = false;
     }
@@ -141,7 +186,7 @@
     const r = resolved;
     if (!r) return;
     if (!title.trim()) {
-      error = 'A title is required.';
+      error = { kind: 'generic', message: 'A title is required.', field: 'title' };
       return;
     }
     submitting = true;
@@ -157,11 +202,12 @@
         spotifyTrackId: r.spotifyTrackId,
         isrc: r.isrc,
         sourceUrl: r.sourceUrl,
-        downloadMusicVideo: downloadVideo
+        downloadMusicVideo: admin ? downloadVideo : false
       });
       done = res.jobStarted
         ? 'Downloading now — it’ll appear in your library once processed.'
         : 'Queued — it’ll download on the next sweep.';
+      notifyWishlistActivity();
       // Reset the preview so another link starts clean.
       resolved = null;
       url = '';
@@ -169,7 +215,11 @@
       artist = '';
       album = '';
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Could not queue the download.';
+      error = {
+        kind: 'generic',
+        message: err instanceof Error ? err.message : 'Could not queue the download.',
+        field: null
+      };
     } finally {
       submitting = false;
     }
@@ -193,7 +243,8 @@
   const duration = $derived(resolved ? formatDuration(resolved.durationMs) : null);
   const canAdd = $derived(resolved != null && !submitting && title.trim().length > 0);
 
-  // A borderless field that fills its cell, as in an iOS form; the caret is its focus indicator.
+  // A borderless field that fills its cell, as in an iOS form; the enclosing GroupedList.Row draws
+  // the inset focus-visible and invalid rings.
   const cellInput =
     'placeholder:text-muted-foreground text-body min-w-0 flex-1 bg-transparent py-2.5 focus-visible:outline-hidden disabled:opacity-50 md:py-1.5 md:text-sm';
   const cellLabel = 'text-body w-16 shrink-0 md:text-sm';
@@ -201,9 +252,16 @@
 
 {#snippet status()}
   {#if error}
-    <span role="alert" class="text-destructive-text flex items-start gap-1.5">
+    <span id={errorId} role="alert" class="text-destructive-text flex items-start gap-1.5">
       <AlertTriangle class="mt-px size-4 shrink-0" />
-      <span>{error}</span>
+      {#if error.kind === 'editorial'}
+        <span class="min-w-0 flex-1">
+          <span class="block font-medium">Spotify won't let this app read that playlist.</span>
+          <span class="mt-0.5 block">{error.message}</span>
+        </span>
+      {:else}
+        <span>{error.message}</span>
+      {/if}
     </span>
   {:else if done}
     <span role="status" class="text-foreground flex items-start gap-1.5">
@@ -214,7 +272,7 @@
 {/snippet}
 
 <BottomSheet.Root
-  bind:open
+  bind:open={addLinkDialog.isOpen}
   title="Add from link"
   description={blurb}
   onOpenAutoFocus={(e) => {
@@ -224,7 +282,7 @@
   }}
 >
   {#snippet leading()}
-    <BottomSheet.Action onclick={() => (open = false)}
+    <BottomSheet.Action onclick={() => addLinkDialog.close()}
       >{done ? 'Close' : 'Cancel'}</BottomSheet.Action
     >
   {/snippet}
@@ -233,7 +291,7 @@
       <BottomSheet.Action
         prominent
         onclick={onSubscribe}
-        disabled={subscribing || playlist.subscribed}
+        disabled={subscribing || playlist.subscribed || spotifyBlocked}
       >
         {#if subscribing}
           <Loader2 class="size-4 animate-spin" /> Subscribing…
@@ -266,10 +324,12 @@
             spellcheck={false}
             enterkeyhint="go"
             class={cellInput}
-            placeholder="Spotify or YouTube link"
+            placeholder="Spotify, Deezer, or YouTube link"
             onkeydown={onKeydown}
             disabled={resolving}
-            aria-label="Track link"
+            aria-label="Track or playlist link"
+            aria-invalid={error?.field === 'url' || undefined}
+            aria-describedby={error?.field === 'url' ? errorId : undefined}
           />
           <BottomSheet.Action
             onclick={onResolve}
@@ -278,9 +338,9 @@
           >
             {#if resolving}
               <Loader2 class="size-4 animate-spin" />
-              <span class="sr-only">Resolving…</span>
+              <span class="sr-only">Finding…</span>
             {:else}
-              Resolve
+              Find
             {/if}
           </BottomSheet.Action>
         </span>
@@ -291,9 +351,15 @@
       {@const p = playlist}
       <GroupedList.Section
         header="Playlist"
-        footer={p.provider === 'youtube'
-          ? 'Every video on it — and each one you add to it later — goes on your wishlist, to download with its music video.'
-          : 'Every track on it — and each one added to it later — goes on your wishlist, to download.'}
+        footer={spotifyBlocked
+          ? 'Only the library owner can subscribe to a Spotify playlist. Find it under Discover instead if it is in the archive, or paste a Spotify track link.'
+          : downloadsEnabled
+            ? p.provider === 'youtube' && admin
+              ? 'Every video on it — and each one you add to it later — goes on your wishlist and downloads automatically, with its music video.'
+              : 'Every track on it — and each one added to it later — goes on your wishlist and downloads automatically.'
+            : p.provider === 'youtube' && admin
+              ? 'Every video on it — and each one you add to it later — goes on your wishlist, to download with its music video.'
+              : 'Every track on it — and each one added to it later — goes on your wishlist, to download.'}
       >
         <GroupedList.Row>
           {#snippet leading()}
@@ -371,6 +437,8 @@
               disabled={submitting}
               autocorrect="off"
               spellcheck={false}
+              aria-invalid={error?.field === 'title' || undefined}
+              aria-describedby={error?.field === 'title' ? errorId : undefined}
             />
           </span>
         </GroupedList.Row>
@@ -403,21 +471,23 @@
         </GroupedList.Row>
       </GroupedList.Section>
 
-      <GroupedList.Section>
-        <GroupedList.Row
-          label="Also download the music video"
-          sublabel="Plays muted behind the full-screen player, synced to the song."
-        >
-          {#snippet trailing()}
-            <Switch
-              checked={downloadVideo}
-              onCheckedChange={(v: boolean) => (downloadVideo = v)}
-              disabled={submitting}
-              aria-label="Also download the music video"
-            />
-          {/snippet}
-        </GroupedList.Row>
-      </GroupedList.Section>
+      {#if admin}
+        <GroupedList.Section>
+          <GroupedList.Row
+            label="Also download the music video"
+            sublabel="Plays muted behind the full-screen player, synced to the song."
+          >
+            {#snippet trailing()}
+              <Switch
+                checked={downloadVideo}
+                onCheckedChange={(v: boolean) => (downloadVideo = v)}
+                disabled={submitting}
+                aria-label="Also download the music video"
+              />
+            {/snippet}
+          </GroupedList.Row>
+        </GroupedList.Section>
+      {/if}
     {/if}
   </div>
 </BottomSheet.Root>

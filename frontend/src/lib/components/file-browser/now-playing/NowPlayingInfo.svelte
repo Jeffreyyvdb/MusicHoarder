@@ -1,18 +1,10 @@
 <script lang="ts">
-  import {
-    AlertCircle,
-    Check,
-    Copy,
-    History,
-    LibraryBig,
-    Loader2,
-    Search,
-    Sparkles
-  } from '@lucide/svelte';
+  import { Check, Copy, History, LibraryBig, Loader2, Search, Sparkles } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.ts';
-  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import SourceRow from '#lib/components/file-browser/SourceRow.svelte';
   import ActionSheet from './ActionSheet.svelte';
   import {
@@ -47,6 +39,7 @@
   import { acoustIdSourceConnected, lrclibSourceConnected } from '#lib/source-connection.ts';
   import { cn } from '#lib/utils.ts';
   import { PROVENANCE_ICON, seedSublabel } from '#lib/provenance.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import type { LyricsStatus } from '#lib/types.ts';
 
@@ -101,6 +94,7 @@
     timelineHref
   }: Props = $props();
 
+  const tabIdPrefix = $props.id();
   let chosenSection = $state<Section>('details');
   // Members and Demo get Details only — no control, as a single segment would be.
   const section = $derived<Section>(isOwner ? chosenSection : 'details');
@@ -159,6 +153,17 @@
   );
 
   $effect(() => {
+    void loadSection;
+    failedFor = null;
+  });
+
+  function retryEnrichmentDetail() {
+    if (detailLoading || !loadSection) return;
+    failedFor = null;
+    void loadEnrichmentDetail(song.id, loadSection);
+  }
+
+  $effect(() => {
     if (!wantsDetail || !loadSection || detailLoading || loadedSongId === song.id) return;
     if (failedFor?.id === song.id && failedFor.section === loadSection) return;
     void loadEnrichmentDetail(song.id, loadSection);
@@ -180,12 +185,16 @@
       })
       .catch(() => {
         // Best-effort: Details simply goes without the section.
+        if (!cancelled) provenance = { songId: id, group: null };
       });
     return () => {
       cancelled = true;
     };
   });
   const provenanceGroup = $derived(provenance?.songId === song.id ? provenance.group : null);
+  // Every song of your own has a reason, so its section is held open while the answer loads:
+  // drawn on arrival, it pushed Release, Identifiers and File down under the pointer.
+  const provenancePending = $derived(!songsStore.grantorOf(song) && provenance?.songId !== song.id);
   const provenanceTrack = $derived(provenanceGroup?.tracks[0] ?? null);
 
   // ── Soulseek quality upgrade ────────────────────────────────────────────────
@@ -242,12 +251,20 @@
     if (upgradeRequesting || !song) return;
     upgradeRequesting = true;
     upgradeError = null;
+    liveAnnouncer.announce('Searching for better quality…', {
+      politeness: 'polite',
+      channel: 'now-playing-upgrade'
+    });
     try {
       await soulseek.requestUpgrade({ songId: song.id });
       loadedSongId = null; // force a refetch so the button reflects the new active state
       await loadEnrichmentDetail(song.id, section);
     } catch (err) {
       upgradeError = err instanceof Error ? err.message : 'Failed to queue upgrade';
+      liveAnnouncer.announce(upgradeError, {
+        politeness: 'assertive',
+        channel: 'now-playing-upgrade'
+      });
     } finally {
       upgradeRequesting = false;
     }
@@ -263,9 +280,16 @@
     try {
       await copyQualitySongDossier(song.id);
       copied = true;
+      liveAnnouncer.announce('Dossier copied.', {
+        politeness: 'polite',
+        channel: 'now-playing-copy'
+      });
       setTimeout(() => (copied = false), 1500);
     } catch {
-      // keep the panel quiet; failure leaves the icon unchanged
+      liveAnnouncer.announce('Failed to copy dossier.', {
+        politeness: 'assertive',
+        channel: 'now-playing-copy'
+      });
     }
   }
 
@@ -286,12 +310,25 @@
 
   async function handleGradeNow() {
     gradeBusy = true;
+    liveAnnouncer.announce(quality?.graded ? 'Re-grading track…' : 'Grading track…', {
+      politeness: 'polite',
+      channel: 'now-playing-grade'
+    });
     try {
       await gradeSong(song.id);
       quality = await fetchSongQualityGrade(song.id);
       qualityLoadedId = song.id;
+      liveAnnouncer.announce(
+        quality?.graded
+          ? `Graded ${quality.verdict}, score ${quality.score}.`
+          : 'Grading complete.',
+        { politeness: 'polite', channel: 'now-playing-grade' }
+      );
     } catch {
-      // surfaced via the unchanged grade card; keep the panel quiet
+      liveAnnouncer.announce('Failed to grade track.', {
+        politeness: 'assertive',
+        channel: 'now-playing-grade'
+      });
     } finally {
       gradeBusy = false;
     }
@@ -329,14 +366,26 @@
   async function handleResetEnrichment() {
     resetState = 'loading';
     resetError = null;
+    liveAnnouncer.announce('Resetting metadata…', {
+      politeness: 'polite',
+      channel: 'now-playing-reset'
+    });
     try {
       await resetSongEnrichment(song.id);
       resetState = 'success';
+      liveAnnouncer.announce('Metadata reset.', {
+        politeness: 'polite',
+        channel: 'now-playing-reset'
+      });
       onResetEnrichment?.();
       setTimeout(() => (resetState = 'idle'), 3000);
     } catch (err) {
       resetState = 'error';
       resetError = err instanceof Error ? err.message : 'Failed to reset enrichment';
+      liveAnnouncer.announce(resetError, {
+        politeness: 'assertive',
+        channel: 'now-playing-reset'
+      });
       setTimeout(() => {
         resetState = 'idle';
         resetError = null;
@@ -348,12 +397,20 @@
     enrichState = 'loading';
     enrichError = null;
     enrichOutcome = null;
+    liveAnnouncer.announce(inLibrary ? 'Updating in library…' : 'Adding to library…', {
+      politeness: 'polite',
+      channel: 'now-playing-enrich'
+    });
     try {
       // reset=true gives a clean re-run from scratch and returns the exact outcome —
       // works even when the automatic pipeline is disabled.
       const result = await enrichSong(song.id, true);
       enrichState = 'success';
       enrichOutcome = result.outcome;
+      liveAnnouncer.announce(result.outcome || 'Done.', {
+        politeness: 'polite',
+        channel: 'now-playing-enrich'
+      });
       onResetEnrichment?.();
       setTimeout(() => {
         enrichState = 'idle';
@@ -362,6 +419,10 @@
     } catch (err) {
       enrichState = 'error';
       enrichError = err instanceof Error ? err.message : 'Failed to enrich song';
+      liveAnnouncer.announce(enrichError, {
+        politeness: 'assertive',
+        channel: 'now-playing-enrich'
+      });
       setTimeout(() => {
         enrichState = 'idle';
         enrichError = null;
@@ -377,7 +438,7 @@
   const enrichmentNormalized = $derived(mapEnrichmentStatus(song.enrichmentStatus));
 
   // The Metadata tab's "Status" row reads its value straight off the domain vocabulary
-  // (Pending/Matched/NeedsReview/Failed — see CLAUDE.md's pipeline architecture), not the
+  // (Pending/Matched/NeedsReview/Failed, the backend's EnrichmentStatus), not the
   // raw normalized code, which a viewer would otherwise see verbatim as e.g. "needsreview".
   const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
     pending: 'Pending',
@@ -511,6 +572,15 @@
       });
     }
 
+    if (lyricsOrigin === 'apple-music') {
+      sources.push({
+        key: 'apple-music-lyrics',
+        name: 'Apple Music (Lyrics)',
+        connected: true,
+        url: lyricsSourceUrl('apple-music', null, trackArtist, trackTitle)
+      });
+    }
+
     if (attemptByProvider.has('Tracker')) {
       sources.push({
         key: 'tracker',
@@ -531,6 +601,20 @@
     value: string | null | undefined,
     extra: Partial<Row> = {}
   ): Row[] => (value && value.trim() ? [{ label, value: value.trim(), ...extra }] : []);
+  // The detail request that fills composer, copyright, catalog number and barcode is still out:
+  // its rows hold their place ("…") rather than appear when it lands and push the sections below
+  // down. Only a field the answer leaves empty then goes.
+  const detailPending = $derived(
+    !songsStore.grantorOf(song) && loadedSongId !== song.id && failedFor?.id !== song.id
+  );
+  const fromDetail = (
+    label: string,
+    value: string | null | undefined,
+    extra: Partial<Row> = {}
+  ): Row[] => {
+    const row = present(label, value, extra);
+    return row.length === 0 && detailPending ? [{ label, value: '…' }] : row;
+  };
 
   const songRows = $derived<Row[]>([
     { label: 'Title', value: trackTitle },
@@ -540,13 +624,13 @@
     { label: 'Year', value: album.year != null ? String(album.year) : '—' },
     ...present('Release date', song.releaseDate ? formatReleaseDate(song.releaseDate) : null),
     { label: 'Genre', value: song.genre ?? album.genre ?? '—' },
-    ...present('Composer', songDetail?.composer)
+    ...fromDetail('Composer', songDetail?.composer)
   ]);
   const releaseRows = $derived<Row[]>([
     ...present('Label', song.label ?? album.label),
-    ...present('Catalog number', songDetail?.catalogNumber ?? album.catalogNumber),
-    ...present('Barcode', songDetail?.upc ?? album.upc, { copy: true }),
-    ...present('Copyright', songDetail?.copyright)
+    ...fromDetail('Catalog number', songDetail?.catalogNumber ?? album.catalogNumber),
+    ...fromDetail('Barcode', songDetail?.upc ?? album.upc, { copy: true }),
+    ...fromDetail('Copyright', songDetail?.copyright)
   ]);
   // Identifiers are what people copy into MusicBrainz/AcoustID: mono, and a tap copies them.
   const identifierRows = $derived<Row[]>([
@@ -639,12 +723,26 @@
 <!-- The section control sits above the scroller rather than sticking inside it: there is no page
      colour behind it to scroll rows under, only the cover wash. The mask fades rows out at the
      edges, like the lyrics. -->
+{#snippet provenanceFooterPlaceholder()}
+  <span
+    aria-hidden="true"
+    class="bg-muted inline-block h-[0.75em] w-3/5 animate-pulse rounded-full align-middle"
+  ></span>
+{/snippet}
+
 {#if isOwner}
   <div class="mx-auto w-full max-w-2xl shrink-0 px-4 pt-1 pb-3 md:px-4 lg:px-0">
-    <SegmentedControl items={sectionItems} bind:value={chosenSection} label="Song information" />
+    <SegmentedControl
+      items={sectionItems}
+      bind:value={chosenSection}
+      label="Song information"
+      role="tablist"
+      idPrefix={tabIdPrefix}
+    />
   </div>
 {/if}
 <div
+  {...isOwner ? tabpanelProps(tabIdPrefix, section) : {}}
   class="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,#000_12px,#000_calc(100%-24px),transparent)] pt-2 pb-6"
 >
   <div class="mx-auto flex w-full max-w-2xl flex-col gap-6 md:px-4 lg:px-0">
@@ -669,6 +767,10 @@
             />
           {/each}
         </GroupedList.Section>
+      {:else if provenancePending}
+        <GroupedList.Section header="How it got here" footer={provenanceFooterPlaceholder}>
+          <GroupedList.Row label="Loading…" />
+        </GroupedList.Section>
       {/if}
       {#if releaseRows.length}
         <GroupedList.Section header="Release">{@render rows(releaseRows)}</GroupedList.Section>
@@ -684,7 +786,7 @@
         </GroupedList.Section>
       {/if}
     {:else if section === 'fingerprint'}
-      <GroupedList.Section header="AcoustID · Chromaprint v1.5">
+      <GroupedList.Section header="Audio fingerprint">
         <GroupedList.Row label="Match confidence">
           {#snippet trailing()}
             <span class="text-title-2 tabular-nums">
@@ -696,7 +798,7 @@
           <div class="bg-muted flex h-16 items-end gap-[2px] rounded-lg p-1.5" aria-hidden="true">
             {#each fingerprintBars(fingerprint) as h, i (i)}
               <div
-                class="from-primary to-primary/40 flex-1 rounded-[1px] bg-gradient-to-t"
+                class="bg-primary flex-1 rounded-[1px]"
                 style="height: {h}%; min-height: 2px;"
               ></div>
             {/each}
@@ -732,12 +834,14 @@
               />{/snippet}
           </GroupedList.Row>
         {:else if detailError}
-          <GroupedList.Row>
-            <span class="text-body text-destructive-text flex items-center gap-2 md:text-sm">
-              <AlertCircle class="size-4 shrink-0" />
-              {detailError}
-            </span>
-          </GroupedList.Row>
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn't load provider attempts"
+            detail={detailError}
+            onRetry={retryEnrichmentDetail}
+            retrying={detailLoading}
+          />
         {:else if !attemptRows.length}
           <GroupedList.Row label="No provider attempts yet" />
         {:else}
@@ -828,7 +932,10 @@
             >{quality?.graded ? 'Re-grade' : 'Grade now'}</span
           >
           {#snippet trailing()}
-            {#if gradeBusy}<Loader2 class="text-muted-foreground size-4 animate-spin" />{/if}
+            {#if gradeBusy}<Loader2
+                class="text-muted-foreground size-4 animate-spin"
+                aria-hidden="true"
+              />{/if}
           {/snippet}
         </GroupedList.Row>
         <GroupedList.Row onclick={handleCopyDossier} icon={copied ? Check : Copy}>
@@ -876,9 +983,9 @@
           {/if}
           {#snippet trailing()}
             {#if enrichState === 'loading'}
-              <Loader2 class="text-muted-foreground size-4 animate-spin" />
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
             {:else if enrichState === 'success'}
-              <Check class="text-primary size-4" />
+              <Check class="text-primary size-4" aria-hidden="true" />
             {/if}
           {/snippet}
         </GroupedList.Row>
@@ -893,7 +1000,7 @@
             >
             {#snippet trailing()}
               {#if upgradeRequesting || enrichmentDetail?.upgrade?.active}
-                <Loader2 class="text-muted-foreground size-4 animate-spin" />
+                <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
               {/if}
             {/snippet}
           </GroupedList.Row>
@@ -901,7 +1008,7 @@
       </GroupedList.Section>
 
       <GroupedList.Section
-        footer={resetError ?? 'Clears matches and lyrics; re-enrichment runs automatically.'}
+        footer={resetError ?? 'Clears matches and lyrics so the track is matched again.'}
       >
         <GroupedList.Row
           onclick={() => (confirmResetOpen = true)}
@@ -917,9 +1024,9 @@
         >
           {#snippet trailing()}
             {#if resetState === 'loading'}
-              <Loader2 class="text-muted-foreground size-4 animate-spin" />
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
             {:else if resetState === 'success'}
-              <Check class="text-primary size-4" />
+              <Check class="text-primary size-4" aria-hidden="true" />
             {/if}
           {/snippet}
         </GroupedList.Row>
@@ -932,7 +1039,7 @@
 <ActionSheet
   bind:open={confirmResetOpen}
   title="Reset metadata?"
-  description={`Clears the matches and lyrics for “${trackTitle}”. Re-enrichment runs automatically.`}
+  description={`Clears the matches and lyrics for “${trackTitle}” so it is matched again.`}
   actions={[
     { label: 'Reset metadata', destructive: true, onAction: () => void handleResetEnrichment() }
   ]}

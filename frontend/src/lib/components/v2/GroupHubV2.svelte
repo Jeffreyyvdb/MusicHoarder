@@ -5,13 +5,14 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import AddFromUrlDialog from '#lib/components/v2/AddFromUrlDialog.svelte';
-  import { navGroupsFor, type NavGroupId, type NavItem } from '#lib/nav.ts';
+  import { navGroupsFor, type ManageHubSection, type NavGroupId, type NavItem } from '#lib/nav.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
 
   // A group's hub: the root of its tab on a phone — a grouped list of the group's pages, the iOS
   // Settings / Music Library pattern — and, for Add and Manage, a page of its own on a desktop
@@ -28,7 +29,10 @@
   // navGroupsFor, not NAV_GROUPS: the demo account's nav leaves out a few pages (DEMO_HIDDEN_ITEMS).
   const navGroup = $derived(navGroupsFor(page.data.user).find((g) => g.id === group));
   const admin = $derived(isAdmin(page.data.user));
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  const canRequest = $derived(canRequestMusic(page.data.user));
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
 
   function items(ids: readonly string[]): NavItem[] {
     return (navGroup?.items ?? []).filter((item) => ids.includes(item.id));
@@ -86,24 +90,25 @@
     if (group === 'inbox' && admin) void refreshInboxNameCounts();
   });
 
-  // ── Add ───────────────────────────────────────────────────────────────────
-  let addOpen = $state(false);
-
   // ── Manage ────────────────────────────────────────────────────────────────
-  const MANAGE_SECTIONS: Section[] = [
-    { ids: ['pipeline'] },
-    { header: 'Library', ids: ['folders', 'quality', 'album-quality', 'grader-trial'] },
-    { header: 'Insights', ids: ['performance', 'stats', 'history'] },
-    { header: 'Sharing', ids: ['shares'] },
-    { ids: ['settings'] }
+  // Driven by each Manage item's explicit `hubSection` in $lib/nav so new routes cannot land in an
+  // untitled fallback block.
+  const MANAGE_SECTION_ORDER: readonly { key: ManageHubSection; header?: string }[] = [
+    { key: 'pipeline' },
+    { key: 'library', header: 'Library' },
+    { key: 'activity', header: 'Activity' },
+    { key: 'sharing', header: 'Export & Sharing' },
+    { key: 'settings' }
   ];
   const manageSections = $derived.by(() => {
-    const sections = sectionsFor(MANAGE_SECTIONS);
-    // Unplaced items go before the Settings section, which closes the list with Storage and the
-    // footer.
-    if (sections.length > MANAGE_SECTIONS.length) {
-      const unplaced = sections.pop()!;
-      sections.splice(sections.length - 1, 0, unplaced);
+    const allItems = navGroup?.items ?? [];
+    const sections = MANAGE_SECTION_ORDER.map((spec) => ({
+      header: spec.header,
+      rows: allItems.filter((item) => item.hubSection === spec.key)
+    }));
+    const unplaced = allItems.filter((item) => !item.hubSection);
+    if (unplaced.length > 0) {
+      sections.splice(sections.length - 1, 0, { header: undefined, rows: unplaced });
     }
     return sections;
   });
@@ -172,11 +177,9 @@
             {/if}
           {/each}
         {:else if group === 'add'}
-          {#if admin}
-            <GroupedList.Section
-              footer="Paste a Spotify track or YouTube video to download it into your library — or a playlist link to keep it in sync."
-            >
-              <GroupedList.Row icon={Link} onclick={() => (addOpen = true)}>
+          {#if canRequest}
+            <GroupedList.Section footer="Paste a Spotify track, YouTube video, or playlist link.">
+              <GroupedList.Row icon={Link} onclick={() => addLinkDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Add from link…</span>
               </GroupedList.Row>
             </GroupedList.Section>
@@ -247,8 +250,4 @@
       </div>
     </ScrollArea>
   </div>
-
-  {#if group === 'add' && admin}
-    <AddFromUrlDialog bind:open={addOpen} />
-  {/if}
 {/if}

@@ -44,6 +44,28 @@ public class MusicVideoEndpointsTests
         FetchedAtUtc = DateTime.UtcNow,
     };
 
+    // yt-dlp's stderr embeds host paths: only the host's own side reads it, never a member.
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task GetVideoInfo_ShowsTheFetchErrorOnlyToANonMember(UserRole role, bool shown)
+    {
+        await using var db = NewContext();
+        db.Songs.Add(Song(1));
+        var failed = ReadyVideo(1);
+        failed.Status = MusicVideoStatus.Failed;
+        failed.LastError = "ERROR: unable to write /srv/music/videos/clip.mp4";
+        db.SongMusicVideos.Add(failed);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(Owner, "caller@test.local", role, null);
+        var result = await MusicVideoEndpoints.GetVideoInfo(1, db, TestLibraryScope.For(caller), default);
+
+        var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoInfoDto>>(result);
+        Assert.Equal(shown ? failed.LastError : null, ok.Value!.LastError);
+    }
+
     [Fact]
     public async Task GetVideoInfo_NoRow_Returns404()
     {
@@ -164,6 +186,23 @@ public class MusicVideoEndpointsTests
     }
 
     [Fact]
+    public async Task FetchVideo_AnotherAccountsSong_Returns404AndQueuesNothing()
+    {
+        await using var db = NewContext();
+        var song = Song(1);
+        song.OwnerUserId = TestUsers.FriendId;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var channel = new MusicVideoChannel();
+        var result = await MusicVideoEndpoints.FetchVideo(1, null, db, channel, default);
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.False(await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync());
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    [Fact]
     public async Task FetchVideo_InvalidUrl_Returns400()
     {
         await using var db = NewContext();
@@ -265,6 +304,43 @@ public class MusicVideoEndpointsTests
         Assert.Equal("Unaligned", ok.Value.SyncSource);
         Assert.True(channel.Reader.TryRead(out var work));
         Assert.Equal(new MusicVideoWorkItem(1, MusicVideoWorkKind.Align), work);
+    }
+
+    [Fact]
+    public async Task SetVideoOffset_ResetToAuto_AnotherAccountsSong_Returns409AndKeepsTheOffset()
+    {
+        await using var db = NewContext();
+        var song = Song(1);
+        song.OwnerUserId = TestUsers.FriendId;
+        db.Songs.Add(song);
+        db.SongMusicVideos.Add(ReadyVideo(1, offsetMs: 1800));
+        await db.SaveChangesAsync();
+
+        var channel = new MusicVideoChannel();
+        var result = await MusicVideoEndpoints.SetVideoOffset(
+            1, new MusicVideoEndpoints.SetOffsetRequest(null, true), db, channel, default);
+
+        Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal(1800, (await db.SongMusicVideos.SingleAsync()).SyncOffsetMs);
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task GetVideoCandidates_and_ProbeVideoCandidate_return_404_for_another_accounts_song()
+    {
+        await using var db = NewContext();
+        var song = Song(1);
+        song.OwnerUserId = TestUsers.FriendId;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var listResult = await MusicVideoEndpoints.GetVideoCandidates(
+            1, refresh: true, db, cache: null!, Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions()), default);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)listResult).StatusCode);
+
+        var probeResult = await MusicVideoEndpoints.ProbeVideoCandidate(
+            1, "dQw4w9WgXcQ", db, probe: null!, cache: null!, default);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)probeResult).StatusCode);
     }
 
     [Fact]

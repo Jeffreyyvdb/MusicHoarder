@@ -4,7 +4,7 @@
 // forced colors, and — signed in as the demo account — one <main> and only native progress bars on
 // the app pages, with no CSP violations or script errors anywhere.
 //
-//   node src/web/preview-checks.ts https://pr-123.preview.example.com
+//   node src/web/preview-checks.ts https://pr-123-preview.example.com
 //
 // Prints one PASS/FAIL line per check and exits 1 when any fails. Runs under Node (like run.ts),
 // since Playwright loses its browser pipe under Bun. Chromium: PERF_CHROMIUM, else the one
@@ -263,6 +263,13 @@ for (const forcedColors of ['none', 'active'] as const) {
       progress: document.querySelectorAll('progress').length,
     }))
     check(`${path}: one <main>, no hand-made progress bars`, info.mains === 1 && info.handMadeBars === 0, JSON.stringify(info))
+  }
+  {
+    // The instance's keys are admin-only: the demo, which any visitor can open, is folded away from them.
+    await page.goto(base + '/settings?tab=instance', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(500)
+    const leaked = await page.getByText('Keys and integrations').count()
+    check('demo: Settings hides Keys and integrations', leaked === 0 && !page.url().includes('tab=instance'), page.url())
   }
   {
     type Reachable = { controls: string[]; heads: string[] }

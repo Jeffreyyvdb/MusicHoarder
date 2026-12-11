@@ -3,7 +3,7 @@
 # Dokploy's built-in Preview Deployments don't support Docker Compose apps
 # (https://github.com/Dokploy/dokploy/issues/2028), and MusicHoarder is a 3-service compose stack,
 # so we provision our own: build pr-<n> images, then spin up an *isolated* full compose stack
-# (postgres + api + frontend) on Dokploy reachable at https://pr-<n>.<PREVIEW_BASE_DOMAIN>.
+# (postgres + api + frontend) on Dokploy reachable at https://pr-<n>-<PREVIEW_BASE_DOMAIN>.
 # Torn down when the PR closes, merged or not, whether its last deploy worked or not: teardown
 # deletes the compose and then everything on the host named after it, including the isolated
 # network Dokploy never removes itself. pr-preview-cleanup.yml catches anything this misses.
@@ -34,16 +34,18 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
-  pull-requests: write
 
 env:
   IMAGE_BASE: ghcr.io/${{ github.repository_owner }}/musichoarder
 
 jobs:
-  build-and-deploy:
-    name: Build images + deploy preview
+  # Runs without checking out any repository code so untrusted PR contents can never read
+  # Dokploy secrets or execute before PR number validation.
+  preflight:
+    name: Preflight & validate PR
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
     # Skip on PR close (that's the teardown job). Run for manual dispatch, or for non-close PR
     # events whose head branch lives in THIS repo (not a fork). workflow_dispatch is an unguarded
     # escape hatch by design — only users with write access can trigger it, so a maintainer
@@ -52,10 +54,31 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.action != 'closed' &&
        github.event.pull_request.head.repo.full_name == github.repository)
+    outputs:
+      configured: ${{ steps.pre.outputs.configured }}
+      pr: ${{ steps.vars.outputs.pr }}
+      api_image: ${{ steps.vars.outputs.api_image }}
+      frontend_image: ${{ steps.vars.outputs.frontend_image }}
     steps:
+      - name: Validate PR number + resolve image refs
+        id: vars
+        env:
+          RAW_PR: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RAW_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid PR number: must be a positive integer."
+            exit 1
+          fi
+          pr="$RAW_PR"
+          echo "pr=${pr}" >>"$GITHUB_OUTPUT"
+          base="${IMAGE_BASE,,}"   # GHCR requires a lowercase path
+          echo "api_image=${base}/api:pr-${pr}" >>"$GITHUB_OUTPUT"
+          echo "frontend_image=${base}/frontend:pr-${pr}" >>"$GITHUB_OUTPUT"
+
       # Are the Dokploy preview secrets configured? Until the one-time setup is done (DNS +
-      # previews environment + secrets, see README), skip the whole job with a notice instead of
-      # red-X-ing every PR. Secrets can't be used in `if:` directly, so gate via this output.
+      # previews environment + secrets, see README), skip the whole pipeline with a notice instead
+      # of red-X-ing every PR. Secrets can't be used in `if:` directly, so gate via this output.
       - name: Preflight — preview configured?
         id: pre
         env:
@@ -72,67 +95,86 @@ jobs:
             echo "::notice::Dokploy preview secrets not set — skipping preview build/deploy. See README 'PR preview environments'."
           fi
 
-      - name: Resolve PR number + lowercase image base
-        id: vars
-        if: steps.pre.outputs.configured == 'true'
-        run: |
-          set -euo pipefail
-          pr="${{ github.event.pull_request.number || github.event.inputs.pr_number }}"
-          echo "pr=${pr}" >>"$GITHUB_OUTPUT"
-          base="${IMAGE_BASE,,}"   # GHCR requires a lowercase path
-          echo "api_image=${base}/api:pr-${pr}" >>"$GITHUB_OUTPUT"
-          echo "frontend_image=${base}/frontend:pr-${pr}" >>"$GITHUB_OUTPUT"
-
-      # For pull_request this checks out the merge ref; for workflow_dispatch grab the PR head.
-      - uses: actions/checkout@v7.0.1
-        if: steps.pre.outputs.configured == 'true'
+  build:
+    name: Build preview images
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Check out the PR head ref (never granted Dokploy, OAuth, or AI secrets).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', steps.vars.outputs.pr) }}
+          ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', needs.preflight.outputs.pr) }}
+          persist-credentials: false
 
       - name: Log in to GHCR
-        if: steps.pre.outputs.configured == 'true'
-        uses: docker/login-action@v4.8.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        if: steps.pre.outputs.configured == 'true'
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Same Dockerfiles production uses — context `.` for the API (it bundles fpcalc + curl) and
       # ./frontend for the SvelteKit/Bun server. Built via buildx with a GitHub Actions layer cache
       # (separate scope per image so they don't evict each other) so repeated PR pushes reuse the
       # expensive `dotnet restore` / `bun install` stages. provenance:false keeps a plain single-image
       # manifest (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
+      # A PR can read only its own GHA caches and main's, and only PRs write pr-*, so each new PR
+      # used to start cold and push its own copy of the ~670 MB API runtime layers, which the host
+      # then stored once per PR. ci.yml's docker-build job writes ci-docker-* on every push to main
+      # from these same Dockerfiles; reading it gives every preview the same layers.
       - name: Build & push API image
-        if: steps.pre.outputs.configured == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
           push: true
-          tags: ${{ steps.vars.outputs.api_image }}
-          cache-from: type=gha,scope=pr-api
+          tags: ${{ needs.preflight.outputs.api_image }}
+          cache-from: |
+            type=gha,scope=pr-api
+            type=gha,scope=ci-docker-api
           cache-to: type=gha,mode=max,scope=pr-api
           provenance: false
 
       - name: Build & push frontend image
-        if: steps.pre.outputs.configured == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./frontend
           file: frontend/Dockerfile
           push: true
-          tags: ${{ steps.vars.outputs.frontend_image }}
-          cache-from: type=gha,scope=pr-frontend
+          tags: ${{ needs.preflight.outputs.frontend_image }}
+          cache-from: |
+            type=gha,scope=pr-frontend
+            type=gha,scope=ci-docker-frontend
           cache-to: type=gha,mode=max,scope=pr-frontend
           provenance: false
 
+  deploy:
+    name: Deploy preview stack
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      preview_url: ${{ steps.provision.outputs.preview_url }}
+    steps:
+      # Always run provisioning scripts from the trusted default branch, never the PR head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
       - name: Provision Dokploy preview stack
         id: provision
-        if: steps.pre.outputs.configured == 'true'
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
@@ -140,9 +182,6 @@ jobs:
           PREVIEW_BASE_DOMAIN: ${{ secrets.PREVIEW_BASE_DOMAIN }}
           PREVIEW_POSTGRES_PASSWORD: ${{ secrets.PREVIEW_POSTGRES_PASSWORD }}
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
-          # Owner's pre-registered passkey, seeded into the empty preview DB so passkey login works
-          # without re-registering. Public-key material only; empty → seed skipped.
-          PREVIEW_OWNER_SEED_CREDENTIAL: ${{ secrets.PREVIEW_OWNER_SEED_CREDENTIAL }}
           # Spotify OAuth: the preview completes the token exchange itself, so it needs the app creds and the
           # shared state-signing key (must equal the prod relay's). The relay URL is the single registered URI.
           # All empty → Spotify connect simply stays disabled in the preview.
@@ -170,22 +209,22 @@ jobs:
           # Host path of the shared read-only sample library (repo variable). Empty → script default
           # applies. The per-PR destination is a managed named volume, not a host path.
           PREVIEW_SOURCE_DIR: ${{ vars.PREVIEW_SOURCE_DIR }}
-          PR: ${{ steps.vars.outputs.pr }}
-          API_IMAGE: ${{ steps.vars.outputs.api_image }}
-          FRONTEND_IMAGE: ${{ steps.vars.outputs.frontend_image }}
+          PR: ${{ needs.preflight.outputs.pr }}
+          API_IMAGE: ${{ needs.preflight.outputs.api_image }}
+          FRONTEND_IMAGE: ${{ needs.preflight.outputs.frontend_image }}
         run: ./scripts/dokploy-preview.sh provision
 
       - name: Comment preview URL + label PR
         if: github.event_name == 'pull_request' && steps.provision.outputs.preview_url != ''
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           # Full head SHA of what was just built+deployed. The comment shows the short form so a
           # glance tells you whether the live preview matches the latest push.
           DEPLOYED_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_URL: ${{ steps.provision.outputs.preview_url }}
         with:
           script: |
-            // toJSON keeps this a valid JS string literal even if the URL ever contains a quote.
-            const url = ${{ toJSON(steps.provision.outputs.preview_url) }};
+            const url = process.env.PREVIEW_URL;
             const sha = (process.env.DEPLOYED_SHA || "").slice(0, 7);
             const commitUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/commit/${process.env.DEPLOYED_SHA}`;
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
@@ -229,30 +268,45 @@ jobs:
               issue_number: context.issue.number, labels: [label],
             });
 
-      # The browser checks in perf/src/web/preview-checks.ts, against the live preview: security
-      # headers and CSP, the landing hero, passkey autofill, forced-colors focus, and the app pages
-      # signed in as the demo account. Runs after the comment so the link is posted either way.
-      - uses: oven-sh/setup-bun@v2
-        if: steps.provision.outputs.preview_url != ''
+  # The browser checks in perf/src/web/preview-checks.ts, against the live preview: security
+  # headers and CSP, the landing hero, passkey autofill, forced-colors focus, and the app pages
+  # signed in as the demo account. Runs in an unprivileged job with zero deployment secrets.
+  verify:
+    name: Verify preview
+    needs: [preflight, deploy]
+    if: needs.deploy.outputs.preview_url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version: latest
-      - uses: actions/setup-node@v7
-        if: steps.provision.outputs.preview_url != ''
+          ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', needs.preflight.outputs.pr) }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: perf
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - name: Check the preview
-        if: steps.provision.outputs.preview_url != ''
         working-directory: perf
         env:
-          PREVIEW_URL: ${{ steps.provision.outputs.preview_url }}
+          PREVIEW_URL: ${{ needs.deploy.outputs.preview_url }}
         run: |
-          bun install --frozen-lockfile
           node node_modules/playwright-core/cli.js install --with-deps chromium
           node src/web/preview-checks.ts "$PREVIEW_URL"
 
   teardown:
     name: Tear down preview
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
     if: >-
       github.event_name == 'pull_request' &&
       github.event.action == 'closed' &&
@@ -275,8 +329,11 @@ jobs:
             echo "::notice::Dokploy preview secrets not set — nothing to tear down."
           fi
 
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.pre.outputs.configured == 'true'
+        with:
+          ref: main
+          persist-credentials: false
 
       - name: Destroy Dokploy preview stack
         id: destroy
@@ -317,7 +374,7 @@ jobs:
 
       - name: Comment teardown + unlabel PR
         if: steps.pre.outputs.configured == 'true' && steps.destroy.outputs.kept != 'true'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const marker = "<!-- mh-preview -->";

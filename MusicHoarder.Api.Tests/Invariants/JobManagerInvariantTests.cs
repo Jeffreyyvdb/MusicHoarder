@@ -11,7 +11,7 @@ namespace MusicHoarder.Api.Tests.Invariants;
 /// <summary>
 /// <see cref="JobManager"/>: one job per step, steps independent, TryStartJob clears the pause,
 /// TryRegisterAutoJob respects it, a stale completion never ends a newer job. Explicit-state BFS over
-/// two steps (Scan, Build) and eight actions per step, abstract state = each step's (status, paused),
+/// two steps (Scan, Build) and seven actions per step, abstract state = each step's (status, paused),
 /// every state reconstructed by replaying its path on a fresh JobManager. Two steps suffice for
 /// independence: the manager keeps one record per step and no action reads another step's record
 /// (except Cancel, which is included).
@@ -47,7 +47,6 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         }),
         new("SignalComplete(current)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalComplete(step, id); return null; }),
         new("SignalComplete(stale)", step, r => { r.Jobs.SignalComplete(step, r.Previous[step].LastOrDefault(Guid.NewGuid())); return null; }),
-        new("SignalComplete(id only)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalComplete(id); return null; }),
         new("SignalFailed(current)", step, r => { if (r.Current.TryGetValue(step, out var id)) r.Jobs.SignalFailed(step, id); return null; }),
         new("PauseStep", step, r => r.Jobs.PauseStep(step)),
         new("ResumeStep", step, r => r.Jobs.ResumeStep(step)),
@@ -192,7 +191,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         return sites.OrderBy(s => s.Item1, StringComparer.Ordinal).ToList();
     }
 
-    [Fact(Skip = "counterexample: ten auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the two replays")]
+    [Fact(Skip = "counterexample: ten auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the source-reconnect replay")]
     public void Every_auto_trigger_checks_the_pause_before_TryStartJob()
     {
         var unguarded = AutoTriggerSites().Where(s => !s.Guarded).ToList();
@@ -212,7 +211,6 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
             "Download/QualityUpgradeService.cs Scan",
             "Enrichment/EnrichmentBackgroundService.cs Build",
             "Enrichment/EnrichmentBackgroundService.cs Build",
-            "Enrichment/EnrichmentPipelineChannel.cs Build",
             "Pipeline/DirectoryAvailability.cs Scan",
             "Scanner/ScannerBackgroundService.cs Fingerprint",
             "Soulseek/UpgradeMergeService.cs Build",
@@ -251,7 +249,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Finishing_an_enrichment_cycle_unpauses_a_paused_build_step()
+    public void Finishing_an_enrichment_cycle_preserves_a_paused_build_step()
     {
         var jobs = new JobManager();
         jobs.PauseStep(JobType.Build);
@@ -260,7 +258,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         channel.Enqueue(1);
         channel.MarkProcessed();
 
-        Assert.False(jobs.IsStepPaused(JobType.Build));
-        Assert.Equal("Running", jobs.GetStepSnapshot(JobType.Build).Status);
+        Assert.True(jobs.IsStepPaused(JobType.Build));
+        Assert.Equal("Paused", jobs.GetStepSnapshot(JobType.Build).Status);
     }
 }

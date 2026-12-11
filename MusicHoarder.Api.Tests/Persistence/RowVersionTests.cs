@@ -372,6 +372,7 @@ public class RowVersionTests
         "integer" or "bigint" or "smallint" or "double precision" or "real" or "numeric" => $"coalesce(\"{column}\", 0) + 1",
         "uuid" => "gen_random_uuid()",
         "timestamp with time zone" => $"coalesce(\"{column}\", timestamptz '2020-01-01 00:00:00+00') + interval '1 second'",
+        "text[]" => $"array_append(coalesce(\"{column}\", ARRAY[]::text[]), 'x')",
         _ when type == "text" || type.StartsWith("character varying", StringComparison.Ordinal) => $"coalesce(\"{column}\", '') || 'x'",
         _ => throw new NotSupportedException($"Teach {nameof(Different)} to write a new value to a {type} column ({column})."),
     };

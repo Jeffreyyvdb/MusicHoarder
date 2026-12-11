@@ -3,6 +3,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Settings.Instance;
 
 namespace MusicHoarder.Api.Composition;
 
@@ -20,6 +21,10 @@ public static class WebApplicationExtensions
         dbContext.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
         await dbContext.Database.MigrateAsync();
 
+        var backfilledSongs = await SongNormalizedAlbumKeysBackfill.BackfillAsync(dbContext);
+        if (backfilledSongs > 0)
+            app.Logger.LogInformation("Backfilled normalized album keys for {Count} songs", backfilledSongs);
+
         var protectedRows = await LegacySecretColumns.ProtectAsync(
             scope.ServiceProvider.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>(),
             scope.ServiceProvider.GetRequiredService<ICurrentUserAccessor>(),
@@ -27,6 +32,13 @@ public static class WebApplicationExtensions
         if (protectedRows > 0)
             app.Logger.LogInformation("Encrypted the credential columns of {Count} Spotify settings rows", protectedRows);
     }
+
+    /// <summary>
+    /// Publishes the saved instance settings. After the migrations (the table may not exist before)
+    /// and before the first options read, so every reader starts from the same values.
+    /// </summary>
+    public static Task LoadInstanceSettingsAsync(this WebApplication app) =>
+        app.Services.GetRequiredService<InstanceSettingsStore>().LoadAsync();
 
     public static WebApplication MapMusicHoarderEndpoints(this WebApplication app)
     {
@@ -72,6 +84,7 @@ public static class WebApplicationExtensions
         app.MapPlaylistSyncEndpoints();
         app.MapPlaylistsEndpoints();
         app.MapSettingsEndpoints();
+        app.MapInstanceSettingsEndpoints();
         app.MapYouTubeCookieEndpoints();
         app.MapAuthEndpoints();
         app.MapWebAuthnEndpoints();

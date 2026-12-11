@@ -77,9 +77,12 @@ public class SlskdOptions
     [Range(1, 60)]
     public int SearchesPerMinute { get; set; } = 10;
 
-    /// <summary>True when connection settings are present and the feature is enabled.</summary>
-    public bool IsConfigured => Enabled
-        && !string.IsNullOrWhiteSpace(BaseUrl)
+    /// <summary>True when slskd connection settings (URL, key, downloads dir) are present, ignoring <see cref="Enabled"/>.</summary>
+    public bool HasConnection =>
+        !string.IsNullOrWhiteSpace(BaseUrl)
         && !string.IsNullOrWhiteSpace(ApiKey)
         && !string.IsNullOrWhiteSpace(DownloadsDirectory);
+
+    /// <summary>True when connection settings are present and the feature is enabled.</summary>
+    public bool IsConfigured => Enabled && HasConnection;
 }

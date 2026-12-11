@@ -3,7 +3,7 @@ import { flushSync } from 'svelte';
 import {
   CHIP_KEYS,
   CHIP_LABELS,
-  countSummary,
+  CHIP_PREDICATES,
   createTrackListView,
   FRIEND_CHIP_KEYS,
   isTrackListSong,
@@ -319,6 +319,47 @@ describe('the per-row search + sort caches', () => {
     });
     cleanup();
   });
+
+  it('reacts to sidecar likedAtOf changes for mh-liked chip, countFor, and liked sort without replacing rows', () => {
+    const cleanup = $effect.root(() => {
+      const a = song(1, { likedAtUtc: '2024-01-01T00:00:00Z' });
+      const b = song(2, { likedAtUtc: null });
+      const rows = [a, b];
+      let overrides = $state.raw<ReadonlyMap<number, string | null>>(new Map());
+      const chips = $state<ChipKey[]>(['mh-liked']);
+      const likedAtOf = (s: ApiSong) => {
+        const o = overrides.get(s.id);
+        return o !== undefined ? o : (s.likedAtUtc ?? null);
+      };
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        chips: () => chips,
+        initialSortKey: 'liked',
+        likedAtOf
+      });
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([1]);
+      expect(v.countFor('mh-liked')).toBe(1);
+
+      // Like song 2 in the sidecar: same row objects, but song 2 enters the filter and sorts first.
+      overrides = new Map([[2, '2026-01-01T00:00:00Z']]);
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([1, 2]);
+      expect(v.sorted.map((s) => s.id)).toEqual([2, 1]);
+      expect(v.countFor('mh-liked')).toBe(2);
+
+      // Unlike song 1 in the sidecar: drops out immediately.
+      overrides = new Map([
+        [1, null],
+        [2, '2026-01-01T00:00:00Z']
+      ]);
+      flushSync();
+      expect(v.filtered.map((s) => s.id)).toEqual([2]);
+      expect(v.countFor('mh-liked')).toBe(1);
+    });
+    cleanup();
+  });
 });
 
 describe('the sort menu', () => {
@@ -495,11 +536,234 @@ describe('tapActionFor', () => {
   });
 });
 
-describe('countSummary', () => {
-  it('reads "N things" unfiltered and "N of M" once something narrows it', () => {
-    expect(countSummary(64, 64, 'track')).toBe('64 tracks');
-    expect(countSummary(1, 1, 'track')).toBe('1 track');
-    expect(countSummary(12, 64, 'track')).toBe('12 of 64');
-    expect(countSummary(3622, 3622, 'track')).toBe(`${(3622).toLocaleString()} tracks`);
+describe('countFor single-pass derivation and edge cases', () => {
+  const richSongs = (): ApiSong[] => [
+    song(1, {
+      title: 'Alpha Echo',
+      originKind: 'Scanned',
+      likedAtUtc: '2026-01-01T00:00:00Z',
+      hasSyncedLyrics: true,
+      hasMusicVideo: true,
+      releaseClassification: 'Unreleased'
+    }),
+    song(2, {
+      title: 'Alpha Bravo',
+      originKind: 'Scanned',
+      hasPlainLyrics: true
+    }),
+    song(3, {
+      title: 'Charlie Delta',
+      originKind: 'Downloaded',
+      originSource: 'DirectUrl',
+      spotifyLikedAtUtc: '2025-06-01T00:00:00Z',
+      likedAtUtc: '2026-02-01T00:00:00Z',
+      hasMusicVideo: true
+    }),
+    song(4, {
+      title: 'Alpha Zulu',
+      originKind: 'Downloaded',
+      originSource: 'DirectUrl',
+      spotifyLikedAtUtc: '2025-07-01T00:00:00Z',
+      hasSyncedLyrics: true
+    })
+  ];
+
+  it('matches multi-chip AND semantics across 0, 1, multiple chips, search queries, and dead ends', () => {
+    const rows = richSongs();
+    let chips = $state<ChipKey[]>([]);
+    let query = $state('');
+    const v = createTrackListView({
+      songs: () => rows,
+      searchQuery: () => query,
+      chips: () => chips,
+      onChipsChange: (next) => {
+        chips = next;
+      }
+    });
+
+    // 0 active chips
+    expect(v.countFor('spotify-liked')).toBe(2);
+    expect(v.countFor('mh-liked')).toBe(2);
+    expect(v.countFor('local')).toBe(2);
+    expect(v.countFor('added')).toBe(2);
+    expect(v.countFor('video')).toBe(2);
+    expect(v.countFor('lyrics')).toBe(3);
+    expect(v.countFor('unreleased')).toBe(1);
+
+    // 1 active chip: 'local' leaves rows [1, 2]
+    chips = ['local'];
+    expect(v.filtered.map((s) => s.id)).toEqual([1, 2]);
+    expect(v.countFor('local')).toBe(2);
+    expect(v.countFor('mh-liked')).toBe(1);
+    expect(v.countFor('lyrics')).toBe(2);
+    expect(v.countFor('video')).toBe(1);
+    expect(v.countFor('unreleased')).toBe(1);
+    // Dead-end combination: local + added or local + spotify-liked have zero overlap
+    expect(v.countFor('added')).toBe(0);
+    expect(v.countFor('spotify-liked')).toBe(0);
+
+    // Multiple active chips: 'local' + 'mh-liked' leaves row [1]
+    chips = ['local', 'mh-liked'];
+    expect(v.filtered.map((s) => s.id)).toEqual([1]);
+    expect(v.countFor('local')).toBe(1);
+    expect(v.countFor('mh-liked')).toBe(1);
+    expect(v.countFor('lyrics')).toBe(1);
+    expect(v.countFor('video')).toBe(1);
+    expect(v.countFor('unreleased')).toBe(1);
+    expect(v.countFor('added')).toBe(0);
+
+    // Search query narrows the base for every chip count ('alpha' matches rows [1, 2, 4])
+    chips = [];
+    query = 'alpha';
+    expect(v.filtered.map((s) => s.id)).toEqual([1, 2, 4]);
+    expect(v.countFor('local')).toBe(2);
+    expect(v.countFor('added')).toBe(1);
+    expect(v.countFor('spotify-liked')).toBe(1);
+    expect(v.countFor('mh-liked')).toBe(1);
+    expect(v.countFor('lyrics')).toBe(3);
+    expect(v.countFor('video')).toBe(1);
+
+    // Search query + active chip: 'alpha' + 'added' leaves row [4]
+    chips = ['added'];
+    expect(v.filtered.map((s) => s.id)).toEqual([4]);
+    expect(v.countFor('added')).toBe(1);
+    expect(v.countFor('spotify-liked')).toBe(1);
+    expect(v.countFor('lyrics')).toBe(1);
+    expect(v.countFor('local')).toBe(0);
+    expect(v.countFor('mh-liked')).toBe(0);
+  });
+
+  it('handles empty song lists and duplicate keys in chips', () => {
+    const emptyView = createTrackListView({
+      songs: () => [],
+      searchQuery: () => '',
+      chips: () => ['local', 'lyrics']
+    });
+    for (const key of CHIP_KEYS) {
+      expect(emptyView.countFor(key)).toBe(0);
+    }
+
+    const rows = richSongs();
+    const dupView = createTrackListView({
+      songs: () => rows,
+      searchQuery: () => '',
+      chips: () => ['local', 'local']
+    });
+    expect(dupView.filtered.map((s) => s.id)).toEqual([1, 2]);
+    expect(dupView.countFor('local')).toBe(2);
+    expect(dupView.countFor('mh-liked')).toBe(1);
+    expect(dupView.countFor('added')).toBe(0);
+  });
+
+  it('invokes each inactive chip predicate at most once per row in filtered across all countFor reads', () => {
+    const rows = richSongs();
+    const spies = Object.fromEntries(
+      CHIP_KEYS.map((key) => [key, vi.spyOn(CHIP_PREDICATES, key)])
+    ) as Record<ChipKey, ReturnType<typeof vi.spyOn>>;
+
+    try {
+      let chips = $state<ChipKey[]>(['local']);
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        chips: () => chips
+      });
+
+      const filteredRows = v.filtered;
+      expect(filteredRows.map((s) => s.id)).toEqual([1, 2]);
+
+      for (const key of CHIP_KEYS) spies[key].mockClear();
+
+      // Read every chip count twice (mirroring desktop chipRow + mobile tracksMenu).
+      for (let pass = 0; pass < 2; pass++) {
+        for (const key of CHIP_KEYS) {
+          void v.countFor(key);
+        }
+      }
+
+      for (const key of CHIP_KEYS) {
+        if (key === 'local') continue;
+        expect(spies[key]).toHaveBeenCalledTimes(filteredRows.length);
+      }
+
+      // Dead-end combination: filtered is empty, so inactive predicates are not called at all.
+      chips = ['local', 'added'];
+      expect(v.filtered).toEqual([]);
+      for (const key of CHIP_KEYS) spies[key].mockClear();
+
+      for (const key of CHIP_KEYS) {
+        expect(v.countFor(key)).toBe(0);
+      }
+      for (const key of CHIP_KEYS) {
+        if (key === 'local' || key === 'added') continue;
+        expect(spies[key]).not.toHaveBeenCalled();
+      }
+    } finally {
+      for (const key of CHIP_KEYS) spies[key].mockRestore();
+    }
+  });
+});
+
+describe('text and null-last sorting', () => {
+  it('sorts title, artist, and album in ascending and descending order with cached collator', () => {
+    const rows = [
+      song(1, { title: 'zebra', artist: 'The Cure', album: 'Wish' }),
+      song(2, { title: 'Apple', artist: 'björk', album: 'Debut' }),
+      song(3, { title: 'banana', artist: 'Aphex Twin', album: 'Selected Ambient Works' }),
+      song(4, { title: 'Apple', artist: 'Aphex Twin', album: 'Debut' })
+    ];
+    const v = createTrackListView({
+      songs: () => rows,
+      searchQuery: () => ''
+    });
+
+    // Title ascending (default for string keys) — preserves relative order on equal keys (2 before 4)
+    v.toggleSort('title');
+    expect(v.sortDir).toBe('asc');
+    expect(v.sorted.map((s) => s.id)).toEqual([2, 4, 3, 1]);
+
+    // Title descending
+    v.toggleSort('title');
+    expect(v.sortDir).toBe('desc');
+    expect(v.sorted.map((s) => s.id)).toEqual([1, 3, 2, 4]);
+
+    // Artist ascending / descending
+    v.toggleSort('artist');
+    expect(v.sortDir).toBe('asc');
+    expect(v.sorted.map((s) => s.id)).toEqual([3, 4, 2, 1]);
+
+    v.toggleSort('artist');
+    expect(v.sortDir).toBe('desc');
+    expect(v.sorted.map((s) => s.id)).toEqual([1, 2, 3, 4]);
+
+    // Album ascending / descending
+    v.toggleSort('album');
+    expect(v.sortDir).toBe('asc');
+    expect(v.sorted.map((s) => s.id)).toEqual([2, 4, 3, 1]);
+
+    v.toggleSort('album');
+    expect(v.sortDir).toBe('desc');
+    expect(v.sorted.map((s) => s.id)).toEqual([1, 3, 2, 4]);
+  });
+
+  it('keeps null matchConfidence rows last in both ascending and descending match sorts', () => {
+    const rows = [
+      song(1, { matchConfidence: null }),
+      song(2, { matchConfidence: 0.4 }),
+      song(3, { matchConfidence: 0.9 }),
+      song(4, { matchConfidence: undefined })
+    ];
+    const v = createTrackListView({
+      songs: () => rows,
+      searchQuery: () => ''
+    });
+
+    v.toggleSort('match');
+    expect(v.sortDir).toBe('desc');
+    expect(v.sorted.map((s) => s.id)).toEqual([3, 2, 1, 4]);
+
+    v.toggleSort('match');
+    expect(v.sortDir).toBe('asc');
+    expect(v.sorted.map((s) => s.id)).toEqual([2, 3, 1, 4]);
   });
 });

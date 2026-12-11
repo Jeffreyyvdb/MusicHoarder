@@ -23,42 +23,66 @@ public static class QualityEndpoints
         app.MapGet("/api/quality/overview", GetOverview)
             .WithName("GetQualityOverview")
             .WithSummary("Library-wide AI quality rollup: verdict counts, average score, top issues, AI-flagged count, worst offenders, per-directory breakdown.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/directories", GetDirectories)
             .WithName("GetQualityDirectories")
             .WithSummary("Per-directory AI quality rollups.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/songs", GetSongs)
             .WithName("ListQualitySongs")
             .WithSummary("Graded songs classified into flagged / silent-failure / verified-clean, by verdict, or wrong-or-questionable (the Inbox's AI-flagged queue), worst first, paged.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/songs/{id:int}", GetSongGrade)
             .WithName("GetSongQualityGrade")
             .WithSummary("Latest AI quality grade for one song, plus its grade history count.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPost("/api/quality/songs/{id:int}/grade", GradeSong)
             .WithName("GradeSongQuality")
             .WithSummary("Grade one song now (forces a fresh LLM call even if unchanged).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
+
+        app.MapPost("/api/quality/songs/{id:int}/dismiss", DismissSongGrade)
+            .WithName("DismissSongQualityGrade")
+            .WithSummary("Dismiss the song's latest AI quality flag as a false positive so it drops from the AI flagged queue.")
+            .WithTags("Quality")
+            .RequireAdmin();
+
+        app.MapPost("/api/quality/songs/{id:int}/undismiss", UndismissSongGrade)
+            .WithName("UndismissSongQualityGrade")
+            .WithSummary("Undo dismissal of the song's latest AI quality flag so it returns to the AI flagged queue.")
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapPost("/api/quality/grade-all", GradeAll)
             .WithName("GradeAllQuality")
             .WithSummary("Enqueue every gradeable song for AI grading (skips unchanged).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapPost("/api/quality/grade-outdated", GradeOutdated)
             .WithName("GradeOutdatedQuality")
             .WithSummary("Enqueue only songs whose latest grade is outdated (prompt version or model changed since it was graded).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapPost("/api/quality/grade-directory", GradeDirectory)
             .WithName("GradeDirectoryQuality")
             .WithSummary("Enqueue every gradeable song under a source directory for AI grading.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin();
 
         app.MapGet("/api/quality/progress", GetProgress)
             .WithName("GetQualityProgress")
@@ -69,22 +93,28 @@ public static class QualityEndpoints
         app.MapGet("/api/quality/export/songs/{id:int}", ExportSong)
             .WithName("ExportSongQuality")
             .WithSummary("Download the full dossier + grade for one song (for feeding to an agent).")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/export/directory", ExportDirectory)
             .WithName("ExportDirectoryQuality")
             .WithSummary("Download dossiers + grades for every song under a source directory.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapGet("/api/quality/export/library", ExportLibrary)
             .WithName("ExportLibraryQuality")
             .WithSummary("Download dossiers + grades for the whole library.")
-            .WithTags("Quality");
+            .WithTags("Quality")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         return app;
     }
 
-    private record GradeRowDto(
+    internal record GradeRowDto(
         int SongId,
         string SourcePath,
         string FileName,
@@ -99,7 +129,8 @@ public static class QualityEndpoints
         string? DestinationPathPreview,
         DateTime GradedAtUtc,
         int PromptVersion,
-        string? Model);
+        string? Model,
+        DateTime? DismissedAtUtc);
 
     private record GradeOverviewRowDto(
         int GradeId,
@@ -111,23 +142,17 @@ public static class QualityEndpoints
         string? EnrichmentStatusAtGrade,
         DateTime GradedAtUtc,
         int PromptVersion,
-        string? Model);
+        string? Model,
+        DateTime? DismissedAtUtc);
 
     private readonly record struct ParsedOverviewRow(
         GradeOverviewRowDto Row,
         IReadOnlyList<string> IssueCodes);
 
-    private static async Task<List<GradeRowDto>> LoadGradeRowsAsync(MusicHoarderDbContext db, CancellationToken ct)
+    private sealed class GradedSongJoin
     {
-        return await db.SongQualityGrades.AsNoTracking().LatestPerSong()
-            .Join(db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null),
-                g => g.SongId, s => s.Id,
-                (g, s) => new GradeRowDto(
-                    s.Id, s.SourcePath, s.FileName, s.Artist, s.Title, s.Album,
-                    g.Score, g.Verdict, g.Summary, g.IssuesJson,
-                    g.EnrichmentStatusAtGrade, g.DestinationPathPreview, g.GradedAtUtc,
-                    g.PromptVersion, g.Model))
-            .ToListAsync(ct);
+        public required SongQualityGrade Grade { get; init; }
+        public required SongMetadata Song { get; init; }
     }
 
     private static async Task<List<GradeOverviewRowDto>> LoadOverviewGradeRowsAsync(MusicHoarderDbContext db, CancellationToken ct)
@@ -139,86 +164,118 @@ public static class QualityEndpoints
                     g.Id, s.Id, s.SourcePath,
                     g.Score, g.Verdict, g.IssuesJson,
                     g.EnrichmentStatusAtGrade, g.GradedAtUtc,
-                    g.PromptVersion, g.Model))
+                    g.PromptVersion, g.Model, g.DismissedAtUtc))
             .ToListAsync(ct);
     }
 
     private static string DirectoryOf(string sourcePath)
         => Path.GetDirectoryName(sourcePath)?.Replace('\\', '/') ?? "/";
 
-    private static object ToWorstOffender(GradeRowDto r) => new
+    private record WorstOffenderResponse
     {
-        songId = r.SongId,
-        fileName = r.FileName,
-        sourcePath = r.SourcePath,
-        artist = r.Artist,
-        title = r.Title,
-        album = r.Album,
-        score = r.Score,
-        verdict = r.Verdict.ToString(),
-        summary = r.Summary,
-        issues = GradingIssueJson.Parse(r.IssuesJson),
-        enrichmentStatusAtGrade = r.EnrichmentStatusAtGrade,
-        destinationPathPreview = r.DestinationPathPreview,
-        gradedAtUtc = r.GradedAtUtc,
-    };
+        public WorstOffenderResponse(GradeRowDto r) =>
+            (SongId, FileName, SourcePath, Artist, Title, Album, Score, Verdict, Summary,
+                Issues, EnrichmentStatusAtGrade, DestinationPathPreview, GradedAtUtc) =
+            (r.SongId, r.FileName, r.SourcePath, r.Artist, r.Title, r.Album, r.Score,
+                r.Verdict.ToString(), r.Summary, GradingIssueJson.Parse(r.IssuesJson),
+                r.EnrichmentStatusAtGrade, r.DestinationPathPreview, r.GradedAtUtc);
+
+        public int SongId { get; }
+        public string FileName { get; }
+        public string SourcePath { get; }
+        public string? Artist { get; }
+        public string? Title { get; }
+        public string? Album { get; }
+        public int Score { get; }
+        public string Verdict { get; }
+        public string? Summary { get; }
+        public List<GradingIssue> Issues { get; }
+        public string? EnrichmentStatusAtGrade { get; }
+        public string? DestinationPathPreview { get; }
+        public DateTime GradedAtUtc { get; }
+    }
+
+    private sealed record SongRowResponse : WorstOffenderResponse
+    {
+        public SongRowResponse(GradeRowDto r, string currentModel) : base(r)
+        {
+            DismissedAtUtc = r.DismissedAtUtc;
+            Bucket = QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict).Name();
+            IsOutdated = GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel);
+        }
+
+        public DateTime? DismissedAtUtc { get; }
+        public string Bucket { get; }
+        public bool IsOutdated { get; }
+    }
+
+    private static object ToWorstOffender(GradeRowDto r) => new WorstOffenderResponse(r);
 
     // The worst-offender shape plus the workbench bucket, for the AI-quality master list.
-    private static object ToSongRow(GradeRowDto r, string currentModel) => new
-    {
-        songId = r.SongId,
-        fileName = r.FileName,
-        sourcePath = r.SourcePath,
-        artist = r.Artist,
-        title = r.Title,
-        album = r.Album,
-        score = r.Score,
-        verdict = r.Verdict.ToString(),
-        summary = r.Summary,
-        issues = GradingIssueJson.Parse(r.IssuesJson),
-        enrichmentStatusAtGrade = r.EnrichmentStatusAtGrade,
-        destinationPathPreview = r.DestinationPathPreview,
-        gradedAtUtc = r.GradedAtUtc,
-        bucket = QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict).Name(),
-        isOutdated = GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel),
-    };
+    private static object ToSongRow(GradeRowDto r, string currentModel) => new SongRowResponse(r, currentModel);
 
-    // Maps the `category` query value to a predicate over the latest grade rows.
-    private static bool MatchesCategory(GradeRowDto r, string category) => category switch
-    {
-        "flagged" => QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict) == QualityBucket.Flagged,
-        "silent" => QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict) == QualityBucket.Silent,
-        "verified" => QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict) == QualityBucket.Verified,
-        "wrong" => r.Verdict == SongQualityVerdict.Wrong,
-        "questionable" => r.Verdict == SongQualityVerdict.Questionable,
-        "good" => r.Verdict == SongQualityVerdict.Good,
-        "excellent" => r.Verdict == SongQualityVerdict.Excellent,
-        "ungradeable" => r.Verdict == SongQualityVerdict.Ungradeable,
-        "wrong-or-questionable" => VerdictSeverity.IsAiFlagged(r.Verdict),
-        _ => true, // "all" / unknown
-    };
+    private static (string Category, int Offset, int PageSize) NormalizeSongsPaging(
+        string? category, int skip, int take) =>
+        (string.IsNullOrWhiteSpace(category) ? "all" : category.Trim().ToLowerInvariant(),
+         Math.Max(skip, 0),
+         take <= 0 ? 100 : Math.Min(take, 500));
 
-    // Worst first: Wrong → Questionable → Good → Excellent → Ungradeable (see VerdictSeverity), then
-    // lowest score, then most recently graded.
-    private static IOrderedEnumerable<GradeRowDto> OrderWorstFirst(IEnumerable<GradeRowDto> rows) => rows
-        .OrderBy(r => VerdictSeverity.WorstFirstRank(r.Verdict))
-        .ThenBy(r => r.Score)
-        .ThenByDescending(r => r.GradedAtUtc);
-
-    private static object AggregateToDto(QualityAggregate agg) => new
-    {
-        graded = agg.Graded,
-        averageScore = agg.AverageScore,
-        verdicts = new
+    // EF Core-translatable mirror of QualityBuckets.Classify and VerdictSeverity.IsAiFlagged.
+    // Lowercasing EnrichmentStatusAtGrade matches StringComparison.OrdinalIgnoreCase in both Npgsql and InMemory.
+    private static IQueryable<SongQualityGrade> FilterByCategory(
+        IQueryable<SongQualityGrade> grades, string category) => category switch
         {
-            excellent = agg.Verdicts.Excellent,
-            good = agg.Verdicts.Good,
-            questionable = agg.Verdicts.Questionable,
-            wrong = agg.Verdicts.Wrong,
-            ungradeable = agg.Verdicts.Ungradeable,
-        },
-        topIssues = agg.TopIssues.Select(i => new { code = i.Code, count = i.Count }),
-    };
+            "flagged" => grades.Where(g =>
+                g.EnrichmentStatusAtGrade != null && g.EnrichmentStatusAtGrade.ToLower() == "needsreview"),
+            "silent" => grades.Where(g =>
+                g.EnrichmentStatusAtGrade != null && g.EnrichmentStatusAtGrade.ToLower() == "matched"
+                && (g.Verdict == SongQualityVerdict.Wrong || g.Verdict == SongQualityVerdict.Questionable)),
+            "verified" => grades.Where(g =>
+                g.EnrichmentStatusAtGrade != null && g.EnrichmentStatusAtGrade.ToLower() == "matched"
+                && g.Verdict == SongQualityVerdict.Excellent),
+            "wrong" => grades.Where(g => g.Verdict == SongQualityVerdict.Wrong),
+            "questionable" => grades.Where(g => g.Verdict == SongQualityVerdict.Questionable),
+            "good" => grades.Where(g => g.Verdict == SongQualityVerdict.Good),
+            "excellent" => grades.Where(g => g.Verdict == SongQualityVerdict.Excellent),
+            "ungradeable" => grades.Where(g => g.Verdict == SongQualityVerdict.Ungradeable),
+            "wrong-or-questionable" => grades.Where(g =>
+                (g.Verdict == SongQualityVerdict.Wrong || g.Verdict == SongQualityVerdict.Questionable)
+                && g.DismissedAtUtc == null),
+            _ => grades, // "all" / unknown
+        };
+
+    private static IQueryable<GradedSongJoin> BuildFilteredSongsQuery(
+        MusicHoarderDbContext db, string normalizedCategory) =>
+        FilterByCategory(db.SongQualityGrades.AsNoTracking().LatestPerSong(), normalizedCategory)
+            .Join(
+                db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null),
+                g => g.SongId,
+                s => s.Id,
+                (g, s) => new GradedSongJoin { Grade = g, Song = s });
+
+    // Worst first: Wrong → Questionable → Good → Excellent → Ungradeable (mirrors VerdictSeverity.WorstFirstRank),
+    // then lowest score, most recently graded, and grade Id ascending for deterministic multi-page walks.
+    internal static IQueryable<GradeRowDto> BuildSongsPageQuery(
+        MusicHoarderDbContext db, string? category = null, int skip = 0, int take = 100)
+    {
+        var (cat, offset, pageSize) = NormalizeSongsPaging(category, skip, take);
+        return BuildFilteredSongsQuery(db, cat)
+            .OrderBy(x =>
+                x.Grade.Verdict == SongQualityVerdict.Wrong ? 0 :
+                x.Grade.Verdict == SongQualityVerdict.Questionable ? 1 :
+                x.Grade.Verdict == SongQualityVerdict.Good ? 2 :
+                x.Grade.Verdict == SongQualityVerdict.Excellent ? 3 : 4)
+            .ThenBy(x => x.Grade.Score)
+            .ThenByDescending(x => x.Grade.GradedAtUtc)
+            .ThenBy(x => x.Grade.Id)
+            .Skip(offset)
+            .Take(pageSize)
+            .Select(x => new GradeRowDto(
+                x.Song.Id, x.Song.SourcePath, x.Song.FileName, x.Song.Artist, x.Song.Title, x.Song.Album,
+                x.Grade.Score, x.Grade.Verdict, x.Grade.Summary, x.Grade.IssuesJson,
+                x.Grade.EnrichmentStatusAtGrade, x.Grade.DestinationPathPreview, x.Grade.GradedAtUtc,
+                x.Grade.PromptVersion, x.Grade.Model, x.Grade.DismissedAtUtc));
+    }
 
     internal static async Task<IResult> GetOverview(
         MusicHoarderDbContext db, IOptionsMonitor<QualityGradingOptions> options, CancellationToken ct)
@@ -251,7 +308,7 @@ public static class QualityEndpoints
 
             if (GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel))
                 outdatedCount++;
-            if (VerdictSeverity.IsAiFlagged(r.Verdict))
+            if (VerdictSeverity.IsAiFlagged(r.Verdict) && r.DismissedAtUtc is null)
                 aiFlaggedCount++;
         }
 
@@ -285,7 +342,7 @@ public static class QualityEndpoints
                             s.Id, s.SourcePath, s.FileName, s.Artist, s.Title, s.Album,
                             g.Score, g.Verdict, g.Summary, g.IssuesJson,
                             g.EnrichmentStatusAtGrade, g.DestinationPathPreview, g.GradedAtUtc,
-                            g.PromptVersion, g.Model),
+                            g.PromptVersion, g.Model, g.DismissedAtUtc),
                     })
                 .ToDictionaryAsync(x => x.GradeId, x => x.Row, ct);
 
@@ -303,7 +360,7 @@ public static class QualityEndpoints
         {
             gradeableTotal,
             coverage = gradeableTotal == 0 ? 0d : Math.Round((double)rawRows.Count / gradeableTotal, 3),
-            library = AggregateToDto(agg),
+            library = QualityEndpointHelpers.AggregateToDto(agg),
             flaggedCount = flagged,
             silentFailureCount = silent,
             verifiedCleanCount = verified,
@@ -329,18 +386,17 @@ public static class QualityEndpoints
         int skip = 0,
         int take = 100)
     {
-        var cat = string.IsNullOrWhiteSpace(category) ? "all" : category.Trim().ToLowerInvariant();
-        var pageSize = take <= 0 ? 100 : Math.Min(take, 500);
-        var offset = Math.Max(skip, 0);
+        var (cat, offset, pageSize) = NormalizeSongsPaging(category, skip, take);
         var currentModel = options.CurrentValue.Model;
 
-        var rows = await LoadGradeRowsAsync(db, ct);
+        var total = await BuildFilteredSongsQuery(db, cat).CountAsync(ct);
+        if (total == 0 || offset >= total)
+            return Results.Ok(new { total, skip = offset, take = pageSize, items = new List<object>() });
 
-        var filtered = OrderWorstFirst(rows.Where(r => MatchesCategory(r, cat))).ToList();
+        var pageRows = await BuildSongsPageQuery(db, cat, offset, pageSize).ToListAsync(ct);
+        var items = pageRows.Select(r => ToSongRow(r, currentModel)).ToList();
 
-        var items = filtered.Skip(offset).Take(pageSize).Select(r => ToSongRow(r, currentModel)).ToList();
-
-        return Results.Ok(new { total = filtered.Count, skip = offset, take = pageSize, items });
+        return Results.Ok(new { total, skip = offset, take = pageSize, items });
     }
 
     private static IEnumerable<object> BuildDirectoryRollups(IEnumerable<ParsedOverviewRow> rows)
@@ -364,7 +420,7 @@ public static class QualityEndpoints
             .Select(d => (object)new
             {
                 directory = d.directory,
-                rollup = AggregateToDto(d.agg),
+                rollup = QualityEndpointHelpers.AggregateToDto(d.agg),
                 worstVerdict = d.worstVerdict.ToString(),
                 wrongCount = d.wrongCount,
             });
@@ -404,30 +460,71 @@ public static class QualityEndpoints
             destinationPathPreview = grade.DestinationPathPreview,
             durationMs = grade.DurationMs,
             gradedAtUtc = grade.GradedAtUtc,
+            dismissedAtUtc = grade.DismissedAtUtc,
             isOutdated = GradeFreshness.IsSongGradeOutdated(grade.PromptVersion, grade.Model, options.CurrentValue.Model),
             historyCount,
         });
     }
 
-    private static async Task<IResult> GradeSong(
+    internal static Task<IResult> DismissSongGrade(
+        int id, MusicHoarderDbContext db, CancellationToken ct) =>
+        SetSongGradeDismissalAsync(id, dismiss: true, db, ct);
+
+    internal static Task<IResult> UndismissSongGrade(
+        int id, MusicHoarderDbContext db, CancellationToken ct) =>
+        SetSongGradeDismissalAsync(id, dismiss: false, db, ct);
+
+    private static async Task<IResult> SetSongGradeDismissalAsync(
+        int id, bool dismiss, MusicHoarderDbContext db, CancellationToken ct)
+    {
+        var exists = await db.Songs.AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        if (!exists)
+            return Results.NotFound(new { message = $"Song {id} not found." });
+
+        var grade = await db.SongQualityGrades
+            .Where(g => g.SongId == id)
+            .OrderByDescending(g => g.GradedAtUtc)
+            .ThenByDescending(g => g.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (grade is null)
+            return Results.NotFound(new { message = $"No AI quality grade found for song {id}." });
+
+        if (dismiss)
+            grade.DismissedAtUtc ??= DateTime.UtcNow;
+        else
+            grade.DismissedAtUtc = null;
+
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            songId = id,
+            gradeId = grade.Id,
+            dismissedAtUtc = grade.DismissedAtUtc,
+        });
+    }
+
+    internal static async Task<IResult> GradeSong(
         int id, MusicHoarderDbContext db, IQualityGradingService grader,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
-            return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials)
+            return QualityEndpointHelpers.NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
-            return GradingDisabledProblem();
+            return QualityEndpointHelpers.GradingDisabledProblem("songs");
 
-        // Ownership check via the filtered context — a cross-tenant id 404s here before grading.
-        var exists = await db.Songs.AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        // Ownership check via the filtered context — a cross-tenant id 404s here before grading, and
+        // so does a song outside the library owner's, which the grader never grades.
+        var exists = await db.Songs.OnlyLibraryOwner().AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (!exists)
             return Results.NotFound(new { message = $"Song {id} not found." });
 
         var result = await grader.GradeSongAsync(id, force: true, ct);
 
         if (result.Outcome == GradeOutcome.NotConfigured)
-            return NotConfiguredProblem();
+            return QualityEndpointHelpers.NotConfiguredProblem();
 
         if (result.Outcome is GradeOutcome.Failed)
             return Results.Problem(
@@ -450,17 +547,18 @@ public static class QualityEndpoints
         });
     }
 
-    private static async Task<IResult> GradeAll(
+    internal static async Task<IResult> GradeAll(
         MusicHoarderDbContext db, QualityGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
-            return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials)
+            return QualityEndpointHelpers.NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
-            return GradingDisabledProblem();
+            return QualityEndpointHelpers.GradingDisabledProblem("songs");
 
         var ids = await db.Songs
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate && GradeableStatuses.Contains(s.EnrichmentStatus))
             .Select(s => s.Id)
             .ToListAsync(ct);
@@ -469,15 +567,15 @@ public static class QualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
-    private static async Task<IResult> GradeOutdated(
+    internal static async Task<IResult> GradeOutdated(
         MusicHoarderDbContext db, QualityGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
-            return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials)
+            return QualityEndpointHelpers.NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
-            return GradingDisabledProblem();
+            return QualityEndpointHelpers.GradingDisabledProblem("songs");
 
         var currentModel = options.CurrentValue.Model;
 
@@ -486,7 +584,7 @@ public static class QualityEndpoints
         var ids = await db.SongQualityGrades.LatestPerSong()
             .WhereOutdated(currentModel)
             .Join(
-                db.Songs.Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
+                db.Songs.OnlyLibraryOwner().Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
                     && GradeableStatuses.Contains(s.EnrichmentStatus)),
                 g => g.SongId, s => s.Id, (g, s) => s.Id)
             .ToListAsync(ct);
@@ -495,22 +593,23 @@ public static class QualityEndpoints
         return Results.Ok(new { enqueued = ids.Count });
     }
 
-    private record GradeDirectoryRequest(string Path);
+    internal record GradeDirectoryRequest(string Path);
 
-    private static async Task<IResult> GradeDirectory(
+    internal static async Task<IResult> GradeDirectory(
         GradeDirectoryRequest request, MusicHoarderDbContext db, QualityGradingChannel channel,
         IOptionsMonitor<QualityGradingOptions> options, IRuntimeSettingsService runtimeSettings,
         CancellationToken ct)
     {
-        if (!options.CurrentValue.IsConfigured)
-            return NotConfiguredProblem();
+        if (!options.CurrentValue.HasCredentials)
+            return QualityEndpointHelpers.NotConfiguredProblem();
         if (!(await runtimeSettings.GetAsync(ct)).QualityGradingEnabled)
-            return GradingDisabledProblem();
+            return QualityEndpointHelpers.GradingDisabledProblem("songs");
 
         if (string.IsNullOrWhiteSpace(request.Path))
             return Results.BadRequest(new { message = "path is required." });
 
         var ids = await db.Songs
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
                 && GradeableStatuses.Contains(s.EnrichmentStatus)
                 && s.SourcePath.StartsWith(request.Path))
@@ -521,72 +620,95 @@ public static class QualityEndpoints
         return Results.Ok(new { enqueued = ids.Count, path = request.Path });
     }
 
-    private static async Task<IResult> GetProgress(
+    internal static Task<IResult> GetProgress(
         QualityGradingProgressTracker tracker, IOptionsMonitor<QualityGradingOptions> options,
-        IRuntimeSettingsService runtimeSettings, CancellationToken ct)
-    {
-        var configured = options.CurrentValue.IsConfigured;
-        var enabled = (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
-        var err = tracker.GetLastError();
-        // Suppress the error surface entirely while grading is disabled, so turning it off in
-        // Settings makes the failure banners disappear.
-        object? lastError = enabled && err is not null
-            ? new { code = err.Code, message = err.Message, atUtc = err.AtUtc }
-            : null;
-
-        var state = tracker.GetCurrent();
-        if (state is null)
-            return Results.Ok(new { active = false, aiGradingConfigured = configured, aiGradingEnabled = enabled, lastError });
-
-        return Results.Ok(new
-        {
-            active = !state.IsComplete,
-            aiGradingConfigured = configured,
-            aiGradingEnabled = enabled,
-            lastError,
-            runId = state.RunId,
-            total = state.Total,
-            processed = state.Processed,
-            graded = state.Graded,
-            skipped = state.Skipped,
-            failed = state.Failed,
-            isComplete = state.IsComplete,
-            startedAt = state.StartedAt,
-            completedAt = state.CompletedAt,
-        });
-    }
-
-    private static IResult NotConfiguredProblem() =>
-        Results.Problem(
-            title: "AI grading not configured",
-            detail: "Set QualityGrading:ApiKey (and optionally BaseUrl/Model) to enable grading.",
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    private static IResult GradingDisabledProblem() =>
-        Results.Problem(
-            title: "AI grading disabled",
-            detail: "AI quality grading is turned off in Settings. Enable it to grade songs.",
-            statusCode: StatusCodes.Status503ServiceUnavailable);
+        IRuntimeSettingsService runtimeSettings, CancellationToken ct) =>
+        QualityEndpointHelpers.GetProgressAsync(tracker, options, runtimeSettings, ct);
 
     // --- Export ---
+
+    private const int ExportChunkSize = 500;
 
     private static async Task<object?> BuildExportItemAsync(
         int songId, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         var song = await db.Songs
+            .AsNoTracking()
             .Include(s => s.ProviderAttempts)
             .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (song is null) return null;
 
-        var changes = await db.SongMetadataChanges.Where(c => c.SongId == songId).ToListAsync(ct);
+        var changes = await db.SongMetadataChanges
+            .AsNoTracking()
+            .Where(c => c.SongId == songId)
+            .ToListAsync(ct);
         var dossier = factory.Build(song, changes);
 
         var grade = await db.SongQualityGrades
+            .AsNoTracking()
             .Where(g => g.SongId == songId)
             .OrderByDescending(g => g.GradedAtUtc)
+            .ThenByDescending(g => g.Id)
             .FirstOrDefaultAsync(ct);
 
         return new { dossier, grade = GradeExport(grade) };
+    }
+
+    private static async Task<List<object>> BuildExportItemsAsync(
+        IReadOnlyList<int> songIds, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
+    {
+        if (songIds.Count == 0)
+            return [];
+
+        var items = new List<object>(songIds.Count);
+        foreach (var chunk in songIds.Chunk(ExportChunkSize))
+        {
+            var songs = await db.Songs
+                .AsNoTracking()
+                .Include(s => s.ProviderAttempts)
+                .Where(s => chunk.Contains(s.Id) && s.DeletedAtUtc == null)
+                .ToDictionaryAsync(s => s.Id, ct);
+
+            if (songs.Count == 0)
+                continue;
+
+            var changes = await db.SongMetadataChanges
+                .AsNoTracking()
+                .Where(c => chunk.Contains(c.SongId))
+                .ToListAsync(ct);
+
+            var changesBySong = changes
+                .GroupBy(c => c.SongId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<SongMetadataChange>)g.ToList());
+
+            var latestGrades = await db.SongQualityGrades
+                .AsNoTracking()
+                .Where(g => chunk.Contains(g.SongId))
+                .LatestPerSong()
+                .ToListAsync(ct);
+
+            // LatestPerSong() can return multiple rows per song when two grades tie on GradedAtUtc;
+            // resolve ties deterministically by picking the highest Id.
+            var gradeBySong = new Dictionary<int, SongQualityGrade>(latestGrades.Count);
+            foreach (var grade in latestGrades)
+            {
+                if (!gradeBySong.TryGetValue(grade.SongId, out var existing) || grade.Id > existing.Id)
+                    gradeBySong[grade.SongId] = grade;
+            }
+
+            foreach (var songId in chunk)
+            {
+                if (!songs.TryGetValue(songId, out var song))
+                    continue;
+
+                var songChanges = changesBySong.GetValueOrDefault(songId) ?? [];
+                var dossier = factory.Build(song, songChanges);
+                gradeBySong.TryGetValue(songId, out var grade);
+                items.Add(new { dossier, grade = GradeExport(grade) });
+            }
+        }
+
+        return items;
     }
 
     private static object? GradeExport(SongQualityGrade? g) => g is null ? null : new
@@ -602,7 +724,7 @@ public static class QualityEndpoints
         gradedAtUtc = g.GradedAtUtc,
     };
 
-    private static async Task<IResult> ExportSong(
+    internal static async Task<IResult> ExportSong(
         int id, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         var item = await BuildExportItemAsync(id, db, factory, ct);
@@ -610,24 +732,20 @@ public static class QualityEndpoints
         return Results.Ok(item);
     }
 
-    private static async Task<IResult> ExportDirectory(
+    internal static async Task<IResult> ExportDirectory(
         string path, MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(path))
             return Results.BadRequest(new { message = "path query parameter is required." });
 
         var ids = await db.Songs
+            .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && s.SourcePath.StartsWith(path))
             .OrderBy(s => s.SourcePath)
             .Select(s => s.Id)
             .ToListAsync(ct);
 
-        var items = new List<object>();
-        foreach (var sid in ids)
-        {
-            var item = await BuildExportItemAsync(sid, db, factory, ct);
-            if (item is not null) items.Add(item);
-        }
+        var items = await BuildExportItemsAsync(ids, db, factory, ct);
 
         return Results.Ok(new
         {
@@ -639,21 +757,17 @@ public static class QualityEndpoints
         });
     }
 
-    private static async Task<IResult> ExportLibrary(
+    internal static async Task<IResult> ExportLibrary(
         MusicHoarderDbContext db, IQualityDossierFactory factory, CancellationToken ct)
     {
         var ids = await db.Songs
+            .AsNoTracking()
             .Where(s => s.DeletedAtUtc == null)
             .OrderBy(s => s.SourcePath)
             .Select(s => s.Id)
             .ToListAsync(ct);
 
-        var items = new List<object>();
-        foreach (var sid in ids)
-        {
-            var item = await BuildExportItemAsync(sid, db, factory, ct);
-            if (item is not null) items.Add(item);
-        }
+        var items = await BuildExportItemsAsync(ids, db, factory, ct);
 
         return Results.Ok(new
         {

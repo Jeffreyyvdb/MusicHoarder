@@ -24,7 +24,7 @@ public sealed class SlskdClient(
     public async Task<SlskdSearchState?> StartSearchAsync(string searchText, CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured || string.IsNullOrWhiteSpace(searchText))
+        if (!opts.HasConnection || string.IsNullOrWhiteSpace(searchText))
             return null;
 
         using var lease = await SearchRateLimiter.AcquireAsync(
@@ -171,7 +171,7 @@ public sealed class SlskdClient(
         HttpMethod method, string path, string? jsonBody, CancellationToken ct, bool treatBodyAsOptional = false)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
+        if (!opts.HasConnection)
             return null;
 
         var url = opts.BaseUrl.TrimEnd('/') + path;

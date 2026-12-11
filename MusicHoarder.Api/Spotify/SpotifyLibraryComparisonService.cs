@@ -58,7 +58,15 @@ public partial class SpotifyLibraryComparisonService(
             var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(song, index);
             var row = ToPersistedRow(song, status, matched, confidence, source, now);
             if (existingById.TryGetValue(song.SpotifyId, out var existing))
+            {
+                // Only the liked sweep says whether a track is liked. This refreshes the match and
+                // leaves the row's source and save date as they are: a playlist's add date is not a
+                // save date, and unchanged columns stay out of the UPDATE, so a sweep that marks the
+                // row liked meanwhile is not undone.
+                row.Source = existing.Source;
+                row.SpotifyAddedAtUtc = existing.SpotifyAddedAtUtc;
                 CopyMatchOntoExisting(existing, row);
+            }
             else
             {
                 db.SpotifyTrackLibraryMatches.Add(row);
@@ -158,16 +166,18 @@ public partial class SpotifyLibraryComparisonService(
         const int batchSize = 50;
         var spotifyOffset = 0;
         var autoLikeEnabled = spotifyOptions.Value.AutoLikeMatchedSongs;
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        // The account the pages come from, read before any page is written: a lookup that fails then ends
+        // the sweep before it changed anything, not halfway through.
+        var accountId = autoLikeEnabled ? (await spotifyApi.BindLibraryAsync(ct)).AccountId : null;
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
         while (true)
         {
+            var pageReadAtUtc = DateTime.UtcNow;
             var page = await spotifyApi.GetLikedSongsAsync(spotifyOffset, batchSize, ct);
-            if (page.Items.Count == 0)
-                break;
-
             total = page.Total;
 
             var pageIds = page.Items
@@ -185,12 +195,13 @@ public partial class SpotifyLibraryComparisonService(
 
             // Song ids to auto-like from this page: only exact ("InLibrary") matches, never fuzzy
             // "possible" matches, so an uncertain match can't like the wrong track.
-            var pageAutoLikeSongIds = new HashSet<int>();
+            var pageAutoLikes = new List<(int SongId, string TrackId)>();
 
             foreach (var song in page.Items)
             {
                 if (string.IsNullOrWhiteSpace(song.SpotifyId))
                     continue;
+                seenIds.Add(song.SpotifyId);
 
                 var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(song, index);
                 switch (status)
@@ -201,7 +212,7 @@ public partial class SpotifyLibraryComparisonService(
                 }
 
                 if (autoLikeEnabled && status == ComparisonMatchStatus.InLibrary && matched is not null)
-                    pageAutoLikeSongIds.Add(matched.Id);
+                    pageAutoLikes.Add((matched.Id, song.SpotifyId));
 
                 var row = ToPersistedRow(song, status, matched, confidence, SourceLikedSync, now);
                 if (existingById.TryGetValue(song.SpotifyId, out var existing))
@@ -215,10 +226,12 @@ public partial class SpotifyLibraryComparisonService(
 
             await db.SaveChangesAsync(ct);
 
-            if (pageAutoLikeSongIds.Count > 0)
-                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, pageAutoLikeSongIds, now, ct);
+            if (pageAutoLikes.Count > 0 && accountId is not null)
+                autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, accountId, pageAutoLikes, pageReadAtUtc, now, ct);
 
-            spotifyOffset += page.Items.Count;
+            // By position, not by tracks parsed: an unavailable track takes a place in the feed
+            // but is left out of the page.
+            spotifyOffset += batchSize;
             if (spotifyOffset >= page.Total)
                 break;
         }
@@ -237,9 +250,52 @@ public partial class SpotifyLibraryComparisonService(
             await db.SaveChangesAsync(ct);
         }
 
+        var unliked = await ForgetUnlikedTracksAsync(db, seenIds, now, ct);
+
         logger.LogInformation(
-            "Spotify liked library match sync finished: total={Total}, inLibrary={InLib}, possible={Possible}, notInLibrary={NotIn}, autoLiked={AutoLiked}",
-            total, inLibrary, possible, notIn, autoLiked);
+            "Spotify liked library match sync finished: total={Total}, inLibrary={InLib}, possible={Possible}, notInLibrary={NotIn}, autoLiked={AutoLiked}, unliked={Unliked}",
+            total, inLibrary, possible, notIn, autoLiked, unliked);
+    }
+
+    /// <summary>
+    /// Turns the owner's liked-songs rows for tracks the sweep did not see, and that Spotify confirms
+    /// are not liked now, into plain match-cache rows. Not being seen is not proof: Spotify pages by
+    /// offset, so a like and an unlike during the sweep can move a liked track onto a page already
+    /// read, and another sweep may have written the row since this one started. Asking Spotify about
+    /// each candidate settles both. The match stays, because the wishlist download and the playlist
+    /// views still read it for that track; the row leaves the liked views and stops giving the song
+    /// a save date. If Spotify cannot answer, this throws before writing anything.
+    /// </summary>
+    private async Task<int> ForgetUnlikedTracksAsync(
+        MusicHoarderDbContext db, IReadOnlyCollection<string> seenIds, DateTime now, CancellationToken ct)
+    {
+        var ownerId = ownerLookup.OwnerUserId;
+        var candidates = await db.SpotifyTrackLibraryMatches
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId
+                && m.Source == SourceLikedSync
+                && !seenIds.Contains(m.SpotifyTrackId))
+            .ToListAsync(ct);
+        if (candidates.Count == 0)
+            return 0;
+
+        var library = await spotifyApi.BindLibraryAsync(ct);
+        var unliked = new List<SpotifyTrackLibraryMatch>();
+        foreach (var batch in candidates.Chunk(SpotifyApiService.MaxLibraryUris))
+        {
+            var liked = await library.ContainsAsync(batch.Select(m => m.SpotifyTrackId).ToList(), ct);
+            unliked.AddRange(batch.Where((_, i) => !liked[i]));
+        }
+
+        foreach (var row in unliked)
+        {
+            row.Source = SourceApiPage;
+            row.SpotifyAddedAtUtc = null;
+            row.UpdatedAtUtc = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return unliked.Count;
     }
 
     /// <summary>
@@ -249,19 +305,53 @@ public partial class SpotifyLibraryComparisonService(
     /// re-enqueues them, and it never removes a like. Returns the number of songs newly liked.
     /// </summary>
     private async Task<int> AutoLikeMatchedSongsAsync(
-        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<int> songIds, DateTime now, CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, string accountId, IReadOnlyCollection<(int SongId, string TrackId)> matches,
+        DateTime pageReadAtUtc, DateTime now, CancellationToken ct)
     {
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
-        // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see LoadTrackIndexAsync).
+        // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see TrackIndex.LoadAsync).
+        // A song unliked here stays in Liked Songs until the like mirror has sent the unlike. Liking it
+        // again from that list would undo the unlike before it ever reached Spotify. A write still
+        // pending may be a save that landed, which the mirror has yet to learn and undo. And a row that
+        // changed after the page was read may be a removal the page predates.
+        var unlikeNotSent = db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId
+                && (m.LastSyncedLiked == true || m.PendingLiked != null || m.UpdatedAtUtc >= pageReadAtUtc))
+            .Select(m => m.SongId);
+
+        // The like mirror keeps an unliked song's track saved while a copy of its recording is liked. That
+        // track matching another copy is the unlike still waiting, not a new like, and liking that copy would
+        // keep the track saved after the last liked copy goes. A row about another account holds nothing in
+        // the one this page came from.
+        var pageTrackIds = matches.Select(m => m.TrackId).Distinct(StringComparer.Ordinal).ToList();
+        var unlikeWaiting = (await db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId && m.SpotifyAccountId == accountId
+                && m.SpotifyTrackId != null && pageTrackIds.Contains(m.SpotifyTrackId)
+                && (m.PendingLiked != null || m.UpdatedAtUtc >= pageReadAtUtc
+                    || (m.LastSyncedLiked == true && m.Song!.LikedAtUtc == null)))
+            .Select(m => m.SpotifyTrackId!)
+            .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        var songIds = matches.Where(m => !unlikeWaiting.Contains(m.TrackId)).Select(m => m.SongId).Distinct().ToList();
+
         var toLike = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.OwnerUserId == ownerId
                 && s.DeletedAtUtc == null
                 && s.LikedAtUtc == null
-                && songIds.Contains(s.Id))
+                && songIds.Contains(s.Id)
+                && !unlikeNotSent.Contains(s.Id))
             .ToListAsync(ct);
 
         if (toLike.Count == 0)
+            return 0;
+
+        // Pages are read with whatever token is stored then, so a reconnect to another account during the
+        // sweep would weigh this page against the wrong account's rows. Asked after the page was read, the
+        // account is the page's own when it still matches the one the sweep began with.
+        if ((await spotifyApi.BindLibraryAsync(ct)).AccountId != accountId)
             return 0;
 
         foreach (var song in toLike)
@@ -306,7 +396,9 @@ public partial class SpotifyLibraryComparisonService(
         var baseQuery = db.SpotifyTrackLibraryMatches
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(m => m.OwnerUserId == ownerIdCmp && m.MatchStatus == statusInt);
+            .Where(m => m.OwnerUserId == ownerIdCmp
+                && m.Source == SourceLikedSync
+                && m.MatchStatus == statusInt);
 
         var totalFiltered = await baseQuery.CountAsync(ct);
         var rows = await baseQuery
@@ -469,26 +561,8 @@ public partial class SpotifyLibraryComparisonService(
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-
-        // Filter by the owner explicitly (like every other query in this service) and bypass the
-        // ambient query filter: this runs from background sweeps and HTTP-triggered Task.Run
-        // continuations where the request's HttpContext is gone, so the global filter's user id
-        // falls back to Guid.Empty and would otherwise exclude every owned song — yielding an empty
-        // index and matching nothing.
-        var ownerId = ownerLookup.OwnerUserId;
-        var tracks = await db.Songs
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
-            .Select(s => new TrackIndexEntry(
-                s.Id,
-                s.SpotifyId,
-                s.Artist,
-                s.Title,
-                s.EnrichmentStatus))
-            .ToListAsync(ct);
-
-        logger.LogDebug("Loaded {Count} library tracks for comparison", tracks.Count);
-        return new TrackIndex(tracks);
+        var index = await TrackIndex.LoadAsync(db, ownerLookup.OwnerUserId, ct);
+        logger.LogDebug("Loaded {Count} library tracks for comparison", index.Entries.Count);
+        return index;
     }
 }

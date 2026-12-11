@@ -1,4 +1,5 @@
 using MusicHoarder.Api.Navidrome;
+using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 
 namespace MusicHoarder.Api.Tests.Sharing;
@@ -37,4 +38,12 @@ internal static class NoopNavidrome
 internal static class NoopTrackSync
 {
     internal static ITrackSyncEnqueuer Instance { get; } = new RecordingTrackSyncEnqueuer();
+}
+
+/// <inheritdoc cref="RecordingNavidromeEnqueuer"/>
+internal sealed class RecordingSpotifyLikeTrigger : ISpotifyLikeMirrorTrigger
+{
+    public List<Guid> Wakes { get; } = [];
+
+    public void Wake(Guid ownerUserId) => Wakes.Add(ownerUserId);
 }

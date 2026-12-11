@@ -25,6 +25,7 @@ public class SpotifyApiService(
     private static readonly TimeSpan PlaylistsCacheTtl = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RateLimitDefaultDelay = TimeSpan.FromSeconds(5);
     private const int MaxRetries = 3;
+    public const int MaxLibraryUris = 40;
 
     public async Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
     {
@@ -36,9 +37,10 @@ public class SpotifyApiService(
         var root = doc.RootElement;
 
         var total = root.GetProperty("total").GetInt32();
-        var items = ParseSavedTracks(root.GetProperty("items"));
+        var entries = root.GetProperty("items");
+        var items = ParseSavedTracks(entries);
 
-        return new SpotifyLikedSongsResponse(total, offset, limit, items);
+        return new SpotifyLikedSongsResponse(total, offset, limit, items, entries.GetArrayLength());
     }
 
     public async Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default)
@@ -82,9 +84,10 @@ public class SpotifyApiService(
         var root = doc.RootElement;
 
         var total = root.GetProperty("total").GetInt32();
-        var items = ParsePlaylistTracks(root.GetProperty("items"));
+        var entries = root.GetProperty("items");
+        var items = ParsePlaylistTracks(entries);
 
-        return new SpotifyPlaylistTracksResponse(total, offset, limit, items);
+        return new SpotifyPlaylistTracksResponse(total, offset, limit, items, entries.GetArrayLength());
     }
 
     public async Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default)
@@ -111,13 +114,60 @@ public class SpotifyApiService(
         }
     }
 
-    private async Task<string> SendAuthenticatedRequestAsync(string url, CancellationToken ct)
+    public async Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default)
     {
         var accessToken = await GetAccessTokenAsync(ct);
+        var json = await SendAsync($"{BaseUrl}/me", HttpMethod.Get, accessToken, tokenIsBound: true, ct);
+        using var doc = JsonDocument.Parse(json);
+        var accountId = doc.RootElement.GetProperty("id").GetString()
+            ?? throw new InvalidOperationException("Spotify /me returned no account id.");
+        return new BoundLibrary(this, accessToken, accountId);
+    }
 
+    private sealed class BoundLibrary(SpotifyApiService api, string accessToken, string accountId) : ISpotifyLibraryWriter
+    {
+        public string AccountId => accountId;
+
+        public async Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default)
+        {
+            var json = await SendAsync($"{BaseUrl}/me/library/contains?uris={LibraryUris(trackIds)}", HttpMethod.Get, ct);
+            using var doc = JsonDocument.Parse(json);
+            var saved = doc.RootElement.EnumerateArray().Select(e => e.GetBoolean()).ToList();
+            if (saved.Count != trackIds.Count)
+                throw new InvalidOperationException("Spotify returned a different number of answers than tracks asked about.");
+            return saved;
+        }
+
+        public Task SaveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) =>
+            SendAsync($"{BaseUrl}/me/library?uris={LibraryUris(trackIds)}", HttpMethod.Put, ct);
+
+        public Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) =>
+            SendAsync($"{BaseUrl}/me/library?uris={LibraryUris(trackIds)}", HttpMethod.Delete, ct);
+
+        private Task<string> SendAsync(string url, HttpMethod method, CancellationToken ct) =>
+            api.SendAsync(url, method, accessToken, tokenIsBound: true, ct);
+
+        private static string LibraryUris(IReadOnlyList<string> trackIds)
+        {
+            if (trackIds.Count is 0 or > MaxLibraryUris)
+                throw new ArgumentOutOfRangeException(nameof(trackIds), $"Spotify takes 1 to {MaxLibraryUris} tracks per call.");
+            return string.Join(',', trackIds.Select(id => Uri.EscapeDataString($"spotify:track:{id}")));
+        }
+    }
+
+    private async Task<string> SendAuthenticatedRequestAsync(string url, CancellationToken ct) =>
+        await SendAsync(url, HttpMethod.Get, await GetAccessTokenAsync(ct), tokenIsBound: false, ct);
+
+    /// <param name="tokenIsBound">
+    /// The caller is tied to <paramref name="accessToken"/>'s account (<see cref="BindLibraryAsync"/>), so a
+    /// 401 is not answered by refreshing and reloading whatever token is stored by then, and a rate limit
+    /// is reported with Spotify's Retry-After for the caller to wait out.
+    /// </param>
+    private async Task<string> SendAsync(string url, HttpMethod method, string accessToken, bool tokenIsBound, CancellationToken ct)
+    {
         for (var attempt = 0; attempt <= MaxRetries; attempt++)
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            var request = new HttpRequestMessage(method, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
             var response = await httpClient.SendAsync(request, ct);
@@ -125,8 +175,10 @@ public class SpotifyApiService(
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
                 // A wait past the cap (an exhausted quota asks for hours) is not slept out: the 429
-                // surfaces as an HttpRequestException below instead of hanging the sync.
-                var retryAfter = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? RateLimitDefaultDelay;
+                // surfaces instead of hanging the sync, as an HttpRequestException below or, for a bound
+                // token, with the wait Spotify asked for.
+                var asked = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow);
+                var retryAfter = asked ?? RateLimitDefaultDelay;
                 if (retryAfter <= TimeSpan.FromSeconds(options.Value.SpotifyApiMaxInlineRetryAfterSeconds)
                     && attempt < MaxRetries)
                 {
@@ -135,11 +187,14 @@ public class SpotifyApiService(
                     await Task.Delay(retryAfter, ct);
                     continue;
                 }
+
+                if (tokenIsBound)
+                    throw new SpotifyRateLimitException("Spotify rate limited the request.", asked);
             }
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                if (attempt == 0)
+                if (attempt == 0 && !tokenIsBound)
                 {
                     logger.LogInformation("Spotify returned 401, attempting token refresh");
                     var refreshResult = await oauthService.RefreshAccessTokenAsync(ct);
@@ -310,4 +365,8 @@ public class SpotifyApiService(
 
 public class SpotifyNotConnectedException() : Exception("Spotify is not connected.");
 
-public class SpotifyRateLimitException(string message) : Exception(message);
+public class SpotifyRateLimitException(string message, TimeSpan? retryAfter = null) : Exception(message)
+{
+    /// <summary>How long Spotify asked to be left alone, when it said.</summary>
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}

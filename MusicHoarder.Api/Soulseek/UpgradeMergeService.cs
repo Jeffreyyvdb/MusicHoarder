@@ -182,6 +182,7 @@ public class UpgradeMergeService(
                 musicVideo.SyncSource = MusicVideoSyncSource.Unaligned;
                 musicVideo.SyncConfidence = null;
             }
+            await WishlistDownloadProcessor.FollowMovedSongAsync(db, target, oldSourcePath, ct);
             request.MarkTerminal(UpgradeRequestStatus.Completed);
             await db.SaveChangesAsync(ct);
         }

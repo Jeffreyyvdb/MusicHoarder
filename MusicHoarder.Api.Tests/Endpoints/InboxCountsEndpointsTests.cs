@@ -96,24 +96,47 @@ public class InboxCountsEndpointsTests
         Assert.Equal("""{"artists":7,"albums":825}""", (await app.Send(HttpMethods.Get, "/api/inbox/name-counts")).Body);
     }
 
-    [Fact]
-    public async Task Every_decision_on_the_name_pages_settles_the_stored_suggestions()
+    private static List<Endpoint> MappedBy(params Action<IEndpointRouteBuilder>[] maps)
     {
         var app = WebApplication.CreateSlimBuilder().Build();
         var routes = new AnyServiceRouteBuilder(app.Services);
-        routes.MapArtistDedupEndpoints();
-        routes.MapAlbumDedupEndpoints();
-        routes.MapEnrichmentEndpoints();
-        routes.MapDedupActionsEndpoints();
+        foreach (var map in maps)
+            map(routes);
+        return routes.DataSources.SelectMany(source => source.Endpoints).ToList();
+    }
 
-        var marked = routes.DataSources.SelectMany(source => source.Endpoints)
-            .Where(e => e.Metadata.GetMetadata<InboxCountsEndpoints.SettlesInboxNameSuggestionsMetadata>() is not null)
-            .Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName)
-            .Order();
+    private static bool Settles(Endpoint e) =>
+        e.Metadata.GetMetadata<InboxCountsEndpoints.SettlesInboxNameSuggestionsMetadata>() is not null;
 
-        Assert.Equal(
-            ["DismissAlbumDuplicates", "DismissArtistDuplicates", "HealSplitAlbums", "MergeAlbums", "MergeArtists", "RevertDedupAction", "SplitArtistCredit"],
-            marked);
+    // The three dedup route files hold nothing but name-page routes, so every write in them is a
+    // decision and the list of routes is read from the route table: a new decision route that forgets
+    // the marker fails here instead of leaving the Inbox counts stale.
+    [Fact]
+    public void Every_write_on_the_name_page_route_files_settles_the_stored_suggestions()
+    {
+        var unmarked = MappedBy(r => r.MapArtistDedupEndpoints(), r => r.MapAlbumDedupEndpoints(), r => r.MapDedupActionsEndpoints())
+            .Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>() is { } m && m.HttpMethods.Any(v => v is not "GET"))
+            .Where(e => !Settles(e))
+            .Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName ?? e.DisplayName)
+            .ToList();
+
+        Assert.True(
+            unmarked.Count == 0,
+            $"Decision routes that do not call .SettlesInboxNameSuggestions(...): {string.Join(", ", unmarked)}. "
+            + "The Inbox name counts are stored suggestion rows, so a decision that does not remove or re-detect its rows "
+            + "leaves a count that disagrees with the page; give the route an InboxNameDecision naming what it settled.");
+    }
+
+    // EnrichmentEndpoints mixes pipeline routes with the one heal that is a name-page decision, so
+    // that single route is named.
+    [Fact]
+    public void The_split_album_heal_settles_the_stored_suggestions()
+    {
+        var marked = MappedBy(r => r.MapEnrichmentEndpoints())
+            .Where(Settles)
+            .Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName);
+
+        Assert.Equal(["HealSplitAlbums"], marked);
     }
 
     [Fact]
@@ -169,6 +192,27 @@ public class InboxCountsEndpointsTests
 
         Assert.Equal(StatusCodes.Status200OK, status);
         Assert.Equal("""{"dupes":1,"ai":2}""", body);
+    }
+
+    [Fact]
+    public async Task DecisionCounts_excludes_dismissed_ai_flagged_grades()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        await using var db = NewDb(dbName);
+
+        var s1 = AddSong(db, 1);
+        var s2 = AddSong(db, 2);
+        var dismissed = Grade(s1.Id, SongQualityVerdict.Wrong, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        dismissed.DismissedAtUtc = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        db.SongQualityGrades.AddRange(
+            dismissed,
+            Grade(s2.Id, SongQualityVerdict.Questionable, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync();
+
+        var (status, body) = await GetDecisionCounts(TestCurrentUserAccessor.OwnerUser, dbName);
+
+        Assert.Equal(StatusCodes.Status200OK, status);
+        Assert.Equal("""{"dupes":0,"ai":1}""", body);
     }
 
     [Fact]

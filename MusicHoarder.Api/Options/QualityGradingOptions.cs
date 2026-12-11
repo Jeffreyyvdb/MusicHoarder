@@ -125,6 +125,9 @@ public class QualityGradingOptions
     [Range(32, 8192)]
     public int MaxChangeValueChars { get; set; } = 256;
 
+    /// <summary>True when API key and base URL are present, ignoring <see cref="Enabled"/>.</summary>
+    public bool HasCredentials => !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(BaseUrl);
+
     /// <summary>True when a key is present and grading is enabled.</summary>
-    public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(BaseUrl);
+    public bool IsConfigured => Enabled && HasCredentials;
 }

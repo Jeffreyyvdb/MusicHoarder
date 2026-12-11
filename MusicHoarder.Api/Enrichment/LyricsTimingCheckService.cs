@@ -19,14 +19,16 @@ namespace MusicHoarder.Api.Enrichment;
 ///
 /// The <b>probe pass</b> spends real transcription quota, so it is bounded per batch and every window goes
 /// through <see cref="TranscriptionAudioBudget"/>, which keeps the sweeps out of the share left for manual runs. Songs the free pass flagged as Suspect go first; after
-/// them come songs the free checks passed but no probe has heard, because those checks only catch gross
-/// mistakes and a sloppily timed LRC sails through them. A song that has burned its probe attempts is left
+/// them come the <see cref="LyricsSyncStatus.Plausible"/> ones, which the free checks passed but no probe has
+/// heard, because those checks only catch gross mistakes and an LRC a few seconds out sails through them. Only
+/// a probe makes a song <see cref="LyricsSyncStatus.Ok"/>. A song that has burned its probe attempts is left
 /// alone: the point of the budget is that an unfixable track cannot quietly consume the allowance the fixable
 /// ones need.
 ///
-/// The <b>re-sync pass</b> acts on what the probe found. A probe that measures one constant offset repairs the
-/// LRC on the spot; one that finds the timing drifting leaves the song Suspect, and this pass then runs the
-/// same full transcription and forced alignment as the "Sync with AI" button. It costs a whole song's audio,
+/// The <b>re-sync pass</b> acts on what the probe found. A probe that proves one constant offset repairs the
+/// LRC on the spot; one that finds the timing wrong in any way it cannot prove is fixed by a shift leaves the
+/// song Suspect, and this pass then runs the same full transcription and forced alignment as the "Sync with
+/// AI" button. It costs a whole song's audio,
 /// so it is capped per day and draws on the same budget.
 ///
 /// The <b>AI sync pass</b> transcribes songs that have no LRC at all, taking the newest and the oldest
@@ -168,11 +170,15 @@ public sealed partial class LyricsTimingCheckService(
         if (songs.Count == 0)
             return false;
 
-        var suspect = 0;
+        var opts = options.CurrentValue;
+        int judged = 0, suspect = 0;
         foreach (var song in songs)
         {
+            var checkedLrc = song.SyncedLyrics;
             var verdict = LyricsTimingValidator.Check(song);
-            song.ApplyLyricsSyncVerdict(verdict.Status, verdict.Issue);
+            if (!await SaveTimingVerdictAsync(db, song, checkedLrc, verdict, probe: null, opts, ct))
+                continue;
+            judged++;
             if (verdict.Status == LyricsSyncStatus.Suspect)
             {
                 suspect++;
@@ -182,29 +188,31 @@ public sealed partial class LyricsTimingCheckService(
             }
         }
 
-        await db.SaveChangesAsync(ct);
         logger.LogInformation(
-            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", songs.Count, suspect);
+            "Lyrics timing free check: judged {Count} song(s), {Suspect} suspect.", judged, suspect);
         return true;
     }
 
     /// <summary>
     /// Probes a bounded batch of songs — flagged ones first, then ones only the free checks have vouched for —
-    /// applying a repair when one is measurable.
+    /// and records each verdict.
     /// </summary>
     internal async Task<bool> RunProbePassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.EnableProbeSweep || !probe.IsAvailable)
+        if (!opts.EnableProbeSweep || !await probe.IsAvailableAsync(ct).ConfigureAwait(false))
             return false;
 
         if (DateTime.UtcNow < _probeDeferredUntilUtc)
             return false;
 
+        // A probe listens to a second window when it has a shift to prove, so a song is only started while
+        // the share still covers that; otherwise the pass could spend up to twice its share.
+        var probeCost = LyricsTimingProbe.MaxWindowsPerProbe * opts.ProbeWindowSeconds;
         var shareLeft = opts.ProbeAudioSecondsPerDay
             - await budget.SecondsLastDayAsync(TranscriptionPurpose.TimingProbe, ct);
         var batchSize = Math.Min(opts.SweepBatchSize, (int)(shareLeft / opts.ProbeWindowSeconds));
-        if (batchSize <= 0)
+        if (shareLeft < probeCost || batchSize <= 0)
             return false;
 
         using var scope = scopeFactory.CreateScope();
@@ -221,9 +229,9 @@ public sealed partial class LyricsTimingCheckService(
 
         if (songs.Count < batchSize)
         {
-            // "Ok" with no probe attempt means only the arithmetic has looked at it: nothing provably wrong,
-            // which a uniformly shifted or carelessly timed LRC also satisfies. Newest first, so what was
-            // just added is checked before the back catalogue.
+            // Plausible means only the arithmetic has looked at it: nothing provably wrong, which a uniformly
+            // shifted or carelessly timed LRC also satisfies. Newest first, so what was just added is checked
+            // before the back catalogue.
             songs.AddRange(await TakeAudibleAsync(
                 db,
                 db.Songs
@@ -242,6 +250,11 @@ public sealed partial class LyricsTimingCheckService(
         {
             ct.ThrowIfCancellationRequested();
 
+            if (probed > 0 && opts.ProbeAudioSecondsPerDay
+                    - await budget.SecondsLastDayAsync(TranscriptionPurpose.TimingProbe, ct) < probeCost)
+                break;
+
+            var heardLrc = song.SyncedLyrics;
             LyricsProbeResult? result;
             try
             {
@@ -259,13 +272,11 @@ public sealed partial class LyricsTimingCheckService(
             if (result is null)
                 break;
 
-            song.RecordLyricsSyncProbeAttempt();
-            ApplyProbeResult(song, result, opts);
+            // Saved song by song, and even while shutting down: the audio is paid for, and a verdict lost with
+            // the rest of the batch would be bought again after the restart.
+            await SaveTimingVerdictAsync(db, song, heardLrc, free: null, result, opts, CancellationToken.None);
             probed++;
         }
-
-        if (probed > 0)
-            await db.SaveChangesAsync(ct);
 
         return probed > 0;
     }
@@ -277,7 +288,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunResyncPassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.EnableAutoResync || !opts.EnableProbeSweep || !opts.EnableAiProbe || !transcriber.IsConfigured)
+        if (!opts.EnableAutoResync || !opts.EnableProbeSweep || !opts.EnableAiProbe || !await transcriber.IsAvailableAsync(ct).ConfigureAwait(false))
             return false;
 
         if (DateTime.UtcNow < _resyncDeferredUntilUtc)
@@ -296,7 +307,8 @@ public sealed partial class LyricsTimingCheckService(
                 .IgnoreQueryFilters()
                 .WhereDueForAutoResync()
                 .WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds)
-                .OrderByDescending(s => s.Id),
+                .OrderBy(s => s.PreferredLyricsSource)
+                .ThenByDescending(s => s.Id),
             Math.Min(remaining, ResyncSongsPerPass),
             ct);
 
@@ -322,6 +334,10 @@ public sealed partial class LyricsTimingCheckService(
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (TranscriptionUnavailableException)
+            {
+                break;
             }
             catch (TranscriptionRateLimitedException ex)
             {
@@ -354,10 +370,11 @@ public sealed partial class LyricsTimingCheckService(
                 {
                     var applied = LyricsResync.Apply(song, result, wordsStamp);
                     logger.LogInformation(
-                        "Lyrics auto re-sync for {Track} (SongId={SongId}): {Outcome}.",
+                        "Lyrics auto re-sync for {Track} (SongId={SongId}): {Shown}, line timing {Verdict}.",
                         song.TrackLabel,
                         song.Id,
-                        applied.Promoted ? "official lyrics re-timed and now shown" : "transcribed, but the lyrics could not be aligned, so the LRCLIB version stays");
+                        song.PreferredLyricsSource == PreferredLyricsSource.Transcribed ? "AI version shown" : "LRCLIB version shown",
+                        result.LineTiming?.Verdict.ToString() ?? "not run");
                 }
 
                 await db.SaveChangesAsync(ct);
@@ -380,7 +397,7 @@ public sealed partial class LyricsTimingCheckService(
     internal async Task<bool> RunAutoSyncPassAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!transcriber.IsConfigured || !(await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled)
+        if (!await transcriber.IsAvailableAsync(ct).ConfigureAwait(false) || !(await runtimeSettings.GetAsync(ct)).LyricsAutoSyncEnabled)
             return false;
 
         if (DateTime.UtcNow < _autoSyncDeferredUntilUtc)
@@ -425,6 +442,10 @@ public sealed partial class LyricsTimingCheckService(
                 if (await AutoSyncSongAsync(id, path, ct))
                     synced++;
             }
+            catch (TranscriptionUnavailableException)
+            {
+                break;
+            }
             catch (TranscriptionRateLimitedException ex)
             {
                 _autoSyncDeferredUntilUtc = DeferUntil(ex);
@@ -463,7 +484,7 @@ public sealed partial class LyricsTimingCheckService(
                 retry => transcriber.TranscribeAsync(song, path, ct, retry),
                 ct);
         }
-        catch (Exception ex) when (ex is not TranscriptionRateLimitedException
+        catch (Exception ex) when (ex is not (TranscriptionRateLimitedException or TranscriptionUnavailableException)
             && !(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "Lyrics AI sync failed for SongId={SongId}.", id);
@@ -580,8 +601,37 @@ public sealed partial class LyricsTimingCheckService(
     }
 
     /// <summary>
-    /// Writes a probe verdict onto the song, repairing the LRC when the drift turned out to be one constant
-    /// offset. Shared with the on-demand endpoint so the button and the sweep can never disagree.
+    /// Saves a timing verdict under the song's row lock: the free checks' (<paramref name="free"/>), then the
+    /// probe's (<paramref name="probe"/>), either of which may be absent. Nothing is saved when the LRC changed
+    /// since <paramref name="checkedLrc"/> was read: the verdict, and any offset the probe would apply, is about
+    /// the lines that were checked, and a shift applied to newer lines would move them by an offset nobody
+    /// measured for them. Nor is it saved on a song deleted meanwhile. Returns whether it was saved. Every
+    /// timing verdict is saved here: the free pass, the probe sweep and the "verify timing" button.
+    ///
+    /// The free checks' verdict never replaces one a probe heard on the same lines, whatever it says: a Plausible
+    /// says less than what the audio showed, and a Suspect or Unverifiable from arithmetic alone would undo a
+    /// heard Ok or shift (and a free Suspect on a probed row would queue it for a paid re-sync).
+    /// </summary>
+    internal static Task<bool> SaveTimingVerdictAsync(
+        MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
+        LyricsProbeResult? probe, LyricsTimingOptions opts, CancellationToken ct)
+        => db.UpdateLatestAsync(song, () =>
+        {
+            if (song.IsDeleted || song.SyncedLyrics != checkedLrc)
+                return false;
+            if (free is not null && !song.LyricsSyncHeard)
+                song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
+            if (probe is not null)
+            {
+                song.RecordLyricsSyncProbeAttempt();
+                ApplyProbeResult(song, probe, opts);
+            }
+            return true;
+        }, ct);
+
+    /// <summary>
+    /// Writes a probe verdict onto the song, repairing the LRC when the probe proved one constant offset.
+    /// Shared with the on-demand endpoint so the button and the sweep can never disagree.
     /// </summary>
     internal static void ApplyProbeResult(SongMetadata song, LyricsProbeResult result, LyricsTimingOptions opts)
     {
@@ -590,7 +640,8 @@ public sealed partial class LyricsTimingCheckService(
             var shifted = LyricsTimingValidator.ShiftLrc(song.SyncedLyrics, result.OffsetSeconds);
             if (shifted is not null)
             {
-                song.ApplyLyricsSyncOffset(shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence);
+                song.ApplyLyricsSyncOffset(
+                    shifted, (int)Math.Round(result.OffsetSeconds * 1000), result.Confidence, LyricsTimingProbe.ShiftVersion);
                 return;
             }
 
@@ -618,20 +669,26 @@ public static class LyricsTimingQueries
             .Where(s => s.SyncedLyrics != null && s.SyncedLyrics != string.Empty);
 
     /// <summary>
-    /// Songs whose timing the background probe may spend budget on: eligible, and still showing their LRCLIB
-    /// lyrics. A song whose player already shows an AI-synced version would be paying to judge lyrics nobody
-    /// sees.
+    /// Songs whose timing the background probe may spend budget on: eligible, the library owner's, and still
+    /// showing their LRCLIB lyrics. A song whose player already shows an AI-synced version would be paying to
+    /// judge lyrics nobody sees.
     /// </summary>
     public static IQueryable<SongMetadata> WhereEligibleForLyricsTimingProbe(this IQueryable<SongMetadata> query)
         => query
             .WhereEligibleForLyricsTimingCheck()
+            .OnlyLibraryOwner()
             .Where(s => s.PreferredLyricsSource == PreferredLyricsSource.Lrclib);
 
-    /// <summary>Songs the free pass has not judged yet.</summary>
+    /// <summary>
+    /// Songs the free pass has not judged yet. An Ok no probe has heard is judged again: only an API from before
+    /// <see cref="LyricsSyncStatus.Plausible"/> writes one (the free checks' pass, saved as Ok), which an older
+    /// API still running beside this one during a start-first deploy may do after the migration has moved the rest.
+    /// </summary>
     public static IQueryable<SongMetadata> WhereDueForFreeTimingCheck(this IQueryable<SongMetadata> query)
         => query
             .WhereEligibleForLyricsTimingCheck()
-            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.NotChecked);
+            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.NotChecked
+                || (s.LyricsSyncStatus == LyricsSyncStatus.Ok && s.LyricsSyncProbeAttempts == 0));
 
     /// <summary>The probe pass's first call: songs the free checks flagged, until they have used up their attempts.</summary>
     public static IQueryable<SongMetadata> WhereDueForSuspectProbe(this IQueryable<SongMetadata> query, int maxAttempts)
@@ -641,15 +698,15 @@ public static class LyricsTimingQueries
             .Where(s => s.LyricsSyncProbeAttempts < maxAttempts);
 
     /// <summary>
-    /// The probe pass's second call, behind every suspect: songs the free checks passed and no probe has heard.
-    /// None while <see cref="LyricsTimingOptions.ProbeUnconfirmedSongs"/> is off.
+    /// The probe pass's second call, behind every suspect: songs the free checks passed and no probe has heard
+    /// (<see cref="LyricsSyncStatus.Plausible"/>). None while <see cref="LyricsTimingOptions.ProbeUnconfirmedSongs"/>
+    /// is off.
     /// </summary>
     public static IQueryable<SongMetadata> WhereDueForUnconfirmedProbe(
         this IQueryable<SongMetadata> query, bool probeUnconfirmedSongs)
         => (probeUnconfirmedSongs ? query : query.Where(_ => false))
             .WhereEligibleForLyricsTimingProbe()
-            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Ok)
-            .Where(s => s.LyricsSyncProbeAttempts == 0);
+            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Plausible);
 
     /// <summary>
     /// The order the probe pass takes due songs in: the fewest attempts first, then the highest id, so the newest
@@ -663,24 +720,38 @@ public static class LyricsTimingQueries
         s => s.AcquiredAtUtc ?? s.IndexedAtUtc;
 
     /// <summary>
-    /// Songs the re-sync pass should transcribe: a probe heard the timing drift (a probe only leaves a song
-    /// Suspect when no single shift fixes it), the song has official lyric text to align to, and it has never
+    /// Songs the re-sync pass should transcribe: a probe heard the timing go wrong in a way it would not fix by
+    /// shifting (drifting, or an offset it could not prove), the song has official lyric text to align to, and it has never
     /// been transcribed — so a transcription someone asked for, kept or declined is never overwritten, and a
     /// failed one is not retried in a loop.
+    ///
+    /// <para>
+    /// Also, once each, songs already showing a re-sync of their LRC made before the line timer existed: that
+    /// re-sync timed every line, guessing the unheard ones. A new one lets the timer decide whether the AI
+    /// version stays or the LRC comes back (<see cref="LyricsResync.Apply"/>), and either way stores a timing, so
+    /// the song is not due again. They come after the songs a probe heard drifting.
+    /// </para>
     /// </summary>
     public static IQueryable<SongMetadata> WhereDueForAutoResync(this IQueryable<SongMetadata> query)
         => query
-            .WhereEligibleForLyricsTimingProbe()
-            .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Suspect)
-            .Where(s => s.LyricsSyncProbeAttempts > 0)
-            .Where(s => s.TranscriptionStatus == TranscriptionStatus.NotRequested)
+            .WhereEligibleForLyricsTimingCheck()
+            .OnlyLibraryOwner()
             .Where(s => s.IsInstrumental != true)
-            .Where(s => s.PlainLyrics != null && s.PlainLyrics != string.Empty);
+            .Where(s =>
+                (s.PreferredLyricsSource == PreferredLyricsSource.Lrclib
+                    && s.LyricsSyncStatus == LyricsSyncStatus.Suspect
+                    && s.LyricsSyncProbeAttempts > 0
+                    && s.TranscriptionStatus == TranscriptionStatus.NotRequested
+                    && s.PlainLyrics != null && s.PlainLyrics != string.Empty)
+                || (s.PreferredLyricsSource == PreferredLyricsSource.Transcribed
+                    && s.TranscriptionStatus == TranscriptionStatus.Completed
+                    && s.TranscriptionAlignedToReference
+                    && s.LyricsLineTimingJson == null));
 
     /// <summary>
-    /// Songs the AI sync pass should transcribe: live, not a duplicate, no LRC, a known length (the audio
-    /// meter cannot count a song of unknown length honestly), and lyrics already looked up (or impossible to
-    /// look up, having no title or artist). Each is transcribed once, and again whenever its official words
+    /// Songs the AI sync pass should transcribe: the library owner's, live, not a duplicate, no LRC, a known
+    /// length (the audio meter cannot count a song of unknown length honestly), and lyrics already looked up
+    /// (or impossible to look up, having no title or artist). Each is transcribed once, and again whenever its official words
     /// are not the ones its last transcription was made for, which a lyrics re-check brings: that is what
     /// turns an AI guess into the official words re-timed. A failed transcription waits for the same. A song
     /// the AI heard no singing in stays out until official words arrive.
@@ -689,7 +760,7 @@ public static class LyricsTimingQueries
         => query
             .Where(s => s.DeletedAtUtc == null)
             .Where(s => !s.IsSynthetic)
-            .ExcludingDemoTenant()
+            .OnlyLibraryOwner()
             .Where(s => !s.IsDuplicate)
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched || s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
             .Where(s => s.SyncedLyrics == null || s.SyncedLyrics == string.Empty)

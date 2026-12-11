@@ -71,12 +71,22 @@ public class WishlistSource
     /// <summary>When true the sync service keeps adding newly liked / newly added tracks to the wishlist.</summary>
     public bool AutoSync { get; set; }
 
+    /// <summary>
+    /// Set while the owner's request quota has left some of the source's tracks off the wishlist, and
+    /// cleared by a sync that read the whole remote list and left none out. The periodic sync takes such
+    /// a source whether or not it is <see cref="AutoSync"/>, so a one-time import is finished as the
+    /// owner's requests download.
+    /// </summary>
+    public bool CutShortByQuota { get; set; }
+
     public DateTime? LastSyncedAtUtc { get; set; }
 
     /// <summary>
-    /// When the sync last recorded the remote list's full tracklist as <see cref="WishlistSourceTrack"/>
+    /// When the sync first recorded the remote list's full tracklist as <see cref="WishlistSourceTrack"/>
     /// rows. Null for a source not completely read since those rows existed — its playlist then falls
     /// back to the items this source introduced, and a Deezer sync does not skip an unchanged checksum.
+    /// Written once, not on every read: the library lists read it (a song can leave a recorded source
+    /// for Liked Songs), so a write here invalidates them.
     /// </summary>
     public DateTime? TracksRecordedAtUtc { get; set; }
 

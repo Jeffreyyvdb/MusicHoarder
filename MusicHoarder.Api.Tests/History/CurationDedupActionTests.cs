@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.History;
 using MusicHoarder.Api.History.Sources;
 using MusicHoarder.Api.Library;
@@ -32,9 +34,50 @@ public class CurationDedupActionTests
         Assert.StartsWith(label + " — ", entry.Headline);
     }
 
+    [Fact]
+    public async Task Curation_ListsTheDedupActionsOfItsWindowFromTheRealHistory()
+    {
+        using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+        var song = new SongMetadata
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = "/a/1.mp3",
+            FileName = "1.mp3",
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = Now,
+            IndexedAtUtc = Now,
+        };
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        var window = new ActivityWindow(Now.AddDays(-10), Now.AddDays(-5), 4000);
+        foreach (var daysAgo in new[] { 12, 9, 8, 7, 6, 3, 2, 1 })
+        {
+            var at = Now.AddDays(-daysAgo);
+            db.SongMetadataChanges.Add(new SongMetadataChange
+            {
+                SongId = song.Id,
+                FieldName = "AlbumArtist",
+                NewValue = "Kanye West",
+                Source = "album-identity-heal",
+                CreatedAtUtc = at,
+                AppliedAtUtc = at,
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var history = new DedupActionHistoryService(db, NullLogger<DedupActionHistoryService>.Instance);
+        var entries = await new CurationActivitySource(db, history).CollectAsync(window, default);
+
+        Assert.All(entries, e => Assert.Equal("album-healed", e.Kind));
+        Assert.Equal([Now.AddDays(-6), Now.AddDays(-7), Now.AddDays(-8)], entries.Select(e => e.LatestWrittenAtUtc));
+    }
+
     private sealed class StubDedupHistory(params DedupActionSummary[] actions) : IDedupActionHistory
     {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default)
+        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DedupActionSummary>>(actions);
 
         public Task<DedupActionRevertResult> RevertAsync(

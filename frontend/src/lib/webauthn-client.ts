@@ -210,7 +210,8 @@ export async function getPasskeyAssertion(
 //
 // Which passkeys may be signalled is the server's call: it never reports a passkey as unknown, nor
 // sends the full list, for the user ids every instance shares (the frozen owner and demo ids),
-// because per-PR previews share the RP id and those users' passkeys can live on several instances.
+// because two instances behind one RP id (a database rebuilt behind the same host) can each hold
+// passkeys for those users.
 
 export async function signalUnknownPasskey(rpId: string, credentialId: string): Promise<void> {
   const signal = isPasskeySupported() ? modern().signalUnknownCredential : undefined;

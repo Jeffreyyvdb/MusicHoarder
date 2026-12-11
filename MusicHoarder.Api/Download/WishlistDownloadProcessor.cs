@@ -1,10 +1,14 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Download;
 
@@ -20,28 +24,68 @@ public class WishlistDownloadProcessor(
     MusicVideoChannel musicVideoChannel,
     IDownloadArtworkEmbedder artworkEmbedder,
     AudioAssetRegistry assetRegistry,
+    DownloadedSongRows songRows,
     IOptions<MusicEnricherOptions> options,
-    ILogger<WishlistDownloadProcessor> logger)
+    ILogger<WishlistDownloadProcessor> logger,
+    IProviderRegistry? providerRegistry = null)
 {
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
+
+    // Keep removal from racing the interval between selecting and marking a member's batch. One lock
+    // per account: the worker claims one account's batch at a time, so other accounts never wait.
+    internal static async Task<IDisposable?> LockMemberClaimsAsync(Guid ownerId, CancellationToken ct)
+    {
+        if (LibraryOwner.Owns(ownerId))
+            return null;
+
+        var gate = MemberClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        return new MemberClaim(gate);
+    }
+
+    private sealed class MemberClaim(SemaphoreSlim gate) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                gate.Release();
+        }
+    }
+
     /// <summary>
-    /// Where hosted storage has providers write. The scanner skips folders whose name starts with a dot,
-    /// so a download is never indexed here before it is hashed and moved into the content store.
+    /// Where providers write. The scanner skips folders whose name starts with a dot, so a download is
+    /// never indexed from here; it reaches a scanned folder only through <see cref="DownloadPublication"/>.
     /// </summary>
-    public static string HostedStagingDirectory(MusicEnricherOptions options)
+    public static string StagingDirectory(MusicEnricherOptions options)
         => Path.Combine(options.DownloadDirectory, ".staging");
 
     /// <summary>
     /// Processes up to <see cref="MusicEnricherOptions.WishlistDownloadBatchSize"/> Pending items: skips
     /// exact already-owned tracks, downloads the rest via the resolved provider, and persists the resulting
     /// status transitions. Returns the number of items processed and how many produced a new file.
+    /// <paramref name="take"/> lowers the batch size for a round shared between accounts.
+    /// <para>
+    /// The library owner's files become songs through the scan. Anyone else's get their song row here,
+    /// linked in the save that marks the item Downloaded, and only while <see cref="DownloadOwners"/> still
+    /// names them: a folder-mode download is built into the library owner's destination tree, so nobody
+    /// else's request is claimed there.
+    /// </para>
     /// </summary>
     public async Task<(int Processed, int Downloaded)> ProcessBatchAsync(
-        MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, CancellationToken ct, int? take = null)
     {
         var opts = options.Value;
         var hosted = opts.StorageMode == StorageMode.Hosted;
-        var destinationDir = hosted ? HostedStagingDirectory(opts) : opts.DownloadDirectory;
+        var forLibraryOwner = LibraryOwner.Owns(ownerId);
+        if (!forLibraryOwner && !await DownloadOwners.IsEligibleAsync(db, opts.StorageMode, ownerId, ct))
+            return (0, 0);
+        var destinationDir = StagingDirectory(opts);
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
+        if (take is { } share)
+            batchSize = Math.Clamp(share, 1, batchSize);
+        using var memberClaim = await LockMemberClaimsAsync(ownerId, ct);
         var claimTime = DateTime.UtcNow;
 
         var batch = await db.WishlistItems
@@ -65,16 +109,21 @@ public class WishlistDownloadProcessor(
 
         if (batch.Count == 0) return (0, 0);
 
-        // Only Spotify-keyed items participate in the in-library match cache; Deezer-sourced items with a
-        // null Spotify id simply have no cache row and go straight to download.
+        // A Spotify-keyed item the match cache already calls InLibrary is owned. The cache has no row for a
+        // track that just arrived, and a row may predate the song, so everything else is checked against
+        // the library itself before it may download (OwnedWishlistTracks).
         var trackIds = batch.Where(w => w.SpotifyTrackId != null).Select(w => w.SpotifyTrackId!).ToList();
-        var matches = await db.SpotifyTrackLibraryMatches
-            .IgnoreQueryFilters()
-            .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId))
-            .ToDictionaryAsync(m => m.SpotifyTrackId, ct);
-
-        var providers = ResolveProviders();
         var inLibrary = (int)ComparisonMatchStatus.InLibrary;
+        var cachedOwned = await db.SpotifyTrackLibraryMatches
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId) && m.MatchStatus == inLibrary)
+            .ToDictionaryAsync(m => m.SpotifyTrackId, m => m.MatchedSongId, ct);
+        var foundOwned = await OwnedWishlistTracks.FindAsync(
+            db, ownerId, [.. batch.Where(w => w.SpotifyTrackId is not { } sid || !cachedOwned.ContainsKey(sid))], ct);
+        var keepers = await OwnedWishlistTracks.KeepersAsync(db, ownerId, [.. cachedOwned.Values.OfType<int>()], ct);
+        int? Keeper(int? songId) => songId is { } id && keepers.TryGetValue(id, out var keeper) ? keeper : songId;
+
+        var providers = await ResolveProvidersAsync(ct);
         var now = DateTime.UtcNow;
 
         // Partition: tracks with an exact in-library match are skipped (no download); the rest go out.
@@ -82,8 +131,10 @@ public class WishlistDownloadProcessor(
         var toDownload = new List<WishlistItem>();
         foreach (var item in batch)
         {
-            if (item.SpotifyTrackId is { } sid && matches.TryGetValue(sid, out var match) && match.MatchStatus == inLibrary)
-                owned.Add((item, match.MatchedSongId));
+            if (item.SpotifyTrackId is { } sid && cachedOwned.TryGetValue(sid, out var cachedSongId))
+                owned.Add((item, Keeper(cachedSongId)));
+            else if (foundOwned.TryGetValue(item.Id, out var songId))
+                owned.Add((item, songId));
             else
                 toDownload.Add(item);
         }
@@ -107,25 +158,47 @@ public class WishlistDownloadProcessor(
             await ApplyAcquisitionIntentAsync(db, ownerId, owned.Select(o => o.SongId).OfType<int>(), ct);
         }
 
+        // When every download provider has been turned off at runtime, leave pending items untouched
+        // (never mark them Downloading or NotFound, and never silently fall back to yt-dlp).
+        if (toDownload.Count > 0 && providers.Count == 0)
+        {
+            logger.LogDebug("Skipping {Count} wishlist item(s): all download providers are disabled", toDownload.Count);
+            return (owned.Count, 0);
+        }
+
+        var musicVideoEnabled = providerRegistry is null
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
+
         // Surface in-flight work: persist Downloading before the (slow) fetch so the UI's Downloading
         // tab/badge reflects what's actually running, instead of items jumping straight to a terminal
         // state. Unresolved items (run cancelled mid-batch) are reverted to Pending below, and a crash
         // leaves them Downloading until ResetStaleDownloadingAsync reclaims them on the next run.
         if (toDownload.Count > 0)
         {
+            if (!forLibraryOwner && !await DownloadOwners.IsEligibleAsync(db, opts.StorageMode, ownerId, ct))
+                return (owned.Count, 0);
             foreach (var item in toDownload)
             {
                 item.Status = WishlistItemStatus.Downloading;
+                if (!forLibraryOwner)
+                {
+                    // Clear any path/link from a prior attempt so Downloading + DownloadedFilePath != null
+                    // strictly identifies a download committed in Save #1 awaiting post-publish finalization.
+                    item.DownloadedFilePath = null;
+                    item.DownloadedSongId = null;
+                }
                 item.UpdatedAtUtc = now;
             }
             await db.SaveChangesAsync(ct);
         }
 
+        memberClaim?.Dispose();
+
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
-        var results = new Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged)>();
-        var resultsLock = new object();
+        var results = new Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read)>();
+        var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
             if (hosted)
@@ -135,7 +208,7 @@ public class WishlistDownloadProcessor(
                 new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
                 async (item, token) =>
                 {
-                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl);
+                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner);
                     // Provider chain: fall through to the next provider on NotFound, and also when the
                     // provider itself could not be reached (down / mid-redeploy) — remembering the
                     // first such provider so the item can be offered to it again later. A transient
@@ -159,6 +232,10 @@ public class WishlistDownloadProcessor(
                     // the download intact and just falls back to whatever tags the file carries.
                     if (result.Success && result.FilePath is not null)
                     {
+                        // Refresh mtime right away so recovery's age cutoff measures when this file
+                        // arrived in staging, even if a provider kept an old upstream timestamp and
+                        // tag stamping below fails.
+                        DownloadPublication.TouchNow(result.FilePath);
                         // ResolveAlbum: an item that reached the downloader without an album (a pasted
                         // YouTube video) is filed as a single named after the track — a blank ALBUM tag
                         // is what routes a build into a shared "Unknown Album" folder.
@@ -169,7 +246,7 @@ public class WishlistDownloadProcessor(
                         // image / YouTube thumbnail). yt-dlp embeds nothing, and the build's cover pass
                         // searches the external providers by album — which finds nothing for a one-off
                         // single. Network + disk only, and never fails the download.
-                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, token);
+                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, item.OwnerUserId, token);
                     }
                     // Companion music video: a second yt-dlp fetch, pinned to the exact video the audio
                     // came from when the audio provider knows it (SourceId), else the item's pasted
@@ -177,9 +254,10 @@ public class WishlistDownloadProcessor(
                     // audio-only source upload gets swapped for a real music video by search. Network/
                     // disk only, so it stays in the DB-free section. A video failure never fails the
                     // item — the audio is the product. The item's own import-dialog choice overrides
-                    // the server default in both directions.
+                    // the server default in both directions. Music videos are the library owner's alone.
                     MusicVideoDownloadResult? video = null;
-                    if ((item.DownloadMusicVideo ?? opts.DownloadMusicVideos) && result.Success)
+                    if (musicVideoEnabled && LibraryOwner.Owns(item.OwnerUserId)
+                        && (item.DownloadMusicVideo ?? opts.DownloadMusicVideos) && result.Success)
                         video = await musicVideoDownloader.DownloadAsync(
                             new MusicVideoFetchRequest(
                                 result.SourceId ?? item.SourceUrl, PinIsExplicit: false,
@@ -197,10 +275,15 @@ public class WishlistDownloadProcessor(
                         {
                             logger.LogWarning(ex, "Could not hash hosted download {Path}", Logging.LogSanitizer.ForLog(result.FilePath));
                             // The item is retried with a fresh download; this copy would never be read.
-                            try { File.Delete(result.FilePath); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                            TryDelete(result.FilePath);
                         }
                     }
-                    lock (resultsLock) results[item.Id] = (result, providerName, unavailableProvider, video, staged);
+                    // Anyone else's song row is built from these tags, read while the file is still in
+                    // staging: once stored it is only parked under a hidden name until the item is saved.
+                    SongMetadata? read = null;
+                    if (staged is not null && !forLibraryOwner)
+                        read = await songRows.ReadAsync(staged.Path, token);
+                    lock (resultsLock) results[item.Id] = (result, providerName, unavailableProvider, video, staged, read);
                 });
         }
 
@@ -208,8 +291,36 @@ public class WishlistDownloadProcessor(
         // UpdatedAtUtc stamps reflect when each item actually finished, not when the batch started.
         var finishedAt = DateTime.UtcNow;
         var downloadedCount = 0;
-        // Hosted downloads link to assets: hold the claim from the first store to the save.
+        var parked = new List<(WishlistItem Item, string Path)>();
+        var memberToFinalize = new List<(WishlistItem Item, string Path, SongMetadata Read)>();
+
+        // For library-owner retries that land on the same bytes as a previously removed song, clear the
+        // stale link to the soft-deleted row in Save #1 so HeldPathsForOthers sees an unlinked owner claim
+        // and the fast scan revives the row even while another account holds the same file.
+        var deletedPreviousSongIds = new HashSet<int>();
+        if (forLibraryOwner)
+        {
+            var prevSongIds = toDownload
+                .Where(i => i.DownloadedSongId is not null && results.TryGetValue(i.Id, out var r) && r.Result.Success)
+                .Select(i => i.DownloadedSongId!.Value)
+                .Distinct()
+                .ToList();
+            if (prevSongIds.Count > 0)
+            {
+                deletedPreviousSongIds = (await db.Songs
+                        .IgnoreQueryFilters()
+                        .Where(s => prevSongIds.Contains(s.Id) && s.DeletedAtUtc != null)
+                        .Select(s => s.Id)
+                        .ToListAsync(CancellationToken.None))
+                    .ToHashSet();
+            }
+        }
+
+        // Hosted downloads link to assets: hold the claim from the first store through publication and
+        // (for non-owner downloads) the post-publish save that writes the account's song row.
         using var assetClaim = hosted && results.Count > 0 ? await AudioAssetRegistry.ClaimAsync(ct) : null;
+        ct.ThrowIfCancellationRequested();
+
         foreach (var item in toDownload)
         {
             if (!results.TryGetValue(item.Id, out var entry))
@@ -221,44 +332,78 @@ public class WishlistDownloadProcessor(
                 continue;
             }
 
-            var (result, providerName, unavailableProvider, video, staged) = entry;
+            var (result, providerName, unavailableProvider, video, staged, read) = entry;
             item.DownloadProvider = providerName;
             item.UpdatedAtUtc = finishedAt;
 
-            var filePath = result.FilePath;
-            if (hosted && result.Success && filePath is not null)
+            string? filePath = null;
+            if (result.Success && result.FilePath is not null)
             {
-                filePath = await StoreHostedAsync(db, staged, ct);
-                if (filePath is null)
+                if (staged is not null && !forLibraryOwner && read is null)
                 {
-                    item.MarkFailed("The download could not be moved into the content store.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                    TryDelete(staged.Path);
+                    item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
                 }
+
+                var placed = hosted
+                    ? await StoreHostedAsync(db, staged, CancellationToken.None)
+                    : ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
+                if (placed is not { } place)
+                {
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                    progressTracker.IncrementFailed();
+                    continue;
+                }
+                filePath = NormalizePath(place.Path);
+                if (place.Parked)
+                    parked.Add((item, filePath));
             }
 
             if (result.Success && filePath is not null)
             {
-                item.Status = WishlistItemStatus.Downloaded;
-                item.AttemptCount += 1;
-                item.NextAttemptAtUtc = null;
-                item.DownloadedFilePath = NormalizePath(filePath);
-                item.DownloadedSourceId = Truncate(result.SourceId, 128);
-                item.LastError = null;
-                // Delivered by a provider behind one that was down: remember which, so the upgrade
-                // sweep offers this song to the preferred provider once it is reachable again.
-                if (unavailableProvider is not null)
-                    item.FallbackFromProvider = unavailableProvider;
-                if (video is { Success: true, FilePath: not null })
+                if (forLibraryOwner)
                 {
-                    item.DownloadedVideoFilePath = NormalizePath(video.FilePath);
-                    item.DownloadedVideoYouTubeId = video.YouTubeVideoId;
-                    // Offset 0 by construction only when the audio was extracted from this very video.
-                    item.DownloadedVideoIsSameSource =
-                        result.SourceId is not null && video.YouTubeVideoId == result.SourceId;
+                    item.Status = WishlistItemStatus.Downloaded;
+                    item.AttemptCount += 1;
+                    item.NextAttemptAtUtc = null;
+                    // A retried item that fetched a different file — or re-fetched a song the owner removed —
+                    // drops its stale link so the fast scan recognizes a fresh owner claim.
+                    if (item.DownloadedFilePath != filePath
+                        || (item.DownloadedSongId is { } prevSongId && deletedPreviousSongIds.Contains(prevSongId)))
+                        item.DownloadedSongId = null;
+                    item.DownloadedFilePath = filePath;
+                    item.DownloadedSourceId = Truncate(result.SourceId, 128);
+                    item.LastError = null;
+                    // Delivered by a provider behind one that was down: remember which, so the upgrade
+                    // sweep offers this song to the preferred provider once it is reachable again.
+                    if (unavailableProvider is not null)
+                        item.FallbackFromProvider = unavailableProvider;
+                    if (video is { Success: true, FilePath: not null })
+                    {
+                        item.DownloadedVideoFilePath = NormalizePath(video.FilePath);
+                        item.DownloadedVideoYouTubeId = video.YouTubeVideoId;
+                        // Offset 0 by construction only when the audio was extracted from this very video.
+                        item.DownloadedVideoIsSameSource =
+                            result.SourceId is not null && video.YouTubeVideoId == result.SourceId;
+                    }
+                    downloadedCount++;
+                    progressTracker.IncrementDownloaded();
                 }
-                downloadedCount++;
-                progressTracker.IncrementDownloaded();
+                else
+                {
+                    // Non-owner downloads stay Downloading with DownloadedFilePath recorded until the file
+                    // is published on disk. Their song row is created only after publication succeeds, so
+                    // downstream workers never see a row before its audio exists, a failed publish never
+                    // creates or soft-deletes a song row, and the outstanding-request slot stays reserved.
+                    item.DownloadedFilePath = filePath;
+                    item.DownloadedSourceId = Truncate(result.SourceId, 128);
+                    item.LastError = null;
+                    if (unavailableProvider is not null)
+                        item.FallbackFromProvider = unavailableProvider;
+                    memberToFinalize.Add((item, filePath, read!));
+                }
             }
             else if (!result.FallsThrough)
             {
@@ -283,29 +428,416 @@ public class WishlistDownloadProcessor(
             }
         }
 
-        await db.SaveChangesAsync(ct);
-        return (batch.Count, downloadedCount);
+        // Not cancellable once files have been moved out of staging, and we intentionally do not
+        // discard parked files if this save throws: a save failure can be ambiguous (committed in
+        // Postgres before the client saw the ack), and in Hosted mode a .part path is shared by
+        // hash across overlapping processes. Parked files stay hidden from scans; recovery either
+        // publishes them (if committed) or sweeps them once AbandonedAfter elapses.
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        // Only now may the files appear where a scan finds them. Not cancellable: once the items are
+        // saved, a file still parked is published by the next RecoverParkedDownloads instead.
+        var failedPaths = new HashSet<string>(StringComparer.Ordinal);
+        var unpublishedOwner = PublishParked(parked, opts, finishedAt, failedPaths);
+
+        // Finalize non-owner rows only after their audio file is published on disk.
+        var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
+        foreach (var (item, filePath, read) in memberToFinalize)
+        {
+            if (failedPaths.Contains(filePath))
+                continue;
+            if (!File.Exists(filePath))
+            {
+                item.DownloadedFilePath = null;
+                item.DownloadedSourceId = null;
+                item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                progressTracker.IncrementFailed();
+                continue;
+            }
+
+            var ownSong = await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
+            var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
+            ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
+            item.Status = WishlistItemStatus.Downloaded;
+            item.AttemptCount += 1;
+            item.NextAttemptAtUtc = null;
+            item.DownloadedSong = ownSong;
+            item.LastError = null;
+            item.UpdatedAtUtc = finishedAt;
+            downloadedCount++;
+            progressTracker.IncrementDownloaded();
+        }
+
+        if (failedPaths.Count > 0 || memberToFinalize.Count > 0)
+            await db.SaveChangesAsync(CancellationToken.None);
+        return (batch.Count, downloadedCount - unpublishedOwner);
     }
 
     /// <summary>
-    /// Moves a hosted download into the content store, or drops it when the same bytes are stored
-    /// already. Returns where the item's file now is, or null when it could not be stored.
+    /// The intent a song has once one more item links to it, by <see cref="WishlistItemOrigins.IntentOf"/>:
+    /// an album fill only while every link is one. <paramref name="current"/> is null for a song nothing
+    /// has linked to yet.
     /// </summary>
-    private async Task<string?> StoreHostedAsync(MusicHoarderDbContext db, AudioFileFacts? staged, CancellationToken ct)
+    private static SongAcquisitionIntent IntentWithLink(SongAcquisitionIntent? current, WishlistItemOrigin origin) =>
+        current == SongAcquisitionIntent.Explicit
+            ? SongAcquisitionIntent.Explicit
+            : WishlistItemOrigins.IntentOf([origin]);
+
+    /// <summary>
+    /// One round of the worker: a batch shared between those of <paramref name="owners"/> with claimable
+    /// requests and downloads left today (<see cref="DownloadRotation"/>,
+    /// <see cref="MemberQuotas.DownloadsTodayAsync"/>), each account's share claimed in its own order and
+    /// no bigger than what it has left. A single account takes the whole batch, as before there were others.
+    /// </summary>
+    public async Task<DownloadRoundResult> ProcessRoundAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, long round, CancellationToken ct)
+    {
+        var batchSize = Math.Clamp(options.Value.WishlistDownloadBatchSize, 1, 500);
+        var left = await DownloadsLeftTodayAsync(db, owners, ct);
+        IReadOnlyList<(Guid OwnerId, int Take)> shares = owners.Count == 1
+            ? left[owners[0]] > 0 ? [(owners[0], Math.Min(batchSize, left[owners[0]]))] : []
+            : DownloadRotation.Shares(
+                [.. (await ClaimableCountsAsync(db, owners, ct)).Select(c => (c.OwnerId, Math.Min(c.Claimable, left[c.OwnerId])))],
+                batchSize, round);
+        var result = new DownloadRoundResult();
+        foreach (var (ownerId, take) in shares)
+        {
+            var (processed, downloaded) = await ProcessBatchAsync(db, ownerId, ct, take);
+            result = LibraryOwner.Owns(ownerId)
+                ? result with { Processed = result.Processed + processed, DownloadedForLibraryOwner = result.DownloadedForLibraryOwner + downloaded }
+                : result with { Processed = result.Processed + processed, DownloadedForOthers = result.DownloadedForOthers + downloaded };
+        }
+        return result;
+    }
+
+    /// <summary>How many requests a claim would take for each of <paramref name="owners"/> now.</summary>
+    private static async Task<IReadOnlyList<(Guid OwnerId, int Claimable)>> ClaimableCountsAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, CancellationToken ct)
+    {
+        var ids = owners.ToList();
+        var counts = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => ids.Contains(w.OwnerUserId))
+            .ExcludingDemoTenant()
+            .Where(IsClaimableAt(DateTime.UtcNow))
+            .GroupBy(w => w.OwnerUserId)
+            .Select(g => new { OwnerId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.OwnerId, g => g.Count, ct);
+        return [.. owners.Select(id => (id, counts.GetValueOrDefault(id)))];
+    }
+
+    /// <summary>
+    /// How many items a round would claim for <paramref name="ownerId"/> at most: its claimable rows,
+    /// no more than it may still download today. The worker's idle loop counts work with it, so it
+    /// neither starts a run no round would take nor sleeps through one a round would.
+    /// </summary>
+    public async Task<int> ClaimableCountAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+    {
+        var left = (await DownloadsLeftTodayAsync(db, [ownerId], ct))[ownerId];
+        if (left == 0) return 0;
+        var claimable = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => w.OwnerUserId == ownerId)
+            .ExcludingDemoTenant()
+            .Where(IsClaimableAt(DateTime.UtcNow))
+            .CountAsync(ct);
+        return Math.Min(claimable, left);
+    }
+
+    private async Task<Dictionary<Guid, int>> DownloadsLeftTodayAsync(
+        MusicHoarderDbContext db, IReadOnlyList<Guid> owners, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var left = new Dictionary<Guid, int>(owners.Count);
+        foreach (var ownerId in owners)
+        {
+            var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
+            left[ownerId] = (await MemberQuotas.DownloadsTodayAsync(db, options.Value, holder, now, ct)).Remaining;
+        }
+        return left;
+    }
+
+    /// <summary>
+    /// Parks a download a provider wrote to staging beside its place in the download root. A provider
+    /// that wrote somewhere else has already put its file where it stays.
+    /// </summary>
+    private (string Path, bool Parked)? ParkInDownloadRoot(string downloaded, string staging, string downloadRoot)
+    {
+        if (!SongOriginResolver.IsUnder(NormalizePath(downloaded), NormalizePath(staging)))
+            return (downloaded, false);
+
+        var finalPath = Path.Combine(downloadRoot, Path.GetRelativePath(staging, downloaded));
+        try
+        {
+            DownloadPublication.Park(downloaded, finalPath);
+            return (finalPath, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not move download {Path} out of staging", Logging.LogSanitizer.ForLog(downloaded));
+            try { File.Delete(downloaded); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Publishes each unique parked path once; every item sharing a path that cannot be published fails
+    /// and schedules a retry together. Returns how many library-owner items failed to publish.
+    /// </summary>
+    private int PublishParked(
+        List<(WishlistItem Item, string Path)> parked,
+        MusicEnricherOptions opts,
+        DateTime now,
+        HashSet<string> failedPaths)
+    {
+        var unpublishedOwner = 0;
+        foreach (var group in parked.GroupBy(p => p.Path, StringComparer.Ordinal))
+        {
+            var path = group.Key;
+            try
+            {
+                DownloadPublication.Publish(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (File.Exists(path))
+                    continue;
+                logger.LogWarning(ex, "Could not publish download {Path}", Logging.LogSanitizer.ForLog(path));
+                failedPaths.Add(path);
+                // Do not delete the parked file here: in Hosted mode another committed item can
+                // share it, and if the follow-up save fails, recovery still needs it.
+                foreach (var (item, _) in group)
+                {
+                    item.DownloadedFilePath = null;
+                    item.DownloadedSourceId = null;
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
+                    if (LibraryOwner.Owns(item.OwnerUserId))
+                        unpublishedOwner++;
+                    else
+                        progressTracker.IncrementFailed();
+                }
+            }
+        }
+        return unpublishedOwner;
+    }
+
+    /// <summary>
+    /// Finishes what a crash between a batch's save and its publish/finalization left undone:
+    /// publishes any parked file claimed by a committed download, finalizes committed non-owner
+    /// downloads whose song rows have not been written yet (failing any whose audio vanished), and
+    /// sweeps abandoned staging/parked leftovers older than <see cref="AbandonedAfter"/>.
+    /// Returns how many non-owner downloads were finalized into song rows.
+    /// </summary>
+    public async Task<int> RecoverParkedDownloadsAsync(MusicHoarderDbContext db, CancellationToken ct)
+    {
+        var opts = options.Value;
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(opts.DownloadDirectory) && Directory.Exists(opts.DownloadDirectory))
+            roots.Add(NormalizePath(opts.DownloadDirectory));
+        var contentStore = opts.ResolvedContentStoreDirectory;
+        if (!string.IsNullOrWhiteSpace(contentStore) && Directory.Exists(contentStore))
+        {
+            var normalizedStore = NormalizePath(contentStore);
+            if (roots.All(r => !string.Equals(r, normalizedStore, StringComparison.Ordinal)
+                && !SongOriginResolver.IsUnder(normalizedStore, r)))
+                roots.Add(normalizedStore);
+        }
+
+        var staging = string.IsNullOrWhiteSpace(opts.DownloadDirectory) ? null : StagingDirectory(opts);
+        var normalizedStaging = staging is null ? null : NormalizePath(staging);
+        var cutoff = DateTime.UtcNow - AbandonedAfter;
+        // AttributesToSkip = 0 is required on Linux: EnumerationOptions defaults to skipping Hidden,
+        // and dot-files (.*.part, .*.part.tmp, dot-files in .staging) carry FileAttributes.Hidden on Unix.
+        var allFiles = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = 0,
+        };
+
+        var parkedFiles = new List<(string HiddenPath, string FinalPath)>();
+        foreach (var root in roots)
+        {
+            foreach (var file in Directory.EnumerateFiles(root, DownloadPublication.AnyParkedOrTempPattern, allFiles))
+            {
+                var normalized = NormalizePath(file);
+                if (normalizedStaging is not null && SongOriginResolver.IsUnder(normalized, normalizedStaging))
+                    continue;
+                if (DownloadPublication.FinalPathFor(normalized) is { } finalPath)
+                    parkedFiles.Add((normalized, finalPath));
+                else if (DownloadPublication.IsParkTempFile(normalized))
+                    TryDeleteIfAbandoned(normalized, cutoff);
+            }
+        }
+
+        if (parkedFiles.Count > 0)
+        {
+            var claimedPaths = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var chunk in parkedFiles.Select(p => p.FinalPath).Distinct(StringComparer.Ordinal).Chunk(500))
+            {
+                var found = await db.WishlistItems
+                    .IgnoreQueryFilters()
+                    .Where(w => (w.Status == WishlistItemStatus.Downloaded
+                            || (w.Status == WishlistItemStatus.Downloading
+                                && w.OwnerUserId != WellKnownUsers.OwnerId
+                                && w.OwnerUserId != WellKnownUsers.DemoId))
+                        && w.DownloadedFilePath != null
+                        && chunk.Contains(w.DownloadedFilePath))
+                    .Select(w => w.DownloadedFilePath!)
+                    .Distinct()
+                    .ToListAsync(ct);
+                claimedPaths.UnionWith(found);
+            }
+
+            foreach (var (hiddenPath, finalPath) in parkedFiles)
+            {
+                if (claimedPaths.Contains(finalPath))
+                {
+                    var alreadyPublished = File.Exists(finalPath);
+                    try
+                    {
+                        DownloadPublication.Publish(finalPath);
+                        if (!alreadyPublished)
+                            logger.LogInformation("Published parked download {Path}", Logging.LogSanitizer.ForLog(finalPath));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        logger.LogWarning(ex, "Could not publish parked download {Path}", Logging.LogSanitizer.ForLog(finalPath));
+                    }
+                }
+                else
+                {
+                    TryDeleteIfAbandoned(hiddenPath, cutoff);
+                }
+            }
+        }
+
+        if (staging is not null && Directory.Exists(staging))
+        {
+            foreach (var file in Directory.EnumerateFiles(staging, "*", allFiles))
+                TryDeleteIfAbandoned(file, cutoff);
+        }
+
+        // Reconcile committed non-owner downloads that never reached Save #2 (e.g. crash/lost ack after
+        // Save #1 or after PublishParked, or a vanished .part file). Runs before ResetStaleDownloadingAsync
+        // so these items are finalized or cleanly failed rather than reset to Pending with a stale path.
+        var awaitingFinalization = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .ExcludingDemoTenant()
+            .Where(w => w.OwnerUserId != WellKnownUsers.OwnerId
+                && w.Status == WishlistItemStatus.Downloading
+                && w.DownloadedFilePath != null)
+            .ToListAsync(ct);
+
+        if (awaitingFinalization.Count == 0)
+            return 0;
+
+        using var assetClaim = await AudioAssetRegistry.ClaimAsync(ct);
+        var now = DateTime.UtcNow;
+        var finalized = 0;
+
+        foreach (var path in awaitingFinalization.Select(w => w.DownloadedFilePath!).Distinct(StringComparer.Ordinal))
+        {
+            if (!File.Exists(path) && File.Exists(DownloadPublication.HiddenPathFor(path)))
+            {
+                try
+                {
+                    DownloadPublication.Publish(path);
+                    logger.LogInformation("Published parked download {Path}", Logging.LogSanitizer.ForLog(path));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(ex, "Could not publish parked download {Path}", Logging.LogSanitizer.ForLog(path));
+                }
+            }
+        }
+
+        var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
+        foreach (var group in awaitingFinalization.GroupBy(w => (w.OwnerUserId, Path: w.DownloadedFilePath!)))
+        {
+            var (ownerId, path) = group.Key;
+            if (!File.Exists(path))
+            {
+                foreach (var item in group)
+                {
+                    item.DownloadedFilePath = null;
+                    item.DownloadedSourceId = null;
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
+                }
+                continue;
+            }
+
+            var read = await songRows.ReadAsync(path, ct);
+            if (read is null)
+            {
+                foreach (var item in group)
+                {
+                    item.DownloadedFilePath = null;
+                    item.DownloadedSourceId = null;
+                    item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
+                }
+                continue;
+            }
+
+            var ownSong = await songRows.EnsureAsync(db, ownerId, path, read, CancellationToken.None);
+            foreach (var item in group)
+            {
+                var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
+                ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
+                item.Status = WishlistItemStatus.Downloaded;
+                item.AttemptCount += 1;
+                item.NextAttemptAtUtc = null;
+                item.DownloadedSong = ownSong;
+                item.LastError = null;
+                item.UpdatedAtUtc = now;
+                finalized++;
+            }
+        }
+
+        await db.SaveChangesAsync(CancellationToken.None);
+        return finalized;
+    }
+
+    private void TryDeleteIfAbandoned(string file, DateTime cutoff)
+    {
+        try
+        {
+            if (File.GetLastWriteTimeUtc(file) < cutoff)
+                File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not delete abandoned download {Path}", Logging.LogSanitizer.ForLog(file));
+        }
+    }
+
+    private static readonly TimeSpan AbandonedAfter = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// Parks a hosted download in the content store, or drops it when the same bytes are stored already.
+    /// Returns where the item's file goes, or null when it could not be stored.
+    /// </summary>
+    private async Task<(string Path, bool Parked)?> StoreHostedAsync(MusicHoarderDbContext db, AudioFileFacts? staged, CancellationToken ct)
     {
         if (staged is null)
             return null;
         try
         {
-            return await assetRegistry.StoreDownloadAsync(db, staged, ct);
+            var (path, _, isParked) = await assetRegistry.StoreDownloadAsync(db, staged, ct);
+            return (path, isParked);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Could not store hosted download {Path}", Logging.LogSanitizer.ForLog(staged.Path));
             // The item is retried with a fresh download; a staged copy left behind would never be read.
-            try { File.Delete(staged.Path); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            TryDelete(staged.Path);
             return null;
         }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -317,6 +849,42 @@ public class WishlistDownloadProcessor(
     public static System.Linq.Expressions.Expression<Func<WishlistItem, bool>> IsClaimableAt(DateTime now) =>
         w => w.Status == WishlistItemStatus.Pending
             || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc != null && w.NextAttemptAtUtc <= now);
+
+    /// <summary>
+    /// The rows still on their way to a file: what <see cref="IsClaimableAt"/> takes now or later, plus
+    /// the ones being fetched. A member's outstanding requests are counted with it
+    /// (<see cref="MemberQuotas"/>).
+    /// </summary>
+    public static readonly System.Linq.Expressions.Expression<Func<WishlistItem, bool>> IsOutstanding =
+        w => w.Status == WishlistItemStatus.Pending
+            || w.Status == WishlistItemStatus.Downloading
+            || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc != null);
+
+    /// <summary>
+    /// Points the requests that fetched <paramref name="song"/> at the file it now plays, after its source
+    /// moved from <paramref name="oldPath"/>. The old file can stay on disk for another account's song;
+    /// a request still naming it would claim it for this library again once the song is removed and the
+    /// link cleared. Does not save.
+    /// </summary>
+    public static async Task FollowMovedSongAsync(
+        MusicHoarderDbContext db, SongMetadata song, string oldPath, CancellationToken ct)
+    {
+        // A path the column cannot hold would fail the save that moves the song. Such a request names no
+        // file instead: it keeps its link, and a request without a path never claims a file. The column
+        // counts characters, so a character outside the BMP counts once here too.
+        var path = song.SourcePath.EnumerateRunes().Count() > WishlistItem.MaxPathLength ? null : song.SourcePath;
+        var requests = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .Where(w => w.OwnerUserId == song.OwnerUserId && w.DownloadedFilePath != null
+                && (w.DownloadedFilePath == oldPath || w.DownloadedSongId == song.Id))
+            .ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        foreach (var request in requests.Where(w => w.DownloadedFilePath != path))
+        {
+            request.DownloadedFilePath = path;
+            request.UpdatedAtUtc = now;
+        }
+    }
 
     /// <summary>
     /// Links Downloaded items to the library song the scanner created for their file (matching
@@ -393,10 +961,8 @@ public class WishlistDownloadProcessor(
 
     /// <summary>
     /// Promotes a video carried on a now-linked wishlist item into the song's
-    /// <see cref="SongMusicVideo"/> row. Same-source videos (audio extracted from that exact video)
-    /// are Ready with offset 0 by construction; anything else starts <c>Unaligned</c> and an Align
-    /// work item estimates the real offset in the background. Idempotent: a song that already has a
-    /// video row is left alone.
+    /// <see cref="SongMusicVideo"/> row (<see cref="DownloadedVideoRow"/>), and queues an Align work
+    /// item for it. Idempotent: a song that already has a video row is left alone.
     /// </summary>
     private async Task PromoteDownloadedVideosAsync(
         MusicHoarderDbContext db, List<WishlistItem> items, CancellationToken ct)
@@ -424,18 +990,9 @@ public class WishlistDownloadProcessor(
             if (existingSet.Contains(songId)) continue;
             if (!File.Exists(item.DownloadedVideoFilePath!)) continue;
 
-            db.SongMusicVideos.Add(new SongMusicVideo
-            {
-                SongId = songId,
-                FilePath = item.DownloadedVideoFilePath,
-                YouTubeVideoId = item.DownloadedVideoYouTubeId,
-                Status = MusicVideoStatus.Ready,
-                SyncOffsetMs = 0,
-                SyncSource = item.DownloadedVideoIsSameSource
-                    ? MusicVideoSyncSource.SameSource
-                    : MusicVideoSyncSource.Unaligned,
-                FetchedAtUtc = now,
-            });
+            var video = DownloadedVideoRow(item, now);
+            video.SongId = songId;
+            db.SongMusicVideos.Add(video);
             // Every promoted video visits the worker: it fetches the YouTube thumbnail (the artless-
             // song cover fallback) and estimates the sync offset — the latter skipped for SameSource
             // rows, whose offset is exact by construction.
@@ -451,9 +1008,27 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
+    /// The video row for an item's downloaded clip, not yet tied to a song. Same-source videos (audio
+    /// extracted from that exact video) are Ready with offset 0 by construction; anything else starts
+    /// <c>Unaligned</c> until an Align work item estimates the offset.
+    /// </summary>
+    internal static SongMusicVideo DownloadedVideoRow(WishlistItem item, DateTime now) => new()
+    {
+        FilePath = item.DownloadedVideoFilePath,
+        YouTubeVideoId = item.DownloadedVideoYouTubeId,
+        Status = MusicVideoStatus.Ready,
+        SyncOffsetMs = 0,
+        SyncSource = item.DownloadedVideoIsSameSource
+            ? MusicVideoSyncSource.SameSource
+            : MusicVideoSyncSource.Unaligned,
+        FetchedAtUtc = now,
+    };
+
+    /// <summary>
     /// Recomputes <see cref="SongMetadata.AcquisitionIntent"/> for the given songs from every wishlist
-    /// item pointing at them. This is the single writer of that column, and the only place a song
-    /// becomes <see cref="SongAcquisitionIntent.AlbumFill"/>.
+    /// item pointing at them, by <see cref="WishlistItemOrigins.IntentOf"/>. The index sets the same
+    /// column, by the same rule, on a row it creates or revives for a claimed download, and the download
+    /// save on another account's rows (<see cref="IntentWithLink"/>), since it links them itself.
     /// <para>
     /// <b>Explicit is absorbing.</b> A song is AlbumFill only when <em>every</em> link is an album-fill
     /// item; one <see cref="WishlistItemOrigin.UserRequested"/> link makes it Explicit and it never goes
@@ -478,11 +1053,7 @@ public class WishlistDownloadProcessor(
 
         var intentBySong = links
             .GroupBy(l => l.SongId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.All(l => l.Origin == WishlistItemOrigin.AlbumCompletion)
-                    ? SongAcquisitionIntent.AlbumFill
-                    : SongAcquisitionIntent.Explicit);
+            .ToDictionary(g => g.Key, g => WishlistItemOrigins.IntentOf(g.Select(l => l.Origin)));
 
         var songs = await db.Songs
             .IgnoreQueryFilters()
@@ -530,11 +1101,22 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
-    /// Resolves the ordered provider chain from <see cref="MusicEnricherOptions.DownloadProviders"/>
-    /// (falling back to the legacy single <see cref="MusicEnricherOptions.DownloadProvider"/>).
-    /// Unknown names are skipped with a warning; an empty result falls back to the first registered
-    /// provider so the worker never runs with nothing.
+    /// Resolves the ordered, enabled download provider chain. When <see cref="IProviderRegistry"/> is
+    /// present, runtime toggles and admin-reordered fallback priority are authoritative (and an empty
+    /// chain stays empty so disabling all providers pauses downloads rather than falling back to yt-dlp).
     /// </summary>
+    public async Task<IReadOnlyList<IDownloadProvider>> ResolveProvidersAsync(CancellationToken ct = default)
+    {
+        if (providerRegistry is not null)
+        {
+            return await providerRegistry
+                .GetEnabledAsync(ProviderCategory.Download, downloadProviders, p => ProviderModuleIds.ForDownloadProvider(p.Name), ct)
+                .ConfigureAwait(false);
+        }
+
+        return ResolveProviders();
+    }
+
     public IReadOnlyList<IDownloadProvider> ResolveProviders()
     {
         var resolved = DownloadProviderChain.Resolve(

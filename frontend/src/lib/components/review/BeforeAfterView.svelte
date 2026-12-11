@@ -123,19 +123,22 @@
 
     <!-- FIELD / EMBEDDED / FINAL / SOURCE. -->
     <div class="border-border mt-4 overflow-hidden rounded-lg border">
-      <Table.Root>
+      <!-- Fixed columns: sized by content, they reflowed when a candidate's values and sources
+           arrived, sliding the edit fields sideways under the pointer. -->
+      <Table.Root class="table-fixed">
+        <Table.Caption visuallyHidden>Tag comparison</Table.Caption>
         <Table.Header>
           <Table.Row class="bg-muted text-muted-foreground hover:bg-muted text-[11px]">
             <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal"
               >Field</Table.Head
             >
-            <Table.Head class="text-muted-foreground h-auto px-4 py-2.5 font-normal"
+            <Table.Head class="text-muted-foreground h-auto w-[30%] px-4 py-2.5 font-normal"
               >Embedded</Table.Head
             >
             <Table.Head class="text-muted-foreground h-auto px-4 py-2.5 font-normal"
               >{readonly ? 'Final' : 'Final · edit if needed'}</Table.Head
             >
-            <Table.Head class="text-muted-foreground h-auto w-px px-4 py-2.5 text-right font-normal"
+            <Table.Head class="text-muted-foreground h-auto w-36 px-4 py-2.5 text-right font-normal"
               >Source</Table.Head
             >
           </Table.Row>
@@ -143,7 +146,9 @@
         <Table.Body>
           {#each rows as row (row.key)}
             <Table.Row class="hover:bg-transparent">
-              <Table.Cell class="w-20 px-4 py-2.5 text-[13px] font-medium">{row.label}</Table.Cell>
+              <Table.Head scope="row" class="h-auto w-20 px-4 py-2.5 text-[13px] font-medium"
+                >{row.label}</Table.Head
+              >
               <Table.Cell class="px-4 py-2.5">
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span
@@ -194,14 +199,15 @@
                 <div class="flex justify-end">
                   {#if row.sourceLabel}
                     <span
-                      class="text-muted-foreground inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap"
+                      class="text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-[11px] whitespace-nowrap"
                     >
                       <span
-                        class="size-1.5 rounded-full"
+                        class="size-1.5 shrink-0 rounded-full"
                         style="background: {row.sourceColor}"
                         aria-hidden="true"
                       ></span>
-                      {row.sourceLabel}{#if row.sourcePct != null}&nbsp;<span class="tabular-nums"
+                      <span class="truncate">{row.sourceLabel}</span
+                      >{#if row.sourcePct != null}<span class="shrink-0 tabular-nums"
                           >{row.sourcePct}%</span
                         >{/if}
                     </span>

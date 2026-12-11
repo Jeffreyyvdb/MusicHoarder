@@ -4,10 +4,13 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { VERDICT_DOT, issueLabel, verdictBadge } from '#lib/quality-ui.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
+  import { qualityListAnnouncement } from '#lib/announcements.ts';
   import { coverUrlForSongId } from '#lib/components/v2/inbox/song-cover.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Check, Loader2, TriangleAlert, EarOff, History } from '@lucide/svelte';
 
@@ -20,6 +23,9 @@
     selectedId: number | null;
     onSelect?: (id: number) => void;
     loading?: boolean;
+    error?: string | null;
+    retrying?: boolean;
+    onretry?: () => void;
     /** Bucket total when more rows exist than were loaded (the list is capped, worst-first). */
     total?: number | null;
     layout?: 'pane' | 'inline';
@@ -36,6 +42,9 @@
     selectedId,
     onSelect,
     loading = false,
+    error = null,
+    retrying = false,
+    onretry,
     total = null,
     layout = 'pane',
     hrefFor,
@@ -49,6 +58,30 @@
   );
 
   const rowTitle = (s: QualitySongRow) => s.title?.trim() || cleanDisplayName(s.fileName);
+
+  let lastAnnouncementKey: string | null = null;
+  $effect(() => {
+    if (error || retrying) {
+      lastAnnouncementKey = 'error';
+      return;
+    }
+    const isInitialLoad = loading && songs.length === 0;
+    const nextKey = isInitialLoad ? 'loading' : `ready:${songs.length}:${total ?? ''}`;
+    if (nextKey === lastAnnouncementKey) return;
+    const isFirstRender = lastAnnouncementKey === null;
+    lastAnnouncementKey = nextKey;
+    if (isInitialLoad) {
+      liveAnnouncer.announce('Loading tracks…', {
+        politeness: 'polite',
+        channel: 'quality-list-status'
+      });
+    } else if (!isFirstRender) {
+      liveAnnouncer.announce(qualityListAnnouncement(songs.length, total), {
+        politeness: 'polite',
+        channel: 'quality-list-status'
+      });
+    }
+  });
 </script>
 
 <!-- The row's text and status capsules, shared by both presentations. Every capsule pairs its
@@ -70,8 +103,6 @@
       <Badge variant="destructive" class="md:text-[11px]"
         ><EarOff aria-hidden="true" /> Silent failure</Badge
       >
-    {:else if s.bucket === 'verified'}
-      <Badge variant="secondary" class="md:text-[11px]">Algorithm and AI agree</Badge>
     {/if}
 
     <span
@@ -107,7 +138,17 @@
 {/snippet}
 
 {#snippet empty()}
-  {#if loading && songs.length === 0}
+  {#if (error || retrying) && songs.length === 0}
+    <LoadErrorState
+      variant={layout === 'inline' ? 'row' : 'empty'}
+      grouped={false}
+      class={layout === 'pane' ? 'py-8' : undefined}
+      title="Couldn't load tracks"
+      detail="MusicHoarder couldn't load tracks for this bucket."
+      {retrying}
+      onRetry={() => onretry?.()}
+    />
+  {:else if loading && songs.length === 0}
     <div
       class="text-muted-foreground text-body flex h-32 items-center justify-center gap-2 md:text-[12px]"
     >
@@ -141,7 +182,6 @@
             coverUrl={coverUrlForSongId(s.songId)}
             size={44}
             corner={6}
-            caption={false}
             dprCap={3}
           />
         {/snippet}
@@ -154,7 +194,7 @@
     <div
       class="border-separator text-muted-foreground flex shrink-0 items-center border-b px-3.5 py-2.5 text-[11.5px]"
     >
-      {countLine}
+      {(error || retrying) && songs.length === 0 ? '—' : countLine}
     </div>
 
     <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
@@ -167,7 +207,7 @@
             onclick={() => onSelect?.(s.songId)}
             aria-current={active ? 'true' : undefined}
             class={cn(
-              'focus-visible:ring-ring/50 grid w-full grid-cols-[36px_1fr] items-start gap-2.5 rounded-lg border-l-[3px] p-2 text-left transition-colors focus-visible:ring-3 focus-visible:outline-hidden',
+              'focus-ring grid w-full grid-cols-[36px_1fr] items-start gap-2.5 rounded-lg border-l-[3px] p-2 text-left transition-colors',
               active ? 'bg-accent border-l-primary' : 'hover:bg-accent border-l-transparent',
               !active && s.bucket === 'flagged' && 'border-l-warning',
               !active && s.bucket === 'silent' && 'border-l-destructive'
@@ -179,7 +219,6 @@
               coverUrl={coverUrlForSongId(s.songId)}
               size={36}
               corner={4}
-              caption={false}
             />
             <span class="flex min-w-0 flex-col">{@render rowBody(s)}</span>
           </button>

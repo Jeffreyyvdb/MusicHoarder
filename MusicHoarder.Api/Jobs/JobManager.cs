@@ -35,7 +35,7 @@ public record ProgressSnapshot(
 /// </summary>
 public class JobManager
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private class StepState
     {
@@ -81,10 +81,51 @@ public class JobManager
             FullMode = BoundedChannelFullMode.DropOldest
         });
 
+    private readonly Channel<bool> _downloadWakeChannel =
+        Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
+        {
+            FullMode = BoundedChannelFullMode.DropWrite
+        });
+
+    private TaskCompletionSource _downloadWork = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public ChannelReader<Guid> ScanTriggers => _scanChannel.Reader;
     public ChannelReader<Guid> FingerprintTriggers => _fingerprintChannel.Reader;
     public ChannelReader<Guid> BuildTriggers => _buildChannel.Reader;
     public ChannelReader<Guid> DownloadTriggers => _downloadChannel.Reader;
+
+    /// <summary>What the download worker's idle wait listens to beside its triggers (<see cref="WakeDownloads"/>).</summary>
+    public ChannelReader<bool> DownloadWakes => _downloadWakeChannel.Reader;
+
+    /// <summary>
+    /// Has the download worker look for work now instead of at its next idle poll. Unlike
+    /// <see cref="TryStartJob"/> it starts nothing and leaves a paused step paused: the worker decides
+    /// as it does on a poll, so the feature switch, auto-download and the pause all still hold.
+    /// </summary>
+    public void WakeDownloads()
+    {
+        _downloadWakeChannel.Writer.TryWrite(true);
+        SignalDownloadWork();
+    }
+
+    internal Task WaitForDownloadWorkAsync(CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (DownloadTriggers.TryPeek(out _) || DownloadWakes.TryPeek(out _))
+                return Task.CompletedTask;
+            return _downloadWork.Task.WaitAsync(ct);
+        }
+    }
+
+    private void SignalDownloadWork()
+    {
+        lock (_lock)
+        {
+            _downloadWork.TrySetResult();
+            _downloadWork = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
 
     // Scan jobs that must cascade into fingerprint→enrich→build even when AutoStartPipeline is off —
     // set for explicit acquisitions (URL import / wishlist download), where the user asked for the
@@ -131,7 +172,27 @@ public class JobManager
         // EnrichmentPipelineChannel, so TryStartJob(Enrich) only flips the step Running.
         if (jobType is not (JobType.Purge or JobType.Enrich))
             GetChannel(jobType).Writer.TryWrite(jobId);
+        if (jobType == JobType.Download)
+            SignalDownloadWork();
         return true;
+    }
+
+    /// <summary>
+    /// <see cref="TryStartJob"/> for a trigger that is not the user's own action: starts the step only
+    /// when it is neither running nor paused, and leaves a pause in place. Decided under one lock, so a
+    /// pause made while it runs either stops it or comes after it, never is cleared by it.
+    /// </summary>
+    public bool TryStartJobUnlessPaused(JobType jobType, out Guid jobId)
+    {
+        lock (_lock)
+        {
+            if (_steps[jobType].IsPaused)
+            {
+                jobId = Guid.Empty;
+                return false;
+            }
+            return TryStartJob(jobType, out jobId, out _);
+        }
     }
 
     /// <summary>
@@ -156,7 +217,10 @@ public class JobManager
     }
 
     /// <summary>
-    /// Returns the cancellation token for the given step's current job.
+    /// Returns the cancellation token of the given step's latest run. A worker reads it right after it
+    /// takes that step's trigger: the token belongs to the triggered run because only the worker that
+    /// consumed the trigger ends the run (<see cref="SignalComplete(JobType, Guid, bool)"/>, <see cref="SignalFailed(JobType, Guid)"/>).
+    /// Once that run has ended the token is stale and never fires, so it is no use to a caller outside a run.
     /// </summary>
     public CancellationToken GetCancellationToken(JobType jobType)
     {
@@ -266,54 +330,6 @@ public class JobManager
                     _ => "Idle"
                 };
             return new StepSnapshot(statusLabel, step.IsPaused);
-        }
-    }
-
-    // ── Backward-compat helpers used by ScannerBackgroundService ──────────────
-
-    /// <summary>Backward compat: returns the CT for the most recently started step.</summary>
-    public CancellationToken GetCurrentCancellationToken()
-    {
-        lock (_lock)
-        {
-            foreach (var step in _steps.Values)
-                if (step.Status == JobRunStatus.Running && step.Cts is not null)
-                    return step.Cts.Token;
-            return CancellationToken.None;
-        }
-    }
-
-    /// <summary>Backward compat: signals complete on whichever step owns this jobId.</summary>
-    public void SignalComplete(Guid jobId, bool cancelled = false)
-    {
-        lock (_lock)
-        {
-            foreach (var (type, step) in _steps)
-            {
-                if (step.JobId == jobId)
-                {
-                    step.Status = cancelled ? JobRunStatus.Cancelled : JobRunStatus.Completed;
-                    step.CompletedAt = DateTime.UtcNow;
-                    return;
-                }
-            }
-        }
-    }
-
-    /// <summary>Backward compat: signals failure on whichever step owns this jobId.</summary>
-    public void SignalFailed(Guid jobId)
-    {
-        lock (_lock)
-        {
-            foreach (var (type, step) in _steps)
-            {
-                if (step.JobId == jobId)
-                {
-                    step.Status = JobRunStatus.Failed;
-                    step.CompletedAt = DateTime.UtcNow;
-                    return;
-                }
-            }
         }
     }
 

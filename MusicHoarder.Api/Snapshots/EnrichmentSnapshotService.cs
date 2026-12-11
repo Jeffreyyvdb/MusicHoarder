@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Snapshots;
 
@@ -14,7 +15,8 @@ public class EnrichmentSnapshotService(
     MusicHoarderDbContext db,
     IOptionsMonitor<MusicEnricherOptions> enricherOptions,
     IOptionsMonitor<QualityGradingOptions> gradingOptions,
-    ILogger<EnrichmentSnapshotService> logger) : IEnrichmentSnapshotService
+    ILogger<EnrichmentSnapshotService> logger,
+    IProviderRegistry? providerRegistry = null) : IEnrichmentSnapshotService
 {
     /// <summary>How many snapshots to retain per owner; older ones are pruned (cascade-deletes song rows).</summary>
     private const int RetentionCap = 50;
@@ -28,7 +30,8 @@ public class EnrichmentSnapshotService(
         var enr = enricherOptions.CurrentValue;
         var grading = gradingOptions.CurrentValue;
 
-        var configJson = JsonSerializer.Serialize(BuildConfigFingerprint(enr, grading), ConfigJsonOptions);
+        var configJson = JsonSerializer.Serialize(
+            await BuildConfigFingerprintAsync(enr, grading, ct), ConfigJsonOptions);
         var configHash = Hash(configJson);
 
         // Hosted-service scopes have no current user, so query filters are off; filter explicitly by
@@ -254,42 +257,55 @@ public class EnrichmentSnapshotService(
     /// The behavioral "version" of the pipeline: which providers vote, the consensus/matching knobs,
     /// and the AI grader's model + prompt version. Serialized + hashed to detect "what changed".
     /// </summary>
-    private static object BuildConfigFingerprint(MusicEnricherOptions e, QualityGradingOptions q) => new
+    private async Task<object> BuildConfigFingerprintAsync(
+        MusicEnricherOptions e, QualityGradingOptions q, CancellationToken ct)
     {
-        providers = new
+        var acoustId = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAcoustId, ct) : e.EnableAcoustIdProvider;
+        var musicBrainzWeb = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentMusicBrainz, ct) : e.EnableMusicBrainzWebProvider;
+        var spotifyApi = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentSpotify, ct) : e.EnableSpotifyApiProvider;
+        var deezer = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentDeezer, ct) : e.EnableDeezerProvider;
+        var appleMusic = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentAppleMusic, ct) : e.EnableAppleMusicProvider;
+        var tracker = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentTracker, ct) : e.EnableTrackerProvider;
+        var yeTracker = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.EnrichmentYeTracker, ct) : e.EnableYeTrackerProvider;
+        var aiEnabled = providerRegistry is not null ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingChat, ct) : q.Enabled;
+
+        return new
         {
-            acoustId = e.EnableAcoustIdProvider,
-            musicBrainzWeb = e.EnableMusicBrainzWebProvider,
-            spotifyApi = e.EnableSpotifyApiProvider,
-            deezer = e.EnableDeezerProvider,
-            appleMusic = e.EnableAppleMusicProvider,
-            tracker = e.EnableTrackerProvider,
-            yeTracker = e.EnableYeTrackerProvider,
-        },
-        consensus = new
-        {
-            corroborationFloor = e.ConsensusCorroborationFloor,
-            autoUpgradeConfidence = e.AutoUpgradeConfidence,
-            preferOriginalRelease = e.PreferOriginalRelease,
-            albumAgreementBoost = e.AlbumAgreementConfidenceBoost,
-            identityArtistThreshold = e.IdentityArtistThreshold,
-            identityTitleThreshold = e.IdentityTitleThreshold,
-            identityDurationDeltaSeconds = e.IdentityDurationDeltaSeconds,
-        },
-        spotify = new
-        {
-            minConfidence = e.SpotifyApiMinConfidence,
-            matchedThreshold = e.SpotifyApiMatchedThreshold,
-            isrcBoost = e.SpotifyApiIsrcConfidenceBoost,
-            durationMismatchPenalty = e.SpotifyApiDurationMismatchPenalty,
-            durationDeltaThresholdSeconds = e.SpotifyApiDurationDeltaThresholdSeconds,
-        },
-        deezer = new { minConfidence = e.DeezerApiMinConfidence, matchedThreshold = e.DeezerApiMatchedThreshold },
-        appleMusic = new { minConfidence = e.AppleMusicApiMinConfidence, matchedThreshold = e.AppleMusicApiMatchedThreshold },
-        musicBrainz = new { minConfidence = e.MusicBrainzMinConfidence, matchedThreshold = e.MusicBrainzMatchedThreshold },
-        tracker = new { minConfidence = e.TrackerMinConfidence, matchedThreshold = e.TrackerMatchedThreshold },
-        ai = new { enabled = q.Enabled, model = q.Model, promptVersion = q.PromptVersion },
-    };
+            providers = new
+            {
+                acoustId,
+                musicBrainzWeb,
+                spotifyApi,
+                deezer,
+                appleMusic,
+                tracker,
+                yeTracker,
+            },
+            consensus = new
+            {
+                corroborationFloor = e.ConsensusCorroborationFloor,
+                autoUpgradeConfidence = e.AutoUpgradeConfidence,
+                preferOriginalRelease = e.PreferOriginalRelease,
+                albumAgreementBoost = e.AlbumAgreementConfidenceBoost,
+                identityArtistThreshold = e.IdentityArtistThreshold,
+                identityTitleThreshold = e.IdentityTitleThreshold,
+                identityDurationDeltaSeconds = e.IdentityDurationDeltaSeconds,
+            },
+            spotify = new
+            {
+                minConfidence = e.SpotifyApiMinConfidence,
+                matchedThreshold = e.SpotifyApiMatchedThreshold,
+                isrcBoost = e.SpotifyApiIsrcConfidenceBoost,
+                durationMismatchPenalty = e.SpotifyApiDurationMismatchPenalty,
+                durationDeltaThresholdSeconds = e.SpotifyApiDurationDeltaThresholdSeconds,
+            },
+            deezer = new { minConfidence = e.DeezerApiMinConfidence, matchedThreshold = e.DeezerApiMatchedThreshold },
+            appleMusic = new { minConfidence = e.AppleMusicApiMinConfidence, matchedThreshold = e.AppleMusicApiMatchedThreshold },
+            musicBrainz = new { minConfidence = e.MusicBrainzMinConfidence, matchedThreshold = e.MusicBrainzMatchedThreshold },
+            tracker = new { minConfidence = e.TrackerMinConfidence, matchedThreshold = e.TrackerMatchedThreshold },
+            ai = new { enabled = aiEnabled, model = q.Model, promptVersion = q.PromptVersion },
+        };
+    }
 
     internal static string ResolveVersion(string? overrideVersion)
     {

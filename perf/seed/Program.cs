@@ -153,7 +153,7 @@ while (songs.Count < options.Songs)
             MatchedBy = status == EnrichmentStatus.Failed ? null : Names.Providers[rng.Next(Names.Providers.Length)],
             MatchConfidence = status == EnrichmentStatus.Failed ? null : Math.Round(0.55 + rng.NextDouble() * 0.45, 3),
             MatchWarnings = status == EnrichmentStatus.NeedsReview
-                ? JsonSerializer.Serialize(new[] { "Duration differs by 9s", "Album title differs from the file's tag" })
+                ? SeedConstants.NeedsReviewWarningsJson
                 : null,
             EnrichedAtUtc = acquired.AddMinutes(4),
             EnrichmentLastAttemptedAtUtc = acquired.AddMinutes(4),
@@ -186,6 +186,8 @@ while (songs.Count < options.Songs)
             LyricsSyncStatus = lines is null ? LyricsSyncStatus.NotChecked : LyricsSyncStatus.Ok,
             LyricsSyncCheckedAtUtc = lines is null ? null : acquired.AddMinutes(12),
             LyricsSyncConfidence = lines is null ? null : 0.9,
+            // Ok is the probe's verdict, so it comes with the probe attempt that gave it.
+            LyricsSyncProbeAttempts = lines is null ? 0 : 1,
         });
     }
 }
@@ -399,8 +401,16 @@ static void Link(string template, string path)
 
 internal static partial class Native
 {
-    [DllImport("libc", SetLastError = true)]
-    internal static extern int link(string oldpath, string newpath);
+    [DllImport("libc", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
+    internal static extern int link(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string oldpath,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string newpath);
+}
+
+internal static class SeedConstants
+{
+    internal static readonly string NeedsReviewWarningsJson =
+        JsonSerializer.Serialize(new[] { "Duration differs by 9s", "Album title differs from the file's tag" });
 }
 
 internal sealed record SeedOptions(string Connection, int Songs, string Source, string Destination, string Templates, string WebUrl, int Seed)

@@ -4,7 +4,7 @@
 # Why this exists: Dokploy's built-in Preview Deployments only support single "Application"
 # services, not Docker Compose apps (https://github.com/Dokploy/dokploy/issues/2028). MusicHoarder
 # is a 3-service compose stack, so we roll our own: one isolated compose stack per pull request,
-# reachable at https://pr-<n>.<PREVIEW_BASE_DOMAIN>, torn down when the PR closes.
+# reachable at https://pr-<n>-<PREVIEW_BASE_DOMAIN>, torn down when the PR closes.
 #
 # Usage:
 #   PR=123 ... ./scripts/dokploy-preview.sh provision
@@ -31,17 +31,17 @@
 #   DOKPLOY_PREVIEW_ENVIRONMENT_ID  environment the preview composes live in (a dedicated
 #                                   "previews" environment/project — never the prod environment)
 #   PR                              pull request number (provision and destroy)
-#   PREVIEW_BASE_DOMAIN             e.g. preview.musichoarder.app (PR host = pr-<n>.<this>; also the
-#                                   WebAuthn relying-party id, shared across all pr-<n> subdomains)
+#   PREVIEW_BASE_DOMAIN             e.g. preview.example.com; the PR host is pr-<n>-<this>, so
+#                                   pr-123-preview.example.com. The host sits one level under the apex
+#                                   because the origin only accepts traffic from Cloudflare, and the free
+#                                   Universal SSL cert and a proxied *.<apex> record cover one level only.
+#                                   Each preview's passkey relying-party id is its own host (the API
+#                                   derives it from FRONTEND_PUBLIC_BASE_URL), never the apex, so a
+#                                   preview build cannot ask for production's passkeys.
 #   API_IMAGE, FRONTEND_IMAGE       full ghcr image refs incl. :pr-<n> tag  (provision only)
 #   PREVIEW_POSTGRES_PASSWORD       throwaway db password                   (provision only)
 #   PREVIEW_OWNER_EMAIL             owner account for magic-link sign-in     (provision only)
 # Optional env (provision):
-#   PREVIEW_OWNER_SEED_CREDENTIAL   minified JSON of the owner's pre-registered passkey (public-key
-#                                   material only) seeded into the empty preview DB so the owner can
-#                                   log in via passkey without re-registering. Register once against
-#                                   RpId=${PREVIEW_BASE_DOMAIN}, then capture the WebAuthnCredentials
-#                                   row. Empty → passkey seed skipped (magic-link still works).
 #   PREVIEW_SOURCE_DIR   default /srv/mh-preview/sample-source  (shared, read-only sample library)
 #   PREVIEW_MAX_STACKS   default 5  (skip provisioning if this many pr-* composes already exist)
 # Required env (destroy, reap): GH_TOKEN and GITHUB_REPOSITORY, to ask GitHub whether a PR is open.
@@ -49,7 +49,7 @@
 #                                   OAuth token exchange. Empty → Spotify connect disabled in the preview.
 #   PREVIEW_SPOTIFY_OAUTH_RELAY_URL  the single registered relay URL (https://<prod-frontend>/api/spotify/relay),
 #                                   used verbatim as redirect_uri. The prod relay's return-origin allowlist must
-#                                   include *.${PREVIEW_BASE_DOMAIN} so it can bounce back to this preview.
+#                                   include https://pr-*-${PREVIEW_BASE_DOMAIN} so it can bounce back to this preview.
 #   PREVIEW_SPOTIFY_OAUTH_STATE_KEY  shared HMAC key signing the OAuth state; MUST equal the prod relay's key.
 #   PREVIEW_QUALITY_GRADING_API_KEY  OpenRouter (or other OpenAI-compatible) key for AI quality grading.
 #                                   Empty → grading is a no-op in the preview.
@@ -190,7 +190,7 @@ provision() {
   : "${PREVIEW_OWNER_EMAIL:?PREVIEW_OWNER_EMAIL is required}"
   local source_dir="${PREVIEW_SOURCE_DIR:-/srv/mh-preview/sample-source}"
   local max="${PREVIEW_MAX_STACKS:-5}"
-  local host="${NAME}.${PREVIEW_BASE_DOMAIN}"
+  local host="${NAME}-${PREVIEW_BASE_DOMAIN}"
   local public_url="https://${host}"
 
   # Optional YouTube cookies for the wishlist downloader: when a host cookies file is configured,
@@ -217,8 +217,6 @@ POSTGRES_PASSWORD=${PREVIEW_POSTGRES_PASSWORD}
 OWNER_EMAIL=${PREVIEW_OWNER_EMAIL}
 DEMO_USER_EMAIL=demo@musichoarder.local
 FRONTEND_PUBLIC_BASE_URL=${public_url}
-WEBAUTHN_RP_ID=${PREVIEW_BASE_DOMAIN}
-OWNER_SEED_CREDENTIAL_JSON=${PREVIEW_OWNER_SEED_CREDENTIAL:-}
 SOURCE_DIRECTORY=${source_dir}
 DESTINATION_DIRECTORY=/music/destination
 # The API listens on API_PORT (HTTP_PORTS); the generated compose references it for the published
@@ -382,7 +380,7 @@ remove_network() {
 # then the network they were attached to. A network that still has endpoints (a compose.delete
 # that is still stopping the stack) is retried for two minutes before giving up.
 purge_leftovers() {
-  local pr="$1" all projects live resources kind rpr name ref failed=0 networks=()
+  local pr="$1" all projects live resources kind name ref failed=0 networks=()
   all="$(list_preview_resources)" || return 1
   # Read after the inventory: a pr-<n> compose that exists now belongs to a PR reopened since its
   # old stack was deleted, and anything listed may be part of its new stack. Leave all of it; the
@@ -397,7 +395,7 @@ purge_leftovers() {
   # it took, so a PR reopened part-way keeps what is left.
   resources="$(awk -F'\t' -v pr="$pr" '$2 == pr' <<<"$all")"
   [[ -n "$resources" ]] || { echo "No Docker leftovers for ${NAME}."; return 0; }
-  while IFS=$'\t' read -r kind rpr name ref; do
+  while IFS=$'\t' read -r kind _ name ref; do
     [[ "$kind" == network ]] || check_closed "$pr" || return $?
     case "$kind" in
       container)
@@ -525,7 +523,9 @@ destroy() {
       for i in $(seq 1 24); do
         sleep 10
         # A failed or unreadable read prints nothing, which must not pass for "gone".
-        projects="$(get project.all)" && left="$(find_compose_id <<<"$projects")" || continue
+        if ! projects="$(get project.all)" || ! left="$(find_compose_id <<<"$projects")"; then
+          continue
+        fi
         if [[ -z "$left" ]]; then gone=1; break; fi
       done
       if (( ! gone )); then

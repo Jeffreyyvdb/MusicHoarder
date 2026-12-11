@@ -1,5 +1,6 @@
 ext {
-    // The newest line that still builds against Capacitor's compileSdk (36).
+    // The last line that built against Capacitor 8's compileSdk (36). Capacitor 9 compiles against
+    // 37, so a newer line is now open; moving to one is its own change.
     media3Version = '1.8.0'
 }
 
@@ -9,7 +10,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath 'com.android.tools.build:gradle:9.4.1'
     }
 }
 
@@ -17,17 +18,16 @@ apply plugin: 'com.android.library'
 
 android {
     namespace = "com.musichoarder.nativeaudio"
-    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 36
+    compileSdk = rootProject.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 37
     defaultConfig {
-        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 24
-        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 36
+        minSdkVersion = rootProject.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 26
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
-    lintOptions {
-        abortOnError = false
+    lint {
+        abortOnError = true
     }
 }
 
@@ -38,12 +38,12 @@ repositories {
 
 dependencies {
     implementation project(':capacitor-android')
-    implementation "androidx.core:core:${project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'}"
+    implementation "androidx.core:core:${rootProject.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.19.1'}"
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-session:$media3Version"
     implementation "androidx.media3:media3-datasource-okhttp:$media3Version"
-    implementation "androidx.annotation:annotation-experimental:1.5.1"
+    implementation "androidx.annotation:annotation-experimental:1.6.0"
     // The widget codec and store are plain Java; android.jar's org.json only stubs under JUnit.
-    testImplementation "junit:junit:${project.hasProperty('junitVersion') ? rootProject.ext.junitVersion : '4.13.2'}"
-    testImplementation 'org.json:json:20240303'
+    testImplementation "junit:junit:${rootProject.hasProperty('junitVersion') ? rootProject.ext.junitVersion : '4.13.2'}"
+    testImplementation 'org.json:json:20260814'
 }

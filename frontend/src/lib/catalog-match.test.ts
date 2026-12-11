@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOwnedIndex, isInLibrary } from '#lib/catalog-match.ts';
+import { buildOwnedIndex, isInLibrary, ownedSong } from '#lib/catalog-match.ts';
 
 const index = buildOwnedIndex([
   { title: 'Beyoncé’s Song', artist: 'Beyoncé' },
@@ -7,6 +7,24 @@ const index = buildOwnedIndex([
   { title: 'Not Mine', artist: 'Someone', sharedByUserId: 'u1' },
   { title: null, artist: 'Nobody' }
 ]);
+
+describe('ownedSong', () => {
+  it('returns the row the account has, by the same rule isInLibrary answers with', () => {
+    expect(ownedSong(index, { title: 'best friend', artist: 'Saweetie' })).toMatchObject({
+      title: 'Best Friend',
+      artist: 'Saweetie; Doja Cat'
+    });
+    expect(ownedSong(index, { title: 'Not Mine', artist: 'Someone' })).toBeUndefined();
+  });
+
+  it('answers with the first of two rows that fold alike', () => {
+    const twice = buildOwnedIndex([
+      { id: 1, title: 'Intro', artist: 'The xx' },
+      { id: 2, title: 'INTRO', artist: 'the XX' }
+    ]);
+    expect(ownedSong(twice, { title: 'Intro', artist: 'The xx' })).toMatchObject({ id: 1 });
+  });
+});
 
 describe('isInLibrary', () => {
   it('matches across case, accents and punctuation', () => {

@@ -29,43 +29,43 @@ public class RadioRankerInvariantTests(ITestOutputHelper output)
     {
         var calls = 0;
         for (var n = 0; n <= 6; n++)
-        foreach (var assignment in InvariantKit.Sequences(Artists, n).Where(a => a.Length == n))
-        {
-            var candidates = assignment.Select((artist, i) => Track(i + 1, artist)).Prepend(Seed).ToList();
-            IReadOnlySet<int>[] excludes = [new HashSet<int>(), new HashSet<int> { 1 }, new HashSet<int> { 0, 2, 99 }];
-            foreach (var exclude in excludes)
-            for (var limit = -1; limit <= n + 1; limit++)
+            foreach (var assignment in InvariantKit.Sequences(Artists, n).Where(a => a.Length == n))
             {
-                calls++;
-                var station = RadioRanker.Rank(Seed, candidates, exclude, limit, Now);
-                var eligible = candidates.Where(c => c.Id != Seed.Id && !exclude.Contains(c.Id)).ToList();
+                var candidates = assignment.Select((artist, i) => Track(i + 1, artist)).Prepend(Seed).ToList();
+                IReadOnlySet<int>[] excludes = [new HashSet<int>(), new HashSet<int> { 1 }, new HashSet<int> { 0, 2, 99 }];
+                foreach (var exclude in excludes)
+                    for (var limit = -1; limit <= n + 1; limit++)
+                    {
+                        calls++;
+                        var station = RadioRanker.Rank(Seed, candidates, exclude, limit, Now);
+                        var eligible = candidates.Where(c => c.Id != Seed.Id && !exclude.Contains(c.Id)).ToList();
 
-                Assert.Equal(Math.Clamp(limit, 0, eligible.Count), station.Count);
-                Assert.Equal(station.Count, station.Distinct().Count());
-                Assert.All(station, id => Assert.Contains(eligible, c => c.Id == id));
+                        Assert.Equal(Math.Clamp(limit, 0, eligible.Count), station.Count);
+                        Assert.Equal(station.Count, station.Distinct().Count());
+                        Assert.All(station, id => Assert.Contains(eligible, c => c.Id == id));
 
-                var perArtist = new Dictionary<string, int>();
-                var (lastLead, run) = ("", 0);
-                for (var step = 0; step < station.Count; step++)
-                {
-                    var chosen = LeadOf(eligible.Single(c => c.Id == station[step]));
-                    var remaining = eligible.Where(c => !station.Take(step).Contains(c.Id)).Select(LeadOf).ToList();
-                    bool MakesRun(string lead) => lead == lastLead && run >= 2;
-                    bool WithinCaps(string lead) => perArtist.GetValueOrDefault(lead) < 3 && !MakesRun(lead);
+                        var perArtist = new Dictionary<string, int>();
+                        var (lastLead, run) = ("", 0);
+                        for (var step = 0; step < station.Count; step++)
+                        {
+                            var chosen = LeadOf(eligible.Single(c => c.Id == station[step]));
+                            var remaining = eligible.Where(c => !station.Take(step).Contains(c.Id)).Select(LeadOf).ToList();
+                            bool MakesRun(string lead) => lead == lastLead && run >= 2;
+                            bool WithinCaps(string lead) => perArtist.GetValueOrDefault(lead) < 3 && !MakesRun(lead);
 
-                    if (!WithinCaps(chosen))
-                        Assert.True(remaining.All(l => !WithinCaps(l)),
-                            $"step {step} of [{string.Join(",", assignment)}] broke a cap while another artist fitted");
-                    if (MakesRun(chosen))
-                        Assert.True(remaining.All(MakesRun),
-                            $"step {step} of [{string.Join(",", assignment)}] played a third in a row while another artist remained");
+                            if (!WithinCaps(chosen))
+                                Assert.True(remaining.All(l => !WithinCaps(l)),
+                                    $"step {step} of [{string.Join(",", assignment)}] broke a cap while another artist fitted");
+                            if (MakesRun(chosen))
+                                Assert.True(remaining.All(MakesRun),
+                                    $"step {step} of [{string.Join(",", assignment)}] played a third in a row while another artist remained");
 
-                    perArtist[chosen] = perArtist.GetValueOrDefault(chosen) + 1;
-                    run = chosen == lastLead ? run + 1 : 1;
-                    lastLead = chosen;
-                }
+                            perArtist[chosen] = perArtist.GetValueOrDefault(chosen) + 1;
+                            run = chosen == lastLead ? run + 1 : 1;
+                            lastLead = chosen;
+                        }
+                    }
             }
-        }
         Assert.True(calls > 10_000);
     }
 
@@ -134,7 +134,8 @@ public class RadioRankerInvariantTests(ITestOutputHelper output)
     {
         var fromShared = typeof(RadioEndpoints).GetMethod("FromSharedRow", BindingFlags.NonPublic | BindingFlags.Static)!;
         var grantorsSong = new SongMetadata
-        { SourcePath = "", FileName = "", Extension = "", FileSizeBytes = 0, LastModifiedUtc = default, IndexedAtUtc = default,
+        {
+            SourcePath = "", FileName = "", Extension = "", FileSizeBytes = 0, LastModifiedUtc = default, IndexedAtUtc = default,
             Artist = "A", AlbumArtist = "A", Artists = "A;B",
             ArtistMusicBrainzIds = "mbid-a;mbid-b", Album = "X", Genre = "g", Label = "l", Year = 2001, DurationSeconds = 180,
             PlayCount = 99, LikedAtUtc = Now.AddYears(-1), LastPlayedAtUtc = Now.AddMinutes(-5),

@@ -1,3 +1,87 @@
+<script module lang="ts">
+  import type { ApiSong, AlbumSummary, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+  import { sourceLabel } from '#lib/playlists.ts';
+  import { searchEntryFor, type SearchEntry } from '#lib/search/match.ts';
+
+  // Per-row search entry caches keyed by object identity. `songsStore` and `playlistsStore` replace
+  // row objects wholesale on patch or refetch, so unchanged rows skip Unicode normalization without
+  // going stale.
+  const trackSearchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
+  const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
+  const artistSearchCache = new WeakMap<GroupSummary, SearchEntry<GroupSummary>>();
+  const playlistSearchCache = new WeakMap<LibraryPlaylist, SearchEntry<LibraryPlaylist>>();
+
+  const trackSearchFields = (s: ApiSong) => [
+    s.title ?? s.fileName,
+    s.artist ?? s.albumArtist ?? '',
+    s.album ?? ''
+  ];
+  const albumSearchFields = (a: AlbumSummary) => [a.title, a.artist];
+  const artistSearchFields = (a: GroupSummary) => [a.label];
+  const playlistSearchFields = (p: LibraryPlaylist) => [
+    p.name,
+    p.source ? sourceLabel(p.source.type) : ''
+  ];
+
+  const WARM_SLICE = 300;
+
+  function scheduleIdle(fn: () => void): () => void {
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(fn, { timeout: 200 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(fn, 16);
+    return () => clearTimeout(id);
+  }
+
+  /**
+   * Pre-warm playlist, track, and album search entries in 300-row idle slices while the palette is
+   * open so the first keystroke hits the WeakMap cache without blocking dialog open.
+   */
+  function warmPaletteSearchCache(
+    songs: readonly ApiSong[],
+    albumList: readonly AlbumSummary[],
+    playlistList: readonly LibraryPlaylist[]
+  ): () => void {
+    let cancelled = false;
+    let cancelPending: (() => void) | null = null;
+    let playlistIdx = 0;
+    let songIdx = 0;
+    let albumIdx = 0;
+
+    const step = () => {
+      cancelPending = null;
+      if (cancelled) return;
+      let remaining = WARM_SLICE;
+      while (remaining > 0 && playlistIdx < playlistList.length) {
+        searchEntryFor(playlistList[playlistIdx++], playlistSearchFields, playlistSearchCache);
+        remaining--;
+      }
+      while (remaining > 0 && songIdx < songs.length) {
+        searchEntryFor(songs[songIdx++], trackSearchFields, trackSearchCache);
+        remaining--;
+      }
+      while (remaining > 0 && albumIdx < albumList.length) {
+        searchEntryFor(albumList[albumIdx++], albumSearchFields, albumSearchCache);
+        remaining--;
+      }
+      if (
+        playlistIdx < playlistList.length ||
+        songIdx < songs.length ||
+        albumIdx < albumList.length
+      ) {
+        cancelPending = scheduleIdle(step);
+      }
+    };
+
+    cancelPending = scheduleIdle(step);
+    return () => {
+      cancelled = true;
+      cancelPending?.();
+    };
+  }
+</script>
+
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
@@ -6,31 +90,33 @@
     Bug,
     CircleUser,
     Cpu,
-    Clock,
-    Disc3,
+    FlaskConical,
     Globe,
-    Mic2,
-    Music,
+    Link,
     Loader2,
     Settings,
+    TrendingUp,
     type LucideIcon
   } from '@lucide/svelte';
   import * as Command from '#lib/components/ui/command/index.ts';
+  import {
+    commandPaletteLabel,
+    commandPaletteStatus
+  } from '#lib/components/command-palette-status.ts';
   import CatalogPaletteResults from '#lib/components/CatalogPaletteResults.svelte';
   import CatalogPreviewBar from '#lib/components/CatalogPreviewBar.svelte';
   import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
   import { localPlayback } from '#lib/stores/player.svelte.ts';
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
-  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-  import {
-    buildArtistGroups,
-    type ApiSong,
-    type AlbumSummary,
-    type GroupSummary
-  } from '#lib/api-client.ts';
+  import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { buildArtistGroups } from '#lib/api-client.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
+  import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
+  import { playlistSubtitle } from '#lib/playlists.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { indexForSearch, rankBySearch, searchTerms } from '#lib/search/match.ts';
@@ -71,6 +157,33 @@
         group: group.label
       }))
     );
+    // Admin diagnostic tools live under Settings -> Diagnostics rather than the primary sidebar,
+    // so index them explicitly for admins here so Cmd/Ctrl+K still jumps straight to them.
+    if (isAdmin(page.data.user)) {
+      commands.push(
+        {
+          label: 'Diagnostics',
+          href: '/settings?tab=diagnostics',
+          icon: FlaskConical,
+          keywords: 'settings diagnostics benchmarks developer tools',
+          group: 'Settings'
+        },
+        {
+          label: 'Grader trial',
+          href: '/grader-trial',
+          icon: FlaskConical,
+          keywords: 'settings diagnostics jev decision model ai grader benchmark compare label',
+          group: 'Diagnostics'
+        },
+        {
+          label: 'Performance',
+          href: '/performance',
+          icon: TrendingUp,
+          keywords: 'settings diagnostics timeline regression version trends over time',
+          group: 'Diagnostics'
+        }
+      );
+    }
     // Settings and the account for everyone. A member's nav has no Settings item (it lives under
     // Manage), yet their passkeys and sign-out are there — and on a phone the only
     // other way in is the avatar, so the palette must find them too.
@@ -116,7 +229,7 @@
   // Beyond the library: the admin can search the music catalog for what they typed (⌘↵, or the
   // last row), hear a result and queue its download without leaving the palette. Only on request,
   // because every catalog search is a call to an outside service.
-  const canSearchCatalog = $derived(isAdmin(page.data.user));
+  const canSearchCatalog = $derived(canRequestMusic(page.data.user));
   const MIN_CATALOG_QUERY = 2;
   // Never for the easter egg or a `looping:<key>` query: the key must not leave the device.
   const offersCatalog = $derived.by(
@@ -125,6 +238,7 @@
   /** The query the catalog was searched for; its results show only while the field still says it. */
   let catalogQuery = $state<string | null>(null);
   const catalogShown = $derived(catalogQuery !== null && catalogQuery === query.trim());
+  let catalogStatus = $state('');
   let highlighted = $state('');
   let catalogResults = $state<ReturnType<typeof CatalogPaletteResults> | null>(null);
   let listEl = $state<HTMLElement | null>(null);
@@ -143,6 +257,10 @@
     untrack(() => {
       if (catalogQuery !== null && catalogQuery !== typed) catalogQuery = null;
     });
+  });
+
+  $effect(() => {
+    if (!catalogShown) catalogStatus = '';
   });
 
   function searchCatalog() {
@@ -178,38 +296,59 @@
   // shown the library, and the exact rows the detail panel resolves against —
   // so picking a track can open it with no further request.
   const songCount = $derived(songsStore.songs.length);
-  const loading = $derived(songsStore.isLoading && songCount === 0);
+  const songsLoading = $derived(songsStore.isLoading && songCount === 0);
+  const playlistsLoading = $derived(playlistsStore.isLoading && !playlistsStore.hasLoaded);
+  const loading = $derived(songsLoading || playlistsLoading);
 
-  // Warm the store the first time the palette opens (a no-op once loaded).
-  // untrack: ensureLoaded reads the same isLoading flag the fetch writes, and a
+  // Warm the stores and pre-fold playlist/track/album entries in idle slices when the palette opens.
+  // untrack: ensureLoaded and revalidate read the same loading flags the fetches write, and a
   // tracked read here would re-fire this effect on its own write.
   $effect(() => {
-    if (commandPalette.open) untrack(() => songsStore.ensureLoaded());
+    if (!commandPalette.open) return;
+    untrack(() => {
+      songsStore.ensureLoaded();
+      playlistsStore.revalidate();
+    });
+    const currentSongs = builtSongs;
+    const currentAlbums = albums;
+    const currentPlaylists = playlists;
+    if (currentSongs.length === 0 && currentAlbums.length === 0 && currentPlaylists.length === 0) {
+      return;
+    }
+    return warmPaletteSearchCache(currentSongs, currentAlbums, currentPlaylists);
   });
 
   // Only built songs can be opened/browsed from here, so scope every index to
   // them once instead of filtering per keystroke. Everything below is `$derived`
-  // and therefore lazy — none of it runs while the dialog is closed.
+  // and therefore lazy — none of it runs while the dialog is closed or before the user types.
   const builtSongs = $derived(songsStore.builtSongs);
+  const playlists = $derived(playlistsStore.playlists);
 
   // The same cards the Library page shows — one result per album even when it is split across
   // destination folders on disk, and the same `?album=` keys, because it is literally the same list.
   const albums = $derived<AlbumSummary[]>(songsStore.albums);
   const artists = $derived<GroupSummary[]>(buildArtistGroups(builtSongs));
 
-  // Per-entity folded haystacks, rebuilt only when the dataset changes — one normalization pass
-  // per row instead of three per keystroke. Fields are passed most-significant first, which is what
+  // Per-entity folded haystacks, rebuilt only when the dataset changes and cached per row identity
+  // so unchanged rows skip Unicode normalization. Fields are passed most-significant first, which
   // ranks a title hit over an album hit (`#lib/search/match.ts`).
-  const trackIndex = $derived(
-    indexForSearch(builtSongs, (s) => [
-      s.title ?? s.fileName,
-      s.artist ?? s.albumArtist ?? '',
-      s.album ?? ''
-    ])
+  const playlistIndex = $derived(
+    indexForSearch(playlists, playlistSearchFields, playlistSearchCache)
   );
-  const albumIndex = $derived(indexForSearch(albums, (a) => [a.title, a.artist]));
-  const artistIndex = $derived(indexForSearch(artists, (a) => [a.label]));
+  const trackIndex = $derived(indexForSearch(builtSongs, trackSearchFields, trackSearchCache));
+  const albumIndex = $derived(indexForSearch(albums, albumSearchFields, albumSearchCache));
+  const artistIndex = $derived(indexForSearch(artists, artistSearchFields, artistSearchCache));
   const navIndex = $derived(indexForSearch(NAV_COMMANDS, (c) => [c.label, c.keywords]));
+  const actionIndex = indexForSearch(
+    [
+      {
+        id: 'add-from-link',
+        label: 'Add from link',
+        keywords: 'add from link paste url import track video playlist spotify deezer youtube'
+      }
+    ],
+    (a) => [a.label, a.keywords]
+  );
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
   // folded to letters and digits. That is what makes "best friend with fall out" find
@@ -217,6 +356,10 @@
   // bracket — and what lets "juice best friend" match a title plus its artist.
   const terms = $derived(searchTerms(query));
   const hasQuery = $derived(terms.length > 0);
+  const detectedLink = $derived(canSearchCatalog ? parseMusicLink(query) : null);
+  const matchesAddLink = $derived(
+    canSearchCatalog && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
+  );
   // The easter egg (#lib/hardware): a whole-query secret phrase reveals the hardware skin's switch.
   // Phones have no arrow keys for the Konami code, and search is where they type.
   const secret = $derived(isSecretPhrase(query));
@@ -247,23 +390,49 @@
   }
 
   // Each group is ranked before it is capped, so the eight results shown are the eight *best*
-  // ones. They used to be the first eight in library order, which is how a search for
-  // "best friend" filled up with other people's songs and dropped the one being looked for.
-  const navMatches = $derived(rankBySearch(navIndex, terms, MAX_PER_GROUP * 2));
+  // ones. Guarded by `hasQuery` so opening the palette never evaluates the search indexes or
+  // `buildArtistGroups` before the user types.
+  const navMatches = $derived(hasQuery ? rankBySearch(navIndex, terms, MAX_PER_GROUP * 2) : []);
 
-  const libraryArtists = $derived(rankBySearch(artistIndex, terms, MAX_PER_GROUP));
-  const libraryAlbums = $derived(rankBySearch(albumIndex, terms, MAX_PER_GROUP));
-  const libraryTracks = $derived(rankBySearch(trackIndex, terms, MAX_PER_GROUP));
+  const libraryPlaylists = $derived(
+    hasQuery ? rankBySearch(playlistIndex, terms, MAX_PER_GROUP) : []
+  );
+  const libraryArtists = $derived(hasQuery ? rankBySearch(artistIndex, terms, MAX_PER_GROUP) : []);
+  const libraryAlbums = $derived(hasQuery ? rankBySearch(albumIndex, terms, MAX_PER_GROUP) : []);
+  const libraryTracks = $derived(hasQuery ? rankBySearch(trackIndex, terms, MAX_PER_GROUP) : []);
 
   const hasLibraryResults = $derived(
-    libraryArtists.length > 0 || libraryAlbums.length > 0 || libraryTracks.length > 0
+    libraryPlaylists.length > 0 ||
+      libraryArtists.length > 0 ||
+      libraryAlbums.length > 0 ||
+      libraryTracks.length > 0
+  );
+
+  const statusMessage = $derived(
+    commandPaletteStatus({
+      open: dialogOpen,
+      query,
+      hasQuery,
+      catalogShown,
+      catalogStatus,
+      loading,
+      hasResults:
+        Boolean(detectedLink) ||
+        matchesAddLink ||
+        secret ||
+        Boolean(loopingCommand) ||
+        hasLibraryResults ||
+        navMatches.length > 0,
+      offersCatalog
+    })
   );
 
   // Albums and tracks carry a second line. A phone stacks it under the title (the iOS search
-  // result), so neither truncates the other; a desktop keeps one row with it right-aligned.
+  // result), so neither truncates the other; a desktop keeps one row with it right-aligned, capped
+  // at half the row so a long album name cannot squeeze the title it describes to a few letters.
   const twoLine = 'flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-3';
   const secondLine =
-    'text-muted-foreground text-footnote truncate md:ml-auto md:min-w-0 md:text-right md:text-xs';
+    'text-muted-foreground text-footnote truncate md:ml-auto md:min-w-0 md:max-w-1/2 md:shrink-0 md:text-right md:text-xs';
 
   function trackArtist(s: ApiSong): string {
     return s.artist ?? s.albumArtist ?? 'Unknown Artist';
@@ -305,13 +474,20 @@
   const recentlyPlayed = $derived.by(() => {
     if (hasQuery) return [];
     // Through the store, not off the row: a play counted since the rows were fetched is not there.
-    // Read once per song, so the sort compares strings it already holds.
-    return builtSongs
-      .map((song) => ({ song, at: songsStore.playStatsOf(song).lastPlayedAtUtc ?? '' }))
-      .filter((played) => played.at)
-      .sort((a, b) => b.at.localeCompare(a.at))
-      .slice(0, MAX_RECENT)
-      .map((played) => played.song);
+    // Single-pass top-MAX_RECENT scan over ISO-8601 UTC strings (lexicographic `>` matches
+    // chronological order without allocating or sorting every played song).
+    const top: { song: ApiSong; at: string }[] = [];
+    for (const song of builtSongs) {
+      const at = songsStore.playStatsOf(song).lastPlayedAtUtc;
+      if (!at) continue;
+      if (top.length === MAX_RECENT && !(at > top[MAX_RECENT - 1].at)) continue;
+      let pos = top.length;
+      while (pos > 0 && at > top[pos - 1].at) pos--;
+      if (top.length < MAX_RECENT) top.push({ song, at });
+      for (let j = top.length - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = { song, at };
+    }
+    return top.map((played) => played.song);
   });
 
   const goTo = $derived.by<{ label: string; href: string; icon: LucideIcon }[]>(() => {
@@ -327,6 +503,11 @@
     commandPalette.setOpen(false);
     query = '';
     catalogQuery = null;
+  }
+
+  function openAddFromLink(initialUrl?: string) {
+    dismiss();
+    addLinkDialog.open(initialUrl ? { initialUrl } : undefined);
   }
 
   function navigate(href: string) {
@@ -371,9 +552,12 @@
   >
     <Dialog.Title class="sr-only">Search everywhere</Dialog.Title>
     <Dialog.Description class="sr-only">
-      Search tracks, albums, artists and pages{canSearchCatalog ? ', or the music catalog' : ''}.
+      Search playlists, tracks, albums, artists and pages{canSearchCatalog
+        ? ', or the music catalog'
+        : ''}.
     </Dialog.Description>
     <Command.Root
+      label={commandPaletteLabel(canSearchCatalog)}
       shouldFilter={false}
       bind:value={highlighted}
       onkeydowncapture={onKeydownCapture}
@@ -401,6 +585,7 @@
            auto margin, leaving each row's group label at a different x. -->
       <Command.List
         bind:ref={listEl}
+        aria-label="Search results"
         class="max-md:[&_[data-slot=command-item]]:text-body max-md:[&_[data-command-group-heading]]:text-footnote max-md:max-h-none max-md:min-h-0 max-md:flex-1 max-md:overscroll-contain max-md:px-2 max-md:pb-[max(16px,env(safe-area-inset-bottom))] md:max-h-[65vh] [&_.cn-command-item-indicator]:hidden max-md:[&_[data-slot=command-item]]:min-h-11 max-md:[&_[data-slot=command-item]]:gap-3"
       >
         <!-- The page commands are local, so they stay usable while the library
@@ -434,12 +619,26 @@
           </Command.Group>
         {/if}
 
+        {#if detectedLink}
+          <Command.Group heading="Add from link">
+            <Command.Item value="add-from-link-url" onSelect={() => openAddFromLink(detectedLink)}>
+              <Link class="text-muted-foreground" />
+              <span class={twoLine}>
+                <span class="truncate">Add from link</span>
+                <span class={secondLine}>{detectedLink}</span>
+              </span>
+            </Command.Item>
+          </Command.Group>
+        {/if}
+
         <!-- Asked for, so first: the library groups below stay where they were. -->
         {#if catalogShown && catalogQuery}
           <CatalogPaletteResults
             bind:this={catalogResults}
             query={catalogQuery}
             onhighlight={(value) => (highlighted = value)}
+            onnavigate={navigate}
+            onstatus={(message) => (catalogStatus = message)}
             onclear={() => {
               query = '';
               catalogQuery = null;
@@ -447,10 +646,19 @@
           />
         {/if}
 
-        {#if hasQuery && !secret && !loopingCommand && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
+        {#if hasQuery && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
           <Command.Empty class="max-md:text-body text-muted-foreground"
             >No results for “{query}”.</Command.Empty
           >
+        {/if}
+
+        {#if matchesAddLink}
+          <Command.Group heading="Actions">
+            <Command.Item value="action-add-from-link" onSelect={() => openAddFromLink()}>
+              <Link class="text-muted-foreground" />
+              <span class="min-w-0 flex-1 truncate">Add from link…</span>
+            </Command.Item>
+          </Command.Group>
         {/if}
 
         {#if !hasQuery}
@@ -458,7 +666,6 @@
             <Command.Group heading="Recent searches">
               {#each recentSearches as term (term)}
                 <Command.Item value={`recent-${term}`} onSelect={() => (query = term)}>
-                  <Clock class="text-muted-foreground" />
                   <span class="min-w-0 flex-1 truncate">{term}</span>
                 </Command.Item>
               {/each}
@@ -468,7 +675,6 @@
             <Command.Group heading="Recently played">
               {#each recentlyPlayed as track (track.id)}
                 <Command.Item value={`played-${track.id}`} onSelect={() => openTrack(track)}>
-                  <Music class="text-muted-foreground" />
                   <span class={twoLine}>
                     <span class="truncate">{track.title ?? track.fileName}</span>
                     <span class={secondLine}>{trackArtist(track)}</span>
@@ -506,13 +712,20 @@
           </Command.Group>
         {/if}
 
-        {#if loading && hasQuery}
-          <div
-            class="text-muted-foreground max-md:text-body flex items-center gap-2 px-3 py-6 text-sm"
-          >
-            <Loader2 class="size-4 animate-spin" />
-            Loading library…
-          </div>
+        {#if libraryPlaylists.length > 0}
+          <Command.Group heading="Playlists">
+            {#each libraryPlaylists as playlist (playlist.id)}
+              <Command.Item
+                value={`lib-playlist-${playlist.id}`}
+                onSelect={() => navigate(`/playlists/${playlist.id}`)}
+              >
+                <span class={twoLine}>
+                  <span class="truncate">{playlist.name}</span>
+                  <span class={secondLine}>{playlistSubtitle(playlist)}</span>
+                </span>
+              </Command.Item>
+            {/each}
+          </Command.Group>
         {/if}
 
         {#if libraryArtists.length > 0}
@@ -522,7 +735,6 @@
                 value={`lib-artist-${artist.key}`}
                 onSelect={() => navigate(`/library?artist=${encodeURIComponent(artist.key)}`)}
               >
-                <Mic2 class="text-muted-foreground" />
                 <span class="min-w-0 flex-1 truncate">{artist.label}</span>
                 <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs">
                   {artist.trackCount}
@@ -540,7 +752,6 @@
                 value={`lib-album-${album.key}`}
                 onSelect={() => navigate(`/library?album=${encodeURIComponent(album.key)}`)}
               >
-                <Disc3 class="text-muted-foreground" />
                 <span class={twoLine}>
                   <span class="truncate">{album.title}</span>
                   <span class={secondLine}>{album.artist}</span>
@@ -554,7 +765,6 @@
           <Command.Group heading="Tracks">
             {#each libraryTracks as track (track.id)}
               <Command.Item value={`lib-track-${track.id}`} onSelect={() => openTrack(track)}>
-                <Music class="text-muted-foreground" />
                 <span class={twoLine}>
                   <span class="truncate">{track.title ?? track.fileName}</span>
                   <span class={secondLine}>
@@ -564,6 +774,15 @@
               </Command.Item>
             {/each}
           </Command.Group>
+        {/if}
+
+        {#if loading && hasQuery}
+          <div
+            class="text-muted-foreground max-md:text-body flex items-center gap-2 px-3 py-6 text-sm"
+          >
+            <Loader2 class="size-4 animate-spin" />
+            Loading library…
+          </div>
         {/if}
 
         {#if offersCatalog && !catalogShown}
@@ -580,6 +799,9 @@
         {/if}
       </Command.List>
     </Command.Root>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      {statusMessage}
+    </div>
     <!-- Outside the command root: it takes Enter for its highlighted row, so a button in here
          could not be pressed by key. -->
     {#if catalogPreview.track}
@@ -589,7 +811,9 @@
     {/if}
     {#if catalogShown}
       <p class="text-muted-foreground hidden shrink-0 border-t px-3 py-2 text-xs md:block">
-        {canPreview ? `↵ to preview · ${modifierHint} to add` : `↵ to add`}
+        {canPreview
+          ? `↵ to open, or preview a song · ${modifierHint} to add a song`
+          : `↵ to open, or add a song`}
       </p>
     {/if}
   </Dialog.Content>

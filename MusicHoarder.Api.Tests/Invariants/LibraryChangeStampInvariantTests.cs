@@ -41,22 +41,24 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         return (string)build.Invoke(null, [db])!;
     }
 
-    internal static bool StampCovers(object row, Guid caller, IReadOnlyCollection<Guid> grantors, Func<int, SongMetadata?> song) => row switch
-    {
-        SongMetadata s => s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId),
-        SongMusicVideo v => song(v.SongId) is { } s && (s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId)),
-        WishlistSource w => w.OwnerUserId == caller,
-        WishlistItem i => i.OwnerUserId == caller && i.DownloadedSongId != null,
-        SpotifyTrackLibraryMatch m => m.OwnerUserId == caller && m.Source == SpotifyLibraryComparisonService.SourceLikedSync && m.SpotifyAddedAtUtc != null,
-        LibraryShareGrant g => g.GranteeUserId == caller,
-        User u => grantors.Contains(u.Id),
-        UserSongState t => t.UserId == caller,
-        _ => false,
-    };
+    internal static bool StampCovers(
+        object row, Guid caller, IReadOnlyCollection<Guid> grantors, Func<int, SongMetadata?> song, Func<int, WishlistSource?> source) => row switch
+        {
+            SongMetadata s => s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId),
+            SongMusicVideo v => song(v.SongId) is { } s && (s.OwnerUserId == caller || grantors.Contains(s.OwnerUserId)),
+            WishlistSource w => w.OwnerUserId == caller,
+            WishlistSourceTrack st => source(st.WishlistSourceId)?.OwnerUserId == caller,
+            WishlistItem i => i.OwnerUserId == caller && i.DownloadedSongId != null,
+            SpotifyTrackLibraryMatch m => m.OwnerUserId == caller && m.Source == SpotifyLibraryComparisonService.SourceLikedSync && m.SpotifyAddedAtUtc != null,
+            LibraryShareGrant g => g.GranteeUserId == caller,
+            User u => grantors.Contains(u.Id),
+            UserSongState t => t.UserId == caller,
+            _ => false,
+        };
 
     internal static readonly Type[] StampTables =
     [
-        typeof(SongMetadata), typeof(SongMusicVideo), typeof(WishlistSource), typeof(WishlistItem),
+        typeof(SongMetadata), typeof(SongMusicVideo), typeof(WishlistSource), typeof(WishlistSourceTrack), typeof(WishlistItem),
         typeof(SpotifyTrackLibraryMatch), typeof(LibraryShareGrant), typeof(User), typeof(UserSongState),
     ];
 
@@ -70,6 +72,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             "FROM \"Songs\" s WHERE s.\"OwnerUserId\" = ANY (@owners)",
             "FROM \"SongMusicVideos\" v JOIN \"Songs\" s ON s.\"Id\" = v.\"SongId\" WHERE s.\"OwnerUserId\" = ANY (@owners)",
             "FROM \"WishlistSources\" w WHERE w.\"OwnerUserId\" = @caller",
+            "FROM \"WishlistSourceTracks\" st JOIN \"WishlistSources\" ws ON ws.\"Id\" = st.\"WishlistSourceId\" WHERE ws.\"OwnerUserId\" = @caller",
             "FROM \"WishlistItems\" i WHERE i.\"OwnerUserId\" = @caller AND i.\"DownloadedSongId\" IS NOT NULL",
             "FROM \"SpotifyTrackLibraryMatches\" m WHERE m.\"OwnerUserId\" = @caller AND m.\"Source\" = @likedSync AND m.\"SpotifyAddedAtUtc\" IS NOT NULL",
             "FROM \"LibraryShareGrants\" g WHERE g.\"GranteeUserId\" = @caller",
@@ -78,16 +81,16 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         ];
         foreach (var f in fragments)
             Assert.True(sql.Contains(f, StringComparison.Ordinal), $"stamp SQL lacks: {f}");
-        Assert.Equal(fragments.Length, System.Text.RegularExpressions.Regex.Matches(sql, "\\(SELECT ").Count);
+        Assert.Equal(fragments.Length, System.Text.RegularExpressions.Regex.Count(sql, "\\(SELECT "));
         Assert.Contains("RowVersions\"", sql.Replace("\"ListVersion\"", "RowVersions\""), StringComparison.Ordinal);
-        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(sql, "\"ListVersion\"").Count);
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(sql, "\"ListVersion\""));
     }
 
     private sealed record Reads(HashSet<Type> Roots, HashSet<(Type Entity, string Member)> Members);
 
     private static async Task<Reads> CaptureReadsAsync()
     {
-        var options = NewDatabase(b => b.ReplaceService<IQueryCompiler, RecordingQueryCompiler>());
+        var options = NewDatabase(RecordingQueryCompiler.Install);
         var sink = new List<Expression>();
         RecordingQueryCompiler.Sink.Value = sink;
         try
@@ -202,12 +205,14 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             .Distinct()
             .Order()
             .ToList();
-        Assert.True(callerReads.All(n => n is "UserId" or "Id" or "User"),
-            "the lists depend on a caller fact other than their id: " + string.Join(", ", callerReads));
+        // Besides the id, the lists read whether the caller is a member, who may not see host paths.
+        Assert.True(callerReads.All(n => n is "UserId" or "Id" or "User" or "IsMember" or "Role"),
+            "the lists depend on a caller fact other than their id and role: " + string.Join(", ", callerReads));
         var stampFacts = Il.Read(typeof(LibraryChangeStamp).GetMethod(nameof(LibraryChangeStamp.ComputeAsync))!.DeclaringType!
             .GetNestedTypes(Il.All).Single(t => t.Name.Contains("ComputeAsync")).GetMethod("MoveNext", Il.All)!)
             .Select(i => i.Operand).OfType<MethodInfo>().Select(Name).ToList();
         Assert.Contains(stampFacts, n => n.EndsWith("ICurrentUserAccessor.get_UserId", StringComparison.Ordinal));
+        Assert.Contains(stampFacts, n => n.EndsWith("LibrarySlice.get_ShowsHostDetails", StringComparison.Ordinal));
         Assert.Contains(stampFacts, n => n.EndsWith("MusicEnricherOptions.get_DownloadDirectory", StringComparison.Ordinal));
         Assert.Contains(stampFacts, n => n.EndsWith("SyncOptions.get_SyncedSourceDirectory", StringComparison.Ordinal));
     }
@@ -282,6 +287,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     {
         null => "null",
         DateTime d => d.ToString("O"),
+        string[] arr => $"[{string.Join(",", arr)}]",
         _ => v.ToString()!,
     };
 
@@ -310,6 +316,8 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
         else if (underlying == typeof(DateTime)) values.Add(current is DateTime t ? t.AddDays(1) : new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
         else if (underlying == typeof(string))
             values.AddRange([current is string s ? s + "x" : "x", current is string s2 ? s2.ToUpperInvariant() : "X", ""]);
+        else if (underlying == typeof(string[]))
+            values.AddRange([current is string[] a ? [.. a, "x"] : new[] { "x" }, Array.Empty<string>()]);
         else if (underlying == typeof(DateOnly)) values.Add(current is DateOnly o ? o.AddDays(1) : new DateOnly(2026, 5, 1));
         return values.Where(v => !Equals(v, current)).Distinct();
     }
@@ -421,6 +429,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
             }
             await using var db = new MusicHoarderDbContext(options);
             var songs = db.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionary(s => s.Id);
+            var sources = db.WishlistSources.IgnoreQueryFilters().AsNoTracking().ToDictionary(s => s.Id);
             var stamped = new HashSet<string>();
             foreach (var clr in StampTables)
             {
@@ -429,7 +438,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
                 var ignored = table?.Version(RowVersions.List).Ignored ?? [];
                 foreach (var row in Rows(db, clr))
                 {
-                    if (!StampCovers(row, caller, grantors, id => songs.GetValueOrDefault(id))) continue;
+                    if (!StampCovers(row, caller, grantors, id => songs.GetValueOrDefault(id), id => sources.GetValueOrDefault(id))) continue;
                     var tracked = entity.GetProperties()
                         .Where(p => !p.IsShadowProperty() && !ignored.Contains(p.Name))
                         .Select(p => $"{p.Name}={Show(p.PropertyInfo?.GetValue(row))}");
@@ -470,6 +479,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     [InlineData("SongMusicVideo[1].Status = Failed")]
     [InlineData("WishlistSource[1].Name = Mixx")]
     [InlineData("WishlistItem[1].WishlistSourceId = null")]
+    [InlineData("delete WishlistSourceTrack[1]")]
     [InlineData("SpotifyTrackLibraryMatch[9c0f1e3d-7b6a-4d2e-9c8f-0a1b2c3d4e5f,sp1].SpotifyAddedAtUtc = null")]
     [InlineData("LibraryShareGrant[1].AlbumKey = sharedx")]
     [InlineData("User[11111111-1111-4111-8111-111111111111].DisplayName = Geex")]

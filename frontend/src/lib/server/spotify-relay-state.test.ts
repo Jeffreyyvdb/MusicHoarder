@@ -171,11 +171,24 @@ describe('isAllowedReturnOrigin', () => {
   });
 
   it('matches against any entry in a comma/whitespace-separated allowlist', () => {
-    const allowlist = 'https://app.example.com, https://*.preview.example.com\nhttps://localhost:*';
+    const allowlist =
+      'https://app.example.com, https://pr-*-preview.example.com\nhttps://localhost:*';
     expect(isAllowedReturnOrigin('https://app.example.com', allowlist)).toBe(true);
-    expect(isAllowedReturnOrigin('https://pr-7.preview.example.com', allowlist)).toBe(true);
+    expect(isAllowedReturnOrigin('https://pr-7-preview.example.com', allowlist)).toBe(true);
     expect(isAllowedReturnOrigin('https://localhost:3000', allowlist)).toBe(true);
     expect(isAllowedReturnOrigin('https://nope.example.com', allowlist)).toBe(false);
+  });
+
+  it('matches a PR preview host only inside its own label', () => {
+    const allowlist = 'https://pr-*-preview.example.com';
+    expect(isAllowedReturnOrigin('https://pr-862-preview.example.com', allowlist)).toBe(true);
+    expect(isAllowedReturnOrigin('https://pr-1.evil.com-preview.example.com', allowlist)).toBe(
+      false
+    );
+    expect(isAllowedReturnOrigin('https://pr-7-preview.example.com.evil.com', allowlist)).toBe(
+      false
+    );
+    expect(isAllowedReturnOrigin('https://example.com', allowlist)).toBe(false);
   });
 
   it('normalizes trailing slashes on allowlist entries', () => {

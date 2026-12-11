@@ -29,7 +29,7 @@ public record StagedSourceReleaseSnapshot(
 /// </summary>
 public class StagedSourceReleaseTracker
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private StagedSourceReleaseSnapshot _current = StagedSourceReleaseSnapshot.Idle;
     private CancellationTokenSource? _cts;
     private TaskCompletionSource? _finished;

@@ -4,9 +4,11 @@
   import { fetchDedupActions, revertDedupAction, type DedupAction } from '#lib/api-client.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import { formatDateTime } from '#lib/formatters.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import { dedupKey } from './dedup-undo';
 
   type Props = {
@@ -19,17 +21,23 @@
 
   let actions = $state<DedupAction[]>([]);
   let loading = $state(true);
-  let error = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
+  let revertError = $state<string | null>(null);
   let reverting = $state<string | null>(null);
+  let historyContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => historyContainer,
+    fallback: () => historyContainer
+  });
 
   async function load(quiet = false) {
     try {
       if (!quiet) loading = true;
-      error = null;
       const res = await fetchDedupActions();
       actions = res.actions ?? [];
+      loadError = null;
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Failed to load action history';
+      loadError = err instanceof Error ? err.message : 'Failed to load action history';
     } finally {
       loading = false;
     }
@@ -43,17 +51,20 @@
 
   async function revert(action: DedupAction) {
     if (reverting != null) return;
+    const key = dedupKey(action);
+    queueFocus.capture({ itemKey: key });
     try {
-      reverting = dedupKey(action);
-      error = null;
+      reverting = key;
+      revertError = null;
       await revertDedupAction(action.source, action.batchTicks);
       toast.success(`Reverted the ${(SOURCE_LABELS[action.source] ?? 'change').toLowerCase()}`);
       await load(true);
       onreverted?.();
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Revert failed';
+      revertError = err instanceof Error ? err.message : 'Revert failed';
     } finally {
       reverting = null;
+      await queueFocus.restore();
     }
   }
 
@@ -72,22 +83,39 @@
   const hasAutoHeal = $derived(actions.some((a) => !a.revertible && !a.reverted));
 </script>
 
-{#if !loading && actions.length === 0 && !error}
+{#if !loading && actions.length === 0 && !loadError && !revertError}
   <!-- Nothing to show, nothing to say. -->
 {:else}
-  <GroupedList.Section header="Recent dedup actions">
-    {#if error}
-      <p role="alert" class="text-destructive-text text-subheadline px-4 py-3 md:text-sm">
-        {error}
-      </p>
-    {/if}
-    {#if loading && actions.length === 0}
+  <GroupedList.Section
+    bind:ref={historyContainer}
+    data-queue-root=""
+    tabindex={-1}
+    class="focus-visible:ring-ring rounded-xl focus-visible:ring-2 focus-visible:outline-hidden"
+    header="Recent cleanup actions"
+  >
+    {#if loadError}
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn't load action history"
+        detail={loadError}
+        onRetry={() => load()}
+        retrying={loading}
+      />
+    {:else if loading && actions.length === 0}
       <div class="text-body text-muted-foreground flex min-h-11 items-center gap-2 px-4 md:text-sm">
         <Loader2 class="size-4 animate-spin" /> Loading…
       </div>
     {/if}
+    {#if revertError}
+      <p role="alert" class="text-destructive-text text-subheadline px-4 py-3 md:text-sm">
+        {revertError}
+      </p>
+    {/if}
     {#each actions as action (dedupKey(action))}
+      {@const key = dedupKey(action)}
       <GroupedList.Row
+        data-queue-item={action.revertible ? key : undefined}
         label={SOURCE_LABELS[action.source] ?? action.source}
         sublabel="{when(action)} · {action.songCount} track{action.songCount === 1
           ? ''
@@ -109,10 +137,11 @@
               variant="outline"
               size="sm"
               class="h-11 gap-1.5 rounded-full px-4 text-[15px] md:h-7 md:rounded-lg md:px-2.5 md:text-[12px]"
-              disabled={reverting != null}
+              busy={reverting != null}
+              data-queue-focus="revert"
               onclick={() => revert(action)}
             >
-              {#if reverting === dedupKey(action)}
+              {#if reverting === key}
                 <Loader2 class="size-4 animate-spin md:size-3" />
               {:else}
                 <Undo2 class="size-4 md:size-3" />

@@ -19,47 +19,37 @@ public static class FriendsEndpoints
 {
     public static IEndpointRouteBuilder MapFriendsEndpoints(this IEndpointRouteBuilder app)
     {
-        // "/api/people" is the name that matches the model — these are accounts, not a second-class
-        // "friend" construct. "/api/friends" stays mapped for one release so a browser holding
-        // cached JS does not start 404ing mid-session; delete it with the rest of the aliases.
-        MapPeopleGroup(app, "/api/people");
-        MapPeopleGroup(app, "/api/friends");
-        return app;
-    }
-
-    private static void MapPeopleGroup(IEndpointRouteBuilder app, string prefix)
-    {
-        var isAlias = prefix == "/api/friends";
-        var group = app.MapGroup(prefix).WithTags("People").RequireAdmin();
-        string Name(string name) => isAlias ? name + "Legacy" : name;
+        var group = app.MapGroup("/api/people").WithTags("People").RequireAdmin();
 
         group.MapPatch("/{userId:guid}/capabilities", UpdateCapabilities)
-            .WithName(Name("UpdateMemberCapabilities"))
+            .WithName("UpdateMemberCapabilities")
             .WithSummary("Set what a member may do: download requests, listening state, re-sharing, admin.");
 
         group.MapPost("/invites", CreateInvite)
-            .WithName(Name("CreateFriendInvite"))
+            .WithName("CreateFriendInvite")
             .WithSummary("Create (or rotate) the invite link for an email; the previous link stops working.");
         group.MapGet("/invites", ListInvites)
-            .WithName(Name("ListFriendInvites"))
+            .WithName("ListFriendInvites")
             .WithSummary("List pending (unconsumed, unexpired) invites.");
         group.MapDelete("/invites/{id:guid}", RevokeInvite)
-            .WithName(Name("RevokeFriendInvite"))
+            .WithName("RevokeFriendInvite")
             .WithSummary("Revoke a pending invite; the link stops working immediately.");
 
         group.MapGet("", ListFriends)
-            .WithName(Name("ListFriends"))
+            .WithName("ListFriends")
             .WithSummary("List friend accounts with their active grants.");
         group.MapDelete("/{userId:guid}", RemoveFriend)
-            .WithName(Name("RemoveFriend"))
+            .WithName("RemoveFriend")
             .WithSummary("Remove a friend: disables the account, kills its sessions, revokes its grants.");
 
         group.MapPost("/{userId:guid}/grants", CreateGrant)
-            .WithName(Name("CreateFriendGrant"))
+            .WithName("CreateFriendGrant")
             .WithSummary("Grant a friend an album, an artist, or the whole library.");
         group.MapDelete("/{userId:guid}/grants/{grantId:int}", RevokeGrant)
-            .WithName(Name("RevokeFriendGrant"))
+            .WithName("RevokeFriendGrant")
             .WithSummary("Revoke a grant; the member's view updates on their next fetch.");
+
+        return app;
     }
 
     public sealed record CreateInviteRequest(string Email, bool? SendEmail);
@@ -222,7 +212,16 @@ public static class FriendsEndpoints
         if (string.IsNullOrEmpty(frontendBase))
             return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
 
-        var minted = await authService.CreateOrRotateInviteAsync(currentUser.UserId, email, ct);
+        InviteMintResult? minted;
+        try
+        {
+            minted = await authService.CreateOrRotateInviteAsync(currentUser.UserId, email, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A concurrent accept or revoke changed the invite row between our read and save.
+            return Results.Conflict(new { error = "invite_state_changed" });
+        }
         if (minted is null)
             return Results.BadRequest(new { error = "email_is_owner_or_demo" });
 
@@ -230,15 +229,14 @@ public static class FriendsEndpoints
         // always returned — the caller is the authenticated owner, no enumeration concern.
         var inviteUrl = $"{frontendBase}/invite/{Uri.EscapeDataString(minted.RawToken)}";
 
-        var emailSent = false;
-        if (body.SendEmail == true && !sender.IsConsoleFallback)
+        LinkDelivery? delivery = null;
+        if (body.SendEmail == true)
         {
             var inviter = await db.Users.AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Id == currentUser.UserId, ct);
             try
             {
-                await sender.SendInviteAsync(inviter!, minted.Invite.Email, inviteUrl, ct);
-                emailSent = true;
+                delivery = await sender.SendInviteAsync(inviter!, minted.Invite.Email, inviteUrl, ct);
             }
             catch (Exception)
             {
@@ -253,8 +251,8 @@ public static class FriendsEndpoints
             minted.Invite.Email,
             InviteUrl = inviteUrl,
             minted.Invite.ExpiresAtUtc,
-            EmailSent = emailSent,
-            EmailInLogs = body.SendEmail == true && sender.IsConsoleFallback,
+            EmailSent = delivery == LinkDelivery.Email,
+            EmailInLogs = delivery == LinkDelivery.Console,
         });
     }
 
@@ -278,7 +276,15 @@ public static class FriendsEndpoints
             return Results.NotFound(new { message = $"Invite with id {id} not found." });
 
         invite.RevokedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A concurrent accept, revoke or rotate changed the invite between our read and save.
+            return Results.Conflict(new { error = "invite_state_changed" });
+        }
         return Results.NoContent();
     }
 

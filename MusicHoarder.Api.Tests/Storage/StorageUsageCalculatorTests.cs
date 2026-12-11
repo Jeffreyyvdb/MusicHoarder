@@ -395,16 +395,16 @@ public class StorageUsageCalculatorTests
         SongMetadata song,
         string? sourceUrl = null,
         WishlistItemOrigin origin = WishlistItemOrigin.UserRequested) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        WishlistSource = source,
-        Title = song.Title ?? "Track",
-        Artist = song.Artist ?? "Artist",
-        SourceUrl = sourceUrl,
-        Origin = origin,
-        Status = WishlistItemStatus.Downloaded,
-        DownloadedSong = song,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            WishlistSource = source,
+            Title = song.Title ?? "Track",
+            Artist = song.Artist ?? "Artist",
+            SourceUrl = sourceUrl,
+            Origin = origin,
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedSong = song,
+        };
 
     private static MockFileSystem Fs(params (string Path, string Content)[] files)
     {
@@ -495,7 +495,8 @@ public class StorageUsageCalculatorTests
 
     private sealed class FakeProbe : IAudioFileProbe
     {
-        public AudioProbeResult? Probe(string path) => new(180_000);
+        public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
+            => Task.FromResult<AudioProbeResult?>(new(180_000));
     }
 
     private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>

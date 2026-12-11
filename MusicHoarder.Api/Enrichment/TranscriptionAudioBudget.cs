@@ -166,10 +166,23 @@ public sealed class TranscriptionAudioBudget(
                 var hourWait = WaitForRoom(spend, now, Hour, opts.AudioSecondsPerHour, audioSeconds);
                 var dayWait = WaitForRoom(spend, now, Day, opts.AudioSecondsPerDay, audioSeconds);
                 var requestWait = WaitForRoom(spend, now, Day, opts.RequestsPerDay, 1, _ => 1);
-                var wait = Max(Max(hourWait, dayWait), requestWait);
+
+                // The probes' own share is held here too, not only by the pass that starts them, so a re-upload
+                // after a failed request cannot carry the probes past it.
+                var probeWait = TimeSpan.Zero;
+                if (purpose == TranscriptionPurpose.TimingProbe)
+                {
+                    probeWait = WaitForRoom(
+                        spend.Where(e => e.Purpose == purpose).ToList(), now, Day, opts.ProbeAudioSecondsPerDay, audioSeconds);
+                }
+
+                var wait = Max(Max(hourWait, dayWait), Max(requestWait, probeWait));
                 if (wait > TimeSpan.Zero)
                 {
-                    var spent = requestWait == wait ? "daily request" : dayWait == wait ? "daily audio" : "hourly audio";
+                    var spent = requestWait == wait ? "daily request"
+                        : dayWait == wait ? "daily audio"
+                        : hourWait == wait ? "hourly audio"
+                        : "daily timing-probe audio";
                     logger.LogDebug(
                         "Transcription budget: no room for {Seconds:F0}s of background audio for another {Wait} ({Spent}).",
                         audioSeconds, wait, spent);

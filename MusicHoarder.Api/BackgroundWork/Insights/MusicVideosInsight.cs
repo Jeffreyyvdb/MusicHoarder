@@ -4,6 +4,7 @@ using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.BackgroundWork.Insights;
@@ -14,7 +15,8 @@ public sealed class MusicVideosInsight(
     IRuntimeSettingsService runtimeSettings,
     IOptionsMonitor<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
-    TimeProvider time) : IBackgroundJobInsight
+    TimeProvider time,
+    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const int ForwardDays = 30;
@@ -43,37 +45,44 @@ public sealed class MusicVideosInsight(
         }
     }
 
-    private async Task<Counts> LoadAsync(CancellationToken ct)
+    private async Task<Counts> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
         var rateWindowStart = now.AddDays(-RateWindowDays);
 
-        var scope = MusicVideoPrefetchScope.InPrefetchScope(db);
+        var scope = MusicVideoPrefetchScope.InPrefetchScope(context);
         var inScope = await scope.CountAsync(ct);
-        var days = await db.SongVideoCandidateSets.IgnoreQueryFilters().AsNoTracking()
+        var days = await context.SongVideoCandidateSets.IgnoreQueryFilters().AsNoTracking()
             .Where(c => scope.Select(s => s.Id).Contains(c.SongId))
             .GroupBy(c => new { c.SearchedAtUtc.Date, InRateWindow = c.SearchedAtUtc > rateWindowStart })
             .Select(g => new SearchDay(
                 g.Key.Date, g.Key.InRateWindow, g.Count(), g.Min(c => c.SearchedAtUtc), g.Max(c => c.SearchedAtUtc)))
             .ToListAsync(ct);
 
-        return new Counts(now, opts, await OffReasonAsync(opts, ct), inScope, days);
+        return new Counts(now, opts, await OffReasonAsync(context, opts, ct), inScope, days);
     }
 
-    private async Task<string?> OffReasonAsync(MusicEnricherOptions opts, CancellationToken ct)
+    private async Task<string?> OffReasonAsync(MusicHoarderDbContext context, MusicEnricherOptions opts, CancellationToken ct)
     {
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+            return "Off: YouTube music video provider is switched off in Settings.";
+
         if (opts.MusicVideoCandidatePrefetchIntervalMinutes <= 0)
             return "Switched off in the configuration (MusicVideoCandidatePrefetchIntervalMinutes is 0).";
 
         var automatic = (await runtimeSettings.GetAsync(ct)).AutoDownloadMusicVideos;
-        if (!await MusicVideoPrefetchScope.HasStartedAsync(db, automatic, ct))
+        if (!await MusicVideoPrefetchScope.HasStartedAsync(context, automatic, ct))
             return "Not started: searches begin once a music video has been fetched or automatic downloads are turned on.";
         return null;
     }
 
-    public async Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => Summarize(await LoadAsync(ct));
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
+        => SummarizeAsync(db, ct);
+
+    public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
+        => Summarize(await LoadAsync(context, ct));
 
     private BackgroundJobSummaryDto Summarize(Counts d)
     {
@@ -117,7 +126,7 @@ public sealed class MusicVideosInsight(
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(ct);
+        var d = await LoadAsync(db, ct);
         var b = await backlog.LoadAsync(ct);
         var opts = d.Options;
         var inScope = b.Songs.Where(s => s.InScope).ToList();

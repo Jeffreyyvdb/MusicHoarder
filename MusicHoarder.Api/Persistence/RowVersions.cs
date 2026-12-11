@@ -95,6 +95,8 @@ public static class RowVersions
         nameof(SongMetadata.LyricsSyncStatus),
         nameof(SongMetadata.LyricsSyncIssue),
         nameof(SongMetadata.LyricsSyncOffsetMs),
+        nameof(SongMetadata.LyricsSyncShiftedAtUtc),
+        nameof(SongMetadata.LyricsSyncShiftProbeVersion),
         nameof(SongMetadata.TranscribedSyncedLyrics),
         nameof(SongMetadata.TranscribedPlainLyrics),
         nameof(SongMetadata.HasTranscribedLyrics),
@@ -131,7 +133,11 @@ public static class RowVersions
             nameof(SongMusicVideo.LastError),
         ]));
 
-    /// <summary>The lists read a source's id, type and name, for a song's origin.</summary>
+    /// <summary>
+    /// The lists read a source's id, owner, type and name, for a song's origin, and whether its
+    /// tracks were ever recorded. <see cref="WishlistSource.TracksRecordedAtUtc"/> is written once,
+    /// so it counts as visible: a source read in full for the first time can move a song's origin.
+    /// </summary>
     public static readonly RowVersionTable WishlistSources = new(
         typeof(WishlistSource),
         "WishlistSources",
@@ -140,7 +146,6 @@ public static class RowVersions
             // The wishlist sync, on every pass over every source.
             nameof(WishlistSource.LastSyncedAtUtc),
             nameof(WishlistSource.RemoteChecksum),
-            nameof(WishlistSource.TracksRecordedAtUtc),
         ]));
 
     public static readonly IReadOnlyList<RowVersionTable> Tables = [Songs, SongMusicVideos, WishlistSources];

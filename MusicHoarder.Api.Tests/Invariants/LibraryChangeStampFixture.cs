@@ -66,14 +66,22 @@ internal static class LibraryChangeStampFixture
         db.SongMusicVideos.AddRange(Video(1, 1), Video(2, 4), Video(3, 7), Video(4, 8));
 
         db.WishlistSources.AddRange(
-            new WishlistSource { Id = 1, OwnerUserId = A, SourceType = WishlistSourceType.Playlist, Name = "Mix", CreatedAtUtc = T },
-            new WishlistSource { Id = 2, OwnerUserId = X, SourceType = WishlistSourceType.LikedSongs, Name = "Ex likes", CreatedAtUtc = T });
+            new WishlistSource { Id = 1, OwnerUserId = A, SourceType = WishlistSourceType.Playlist, Name = "Mix", CreatedAtUtc = T, TracksRecordedAtUtc = T },
+            new WishlistSource { Id = 2, OwnerUserId = X, SourceType = WishlistSourceType.LikedSongs, Name = "Ex likes", CreatedAtUtc = T },
+            new WishlistSource { Id = 3, OwnerUserId = A, SourceType = WishlistSourceType.LikedSongs, Name = "Ay likes", CreatedAtUtc = T });
 
         db.WishlistItems.AddRange(
             Item(1, A, source: 1, song: 1),
             Item(2, A, source: 1, song: null),
             Item(3, X, source: 2, song: 7),
             Item(4, X, source: 2, song: 1));
+
+        // Song 1 is on its playlist and in Liked Songs; leaving the playlist credits it to the like.
+        db.WishlistSourceTracks.AddRange(
+            new WishlistSourceTrack { Id = 1, WishlistSourceId = 1, Position = 0, WishlistItemId = 1 },
+            new WishlistSourceTrack { Id = 2, WishlistSourceId = 1, Position = 1, WishlistItemId = 2 },
+            new WishlistSourceTrack { Id = 3, WishlistSourceId = 3, Position = 0, WishlistItemId = 1 },
+            new WishlistSourceTrack { Id = 4, WishlistSourceId = 2, Position = 0, WishlistItemId = 3 });
 
         db.SpotifyTrackLibraryMatches.AddRange(
             Match(A, "sp1", SpotifyLibraryComparisonService.SourceLikedSync, matched: 1, added: T.AddDays(-3)),
@@ -106,49 +114,49 @@ internal static class LibraryChangeStampFixture
 
     private static SongMetadata Song(int id, Guid owner, string artist, string album, bool built,
         bool deleted = false, bool review = false, string? spotifyId = null, bool liked = false, int? duplicateOf = null) => new()
-    {
-        Id = id,
-        OwnerUserId = owner,
-        SourcePath = owner == A && id == 1 ? "/dl/one.mp3" : $"/src/{id}.mp3",
-        FileName = $"{id}.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1000 + id,
-        Artist = artist,
-        AlbumArtist = artist,
-        Album = album,
-        Title = $"Track {id}",
-        TrackNumber = id,
-        Year = 2000 + id,
-        Genre = "Rock",
-        Label = "Lbl",
-        DurationSeconds = 180,
-        DurationMs = 180_000,
-        Bitrate = 320,
-        HasCoverArt = true,
-        LastModifiedUtc = T,
-        IndexedAtUtc = T,
-        AcquiredAtUtc = T.AddDays(id),
-        SpotifyId = spotifyId,
-        Isrc = $"ISRC{id}",
-        EnrichmentStatus = review ? EnrichmentStatus.NeedsReview : EnrichmentStatus.Matched,
-        MatchedBy = review ? null : "AcoustId",
-        OriginalMetadataCaptured = review,
-        OriginalTitle = review ? "orig title" : null,
-        OriginalArtist = review ? "orig artist" : null,
-        OriginalAlbum = review ? "orig album" : null,
-        IsUnreleased = review,
-        LibraryBuildStatus = built ? LibraryBuildStatus.Done : LibraryBuildStatus.Pending,
-        LibraryBuiltAtUtc = built ? T : null,
-        DestinationPath = built ? $"/dst/{artist}/{album}/{id}.mp3" : null,
-        DeletedAtUtc = deleted ? T : null,
-        IsDuplicate = duplicateOf is not null,
-        DuplicateOfId = duplicateOf,
-        LikedAtUtc = liked ? T : null,
-        PlayCount = id,
-        LastPlayedAtUtc = T,
-        PlainLyrics = id % 2 == 0 ? "la la" : null,
-        LyricsStatus = id % 2 == 0 ? LyricsStatus.Fetched : LyricsStatus.NotFetched,
-    };
+        {
+            Id = id,
+            OwnerUserId = owner,
+            SourcePath = owner == A && id == 1 ? "/dl/one.mp3" : $"/src/{id}.mp3",
+            FileName = $"{id}.mp3",
+            Extension = ".mp3",
+            FileSizeBytes = 1000 + id,
+            Artist = artist,
+            AlbumArtist = artist,
+            Album = album,
+            Title = $"Track {id}",
+            TrackNumber = id,
+            Year = 2000 + id,
+            Genre = "Rock",
+            Label = "Lbl",
+            DurationSeconds = 180,
+            DurationMs = 180_000,
+            Bitrate = 320,
+            HasCoverArt = true,
+            LastModifiedUtc = T,
+            IndexedAtUtc = T,
+            AcquiredAtUtc = T.AddDays(id),
+            SpotifyId = spotifyId,
+            Isrc = $"ISRC{id}",
+            EnrichmentStatus = review ? EnrichmentStatus.NeedsReview : EnrichmentStatus.Matched,
+            MatchedBy = review ? null : "AcoustId",
+            OriginalMetadataCaptured = review,
+            OriginalTitle = review ? "orig title" : null,
+            OriginalArtist = review ? "orig artist" : null,
+            OriginalAlbum = review ? "orig album" : null,
+            IsUnreleased = review,
+            LibraryBuildStatus = built ? LibraryBuildStatus.Done : LibraryBuildStatus.Pending,
+            LibraryBuiltAtUtc = built ? T : null,
+            DestinationPath = built ? $"/dst/{artist}/{album}/{id}.mp3" : null,
+            DeletedAtUtc = deleted ? T : null,
+            IsDuplicate = duplicateOf is not null,
+            DuplicateOfId = duplicateOf,
+            LikedAtUtc = liked ? T : null,
+            PlayCount = id,
+            LastPlayedAtUtc = T,
+            PlainLyrics = id % 2 == 0 ? "la la" : null,
+            LyricsStatus = id % 2 == 0 ? LyricsStatus.Fetched : LyricsStatus.NotFetched,
+        };
 
     private static SongMusicVideo Video(int id, int songId) => new()
     {
@@ -232,6 +240,9 @@ internal sealed class RecordingQueryCompiler(
         currentContext, evaluatableExpressionFilter, model)
 {
     internal static readonly AsyncLocal<List<Expression>?> Sink = new();
+
+    internal static void Install(DbContextOptionsBuilder options) =>
+        options.ReplaceService<IQueryCompiler, RecordingQueryCompiler>();
 
     public override TResult Execute<TResult>(Expression query)
     {

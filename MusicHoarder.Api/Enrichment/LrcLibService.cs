@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Persistence;
@@ -10,7 +11,7 @@ namespace MusicHoarder.Api.Enrichment;
 /// disagreement with our own duration is the cheapest and most decisive sign the LRC was timed against a
 /// different recording of the song (see <see cref="LyricsTimingValidator"/>).
 /// </param>
-/// <param name="Origin">Which service produced the text. A Genius result carries no LRCLIB id or duration.</param>
+/// <param name="Origin">Which service produced the text. A Genius result carries no LRCLIB id or duration; an Apple Music one carries its recording's length in <paramref name="DurationSeconds"/>.</param>
 /// <param name="GeniusSongId">Genius's id for the page the plain text was read from; set only for a Genius result.</param>
 public record LyricsResult(
     string? SyncedLyrics,
@@ -26,10 +27,55 @@ public interface ILrcLibService
     Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default);
 }
 
+/// <summary>Reads one LRCLIB entry by its id, for a caller that already knows which entry it needs.</summary>
+public interface ILrcLibEntryReader
+{
+    /// <summary>
+    /// The entry, or null when LRCLIB no longer has it. A rate limit throws <see cref="LrcLibRateLimitedException"/>.
+    /// Any other answer that is not that entry (an error status, a body that is not the entry's JSON, another
+    /// entry) throws an <see cref="HttpRequestException"/>.
+    /// </summary>
+    Task<LyricsResult?> GetEntryAsync(int lrclibId, CancellationToken ct = default);
+}
+
+/// <summary>LRCLIB answered 429. <see cref="RetryAfter"/> is how long it asked us to wait, when it said.</summary>
+public sealed class LrcLibRateLimitedException(TimeSpan? retryAfter)
+    : Exception("LRCLIB is rate-limiting")
+{
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
 public sealed class LrcLibService(
     HttpClient httpClient,
-    ILogger<LrcLibService> logger) : ILrcLibService
+    ILogger<LrcLibService> logger) : ILrcLibService, ILrcLibEntryReader
 {
+    public async Task<LyricsResult?> GetEntryAsync(int lrclibId, CancellationToken ct = default)
+    {
+        using var response = await httpClient.GetAsync($"api/get/{lrclibId}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            var retry = response.Headers.RetryAfter;
+            throw new LrcLibRateLimitedException(retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow));
+        }
+        response.EnsureSuccessStatusCode();
+
+        LrcLibGetResponse? dto;
+        try
+        {
+            dto = await response.Content.ReadFromJsonAsync<LrcLibGetResponse>(cancellationToken: ct);
+        }
+        // A proxy's error page, or JSON of another shape, served with a 200.
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            throw new HttpRequestException($"LRCLIB answered entry {lrclibId} with a body that is not an entry", ex);
+        }
+        if (dto is null || dto.Id != lrclibId)
+            throw new HttpRequestException($"LRCLIB answered entry {lrclibId} with {(dto is null ? "no entry" : $"entry {dto.Id}")}");
+        return BuildResult(dto.SyncedLyrics, dto.PlainLyrics, dto.Instrumental, dto.Id, dto.Duration);
+    }
+
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist))
@@ -148,14 +194,14 @@ public sealed class LrcLibService(
                 var ours = (double)song.DurationSeconds.Value;
                 var timed = results.Where(r => r.Duration > 0).ToList();
                 var sameLength = timed
-                    .Where(r => Math.Abs(r.Duration - ours) <= LyricsTimingValidator.DurationToleranceSeconds)
+                    .Where(r => Math.Abs(r.Duration!.Value - ours) <= LyricsTimingValidator.DurationToleranceSeconds)
                     .ToList();
 
                 if (sameLength.Count > 0)
                 {
                     // Closest length first, so a re-recording that squeaks inside the tolerance still loses
                     // to an exact match.
-                    candidates = sameLength.OrderBy(r => Math.Abs(r.Duration - ours)).ToList();
+                    candidates = sameLength.OrderBy(r => Math.Abs(r.Duration!.Value - ours)).ToList();
                 }
                 else if (timed.Count > 0)
                 {
@@ -192,7 +238,7 @@ public sealed class LrcLibService(
     }
 
     private static LyricsResult BuildResult(
-        string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double duration = 0)
+        string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? duration = null)
     {
         var synced = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics.Trim();
         var plain = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics.Trim();
@@ -215,8 +261,10 @@ public sealed class LrcLibService(
         [JsonPropertyName("albumName")]
         public string? AlbumName { get; set; }
 
+        // LRCLIB sends "duration": null on some entries; a non-nullable double would throw and take every
+        // other entry in a /api/search list down with it.
         [JsonPropertyName("duration")]
-        public double Duration { get; set; }
+        public double? Duration { get; set; }
 
         [JsonPropertyName("instrumental")]
         public bool Instrumental { get; set; }

@@ -22,7 +22,7 @@
     KeyRound,
     Loader2,
     Mail,
-    Sparkles,
+    Play,
     UserPlus
   } from '@lucide/svelte';
   import type { PageData } from './$types';
@@ -151,6 +151,7 @@
   }
 
   async function handlePasskeyLogin() {
+    if (isPasskeyLogin) return;
     buttonCeremony = true;
     stopPasskeyAutofill();
     isPasskeyLogin = true;
@@ -174,6 +175,7 @@
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
+    if (isSending) return;
     const value = email.trim();
     emailError = emailProblem(value);
     if (emailError) {
@@ -214,6 +216,7 @@
   }
 
   async function handleTryDemo() {
+    if (isStartingDemo) return;
     isStartingDemo = true;
     try {
       await signInAsDemo();
@@ -245,8 +248,10 @@
   }
 
   // iOS sign-in proportions: 50pt filled fields and capsule buttons with headline labels on a
-  // phone; the desktop card keeps a 40px control height.
-  const BIG = 'h-[50px] w-full rounded-full text-headline md:h-10 md:text-sm md:font-medium';
+  // phone (growing and wrapping when Dynamic Type reaches 200%); the desktop card keeps a 40px
+  // control height.
+  const BIG =
+    'min-h-[50px] h-auto w-full rounded-full px-5 py-2.5 text-center whitespace-normal text-headline md:h-10 md:min-h-0 md:py-0 md:whitespace-nowrap md:text-sm md:font-medium';
 
   // Until the client has decided, the action blocks are hidden only inside the installed iOS app
   // (app.html's inline script marks it with `data-mh-ios-app` before the first paint).
@@ -263,7 +268,7 @@
     variant={prominent ? 'default' : 'gray'}
     class={BIG}
     onclick={handlePasskeyLogin}
-    disabled={isPasskeyLogin}
+    busy={isPasskeyLogin}
   >
     {#if isPasskeyLogin}
       <Loader2 class="size-5 animate-spin md:size-4" />
@@ -300,7 +305,7 @@
         onfocus={() => void startPasskeyAutofill()}
         aria-invalid={emailError ? 'true' : undefined}
         aria-describedby={emailError ? 'login-email-error' : undefined}
-        class="text-body h-[50px] rounded-xl px-4 md:h-10 md:rounded-lg md:px-3 md:text-sm"
+        class="text-body h-auto min-h-[50px] rounded-xl px-4 py-2 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm"
         required
       />
       {#if emailError}
@@ -313,7 +318,7 @@
         </p>
       {/if}
     </div>
-    <Button type="submit" variant={prominent ? 'default' : 'gray'} class={BIG} disabled={isSending}>
+    <Button type="submit" variant={prominent ? 'default' : 'gray'} class={BIG} busy={isSending}>
       {#if isSending}
         <Loader2 class="size-5 animate-spin md:size-4" />
         Sending…
@@ -415,8 +420,8 @@
             </p>
             {#if result.magicLinkUrl}
               <div class="bg-muted mt-2.5 rounded-lg px-3 py-2.5">
-                <p class="text-footnote text-muted-foreground flex items-center gap-1 md:text-xs">
-                  <Sparkles class="size-3.5" aria-hidden="true" /> Dev mode — link not emailed:
+                <p class="text-footnote text-muted-foreground md:text-xs">
+                  Dev mode — link not emailed:
                 </p>
                 <a
                   href={result.magicLinkUrl}
@@ -455,18 +460,18 @@
           variant="gray"
           class={BIG}
           onclick={handleTryDemo}
-          disabled={isStartingDemo}
+          busy={isStartingDemo}
         >
           {#if isStartingDemo}
             <Loader2 class="size-5 animate-spin md:size-4" />
             Starting…
           {:else}
-            <Sparkles class="size-5 md:size-4" />
+            <Play class="size-5 md:size-4" />
             Try the demo
           {/if}
         </Button>
         <p class="text-footnote text-muted-foreground text-center md:text-xs">
-          The demo account is read-only and shares a seeded library.
+          The demo account is read-only and uses a sample library.
         </p>
       </div>
     </div>

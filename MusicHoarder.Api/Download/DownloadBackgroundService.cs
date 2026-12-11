@@ -4,6 +4,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Download;
 
@@ -15,6 +16,11 @@ namespace MusicHoarder.Api.Download;
 /// cache) are skipped, not downloaded. Runs trigger-first then auto-sweeps, mirroring
 /// <see cref="Scanner.FingerprintBackgroundService"/>. The batch logic lives in
 /// <see cref="WishlistDownloadProcessor"/> (testable in isolation).
+/// <para>
+/// Every pass runs for each account whose requests may be fetched (<see cref="DownloadOwners"/>), read
+/// again each time, and a batch is shared between them (<see cref="DownloadRotation"/>). With hosted
+/// storage off that is the library owner alone.
+/// </para>
 /// </summary>
 public class DownloadBackgroundService(
     IServiceScopeFactory scopeFactory,
@@ -23,8 +29,13 @@ public class DownloadBackgroundService(
     IOwnerLookupService ownerLookup,
     IOptions<MusicEnricherOptions> options,
     Settings.IRuntimeSettingsService runtimeSettings,
-    ILogger<DownloadBackgroundService> logger) : BackgroundService
+    ILogger<DownloadBackgroundService> logger,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
+    private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromHours(1);
+
+    private long _round;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
@@ -32,17 +43,62 @@ public class DownloadBackgroundService(
             "Download background service started. Enabled={Enabled}, Provider={Provider}, Concurrency={Concurrency}",
             opts.EnableWishlistDownloads, opts.DownloadProvider, opts.DownloadConcurrency);
 
+        var recoveryNeeded = true;
+        var lastRecoveryUtc = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
-            // Link any already-downloaded items the scanner has since ingested, regardless of new work,
-            // and reclaim any items left Downloading by a crash/restart mid-fetch (we're between runs
-            // here, so a Downloading item can only be stale).
+            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.Download);
+            // This pass answers every wake raised so far; one raised from here on ends the idle wait.
+            while (jobManager.DownloadWakes.TryRead(out _)) { }
+
+            // Finish publishing downloads a crash left parked, link any already-downloaded items the
+            // scanner has since ingested, and reclaim any items left Downloading by a crash/restart
+            // mid-fetch (we're between runs here, so a Downloading item can only be stale).
+            // Recovery walks DownloadDirectory recursively, so run it at startup, after any download
+            // run completes or fails, and at most hourly while idle.
             try
             {
-                await RunInScopeAsync((db, processor, ownerId) =>
-                    processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken), stoppingToken);
-                await RunInScopeAsync((db, processor, ownerId) =>
-                    processor.ResetStaleDownloadingAsync(db, ownerId, stoppingToken), stoppingToken);
+                if (recoveryNeeded || DateTime.UtcNow - lastRecoveryUtc >= RecoverySweepInterval)
+                {
+                    var recoveredMemberRows = await RunInScopeAsync((db, processor) =>
+                        processor.RecoverParkedDownloadsAsync(db, stoppingToken));
+                    if (recoveredMemberRows > 0
+                        && jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
+                        logger.LogInformation("Auto-triggered fingerprint {FpJobId} after recovering {Count} downloaded song(s)", fpJobId, recoveredMemberRows);
+                    recoveryNeeded = false;
+                    lastRecoveryUtc = DateTime.UtcNow;
+                }
+                // Reclaim stale Downloading rows and heal dangling/unlinked Downloaded rows for every
+                // non-demo account, including accounts that were revoked, disabled, or parked by a switch
+                // to Folders mode while a download was in flight. Resetting to Pending cannot claim work
+                // for ineligible accounts because CountPendingAsync and ProcessRoundAsync remain gated.
+                await RunInScopeAsync(async (db, processor) =>
+                {
+                    var linkOwners = await db.WishlistItems
+                        .IgnoreQueryFilters()
+                        .ExcludingDemoTenant()
+                        .Where(w => w.Status == WishlistItemStatus.Downloaded
+                            && w.DownloadedFilePath != null
+                            && (w.DownloadedSongId == null
+                                || (w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc != null)))
+                        .Select(w => w.OwnerUserId)
+                        .Distinct()
+                        .ToListAsync(stoppingToken);
+                    foreach (var ownerId in linkOwners)
+                        await processor.LinkDownloadedItemsAsync(db, ownerId, stoppingToken);
+
+                    var staleOwners = await db.WishlistItems
+                        .IgnoreQueryFilters()
+                        .ExcludingDemoTenant()
+                        .Where(w => w.Status == WishlistItemStatus.Downloading)
+                        .Select(w => w.OwnerUserId)
+                        .Distinct()
+                        .ToListAsync(stoppingToken);
+                    foreach (var ownerId in staleOwners)
+                        await processor.ResetStaleDownloadingAsync(db, ownerId, stoppingToken);
+
+                    return 0;
+                });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -55,21 +111,25 @@ public class DownloadBackgroundService(
             int pendingCount;
 
             // Downloads land in the dedicated writable staging dir (not the read-only source mount).
-            // Ready = feature on + a directory configured that we can create.
-            var ready = opts.EnableWishlistDownloads && EnsureDownloadDirectory(opts.DownloadDirectory);
+            // Ready = feature on + a directory configured that we can create + at least one enabled download provider.
+            var hasProvider = providerRegistry is null
+                || await providerRegistry.HasAnyEnabledAsync(ProviderCategory.Download, stoppingToken);
+            var ready = opts.EnableWishlistDownloads && hasProvider && EnsureDownloadDirectory(opts.DownloadDirectory);
 
             if (jobManager.DownloadTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Download);
                 if (!ready)
                 {
                     logger.LogInformation(
                         "Download {JobId} skipped — {Reason}", jobId,
                         !opts.EnableWishlistDownloads
                             ? "wishlist downloads are disabled"
-                            : "no writable download directory is configured");
-                    jobManager.SignalComplete(jobId, cancelled: true);
+                            : !hasProvider
+                                ? "all download providers are disabled in Settings"
+                                : "no writable download directory is configured");
+                    jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
                     continue;
                 }
                 pendingCount = await CountPendingAsync(stoppingToken);
@@ -87,9 +147,9 @@ public class DownloadBackgroundService(
 
                 if (!autoSweep || pendingCount == 0)
                 {
-                    var triggerTask = jobManager.DownloadTriggers.WaitToReadAsync(stoppingToken).AsTask();
-                    var delayTask = Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
-                    await Task.WhenAny(triggerTask, delayTask);
+                    await WaitForWorkAsync(
+                        jobManager, TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken,
+                        providerRegistry, observedChange);
                     continue;
                 }
 
@@ -102,7 +162,8 @@ public class DownloadBackgroundService(
             }
 
             var runStarted = false;
-            var producedFiles = false;
+            var producedForLibraryOwner = false;
+            var producedForOthers = false;
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, jobToken);
             var ct = linkedCts.Token;
 
@@ -110,19 +171,21 @@ public class DownloadBackgroundService(
             {
                 progressTracker.StartRun(jobId, pendingCount);
                 runStarted = true;
+                recoveryNeeded = true;
                 logger.LogInformation("Starting download run {RunId} with {PendingCount} pending items", jobId, pendingCount);
 
                 while (!ct.IsCancellationRequested)
                 {
-                    var (processed, downloaded) = await RunInScopeAsync((db, processor, ownerId) =>
-                        processor.ProcessBatchAsync(db, ownerId, ct), ct);
-                    if (downloaded > 0) producedFiles = true;
-                    if (processed == 0) break;
+                    var round = await RunInScopeAsync(async (db, processor) =>
+                        await processor.ProcessRoundAsync(db, await EligibleOwnersAsync(db, ct), _round++, ct));
+                    if (round.DownloadedForLibraryOwner > 0) producedForLibraryOwner = true;
+                    if (round.DownloadedForOthers > 0) producedForOthers = true;
+                    if (round.Processed == 0) break;
                 }
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
-                jobManager.SignalComplete(jobId, wasCancelled);
+                jobManager.SignalComplete(JobType.Download, jobId, wasCancelled);
 
                 // New files landed in the staging dir — ingest them NOW instead of queueing a full
                 // scan job. A full scan sweeps the entire (possibly huge, network-mounted) source
@@ -133,25 +196,56 @@ public class DownloadBackgroundService(
                 // and hands the rows straight to fingerprinting, which cascades per-row into
                 // enrichment. This is an explicit acquisition, so it must not stall in manual
                 // (AutoStartPipeline off) mode — the fingerprint trigger below is an explicit job.
-                if (!wasCancelled && producedFiles)
+                //
+                // Anyone else's files already have their rows (the processor wrote them), so they only
+                // need fingerprinting, and only when that step is not paused: another account's
+                // download must never resume the library owner's step.
+                if (!wasCancelled && producedForLibraryOwner)
                     await FastIngestDownloadsAsync(opts.DownloadDirectory, jobId, stoppingToken);
+                else if (!wasCancelled && producedForOthers
+                    && jobManager.TryStartJobUnlessPaused(JobType.Fingerprint, out var fpJobId))
+                    logger.LogInformation("Auto-triggered fingerprint {FpJobId} after download run {RunId}", fpJobId, jobId);
 
                 logger.LogInformation("Download run {RunId} {Outcome}", jobId, wasCancelled ? "cancelled" : "complete");
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            // ct links the job's token to app shutdown: a cancel or pause landing mid-batch throws from
+            // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
-                logger.LogInformation("Download run {RunId} stopped with application", jobId);
+                jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
+                if (stoppingToken.IsCancellationRequested)
+                    logger.LogInformation("Download run {RunId} stopped with application", jobId);
+                else
+                    logger.LogInformation("Download run {RunId} cancelled mid-batch", jobId);
             }
             catch (Exception ex)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalFailed(jobId);
+                jobManager.SignalFailed(JobType.Download, jobId);
                 logger.LogError(ex, "Download run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);
             }
         }
+    }
+
+    /// <summary>
+    /// The idle wait: returns once a download is triggered, the worker is woken, a download provider is
+    /// switched on or off (<paramref name="observedChange"/>, when there is a registry), or
+    /// <paramref name="idle"/> passes. It reads neither channel, so whatever arrived is still there for
+    /// the next pass. A shared work signal avoids registering idle waiters on the channels.
+    /// </summary>
+    internal static async Task WaitForWorkAsync(
+        JobManager jobs, TimeSpan idle, CancellationToken ct,
+        IProviderRegistry? providers = null, Task? observedChange = null)
+    {
+        using var waits = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await Task.WhenAny(
+            jobs.WaitForDownloadWorkAsync(waits.Token),
+            providers is not null
+                ? providers.WaitForChangeOrDelayAsync(ProviderCategory.Download, idle, waits.Token, observedChange)
+                : Task.Delay(idle, waits.Token));
+        await waits.CancelAsync();
     }
 
     /// <summary>
@@ -172,8 +266,8 @@ public class DownloadBackgroundService(
                     downloadRunId, result.NewFiles, result.ChangedFiles, result.Duration.TotalSeconds);
             }
 
-            await RunInScopeAsync((db, processor, ownerId) =>
-                processor.LinkDownloadedItemsAsync(db, ownerId, ct), ct);
+            await RunInScopeAsync((db, processor) =>
+                processor.LinkDownloadedItemsAsync(db, ownerLookup.OwnerUserId, ct));
 
             if (jobManager.TryStartJob(JobType.Fingerprint, out var fpJobId, out _))
                 logger.LogInformation("Auto-triggered fingerprint {FpJobId} after download run {RunId}", fpJobId, downloadRunId);
@@ -193,27 +287,29 @@ public class DownloadBackgroundService(
         }
     }
 
-    private async Task<T> RunInScopeAsync<T>(
-        Func<MusicHoarderDbContext, WishlistDownloadProcessor, Guid, Task<T>> work, CancellationToken ct)
+    private async Task<T> RunInScopeAsync<T>(Func<MusicHoarderDbContext, WishlistDownloadProcessor, Task<T>> work)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
         var processor = scope.ServiceProvider.GetRequiredService<WishlistDownloadProcessor>();
-        return await work(db, processor, ownerLookup.OwnerUserId);
+        return await work(db, processor);
     }
 
-    private async Task<int> CountPendingAsync(CancellationToken ct)
-    {
-        var ownerId = ownerLookup.OwnerUserId;
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        return await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.OwnerUserId == ownerId)
-            .ExcludingDemoTenant()
-            .Where(WishlistDownloadProcessor.IsClaimableAt(DateTime.UtcNow))
-            .CountAsync(ct);
-    }
+    private Task<IReadOnlyList<Guid>> EligibleOwnersAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+        DownloadOwners.EligibleAsync(db, options.Value.StorageMode, ct);
+
+    /// <summary>
+    /// What a run would claim: the same accounts and the same rows as the batch, so the idle loop
+    /// neither spins on work no batch takes nor sleeps through work one would.
+    /// </summary>
+    private Task<int> CountPendingAsync(CancellationToken ct) =>
+        RunInScopeAsync(async (db, processor) =>
+        {
+            var total = 0;
+            foreach (var ownerId in await EligibleOwnersAsync(db, ct))
+                total += await processor.ClaimableCountAsync(db, ownerId, ct);
+            return total;
+        });
 
     /// <summary>Returns true if a download directory is configured and exists (creating it if needed).</summary>
     private bool EnsureDownloadDirectory(string? directory)

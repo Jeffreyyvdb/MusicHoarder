@@ -24,10 +24,10 @@ public class ArtistDiscographyInvariantTests
         DateOnly?[] dates = [null, Early, Late];
         var pool = new List<DeezerArtistRelease>();
         foreach (var title in titles)
-        foreach (var kind in kinds)
-        foreach (var isExplicit in new[] { false, true })
-        foreach (var date in dates)
-            pool.Add(new DeezerArtistRelease($"id{pool.Count:D2}", title, kind, date, $"https://cdn/{pool.Count}.jpg", isExplicit));
+            foreach (var kind in kinds)
+                foreach (var isExplicit in new[] { false, true })
+                    foreach (var date in dates)
+                        pool.Add(new DeezerArtistRelease($"id{pool.Count:D2}", title, kind, date, $"https://cdn/{pool.Count}.jpg", isExplicit));
         return pool;
     }
 
@@ -139,13 +139,13 @@ public class ArtistDiscographyInvariantTests
     public void ReleaseKey_folds_exactly_what_search_normalization_folds()
     {
         foreach (var a in Pool)
-        foreach (var b in Pool)
-        {
-            var sameKey = ArtistDiscography.ReleaseKey(ArtistDiscography.KindOf(a.RecordType), a.Title)
-                == ArtistDiscography.ReleaseKey(ArtistDiscography.KindOf(b.RecordType), b.Title);
-            var sameFold = ArtistDiscography.KindOf(a.RecordType) == ArtistDiscography.KindOf(b.RecordType)
-                && TitleNormalizer.NormalizeForSearch(a.Title) == TitleNormalizer.NormalizeForSearch(b.Title);
-            Assert.Equal(sameFold, sameKey);
-        }
+            foreach (var b in Pool)
+            {
+                var sameKey = ArtistDiscography.ReleaseKey(ArtistDiscography.KindOf(a.RecordType), a.Title)
+                    == ArtistDiscography.ReleaseKey(ArtistDiscography.KindOf(b.RecordType), b.Title);
+                var sameFold = ArtistDiscography.KindOf(a.RecordType) == ArtistDiscography.KindOf(b.RecordType)
+                    && TitleNormalizer.NormalizeForSearch(a.Title) == TitleNormalizer.NormalizeForSearch(b.Title);
+                Assert.Equal(sameFold, sameKey);
+            }
     }
 }

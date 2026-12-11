@@ -14,12 +14,12 @@ public static class CoverArtSweepRules
     public const string CoverArtArchiveSource = "fetched:coverartarchive";
 
     /// <summary>
-    /// Built, real, non-demo tracks. Unreleased folders mix unrelated singles, so one album cover would be
-    /// wrong there, and demo rows' destination is a read-only mount.
+    /// The library owner's built, real tracks: the sweep writes into the destination tree, which is theirs.
+    /// Unreleased folders mix unrelated singles, so one album cover would be wrong there.
     /// </summary>
     public static IQueryable<SongMetadata> WhereBuiltForCoverSweep(this IQueryable<SongMetadata> songs)
         => songs
-            .ExcludingDemoTenant()
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
                 && !s.IsUnreleased
                 && s.LibraryBuildStatus == LibraryBuildStatus.Done

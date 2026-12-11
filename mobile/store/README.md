@@ -54,6 +54,11 @@ demo is read-only and shared.
 `google-services` plugin only applies when a `google-services.json` exists, which it does not).
 Play refuses every upload from an app targeting API 33+ until this form is answered.
 
+**Local network ("Nearby devices"):** from Android 17 the app asks for `ACCESS_LOCAL_NETWORK`,
+only when the server the user chose has an address on their own network (`LocalNetwork.java`).
+It reaches that one server and nothing else on the network, and collects nothing through it, so
+Data safety and the privacy page are unchanged.
+
 **Content rating** (IARC questionnaire, category *All other app types*). The app ships no media of
 its own, but it streams a library, lyrics and music videos, and Play counts that as the app's
 catalogue. So the questionnaire answers for what a music library can contain:
@@ -105,7 +110,7 @@ agents; whether server logs make them a declared data type is an open question.
 | Email address | required | app functionality, account management | sign-in links, invites |
 | User IDs | required | app functionality, account management | the account id |
 | Other in-app messages | optional | app functionality | Chats |
-| App interactions | required | app functionality, analytics, personalisation | plays and likes (radio ranks on them), Umami page views |
+| App interactions | required | app functionality, analytics, personalisation | plays, skips and likes (radio ranks on plays and likes), Umami page views |
 | Other user-generated content | optional | app functionality | playlists |
 | Diagnostics | required | analytics | Umami performance timings |
 | Device or other IDs | required | app functionality | playback sync's per-device id (`mh:device-id`) |
@@ -152,6 +157,13 @@ but App Review is stricter in places where this app currently falls short:
   (name, email), Identifiers (user ID, device ID), User Content (in-app messages, other user
   content), Usage Data (product interaction), Diagnostics (performance data). All *linked to the
   user*, none *used for tracking*, so no App Tracking Transparency prompt is needed.
+- **Notifications.** The iPhone app asks for notification permission (from a button in Chats,
+  never at launch) and registers with Apple's push service. Its device token is stored on the
+  server the user chose, beside their account, and deleted on sign-out or when they turn
+  notifications off; it goes to no third party other than Apple, which issued it. That is the
+  "device ID" already listed under Identifiers. Notifications carry chat messages and new
+  releases only, nothing promotional (guideline 4.5.4), and the app works the same without them.
+  The Android app does not register for push and asks for no notification permission of its own.
 - **Age rating.** Answer as on Play: frequent or intense profanity, mature or suggestive themes,
   drug references and realistic violence in the streamed catalogue; no unrestricted web access;
   user-generated content: yes. Expect a high rating (16+ or 18+ under Apple's tiers).

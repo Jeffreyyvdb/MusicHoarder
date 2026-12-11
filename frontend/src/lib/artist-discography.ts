@@ -4,6 +4,7 @@ import type {
   ArtistReleaseKind,
   FollowedRelease
 } from '#lib/api-client.ts';
+import { isCatalogId } from '#lib/catalog-song.ts';
 
 /** Where a release stands for you, which decides its card's badge and whether it can be fetched. */
 export type ReleaseState = 'complete' | 'partial' | 'missing' | 'queued' | 'upcoming';
@@ -44,6 +45,11 @@ export const ALL_KINDS: readonly ArtistReleaseKind[] = ['album', 'ep', 'single',
 export function releaseYear(r: Pick<ArtistRelease, 'releaseDate'>): number | null {
   const year = r.releaseDate ? Number.parseInt(r.releaseDate.slice(0, 4), 10) : NaN;
   return Number.isFinite(year) ? year : null;
+}
+
+export function catalogAlbumHref(release: Pick<ArtistRelease, 'editionIds'>): string | null {
+  const [id] = release.editionIds;
+  return isCatalogId(id) ? `/catalog/album/${id}` : null;
 }
 
 /** A card's second line, the way Spotify writes it: "2024 · Album". */
@@ -173,6 +179,27 @@ export function catalogArtistCaption(artist: { fans: number; albumCount: number 
         ? `${Math.round(n / 1_000)}K fans`
         : `${n} fan${n === 1 ? '' : 's'}`;
   return artist.albumCount > 0 ? `${fans} · ${artist.albumCount} releases` : fans;
+}
+
+/**
+ * Where to settle which catalog artist a name is, when the catalog has several. Someone the server
+ * lets choose (`canChooseCatalogArtist`, the library owner) picks on the artist page; nobody else may
+ * store that pick, so they find the artist with Following's search.
+ */
+export function catalogChoiceAdvice(
+  artist: string,
+  canChoose: boolean
+): { description: string; href: string } {
+  return canChoose
+    ? {
+        description: 'The catalog has more than one. Pick yours on the artist page to follow it.',
+        href: `/library?artist=${encodeURIComponent(artist)}`
+      }
+    : {
+        description:
+          'The catalog has more than one. Search for yours under Following and follow it there.',
+        href: '/following'
+      };
 }
 
 /** An error's own message, else the fallback. */

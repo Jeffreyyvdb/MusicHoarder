@@ -22,14 +22,17 @@ public enum Capability
     None = 0,
 
     /// <summary>
-    /// May request downloads and manage wishlist entries.
+    /// May ask for music and manage their own wishlist: paste a link, subscribe to a Deezer, YouTube
+    /// or archived Spotify playlist, add from the catalog search, follow an artist, get an album.
     ///
     /// <para>
-    /// DEFINED BUT NOT WIRED. The download pipeline is single-tenant — every background service
-    /// stamps <c>IOwnerLookupService.OwnerUserId</c> — so granting this flag currently changes
-    /// nothing beyond what the admin UI shows. Wiring it means making the pipeline genuinely
-    /// multi-tenant, which is a separate project. Do not gate <c>/api/wishlist</c> on it until
-    /// then, or a member will get a surface that silently writes into the admin's library.
+    /// A holder's requests are fetched into their own library (<see cref="Persistence.DownloadOwners"/>),
+    /// which needs hosted storage: with a shared destination folder every request write is refused
+    /// (<see cref="Wishlist.MemberRequests.CanBeStored"/>). The request routes carry
+    /// <c>RequireMusicRequest()</c> or <c>RequireCapability(DownloadMusic)</c>, and each write has its
+    /// rule in <see cref="Middleware.MemberWriteGuardMiddleware"/>. What stays the admin's on those
+    /// surfaces: the download trigger, album completion, the catalog's full-song audition, the
+    /// artist catalog link, and everything read through the library owner's Spotify account.
     /// </para>
     /// </summary>
     DownloadMusic = 1 << 0,

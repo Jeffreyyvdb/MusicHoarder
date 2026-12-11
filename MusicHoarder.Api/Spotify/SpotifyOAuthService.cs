@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -17,9 +16,12 @@ public class SpotifyOAuthService(
     IOptions<SpotifyOptions> spotifyOptions,
     ILogger<SpotifyOAuthService> logger) : ISpotifyOAuthService
 {
-    private static readonly string[] Scopes =
+    public const string LibraryModifyScope = "user-library-modify";
+
+    public static IReadOnlyList<string> Scopes { get; } =
     [
         "user-library-read",
+        LibraryModifyScope,
         "playlist-read-private",
         "playlist-read-collaborative"
     ];
@@ -36,17 +38,16 @@ public class SpotifyOAuthService(
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             throw new InvalidOperationException("Spotify ClientId and ClientSecret must be configured before connecting.");
 
-        // Signed state carries the originating env's origin so the prod relay can bounce the browser back to complete
-        // the exchange here; falls back to an opaque random value for standalone dev (no relay, no signing key).
-        var signingKey = spotifyOptions.Value.OAuthStateSigningKey;
-        if (!string.IsNullOrEmpty(signingKey) && string.IsNullOrWhiteSpace(returnOrigin))
+        // The signed state carries the originating env's origin so the prod relay can bounce the browser back to
+        // complete the exchange here, and so the callback can reject any state it did not issue.
+        var options = spotifyOptions.Value;
+        var origin = returnOrigin?.Trim().TrimEnd('/') ?? string.Empty;
+        if (!string.IsNullOrEmpty(options.OAuthStateSigningKey) && origin.Length == 0)
             logger.LogWarning(
-                "Spotify OAuthStateSigningKey is set but returnOrigin is empty (Frontend:PublicBaseUrl likely unset) — " +
-                "emitting an opaque unsigned state, which the relay/callback will reject. Check the frontend base URL config.");
+                "Spotify OAuthStateSigningKey is set but returnOrigin is empty (Frontend:PublicBaseUrl likely unset), so " +
+                "the relay and the callback will reject the state. Check the frontend base URL config.");
 
-        var state = !string.IsNullOrEmpty(signingKey) && !string.IsNullOrWhiteSpace(returnOrigin)
-            ? SpotifyOAuthStateProtector.Create(returnOrigin.Trim().TrimEnd('/'), signingKey)
-            : GenerateState();
+        var state = SpotifyOAuthStateProtector.Create(origin, SpotifyOAuthStateProtector.SigningKeyFor(options));
         var scopeString = string.Join(" ", Scopes);
 
         var url = $"{AuthorizeUrl}" +
@@ -101,7 +102,7 @@ public class SpotifyOAuthService(
                 return new SpotifyTokenResult(false, "Failed to parse token response.");
 
             await MutateSettingsAsync(s =>
-                s.StoreTokens(tokenResponse.AccessToken, tokenResponse.RefreshToken!, tokenResponse.ExpiresIn), ct);
+                s.StoreTokens(tokenResponse.AccessToken, tokenResponse.RefreshToken!, tokenResponse.ExpiresIn, tokenResponse.Scope), ct);
 
             logger.LogInformation("Spotify OAuth tokens stored successfully");
 
@@ -159,7 +160,7 @@ public class SpotifyOAuthService(
                 return new SpotifyTokenResult(false, "Failed to parse refresh token response.");
 
             await MutateSettingsAsync(s =>
-                s.UpdateAccessToken(tokenResponse.AccessToken, tokenResponse.ExpiresIn, tokenResponse.RefreshToken), ct);
+                s.UpdateAccessToken(tokenResponse.AccessToken, tokenResponse.ExpiresIn, tokenResponse.RefreshToken, tokenResponse.Scope), ct);
 
             logger.LogInformation("Spotify access token refreshed successfully");
             return new SpotifyTokenResult(true);
@@ -181,7 +182,8 @@ public class SpotifyOAuthService(
             settings.IsConnected,
             settings.ConnectedAtUtc,
             SpotifyAppCredentialsResolver.HasAppCredentials(settings, spotifyOptions.Value),
-            tokenExpired);
+            tokenExpired,
+            settings.CanSaveLikes);
     }
 
     public async Task DisconnectAsync(CancellationToken ct = default)
@@ -320,14 +322,5 @@ public class SpotifyOAuthService(
         }
 
         return $"{fallback}: {(int)statusCode} {statusCode}";
-    }
-
-    private static string GenerateState()
-    {
-        var bytes = RandomNumberGenerator.GetBytes(32);
-        return Convert.ToBase64String(bytes)
-            .Replace("+", "-")
-            .Replace("/", "_")
-            .TrimEnd('=');
     }
 }

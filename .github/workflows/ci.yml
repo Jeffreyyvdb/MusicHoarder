@@ -1,6 +1,7 @@
-# Restore, build, and test the .NET solution and the SvelteKit frontend.
-# No deploy or container publishing — that's docker-publish.yml; the Android client has its
-# own path-filtered workflow in android.yml.
+# Restore, build, and test the .NET solution and the SvelteKit frontend, validate affected
+# Dockerfiles with Buildx, plus static checks on repository shell scripts, GitHub Actions
+# workflows, and Aspire compose drift.
+# Image publishing lives in aspire-deploy.yml; the Capacitor app shell has mobile.yml.
 name: CI
 
 on:
@@ -14,7 +15,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   compose-drift:
@@ -22,8 +23,9 @@ jobs:
     # declares, or if the self-host compose is missing a provider/feature key — the failure mode
     # that shipped AI lyrics transcription invisible in prod. Pure bash, no toolchain needed.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/budget
@@ -35,8 +37,68 @@ jobs:
         with:
           seconds: 30
 
+  workflow-permissions:
+    # Fails if any workflow under .github/workflows/ omits top-level `permissions:`, grants
+    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, or sets unconditional
+    # `cancel-in-progress: true` on `push` to `main` or `schedule` triggers. Pure bash, no toolchain
+    # needed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Check workflow top-level permissions
+        run: bash scripts/check-workflow-permissions.sh
+
+      - name: Check workflow job timeouts
+        run: bash scripts/check-workflow-timeouts.sh
+
+      - name: Check workflow concurrency
+        run: bash scripts/check-workflow-concurrency.sh
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
+  shell-and-workflow-lint:
+    # Runs shellcheck on repository shell scripts and actionlint (with shellcheck on inline `run:`
+    # blocks) on all GitHub Actions workflows. Not path-filtered so it can be a required check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Install pinned actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$archive"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Lint shell scripts and workflows
+        run: bash scripts/lint-shell-and-workflows.sh
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
   dotnet:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # For the few tests that need what only Postgres does ([PostgresFact]); the rest use EF InMemory.
     # Same major as the AppHost's image. Throwaway credentials, reachable only inside this job.
     services:
@@ -52,23 +114,21 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      # Saved by main's push runs and read by every PR, which may use caches from the base branch.
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.csproj', '**/Directory.*.props') }}
-          restore-keys: nuget-${{ runner.os }}-
+        uses: ./.github/actions/setup-dotnet-cached
 
       - name: Restore
-        run: dotnet restore MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+        run: |
+          dotnet restore MusicHoarder.slnx
+          dotnet restore perf/seed/MusicHoarder.PerfSeed.csproj
+
+      - name: Check formatting
+        run: |
+          dotnet format whitespace MusicHoarder.slnx --verify-no-changes --no-restore
+          dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes --no-restore
 
       - name: Build
         run: dotnet build MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-restore -c Release
@@ -76,7 +136,12 @@ jobs:
       # Not in the solution, so nothing else compiles it; a build that breaks here otherwise shows up
       # only when someone next runs `bun perf up`.
       - name: Build perf seed
-        run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj -c Release
+        run: dotnet build perf/seed/MusicHoarder.PerfSeed.csproj --no-restore -c Release
+
+      # Nothing else here references it, and `aspire do push` builds it with warnings as errors, so a
+      # warning in it would otherwise pass this check and stop the deploy after the merge.
+      - name: Build AppHost
+        run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj --no-restore -c Release
 
       - name: Test
         run: >-
@@ -92,26 +157,34 @@ jobs:
       # 240 since 2026-11-27: the runners alone move this job by about 80 s. One commit of PR #807
       # measured 135 s and then 216 s, and main itself ranged 122-194 s over the same evening, so
       # 210 failed changes that had made nothing slower. 240 still catches a real jump.
+      # 300 since 2026-12-02: from 2026-11-30 to 2026-12-02 main ran 138-258 s (p50 about 205 s) and
+      # PRs 142-254 s (p50 193 s, p95 246 s), and PR #823 went over at 244 s and 283 s with every test
+      # passing. The Test step itself grew from about 60 s to about 110 s over that week as tests were
+      # added, which moved the whole band up. 300 is about 50 s over the p95. It fails a change that
+      # adds about 100 s to a typical run, or a minute to a slow one; a smaller slowdown has to be
+      # caught by watching the trend, because the runners alone vary this job by about 80 s.
+      # 360 since 2026-12-05: main's last six pushes ran 224-300 s (two at 299 s and 300 s), and
+      # PR #870, a frontend-only change, went over at 331 s and 307 s with all 6,370 tests passing.
+      # The Test step alone now runs 124-171 s, up from about 110 s on 2026-12-02.
       - uses: ./.github/actions/budget
         with:
-          seconds: 240
+          seconds: 360
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/budget
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
-
-      - run: bun install --frozen-lockfile
+          working-directory: frontend
 
       - name: Lint, type check, test and build (side by side)
         run: scripts/ci-checks.sh
@@ -125,36 +198,280 @@ jobs:
     # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
     # leave, so they run here, beside those jobs. Not a required check.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.csproj', '**/Directory.*.props') }}
-          restore-keys: nuget-${{ runner.os }}-
+        uses: ./.github/actions/setup-dotnet-cached
 
       - name: API invariants
         run: >-
           dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
           --filter "FullyQualifiedName~MusicHoarder.Api.Tests.Invariants"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
+          working-directory: frontend
 
       - name: Frontend invariants
         working-directory: frontend
-        run: bun install --frozen-lockfile && bun run test:invariants
+        run: bun run test:invariants
 
       - uses: ./.github/actions/budget
         with:
           seconds: 480
+
+  z3-invariants:
+    # Runs the five Z3 unbounded-arithmetic proof scripts under invariants/. Kept separate from
+    # spotiflac (60s budget) and invariants (480s budget) because floor_draw.py takes ~195s.
+    # Not a required check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: invariants/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r invariants/requirements.txt
+
+      - name: Run fast Z3 invariant proofs
+        run: |
+          set -euo pipefail
+          python3 -I invariants/albums/anchor_key.py
+          python3 -I invariants/audio/catalog_expiry.py
+          python3 -I invariants/audio/wav_range.py
+          python3 -I invariants/formatters/relative_time_monotone.py
+
+      - name: Run floor_draw Z3 invariant proof
+        run: python3 -I invariants/player/floor_draw.py
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 360
+
+  spotiflac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            sidecars/spotiflac/requirements.txt
+            requirements-python-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check sidecars/spotiflac invariants tools/yetracker-import
+
+      - name: Format check (ruff)
+        run: ruff format --check sidecars/spotiflac invariants tools/yetracker-import
+
+      - name: Type check (mypy)
+        run: mypy sidecars/spotiflac invariants tools/yetracker-import
+
+      - name: Test
+        run: python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 60
+
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: perf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: perf
+
+      - name: Type check
+        run: bun run check
+
+      - name: Test
+        run: bun run test
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 60
+
+  docker-changes:
+    # Maps changed files on pull_request events to affected Docker build targets; on pushes to
+    # main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.changes.outputs.matrix }}
+      has_targets: ${{ steps.changes.outputs.has_targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+      - uses: ./.github/actions/budget
+
+      - name: Detect affected Docker targets
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          build_api=false
+          build_api_base=false
+          build_frontend=false
+          build_spotiflac=false
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            build_api=true
+            build_api_base=true
+            build_frontend=true
+            build_spotiflac=true
+          else
+            if [ -z "$BASE_SHA" ]; then
+              echo "::error::pull_request base SHA is empty."
+              exit 1
+            fi
+            while IFS= read -r -d '' file; do
+              [ -n "$file" ] || continue
+              case "$file" in
+                Dockerfile|docker/api-entrypoint.sh|Directory.Build.props|.github/workflows/ci.yml|MusicHoarder.Api/*|MusicHoarder.ServiceDefaults/*)
+                  build_api=true
+                  ;;
+              esac
+              case "$file" in
+                Dockerfile.api-base|docker/api-entrypoint.sh|.github/workflows/ci.yml)
+                  build_api_base=true
+                  ;;
+              esac
+              case "$file" in
+                frontend/*|.github/workflows/ci.yml)
+                  build_frontend=true
+                  ;;
+              esac
+              case "$file" in
+                sidecars/spotiflac/*|.github/workflows/ci.yml)
+                  build_spotiflac=true
+                  ;;
+              esac
+            done < <(git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD")
+          fi
+
+          targets=()
+          if [ "$build_api" = true ]; then
+            targets+=('{"name":"api","context":".","file":"Dockerfile"}')
+          fi
+          if [ "$build_api_base" = true ]; then
+            targets+=('{"name":"api-base","context":".","file":"Dockerfile.api-base"}')
+          fi
+          if [ "$build_frontend" = true ]; then
+            targets+=('{"name":"frontend","context":"./frontend","file":"frontend/Dockerfile"}')
+          fi
+          if [ "$build_spotiflac" = true ]; then
+            targets+=('{"name":"spotiflac","context":"./sidecars/spotiflac","file":"sidecars/spotiflac/Dockerfile"}')
+          fi
+
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "has_targets=false" >> "$GITHUB_OUTPUT"
+            echo "No Docker build targets affected."
+          else
+            matrix=$(printf '%s\n' "${targets[@]}" | jq -cs '.')
+            echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+            echo "has_targets=true" >> "$GITHUB_OUTPUT"
+            echo "Selected Docker build targets: ${matrix}"
+          fi
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
+  docker-build:
+    # Validates affected Dockerfiles with Buildx (push: false) using read-only permissions and
+    # zero secrets so fork PRs execute safely against warm main GHA layer caches.
+    name: docker-build (${{ matrix.target.name }})
+    needs: docker-changes
+    if: needs.docker-changes.outputs.has_targets == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.docker-changes.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build ${{ matrix.target.name }} image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.target.context }}
+          file: ${{ matrix.target.file }}
+          push: false
+          cache-from: type=gha,scope=ci-docker-${{ matrix.target.name }}
+          cache-to: type=gha,mode=max,scope=ci-docker-${{ matrix.target.name }}
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 600
+
+  docker-builds-gate:
+    # Stable status check over the dynamic docker-build matrix: passes when affected builds succeed
+    # or when no Docker targets changed (matrix skipped); fails if detection or any build fails or cancels.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [docker-changes, docker-build]
+    if: always()
+    steps:
+      - name: Check Docker build results
+        env:
+          CHANGES_RESULT: ${{ needs.docker-changes.result }}
+          BUILD_RESULT: ${{ needs.docker-build.result }}
+        run: |
+          set -euo pipefail
+          echo "docker-changes: ${CHANGES_RESULT}"
+          echo "docker-build: ${BUILD_RESULT}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "::error::docker-changes did not succeed (result: ${CHANGES_RESULT})."
+            exit 1
+          fi
+          if [ "${BUILD_RESULT}" != "success" ] && [ "${BUILD_RESULT}" != "skipped" ]; then
+            echo "::error::docker-build did not succeed or skip cleanly (result: ${BUILD_RESULT})."
+            exit 1
+          fi
+

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Persistence.Interceptors;
@@ -91,6 +92,13 @@ public sealed class RebuildOnMetadataChangeInterceptor(IOptionsMonitor<MusicEnri
         foreach (var entry in context.ChangeTracker.Entries<SongMetadata>())
         {
             if (entry.State != EntityState.Modified)
+            {
+                continue;
+            }
+
+            // Folder-mode builds only ever pick up the library owner's rows (LibraryBuildQuery); resetting
+            // another account's built row here would clear its DestinationPath and leave it Pending forever.
+            if (!LibraryOwner.Owns(entry.Entity.OwnerUserId))
             {
                 continue;
             }

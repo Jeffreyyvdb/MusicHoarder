@@ -81,6 +81,9 @@ public sealed class NavidromeOptionsValidator : IValidateOptions<NavidromeOption
 {
     public ValidateOptionsResult Validate(string? name, NavidromeOptions o)
     {
+        if (!o.Enabled)
+            return ValidateOptionsResult.Success;
+
         var anySet = !string.IsNullOrWhiteSpace(o.BaseUrl)
             || !string.IsNullOrWhiteSpace(o.Username)
             || !string.IsNullOrWhiteSpace(o.Password);

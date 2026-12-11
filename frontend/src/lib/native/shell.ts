@@ -11,7 +11,7 @@
 interface CapacitorBridge {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
-  PluginHeaders?: { name: string }[];
+  PluginHeaders?: { name: string; methods?: { name: string }[] }[];
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
   addListener?: (plugin: string, event: string, callback: (data: unknown) => void) => unknown;
 }
@@ -50,6 +50,23 @@ export function canChangeServer(): boolean {
 }
 
 /**
+ * Whether this build's `ShellServer` plugin supports `setServer`, which verifies a new server
+ * before switching to it instead of clearing the saved server first.
+ */
+export function canSetServer(): boolean {
+  return hasMethod('ShellServer', 'setServer');
+}
+
+/**
+ * Verify and switch to `url` through `ShellServer.setServer`. On success the app rebuilds its web
+ * view for the new server; on failure the native rejection (`invalid`, `unreachable`,
+ * `not_musichoarder`, `local_network`) propagates unchanged while playback and widgets stay intact.
+ */
+export async function setServer(url: string): Promise<void> {
+  await nativePlugin('ShellServer')?.call('setServer', { url });
+}
+
+/**
  * Forget the server this app loads and show its bundled page, which asks for another. The app
  * rebuilds its web view, so nothing after this call runs; the account stays signed in on the
  * server it leaves, for when the user comes back to it.
@@ -68,4 +85,30 @@ export function nativePlugin(name: string): NativePlugin | null {
     call: (method, options) => nativePromise(name, method, options ?? {}),
     listen: (event, handler) => void addListener(name, event, handler)
   };
+}
+
+/**
+ * Whether this build's plugin has `method`. Capacitor leaves a call to a method the build lacks
+ * pending forever, on both systems, so a method added after a plugin first shipped is only ever
+ * called behind this.
+ */
+export function hasMethod(plugin: string, method: string): boolean {
+  const header = bridge()?.PluginHeaders?.find((entry) => entry.name === plugin);
+  return header?.methods?.some((entry) => entry.name === method) === true;
+}
+
+/**
+ * The pathname of an in-app path the app handed back (a widget's tile, a tapped notification), or
+ * null when it is anything but a same-origin absolute path: `/x`, never `//host`, a scheme or a
+ * control character. What the app holds originated outside the page, so nothing else is followed.
+ */
+export function appPathname(path: string): string | null {
+  // eslint-disable-next-line no-control-regex -- control characters in a path are refused on purpose
+  if (!/^\/(?![/\\])/.test(path) || /[\u0000-\u001f]/.test(path)) return null;
+  try {
+    const url = new URL(path, 'http://app.invalid');
+    return url.origin === 'http://app.invalid' ? url.pathname : null;
+  } catch {
+    return null;
+  }
 }

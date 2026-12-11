@@ -41,5 +41,3 @@ export const videoBackdropPrefs = {
     this.setEnabled(!enabled);
   }
 };
-
-export type VideoBackdropPrefs = typeof videoBackdropPrefs;

@@ -1,32 +1,40 @@
 name: Dependabot auto-merge
 
-on: pull_request
+# `pull_request_target` is required so Dependabot PRs receive write permissions on
+# `GITHUB_TOKEN` (GitHub downgrades `GITHUB_TOKEN` to read-only on `pull_request`
+# events from Dependabot). This stays safe because the job never checks out
+# untrusted PR code and passes `PR_URL` via `env:`.
+on: pull_request_target
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
       - name: Fetch Dependabot metadata
         id: meta
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Auto-merge is limited to the bun ecosystem (frontend deps).
-      # `dependabot/fetch-metadata` reports the highest semver bump in a
-      # grouped PR, so a group containing any major correctly reports
-      # `semver-major` and the merge step is skipped.
+      # Auto-merge is limited to the bun ecosystem in /frontend, where required CI
+      # checks gate every merge. `dependabot/fetch-metadata` reports the highest
+      # semver bump in a grouped PR, so a group containing any major correctly
+      # reports `semver-major` and the merge step is skipped.
       #
-      # Nuget bumps and github-actions bumps render this workflow run
-      # but skip the merge step — humans drive those merges.
-      - name: Enable auto-merge for bun patch + minor
+      # Non-frontend bun bumps (/mobile, /perf) and all other ecosystems (docker,
+      # pip, gradle, nuget, github-actions) render this workflow run but skip the
+      # merge step — humans drive those merges.
+      - name: Enable auto-merge for frontend bun patch + minor
         if: |
-          steps.meta.outputs.package-ecosystem == 'bun' && (
+          steps.meta.outputs.package-ecosystem == 'bun' &&
+          steps.meta.outputs.directory == '/frontend' && (
             steps.meta.outputs.update-type == 'version-update:semver-patch' ||
             steps.meta.outputs.update-type == 'version-update:semver-minor'
           )

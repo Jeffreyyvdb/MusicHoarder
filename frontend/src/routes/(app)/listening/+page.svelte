@@ -4,9 +4,10 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import ListeningActivity from '#lib/components/listening/ListeningActivity.svelte';
   import ListeningClock from '#lib/components/listening/ListeningClock.svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -19,7 +20,7 @@
     type ListeningRange,
     type ListeningStats
   } from '#lib/api-client.ts';
-  import { formatRelativeTime } from '#lib/formatters.ts';
+  import { formatCount, formatRelativeTime } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     activityBuckets,
@@ -31,6 +32,8 @@
     groupRecentByDay,
     LISTENING_RANGES,
     parseListeningRange,
+    skippedTrackLine,
+    skipsLabel,
     streamsLabel
   } from '#lib/listening.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -90,12 +93,19 @@
 
   const songs = $derived(songsStore.songsById);
   const isEmpty = $derived(
-    stats !== null && stats.totals.streams === 0 && stats.recent.length === 0
+    stats !== null &&
+      stats.totals.streams === 0 &&
+      stats.recent.length === 0 &&
+      !(stats.skips?.total ?? 0)
   );
+  // An empty period still has its line ("0 streams · …"): the loading skeleton held that line, and
+  // dropping it when the answer was "nothing yet" pulled the period picker up under the finger.
   const meta = $derived(
-    stats && !isEmpty
-      ? `${stats.totals.streams.toLocaleString()} streams · ${rangeInfo.long}`
-      : undefined
+    stats
+      ? `${formatCount(stats.totals.streams, 'stream')} · ${rangeInfo.long}`
+      : !error
+        ? null
+        : undefined
   );
 
   const todayKey = $derived(dayKeyAt(new Date().toISOString(), offsetMinutes));
@@ -146,6 +156,8 @@
 
   const topTrackIds = $derived(stats?.topTracks.map((t) => t.songId) ?? []);
   const recentIds = $derived(stats?.recent.map((r) => r.songId) ?? []);
+  const skips = $derived(stats?.skips && stats.skips.total > 0 ? stats.skips : null);
+  const skippedIds = $derived(skips?.topTracks.map((t) => t.songId) ?? []);
 
   const tiles = $derived(
     stats
@@ -205,6 +217,7 @@
     }
     return out;
   });
+  const tabIdPrefix = $props.id();
 </script>
 
 {#snippet sectionTitle(id: string, title: string)}
@@ -240,8 +253,7 @@
     {title}
     coverUrl={coverOf(songId)}
     size={44}
-    caption={false}
-    class="!size-11 shrink-0 !rounded-md"
+    class="size-11! shrink-0 rounded-md!"
   />
   <span class="min-w-0 flex-1">
     <span class="text-body block truncate md:text-sm">{title}</span>
@@ -262,14 +274,22 @@
     tabs={LISTENING_RANGES.map((r) => ({ id: r.value, label: r.label }))}
     activeTab={range}
     onselectTab={selectRange}
+    {tabIdPrefix}
   />
 
-  <div class="flex flex-col gap-9 px-4 pt-2 pb-6 md:px-7 md:pt-4" aria-busy={busy}>
+  <div
+    {...tabpanelProps(tabIdPrefix, range)}
+    class="flex flex-col gap-9 px-4 pt-2 pb-6 md:px-7 md:pt-4"
+    aria-busy={busy}
+  >
     {#if error && !stats}
-      <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p class="text-destructive-text text-subheadline md:text-sm">{error}</p>
-        <Button variant="gray" class="rounded-full" onclick={() => void load(range)}>Retry</Button>
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load listening stats"
+        detail={error}
+        onRetry={() => load(range)}
+        class="py-16"
+      />
     {:else if !stats}
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3" role="status" aria-label="Loading">
         {#each Array(6) as _, i (i)}
@@ -309,7 +329,9 @@
 
       {#if stats.totals.streams === 0}
         <p class="text-subheadline text-muted-foreground px-1">
-          No streams in {rangeInfo.long}. Your latest ones are at the bottom.
+          No streams in {rangeInfo.long}.{stats.recent.length > 0
+            ? ' Your latest ones are at the bottom.'
+            : ''}
         </p>
       {/if}
 
@@ -378,8 +400,7 @@
                     title={artist.name}
                     coverUrl={coverOf(artist.songId)}
                     size={136}
-                    caption={false}
-                    class="aspect-square !h-auto !w-full !rounded-full"
+                    class="aspect-square h-auto! w-full! rounded-full!"
                   />
                   <span class="w-full min-w-0 text-center">
                     <span class="text-subheadline block truncate font-semibold md:text-xs"
@@ -419,6 +440,55 @@
               </li>
             {/each}
           </ol>
+        </section>
+      {/if}
+
+      {#if skips}
+        <section aria-labelledby="listening-skips">
+          {@render sectionTitle('listening-skips', 'Skipped')}
+          <p class="text-subheadline text-muted-foreground -mt-2 mb-3 md:text-sm">
+            You pressed Next {skips.total.toLocaleString()}
+            {skips.total === 1 ? 'time' : 'times'} in {rangeInfo.long}. A song that plays to its end
+            is not counted.
+          </p>
+          {#if skips.topTracks.length > 0}
+            <ol class="flex flex-col">
+              {#each skips.topTracks as track, i (track.songId)}
+                <li class="flex items-center gap-2">
+                  <span
+                    class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
+                    >{i + 1}</span
+                  >
+                  <div class="min-w-0 flex-1">
+                    {@render trackRow(
+                      track.songId,
+                      track.title,
+                      skippedTrackLine(track),
+                      skipsLabel(track.skips, track.plays),
+                      () => playFrom(skippedIds, i)
+                    )}
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+          {#if skips.topArtists.length > 0}
+            <h3 class="text-footnote text-muted-foreground mt-4 mb-2 px-1 font-semibold">
+              Most skipped artists
+            </h3>
+            <ul class="flex flex-wrap gap-2">
+              {#each skips.topArtists as artist (artist.name)}
+                <li
+                  class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
+                >
+                  <span>{artist.name}</span>
+                  <span class="text-muted-foreground tabular-nums"
+                    >{skipsLabel(artist.skips, artist.plays)}</span
+                  >
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </section>
       {/if}
 
@@ -493,8 +563,7 @@
     title={album.album}
     coverUrl={coverOf(album.songId)}
     size={152}
-    caption={false}
-    class="aspect-square !h-auto !w-full"
+    class="aspect-square h-auto! w-full!"
   />
   <span class="w-full min-w-0">
     <span class="text-subheadline block truncate font-semibold md:text-xs"

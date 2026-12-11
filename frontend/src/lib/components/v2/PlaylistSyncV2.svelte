@@ -3,6 +3,7 @@
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -25,6 +26,7 @@
     type PlaylistCollection
   } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -49,6 +51,15 @@
     busyKeys = next;
   }
 
+  function setBanner(next: { type: 'success' | 'error'; message: string } | null) {
+    banner = next;
+    if (!next) return;
+    liveAnnouncer.announce(next.message, {
+      politeness: next.type === 'error' ? 'assertive' : 'polite',
+      channel: 'playlist-sync-banner'
+    });
+  }
+
   async function load(quiet = false) {
     if (!quiet) loading = true;
     error = null;
@@ -64,7 +75,14 @@
         return true;
       });
       spotifyConnected = result.spotifyConnected;
+      const prevSpotifyError = spotifyError;
       spotifyError = result.spotifyError ?? null;
+      if (spotifyError && spotifyError !== prevSpotifyError) {
+        liveAnnouncer.announce(spotifyError, {
+          politeness: 'assertive',
+          channel: 'playlist-sync-spotify-error'
+        });
+      }
     } catch (err) {
       if (!quiet) error = err instanceof Error ? err.message : 'Failed to load playlists';
     } finally {
@@ -79,7 +97,7 @@
   async function onSubscribe(c: PlaylistCollection) {
     const key = keyOf(c);
     setBusy(key, true);
-    banner = null;
+    setBanner(null);
     try {
       const res = await subscribePlaylist({
         kind: c.kind,
@@ -91,17 +109,17 @@
       c.subscribed = true;
       c.id = res.id;
       c.lastGeneratedAtUtc = null;
-      banner = {
+      setBanner({
         type: 'success',
-        message: `Syncing “${c.name}” — generating its .m3u8 in the background. Refreshing…`
-      };
+        message: `Syncing “${c.name}” — generating its playlist file in the background. Refreshing…`
+      });
       setTimeout(() => void load(true), 4000);
       setTimeout(() => void load(true), 12000);
     } catch (err) {
-      banner = {
+      setBanner({
         type: 'error',
         message: err instanceof Error ? err.message : 'Failed to add playlist'
-      };
+      });
     } finally {
       setBusy(key, false);
     }
@@ -111,7 +129,7 @@
     if (c.id == null) return;
     const key = keyOf(c);
     setBusy(key, true);
-    banner = null;
+    setBanner(null);
     try {
       await unsubscribePlaylist(c.id);
       c.subscribed = false;
@@ -127,15 +145,15 @@
       // this is an Undo rather than a confirmation in front of every switch — held for ten
       // seconds, not sonner's four, so there is time to read it and reach Undo.
       toast(`Stopped syncing “${c.name}”`, {
-        description: 'Its .m3u8 file was removed from your library.',
+        description: 'Its playlist file was removed from your library.',
         duration: 10_000,
         action: { label: 'Undo', onClick: () => void onSubscribe(c) }
       });
     } catch (err) {
-      banner = {
+      setBanner({
         type: 'error',
         message: err instanceof Error ? err.message : 'Failed to remove playlist'
-      };
+      });
     } finally {
       setBusy(key, false);
     }
@@ -143,21 +161,21 @@
 
   async function onRegenerate() {
     regenerating = true;
-    banner = null;
+    setBanner(null);
     try {
       await regenerateExportedPlaylists();
-      banner = {
+      setBanner({
         type: 'success',
         message:
           'Regenerating synced playlists in the background — this can take a minute. Refreshing…'
-      };
+      });
       setTimeout(() => void load(true), 4000);
       setTimeout(() => void load(true), 12000);
     } catch (err) {
-      banner = {
+      setBanner({
         type: 'error',
         message: err instanceof Error ? err.message : 'Failed to start regeneration'
-      };
+      });
     } finally {
       regenerating = false;
     }
@@ -222,7 +240,7 @@
 
 {#snippet regenerateItem()}
   <DropdownMenu.Item disabled={regenerating || subscribedCount === 0} onSelect={onRegenerate}>
-    <FileAudio /> Regenerate .m3u8 files
+    <FileAudio /> Regenerate playlist files
   </DropdownMenu.Item>
 {/snippet}
 
@@ -232,7 +250,7 @@
          not-connected states say the same thing where it's actually needed. -->
     <PageToolbarV2
       title="Playlist sync"
-      meta="{subscribedCount.toLocaleString()} of {collections.length.toLocaleString()} mirrored as .m3u8"
+      meta="{subscribedCount.toLocaleString()} of {collections.length.toLocaleString()} synced as playlist files"
       actions={compact ? undefined : regenerateAction}
       more={compact ? regenerateItem : undefined}
     />
@@ -241,6 +259,7 @@
       <div class="px-4 pt-2 md:px-7">
         <div
           role={banner.type === 'error' ? 'alert' : 'status'}
+          aria-live="off"
           class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 md:text-sm {banner.type ===
           'success'
             ? 'bg-primary/10 text-foreground'
@@ -273,13 +292,16 @@
         <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlists…
       </div>
     {:else if error}
-      <div class="px-4 pt-2 md:px-7">
-        <div
-          role="alert"
-          class="bg-destructive/10 text-destructive-text text-subheadline rounded-xl px-4 py-3 md:text-sm"
-        >
-          {error}
-        </div>
+      <div class="px-4 pt-2 md:max-w-3xl md:px-7">
+        <LoadErrorState
+          variant="banner"
+          class="mx-0"
+          title="Couldn't load playlists"
+          detail={error}
+          announceChannel="playlist-sync-error"
+          onRetry={() => load()}
+          retrying={loading}
+        />
       </div>
     {:else}
       {#if !spotifyConnected}
@@ -292,7 +314,11 @@
         </div>
       {:else if spotifyError}
         <div class="px-4 pt-2 md:px-7">
-          <div class="bg-muted text-muted-foreground text-footnote rounded-xl px-4 py-3 md:text-xs">
+          <div
+            role="alert"
+            aria-live="off"
+            class="bg-muted text-muted-foreground text-footnote rounded-xl px-4 py-3 md:text-xs"
+          >
             {spotifyError}
           </div>
         </div>
@@ -379,7 +405,7 @@
           {/each}
         </ul>
         <p class="text-footnote text-muted-foreground px-4 pt-2 md:px-7 md:text-xs">
-          Synced collections are written as .m3u8 playlists in your library, for Navidrome, Plex and
+          Synced collections are written as playlist files in your library, for Navidrome, Plex and
           Jellyfin. Turning one off removes its file; turning it back on writes it again.
         </p>
       {/if}

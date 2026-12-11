@@ -138,19 +138,19 @@ public class CatalogCandidateScorerTests
 
     private static SongMetadata Song(
         string? artist, string? title, string? album, int durationSec, string? isrc = null) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = "/s/a.mp3",
-        FileName = "a.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Artist = artist,
-        Title = title,
-        Album = album,
-        DurationSeconds = durationSec,
-        Isrc = isrc,
-        EnrichmentStatus = EnrichmentStatus.Pending,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = "/s/a.mp3",
+            FileName = "a.mp3",
+            Extension = ".mp3",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Artist = artist,
+            Title = title,
+            Album = album,
+            DurationSeconds = durationSec,
+            Isrc = isrc,
+            EnrichmentStatus = EnrichmentStatus.Pending,
+        };
 }

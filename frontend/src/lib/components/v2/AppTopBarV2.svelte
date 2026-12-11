@@ -4,16 +4,16 @@
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import AccountButton from '#lib/components/v2/AccountButton.svelte';
-  import AddFromUrlDialog from '#lib/components/v2/AddFromUrlDialog.svelte';
   import SectionTabsV2 from '#lib/components/v2/SectionTabsV2.svelte';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { navGroupsFor, resolveNav } from '#lib/nav.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
-  let addOpen = $state(false);
   const isMobile = new IsMobile();
 
   // Cmd/Ctrl+K is the primary way into the palette; the button is the pointer's way in. The hint
@@ -43,7 +43,12 @@
   });
 
   // Adding music is admin work: Demo and members keep search and their account only.
-  const isFriend = $derived(!isAdmin(page.data.user));
+  const canRequest = $derived(canRequestMusic(page.data.user));
+
+  function warmSearchStores() {
+    songsStore.ensureLoaded();
+    playlistsStore.revalidate();
+  }
 </script>
 
 <!--
@@ -78,8 +83,8 @@
       size="sm"
       class="h-8 gap-1.5 rounded-full px-3"
       onclick={() => commandPalette.setOpen(true)}
-      onpointerenter={() => songsStore.ensureLoaded()}
-      onfocus={() => songsStore.ensureLoaded()}
+      onpointerenter={warmSearchStores}
+      onfocus={warmSearchStores}
       aria-label="Search everywhere"
       title="Search everywhere ({shortcutHint})"
     >
@@ -89,13 +94,13 @@
         {shortcutHint}
       </kbd>
     </Button>
-    {#if !isFriend}
+    {#if canRequest}
       <Button
         variant="gray"
         size="sm"
         class="h-8 gap-1.5 rounded-full px-3"
-        onclick={() => (addOpen = true)}
-        title="Add a track from a Spotify or YouTube link"
+        onclick={() => addLinkDialog.open()}
+        title="Add a track or playlist from a Spotify, Deezer, or YouTube link"
       >
         <Link class="size-4" />
         <span class="text-nav-sm">Add from link</span>
@@ -108,7 +113,3 @@
     {/if}
   </div>
 </header>
-
-{#if !isFriend}
-  <AddFromUrlDialog bind:open={addOpen} />
-{/if}

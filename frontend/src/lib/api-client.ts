@@ -308,11 +308,15 @@ export function spotifyAddedTime(s: ApiSong): number {
  * earlier `spotifyAddedAtUtc` is the real like moment, so it wins — same rule as
  * {@link songAddedIso}, and hearts you clicked here (no Spotify save, or a later one) are untouched.
  */
-export function songLikedTime(s: ApiSong): number {
-  if (!s.likedAtUtc) return 0;
+export function songLikedTime(
+  s: ApiSong,
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): number {
+  const likedAt = likedAtOf(s);
+  if (!likedAt) return 0;
   // The Liked Songs date first: a collected playlist's add date is not a like moment, so it must not
   // be allowed to pull a song's "when did I like this" earlier than it really was.
-  const iso = oldestIso([s.spotifyLikedAtUtc ?? s.spotifyAddedAtUtc, s.likedAtUtc]);
+  const iso = oldestIso([s.spotifyLikedAtUtc ?? s.spotifyAddedAtUtc, likedAt]);
   const ms = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(ms) ? 0 : ms;
 }
@@ -382,27 +386,42 @@ export function resetGrantors(): void {
 /**
  * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
  * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
- * "invalid_url", "demo_read_only") so callers can branch on the failure kind, while `.message`
- * stays the human-readable text for banners. `code` is null when the body had no `error` field.
+ * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
+ * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
+ * human-readable text for banners. `code` is null when the body named neither.
  */
+export interface ApiErrorDiagnostics {
+  /** API path that failed, kept for developer diagnostics rather than user-facing copy. */
+  path?: string | null;
+  /** Raw response payload or technical detail, kept for developer diagnostics. */
+  detail?: string | null;
+}
+
 export class ApiError extends Error {
   readonly code: string | null;
   readonly status: number;
-  constructor(message: string, code: string | null, status: number) {
+  readonly path: string | null;
+  readonly detail: string | null;
+  constructor(
+    message: string,
+    code: string | null,
+    status: number,
+    diagnostics?: ApiErrorDiagnostics
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.path = diagnostics?.path ?? null;
+    this.detail = diagnostics?.detail ?? null;
   }
 }
 
 const PERMISSION_CODES = new Set([
   'demo_read_only',
   'member_write_denied',
-  'friend_read_only',
   'capability_required',
-  'admin_required',
-  'owner_required'
+  'admin_required'
 ]);
 
 /**
@@ -434,57 +453,132 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function requestVoid(
+  path: string,
+  init?: RequestInit,
+  fallbackMessage?: string
+): Promise<void> {
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    ...init,
+    ...(init?.body !== undefined
+      ? {
+          headers: {
+            'content-type': 'application/json',
+            ...(init.headers ?? {})
+          }
+        }
+      : {}),
+    cache: 'no-store'
+  });
+
+  await throwIfFailed(path, response, fallbackMessage);
+}
+
+const KNOWN_ERROR_MESSAGES: Record<string, string> = {
+  // The demo account is read-only: every mutation is rejected with this code by the API's
+  // DemoReadOnlyMiddleware. Surface a human message instead of the raw error code.
+  demo_read_only: 'This action is disabled — the demo account is read-only.',
+  // A member tried something their account is not allowed to do at all.
+  member_write_denied: 'This action is only available to an administrator.',
+  // A capability the admin has not granted (or has since revoked).
+  capability_required:
+    'Your account does not have access to that. Ask an administrator to enable it.',
+  admin_required: 'Only an administrator can do that.',
+  unauthenticated: 'Please sign in to continue.',
+  rate_limited: 'Too many requests. Please wait a moment and try again.'
+};
+
+function statusFallbackMessage(status: number): string {
+  switch (status) {
+    case 400:
+      return 'The request could not be completed. Check your input and try again.';
+    case 401:
+      return 'Please sign in to continue.';
+    case 403:
+      return 'You do not have permission to do that.';
+    case 404:
+      return 'The requested item could not be found.';
+    case 408:
+      return 'The request timed out. Try again in a moment.';
+    case 409:
+      return 'This action could not be completed because of a conflict. Refresh and try again.';
+    case 429:
+      return 'Too many requests. Please wait a moment and try again.';
+    case 502:
+    case 503:
+    case 504:
+      return 'The server is temporarily unavailable. Try again in a moment.';
+    default:
+      if (status >= 500) {
+        return 'The server could not complete this request. Try again in a moment.';
+      }
+      if (status >= 400) {
+        return 'The request could not be completed. Try again.';
+      }
+      return 'Could not complete this request. Try again in a moment.';
+  }
+}
+
 /** Turn a non-2xx response into the {@link ApiError} every caller expects. */
-async function throwIfFailed(path: string, response: Response): Promise<void> {
+async function throwIfFailed(
+  path: string,
+  response: Response,
+  fallbackMessage?: string
+): Promise<void> {
   if (!response.ok) {
-    let detail = '';
+    let userMessage = '';
     let code: string | null = null;
+    let rawDetail: string | null = null;
+
     try {
-      const body = (await response.json()) as Record<string, unknown>;
-      if (typeof body.error === 'string') code = body.error;
-      // The demo account is read-only: every mutation is rejected with this code by the API's
-      // DemoReadOnlyMiddleware. Surface a human message instead of the raw error code.
-      if (body.error === 'demo_read_only') {
-        throw new ApiError(
-          'This action is disabled — the demo account is read-only.',
-          'demo_read_only',
-          response.status
-        );
+      const rawText = await response.text();
+      if (rawText.trim().length > 0) {
+        rawDetail = rawText;
+        const parsed: unknown = JSON.parse(rawText);
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const body = parsed as Record<string, unknown>;
+          if (typeof body.error === 'string') code = body.error;
+          if (code === null && typeof body.errorCode === 'string') code = body.errorCode;
+
+          if (code !== null && Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) {
+            throw new ApiError(KNOWN_ERROR_MESSAGES[code], code, response.status, {
+              path,
+              detail: rawDetail
+            });
+          }
+
+          // A problem-details body (a refused request: 409 for no hosted storage, for a full quota,
+          // for a Spotify source) names its kind in `errorCode` instead of `error`, and its `detail`
+          // is the sentence to show.
+          const problemDetail =
+            typeof body.error !== 'string' &&
+            typeof body.detail === 'string' &&
+            body.detail.trim().length > 0
+              ? body.detail.trim()
+              : null;
+          const bodyMessage =
+            typeof body.message === 'string' && body.message.trim().length > 0
+              ? body.message.trim()
+              : null;
+
+          userMessage =
+            bodyMessage ??
+            problemDetail ??
+            (typeof body.error === 'string' && body.error.trim().length > 0
+              ? body.error.replaceAll('_', ' ')
+              : '');
+        }
       }
-      // A member tried something their account is not allowed to do at all.
-      // "friend_read_only" is the pre-rename code; keep handling it for one release so a browser
-      // holding cached JS still shows a sentence instead of a raw error code.
-      if (body.error === 'member_write_denied' || body.error === 'friend_read_only') {
-        throw new ApiError(
-          'This action is only available to an administrator.',
-          body.error,
-          response.status
-        );
-      }
-      // A capability the admin has not granted (or has since revoked).
-      if (body.error === 'capability_required') {
-        throw new ApiError(
-          'Your account does not have access to that. Ask an administrator to enable it.',
-          'capability_required',
-          response.status
-        );
-      }
-      if (body.error === 'admin_required' || body.error === 'owner_required') {
-        throw new ApiError('Only an administrator can do that.', body.error, response.status);
-      }
-      // Anything else reads as raw JSON in error banners — fall back to the code itself as
-      // readable text.
-      detail =
-        (body.message as string) ??
-        (typeof body.error === 'string' ? body.error.replaceAll('_', ' ') : JSON.stringify(body));
     } catch (err) {
       if (err instanceof ApiError) throw err;
-      // ignore parse errors
+      // Ignore parse errors — fall through to the plain-language status message while keeping rawDetail.
     }
+
     throw new ApiError(
-      detail || `Request failed for ${path}: ${response.status}`,
+      userMessage || fallbackMessage || statusFallbackMessage(response.status),
       code,
-      response.status
+      response.status,
+      { path, detail: rawDetail }
     );
   }
 }
@@ -516,11 +610,10 @@ async function requestJsonIfChanged<T>(path: string, etag: string | null): Promi
 
   if (response.status === 304) {
     if (etag) return { notModified: true, etag };
-    throw new ApiError(
-      `Request failed for ${path}: 304 to a request that named no copy`,
-      null,
-      304
-    );
+    throw new ApiError('Could not refresh this view right now. Try again in a moment.', null, 304, {
+      path,
+      detail: '304 to a request that named no copy'
+    });
   }
   await throwIfFailed(path, response);
   return {
@@ -532,9 +625,12 @@ async function requestJsonIfChanged<T>(path: string, etag: string | null): Promi
 
 // The running build's version (clean semver, matching the GitHub release / Docker tag). Accepts an
 // optional fetch so the root layout load can pass SvelteKit's instance (required during SSR).
-export async function getVersion(fetchFn: typeof fetch = fetch): Promise<string> {
-  const response = await fetchFn(`${API_PREFIX}/api/version`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`Request failed for /api/version: ${response.status}`);
+export async function getVersion(fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<string> {
+  const response = await fetchFn(`${API_PREFIX}/api/version`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  await throwIfFailed('/api/version', response);
   const body = (await response.json()) as { version: string };
   return body.version;
 }
@@ -552,7 +648,7 @@ export interface LatestVersionInfo {
 
 export async function fetchLatestVersion(): Promise<LatestVersionInfo> {
   const response = await fetch(`${API_PREFIX}/api/version/latest`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`Request failed for /api/version/latest: ${response.status}`);
+  await throwIfFailed('/api/version/latest', response);
   return (await response.json()) as LatestVersionInfo;
 }
 
@@ -588,6 +684,20 @@ export function mapEnrichmentStatus(status?: string | number | null): Normalized
   }
 
   return 'pending';
+}
+
+const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
+  pending: 'Pending',
+  processing: 'Processing',
+  complete: 'Matched',
+  needsreview: 'Needs review',
+  failed: 'Failed'
+};
+
+/** Plain-language label for an enrichment status value (e.g. "NeedsReview" → "Needs review"). */
+export function formatEnrichmentStatusLabel(status?: string | number | null): string {
+  if (status == null || status === '') return '—';
+  return ENRICHMENT_STATUS_LABELS[mapEnrichmentStatus(status)];
 }
 
 // ── Album grouping ────────────────────────────────────────────────────────────
@@ -872,9 +982,13 @@ export function sortAlbumsByLastPlayed(
 }
 
 /** Songs ordered by most recently liked first — the Overview's "Favourite tracks" shelf. */
-export function sortSongsByRecentlyLiked(songs: readonly ApiSong[]): ApiSong[] {
+export function sortSongsByRecentlyLiked(
+  songs: readonly ApiSong[],
+  // The row's own stamp goes stale on a local like; a caller that knows of overrides says so.
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): ApiSong[] {
   return songs
-    .map((song) => ({ song, at: Date.parse(song.likedAtUtc ?? '') }))
+    .map((song) => ({ song, at: Date.parse(likedAtOf(song) ?? '') }))
     .sort((a, b) => b.at - a.at)
     .map((d) => d.song);
 }
@@ -994,41 +1108,6 @@ export function buildArtistGroups(
     }
   }
   return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
-}
-
-/** Group songs by `year`, newest first; songs without a year fall into the "Unknown" bucket (sorted last). */
-export function buildYearGroups(songs: ApiSong[]): GroupSummary[] {
-  const map = new Map<string, GroupAccumulator>();
-  for (const song of songs) {
-    const hasYear = typeof song.year === 'number' && Number.isFinite(song.year);
-    const key = hasYear ? String(song.year) : UNKNOWN_GROUP;
-    let entry = map.get(key);
-    if (!entry) {
-      entry = {
-        key,
-        label: key,
-        albumCount: 0,
-        trackCount: 0,
-        byteSize: 0,
-        durationSeconds: 0,
-        coverArtist: nonEmpty(song.albumArtist) ?? nonEmpty(song.artist) ?? UNKNOWN_ARTIST,
-        coverTitle: key,
-        coverUrl: null,
-        albumKeys: new Set()
-      };
-      map.set(key, entry);
-    }
-    entry.trackCount += 1;
-    entry.byteSize += song.fileSizeBytes ?? 0;
-    entry.durationSeconds += song.durationSeconds ?? 0;
-    entry.albumKeys.add(albumKeyOf(song));
-    if (!entry.coverUrl) entry.coverUrl = coverUrlForSong(song);
-  }
-  return finalizeGroups(map).sort((a, b) => {
-    if (a.key === UNKNOWN_GROUP) return 1;
-    if (b.key === UNKNOWN_GROUP) return -1;
-    return Number(b.key) - Number(a.key);
-  });
 }
 
 export async function fetchStats(): Promise<ApiStats> {
@@ -1382,6 +1461,60 @@ export function playbackStreamUrl(device: PlaybackStreamDevice): string {
 /** `EventSource.CLOSED`, spelled out so this module never needs the global at import time. */
 const EVENT_SOURCE_CLOSED = 2;
 
+interface ReconnectingEventSourceOptions {
+  createEventSource?: (url: string) => EventSource;
+  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+}
+
+function openReconnectingEventSource(
+  url: string,
+  attach: (es: EventSource, resetBackoff: () => void) => void,
+  options: ReconnectingEventSourceOptions & {
+    onDown?: (retryInMs: number) => void;
+  } = {}
+): () => void {
+  const create = options.createEventSource ?? ((u: string) => new EventSource(u));
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer =
+    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
+  let source: EventSource | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let backoff = 0;
+  let closed = false;
+
+  const resetBackoff = () => {
+    backoff = 0;
+  };
+
+  const connect = () => {
+    retryTimer = null;
+    if (closed) return;
+    const es = create(url);
+    source = es;
+    attach(es, resetBackoff);
+    es.onerror = () => {
+      // Still CONNECTING: the browser is already retrying on its own.
+      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
+      es.close();
+      if (closed || source !== es) return;
+      source = null;
+      backoff = nextStreamBackoff(backoff);
+      options.onDown?.(backoff);
+      retryTimer = setTimer(connect, backoff);
+    };
+  };
+
+  connect();
+  return () => {
+    closed = true;
+    if (retryTimer) clearTimer(retryTimer);
+    retryTimer = null;
+    source?.close();
+    source = null;
+  };
+}
+
 /**
  * Open the account's playback stream through the same-origin proxy (no CORS, the session cookie
  * rides along) and keep it open. Each server event has its own `event:` name, so each gets its own
@@ -1400,67 +1533,37 @@ const EVENT_SOURCE_CLOSED = 2;
 export function openPlaybackStream(
   device: PlaybackStreamDevice,
   handlers: PlaybackStreamHandlers,
-  options: {
-    createEventSource?: (url: string) => EventSource;
-    setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-    clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-  } = {}
+  options: ReconnectingEventSourceOptions = {}
 ): () => void {
-  const create = options.createEventSource ?? ((url: string) => new EventSource(url));
-  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const clearTimer =
-    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
-  const url = playbackStreamUrl(device);
-  let source: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 0;
-  let closed = false;
-
   const data = (event: Event) => parseEventData((event as MessageEvent).data);
 
-  const connect = () => {
-    retryTimer = null;
-    if (closed) return;
-    const es = create(url);
-    source = es;
-    es.addEventListener('snapshot', (event) => {
-      const overview = parseOverview(data(event));
-      if (!overview) return;
-      backoff = 0;
-      handlers.onSnapshot(overview);
-    });
-    es.addEventListener('session', (event) => {
-      const session = parseSessionEvent(data(event));
-      if (session) handlers.onSession(session);
-    });
-    es.addEventListener('devices', (event) => {
-      const devices = parseDevicesEvent(data(event));
-      if (devices) handlers.onDevices(devices);
-    });
-    es.addEventListener('command', (event) => {
-      const command = parseCommandEvent(data(event));
-      if (command) handlers.onCommand(command);
-    });
-    es.onerror = () => {
-      // Still CONNECTING: the browser is already retrying on its own.
-      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
-      es.close();
-      if (closed || source !== es) return;
-      source = null;
-      backoff = nextStreamBackoff(backoff);
-      handlers.onDown?.(backoff);
-      retryTimer = setTimer(connect, backoff);
-    };
-  };
-
-  connect();
-  return () => {
-    closed = true;
-    if (retryTimer) clearTimer(retryTimer);
-    retryTimer = null;
-    source?.close();
-    source = null;
-  };
+  return openReconnectingEventSource(
+    playbackStreamUrl(device),
+    (es, resetBackoff) => {
+      es.addEventListener('snapshot', (event) => {
+        const overview = parseOverview(data(event));
+        if (!overview) return;
+        resetBackoff();
+        handlers.onSnapshot(overview);
+      });
+      es.addEventListener('session', (event) => {
+        const session = parseSessionEvent(data(event));
+        if (session) handlers.onSession(session);
+      });
+      es.addEventListener('devices', (event) => {
+        const devices = parseDevicesEvent(data(event));
+        if (devices) handlers.onDevices(devices);
+      });
+      es.addEventListener('command', (event) => {
+        const command = parseCommandEvent(data(event));
+        if (command) handlers.onCommand(command);
+      });
+    },
+    {
+      ...options,
+      onDown: handlers.onDown ? (ms) => handlers.onDown?.(ms) : undefined
+    }
+  );
 }
 
 // ── Canonical album tracklist (multi-provider, reconciled; full-album view) ─────
@@ -1560,7 +1663,7 @@ export async function fetchAlbumDetail(
   });
   if (response.status === 404)
     return { status: 'pending', tracklist: null, grade: { graded: false } };
-  if (!response.ok) throw new Error(`album detail failed: ${response.status}`);
+  await throwIfFailed('/api/albums/detail', response);
   const body = (await response.json()) as {
     status: AlbumLinkStatus;
     tracklist: AlbumTracklist | null;
@@ -2056,12 +2159,14 @@ export function graderTrialCsvUrl(kind: GraderTrialKind): string {
   return `${API_PREFIX}/api/quality/trial/export.csv?kind=${kind}`;
 }
 
-/** Fetches one album's dossier + grade and copies the pretty-printed JSON to the clipboard. */
-export async function copyAlbumDossier(artist: string, album: string): Promise<void> {
-  const qs = new URLSearchParams({ artist, album }).toString();
-  const textPromise = requestJson<unknown>(`/api/albums/quality/export?${qs}`).then((data) =>
-    JSON.stringify(data, null, 2)
-  );
+async function copyJsonToClipboard(path: string): Promise<void> {
+  const textPromise = requestJson<unknown>(path).then((data) => JSON.stringify(data, null, 2));
+
+  // Hand the clipboard a *promise* of the data so the write is initiated
+  // synchronously inside the click's user-activation window. Awaiting the
+  // fetch first lets focus/activation lapse, which throws "Document is not
+  // focused" and can also stall. Fall back to writeText where ClipboardItem
+  // promises aren't supported.
   if (typeof ClipboardItem !== 'undefined' && 'write' in navigator.clipboard) {
     const blob = textPromise.then((text) => new Blob([text], { type: 'text/plain' }));
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
@@ -2070,8 +2175,10 @@ export async function copyAlbumDossier(artist: string, album: string): Promise<v
   }
 }
 
-export async function startScan(): Promise<{ scanId: string }> {
-  return requestJson<{ scanId: string }>('/scan', { method: 'POST' });
+/** Fetches one album's dossier + grade and copies the pretty-printed JSON to the clipboard. */
+export async function copyAlbumDossier(artist: string, album: string): Promise<void> {
+  const qs = new URLSearchParams({ artist, album }).toString();
+  return copyJsonToClipboard(`/api/albums/quality/export?${qs}`);
 }
 
 // ── Enrichment controller types ───────────────────────────────────────────────
@@ -2103,10 +2210,6 @@ export interface ProgressSnapshot {
   download?: StepSnapshot | null;
 }
 
-export interface JobStatusResponse {
-  progress: ProgressSnapshot;
-}
-
 export type EnrichmentTriggerResult =
   | { ok: true; jobId: string }
   | { ok: false; status: number; message: string };
@@ -2131,18 +2234,6 @@ async function triggerEnrichmentJob(path: string): Promise<EnrichmentTriggerResu
 
 export async function triggerEnrichmentScan(): Promise<EnrichmentTriggerResult> {
   return triggerEnrichmentJob('/api/enrichment/scan');
-}
-
-export async function triggerFingerprint(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/fingerprint');
-}
-
-export async function triggerEnrich(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/enrich');
-}
-
-export async function triggerBuild(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/build');
 }
 
 /**
@@ -2356,10 +2447,6 @@ export async function resumeStep(step: PipelineStep): Promise<{ message: string 
   });
 }
 
-export async function fetchJobStatus(): Promise<JobStatusResponse> {
-  return requestJson<JobStatusResponse>('/api/enrichment/status');
-}
-
 export interface LibraryAvailability {
   sourceAvailable: boolean;
   destinationAvailable: boolean;
@@ -2458,16 +2545,23 @@ export async function enrichFolder(path: string, reset = false): Promise<EnrichF
 
 export interface TrackLyricsResponse {
   id: number;
-  lyricsStatus: string;
+  /** Absent for a guest: a shared song's answer carries the words they are shown, not its status. */
+  lyricsStatus?: string;
   isInstrumental?: boolean | null;
   synced?: string | null;
   plain?: string | null;
-  /** Which service the stored lyrics came from: "Lrclib" | "Genius". */
+  /** Which service the stored lyrics came from: "Lrclib" | "Genius" | "AppleMusic". */
   lyricsOrigin?: string | null;
   /** Genius's id for the lyrics' page, when `lyricsOrigin` is "Genius". */
   geniusSongId?: number | null;
   transcribedSynced?: string | null;
   transcribedPlain?: string | null;
+  /**
+   * The official synced lines with only the lines the AI heard timed, the rest left untagged (see
+   * `parseLrcWithUntimed`). Present when the AI re-sync found the LRC's timestamps off; the AI view
+   * shows it in place of `transcribedSynced`.
+   */
+  lineTimedSynced?: string | null;
   transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
   transcriptionModel?: string | null;
@@ -2509,6 +2603,16 @@ const LAST_TRACK_LYRICS_KEPT = 30;
 // Successful lyrics writes per track. A read that was already on its way when one landed carries
 // the state from before it, so it answers its caller but is never remembered.
 const trackLyricsWrites = new Map<number, number>();
+// Bumped at sign-out, so a read the previous account started is never remembered for the next.
+let trackLyricsSession = 0;
+
+/** Forgets every lyrics answer, at sign-out: they belong to the account that read them. */
+export function resetTrackLyrics(): void {
+  trackLyricsSession += 1;
+  lastTrackLyrics.clear();
+  inFlightTrackLyrics.clear();
+  trackLyricsWrites.clear();
+}
 
 function lyricsWritten(trackId: number): void {
   trackLyricsWrites.set(trackId, (trackLyricsWrites.get(trackId) ?? 0) + 1);
@@ -2518,8 +2622,10 @@ function lyricsWritten(trackId: number): void {
 
 /** Runs a lyrics write and, once it has succeeded, tells the lyrics reads above. */
 async function writingLyrics<T>(trackId: number, write: Promise<T>): Promise<T> {
+  // A write the previous account made says nothing about what the next one has read.
+  const session = trackLyricsSession;
   const result = await write;
-  lyricsWritten(trackId);
+  if (session === trackLyricsSession) lyricsWritten(trackId);
   return result;
 }
 
@@ -2531,10 +2637,12 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
   const pending = inFlightTrackLyrics.get(trackId);
   if (pending) return pending;
   const writesBefore = trackLyricsWrites.get(trackId) ?? 0;
+  const session = trackLyricsSession;
   const request: Promise<TrackLyricsResponse> = requestJson<TrackLyricsResponse>(
     `/api/tracks/${trackId}/lyrics`
   )
     .then((lyrics) => {
+      if (session !== trackLyricsSession) return lyrics;
       if ((trackLyricsWrites.get(trackId) ?? 0) !== writesBefore) return lyrics;
       lastTrackLyrics.delete(trackId);
       lastTrackLyrics.set(trackId, lyrics);
@@ -2546,7 +2654,8 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
     .catch((err: unknown) => {
       // Gone, or no longer ours to read (a revoked grant): what was remembered must not be shown.
       // A read older than a write says nothing about what the write left behind.
-      const current = (trackLyricsWrites.get(trackId) ?? 0) === writesBefore;
+      const current =
+        session === trackLyricsSession && (trackLyricsWrites.get(trackId) ?? 0) === writesBefore;
       if (current && isRefusal(err)) lastTrackLyrics.delete(trackId);
       throw err;
     })
@@ -2559,7 +2668,7 @@ export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResp
 
 export interface RecheckLyricsResponse {
   id: number;
-  /** True when LRCLIB returned something better than what was stored (first lyrics, or an LRC). */
+  /** True when a lyrics source returned something better than what was stored (first lyrics, or an LRC). */
   updated: boolean;
   lyricsStatus: string;
   hasSyncedLyrics: boolean;
@@ -2569,10 +2678,12 @@ export interface RecheckLyricsResponse {
 }
 
 /**
- * Ask LRCLIB again for a track whose lyrics are missing or unsynced. LRCLIB is community-contributed
- * and gains lyrics over time, and the background sweep only re-checks on a multi-day backoff — this is
- * the "I can see it on lrclib.net right now" escape hatch. It can only ever add lyrics, never remove
- * them, and re-tags the built file when it finds something.
+ * Search the lyrics sources again for a track whose lyrics are missing or unsynced: the server walks the
+ * enabled providers in their configured priority order (LRCLIB, Apple Music, Genius by default),
+ * skips plain-only ones when plain lyrics are already stored, and stops at the first synced result.
+ * The sources gain lyrics over time, and the background sweep only re-checks on a multi-day backoff —
+ * this is the "I can see it at the source right now" escape hatch. It can only ever add lyrics, never
+ * remove them, and re-tags the built file when it finds something.
  */
 export async function recheckSongLyrics(songId: number): Promise<RecheckLyricsResponse> {
   return writingLyrics(
@@ -2629,6 +2740,8 @@ export async function setPreferredLyricsSource(
 export interface TranscribeLyricsResponse {
   id: number;
   synced?: string | null;
+  /** The official lines with only the heard ones timed; null unless the line timer retimed the song. */
+  lineTimedSynced?: string | null;
   plain?: string | null;
   transcriptionStatus?: string | null;
   transcribedAtUtc?: string | null;
@@ -3171,12 +3284,6 @@ export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong 
   };
 }
 
-export function parseSongId(fileItemId: string): number | null {
-  if (!fileItemId.startsWith('song:')) return null;
-  const parsed = Number(fileItemId.slice(5));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
 
 export interface SongShareView {
@@ -3211,11 +3318,11 @@ export async function listSongShares(): Promise<SongShareView[]> {
 }
 
 export async function revokeSongShare(id: number): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/shares/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error(`Could not revoke share (${response.status}).`);
+  return requestVoid(
+    `/api/shares/${id}`,
+    { method: 'DELETE' },
+    'Could not revoke this share link. Try again in a moment.'
+  );
 }
 
 /** A share link — active or revoked — with how often it was opened and played, all time. */
@@ -3325,6 +3432,8 @@ export interface ChatMessage {
   /** A server-written line shown with the message (why a share-link open is in your chats). */
   notice?: string | null;
   createdAtUtc: string;
+  /** The message this one answers, as you see it (without its own `replyTo`). */
+  replyTo?: ChatMessage | null;
 }
 
 export interface ChatConversation {
@@ -3351,6 +3460,8 @@ export interface ChatDraft {
   songId?: number | null;
   scope?: 'song' | 'album' | null;
   skin?: string | null;
+  /** A message in the same conversation this one answers (sending into one conversation only). */
+  replyToId?: number | null;
 }
 
 export async function fetchChatPeople(): Promise<ChatPerson[]> {
@@ -3447,73 +3558,43 @@ export interface ChatStreamHandlers {
  */
 export function openChatStream(
   handlers: ChatStreamHandlers,
-  options: {
-    createEventSource?: (url: string) => EventSource;
-    setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-    clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-  } = {}
+  options: ReconnectingEventSourceOptions = {}
 ): () => void {
-  const create = options.createEventSource ?? ((url: string) => new EventSource(url));
-  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const clearTimer =
-    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
-  let source: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 0;
-  let closed = false;
-
   const record = (event: Event): Record<string, unknown> | null => {
     const value = parseEventData((event as MessageEvent).data);
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
   };
 
-  const connect = () => {
-    retryTimer = null;
-    if (closed) return;
-    const es = create(CHAT_STREAM_URL);
-    source = es;
-    es.addEventListener('ready', () => {
-      backoff = 0;
-      handlers.onReady();
-    });
-    es.addEventListener('message', (event) => {
-      const body = record(event);
-      if (typeof body?.conversationId === 'string' && typeof body.messageId === 'number') {
-        handlers.onMessage({ conversationId: body.conversationId, messageId: body.messageId });
-      }
-    });
-    es.addEventListener('read', (event) => {
-      const body = record(event);
-      if (
-        typeof body?.conversationId === 'string' &&
-        typeof body.userId === 'string' &&
-        typeof body.lastReadAtUtc === 'string'
-      ) {
-        handlers.onRead({
-          conversationId: body.conversationId,
-          userId: body.userId,
-          lastReadAtUtc: body.lastReadAtUtc
-        });
-      }
-    });
-    es.onerror = () => {
-      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
-      es.close();
-      if (closed || source !== es) return;
-      source = null;
-      backoff = nextStreamBackoff(backoff);
-      retryTimer = setTimer(connect, backoff);
-    };
-  };
-
-  connect();
-  return () => {
-    closed = true;
-    if (retryTimer) clearTimer(retryTimer);
-    retryTimer = null;
-    source?.close();
-    source = null;
-  };
+  return openReconnectingEventSource(
+    CHAT_STREAM_URL,
+    (es, resetBackoff) => {
+      es.addEventListener('ready', () => {
+        resetBackoff();
+        handlers.onReady();
+      });
+      es.addEventListener('message', (event) => {
+        const body = record(event);
+        if (typeof body?.conversationId === 'string' && typeof body.messageId === 'number') {
+          handlers.onMessage({ conversationId: body.conversationId, messageId: body.messageId });
+        }
+      });
+      es.addEventListener('read', (event) => {
+        const body = record(event);
+        if (
+          typeof body?.conversationId === 'string' &&
+          typeof body.userId === 'string' &&
+          typeof body.lastReadAtUtc === 'string'
+        ) {
+          handlers.onRead({
+            conversationId: body.conversationId,
+            userId: body.userId,
+            lastReadAtUtc: body.lastReadAtUtc
+          });
+        }
+      });
+    },
+    options
+  );
 }
 
 // ── Push notifications ───────────────────────────────────────────────────────
@@ -3521,40 +3602,74 @@ export function openChatStream(
 export interface PushConfig {
   enabled: boolean;
   publicKey?: string | null;
+  /** The iPhone app the server can notify (by bundle id), or null when it can notify none. */
+  apns?: { bundleId: string } | null;
 }
 
 export async function fetchPushConfig(): Promise<PushConfig> {
   return requestJson<PushConfig>('/api/push/config');
 }
 
-/** Saves this browser's subscription (the shape of `PushSubscription.toJSON()`) for the signed-in account. */
-export async function savePushSubscription(subscription: PushSubscriptionJSON): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/push/subscriptions`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(subscription),
-    cache: 'no-store'
-  });
-  if (!response.ok) {
-    let message = `Could not turn on notifications (${response.status}).`;
-    try {
-      const body = (await response.json()) as { message?: string };
-      if (body.message) message = body.message;
-    } catch {
-      // keep the generic message
-    }
-    throw new ApiError(message, null, response.status);
-  }
+/** Saves this browser's subscription (the shape of `PushSubscription.toJSON()`) for `userId`, which must still be the one signed in. */
+export async function savePushSubscription(
+  subscription: PushSubscriptionJSON,
+  userId: string
+): Promise<void> {
+  return requestVoid(
+    '/api/push/subscriptions',
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...subscription, userId })
+    },
+    'Could not turn on notifications. Try again in a moment.'
+  );
 }
 
+/** Throws when the server did not forget it, so "off" is never shown for a device still notified. */
 export async function removePushSubscription(endpoint: string): Promise<void> {
-  await fetch(`${API_PREFIX}/api/push/unsubscribe`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ endpoint }),
-    cache: 'no-store',
-    keepalive: true
-  }).catch(() => {});
+  return requestVoid(
+    '/api/push/unsubscribe',
+    {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+      keepalive: true
+    },
+    'Could not turn off notifications. Try again in a moment.'
+  );
+}
+
+/** What the iPhone app's `Push` plugin got from Apple's push service when it registered. */
+export interface PushDevice {
+  token: string;
+  environment: 'production' | 'development';
+  bundleId: string;
+  /** The account it is meant for; the server refuses it when another one is signed in by then. */
+  userId: string;
+}
+
+/** Saves the iPhone app's device token for the signed-in account. */
+export async function savePushDevice(device: PushDevice): Promise<void> {
+  return requestVoid(
+    '/api/push/devices',
+    {
+      method: 'POST',
+      body: JSON.stringify(device)
+    },
+    'Could not turn on notifications. Try again in a moment.'
+  );
+}
+
+/** Throws when the server did not forget it, as {@link removePushSubscription} does. */
+export async function removePushDevice(token: string): Promise<void> {
+  return requestVoid(
+    '/api/push/devices/remove',
+    {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+      keepalive: true
+    },
+    'Could not turn off notifications. Try again in a moment.'
+  );
 }
 
 export async function sendTestPush(): Promise<{ subscriptions: number; delivered: number }> {
@@ -3624,11 +3739,11 @@ export async function listFriendInvites(): Promise<FriendInviteView[]> {
 }
 
 export async function revokeFriendInvite(id: string): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/people/invites/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error(`Could not revoke invite (${response.status}).`);
+  return requestVoid(
+    `/api/people/invites/${id}`,
+    { method: 'DELETE' },
+    'Could not revoke this invite. Try again in a moment.'
+  );
 }
 
 export async function listFriends(): Promise<FriendView[]> {
@@ -3637,11 +3752,11 @@ export async function listFriends(): Promise<FriendView[]> {
 
 /** Remove a friend: disables their account, kills their sessions, revokes their grants. */
 export async function removeFriend(userId: string): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/people/${userId}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error(`Could not remove friend (${response.status}).`);
+  return requestVoid(
+    `/api/people/${userId}`,
+    { method: 'DELETE' },
+    'Could not remove this person. Try again in a moment.'
+  );
 }
 
 export async function createFriendGrant(
@@ -3673,11 +3788,11 @@ export async function updatePersonCapabilities(
 }
 
 export async function revokeFriendGrant(userId: string, grantId: number): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/people/${userId}/grants/${grantId}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error(`Could not revoke grant (${response.status}).`);
+  return requestVoid(
+    `/api/people/${userId}/grants/${grantId}`,
+    { method: 'DELETE' },
+    'Could not revoke access. Try again in a moment.'
+  );
 }
 
 // ── Likes + play reporting ───────────────────────────────────────────────────
@@ -3756,19 +3871,6 @@ export async function bulkApprove(minConfidence = 0.75): Promise<BulkApproveResp
   });
 }
 
-export interface SoftDeleteResponse {
-  id: number;
-  fileName: string;
-  deletedAtUtc: string;
-  message: string;
-}
-
-export async function softDeleteSong(songId: number): Promise<SoftDeleteResponse> {
-  return requestJson<SoftDeleteResponse>(`/songs/${songId}`, {
-    method: 'DELETE'
-  });
-}
-
 // ── Reported downloads ────────────────────────────────────────────────────────
 
 /** What was wrong with a download. The server's `SongReportReason` names. */
@@ -3835,6 +3937,8 @@ export interface SpotifyStatusResponse {
   connectedAt?: string | null;
   hasCredentials: boolean;
   tokenExpired: boolean;
+  /** Connected with the permission to save to Liked Songs; false until a connection made before that scope existed is redone. */
+  canSaveLikes: boolean;
 }
 
 export interface SpotifyConnectResponse {
@@ -4015,6 +4119,8 @@ export interface WishlistItemsResponse {
   offset: number;
   limit: number;
   items: WishlistItem[];
+  hasOutstanding?: boolean;
+  failedCount?: number;
 }
 
 export interface WishlistSource {
@@ -4050,12 +4156,13 @@ export async function fetchWishlist(
   status?: WishlistItemStatus,
   offset = 0,
   limit = 50,
-  source?: WishlistSourceFilter
+  source?: WishlistSourceFilter,
+  signal?: AbortSignal
 ): Promise<WishlistItemsResponse> {
   const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   if (status) params.set('status', status);
   if (source) params.set('source', source);
-  return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`);
+  return requestJson<WishlistItemsResponse>(`/api/wishlist?${params.toString()}`, { signal });
 }
 
 export interface AlbumCompletionRunResult {
@@ -4217,8 +4324,11 @@ export async function removeWishlistItem(id: number): Promise<{ message: string 
   return requestJson<{ message: string }>(`/api/wishlist/items/${id}`, { method: 'DELETE' });
 }
 
-export async function retryFailedWishlistItems(): Promise<{ reset: number }> {
-  return requestJson<{ reset: number }>('/api/wishlist/items/retry-failed', { method: 'POST' });
+/** `leftOut`: failed rows a member's request limit kept back (absent for an unlimited caller). */
+export async function retryFailedWishlistItems(): Promise<{ reset: number; leftOut?: number }> {
+  return requestJson<{ reset: number; leftOut?: number }>('/api/wishlist/items/retry-failed', {
+    method: 'POST'
+  });
 }
 
 export async function triggerWishlistDownload(): Promise<{ jobId: string }> {
@@ -4298,6 +4408,75 @@ export interface CatalogTrack {
   hasPreview: boolean;
   /** The wishlist item's status when the track is already queued, else null. */
   wishlistStatus: string | null;
+  albumId?: string | null;
+  artistId?: string | null;
+  /** Set only on an album's tracklist. */
+  disc?: number | null;
+  position?: number | null;
+}
+
+export interface CatalogArtistHit {
+  deezerId: string;
+  name: string;
+  pictureUrl: string | null;
+  fans: number;
+  albumCount: number;
+}
+
+export interface CatalogAlbumHit {
+  deezerId: string;
+  title: string;
+  artist: string;
+  artistId: string | null;
+  coverUrl: string | null;
+  kind: ArtistReleaseKind;
+  trackCount: number;
+  explicit: boolean;
+}
+
+export interface CatalogSearchResult {
+  artists: CatalogArtistHit[];
+  albums: CatalogAlbumHit[];
+  tracks: CatalogTrack[];
+}
+
+export interface CatalogAlbum {
+  deezerId: string;
+  title: string;
+  artist: string;
+  artistId: string | null;
+  /** `YYYY-MM-DD`. */
+  releaseDate: string | null;
+  coverUrl: string | null;
+  kind: ArtistReleaseKind;
+  explicit: boolean;
+  /** In disc and position order. */
+  tracks: CatalogTrack[];
+}
+
+export interface CatalogRelease {
+  /** The edition the server's folding elects: the one to open and to fetch. */
+  deezerId: string;
+  kind: ArtistReleaseKind;
+  title: string;
+  releaseDate: string | null;
+  coverUrl: string | null;
+  explicit: boolean;
+  upcoming: boolean;
+}
+
+/** A catalog artist's own page; {@link CatalogArtist} is a candidate for a library artist. */
+export interface CatalogArtistProfile {
+  deezerId: string;
+  name: string;
+  pictureUrl: string | null;
+  fans: number;
+  albumCount: number;
+  topTracks: CatalogTrack[];
+  /** Newest first, folded like the library artist page's discography. */
+  releases: CatalogRelease[];
+  /** The catalog could not list the releases just now: not an artist with none. */
+  releasesUnavailable: boolean;
 }
 
 export interface CatalogFullSong {
@@ -4306,16 +4485,31 @@ export interface CatalogFullSong {
   durationMs: number | null;
 }
 
-/** At most 25 tracks. Pass a signal to drop a search a newer keystroke replaced. */
-export async function searchCatalogTracks(
-  q: string,
+/**
+ * At most 4 artists, 8 albums and 25 tracks. Pass a signal to drop a search a newer one replaced.
+ */
+export async function searchCatalog(q: string, signal?: AbortSignal): Promise<CatalogSearchResult> {
+  return requestJson<CatalogSearchResult>(`/api/catalog/search?q=${encodeURIComponent(q)}`, {
+    signal
+  });
+}
+
+export async function fetchCatalogAlbum(
+  deezerId: string,
   signal?: AbortSignal
-): Promise<CatalogTrack[]> {
-  const result = await requestJson<{ tracks: CatalogTrack[] }>(
-    `/api/catalog/search?q=${encodeURIComponent(q)}`,
-    { signal }
-  );
-  return result.tracks;
+): Promise<CatalogAlbum> {
+  return requestJson<CatalogAlbum>(`/api/catalog/albums/${encodeURIComponent(deezerId)}`, {
+    signal
+  });
+}
+
+export async function fetchCatalogArtist(
+  deezerId: string,
+  signal?: AbortSignal
+): Promise<CatalogArtistProfile> {
+  return requestJson<CatalogArtistProfile>(`/api/catalog/artists/${encodeURIComponent(deezerId)}`, {
+    signal
+  });
 }
 
 /** An `<audio>` source: the 30-second clip. */
@@ -4622,10 +4816,6 @@ export async function fetchPlaylists(): Promise<PlaylistsResponse> {
   return requestJson<PlaylistsResponse>('/api/playlists');
 }
 
-export async function fetchPlaylist(id: number): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>(`/api/playlists/${id}`);
-}
-
 export async function createPlaylist(
   name: string,
   songIds: number[] = []
@@ -4698,7 +4888,7 @@ export interface RequestLinkResult {
 export async function fetchCurrentUser(): Promise<AuthMe | null> {
   const response = await fetch(`${API_PREFIX}/api/auth/me`, { cache: 'no-store' });
   if (response.status === 401) return null;
-  if (!response.ok) throw new Error(`auth/me failed: ${response.status}`);
+  await throwIfFailed('/api/auth/me', response);
   return (await response.json()) as AuthMe;
 }
 
@@ -4760,7 +4950,7 @@ export async function signOut(allSessions = false): Promise<SignOutResult> {
 /** Accounts remembered in this browser: the active one first, then parked ones by recency. */
 export async function listAccounts(): Promise<AccountView[]> {
   const response = await fetch(`${API_PREFIX}/api/auth/accounts`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`auth/accounts failed: ${response.status}`);
+  await throwIfFailed('/api/auth/accounts', response);
   const body = (await response.json()) as { accounts: AccountView[] };
   return body.accounts;
 }
@@ -4777,17 +4967,13 @@ export async function switchAccount(userId: string): Promise<AccountView | null>
     cache: 'no-store'
   });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`auth/switch failed: ${response.status}`);
+  await throwIfFailed('/api/auth/switch', response);
   const body = (await response.json()) as { user: AccountView };
   return body.user;
 }
 
 export async function signInAsDemo(): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/auth/demo-login`, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error(`demo-login failed: ${response.status}`);
+  return requestVoid('/api/auth/demo-login', { method: 'POST' });
 }
 
 // ---------------------------------------------------------------------------
@@ -4810,7 +4996,11 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
     method: 'POST',
     cache: 'no-store'
   });
-  if (!beginRes.ok) throw new Error(`Could not start passkey registration (${beginRes.status}).`);
+  await throwIfFailed(
+    '/api/auth/webauthn/register/begin',
+    beginRes,
+    'Could not start passkey registration. Try again in a moment.'
+  );
   const options = (await beginRes.json()) as Record<string, unknown>;
 
   const attestation = await createPasskey(options);
@@ -4822,11 +5012,21 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
     cache: 'no-store'
   });
   if (!completeRes.ok) {
-    const body = (await completeRes.json().catch(() => ({}))) as { error?: string };
-    throw new Error(
-      body.error === 'verification_failed'
+    const rawText = await completeRes.text().catch(() => '');
+    let errorCode: string | null = null;
+    try {
+      const body = JSON.parse(rawText) as { error?: unknown };
+      if (typeof body.error === 'string') errorCode = body.error;
+    } catch {
+      // ignore parse errors
+    }
+    throw new ApiError(
+      errorCode === 'verification_failed'
         ? 'Passkey could not be verified.'
-        : 'Passkey registration failed.'
+        : 'Passkey registration failed.',
+      errorCode,
+      completeRes.status,
+      { path: '/api/auth/webauthn/register/complete', detail: rawText || null }
     );
   }
   return (await completeRes.json()) as PasskeyView;
@@ -4859,7 +5059,11 @@ export async function loginWithPasskey(mode: AssertionMode = {}): Promise<void> 
     cache: 'no-store',
     signal: mode.signal
   });
-  if (!beginRes.ok) throw new Error(`Could not start passkey sign-in (${beginRes.status}).`);
+  await throwIfFailed(
+    '/api/auth/webauthn/authenticate/begin',
+    beginRes,
+    'Could not start passkey sign-in. Try again in a moment.'
+  );
   const options = (await beginRes.json()) as Record<string, unknown>;
 
   const assertion = await getPasskeyAssertion(options, mode);
@@ -4900,16 +5104,20 @@ export async function syncPasskeysWithPasswordManager(): Promise<void> {
 
 export async function listPasskeys(): Promise<PasskeyView[]> {
   const response = await fetch(`${WEBAUTHN_PREFIX}/credentials`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`Could not load passkeys (${response.status}).`);
+  await throwIfFailed(
+    '/api/auth/webauthn/credentials',
+    response,
+    'Could not load your passkeys. Try again in a moment.'
+  );
   return (await response.json()) as PasskeyView[];
 }
 
 export async function deletePasskey(id: string): Promise<void> {
-  const response = await fetch(`${WEBAUTHN_PREFIX}/credentials/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error(`Could not remove passkey (${response.status}).`);
+  return requestVoid(
+    `/api/auth/webauthn/credentials/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    'Could not remove this passkey. Try again in a moment.'
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -5011,6 +5219,73 @@ export async function updateSettings(update: SettingsUpdateRequest): Promise<voi
   });
 }
 
+export interface ProviderModuleDto {
+  id: string;
+  category: string;
+  displayName: string;
+  description: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  enabledOverridden: boolean;
+  priority: number;
+  defaultPriority: number;
+  priorityOverridden: boolean;
+  supportsOrdering: boolean;
+  ready: boolean;
+  readinessReason: string | null;
+  settingsTab?: string | null;
+  settingsGroup?: string | null;
+  updatedAtUtc: string | null;
+}
+
+export interface ProviderCategoryDto {
+  id: string;
+  label: string;
+  description: string;
+  supportsOrdering: boolean;
+  providers: ProviderModuleDto[];
+}
+
+export interface ProviderCatalogResponse {
+  categories: ProviderCategoryDto[];
+}
+
+export async function fetchProviderModules(): Promise<ProviderCatalogResponse> {
+  return requestJson<ProviderCatalogResponse>('/api/settings/providers');
+}
+
+export async function updateProviderModule(
+  id: string,
+  enabled: boolean | null
+): Promise<ProviderModuleDto> {
+  return requestJson<ProviderModuleDto>(`/api/settings/providers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled })
+  });
+}
+
+export async function reorderProviderCategory(
+  category: string,
+  order: string[]
+): Promise<ProviderCategoryDto> {
+  return requestJson<ProviderCategoryDto>(
+    `/api/settings/providers/categories/${encodeURIComponent(category)}/order`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ order })
+    }
+  );
+}
+
+export async function resetProviderCategory(category: string): Promise<ProviderCategoryDto> {
+  return requestJson<ProviderCategoryDto>(
+    `/api/settings/providers/categories/${encodeURIComponent(category)}/reset`,
+    {
+      method: 'POST'
+    }
+  );
+}
+
 export type YouTubeSignInState = 'signedIn' | 'signedOut' | 'unknown';
 
 export interface YouTubeCookieCheck {
@@ -5059,11 +5334,6 @@ export async function replaceYouTubeCookies(content: string): Promise<YouTubeCoo
 
 export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
   return requestJson<YouTubeCookieStatus>('/api/settings/youtube-cookies', { method: 'DELETE' });
-}
-
-export async function fetchReviewTracks(): Promise<ApiSong[]> {
-  const result = await requestJson<SongsResponse>('/songs?enrichmentStatus=needsreview');
-  return result.songs ?? [];
 }
 
 /** Enrichment-review queue filter: songs still needing a human, or already matched. */
@@ -5146,24 +5416,72 @@ export async function fetchDuplicates(): Promise<DuplicatesResponse> {
   return requestJson<DuplicatesResponse>('/api/library/duplicates');
 }
 
-/** Re-run duplicate detection now (it also runs after every fingerprint pass). */
-export async function detectDuplicates(): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/detect', { method: 'POST' });
+export interface DuplicateSongStateSnapshot {
+  songId: number;
+  isDuplicate: boolean;
+  duplicateOfId: number | null;
+  duplicateFlaggedBy: string | number;
+  duplicateKeeperPinnedAtUtc: string | null;
+}
+
+export interface DuplicateResolveResponse {
+  keeperId: number;
+  loserIds: number[];
+  previousStates: DuplicateSongStateSnapshot[];
+}
+
+export interface DuplicateLinkPair {
+  songIdLow: number;
+  songIdHigh: number;
+}
+
+export interface DuplicateDismissResponse {
+  dismissedSongIds: number[];
+  restoredActiveLinks: DuplicateLinkPair[];
+  removeCreatedLinks: DuplicateLinkPair[];
+  previousSongStates: DuplicateSongStateSnapshot[];
+}
+
+export interface DuplicateUndismissRequest {
+  restoredActiveLinks: DuplicateLinkPair[];
+  removeCreatedLinks: DuplicateLinkPair[];
+  previousSongStates: DuplicateSongStateSnapshot[];
 }
 
 /** Choose the keeper of a cluster; the choice is pinned across detection re-runs. */
-export async function resolveDuplicates(keeperId: number, loserIds: number[]): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/resolve', {
+export async function resolveDuplicates(
+  keeperId: number,
+  loserIds: number[]
+): Promise<DuplicateResolveResponse> {
+  return requestJson<DuplicateResolveResponse>('/api/library/duplicates/resolve', {
     method: 'POST',
     body: JSON.stringify({ keeperId, loserIds })
   });
 }
 
+/** Undo a prior duplicate resolution using the snapshot returned by resolveDuplicates. */
+export async function unresolveDuplicates(
+  previousStates: DuplicateSongStateSnapshot[]
+): Promise<void> {
+  await requestJson<unknown>('/api/library/duplicates/unresolve', {
+    method: 'POST',
+    body: JSON.stringify({ previousStates })
+  });
+}
+
 /** Mark songs as NOT duplicates of each other; persists across detection re-runs. */
-export async function dismissDuplicates(songIds: number[]): Promise<void> {
-  await requestJson<unknown>('/api/library/duplicates/dismiss', {
+export async function dismissDuplicates(songIds: number[]): Promise<DuplicateDismissResponse> {
+  return requestJson<DuplicateDismissResponse>('/api/library/duplicates/dismiss', {
     method: 'POST',
     body: JSON.stringify({ songIds })
+  });
+}
+
+/** Undo a prior duplicate dismissal using the snapshot returned by dismissDuplicates. */
+export async function undismissDuplicates(payload: DuplicateUndismissRequest): Promise<void> {
+  await requestJson<unknown>('/api/library/duplicates/undismiss', {
+    method: 'POST',
+    body: JSON.stringify(payload)
   });
 }
 
@@ -5693,16 +6011,36 @@ export interface QualityProgress {
   completedAt?: string | null;
 }
 
-export async function fetchQualityOverview(): Promise<QualityOverview> {
-  return requestJson<QualityOverview>('/api/quality/overview');
+export async function fetchQualityOverview(signal?: AbortSignal): Promise<QualityOverview> {
+  return requestJson<QualityOverview>('/api/quality/overview', { signal });
 }
 
 export async function fetchSongQualityGrade(songId: number): Promise<SongQualityGradeView> {
   return requestJson<SongQualityGradeView>(`/api/quality/songs/${songId}`);
 }
 
+export interface QualityGradeDismissResponse {
+  songId: number;
+  gradeId: number;
+  dismissedAtUtc: string | null;
+}
+
 export async function gradeSong(songId: number): Promise<QualityGradeResult> {
   return requestJson<QualityGradeResult>(`/api/quality/songs/${songId}/grade`, { method: 'POST' });
+}
+
+export async function dismissQualitySongFlag(songId: number): Promise<QualityGradeDismissResponse> {
+  return requestJson<QualityGradeDismissResponse>(`/api/quality/songs/${songId}/dismiss`, {
+    method: 'POST'
+  });
+}
+
+export async function undismissQualitySongFlag(
+  songId: number
+): Promise<QualityGradeDismissResponse> {
+  return requestJson<QualityGradeDismissResponse>(`/api/quality/songs/${songId}/undismiss`, {
+    method: 'POST'
+  });
 }
 
 export async function gradeOutdatedSongs(): Promise<{ enqueued: number }> {
@@ -5713,15 +6051,8 @@ export async function gradeAllSongs(): Promise<{ enqueued: number }> {
   return requestJson<{ enqueued: number }>('/api/quality/grade-all', { method: 'POST' });
 }
 
-export async function gradeDirectory(path: string): Promise<{ enqueued: number; path: string }> {
-  return requestJson<{ enqueued: number; path: string }>('/api/quality/grade-directory', {
-    method: 'POST',
-    body: JSON.stringify({ path })
-  });
-}
-
-export async function fetchQualityProgress(): Promise<QualityProgress> {
-  return requestJson<QualityProgress>('/api/quality/progress');
+export async function fetchQualityProgress(signal?: AbortSignal): Promise<QualityProgress> {
+  return requestJson<QualityProgress>('/api/quality/progress', { signal });
 }
 
 export async function getBackgroundWork(signal?: AbortSignal): Promise<BackgroundWorkSummary> {
@@ -5739,21 +6070,7 @@ export async function getBackgroundJob(
 
 /** Fetches a single song's grading dossier and copies the pretty-printed JSON to the clipboard. */
 export async function copyQualitySongDossier(songId: number): Promise<void> {
-  const textPromise = requestJson<unknown>(`/api/quality/export/songs/${songId}`).then((data) =>
-    JSON.stringify(data, null, 2)
-  );
-
-  // Hand the clipboard a *promise* of the data so the write is initiated
-  // synchronously inside the click's user-activation window. Awaiting the
-  // fetch first lets focus/activation lapse, which throws "Document is not
-  // focused" and can also stall. Fall back to writeText where ClipboardItem
-  // promises aren't supported.
-  if (typeof ClipboardItem !== 'undefined' && 'write' in navigator.clipboard) {
-    const blob = textPromise.then((text) => new Blob([text], { type: 'text/plain' }));
-    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
-  } else {
-    await navigator.clipboard.writeText(await textPromise);
-  }
+  return copyJsonToClipboard(`/api/quality/export/songs/${songId}`);
 }
 
 // --- Pipeline performance snapshots (the version timeline) ---
@@ -6022,6 +6339,7 @@ export interface ArtistDiscography {
   /** The catalog could not be read just now — not the same as an artist with no releases. */
   releasesUnavailable: boolean;
   downloadsEnabled: boolean;
+  canChooseCatalogArtist?: boolean;
 }
 
 export async function fetchArtistDiscography(artist: string): Promise<ArtistDiscography> {
@@ -6133,11 +6451,7 @@ export async function updateFollow(
 }
 
 export async function unfollowArtist(id: number): Promise<void> {
-  const response = await fetch(`${API_PREFIX}/api/artists/following/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store'
-  });
-  await throwIfFailed(`/api/artists/following/${id}`, response);
+  return requestVoid(`/api/artists/following/${id}`, { method: 'DELETE' });
 }
 
 export interface ArtistMonitorResult {
@@ -6229,6 +6543,31 @@ export interface ListeningRecentStream {
   playedAtUtc: string;
 }
 
+export interface ListeningSkippedTrack {
+  songId: number;
+  title: string;
+  artist?: string;
+  album?: string;
+  skips: number;
+  /** Plays of the song in the same range: a skipped song still counted as a play. */
+  plays: number;
+  /** Where in the song Next was usually pressed; absent when no skip carried a position. */
+  medianPositionSeconds?: number | null;
+}
+
+export interface ListeningSkippedArtist {
+  name: string;
+  skips: number;
+  plays: number;
+}
+
+/** Next presses in the range: only the ones a person made, never a song ending. */
+export interface ListeningSkips {
+  total: number;
+  topTracks: ListeningSkippedTrack[];
+  topArtists: ListeningSkippedArtist[];
+}
+
 export interface ListeningStats {
   range: ListeningRange;
   fromUtc?: string;
@@ -6245,6 +6584,26 @@ export interface ListeningStats {
   days: ListeningDay[];
   facts: ListeningFacts;
   recent: ListeningRecentStream[];
+  skips?: ListeningSkips;
+}
+
+export type ListeningSkipSource = 'app' | 'system' | 'widget' | 'assistant';
+
+/** One Next a person pressed. `id` is made on the device, so sending one twice counts it once. */
+export interface ListeningSkip {
+  id: string;
+  songId: number;
+  skippedAtUtc: string;
+  positionSeconds: number | null;
+  source: ListeningSkipSource;
+}
+
+export async function postListeningSkips(skips: readonly ListeningSkip[]): Promise<void> {
+  await requestJson<{ recorded: number }>('/api/listening/skips', {
+    method: 'POST',
+    body: JSON.stringify({ skips }),
+    keepalive: true
+  });
 }
 
 /** The caller's own listening stats; the offset puts the clock and the day buckets in local time. */
@@ -6255,4 +6614,90 @@ export async function fetchListeningStats(
   return requestJson<ListeningStats>(
     `/api/listening/stats?range=${range}&utcOffsetMinutes=${utcOffsetMinutes}`
   );
+}
+
+// ── Instance settings (admin) ───────────────────────────────────────────────
+// Mirrors InstanceSettingsEndpoints.cs. Keys, models, URLs and integrations an admin can set in
+// the app instead of the environment. A secret's value never comes back, only whether one is set.
+
+export type InstanceSettingGroup = 'acoustid' | 'email' | 'ai-grading' | 'lyrics' | 'navidrome';
+export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret';
+/** `environment` wins and locks the field; `default` is the options class's own value. */
+export type InstanceSettingSource = 'environment' | 'saved' | 'default';
+
+export interface InstanceSettingPin {
+  /** What a compose deployment sets, e.g. `NAVIDROME_URL`. */
+  variable: string;
+  /** The same setting for any other deployment, e.g. `Navidrome__BaseUrl`. */
+  configVariable: string;
+}
+
+export interface InstanceSettingView {
+  /** The configuration path, e.g. `QualityGrading:Model`. */
+  key: string;
+  group: InstanceSettingGroup;
+  kind: InstanceSettingKind;
+  source: InstanceSettingSource;
+  hasValue: boolean;
+  /** A usable saved value exists, even while the environment hides it. */
+  hasSavedValue: boolean;
+  /** The effective value; always null for a secret. */
+  value: string | null;
+  /** Null for a secret. */
+  defaultValue: string | null;
+  /** Only when `source` is `environment`: the variable that fixes this field. */
+  pinnedBy: InstanceSettingPin | null;
+}
+
+/** Saved values the server is ignoring (quarantined at startup). Never holds a value. */
+export interface InstanceSettingsProblem {
+  keys: string[];
+  reason: string;
+}
+
+export interface InstanceSettings {
+  settings: InstanceSettingView[];
+  problems: InstanceSettingsProblem[];
+}
+
+/** `key` is null for an error about a combination of settings. */
+export interface InstanceSettingError {
+  key: string | null;
+  message: string;
+}
+
+export type InstanceSettingsSaveResult =
+  | { ok: true; settings: InstanceSettings }
+  | { ok: false; message: string; errors: InstanceSettingError[] };
+
+export async function fetchInstanceSettings(): Promise<InstanceSettings> {
+  return requestJson<InstanceSettings>('/api/settings/instance');
+}
+
+/**
+ * Applied all together or not at all. An absent key is untouched, null clears it, text sets it.
+ * A 400 is a refusal to show beside the fields, not an exception.
+ */
+export async function saveInstanceSettings(
+  values: Record<string, string | null>
+): Promise<InstanceSettingsSaveResult> {
+  const path = '/api/settings/instance';
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ values }),
+    cache: 'no-store'
+  });
+  if (response.status === 400) {
+    const body = (await response.json().catch(() => null)) as {
+      message?: string;
+      errors?: InstanceSettingError[];
+    } | null;
+    if (body && Array.isArray(body.errors)) {
+      return { ok: false, message: body.message ?? 'Not saved.', errors: body.errors };
+    }
+    throw new ApiError(body?.message ?? 'Not saved.', null, 400);
+  }
+  await throwIfFailed(path, response);
+  return { ok: true, settings: (await response.json()) as InstanceSettings };
 }

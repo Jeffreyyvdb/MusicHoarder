@@ -106,13 +106,13 @@ public class LyricsTranscriptionRateLimiterTests
     }
 
     [Fact]
-    public void a_zero_or_negative_backoff_is_ignored()
+    public async Task a_zero_or_negative_backoff_is_ignored()
     {
         var limiter = New(new LyricsTranscriptionOptions { RequestsPerMinute = 50 });
 
         limiter.NoteBackoff(TimeSpan.Zero);
         limiter.NoteBackoff(TimeSpan.FromSeconds(-5));
 
-        Assert.True(limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None).Result);
+        Assert.True(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
     }
 }

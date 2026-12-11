@@ -6,14 +6,16 @@
     Sparkles,
     Tag,
     Copy,
+    FolderOpen,
+    Link2,
     Loader2,
     History,
+    Music2,
     Pause,
     Play,
     ScanLine,
     AudioLines,
-    PackageCheck,
-    TriangleAlert
+    PackageCheck
   } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import BackgroundWork from '#lib/components/background-work/BackgroundWork.svelte';
@@ -21,8 +23,10 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import {
     fetchDuplicates,
     fetchQualityOverview,
@@ -37,7 +41,9 @@
     type QualityOverview,
     type QualityProgress
   } from '#lib/api-client.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
   import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
   import {
@@ -51,6 +57,8 @@
   import { cn } from '#lib/utils.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { inboxCounts, publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { pipelineStateAnnouncement, type PipelineCoarseState } from '#lib/announcements.ts';
 
   // The pipeline's home: what is running and how to hold it, what the library looks like, where
   // each stage stands, what is waiting for a decision, and what just happened. On a phone it is
@@ -419,8 +427,13 @@
     if (rescanning) return;
     rescanning = true;
     try {
-      const res = await triggerEnrichmentScan();
-      if (res.ok) pipelineOverlay.setOpen(true);
+      await runMutation(() => triggerEnrichmentScan(), {
+        fallbackError: 'Could not start library rescan.',
+        retry: () => void handleRescan(),
+        onSuccess: () => {
+          pipelineOverlay.setOpen(true);
+        }
+      });
     } finally {
       rescanning = false;
     }
@@ -502,6 +515,10 @@
       : 'Running';
   }
 
+  const isFirstRunEmpty = $derived(
+    loaded && libraryReady && sourceTotal === 0 && inLibrary === 0 && !anyRunning
+  );
+
   // The status line is the page's subtitle — on a phone it is the first thing under the title,
   // so it stays a few words; the sections below carry the detail.
   const statusMeta = $derived(
@@ -509,8 +526,40 @@
       ? `Running${etaSeconds != null ? ` · ${etaPhrase(etaSeconds)}` : ''}`
       : anyPaused
         ? 'Paused · automatic runs skip a paused step'
-        : 'Idle · watching your source folder'
+        : isFirstRunEmpty
+          ? 'No source files found yet'
+          : 'Idle · watching your source folder'
   );
+
+  // Announce coarse pipeline state changes and figure-load errors without speaking per-second ETA ticks.
+  const coarseState = $derived<PipelineCoarseState>(
+    anyFlowing ? 'running' : anyPaused ? 'paused' : 'idle'
+  );
+  let previousCoarseState: PipelineCoarseState | null = null;
+  $effect(() => {
+    const next = coarseState;
+    const message = pipelineStateAnnouncement(previousCoarseState, next);
+    previousCoarseState = next;
+    if (message) {
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'pipeline-status',
+        throttleMs: 1000
+      });
+    }
+  });
+
+  let hadLoadError = false;
+  $effect(() => {
+    const failed = loadError;
+    if (failed && !hadLoadError) {
+      liveAnnouncer.announce('Some pipeline figures failed to load.', {
+        politeness: 'assertive',
+        channel: 'pipeline-status'
+      });
+    }
+    hadLoadError = failed;
+  });
 
   let confirmOpen = $state(false);
   let confirmKind = $state<JobConfirm>('stop');
@@ -584,14 +633,16 @@
   // 20 up + the 18px line + 6 down = 44.
   const HEADER_LINK =
     'text-primary relative inline-flex items-center gap-0.5 font-medium focus-visible:outline-hidden hover:underline focus-visible:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1.5';
+
+  const PAUSE_LABELS = ['Pause', 'Resume'] as const;
 </script>
 
 {#snippet sectionHeader(title: string, link?: { href: string; label: string })}
   <!-- A span, not a div: it sits inside the section's <h2>. -->
   <span class="flex items-baseline justify-between gap-3">
-    <span>{title}</span>
+    <span class="min-w-0">{title}</span>
     {#if link}
-      <a href={link.href} class={HEADER_LINK}>{link.label}</a>
+      <a href={link.href} class="{HEADER_LINK} shrink-0 whitespace-nowrap">{link.label}</a>
     {/if}
   </span>
 {/snippet}
@@ -613,14 +664,25 @@
 )}
   <div class="min-w-0 flex-1 px-4 py-4 xl:px-5">
     {#if opts?.loading}
-      <Skeleton class="h-7 w-14" />
+      {@render kpiValuePlaceholder()}
     {:else}
       <div class={cn('text-xl leading-tight font-semibold tabular-nums', opts?.tone)}>{value}</div>
     {/if}
     <div class="text-muted-foreground mt-1 text-[12.5px] leading-snug">{label}</div>
     {#if sub}
       <div class="text-muted-foreground text-[12.5px] leading-snug tabular-nums">{sub}</div>
+    {:else if opts?.loading}
+      <!-- The strip is as tall as its tallest tile, and Source files gains a size line once it
+           loads: every loading tile holds that line, so the strip does not grow under the page. -->
+      <div aria-hidden="true" class="text-[12.5px] leading-snug">&nbsp;</div>
     {/if}
+  </div>
+{/snippet}
+
+<!-- The figure's own line box (text-xl, leading-tight), so the number replaces it in place. -->
+{#snippet kpiValuePlaceholder()}
+  <div aria-hidden="true" class="text-xl leading-tight">
+    <Skeleton class="inline-block h-[0.9em] w-14 align-middle" />
   </div>
 {/snippet}
 
@@ -632,7 +694,11 @@
   <GroupedList.Row {label} href={opts?.href} chevron={!!opts?.href}>
     {#snippet trailing()}
       {#if opts?.loading}
-        <Skeleton class="h-4 w-12" />
+        <!-- The value's own line box, so the figure replaces it without the row's trailing slot
+             changing height (a bare h-4 was 6px shorter than the text). -->
+        <span aria-hidden="true" class="text-body inline-flex items-center md:text-sm">
+          <Skeleton class="inline-block h-[0.9em] w-12 align-middle" />
+        </span>
       {:else}
         <span
           class={cn(
@@ -723,24 +789,11 @@
 
     <div class="mx-auto flex w-full max-w-6xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
       {#if loadError}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Some figures failed to load"
-            sublabel="What's below may be missing or out of date."
-          >
-            {#snippet trailing()}
-              <Button
-                variant="ghost"
-                class="text-primary hover:text-primary h-11 md:h-8"
-                onclick={retryAll}
-              >
-                Retry
-              </Button>
-            {/snippet}
-          </GroupedList.Row>
-        </GroupedList.Section>
+        <LoadErrorState
+          title="Some figures failed to load"
+          detail="What's below may be missing or out of date."
+          onRetry={retryAll}
+        />
       {/if}
 
       <!-- Running now — what is moving, how long is left, and the controls to hold or stop it.
@@ -791,7 +844,7 @@
                     {:else}
                       <Pause aria-hidden="true" />
                     {/if}
-                    {j.paused ? 'Resume' : 'Pause'}
+                    <StableLabel labels={PAUSE_LABELS} current={j.paused ? 'Resume' : 'Pause'} />
                   </Button>
                 {/if}
               {/snippet}
@@ -806,6 +859,46 @@
               label={pipelineOverlay.cancelling ? 'Stopping…' : 'Stop all'}
             />
           {/if}
+        </GroupedList.Section>
+      {/if}
+
+      {#if isFirstRunEmpty}
+        <GroupedList.Section
+          headingLevel={2}
+          header="Get started"
+          footer={isDemo
+            ? 'This demo account is read-only. Explore source folders or Spotify settings.'
+            : 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'}
+        >
+          <GroupedList.Row
+            href="/settings?tab=sources"
+            icon={FolderOpen}
+            label="Check source folders"
+            sublabel="Confirm where MusicHoarder watches for audio files"
+            chevron
+          />
+          {#if !isDemo}
+            <GroupedList.Row
+              onclick={() => void handleRescan()}
+              disabled={rescanning}
+              icon={ScanLine}
+              label={rescanning ? 'Starting scan…' : 'Run first scan'}
+              sublabel="Index files from your source folders into the library"
+            />
+            <GroupedList.Row
+              onclick={() => addLinkDialog.open()}
+              icon={Link2}
+              label="Add from link"
+              sublabel="Paste a Spotify or YouTube link to download a track"
+            />
+          {/if}
+          <GroupedList.Row
+            href="/spotify"
+            icon={Music2}
+            label="Connect Spotify"
+            sublabel="Import liked tracks and playlists from Spotify"
+            chevron
+          />
         </GroupedList.Section>
       {/if}
 
@@ -835,7 +928,7 @@
             class="group hover:bg-accent focus-visible:ring-ring min-w-0 flex-1 px-4 py-4 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset xl:px-5"
           >
             {#if awaitingYou == null && !loaded}
-              <Skeleton class="h-7 w-12" />
+              {@render kpiValuePlaceholder()}
             {:else if awaitingYou == null}
               <div class="text-muted-foreground text-xl leading-tight font-semibold">—</div>
             {:else}
@@ -902,11 +995,7 @@
 
       <!-- Stages: the seven-step conveyor. Selecting a stage shows its figures — inline under the
            row below lg, under the flow from lg. -->
-      <GroupedList.Section
-        headingLevel={2}
-        header="Stages"
-        footer="Select a stage to see its figures."
-      >
+      <GroupedList.Section headingLevel={2} header="Stages">
         <!-- lg+: horizontal flow, nodes joined by a continuous line. -->
         <div class="hidden px-2 pt-5 pb-4 lg:block">
           <div class="relative">
@@ -982,7 +1071,10 @@
               <span class={cn('text-body md:text-sm', isActive && 'font-semibold')}>{st.label}</span
               >
               {#if isActive}
-                <span class="text-subheadline text-muted-foreground mt-0.5 md:text-xs"
+                <!-- One line whatever it says: the placeholder wrapped to two on a phone, and the
+                     row then shrank under everything below it when the counts arrived. -->
+                <span
+                  class="text-subheadline text-muted-foreground mt-0.5 block truncate md:text-xs"
                   >{@render stageDetailLine()}</span
                 >
               {/if}

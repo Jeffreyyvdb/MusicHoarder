@@ -9,7 +9,7 @@ import type { ApiSong } from '#lib/api-client.ts';
  * explorer chooses. The model mirrors api-client's side effects: a 200 to `fetchSongsIfChanged`
  * replaces the module's grantors and folder-cover election before it resolves.
  *
- * Invariants (CLAUDE.md "Navigation never waits on the server" and songs.svelte.ts's own comments):
+ * Invariants (navigation never waits on the server; songs.svelte.ts's own comments):
  *  ETAG   whenever the store offers a validator, the array it holds is exactly the one the server
  *         sent under that validator (songs, album cards and detail cards alike);
  *  PAIR   at quiescence, the grantors and folder covers describe the rows held;
@@ -248,9 +248,9 @@ async function run(sequence: Event[]): Promise<Outcome> {
           );
       }
       const row = songsStore.songs.find((r) => r.id === 1);
-      if (row && Boolean(row.likedAtUtc) !== s.liked && sequence.includes('like'))
+      if (row && Boolean(songsStore.likedAtOf(row)) !== s.liked && sequence.includes('like'))
         s.violations.push(
-          `LIKE: heart shows ${Boolean(row.likedAtUtc)} while the server holds ${s.liked}`
+          `LIKE: heart shows ${Boolean(songsStore.likedAtOf(row))} while the server holds ${s.liked}`
         );
     }
   }

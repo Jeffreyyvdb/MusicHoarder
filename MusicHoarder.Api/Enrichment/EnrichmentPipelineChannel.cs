@@ -14,9 +14,12 @@ namespace MusicHoarder.Api.Enrichment;
 /// <para>
 /// A song waits in the queue at most once. The startup sweeps overlap (a song can be both pending
 /// and missing a provider) and the retry sweep re-selects the same rate-limited songs every few
-/// minutes, so without this a backlog grew by thousands of repeats (issue #550). Only <em>waiting</em>
-/// songs are deduplicated: one already handed to a worker can be queued again, because whatever
-/// queued it (a reset, a fresh download) may have changed the row after the worker loaded it.
+/// minutes, so without this a backlog grew by thousands of repeats (issue #550). A song a worker
+/// holds is not handed to a second worker while the first runs: two workers enriching one song both
+/// insert its provider attempts, and the second insert breaks the unique (SongId, Provider) index.
+/// It is still not dropped, because whatever queued it (a reset, a fresh download) may have changed
+/// the row after the worker loaded it: it is parked and queued again once the worker reports it
+/// processed (<see cref="MarkProcessed(int)"/>).
 /// </para>
 /// </summary>
 public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgressTracker progressTracker)
@@ -29,11 +32,16 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     private readonly Channel<int> _priorityChannel = Channel.CreateUnbounded<int>(
         new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     // Songs waiting in a lane → true when that lane is the priority one. A song promoted from the
     // normal lane leaves a stale entry there, which the reader drops (Claim) without counting it.
     private readonly Dictionary<int, bool> _waiting = [];
+
+    // Songs a worker holds (read, not yet reported processed), and those queued again meanwhile →
+    // true when the repeat asked for the priority lane. A parked song joins its lane on release.
+    private readonly HashSet<int> _held = [];
+    private readonly Dictionary<int, bool> _parked = [];
     private int _inFlight;
     private Guid _runId;
     private string? _label;
@@ -88,6 +96,15 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
             var added = 0;
             foreach (var id in songIds)
             {
+                if (_held.Contains(id))
+                {
+                    if (_parked.TryGetValue(id, out var parkedPriority) && (parkedPriority || !priority))
+                        continue;
+                    _parked[id] = priority;
+                    accepted++;
+                    continue;
+                }
+
                 if (_waiting.TryGetValue(id, out var inPriority))
                 {
                     if (inPriority || !priority)
@@ -122,6 +139,7 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
             if (!_waiting.TryGetValue(songId, out var inPriority) || inPriority != fromPriority)
                 return false;
             _waiting.Remove(songId);
+            _held.Add(songId);
             return true;
         }
     }
@@ -180,12 +198,28 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
         _inFlight += count;
     }
 
-    /// <summary>Called by a worker once per dequeued item, regardless of outcome.</summary>
-    public void MarkProcessed()
+    /// <summary>
+    /// Called by a worker once per dequeued item, regardless of outcome. Releases the song, and queues
+    /// it again when it was queued while the worker held it.
+    /// </summary>
+    public void MarkProcessed(int songId) => Processed(songId);
+
+    /// <summary>Counts one item processed without releasing a song (for an item never read).</summary>
+    public void MarkProcessed() => Processed(null);
+
+    private void Processed(int? songId)
     {
         bool completed;
         lock (_lock)
         {
+            if (songId is { } id && _held.Remove(id) && _parked.Remove(id, out var priority))
+            {
+                // Before the decrement below, so the cycle cannot end between release and re-queue.
+                _waiting[id] = priority;
+                (priority ? _priorityChannel : _channel).Writer.TryWrite(id);
+                BeginItemsLocked(1, label: null);
+            }
+
             if (_inFlight == 0)
                 return;
 
@@ -209,6 +243,7 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
             while (_channel.Reader.TryRead(out _)) { }
             while (_priorityChannel.Reader.TryRead(out _)) { }
             _waiting.Clear();
+            _parked.Clear(); // held songs stay held: their workers still report them processed
             _inFlight = 0;
             completed = CompleteLocked(cancelled);
         }
@@ -233,9 +268,10 @@ public class EnrichmentPipelineChannel(JobManager jobManager, EnrichmentProgress
     /// <summary>
     /// Chain a library build when an enrichment cycle finishes. This is what makes a manual enrich
     /// (e.g. "enrich this folder") land in the library even when AutoStartPipeline is off and the
-    /// builder's auto-poll never runs — it reuses the same Build trigger as the manual /build button.
-    /// Harmless in auto mode: TryStartJob no-ops if a build is already running. Fired outside the
-    /// channel lock to avoid nesting it inside JobManager's lock.
+    /// builder's auto-poll never runs — it reuses the same Build trigger without clearing an explicit
+    /// pause on the Build step (so another account's download cascade never unpauses the owner's pause).
+    /// Harmless in auto mode: no-ops if a build is already running. Fired outside the channel lock to
+    /// avoid nesting it inside JobManager's lock.
     /// </summary>
-    private void TriggerBuild() => jobManager.TryStartJob(JobType.Build, out _, out _);
+    private void TriggerBuild() => jobManager.TryStartJobUnlessPaused(JobType.Build, out _);
 }

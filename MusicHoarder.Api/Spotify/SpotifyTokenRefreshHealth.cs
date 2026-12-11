@@ -8,7 +8,7 @@ namespace MusicHoarder.Api.Spotify;
 /// </summary>
 public class SpotifyTokenRefreshHealth
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private int _consecutiveFailures;
     private string? _lastError;
     private DateTime? _lastSuccessUtc;

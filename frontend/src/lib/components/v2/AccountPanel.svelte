@@ -37,17 +37,22 @@
   import { setMode, userPrefersMode } from 'mode-watcher';
   import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
   import {
+    AudioLines,
     Bug,
     Check,
+    Download,
     ExternalLink,
     FolderSync,
     HardDrive,
+    Inbox,
     Loader2,
     LogOut,
     Plus,
     Server,
     Settings,
-    UserPlus
+    SlidersHorizontal,
+    UserPlus,
+    Workflow
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -55,10 +60,12 @@
     SegmentedControl,
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
-  import { isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
-  import { canChangeServer, changeServer } from '#lib/native/shell.ts';
+  import { canChangeServer } from '#lib/native/shell.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
+  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
@@ -78,13 +85,25 @@
     close: () => void;
     /** Hand off to the storage breakdown dialog (the container closes, the dialog opens). */
     onstorage: () => void;
+    /** Hand off to the change-server dialog (the container closes, the dialog opens). */
+    onchangeserver: () => void;
   };
 
-  const { presentation, close, onstorage }: Props = $props();
+  const { presentation, close, onstorage, onchangeserver }: Props = $props();
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  const demo = $derived(isDemo(user));
+  const showServerSection = $derived(admin || demo);
+  const showRequestsSection = $derived(!showServerSection && canRequestMusic(user));
+  const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
+  // No count: the live stream's stage counters have different scopes, so none of them is an
+  // honest "tracks left".
+  const pipelineSublabel = $derived(pipelineRunning ? 'Running…' : undefined);
+  const inboxPending = $derived(showServerSection ? (inboxBadgeCount() ?? 0) : 0);
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
 
   // Admin and demo get the Settings root (demo sees every section but People, read-only); a
@@ -153,7 +172,7 @@
   const watching = $derived(watchingLabel(folders.length));
 
   // ── appearance ──────────────────────────────────────────────────────────────
-  // A deliberate HIG departure kept from the old top bar (CLAUDE.md): it defaults to System and
+  // A deliberate HIG departure kept from the old top bar. It defaults to System and
   // keeps that option, so the OS stays the source of truth unless someone overrides it.
   type Appearance = 'system' | 'light' | 'dark';
   const appearanceItems: SegmentedControlItem<Appearance>[] = [
@@ -181,12 +200,11 @@
 {/snippet}
 
 {#snippet avatar(label: string, email: string, sizeClass: string)}
-  <!-- The initials avatar every account surface uses. A darker end of the old cyan ramp so the
-       white initials stay legible (the old cyan-300 end put them near 2:1). -->
+  <!-- Solid high-contrast initials avatar used across account surfaces. -->
   <span
     aria-hidden="true"
     class={cn(
-      'grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-cyan-800 to-cyan-500 font-semibold text-white select-none',
+      'grid shrink-0 place-items-center rounded-full bg-cyan-800 font-semibold text-white select-none',
       sizeClass
     )}>{initialsOf(label, email)}</span
   >
@@ -231,6 +249,74 @@
           </div>
         </div>
       </GroupedList.Section>
+
+      <!-- Listening stats shortcut for all users -->
+      <GroupedList.Section>
+        <GroupedList.Row
+          href="/listening"
+          onclick={close}
+          icon={AudioLines}
+          label="Listening stats"
+          chevron
+        />
+      </GroupedList.Section>
+
+      <!-- Server & Curation (Admin and Demo read-only) -->
+      {#if showServerSection}
+        <GroupedList.Section header="Server & Curation">
+          <GroupedList.Row href="/inbox" onclick={close} icon={Inbox} label="Review Inbox" chevron>
+            {#snippet trailing()}
+              {#if inboxPending > 0}
+                <span
+                  class="bg-warning/15 text-warning-text text-caption-1 rounded-full px-2 py-0.5 font-semibold tabular-nums"
+                >
+                  {inboxPending > 99 ? '99+' : inboxPending.toLocaleString()}
+                </span>
+              {/if}
+            {/snippet}
+          </GroupedList.Row>
+          <GroupedList.Row
+            href="/pipeline"
+            onclick={close}
+            icon={Workflow}
+            label="Pipeline"
+            sublabel={pipelineSublabel}
+            chevron
+          >
+            {#snippet trailing()}
+              {#if pipelineRunning}
+                <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
+                ></span>
+              {/if}
+            {/snippet}
+          </GroupedList.Row>
+          <GroupedList.Row
+            href="/add"
+            onclick={close}
+            icon={Download}
+            label="Add & Sources"
+            chevron
+          />
+          <GroupedList.Row
+            href="/manage"
+            onclick={close}
+            icon={SlidersHorizontal}
+            label="Manage"
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
+      {#if showRequestsSection}
+        <GroupedList.Section header="Requests">
+          <GroupedList.Row
+            href="/add"
+            onclick={close}
+            icon={Download}
+            label="Add & Sources"
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
 
       <GroupedList.Section header="Accounts on this device">
         {#if accounts === null}
@@ -290,6 +376,7 @@
           items={appearanceItems}
           value={appearance}
           label="Appearance"
+          role="radiogroup"
           onValueChange={(v) => setMode(v)}
         />
       </div>
@@ -322,6 +409,15 @@
           label="Settings"
           chevron
         />
+        {#if serverChangeable}
+          <GroupedList.Row
+            onclick={onchangeserver}
+            icon={Server}
+            label="Change server"
+            sublabel={serverHost}
+            chevron
+          />
+        {/if}
         {#if looping.active}
           <GroupedList.Row onclick={reportProblem} icon={Bug} label="Report a problem" />
         {/if}
@@ -346,14 +442,6 @@
 
       <div class="flex flex-col gap-1">
         <GroupedList.Section>
-          {#if serverChangeable}
-            <GroupedList.Row
-              onclick={() => void changeServer()}
-              icon={Server}
-              label="Change server"
-              sublabel={serverHost}
-            />
-          {/if}
           <GroupedList.Row onclick={signOut} label="Sign out" destructive />
         </GroupedList.Section>
         {@render versionLine()}
@@ -478,6 +566,11 @@
     <DropdownMenu.Separator />
     <DropdownMenu.Item>
       {#snippet child({ props })}
+        <a href="/listening" {...props}><AudioLines /> Listening stats</a>
+      {/snippet}
+    </DropdownMenu.Item>
+    <DropdownMenu.Item>
+      {#snippet child({ props })}
         <a href={settingsHref} {...props}><Settings /> Settings</a>
       {/snippet}
     </DropdownMenu.Item>
@@ -510,12 +603,13 @@
       {/if}
     {/if}
 
-    <DropdownMenu.Separator />
     {#if serverChangeable}
-      <DropdownMenu.Item onSelect={() => void changeServer()}>
+      <DropdownMenu.Item onSelect={onchangeserver}>
         <Server /> Change server
       </DropdownMenu.Item>
     {/if}
+
+    <DropdownMenu.Separator />
     <DropdownMenu.Item variant="destructive" onSelect={signOut}>
       <LogOut /> Sign out
     </DropdownMenu.Item>

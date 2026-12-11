@@ -1,5 +1,7 @@
 namespace MusicHoarder.Api.Auth;
 
+public enum LinkDelivery { Console, Email }
+
 public interface IMagicLinkSender
 {
     /// <summary>
@@ -7,7 +9,7 @@ public interface IMagicLinkSender
     /// Throws on permanent failure; the request endpoint surfaces that as a 503 so the client
     /// knows the email didn't go out.
     /// </summary>
-    Task SendAsync(User user, string magicLinkUrl, CancellationToken ct = default);
+    Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default);
 
     /// <summary>
     /// Delivers a friend-invite link to an address that has no account yet (so it takes the raw
@@ -15,7 +17,7 @@ public interface IMagicLinkSender
     /// <see cref="SendAsync(User, string, CancellationToken)"/>: throws on permanent failure and
     /// the endpoint surfaces a 503.
     /// </summary>
-    Task SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default);
+    Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default);
 
     /// <summary>
     /// True when this sender is the no-email-fallback (links written to the logs). Drives the

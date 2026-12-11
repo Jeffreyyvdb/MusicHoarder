@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
+  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import {
     fetchDirectoryMatchTree,
     setDirectoryExpectedLow,
@@ -11,19 +12,13 @@
   import DirectoryTreeRow from '#lib/components/directories/DirectoryTreeRow.svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import {
-    Loader2,
-    AlertTriangle,
-    ChevronRight,
-    ArrowUpDown,
-    FolderSearch,
-    FolderOpen
-  } from '@lucide/svelte';
+  import { Loader2, ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -186,20 +181,30 @@
     return null;
   }
 
-  $effect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const loaded = await fetchDirectoryMatchTree();
-        if (!cancelled) tree = loaded;
-      } catch (e) {
-        if (!cancelled) error = e instanceof Error ? e.message : 'Failed to load directory tree';
-      } finally {
-        if (!cancelled) isLoading = false;
+  let loadSeq = 0;
+  let destroyed = false;
+
+  async function loadTree() {
+    const seq = ++loadSeq;
+    isLoading = true;
+    error = null;
+    try {
+      const loaded = await fetchDirectoryMatchTree();
+      if (!destroyed && seq === loadSeq) tree = loaded;
+    } catch (e) {
+      if (!destroyed && seq === loadSeq) {
+        error = e instanceof Error ? e.message : 'Failed to load directory tree';
       }
-    })();
+    } finally {
+      if (!destroyed && seq === loadSeq) isLoading = false;
+    }
+  }
+
+  $effect(() => {
+    destroyed = false;
+    void loadTree();
     return () => {
-      cancelled = true;
+      destroyed = true;
       stopLive();
     };
   });
@@ -265,13 +270,9 @@
     return b;
   });
 
+  const childIndex = $derived(indexForSearch(children, (c) => [c.name, c.path]));
   const visibleChildren = $derived.by(() => {
-    let rows = children;
-    const q = query.trim().toLowerCase();
-    if (q)
-      rows = rows.filter(
-        (c) => c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q)
-      );
+    let rows = filterBySearch(childIndex, searchTerms(query));
 
     if (filter === 'expected') rows = rows.filter((c) => c.expectedLow);
     else if (filter === 'review') rows = rows.filter((c) => !c.expectedLow && hasReview(c));
@@ -302,15 +303,11 @@
   ];
   const sortLabel = $derived(SORTS.find((s) => s.id === sort)?.label ?? 'Sort');
 
-  // The subtitle says what the list is showing: the library figure normally, "N of M folders"
-  // once a search or filter narrows it (the search field scrolls away on a phone, so this line
-  // is where the narrowing stays visible).
-  const narrowed = $derived(query.trim() !== '' || filter !== 'all');
   const headerMeta = $derived(
-    isLoading || !tree
-      ? undefined
-      : narrowed
-        ? `${visibleChildren.length.toLocaleString()} of ${children.length.toLocaleString()} folders · ${matchedPct}% enriched`
+    isLoading
+      ? null
+      : !tree
+        ? undefined
         : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
   );
 </script>
@@ -324,7 +321,11 @@
     class="flex shrink-0 flex-wrap items-center gap-2 md:shrink"
   >
     {#each FILTERS as p (p.id)}
-      <FilterChip pressed={filter === p.id} onclick={() => (filter = p.id)} count={p.n}>
+      <FilterChip
+        pressed={filter === p.id}
+        onclick={() => (filter = p.id)}
+        count={isLoading ? null : p.n}
+      >
         {p.label}
       </FilterChip>
     {/each}
@@ -335,14 +336,19 @@
 <div class="flex min-h-0 flex-1 flex-col">
   <ScrollArea
     bind:viewportRef={pageScroller}
-    class="min-h-0 flex-1"
+    class="min-h-0 flex-1 [--mh-subheader-h:45px] md:[--mh-subheader-h:28px]"
     viewportClass="overscroll-contain"
   >
     <PageToolbarV2
       title="By folder"
       meta={headerMeta}
       metaFrom="lg"
-      filters={!compact && !isLoading && tree ? filterChips : undefined}
+      matches={{
+        shown: visibleChildren.length,
+        total: children.length,
+        detail: tree ? `${matchedPct}% enriched` : undefined
+      }}
+      filters={!compact && (isLoading || tree) ? filterChips : undefined}
     >
       {#snippet actions()}
         {#if liveActive}
@@ -383,7 +389,9 @@
       {/snippet}
     </PageToolbarV2>
 
-    {#if !isLoading && tree}
+    <!-- Drawn while the tree loads too (an empty bar, a placeholder legend line, the chips), so the
+         list does not drop by this block's height when the counts land. -->
+    {#if isLoading || tree}
       <!-- Slim segmented status bar; the headline number lives in the subtitle. -->
       <div class="px-4 pt-2 pb-3 md:px-7 md:pt-4">
         <div
@@ -400,43 +408,58 @@
 
         <!-- The legend: every colour with its word and count. The two attention states set the
              filter below (the old "N files need your review" nudges). -->
-        <ul class="text-footnote md:text-nav-xs mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          {#each heroSegs as s (s.key)}
-            {#if s.n > 0}
-              <li>
-                {#if s.filter}
-                  {@const target = s.filter}
-                  <!-- Named by its visible words ("Needs review 10"), so Voice Control's "tap
+        {#if isLoading}
+          <!-- The legend's lines: two on a phone, where its four counts wrap, one on md+. -->
+          <div aria-hidden="true" class="text-footnote md:text-nav-xs mt-2.5 flex flex-col gap-y-2">
+            {#each [0, 1] as line (line)}
+              <p class={cn(line === 1 && 'md:hidden')}>
+                <span
+                  class="bg-muted inline-block h-[0.75em] w-64 max-w-full animate-pulse rounded-full align-middle"
+                ></span>
+              </p>
+            {/each}
+          </div>
+        {:else}
+          <ul
+            class="text-footnote md:text-nav-xs mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2"
+          >
+            {#each heroSegs as s (s.key)}
+              {#if s.n > 0}
+                <li>
+                  {#if s.filter}
+                    {@const target = s.filter}
+                    <!-- Named by its visible words ("Needs review 10"), so Voice Control's "tap
                        Needs review" finds it; the sr-only tail says what the tap does. The
                        pseudo-element takes the 18px line to a 44pt target. -->
-                  <button
-                    type="button"
-                    onclick={() => (filter = target)}
-                    class="text-foreground focus-visible:ring-ring/50 relative inline-flex items-center gap-1.5 rounded-sm font-medium hover:underline focus-visible:ring-3 focus-visible:outline-hidden pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
-                  >
-                    <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
-                    ></span>
-                    {s.label}
-                    <span class="tabular-nums">{s.n.toLocaleString()}</span>
-                    <span class="sr-only">
-                      {s.key === 'review'
-                        ? ' — show folders with reviews'
-                        : ' — show folders with failures'}
+                    <button
+                      type="button"
+                      onclick={() => (filter = target)}
+                      class="text-foreground focus-ring relative inline-flex items-center gap-1.5 rounded-sm font-medium hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
+                    >
+                      <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
+                      ></span>
+                      {s.label}
+                      <span class="tabular-nums">{s.n.toLocaleString()}</span>
+                      <span class="sr-only">
+                        {s.key === 'review'
+                          ? ' — show folders with reviews'
+                          : ' — show folders with failures'}
+                      </span>
+                      <ChevronRight class="text-muted-foreground size-3.5" aria-hidden="true" />
+                    </button>
+                  {:else}
+                    <span class="text-muted-foreground inline-flex items-center gap-1.5">
+                      <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
+                      ></span>
+                      {s.label}
+                      <span class="text-foreground tabular-nums">{s.n.toLocaleString()}</span>
                     </span>
-                    <ChevronRight class="text-muted-foreground size-3.5" aria-hidden="true" />
-                  </button>
-                {:else}
-                  <span class="text-muted-foreground inline-flex items-center gap-1.5">
-                    <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
-                    ></span>
-                    {s.label}
-                    <span class="text-foreground tabular-nums">{s.n.toLocaleString()}</span>
-                  </span>
-                {/if}
-              </li>
-            {/if}
-          {/each}
-        </ul>
+                  {/if}
+                </li>
+              {/if}
+            {/each}
+          </ul>
+        {/if}
       </div>
 
       {#if compact}
@@ -465,7 +488,7 @@
             {@render filterChips()}
           </div>
         </div>
-      {:else if children.length > 0}
+      {:else if isLoading || children.length > 0}
         <!-- Desktop: the chips ride in the bar's band; the column header pins under the bar like
              a list view's, with the hairline that separates it from the rows. -->
         <div
@@ -496,12 +519,14 @@
           Loading directory tree…
         </div>
       {:else if error}
-        <div
-          class="text-muted-foreground text-body flex min-h-[40vh] flex-col items-center justify-center gap-2 px-6 text-center md:text-sm"
-        >
-          <AlertTriangle class="text-warning-text size-5" aria-hidden="true" />
-          {error}
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load directory tree"
+          detail={error}
+          onRetry={loadTree}
+          retrying={isLoading}
+          class="min-h-[40vh] justify-center"
+        />
       {:else if tree && children.length > 0}
         {#if visibleChildren.length > 0}
           {#each visibleChildren as child (child.path)}

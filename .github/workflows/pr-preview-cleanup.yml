@@ -26,15 +26,19 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write # remove the stale "preview" label from reaped PRs
 
 jobs:
   reap:
     name: Reap closed-PR previews
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write # remove the stale "preview" label from reaped PRs
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Destroy previews for closed PRs
         env:

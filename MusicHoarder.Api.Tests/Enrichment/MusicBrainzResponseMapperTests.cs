@@ -196,9 +196,9 @@ public class MusicBrainzResponseMapperTests
 
     private static MusicBrainzArtistCreditDto Credit(
         string name, string id, string joinPhrase = "", string? canonical = null) => new()
-    {
-        Name = name,
-        JoinPhrase = joinPhrase,
-        Artist = new MusicBrainzArtistDto { Id = id, Name = canonical ?? name },
-    };
+        {
+            Name = name,
+            JoinPhrase = joinPhrase,
+            Artist = new MusicBrainzArtistDto { Id = id, Name = canonical ?? name },
+        };
 }

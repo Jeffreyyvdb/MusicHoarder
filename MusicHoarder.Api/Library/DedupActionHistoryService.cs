@@ -24,7 +24,14 @@ public sealed record DedupActionRevertResult(int SongsReverted, int ChangesRever
 
 public interface IDedupActionHistory
 {
-    Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default);
+    Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+        int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default);
+
+    /// <summary>Runs <see cref="ListAsync(int, DateTime?, DateTime?, CancellationToken)"/> against a
+    /// caller-supplied isolated <see cref="MusicHoarderDbContext"/> (used by parallel history feed sources).</summary>
+    Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+        MusicHoarderDbContext db, int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
+        => ListAsync(take, fromUtc, toUtc, ct);
 
     /// <summary>Reverts every not-yet-reverted change of one action batch: fields restored to their
     /// old values, built rows re-queued for re-tag, and (for artist merges) the alias rows removed
@@ -53,21 +60,32 @@ public sealed class DedupActionHistoryService(
 
     // Reads go through the per-user query filter on SongMetadataChanges (mirrors Songs), so an
     // endpoint-scoped context only ever sees the caller's own history.
-    public async Task<IReadOnlyList<DedupActionSummary>> ListAsync(int take = 20, CancellationToken ct = default)
+    public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+        int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
+        => ListAsync(db, take, fromUtc, toUtc, ct);
+
+    public async Task<IReadOnlyList<DedupActionSummary>> ListAsync(
+        MusicHoarderDbContext context, int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
     {
         // Pick the batches first, then load only their rows. Heals are automatic and can run every
         // few minutes, so they get a small separate quota: a slice of the newest rows (or batches)
         // across all sources let an oscillating heal bury every user merge, and with it the only
         // way to revert a bad one.
-        var userSources = DedupSources.Where(s => s != NonRevertibleSource).ToArray();
-        var batches = (await RecentBatchesAsync(userSources, take, ct))
-            .Concat(await RecentBatchesAsync([NonRevertibleSource], Math.Min(take, MaxHealBatchesListed), ct))
+        var applied = context.SongMetadataChanges.AsNoTracking().Where(c => c.AppliedAtUtc != null);
+        if (fromUtc is { } from) applied = applied.Where(c => c.CreatedAtUtc >= from);
+        if (toUtc is { } to) applied = applied.Where(c => c.CreatedAtUtc <= to);
+
+        var batches = (await RecentBatchesAsync(applied.Where(c => UserSources.Contains(c.Source)), take, ct))
+            .Concat(await RecentBatchesAsync(
+                applied.Where(c => c.Source == NonRevertibleSource), Math.Min(take, MaxHealBatchesListed), ct))
             .ToHashSet();
         var stamps = batches.Select(b => b.CreatedAtUtc).Distinct().ToList();
+        if (stamps.Count == 0)
+            return [];
 
         // Batches are reconstructed client-side (grouping by a computed key doesn't translate on the
         // in-memory provider, and the rows are bounded by the batch quota anyway).
-        var changes = (await db.SongMetadataChanges
+        var changes = (await context.SongMetadataChanges
             .AsNoTracking()
             .Where(c => DedupSources.Contains(c.Source) && c.AppliedAtUtc != null && stamps.Contains(c.CreatedAtUtc))
             .Select(c => new { c.Source, c.CreatedAtUtc, c.SongId, c.FieldName, c.NewValue, c.RevertedAtUtc })
@@ -102,14 +120,18 @@ public sealed class DedupActionHistoryService(
     /// <summary>How many of the newest heal batches the history shows beside the user actions.</summary>
     private const int MaxHealBatchesListed = 3;
 
-    private async Task<List<(string Source, DateTime CreatedAtUtc)>> RecentBatchesAsync(
-        string[] sources, int take, CancellationToken ct)
+    private static readonly string[] UserSources = DedupSources.Where(s => s != NonRevertibleSource).ToArray();
+
+    // GROUP BY in the outer query rather than Distinct(), which EF nests in a subquery: there Postgres
+    // aggregates every matching row before the LIMIT, while this form walks the (Source, CreatedAtUtc)
+    // index newest first and stops once it has `take` of the caller's batches. A caller who owns none
+    // of the source's rows still reads all of them in the span.
+    private static async Task<List<(string Source, DateTime CreatedAtUtc)>> RecentBatchesAsync(
+        IQueryable<SongMetadataChange> changes, int take, CancellationToken ct)
     {
-        var rows = await db.SongMetadataChanges
-            .AsNoTracking()
-            .Where(c => sources.Contains(c.Source) && c.AppliedAtUtc != null)
-            .Select(c => new { c.Source, c.CreatedAtUtc })
-            .Distinct()
+        var rows = await changes
+            .GroupBy(c => new { c.Source, c.CreatedAtUtc })
+            .Select(g => g.Key)
             .OrderByDescending(b => b.CreatedAtUtc)
             .Take(take)
             .ToListAsync(ct);

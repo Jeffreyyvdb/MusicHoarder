@@ -1,5 +1,6 @@
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Enrichment.AlbumTracklist;
 
@@ -43,6 +44,9 @@ public interface IAlbumTracklistProvider
 {
     /// <summary>The provider this source maps to (for per-track corroboration attribution).</summary>
     EnrichmentProvider Source { get; }
+
+    /// <summary>Stable provider module identifier in <see cref="ProviderCategory.AlbumTracklist"/>.</summary>
+    string ModuleId => ProviderModuleIds.ForTracklistProvider(Source);
 
     /// <summary>Whether this provider is turned on (mirrors the enrichment Enable* flags).</summary>
     bool IsEnabled(MusicEnricherOptions options);

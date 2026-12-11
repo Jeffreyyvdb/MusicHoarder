@@ -131,7 +131,7 @@ public class DuplicateGroupProjectionTests
     {
         var keeper = Song(1, ".flac");
         var flagged = Song(2, ".mp3", bitrate: 320);
-        flagged.MarkAsDuplicate(keeper.Id);
+        flagged.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
         var songs = ById(keeper, flagged, Song(3, ".mp3", bitrate: 128));
         var links = new[]
         {
@@ -247,14 +247,14 @@ public class DuplicateGroupProjectionTests
         DuplicateMatchReason reasons,
         DuplicateConfidence confidence,
         double? similarity = null) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SongIdLow = low,
-        SongIdHigh = high,
-        Reasons = reasons,
-        Confidence = confidence,
-        Similarity = similarity,
-        Status = DuplicateLinkStatus.Active,
-        DetectedAtUtc = DateTime.UtcNow,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SongIdLow = low,
+            SongIdHigh = high,
+            Reasons = reasons,
+            Confidence = confidence,
+            Similarity = similarity,
+            Status = DuplicateLinkStatus.Active,
+            DetectedAtUtc = DateTime.UtcNow,
+        };
 }

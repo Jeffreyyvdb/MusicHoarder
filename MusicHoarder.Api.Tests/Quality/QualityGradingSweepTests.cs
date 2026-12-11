@@ -6,6 +6,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Quality;
 
@@ -56,13 +57,15 @@ public class QualityGradingSweepTests
     }
 
     [Fact]
-    public async Task EnqueueUngraded_ExcludesDemoTenant()
+    public async Task EnqueueUngraded_grades_only_the_library_owners_songs()
     {
         using var db = NewContext();
         var enriched = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
         var ownerSong = AddSong(db, 1, enrichedAt: enriched);
         var demoSong = AddSong(db, 2, enrichedAt: enriched);
         demoSong.OwnerUserId = WellKnownUsers.DemoId; // read-only demo library is never auto-graded
+        var memberSong = AddSong(db, 3, enrichedAt: enriched);
+        memberSong.OwnerUserId = TestUsers.FriendId; // grading is paid for by the library owner
         db.SaveChanges();
 
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
@@ -79,6 +82,7 @@ public class QualityGradingSweepTests
 
         Assert.Contains(ownerSong.Id, enqueued);
         Assert.DoesNotContain(demoSong.Id, enqueued);
+        Assert.DoesNotContain(memberSong.Id, enqueued);
     }
 
     [Fact]

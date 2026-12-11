@@ -41,7 +41,7 @@ deploy.
 
 ```bash
 cd perf && bun install
-node src/web/preview-checks.ts https://pr-123.preview.example.com
+node src/web/preview-checks.ts https://pr-123-preview.example.com
 ```
 
 ## What it measures

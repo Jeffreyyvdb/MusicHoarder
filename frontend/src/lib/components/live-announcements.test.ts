@@ -1,0 +1,533 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { render } from 'svelte/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import LiveAnnouncer from './LiveAnnouncer.svelte';
+import VideoOsd from './file-browser/VideoOsd.svelte';
+import { Root as AlertRoot } from './ui/alert/index.ts';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+import {
+  discoverSearchAnnouncement,
+  historySummaryAnnouncement,
+  incomingChatAnnouncement,
+  libraryOfflineAnnouncement,
+  musicVideoAuditAnnouncement,
+  pipelineActivityFailureAnnouncement,
+  pipelineActivityMilestoneAnnouncement,
+  pipelineStateAnnouncement,
+  qualityGradingErrorAnnouncement,
+  qualityListAnnouncement,
+  quoteJumpAnnouncement,
+  versionUpdateAnnouncement,
+  videoClipEndedAnnouncement,
+  videoSkipAnnouncement,
+  videoVolumeAnnouncement,
+  wishlistFilterAnnouncement
+} from '#lib/announcements.ts';
+import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+
+vi.mock('$app/env', () => ({
+  browser: false
+}));
+
+vi.mock('$app/env/public', () => ({
+  PUBLIC_LOOPING_URL: ''
+}));
+
+vi.mock('$app/state', () => ({
+  page: {
+    url: new URL('http://localhost/discover'),
+    data: { user: { id: 'u1', role: 'Admin', email: 'admin@example.com' } }
+  }
+}));
+
+vi.mock('$app/navigation', () => ({
+  goto: vi.fn()
+}));
+
+const { default: PageToolbarV2 } = await import('./v2/PageToolbarV2.svelte');
+
+describe('LiveAnnouncer component', () => {
+  beforeEach(() => {
+    liveAnnouncer.reset();
+  });
+
+  it('mounts persistent empty polite (role=status) and assertive (role=alert) sr-only regions', () => {
+    const { body } = render(LiveAnnouncer);
+    expect(body).toContain('role="status"');
+    expect(body).toContain('aria-live="polite"');
+    expect(body).toContain('aria-atomic="true"');
+    expect(body).toContain('role="alert"');
+    expect(body).toContain('aria-live="assertive"');
+    expect(body).toContain('class="sr-only"');
+  });
+
+  it('renders announced polite and assertive messages into their respective regions', () => {
+    liveAnnouncer.announce('MusicHoarder 2.1.0 is available.', { politeness: 'polite' });
+    liveAnnouncer.announce('Library source directory unreachable.', { politeness: 'assertive' });
+
+    const { body } = render(LiveAnnouncer);
+    expect(body).toMatch(
+      /role="status"[^>]*aria-live="polite"[^>]*>[\s\S]*MusicHoarder 2\.1\.0 is available\./
+    );
+    expect(body).toMatch(
+      /role="alert"[^>]*aria-live="assertive"[^>]*>[\s\S]*Library source directory unreachable\./
+    );
+  });
+});
+
+describe('Alert component role alignment', () => {
+  it('defaults to role="alert" when role is omitted', () => {
+    const { body } = render(AlertRoot, { props: { variant: 'destructive' } });
+    expect(body).toContain('role="alert"');
+  });
+
+  it('supports role="status" for polite status alerts', () => {
+    const { body } = render(AlertRoot, { props: { role: 'status' } });
+    expect(body).toContain('role="status"');
+    expect(body).not.toContain('role="alert"');
+  });
+
+  it('omits the role attribute when role={undefined} is explicitly passed', () => {
+    const { body } = render(AlertRoot, { props: { role: undefined } });
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('role="status"');
+  });
+
+  it('strips conflicting aria-live="polite" when role="alert" is active', () => {
+    const { body } = render(AlertRoot, { props: { 'aria-live': 'polite' } });
+    expect(body).toContain('role="alert"');
+    expect(body).not.toContain('aria-live="polite"');
+  });
+});
+
+describe('PageToolbarV2 status region', () => {
+  it('announces explicit statusText even when matches.shown === matches.total', () => {
+    const { body } = render(PageToolbarV2, {
+      props: {
+        title: 'Discover',
+        matches: { shown: 4, total: 4 },
+        statusText: '4 playlists matching "ambient".'
+      }
+    });
+    expect(body).toContain(
+      '<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">4 playlists matching "ambient".</span>'
+    );
+  });
+
+  it('falls back to matchCount when statusText is omitted and shown differs from total', () => {
+    const { body } = render(PageToolbarV2, {
+      props: {
+        title: 'Tracks',
+        matches: { shown: 3, total: 10 }
+      }
+    });
+    expect(body).toMatch(
+      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">3 of 10<\/span>/
+    );
+  });
+
+  it('renders an empty persistent role="status" region when neither statusText nor filtered matches apply', () => {
+    const { body } = render(PageToolbarV2, {
+      props: {
+        title: 'Discover',
+        matches: { shown: 10, total: 10 }
+      }
+    });
+    expect(body).toMatch(
+      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true"><\/span>/
+    );
+  });
+});
+
+describe('Global banners and announcement copy helpers', () => {
+  const componentDir = resolve(import.meta.dirname);
+
+  it('removes conditionally mounted aria-live attributes from global banners and omits role="alert"+aria-live="polite"', () => {
+    const offlineSrc = readFileSync(resolve(componentDir, 'LibraryOfflineBanner.svelte'), 'utf8');
+    const updateSrc = readFileSync(resolve(componentDir, 'VersionUpdateBanner.svelte'), 'utf8');
+    const gradingSrc = readFileSync(
+      resolve(componentDir, 'QualityGradingErrorBanner.svelte'),
+      'utf8'
+    );
+
+    expect(offlineSrc).not.toContain('aria-live=');
+    expect(updateSrc).not.toContain('aria-live=');
+    expect(gradingSrc).not.toContain('aria-live=');
+    expect(gradingSrc).toContain('role={undefined}');
+  });
+
+  it('produces concise banner prose free of button or link labels', () => {
+    const offline = libraryOfflineAnnouncement('source');
+    expect(offline).toContain('Library source directory unreachable');
+
+    const credits = qualityGradingErrorAnnouncement({ code: 'out_of_credits', message: '402' });
+    expect(credits).toContain('AI quality grading is paused');
+    expect(credits).not.toContain('http');
+
+    const generic = qualityGradingErrorAnnouncement({ code: 'error', message: 'timeout' });
+    expect(generic).toBe('AI quality grading is failing: timeout.');
+
+    const update = versionUpdateAnnouncement('v1.4.0');
+    expect(update).toBe('MusicHoarder v1.4.0 is available.');
+    expect(update).not.toContain('Dismiss');
+    expect(update).not.toContain('View release notes');
+  });
+
+  it('formats chat, pipeline, discover, and wishlist announcements concisely', () => {
+    const peerMsg: ChatMessage = {
+      id: 2,
+      conversationId: 'c1',
+      senderId: 'u2',
+      mine: false,
+      kind: 'text',
+      text: 'Check out this album',
+      createdAtUtc: '2026-01-01T00:00:00Z'
+    };
+    expect(incomingChatAnnouncement('Sam', [])).toBeNull();
+    expect(incomingChatAnnouncement('Sam', [peerMsg])).toBe(
+      'New message from Sam: Check out this album'
+    );
+    expect(incomingChatAnnouncement('Sam', [peerMsg, { ...peerMsg, id: 3 }])).toBe(
+      '2 new messages from Sam'
+    );
+
+    expect(quoteJumpAnnouncement('Alex', peerMsg)).toBe(
+      'Jumped to message from Alex: Check out this album'
+    );
+    expect(quoteJumpAnnouncement('Alex', { ...peerMsg, mine: true })).toBe(
+      'Jumped to your message: Check out this album'
+    );
+    expect(
+      quoteJumpAnnouncement('   ', { ...peerMsg, text: '', link: { url: 'https://example.com' } })
+    ).toBe('Jumped to message from sender: shared a link');
+    expect(
+      quoteJumpAnnouncement('Alex', {
+        ...peerMsg,
+        text: 'a'.repeat(200)
+      })
+    ).toBe(`Jumped to message from Alex: ${'a'.repeat(157)}…`);
+
+    expect(pipelineStateAnnouncement(null, 'idle')).toBeNull();
+    expect(pipelineStateAnnouncement('idle', 'running')).toBe('Import pipeline running.');
+    expect(pipelineStateAnnouncement('running', 'paused')).toBe('Import pipeline paused.');
+    expect(pipelineStateAnnouncement('running', 'idle')).toBe('Import pipeline completed.');
+    expect(pipelineStateAnnouncement('paused', 'idle')).toBe('Import pipeline idle.');
+
+    const failedActivity: ApiOverviewActivity = {
+      id: 'a1',
+      kind: 'failed',
+      at: '2026-01-01T00:00:00Z',
+      time: '12:00:00',
+      subject: { type: 'song', songId: 1, title: 'Track One', artist: 'Artist A' }
+    };
+    expect(pipelineActivityFailureAnnouncement([failedActivity])).toContain('Import failed:');
+    expect(pipelineActivityMilestoneAnnouncement([{ ...failedActivity, kind: 'added' }])).toContain(
+      'Track One'
+    );
+
+    expect(discoverSearchAnnouncement('lofi', 0)).toBe('No playlists match "lofi".');
+    expect(discoverSearchAnnouncement('lofi', 1)).toBe('1 playlist matching "lofi".');
+    expect(discoverSearchAnnouncement('lofi', 5)).toBe('5 playlists matching "lofi".');
+
+    expect(wishlistFilterAnnouncement('Failed', false, 0)).toBe('No wishlist items (failed).');
+    expect(wishlistFilterAnnouncement('All', true, 0)).toBe('No wishlist items yet.');
+    expect(wishlistFilterAnnouncement('Pending', false, 3)).toBe('Pending filter: 3 items.');
+  });
+});
+
+describe('LoadErrorState adoption and live status wiring across views', () => {
+  const srcRoot = resolve(import.meta.dirname, '..', '..');
+  const readSrc = (relPath: string) => readFileSync(resolve(srcRoot, relPath), 'utf8');
+
+  it('uses LoadErrorState with distinct channels for Spotify liked, playlists, and playlist track errors', () => {
+    const spotifyPage = readSrc('routes/(app)/spotify/+page.svelte');
+    expect(spotifyPage).toContain('announceChannel="spotify-liked-error"');
+    expect(spotifyPage).toContain('onRetry={() => loadLikedSongs(likedOffset)}');
+    expect(spotifyPage).toContain('announceChannel="spotify-playlists-error"');
+    expect(spotifyPage).toContain('onRetry={loadPlaylists}');
+
+    const playlistDetail = readSrc('lib/components/spotify/PlaylistDetailView.svelte');
+    expect(playlistDetail).toContain('<LoadErrorState');
+    expect(playlistDetail).toContain('variant="empty"');
+    expect(playlistDetail).toContain('announceChannel="spotify-playlist-tracks-error"');
+    expect(playlistDetail).toContain('onRetry={() => loadTracks(offset)}');
+  });
+
+  it('announces loading states politely and uses LoadErrorState in playlist and library views', () => {
+    const playlists = readSrc('lib/components/v2/PlaylistsV2.svelte');
+    expect(playlists).toContain('role="status"');
+    expect(playlists).toContain('<Loader2 class="size-4 animate-spin" aria-hidden="true" />');
+    expect(playlists).toContain("liveAnnouncer.announce('Loading playlists…'");
+    expect(playlists).toContain('<LoadErrorState');
+    expect(playlists).toContain('onRetry={() => playlistsStore.load()}');
+
+    const playlistDetail = readSrc('lib/components/v2/PlaylistDetailV2.svelte');
+    expect(playlistDetail.match(/role="status"/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(
+      playlistDetail.match(/<Loader2 class="size-4 animate-spin" aria-hidden="true" \/>/g)?.length
+    ).toBeGreaterThanOrEqual(2);
+    expect(playlistDetail).toContain("liveAnnouncer.announce('Loading playlist…'");
+    expect(playlistDetail).toContain("liveAnnouncer.announce('Loading tracks…'");
+    expect(playlistDetail).toContain('<LoadErrorState');
+    expect(playlistDetail).toContain('onRetry={() => playlistsStore.load()}');
+
+    const overview = readSrc('lib/components/v2/LibraryOverviewV2.svelte');
+    expect(overview).toContain('role="status"');
+    expect(overview).toContain("liveAnnouncer.announce('Loading your library…'");
+    expect(overview).toContain('announceChannel="library-overview-error"');
+  });
+
+  it('adopts LoadErrorState and live zero-result search status in following and discography views', () => {
+    const following = readSrc('lib/components/v2/FollowingV2.svelte');
+    expect(following).toContain('role="status"');
+    expect(following).toContain("channel: 'following-artist-search'");
+    expect(following).toContain('<LoadErrorState');
+    expect(following).toContain('announceChannel="following-load-error"');
+    expect(following).toContain('onRetry={() => load()}');
+
+    const discography = readSrc('lib/components/v2/ArtistDiscographyV2.svelte');
+    expect(discography.match(/<LoadErrorState/g)?.length).toBe(2);
+    expect(discography).toContain('announceChannel="artist-discography-error"');
+    expect(discography).toContain('announceChannel="artist-discography-unavailable"');
+    expect(discography).toContain('page.load(page.artist)');
+  });
+
+  it('announces spotifyError assertively and banner updates with matching politeness in PlaylistSyncV2', () => {
+    const sync = readSrc('lib/components/v2/PlaylistSyncV2.svelte');
+    expect(sync).toContain("channel: 'playlist-sync-spotify-error'");
+    expect(sync).toContain("channel: 'playlist-sync-banner'");
+    expect(sync).toContain("politeness: next.type === 'error' ? 'assertive' : 'polite'");
+    expect(sync).toContain('role="alert"');
+    expect(sync).toContain('aria-live="off"');
+  });
+
+  it('mounts LiveAnnouncer once in root +layout.svelte and removes it from AppShellV2', () => {
+    const rootLayout = readSrc('routes/+layout.svelte');
+    const appShell = readSrc('lib/components/v2/AppShellV2.svelte');
+
+    expect(rootLayout).toContain(
+      "import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte'"
+    );
+    expect(rootLayout.match(/<LiveAnnouncer\s*\/>/g)).toHaveLength(1);
+    expect(appShell).not.toContain('<LiveAnnouncer');
+    expect(appShell).not.toContain('LiveAnnouncer.svelte');
+  });
+
+  it('formats video volume, directional skip, clip-ended, audit, quality, and history announcements concisely', () => {
+    expect(videoVolumeAnnouncement(0)).toBe('Volume 0%');
+    expect(videoVolumeAnnouncement(0.65)).toBe('Volume 65%');
+    expect(videoVolumeAnnouncement(1.2)).toBe('Volume 100%');
+
+    expect(videoSkipAnnouncement(0)).toBeNull();
+    expect(videoSkipAnnouncement(1)).toBe('Forward 1 second');
+    expect(videoSkipAnnouncement(10)).toBe('Forward 10 seconds');
+    expect(videoSkipAnnouncement(-1)).toBe('Back 1 second');
+    expect(videoSkipAnnouncement(-15)).toBe('Back 15 seconds');
+
+    expect(videoClipEndedAnnouncement()).toBe('Clip ended — song continues.');
+
+    expect(
+      musicVideoAuditAnnouncement({
+        measured: 0,
+        staticCount: 0,
+        staticBytes: 0,
+        totalBytes: 0
+      })
+    ).toBe('No stored videos could be measured.');
+    expect(
+      musicVideoAuditAnnouncement({
+        measured: 12,
+        staticCount: 0,
+        staticBytes: 0,
+        totalBytes: 100 * 1024 * 1024
+      })
+    ).toBe('Scanned 12 videos: no still-image videos found.');
+    expect(
+      musicVideoAuditAnnouncement(
+        {
+          measured: 1,
+          staticCount: 1,
+          staticBytes: 5 * 1024 * 1024,
+          totalBytes: 5 * 1024 * 1024
+        },
+        5 * 1024 * 1024
+      )
+    ).toBe('Scanned 1 video: 1 still image found, 5 MB reclaimed.');
+
+    expect(qualityListAnnouncement(0, 0)).toBe('No tracks in this bucket.');
+    expect(qualityListAnnouncement(1, 1)).toBe('1 track.');
+    expect(qualityListAnnouncement(12, 12)).toBe('12 tracks.');
+    expect(qualityListAnnouncement(300, 450)).toBe('Showing 300 of 450 tracks.');
+
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: true,
+        anythingInWindow: false
+      })
+    ).toBe('Nothing went wrong in this range.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 5,
+        problemCount: 0,
+        problemsOnly: false,
+        anythingInWindow: true
+      })
+    ).toBe('Nothing in the categories you picked.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: false,
+        anythingInWindow: false
+      })
+    ).toBe('Nothing happened in this range.');
+    expect(
+      historySummaryAnnouncement({
+        count: 4,
+        totalEvents: 10,
+        problemCount: 2,
+        problemsOnly: false,
+        anythingInWindow: true
+      })
+    ).toBe('10 events, 2 need a look.');
+    expect(
+      historySummaryAnnouncement({
+        count: 1,
+        totalEvents: 1,
+        problemCount: 1,
+        problemsOnly: true,
+        anythingInWindow: true
+      })
+    ).toBe('1 event.');
+  });
+
+  it('removes role="status" from VideoOsd overlays and routes volume, skip, and state through throttled liveAnnouncer channels', () => {
+    const osdSrc = readSrc('lib/components/file-browser/VideoOsd.svelte');
+    expect(osdSrc).not.toContain('role="status"');
+    expect(osdSrc).toContain("channel: 'video-osd-volume'");
+    expect(osdSrc).toContain("channel: 'video-osd-skip'");
+    expect(osdSrc).toContain("channel: 'video-osd-state'");
+    expect(osdSrc).toContain('videoVolumeAnnouncement(volume.level)');
+    expect(osdSrc).toContain('videoSkipAnnouncement(skip.total)');
+
+    const { body } = render(VideoOsd, {
+      props: {
+        volume: { level: 0.8, key: 1 },
+        skip: { total: -10, key: 2 },
+        holding: true,
+        loading: true,
+        resumedAt: null,
+        onStartOver: () => {}
+      }
+    });
+    expect(body).not.toContain('role="status"');
+    expect(body).toContain('80%');
+    expect(body).toContain('10 seconds');
+  });
+
+  it('wires VideoWatchTab, LyricsPanel, share page, and StorageBreakdownDialog through liveAnnouncer', () => {
+    const watchTab = readSrc('lib/components/file-browser/VideoWatchTab.svelte');
+    expect(watchTab).toContain('videoClipEndedAnnouncement()');
+    expect(watchTab).toContain("channel: 'video-clip-ended'");
+
+    const lyricsPanel = readSrc('lib/components/file-browser/LyricsPanel.svelte');
+    expect(lyricsPanel).toContain("channel: 'lyrics-load'");
+    expect(lyricsPanel).toContain("channel: 'lyrics-error'");
+    expect(lyricsPanel).toContain("politeness: 'assertive'");
+    expect(lyricsPanel).toContain("channel: 'lyrics-recheck'");
+
+    const sharePage = readSrc('routes/share/[token]/+page.svelte');
+    expect(sharePage).toContain("channel: 'share-lyrics-load'");
+    expect(sharePage).toContain("channel: 'share-lyrics-error'");
+    expect(sharePage).toContain("politeness: 'assertive'");
+
+    const storageDialog = readSrc('lib/components/v2/StorageBreakdownDialog.svelte');
+    expect(storageDialog).toContain("channel: 'storage-breakdown-status'");
+    expect(storageDialog).toContain("channel: 'storage-breakdown-error'");
+    expect(storageDialog).toContain("politeness: 'assertive'");
+  });
+
+  it('wires quality, background work, grader trial, directory tree, QualityList, and HistoryV2 announcements', () => {
+    const qualityPage = readSrc('routes/(app)/quality/+page.svelte');
+    expect(qualityPage).toContain('<GradingNotices');
+
+    const gradingNotices = readSrc('lib/components/quality/GradingNotices.svelte');
+    expect(gradingNotices).toContain('qualityGradingErrorAnnouncement(gradingError)');
+    expect(gradingNotices).toContain("channel: 'quality-grading-error'");
+    expect(gradingNotices).toContain('role="alert"');
+    expect(gradingNotices).toContain('aria-live="off"');
+
+    const bgWork = readSrc('lib/components/background-work/BackgroundWorkSection.svelte');
+    expect(bgWork).toContain("channel: 'background-work-error'");
+    expect(bgWork).toContain("politeness: 'assertive'");
+    expect(bgWork).toContain('role="alert"');
+    expect(bgWork).toContain('aria-live="off"');
+
+    const graderTrial = readSrc('routes/(app)/grader-trial/+page.svelte');
+    expect(graderTrial).toContain('<LoadErrorState');
+    expect(graderTrial).toContain('announceChannel="grader-trial-error"');
+    expect(graderTrial).toContain('onRetry={load}');
+
+    const dirRow = readSrc('lib/components/directories/DirectoryTreeRow.svelte');
+    expect(dirRow).toContain('`directory-files-${node.path}`');
+    expect(dirRow).toContain('`directory-files-error-${node.path}`');
+    expect(dirRow).toContain("politeness: 'polite'");
+    expect(dirRow).toContain("politeness: 'assertive'");
+
+    const qualityList = readSrc('lib/components/quality/QualityList.svelte');
+    expect(qualityList).toContain('qualityListAnnouncement(songs.length, total)');
+    expect(qualityList).toContain("channel: 'quality-list-status'");
+
+    const historyV2 = readSrc('lib/components/v2/HistoryV2.svelte');
+    expect(historyV2).toContain('historySummaryAnnouncement(');
+    expect(historyV2).toContain("channel: 'history-status'");
+  });
+
+  it('wires inline action feedback in NowPlayingInfo, MusicVideoAuditCard, YouTubeCookiesCard, SettingsV2, and PeopleCard', () => {
+    const nowPlaying = readSrc('lib/components/file-browser/now-playing/NowPlayingInfo.svelte');
+    expect(nowPlaying).toContain("channel: 'now-playing-copy'");
+    expect(nowPlaying).toContain("channel: 'now-playing-grade'");
+    expect(nowPlaying).toContain("channel: 'now-playing-enrich'");
+    expect(nowPlaying).toContain("channel: 'now-playing-upgrade'");
+    expect(nowPlaying).toContain("channel: 'now-playing-reset'");
+
+    const auditCard = readSrc('lib/components/settings/MusicVideoAuditCard.svelte');
+    expect(auditCard).toContain('musicVideoAuditAnnouncement(audit)');
+    expect(auditCard).toContain("channel: 'music-video-audit'");
+    expect(auditCard).toContain("channel: 'music-video-audit-error'");
+    expect(auditCard).toContain('<StatusLine tone="error" role={null}>');
+
+    const ytCookies = readSrc('lib/components/settings/YouTubeCookiesCard.svelte');
+    expect(ytCookies).toContain("channel: 'youtube-cookies'");
+    expect(ytCookies).toContain("channel: 'youtube-cookies-error'");
+    expect(ytCookies).toContain('<StatusLine tone="error" role={null}>');
+    expect(ytCookies).toContain('<StatusLine tone="success" role={null}>');
+
+    const settingsV2 = readSrc('lib/components/v2/SettingsV2.svelte');
+    expect(settingsV2).toContain("channel: 'settings-copy'");
+    expect(settingsV2).toContain("channel: 'settings-status'");
+    expect(settingsV2).not.toContain('<p class="sr-only" role="status">{liveMessage}</p>');
+
+    const peopleCard = readSrc('lib/components/settings/PeopleCard.svelte');
+    expect(peopleCard).toContain("channel: 'people-copy'");
+    expect(peopleCard).toContain("channel: 'people-loading'");
+  });
+
+  it('makes chat message items programmatically focusable with focus-visible styling and wires quote jump announcements', () => {
+    const chatThread = readSrc('lib/components/chat/ChatThread.svelte');
+    expect(chatThread).toMatch(
+      /<li[\s\S]*?id=\{messageElementId\(message\.id\)\}[\s\S]*?tabindex="-1"/
+    );
+    expect(chatThread).toContain('focus-visible:ring-ring');
+    expect(chatThread).toContain('focus-visible:ring-2');
+    expect(chatThread).toContain('focus-visible:outline-hidden');
+    expect(chatThread).toContain('createShowMessage(');
+    expect(chatThread).toContain('liveAnnouncer.announce(message, options)');
+  });
+});

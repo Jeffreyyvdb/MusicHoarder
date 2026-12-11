@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
@@ -40,6 +42,52 @@ public class StagedSourceReleaseServiceTests
         Assert.Equal(SourcePath, row.SourcePath);                 // the string identity survives
         Assert.Equal(DestinationPath, row.ReadableAudioPath);
         Assert.Equal(1, tracker.Get().Released);
+    }
+
+    [Fact]
+    public async Task Release_KeepsAFileAnotherLibrarysSongPlaysFrom()
+    {
+        var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
+        await using var db = NewDb();
+        var theirs = Built(destination: "/dest/unused.flac");
+        theirs.OwnerUserId = Tests.Auth.TestUsers.FriendId;
+        theirs.ResetLibraryBuild();
+        db.Songs.AddRange(Built(), theirs);
+        await db.SaveChangesAsync();
+        var (service, _) = Create(db, fs);
+
+        var result = await service.ReleaseAsync(WellKnownUsers.OwnerId);
+
+        Assert.Equal((0, 1), (result.Released, result.Raced));
+        Assert.True(fs.File.Exists(SourcePath));
+        Assert.All(
+            await db.Songs.IgnoreQueryFilters().AsNoTracking().ToListAsync(),
+            row => Assert.Null(row.SourceReleasedAtUtc));
+    }
+
+    [Fact]
+    public async Task Release_KeepsAFileBackedByAnActiveAudioAsset()
+    {
+        var fs = Fs((SourcePath, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
+        await using var db = NewDb();
+        db.Songs.Add(Built());
+        db.AudioAssets.Add(new AudioAsset
+        {
+            Sha256 = new string('a', 64),
+            StoragePath = SourcePath,
+            SizeBytes = 12,
+            Container = "flac",
+            CreatedAtUtc = DateTime.UtcNow,
+            LastReferencedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        var (service, _) = Create(db, fs);
+
+        var result = await service.ReleaseAsync(WellKnownUsers.OwnerId);
+
+        Assert.Equal((0, 1), (result.Released, result.Raced));
+        Assert.True(fs.File.Exists(SourcePath));
+        Assert.Null((await db.Songs.IgnoreQueryFilters().AsNoTracking().SingleAsync()).SourceReleasedAtUtc);
     }
 
     [Fact]
@@ -368,6 +416,131 @@ public class StagedSourceReleaseServiceTests
         Assert.Equal("completed", tracker.Get().Status);
     }
 
+    [Fact]
+    public async Task Release_VerifiesPageWithBoundedParallelism()
+    {
+        const int trackCount = 8;
+        var files = new List<(string Path, string Content)>();
+        await using var db = NewDb();
+        for (var i = 0; i < trackCount; i++)
+        {
+            var src = $"/downloads/track-{i}.flac";
+            var dst = $"/dest/Artist/Album/{i:D2} - Track.flac";
+            files.Add((src, "audio-bytes-1"));
+            files.Add((dst, "audio-bytes-1"));
+            db.Songs.Add(Built(source: src, destination: dst));
+        }
+        await db.SaveChangesAsync();
+
+        var active = 0;
+        var maxActive = 0;
+        var probe = new AsyncFakeProbe(async (_, ct) =>
+        {
+            var now = Interlocked.Increment(ref active);
+            int prev;
+            do { prev = maxActive; } while (now > prev && Interlocked.CompareExchange(ref maxActive, now, prev) != prev);
+            try
+            {
+                await Task.Delay(50, ct);
+                return new AudioProbeResult(180_000);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        });
+        var fs = Fs([.. files]);
+        var (service, _) = Create(db, fs, probe);
+
+        var result = await service.ReleaseAsync(WellKnownUsers.OwnerId);
+
+        Assert.Equal(trackCount, result.Released);
+        Assert.InRange(maxActive, 2, StagedSourceReleaseService.MaxVerificationConcurrency);
+    }
+
+    [Fact]
+    public async Task Release_CancelsPromptly_DuringActiveProbes()
+    {
+        var fs = Fs(
+            ("/downloads/a.flac", "audio-bytes-1"), ("/dest/A/A/01.flac", "audio-bytes-1"),
+            ("/downloads/b.flac", "audio-bytes-1"), ("/dest/B/B/02.flac", "audio-bytes-1"));
+        await using var db = NewDb();
+        db.Songs.Add(Built(source: "/downloads/a.flac", destination: "/dest/A/A/01.flac"));
+        db.Songs.Add(Built(source: "/downloads/b.flac", destination: "/dest/B/B/02.flac"));
+        await db.SaveChangesAsync();
+
+        var probeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new AsyncFakeProbe(async (_, ct) =>
+        {
+            probeStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return new AudioProbeResult(180_000);
+        });
+        var (service, _) = Create(db, fs, probe);
+        using var cts = new CancellationTokenSource();
+
+        var releaseTask = service.ReleaseAsync(WellKnownUsers.OwnerId, cts.Token);
+        await probeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var sw = Stopwatch.StartNew();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => releaseTask);
+        sw.Stop();
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"Expected prompt cancellation, took {sw.Elapsed}");
+        Assert.True(fs.File.Exists("/downloads/a.flac"));
+        Assert.True(fs.File.Exists("/downloads/b.flac"));
+    }
+
+    [Fact]
+    public async Task Release_ReleasesAudioAssetRegistryClaim_BeforeFileDeleteAndPruneEmptyParents()
+    {
+        const string nested = "/downloads/Artist/Album/track.flac";
+        var inner = Fs((nested, "audio-bytes-1"), (DestinationPath, "audio-bytes-1"));
+        var enteredFileDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enteredPruneDir = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowFileDelete = new ManualResetEventSlim(false);
+        using var allowPruneDir = new ManualResetEventSlim(false);
+        var fs = new PausingDeleteFileSystem(inner, enteredFileDelete, allowFileDelete, enteredPruneDir, allowPruneDir);
+
+        await using var db = NewDb();
+        db.Songs.Add(Built(source: nested));
+        await db.SaveChangesAsync();
+        var (service, _) = Create(db, fs);
+
+        var releaseTask = service.ReleaseAsync(WellKnownUsers.OwnerId);
+        try
+        {
+            // Pause inside File.Delete: another caller must be able to acquire AudioAssetRegistry.ClaimAsync.
+            await enteredFileDelete.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using (var claimCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            using (await AudioAssetRegistry.ClaimAsync(claimCts.Token))
+            {
+                // Acquired while File.Delete is actively executing.
+            }
+            allowFileDelete.Set();
+
+            // Pause inside PruneEmptyParents (Directory.Delete): ClaimAsync must still be acquirable.
+            await enteredPruneDir.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using (var claimCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            using (await AudioAssetRegistry.ClaimAsync(claimCts.Token))
+            {
+                // Acquired while PruneEmptyParents is actively executing.
+            }
+            allowPruneDir.Set();
+
+            var result = await releaseTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, result.Released);
+            Assert.False(inner.File.Exists(nested));
+            Assert.False(inner.Directory.Exists("/downloads/Artist/Album"));
+        }
+        finally
+        {
+            allowFileDelete.Set();
+            allowPruneDir.Set();
+        }
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private static SongMetadata Built(
@@ -447,7 +620,13 @@ public class StagedSourceReleaseServiceTests
 
     private sealed class FakeProbe(Func<string, AudioProbeResult?> probe) : IAudioFileProbe
     {
-        public AudioProbeResult? Probe(string path) => probe(path);
+        public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
+            => Task.FromResult(probe(path));
+    }
+
+    private sealed class AsyncFakeProbe(Func<string, CancellationToken, Task<AudioProbeResult?>> probe) : IAudioFileProbe
+    {
+        public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default) => probe(path, ct);
     }
 
     private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
@@ -474,6 +653,52 @@ public class StagedSourceReleaseServiceTests
         private sealed class DeleteThrowingFile(MockFileSystem inner) : MockFile(inner)
         {
             public override void Delete(string path) => throw new IOException("simulated locked file");
+        }
+    }
+
+    /// <summary>Pauses inside File.Delete and Directory.Delete so tests can prove ClaimAsync is not held.</summary>
+    private sealed class PausingDeleteFileSystem(
+        MockFileSystem inner,
+        TaskCompletionSource enteredFileDelete,
+        ManualResetEventSlim allowFileDelete,
+        TaskCompletionSource enteredPruneDir,
+        ManualResetEventSlim allowPruneDir) : IFileSystem
+    {
+        public IFile File { get; } = new PausingFile(inner, enteredFileDelete, allowFileDelete);
+        public IDirectory Directory { get; } = new PausingDirectory(inner, enteredPruneDir, allowPruneDir);
+        public IFileInfoFactory FileInfo => inner.FileInfo;
+        public IFileStreamFactory FileStream => inner.FileStream;
+        public IPath Path => inner.Path;
+        public IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
+        public IDriveInfoFactory DriveInfo => inner.DriveInfo;
+        public IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
+        public IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
+        public IRandomAccess RandomAccess => inner.RandomAccess;
+
+        private sealed class PausingFile(
+            MockFileSystem inner,
+            TaskCompletionSource entered,
+            ManualResetEventSlim allow) : MockFile(inner)
+        {
+            public override void Delete(string path)
+            {
+                entered.TrySetResult();
+                allow.Wait(TimeSpan.FromSeconds(5));
+                base.Delete(path);
+            }
+        }
+
+        private sealed class PausingDirectory(
+            MockFileSystem inner,
+            TaskCompletionSource entered,
+            ManualResetEventSlim allow) : MockDirectory(inner, string.Empty)
+        {
+            public override void Delete(string path)
+            {
+                entered.TrySetResult();
+                allow.Wait(TimeSpan.FromSeconds(5));
+                base.Delete(path);
+            }
         }
     }
 }

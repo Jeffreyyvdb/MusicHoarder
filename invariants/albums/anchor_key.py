@@ -9,7 +9,8 @@ key compares exactly like the pair (effective disc, effective track) compared le
 The bounded cross-check against the real method is
 AlbumIdentityInvariantTests.The_anchor_key_orders_tracks_by_disc_then_track_with_missing_numbers_last.
 """
-from z3 import BitVec, BitVecVal, If, Or, And, Not, Solver, SignExt, ZeroExt, unsat
+
+from z3 import And, BitVec, BitVecVal, If, Not, Or, SignExt, Solver, ZeroExt, unsat
 
 INT_MAX = BitVecVal(2**31 - 1, 32)
 
@@ -31,7 +32,10 @@ k1, k2 = key(d1, t1), key(d2, t2)
 for name, claim in [
     ("key < key  <=>  lexicographic <", (k1 < k2) == lex_less),
     ("key == key <=>  lexicographic ==", (k1 == k2) == lex_equal),
-    ("a numbered anchor sorts before a missing one", Not(And(d1 > 0, t1 > 0, d1 == d2, t2 <= 0, t1 != INT_MAX, k1 >= k2))),
+    (
+        "a numbered anchor sorts before a missing one",
+        Not(And(d1 > 0, t1 > 0, d1 == d2, t2 <= 0, t1 != INT_MAX, k1 >= k2)),
+    ),
 ]:
     s = Solver()
     s.add(Not(claim))

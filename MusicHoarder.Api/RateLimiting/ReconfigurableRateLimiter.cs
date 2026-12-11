@@ -22,7 +22,7 @@ namespace MusicHoarder.Api.RateLimiting;
 /// </summary>
 public sealed class ReconfigurableRateLimiter
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private TokenBucketRateLimiter? _limiter;
     private int _permitsPerPeriod = -1;
     private TimeSpan _period = TimeSpan.Zero;

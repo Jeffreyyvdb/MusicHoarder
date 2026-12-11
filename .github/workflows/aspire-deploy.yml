@@ -37,7 +37,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 # Edge builds queue rather than overlap (GitHub keeps only the newest pending run, so a burst of
 # merges deploys once at the end). A release build has its own group and never waits on them.
@@ -49,16 +48,23 @@ jobs:
   push:
     name: aspire do push → GHCR
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     outputs:
       kind: ${{ steps.tag.outputs.kind }}
       mh_version: ${{ steps.tag.outputs.mh_version }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A release builds its own tag, not whatever main has moved on to since it was cut.
           ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
           # Tags, so an edge build can name the release it follows (git describe).
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Image tag and version
         id: tag
@@ -68,33 +74,33 @@ jobs:
           set -euo pipefail
           if [ -n "${VERSION:-}" ]; then
             version="${VERSION#v}"   # tolerate a leading v: v1.4.2 -> 1.4.2
-            echo "kind=release" >> "$GITHUB_OUTPUT"
-            echo "image_tag=${version}" >> "$GITHUB_OUTPUT"
-            echo "mh_version=${version}" >> "$GITHUB_OUTPUT"
+            {
+              echo "kind=release"
+              echo "image_tag=${version}"
+              echo "mh_version=${version}"
+            } >> "$GITHUB_OUTPUT"
           else
             # A pre-release of the last release: /api/version shows what is running. A release is often
             # tagged on a commit already running here as `<previous>-edge`, so the update check asks
             # GitHub whether this commit holds the latest release rather than trusting the number.
             last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
-            echo "kind=edge" >> "$GITHUB_OUTPUT"
-            echo "image_tag=edge" >> "$GITHUB_OUTPUT"
-            # The `g` keeps the identifier alphanumeric: a short SHA that is all digits with a
-            # leading zero (about 1 commit in 270) is not valid SemVer, and restore then fails.
-            echo "mh_version=${last#v}-edge.g${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            {
+              echo "kind=edge"
+              echo "image_tag=edge"
+              # The `g` keeps the identifier alphanumeric: a short SHA that is all digits with a
+              # leading zero (about 1 commit in 270) is not valid SemVer, and restore then fails.
+              echo "mh_version=${last#v}-edge.g${GITHUB_SHA::7}"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
+        uses: ./.github/actions/setup-dotnet-cached
 
-      - name: Install Aspire CLI
-        run: |
-          curl -sSL https://aspire.dev/install.sh | bash
-          echo "$HOME/.aspire/bin" >> "$GITHUB_PATH"
+      - name: Restore .NET tools (Aspire CLI)
+        run: dotnet tool restore
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4.8.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -109,12 +115,44 @@ jobs:
       # one kind of cache the default builder can both write and read. APT_REFRESH changes once
       # a week, which is when the apt layer is reinstalled, so its packages are never older.
       - name: Build & push API base image
+        id: api_base
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
         run: |
-          IMG=ghcr.io/jeffreyyvdb/musichoarder/api-base:latest
+          set -euo pipefail
+          NAME="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/api-base"
+          IMG="${NAME}:${IMAGE_TAG}"
           docker build -f Dockerfile.api-base \
-            --cache-from "$IMG" --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --cache-from "${NAME}:edge" --cache-from "${NAME}:latest" \
+            --build-arg BUILDKIT_INLINE_CACHE=1 \
             --build-arg APT_REFRESH="$(date -u +%G-W%V)" \
             -t "$IMG" .
+          docker push "$IMG"
+          digest=$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Failed to resolve manifest digest for $IMG (got '$digest')"; exit 1; }
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attest API base image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.api_base.outputs.name }}
+          subject-digest: ${{ steps.api_base.outputs.digest }}
+          push-to-registry: true
+
+      # `aspire do push` builds frontend/Dockerfile with a plain `docker buildx build` on the default
+      # builder, which starts empty on a runner. Every deploy then gave the apk and node_modules
+      # layers new digests, ~190 MB that the host pulled and kept as a dangling image even when no
+      # dependency changed. Building the same Dockerfile here first, from the previous run's inline
+      # cache, leaves those layers in the local cache, where Aspire's build finds them: its image is
+      # this one, and only the app layer changes per commit.
+      - name: Warm frontend layer cache
+        run: |
+          set -euo pipefail
+          IMG="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/frontend:buildcache"
+          docker buildx build -f frontend/Dockerfile --platform linux/amd64 \
+            --cache-from "$IMG" --build-arg BUILDKIT_INLINE_CACHE=1 \
+            -t "$IMG" frontend
           docker push "$IMG"
 
       # The AppHost models config as parameters; the pipeline resolves them before the push even
@@ -127,6 +165,9 @@ jobs:
           MH_VERSION: ${{ steps.tag.outputs.mh_version }}
           # The tag the AppHost pushes (WithRemoteImageTag): `edge` or the release's X.Y.Z.
           MH_IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          # Pin the SDK container base image to the exact api-base digest built and attested above
+          # (MSBuild reads $(MH_API_BASE_IMAGE) — see MusicHoarder.Api.csproj).
+          MH_API_BASE_IMAGE: ${{ steps.api_base.outputs.name }}@${{ steps.api_base.outputs.digest }}
           Parameters__source-directory: /music/source
           Parameters__destination-directory: /music/destination
           Parameters__acoustid-api-key: ""
@@ -142,19 +183,27 @@ jobs:
           Parameters__demo-user-email: "demo@example.com"
           Parameters__resend-api-key: ""
           Parameters__resend-from-address: "noreply@example.com"
-        run: aspire do push --non-interactive
+        run: dotnet tool run aspire -- 'do' push --non-interactive
 
       # Extra tags pointing at the manifest just pushed (no rebuild). Edge: :sha-<commit>, so any
-      # deployed commit can be pinned or rolled back to. Release: :X.Y, :X and :latest.
+      # deployed commit can be pinned or rolled back to. Release: :X.Y, :X and :latest (plus
+      # api-base:latest).
       - name: Tag images
+        id: images
         env:
           KIND: ${{ steps.tag.outputs.kind }}
           IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          API_BASE_NAME: ${{ steps.api_base.outputs.name }}
+          API_BASE_DIGEST: ${{ steps.api_base.outputs.digest }}
         run: |
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           for name in api frontend; do
             img="ghcr.io/${owner}/musichoarder/${name}"
+            digest=$(docker buildx imagetools inspect "${img}:${IMAGE_TAG}" --format '{{.Manifest.Digest}}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Failed to resolve manifest digest for ${img}:${IMAGE_TAG} (got '$digest')"; exit 1; }
+            echo "${name}_name=${img}" >> "$GITHUB_OUTPUT"
+            echo "${name}_digest=${digest}" >> "$GITHUB_OUTPUT"
             if [ "$KIND" = release ]; then
               version="$IMAGE_TAG"         # 1.4.2
               major="${version%%.*}"       # 1
@@ -163,9 +212,27 @@ jobs:
             else
               tags=(-t "${img}:sha-${GITHUB_SHA}")
             fi
-            docker buildx imagetools create "${tags[@]}" "${img}:${IMAGE_TAG}"
-            echo "Tagged ${img}:${IMAGE_TAG} -> ${tags[*]}"
+            docker buildx imagetools create "${tags[@]}" "${img}@${digest}"
+            echo "Tagged ${img}@${digest} -> ${tags[*]}"
           done
+          if [ "$KIND" = release ]; then
+            docker buildx imagetools create -t "${API_BASE_NAME}:latest" "${API_BASE_NAME}@${API_BASE_DIGEST}"
+            echo "Tagged ${API_BASE_NAME}@${API_BASE_DIGEST} -> ${API_BASE_NAME}:latest"
+          fi
+
+      - name: Attest API image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.api_name }}
+          subject-digest: ${{ steps.images.outputs.api_digest }}
+          push-to-registry: true
+
+      - name: Attest frontend image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.frontend_name }}
+          subject-digest: ${{ steps.images.outputs.frontend_digest }}
+          push-to-registry: true
 
   # The spotiflac sidecar keeps its own tags: both stacks pull ${SPOTIFLAC_VERSION:-latest}, and :latest
   # follows main (an edge run points it at main's sidecar), while a release only adds :X.Y.Z so
@@ -176,15 +243,22 @@ jobs:
   sidecar:
     name: spotiflac sidecar → GHCR
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4.8.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -205,15 +279,52 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build and push
+      - name: Setup Python
         if: steps.tree.outputs.exists != 'true'
-        uses: docker/build-push-action@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            sidecars/spotiflac/requirements.txt
+            requirements-python-dev.txt
+
+      - name: Install spotiflac dependencies
+        if: steps.tree.outputs.exists != 'true'
+        run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
+
+      - name: Lint and format check spotiflac (ruff)
+        if: steps.tree.outputs.exists != 'true'
+        run: |
+          ruff check sidecars/spotiflac
+          ruff format --check sidecars/spotiflac
+
+      - name: Type check spotiflac (mypy)
+        if: steps.tree.outputs.exists != 'true'
+        run: mypy sidecars/spotiflac
+
+      - name: Test spotiflac
+        if: steps.tree.outputs.exists != 'true'
+        run: python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+
+      - name: Build and push
+        id: build
+        if: steps.tree.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./sidecars/spotiflac
           push: true
           tags: ${{ steps.tree.outputs.ref }}
           cache-from: type=gha,scope=spotiflac
           cache-to: type=gha,mode=max,scope=spotiflac
+
+      - name: Attest spotiflac image
+        if: steps.tree.outputs.exists != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.tree.outputs.img }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
       - name: Tag
         env:
@@ -234,6 +345,8 @@ jobs:
     # Only edge builds deploy: our instance runs :edge, so retagging a release changes nothing there.
     if: ${{ !cancelled() && needs.push.result == 'success' && needs.push.outputs.kind == 'edge' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
     steps:
       # GHCR doesn't fire push webhooks, so we trigger the redeploy ourselves — here, AFTER the new
       # :edge is in GHCR, so the deploy always pulls the freshly built images (avoids the one-

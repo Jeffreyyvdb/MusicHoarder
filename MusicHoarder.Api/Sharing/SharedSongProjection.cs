@@ -27,24 +27,16 @@ public static class SharedSongProjection
         // Songs row of each grantor (it does not narrow to the granted subset), those songs'
         // SongMusicVideos rows, and the caller's UserSongStates. A fourth read has to be added there.
         //
-        // Materialized rather than projected in SQL: the lyric flags come from the computed
-        // Display* properties, which have no column to translate to. Grantors are disjoint by
+        // Projected in SQL rather than materializing full SongMetadata entities so PostgreSQL never
+        // detoasts unbounded text columns (fingerprints, official/romanized/translated lyrics, tag
+        // snapshots) and never runs an unindexed 7-column COALESCE sort. Grantors are disjoint by
         // construction (ScopeSongs pins every branch to one OwnerUserId), so per-slice queries
         // cannot produce cross-slice duplicates.
-        var bySlice = new List<(LibrarySlice Slice, List<SongMetadata> Rows)>();
+        var bySlice = new List<(LibrarySlice Slice, List<ProjectedSharedSong> Rows)>();
         foreach (var slice in scope.GrantedSlices)
         {
-            var rows = await scope.SongsFor(db, slice)
-                .OrderBy(s => s.Artist ?? "")
-                .ThenBy(s => s.Album ?? "")
-                .ThenBy(s => s.DiscNumber ?? 1)
-                .ThenBy(s => s.TrackNumber ?? 0)
-                .ThenBy(s => s.Title ?? "")
-                .ThenBy(s => s.FileName)
-                // Rows that tie on all of the above would otherwise come in heap order, which any
-                // write to either row can change, including one LibraryChangeStamp ignores.
-                .ThenBy(s => s.Id)
-                .ToListAsync(ct);
+            var rows = await Project(scope.SongsFor(db, slice)).ToListAsync(ct);
+            SortInPlace(rows);
             bySlice.Add((slice, rows));
         }
 
@@ -77,7 +69,7 @@ public static class SharedSongProjection
         {
             foreach (var row in rows)
             {
-                songs.Add(SharedSongRowDto.From(
+                songs.Add(ToDto(
                     row,
                     slice.GrantorUserId,
                     videoSongIds.Contains(row.Id),
@@ -88,5 +80,173 @@ public static class SharedSongProjection
         }
 
         return (songs, grantors);
+    }
+
+    internal static IQueryable<ProjectedSharedSong> Project(IQueryable<SongMetadata> query) =>
+        query.Select(s => new ProjectedSharedSong
+        {
+            Id = s.Id,
+            FileName = s.FileName,
+            Extension = s.Extension,
+            FileSizeBytes = s.FileSizeBytes,
+            Artist = s.Artist,
+            Artists = s.Artists,
+            AlbumArtist = s.AlbumArtist,
+            Album = s.Album,
+            Title = s.Title,
+            Year = s.Year,
+            TrackNumber = s.TrackNumber,
+            DiscNumber = s.DiscNumber,
+            DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
+            DurationMs = s.DurationMs,
+            Bitrate = s.Bitrate,
+            Genre = s.Genre,
+            ReleaseDate = s.ReleaseDate,
+            OriginalReleaseDate = s.OriginalReleaseDate,
+            Label = s.Label,
+            MusicBrainzId = s.MusicBrainzId,
+            MusicBrainzReleaseId = s.MusicBrainzReleaseId,
+            Isrc = s.Isrc,
+            SpotifyId = s.SpotifyId,
+            HasCoverArt = s.HasCoverArt,
+            AcquiredAtUtc = s.AcquiredAtUtc ?? s.IndexedAtUtc,
+            IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done
+                && (!string.IsNullOrWhiteSpace(s.DestinationPath) || s.AudioAssetId != null),
+            LyricsStatus = s.LyricsStatus,
+            IsInstrumental = s.IsInstrumental,
+            PreferredLyricsSource = s.PreferredLyricsSource,
+            HasNonBlankSyncedLyrics = s.HasNonBlankSyncedLyrics,
+            HasNonBlankPlainLyrics = s.HasNonBlankPlainLyrics,
+            // Guarded with HasTranscribedLyrics so PostgreSQL short-circuits and never detoasts
+            // Transcribed* text columns for rows without a stored transcription.
+            // Keep the ternary form so EF Core translates it to SQL CASE WHEN rather than AND.
+#pragma warning disable IDE0075
+            HasNonBlankTranscribedSyncedLyrics = s.HasTranscribedLyrics
+                ? !string.IsNullOrWhiteSpace(s.TranscribedSyncedLyrics)
+                : false,
+            HasNonBlankTranscribedPlainLyrics = s.HasTranscribedLyrics
+                ? !string.IsNullOrWhiteSpace(s.TranscribedPlainLyrics)
+                : false,
+#pragma warning restore IDE0075
+        });
+
+    internal static void SortInPlace(List<ProjectedSharedSong> rows)
+    {
+        // Sort in memory rather than in PostgreSQL: matches GET /songs and GET /api/albums
+        // (InvariantCulture + deterministic Id tie-break, plus DiscNumber ?? 1). Rows that tie on
+        // all metadata keys still get a deterministic order so LibraryChangeStamp stays stable.
+        var names = StringComparer.InvariantCulture;
+        rows.Sort((a, b) =>
+        {
+            var cmp = names.Compare(a.Artist ?? string.Empty, b.Artist ?? string.Empty);
+            if (cmp != 0) return cmp;
+            cmp = names.Compare(a.Album ?? string.Empty, b.Album ?? string.Empty);
+            if (cmp != 0) return cmp;
+            cmp = (a.DiscNumber ?? 1).CompareTo(b.DiscNumber ?? 1);
+            if (cmp != 0) return cmp;
+            cmp = (a.TrackNumber ?? 0).CompareTo(b.TrackNumber ?? 0);
+            if (cmp != 0) return cmp;
+            cmp = names.Compare(a.Title ?? string.Empty, b.Title ?? string.Empty);
+            if (cmp != 0) return cmp;
+            cmp = names.Compare(a.FileName, b.FileName);
+            return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
+        });
+    }
+
+    private static SharedSongRowDto ToDto(
+        ProjectedSharedSong row,
+        Guid sharedByUserId,
+        bool hasMusicVideo,
+        UserSongState? state)
+    {
+        var hasOfficialWords = row.HasNonBlankSyncedLyrics || row.HasNonBlankPlainLyrics;
+        var hasTranscribedWords = row.HasNonBlankTranscribedSyncedLyrics || row.HasNonBlankTranscribedPlainLyrics;
+        var useTranscribed = SongMetadata.ComputeUseTranscribedForDisplay(
+            row.LyricsStatus,
+            hasTranscribedWords,
+            row.PreferredLyricsSource,
+            hasOfficialWords);
+
+        var hasSyncedLyrics = useTranscribed ? row.HasNonBlankTranscribedSyncedLyrics : row.HasNonBlankSyncedLyrics;
+        var hasPlainLyrics = useTranscribed ? row.HasNonBlankTranscribedPlainLyrics : row.HasNonBlankPlainLyrics;
+        var isInstrumental = SongMetadata.ComputeShowsAsInstrumental(
+            row.LyricsStatus,
+            row.IsInstrumental,
+            hasDisplayWords: hasSyncedLyrics || hasPlainLyrics);
+
+        return new SharedSongRowDto
+        {
+            Id = row.Id,
+            FileName = row.FileName,
+            Extension = row.Extension,
+            FileSizeBytes = row.FileSizeBytes,
+            Artist = row.Artist,
+            Artists = row.Artists,
+            AlbumArtist = row.AlbumArtist,
+            Album = row.Album,
+            Title = row.Title,
+            Year = row.Year,
+            TrackNumber = row.TrackNumber,
+            DiscNumber = row.DiscNumber,
+            DurationSeconds = row.DurationSeconds,
+            DurationMs = row.DurationMs,
+            Bitrate = row.Bitrate,
+            Genre = row.Genre,
+            ReleaseDate = row.ReleaseDate,
+            OriginalReleaseDate = row.OriginalReleaseDate,
+            Label = row.Label,
+            MusicBrainzId = row.MusicBrainzId,
+            MusicBrainzReleaseId = row.MusicBrainzReleaseId,
+            Isrc = row.Isrc,
+            SpotifyId = row.SpotifyId,
+            HasCoverArt = row.HasCoverArt,
+            HasSyncedLyrics = hasSyncedLyrics,
+            HasPlainLyrics = hasPlainLyrics,
+            IsInstrumental = isInstrumental,
+            HasMusicVideo = hasMusicVideo,
+            AcquiredAtUtc = row.AcquiredAtUtc,
+            IsBuilt = row.IsBuilt,
+            SharedByUserId = sharedByUserId,
+            LikedAtUtc = state?.LikedAtUtc,
+            PlayCount = state?.PlayCount ?? 0,
+            LastPlayedAtUtc = state?.LastPlayedAtUtc,
+        };
+    }
+
+    internal sealed record ProjectedSharedSong
+    {
+        public required int Id { get; init; }
+        public required string FileName { get; init; }
+        public required string Extension { get; init; }
+        public required long FileSizeBytes { get; init; }
+        public string? Artist { get; init; }
+        public string? Artists { get; init; }
+        public string? AlbumArtist { get; init; }
+        public string? Album { get; init; }
+        public string? Title { get; init; }
+        public int? Year { get; init; }
+        public int? TrackNumber { get; init; }
+        public int? DiscNumber { get; init; }
+        public int? DurationSeconds { get; init; }
+        public int? DurationMs { get; init; }
+        public int? Bitrate { get; init; }
+        public string? Genre { get; init; }
+        public string? ReleaseDate { get; init; }
+        public string? OriginalReleaseDate { get; init; }
+        public string? Label { get; init; }
+        public string? MusicBrainzId { get; init; }
+        public string? MusicBrainzReleaseId { get; init; }
+        public string? Isrc { get; init; }
+        public string? SpotifyId { get; init; }
+        public bool HasCoverArt { get; init; }
+        public DateTime AcquiredAtUtc { get; init; }
+        public bool IsBuilt { get; init; }
+        public LyricsStatus LyricsStatus { get; init; }
+        public bool? IsInstrumental { get; init; }
+        public PreferredLyricsSource PreferredLyricsSource { get; init; }
+        public bool HasNonBlankSyncedLyrics { get; init; }
+        public bool HasNonBlankPlainLyrics { get; init; }
+        public bool HasNonBlankTranscribedSyncedLyrics { get; init; }
+        public bool HasNonBlankTranscribedPlainLyrics { get; init; }
     }
 }

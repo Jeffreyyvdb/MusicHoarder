@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { poll } from '#lib/poll.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { refreshAll } from '$app/navigation';
@@ -11,6 +12,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PurgeStatusBanner, {
     purgeAnnouncement
@@ -21,10 +23,17 @@
   } from '#lib/components/settings/StagedSourceReleaseBanner.svelte';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
   import PeopleCard from '#lib/components/settings/PeopleCard.svelte';
+  import ProviderModulesPanel from '#lib/components/settings/ProviderModulesPanel.svelte';
+  import { countEnabledProviders } from '#lib/components/settings/provider-order.ts';
   import YouTubeCookiesCard from '#lib/components/settings/YouTubeCookiesCard.svelte';
+  import InstanceSettingsCard from '#lib/components/settings/InstanceSettingsCard.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
+  import { featuresStore } from '#lib/stores/features.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
   import {
@@ -45,12 +54,21 @@
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
+    clearPushAskDismissed,
+    disablePush,
+    enablePush,
+    pushState,
+    pushUnblockHint,
+    type PushState
+  } from '#lib/push/web-push.ts';
+  import {
     fetchSpotifyCredentials,
     saveSpotifyCredentials,
     fetchSpotifyStatus,
     fetchSpotifyConnectUrl,
     disconnectSpotify,
     fetchSettings,
+    fetchProviderModules,
     updateSettings,
     purgeAll,
     purgePostFingerprint,
@@ -64,6 +82,7 @@
     deletePasskey,
     syncPasskeysWithPasswordManager,
     updateDisplayName,
+    sendTestPush,
     sync,
     soulseek,
     type AccountView,
@@ -75,29 +94,33 @@
     type StagedSourceReleasePreview,
     type StagedSourceReleaseSnapshot,
     type SettingsResponse,
-    type SettingsProvidersView,
-    type SettingsQualityGradingView,
+    type ProviderCategoryDto,
+    type ProviderModuleDto,
     type SpotifyCredentialsResponse,
     type SpotifyStatusResponse
   } from '#lib/api-client.ts';
   import { signOutAndReset } from '#lib/auth/sign-out.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { formatDate, formatFileSize } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
   import {
+    BellOff,
     Check,
-    CircleAlert,
     CircleArrowUp,
     CircleCheck,
     Copy,
+    FlaskConical,
     FolderInput,
     FolderOutput,
     KeyRound,
     Loader2,
     Plus,
     Radar,
+    Share,
     Trash2,
+    TrendingUp,
     Users
   } from '@lucide/svelte';
 
@@ -114,7 +137,9 @@
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
   const demo = $derived(isDemo(user));
-  const version = $derived(page.data.appVersion as string | null | undefined);
+  const version = $derived(
+    appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
+  );
 
   const visible = $derived(visibleSections(user));
   // Two panes need room for both. Below this width the section column would be narrower than a
@@ -253,11 +278,17 @@
   let nameDraft = $state('');
   let isSavingName = $state(false);
   let nameError = $state<string | null>(null);
+  let nameRowRef = $state<HTMLElement | null>(null);
 
   function startEditName() {
     nameDraft = user?.displayName ?? '';
     nameError = null;
     isEditingName = true;
+  }
+
+  function closeEditName() {
+    isEditingName = false;
+    void tick().then(() => nameRowRef?.focus());
   }
 
   async function handleSaveName() {
@@ -266,7 +297,7 @@
     nameError = null;
     try {
       await updateDisplayName(nameDraft.trim() || null);
-      isEditingName = false;
+      closeEditName();
       // Passkeys carry the account's display name; let the password manager show the new one.
       void syncPasskeysWithPasswordManager();
       // Session user lives in page.data — re-run the layout load so the account button and
@@ -292,6 +323,73 @@
   let passkeySupported = $state(false);
   // In the app shell passkeys are off (see isPasskeySupported); say so instead of blaming a browser.
   const inApp = isNativeShell();
+  const unblockHint = pushUnblockHint(inApp);
+
+  // ── push notifications (per account on this device) ────────────────────────────
+  let pushStatus = $state<PushState | null>(null);
+  let pushWorking = $state(false);
+  let pushTesting = $state(false);
+
+  $effect(() => {
+    if (section !== 'account' || !user || demo) return;
+    let cancelled = false;
+    void pushState(user.id).then((s) => {
+      if (!cancelled) pushStatus = s;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  async function handlePushToggle(next: boolean) {
+    if (!user || pushWorking) return;
+    const userId = user.id;
+    pushWorking = true;
+    try {
+      if (next) {
+        // Called directly inside the change handler so iOS Safari accepts the user gesture.
+        const result = await enablePush(userId);
+        pushStatus = result;
+        if (result === 'on') {
+          clearPushAskDismissed(userId);
+          toast.success('Notifications are on');
+        } else if (result === 'denied') {
+          toast.error(`Notifications are blocked. ${unblockHint}`);
+        } else if (result === 'unavailable') {
+          toast.error('Notifications are turned off.');
+        }
+      } else {
+        await disablePush(userId);
+        pushStatus = 'off';
+        toast.success('Notifications are off on this device');
+      }
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : next
+            ? 'Could not turn on notifications.'
+            : 'Could not turn off notifications.'
+      );
+    } finally {
+      pushWorking = false;
+    }
+  }
+
+  async function handleTestPush() {
+    if (pushTesting) return;
+    pushTesting = true;
+    try {
+      const result = await sendTestPush();
+      if (result.delivered === 0)
+        toast.error('No device of yours is set up for notifications yet.');
+      else toast.success('Test notification sent');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not send a test notification.');
+    } finally {
+      pushTesting = false;
+    }
+  }
   let platform = $state<PasskeyPlatform>('other');
   let passkeys = $state<PasskeyView[]>([]);
   let passkeysLoading = $state(false);
@@ -402,8 +500,8 @@
   // a retry) rather than showing "Not set" paths and switches that are disabled for no reason.
   let settingsFailed = $state(false);
   let loadAttempt = $state(0);
-  let providers = $state<SettingsProvidersView | null>(null);
-  let qualityGrading = $state<SettingsQualityGradingView | null>(null);
+  let providerCategories = $state<ProviderCategoryDto[] | null>(null);
+  let providersFailed = $state(false);
 
   // Spotify credential form state
   let clientId = $state('');
@@ -540,7 +638,7 @@
     void (async () => {
       isLoading = true;
       try {
-        const [creds, status, purge, settingsResp, staged] = await Promise.all([
+        const [creds, status, purge, settingsResp, staged, providerCatalog] = await Promise.all([
           fetchSpotifyCredentials().catch(
             () => ({ clientId: null, hasClientSecret: false }) as SpotifyCredentialsResponse
           ),
@@ -549,12 +647,14 @@
               ({
                 connected: false,
                 hasCredentials: false,
-                tokenExpired: false
+                tokenExpired: false,
+                canSaveLikes: false
               }) as SpotifyStatusResponse
           ),
           fetchPurgeStatus().catch(() => null),
           fetchSettings().catch(() => null),
-          fetchStagedSourceStatus().catch(() => null)
+          fetchStagedSourceStatus().catch(() => null),
+          fetchProviderModules().catch(() => null)
         ]);
         if (cancelled) return;
         savedCredentials = creds;
@@ -563,10 +663,12 @@
         if (purge) purgeSnapshot = purge;
         if (staged) stagedSnapshot = staged;
         settingsFailed = settingsResp === null;
+        providersFailed = providerCatalog === null;
+        if (providerCatalog) {
+          providerCategories = providerCatalog.categories;
+        }
         if (settingsResp) {
           settings = settingsResp;
-          providers = { ...settingsResp.providers };
-          qualityGrading = { ...settingsResp.qualityGrading };
           if (settingsResp.downloads.enabled) void refreshStagedPreview();
         }
       } finally {
@@ -657,6 +759,7 @@
       saveResult = { success: true, message: 'Spotify credentials saved.' };
       savedCredentials = { clientId: clientId.trim(), hasClientSecret: true };
       clientSecret = '';
+      void refreshProviderModules();
     } catch (err) {
       saveResult = {
         success: false,
@@ -718,31 +821,53 @@
   // on the server's value rather than the first flip's (optimistic.ts).
   const commitSetting = createOptimisticCommitter<boolean>();
 
-  type ProviderKey = keyof SettingsProvidersView;
-  // Writes in flight per switch (a count: a second flip must not clear the first one's spinner).
-  let providersSaving = $state<Partial<Record<ProviderKey, number>>>({});
-  let providersError = $state<string | null>(null);
-
-  async function toggleProvider(key: ProviderKey, value: boolean) {
-    if (!providers) return;
-    providersError = null;
-    providersSaving = { ...providersSaving, [key]: (providersSaving[key] ?? 0) + 1 };
-    const err = await commitSetting(`provider:${key}`, {
-      read: () => providers?.[key] ?? false,
-      write: (v) => {
-        if (providers) providers = { ...providers, [key]: v };
-      },
-      next: value,
-      save: async () => {
-        await inOrder(() => updateSettings({ providers: { [key]: value } }));
-      }
-    });
-    if (err) providersError = err instanceof Error ? err.message : 'Failed to save providers.';
-    providersSaving = { ...providersSaving, [key]: (providersSaving[key] ?? 1) - 1 };
+  async function refreshProviderModules() {
+    try {
+      const catalog = await fetchProviderModules();
+      providerCategories = catalog.categories;
+      providersFailed = false;
+    } catch {
+      // Leave existing provider state in place on transient error.
+    }
   }
 
-  let gradingSaving = $state(0);
-  let gradingError = $state<string | null>(null);
+  function syncSettingsForModule(mod: ProviderModuleDto) {
+    featuresStore.syncFromProviderModule(mod.id, mod.enabled, mod.ready);
+    if (!settings) return;
+    const enrichmentKeys = {
+      'enrichment:acoustid': 'acoustId',
+      'enrichment:musicbrainz': 'musicBrainzWeb',
+      'enrichment:spotify': 'spotifyApi',
+      'enrichment:tracker': 'tracker',
+      'enrichment:deezer': 'deezer',
+      'enrichment:apple-music': 'appleMusic'
+    } as const;
+    for (const [id, key] of Object.entries(enrichmentKeys)) {
+      if (mod.id === id) {
+        settings = { ...settings, providers: { ...settings.providers, [key]: mod.enabled } };
+        return;
+      }
+    }
+    if (mod.id === 'lyrics:ai-transcription') {
+      settings = {
+        ...settings,
+        lyricsTranscription: {
+          ...settings.lyricsTranscription,
+          enabled: mod.enabled && mod.ready
+        }
+      };
+    } else if (mod.id === 'lyrics:ai-translation') {
+      settings = {
+        ...settings,
+        lyricsTranslation: { enabled: mod.enabled && mod.ready }
+      };
+    } else if (mod.id === 'ai-grading:chat') {
+      settings = {
+        ...settings,
+        qualityGrading: { ...settings.qualityGrading, enabled: mod.enabled }
+      };
+    }
+  }
 
   let autoSyncSaving = $state(0);
   let autoSyncError = $state<string | null>(null);
@@ -805,33 +930,21 @@
     videoAutoSaving -= 1;
   }
 
-  async function toggleQualityGrading(value: boolean) {
-    if (!qualityGrading) return;
-    gradingError = null;
-    gradingSaving += 1;
-    const err = await commitSetting('qualityGrading', {
-      read: () => qualityGrading?.enabled ?? false,
-      write: (v) => {
-        if (qualityGrading) qualityGrading = { ...qualityGrading, enabled: v };
-      },
-      next: value,
-      save: async () => {
-        await inOrder(() => updateSettings({ qualityGrading: { enabled: value } }));
-      }
-    });
-    if (err) {
-      gradingError = err instanceof Error ? err.message : 'Failed to save the AI grading setting.';
-    }
-    gradingSaving -= 1;
-  }
-
   // A failed copy says so (plain-http LAN hosts have no async clipboard); the text is selectable.
   async function copyRedirectUri() {
     if (!(await copyText(redirectUri))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'settings-copy'
+      });
       return;
     }
     redirectCopied = true;
+    liveAnnouncer.announce('Redirect URI copied.', {
+      politeness: 'polite',
+      channel: 'settings-copy'
+    });
     setTimeout(() => (redirectCopied = false), 2000);
   }
 
@@ -842,76 +955,26 @@
   async function copyUpdateCommand() {
     if (!(await copyText(UPDATE_CMD))) {
       toast.error(COPY_FAILED_MESSAGE);
+      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
+        politeness: 'assertive',
+        channel: 'settings-copy'
+      });
       return;
     }
     updateCmdCopied = true;
+    liveAnnouncer.announce('Update command copied.', {
+      politeness: 'polite',
+      channel: 'settings-copy'
+    });
     setTimeout(() => (updateCmdCopied = false), 2000);
   }
 
-  // ── provider catalog (real provider keys) ───────────────────────────────────────
-  // No leading dot: grey for all but Spotify's brand green, it carried nothing and read as a
-  // status light. What a provider needs is said in words on its second line.
-  const PROVIDER_CATALOG: {
-    key: ProviderKey;
-    name: string;
-    desc: string;
-    auth: string;
-  }[] = [
-    {
-      key: 'acoustId',
-      name: 'AcoustID',
-      desc: 'Fingerprint → MusicBrainz recording match',
-      auth: 'Free'
-    },
-    {
-      key: 'spotifyApi',
-      name: 'Spotify API',
-      desc: 'Artist + title catalog search with ISRC verification',
-      auth: 'OAuth'
-    },
-    {
-      key: 'deezer',
-      name: 'Deezer',
-      desc: 'ISRC-first, then artist + title catalog search (no sign-in)',
-      auth: 'Free'
-    },
-    {
-      key: 'appleMusic',
-      name: 'Apple Music',
-      desc: 'iTunes artist + title catalog search (no sign-in)',
-      auth: 'Free'
-    },
-    {
-      key: 'musicBrainzWeb',
-      name: 'MusicBrainz web',
-      desc: 'Direct ISRC / artist+title lookups against MusicBrainz',
-      auth: 'Free'
-    },
-    {
-      key: 'tracker',
-      name: 'Community trackers',
-      desc: 'Juice WRLD unreleased / leak files (best-effort)',
-      auth: 'Community'
-    }
-  ];
-
-  // A provider's second line: what it needs, then what it does. Only Spotify's credentials are
-  // known here (the others are free, or configured on the server), so only Spotify can say it
-  // still needs them — in words, where a coloured dot used to sit.
-  function providerSublabel(p: (typeof PROVIDER_CATALOG)[number]): string {
-    const needsCredentials =
-      p.key === 'spotifyApi' &&
-      savedCredentials != null &&
-      !(savedCredentials.clientId && savedCredentials.hasClientSecret);
-    return `${needsCredentials ? 'Needs credentials (Sources)' : p.auth} · ${p.desc}`;
-  }
-
-  // The trailing value on the Providers row of the list: how many are on.
-  const providersValue = $derived(
-    providers
-      ? `${PROVIDER_CATALOG.filter((p) => providers?.[p.key]).length} of ${PROVIDER_CATALOG.length}`
-      : undefined
-  );
+  // The trailing value on the Providers row of the list: how many runtime modules are enabled.
+  const providersValue = $derived.by(() => {
+    if (!providerCategories) return undefined;
+    const { enabled, total } = countEnabledProviders(providerCategories);
+    return total > 0 ? `${enabled} of ${total}` : undefined;
+  });
 
   // A disclosure's summary line in a section footer: the 18px footnote line plus py-2 is 34px,
   // so a pseudo-element grows the hit area to 44pt without spacing the footer out.
@@ -931,12 +994,8 @@
   }
 
   // ── progress announcements ─────────────────────────────────────────────────────
-  // One polite live region for the page, mounted from the start and outside the {#key} below, so
-  // a section change never re-creates it: a status region inserted already holding its text is
-  // not announced, which is why the banners' own could only ever say how a job ended. Only
-  // changes seen on this visit are spoken — a purge that finished last week, loaded with the
-  // page, is not news.
-  let liveMessage = $state('');
+  // Only changes seen on this visit are spoken — a purge that finished last week, loaded with the
+  // page, is not news. Routed through the root LiveAnnouncer so section switches never recreate it.
   let purgeSeen: string | null = null;
   let stagedSeen: string | null = null;
 
@@ -945,7 +1004,10 @@
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
     if (purgeSeen !== null && status !== purgeSeen && snapshot) {
-      liveMessage = purgeAnnouncement(snapshot) || liveMessage;
+      const msg = purgeAnnouncement(snapshot);
+      if (msg) {
+        liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
+      }
     }
     purgeSeen = status;
   });
@@ -955,7 +1017,10 @@
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
     if (stagedSeen !== null && status !== stagedSeen && snapshot) {
-      liveMessage = releaseAnnouncement(snapshot) || liveMessage;
+      const msg = releaseAnnouncement(snapshot);
+      if (msg) {
+        liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
+      }
     }
     stagedSeen = status;
   });
@@ -969,7 +1034,7 @@
   opts: { disabled?: boolean; busy?: boolean; destructive?: boolean; ariaLabel?: string } = {}
 )}
   <!-- An action in a list: tint text (red for a destructive one), dimmed while unavailable. -->
-  <GroupedList.Row {onclick} disabled={opts.disabled || opts.busy} aria-label={opts.ariaLabel}>
+  <GroupedList.Row {onclick} disabled={opts.disabled} busy={opts.busy} aria-label={opts.ariaLabel}>
     <span
       class="text-body md:text-sm {opts.disabled
         ? 'text-muted-foreground-dim'
@@ -1004,9 +1069,9 @@
     title={label}
   >
     {#if copied}
-      <Check class="text-primary size-4" />
+      <Check class="text-primary size-4" aria-hidden="true" />
     {:else}
-      <Copy class="size-4" />
+      <Copy class="size-4" aria-hidden="true" />
     {/if}
   </Button>
 {/snippet}
@@ -1018,24 +1083,25 @@
     <GroupedList.Section
       footer="The paths, providers and switches here come from this server’s settings. Check that the server is running, then try again."
     >
-      <GroupedList.Row
-        onclick={() => (loadAttempt += 1)}
-        label="Couldn’t load this server’s settings"
-      >
-        {#snippet leading()}
-          <CircleAlert class="text-destructive-text size-[22px]" aria-hidden="true" />
-        {/snippet}
-        {#snippet trailing()}
-          <span class="text-body text-primary md:text-sm">Try again</span>
-        {/snippet}
-      </GroupedList.Row>
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load this server’s settings"
+        retryLabel="Try again"
+        retrying={isLoading}
+        onRetry={() => {
+          if (isLoading) return;
+          isLoading = true;
+          loadAttempt += 1;
+        }}
+      />
     </GroupedList.Section>
   {/if}
 {/snippet}
 
 {#snippet loadingSection()}
   <div class="flex items-center justify-center py-16" role="status" aria-label="Loading">
-    <Loader2 class="text-muted-foreground size-6 animate-spin" />
+    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
   </div>
 {/snippet}
 
@@ -1096,6 +1162,12 @@
     {@render row('output', FolderOutput)}
   </GroupedList.Section>
 
+  {#if canSee('instance')}
+    <GroupedList.Section headingLevel={pane ? undefined : 2} header="Server">
+      {@render row('instance', KeyRound)}
+    </GroupedList.Section>
+  {/if}
+
   {#if canSee('people')}
     <GroupedList.Section headingLevel={pane ? undefined : 2} header="Sharing">
       {@render row('people', Users)}
@@ -1106,6 +1178,7 @@
        the pane list leaves beside the label, which then ran under it. The Updates pane shows it. -->
   <GroupedList.Section>
     {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
+    {@render row('diagnostics', FlaskConical)}
   </GroupedList.Section>
 {/snippet}
 
@@ -1114,37 +1187,38 @@
 {#snippet sourcesSection()}
   {#snippet sourcesFooter()}
     <p>
-      Where MusicHoarder reads raw files — scanned, fingerprinted and enriched, never modified, only
-      copied. fpcalc is the Chromaprint tool used for fingerprinting; it must be on
-      <code class="bg-muted rounded px-1">$PATH</code> or an absolute path.
+      MusicHoarder reads your original audio files from this folder without modifying them, then
+      copies organized tracks into your library. Audio fingerprinting is configured on the server.
     </p>
-    <!-- The how-to is for the one reader who runs the server; everyone else can stop above. -->
-    <details class="mt-1">
-      <summary class={SUMMARY}>How to change these</summary>
-      <p>
-        They are the server's <code class="bg-muted rounded px-1">source-directory</code> and
-        <code class="bg-muted rounded px-1">destination-directory</code> parameters (AppHost user-secrets
-        in development, environment variables in a compose deployment). Edit them and restart the server.
-      </p>
-    </details>
+    <p class="mt-1">
+      These locations are managed by the server administrator and require a server restart to
+      change.
+    </p>
   {/snippet}
 
   <GroupedList.Section headingLevel={2} header="Source directories" footer={sourcesFooter}>
     {@render pathRow('Primary source', settings?.paths.sourceDirectory)}
-    {@render pathRow('fpcalc binary', settings?.paths.fpcalcPath)}
+    {@render pathRow('Audio fingerprinting tool', settings?.paths.fpcalcPath)}
   </GroupedList.Section>
 
   <!-- Spotify (sync source) -->
+  {@const spotifySaveErrorId = saveResult && !saveResult.success ? 'spotify-save-error' : undefined}
+  {@const spotifyErrorId = spotifyError ? 'spotify-error' : undefined}
+  {@const spotifyInvalid = spotifySaveErrorId || spotifyErrorId ? true : undefined}
   {#snippet spotifyFooter()}
     <div class="flex flex-col gap-2">
       {#if saveResult}
-        <StatusLine tone={saveResult.success ? 'success' : 'error'}>{saveResult.message}</StatusLine
-        >
+        <StatusLine id={spotifySaveErrorId} tone={saveResult.success ? 'success' : 'error'}>
+          {saveResult.message}
+        </StatusLine>
       {/if}
       {#if spotifyError}
-        <StatusLine tone="error">{spotifyError}</StatusLine>
+        <StatusLine id={spotifyErrorId} tone="error">{spotifyError}</StatusLine>
       {/if}
       <p>Pulls liked songs, playlists and release metadata. Audio is never streamed.</p>
+      {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
+        <p>Reconnect Spotify so songs you like here can be saved to your Spotify Liked Songs.</p>
+      {/if}
       <!-- Open until Spotify is connected: the steps are what someone setting it up needs. -->
       <details open={!spotifyStatus?.connected}>
         <summary class={SUMMARY}>How to get Spotify API credentials</summary>
@@ -1186,19 +1260,26 @@
       {/snippet}
     </GroupedList.Row>
     <FieldRow label="Client ID" for="client-id">
-      <Input
-        id="client-id"
-        type="text"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck={false}
-        enterkeyhint="next"
-        placeholder="Your Spotify Client ID"
-        bind:value={clientId}
-        oninput={() => (saveResult = null)}
-        disabled={!admin}
-        class="font-mono"
-      />
+      {#snippet control({ describedBy })}
+        <Input
+          id="client-id"
+          type="text"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck={false}
+          enterkeyhint="next"
+          placeholder="Your Spotify Client ID"
+          bind:value={clientId}
+          oninput={() => {
+            saveResult = null;
+            spotifyError = null;
+          }}
+          aria-invalid={spotifyInvalid}
+          aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
+          disabled={!admin}
+          class="font-mono"
+        />
+      {/snippet}
     </FieldRow>
     <FieldRow
       label="Client secret"
@@ -1207,32 +1288,39 @@
         ? 'Already saved — enter a new value to replace it.'
         : undefined}
     >
-      <div class="flex items-center gap-2">
-        <Input
-          id="client-secret"
-          type={showSecret ? 'text' : 'password'}
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck={false}
-          autocomplete="off"
-          placeholder={savedCredentials?.hasClientSecret
-            ? '••••••••••••••••'
-            : 'Your Spotify Client Secret'}
-          bind:value={clientSecret}
-          oninput={() => (saveResult = null)}
-          disabled={!admin}
-          class="min-w-0 flex-1 font-mono"
-        />
-        <Button
-          type="button"
-          variant="gray"
-          class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
-          onclick={() => (showSecret = !showSecret)}
-          aria-pressed={showSecret}
-        >
-          {showSecret ? 'Hide' : 'Show'}
-        </Button>
-      </div>
+      {#snippet control({ describedBy })}
+        <div class="flex items-center gap-2">
+          <Input
+            id="client-secret"
+            type={showSecret ? 'text' : 'password'}
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
+            autocomplete="off"
+            placeholder={savedCredentials?.hasClientSecret
+              ? '••••••••••••••••'
+              : 'Your Spotify Client Secret'}
+            bind:value={clientSecret}
+            oninput={() => {
+              saveResult = null;
+              spotifyError = null;
+            }}
+            aria-invalid={spotifyInvalid}
+            aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
+            disabled={!admin}
+            class="min-w-0 flex-1 font-mono"
+          />
+          <Button
+            type="button"
+            variant="gray"
+            class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+            onclick={() => (showSecret = !showSecret)}
+            aria-pressed={showSecret}
+          >
+            {showSecret ? 'Hide' : 'Show'}
+          </Button>
+        </div>
+      {/snippet}
     </FieldRow>
     <!-- Only from the settings document: before it loads (and for the demo, which cannot read
          it) the fallback would be a made-up loopback address, not this server's. -->
@@ -1261,6 +1349,9 @@
       disabled: !admin || !clientId.trim() || !clientSecret.trim(),
       busy: isSaving
     })}
+    {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
+      {@render actionRow('Reconnect Spotify', handleConnectSpotify, { busy: isConnecting })}
+    {/if}
     {#if spotifyStatus?.connected}
       {@render actionRow('Disconnect Spotify…', () => (disconnectOpen = true), {
         destructive: true
@@ -1307,10 +1398,10 @@
       footer="Read-only: both are configured with server environment variables."
     >
       <GroupedList.Row
-        label="Soulseek (slskd)"
+        label="Soulseek"
         sublabel={soulseekStatus?.configured
           ? soulseekStatus.version
-            ? `slskd ${soulseekStatus.version}`
+            ? `Version ${soulseekStatus.version}`
             : undefined
           : soulseekSyncLoaded && soulseekStatus
             ? 'Searches the Soulseek network for better-quality copies of your tracks.'
@@ -1435,91 +1526,29 @@
 {/snippet}
 
 {#snippet providersSection()}
-  {#snippet providersFooter()}
-    <div class="flex flex-col gap-2">
-      {#if providersError}
-        <StatusLine tone="error">{providersError}</StatusLine>
-      {/if}
-      <p>
-        Queried in parallel during match. A change applies from the next enrichment cycle; songs
-        already attempted keep their per-provider history.
-      </p>
-      <!-- What used to be two "Soon" sections (and a whole Filename rules page), kept as the one
-           line of news it is. -->
-      <p>
-        The auto-accept threshold, single-source minimum and per-provider weights are set in the
-        server’s MusicEnricher configuration; an in-app editor for them is coming, and so are
-        filename rules that turn the parts of a filename into metadata for music public databases
-        don’t track.
-      </p>
-    </div>
-  {/snippet}
-
-  <!-- No section header: it would only repeat the page title. -->
-  <GroupedList.Section footer={providersFooter}>
-    {#each PROVIDER_CATALOG as p (p.key)}
-      {@const sublabel = providerSublabel(p)}
-      {#if demo || settingsFailed}
-        <!-- The demo cannot read the settings document (and it may have failed to load): six
-             switches all off would say every provider is off. -->
-        <GroupedList.Row
-          label={p.name}
-          {sublabel}
-          value={demo ? 'Hidden in the demo' : 'Unavailable'}
-        />
-      {:else}
-        <SwitchRow
-          label={p.name}
-          {sublabel}
-          checked={providers?.[p.key] ?? false}
-          disabled={!providers}
-          busy={(providersSaving[p.key] ?? 0) > 0}
-          onCheckedChange={(v) => void toggleProvider(p.key, v)}
-        />
-      {/if}
-    {/each}
-  </GroupedList.Section>
-
-  <!-- AI quality grading (real toggle) -->
-  {#snippet gradingFooter()}
-    <div class="flex flex-col gap-2">
-      {#if gradingError}
-        <StatusLine tone="error">{gradingError}</StatusLine>
-      {/if}
-      <p>
-        An LLM grades each enrichment result so you can benchmark and debug the algorithm. Turn it
-        off to stop the background grading sweep.
-      </p>
-    </div>
-  {/snippet}
-
-  <GroupedList.Section footer={gradingFooter}>
-    {#if demo || settingsFailed}
-      <GroupedList.Row
-        label="AI quality grading"
-        sublabel="Grades enriched songs in the background and powers the AI quality page."
-        value={demo ? 'Hidden in the demo' : 'Unavailable'}
-      />
-    {:else}
-      <SwitchRow
-        label="AI quality grading"
-        checked={qualityGrading?.enabled ?? false}
-        disabled={!qualityGrading}
-        busy={gradingSaving > 0}
-        onCheckedChange={(v) => void toggleQualityGrading(v)}
-      >
-        {#snippet sublabel()}
-          {#if qualityGrading && !qualityGrading.configured}
-            No API key on the server — also set
-            <code class="bg-muted rounded px-1 font-mono">QUALITY_GRADING_API_KEY</code> for grading to
-            run.
-          {:else}
-            Grades enriched songs in the background and powers the AI quality page.
-          {/if}
-        {/snippet}
-      </SwitchRow>
-    {/if}
-  </GroupedList.Section>
+  <ProviderModulesPanel
+    categories={providerCategories}
+    loading={isLoading && !providerCategories}
+    failed={providersFailed}
+    {admin}
+    {demo}
+    onRetry={() => {
+      if (isLoading) return;
+      isLoading = true;
+      providersFailed = false;
+      loadAttempt += 1;
+    }}
+    onCategoriesChange={(next) => {
+      providerCategories = next;
+    }}
+    onModuleUpdated={syncSettingsForModule}
+    onCategoryReset={(updated) => {
+      for (const mod of updated.providers) syncSettingsForModule(mod);
+    }}
+    onAnnounce={(message) => {
+      liveAnnouncer.announce(message, { politeness: 'polite', channel: 'settings-status' });
+    }}
+  />
 
   <!-- An API too old to report the choice would ignore the switch, so it is not offered there. -->
   {#if admin && settings?.lyricsTranscription.enabled && settings.lyricsTranscription.autoSyncChosen !== undefined}
@@ -1538,7 +1567,11 @@
       </div>
     {/snippet}
 
-    <GroupedList.Section footer={autoSyncFooter}>
+    <GroupedList.Section
+      header="Background lyrics automation"
+      headingLevel={2}
+      footer={autoSyncFooter}
+    >
       <SwitchRow
         label="AI-timed lyrics in the background"
         sublabel="Gives every song without synced lyrics AI-timed ones, a few at a time."
@@ -1553,21 +1586,13 @@
 {#snippet outputSection()}
   {#snippet outputFooter()}
     <p>
-      Where the organised library is written after enrichment and tagging, as
-      <!-- Breaks only after a slash, never inside a {placeholder}. -->
-      <code class="bg-muted rounded px-1 font-mono"
-        >{'{albumartist}/'}<wbr />{'{album}/'}<wbr />{'{track:02} - {title}'}</code
-      >. Set by whoever runs this server; changing it needs a restart. Editable folder and filename
-      templates are coming.
+      Where your organized music library is saved after tracks are matched and tagged, arranged by
+      artist, album, and track number.
     </p>
-    <details class="mt-1">
-      <summary class={SUMMARY}>How to change it</summary>
-      <p>
-        It is the server's <code class="bg-muted rounded px-1">destination-directory</code>
-        parameter (AppHost user-secrets in development, an environment variable in a compose deployment).
-        Edit it and restart the server.
-      </p>
-    </details>
+    <p class="mt-1">
+      This folder is managed by the server administrator and requires a server restart to change.
+      Custom folder and filename layouts are coming.
+    </p>
   {/snippet}
 
   <GroupedList.Section footer={outputFooter}>
@@ -1730,7 +1755,7 @@
     {#snippet profileFooter()}
       <div class="flex flex-col gap-2">
         {#if nameError}
-          <StatusLine tone="error">{nameError}</StatusLine>
+          <StatusLine id="account-name-error" tone="error">{nameError}</StatusLine>
         {/if}
         {#if demo}
           <p>
@@ -1754,43 +1779,52 @@
     <GroupedList.Section footer={profileFooter}>
       {#if isEditingName}
         <FieldRow label="Name" for="account-name">
-          <Input
-            id="account-name"
-            bind:value={nameDraft}
-            placeholder="Account name"
-            maxlength={100}
-            autocomplete="name"
-            enterkeyhint="done"
-            disabled={isSavingName}
-            onkeydown={(e) => {
-              if (isSubmitEnter(e)) void handleSaveName();
-              if (e.key === 'Escape') isEditingName = false;
-            }}
-            {@attach focusOnMount}
-          />
-          <div class="flex justify-end gap-2 pt-1">
-            <Button
-              variant="gray"
-              class="h-11 rounded-full px-5 md:h-8 md:px-3"
-              onclick={() => (isEditingName = false)}
+          {#snippet control({ describedBy })}
+            <Input
+              id="account-name"
+              bind:value={nameDraft}
+              placeholder="Account name"
+              maxlength={100}
+              autocomplete="name"
+              enterkeyhint="done"
               disabled={isSavingName}
-            >
-              Cancel
-            </Button>
-            <Button
-              class="h-11 rounded-full px-5 md:h-8 md:px-3"
-              onclick={handleSaveName}
-              disabled={isSavingName}
-            >
-              {#if isSavingName}
-                <Loader2 class="size-4 animate-spin" />
-              {/if}
-              Save
-            </Button>
-          </div>
+              oninput={() => (nameError = null)}
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={joinDescribedBy(
+                nameError ? 'account-name-error' : undefined,
+                describedBy
+              )}
+              onkeydown={(e) => {
+                if (isSubmitEnter(e)) void handleSaveName();
+                if (e.key === 'Escape') closeEditName();
+              }}
+              {@attach focusOnMount}
+            />
+            <div class="flex justify-end gap-2 pt-1">
+              <Button
+                variant="gray"
+                class="h-11 rounded-full px-5 md:h-8 md:px-3"
+                onclick={closeEditName}
+                disabled={isSavingName}
+              >
+                Cancel
+              </Button>
+              <Button
+                class="h-11 rounded-full px-5 md:h-8 md:px-3"
+                onclick={handleSaveName}
+                busy={isSavingName}
+              >
+                {#if isSavingName}
+                  <Loader2 class="size-4 animate-spin" />
+                {/if}
+                Save
+              </Button>
+            </div>
+          {/snippet}
         </FieldRow>
       {:else if admin}
         <GroupedList.Row
+          bind:ref={nameRowRef}
           label="Name"
           value={user.displayName?.trim() || 'Not set'}
           onclick={startEditName}
@@ -1805,19 +1839,75 @@
 
     <GroupedList.Section
       headingLevel={2}
+      header="Keyboard"
+      footer="Saved in this browser. Space, Escape, arrow keys, and Cmd/Ctrl shortcuts stay on."
+    >
+      <SwitchRow
+        label="Single-key shortcuts"
+        sublabel="Player controls (K, F, I, M), inbox review (⇧A, S, ⇧R), and album view (H)"
+        checked={shortcutPrefs.enabled}
+        onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
+      />
+    </GroupedList.Section>
+
+    {#if !demo && pushStatus && pushStatus !== 'unsupported'}
+      <GroupedList.Section
+        headingLevel={2}
+        header="Notifications"
+        footer="Saved per account on this device."
+      >
+        {#if pushStatus === 'on' || pushStatus === 'off'}
+          <SwitchRow
+            label="Push notifications on this device"
+            sublabel="Messages, shared songs, and new releases"
+            checked={pushStatus === 'on'}
+            busy={pushWorking}
+            disabled={pushWorking}
+            onCheckedChange={handlePushToggle}
+          />
+          {#if pushStatus === 'on'}
+            {@render actionRow('Send a test notification', handleTestPush, {
+              busy: pushTesting
+            })}
+          {/if}
+        {:else if pushStatus === 'denied'}
+          <GroupedList.Row
+            icon={BellOff}
+            label="Notifications are blocked"
+            sublabel={unblockHint}
+          />
+        {:else if pushStatus === 'install'}
+          <GroupedList.Row
+            icon={Share}
+            label="Get notified on this iPhone"
+            sublabel="Add MusicHoarder to your Home Screen (Share → Add to Home Screen), then turn notifications on there."
+          />
+        {:else if pushStatus === 'unavailable'}
+          <GroupedList.Row
+            icon={BellOff}
+            label="Notifications are unavailable"
+            sublabel="Notifications are turned off on this server."
+          />
+        {/if}
+      </GroupedList.Section>
+    {/if}
+
+    <GroupedList.Section
+      headingLevel={2}
       header="Accounts on this device"
       footer="Sign in to each account once, then switch between them without signing out."
     >
       {#if browserAccounts === null}
         {#if accountsFailed}
-          <GroupedList.Row
-            onclick={() => (accountsFailed = false)}
-            label="Couldn’t load the account list"
-          >
-            {#snippet trailing()}
-              <span class="text-body text-primary md:text-sm">Try again</span>
-            {/snippet}
-          </GroupedList.Row>
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn’t load the account list"
+            retryLabel="Try again"
+            onRetry={() => {
+              accountsFailed = false;
+            }}
+          />
         {:else}
           <GroupedList.Row label="Loading accounts…">
             {#snippet trailing()}
@@ -1868,7 +1958,7 @@
       {#snippet passkeysFooter()}
         <div class="flex flex-col gap-2">
           {#if passkeyError}
-            <StatusLine tone="error">{passkeyError}</StatusLine>
+            <StatusLine id="passkey-name-error" tone="error">{passkeyError}</StatusLine>
           {/if}
           <p>
             Sign in with {passkeyUnlockPhrase(platform)} — no email needed. Add one on each device you
@@ -1953,17 +2043,24 @@
             {/each}
           {/if}
           <FieldRow label="New passkey name" for="passkey-name">
-            <Input
-              id="passkey-name"
-              placeholder={defaultPasskeyName(platform)}
-              autocapitalize="words"
-              enterkeyhint="done"
-              bind:value={newPasskeyName}
-              oninput={() => (passkeyError = null)}
-              onkeydown={(e) => {
-                if (isSubmitEnter(e) && !isAddingPasskey) void handleAddPasskey();
-              }}
-            />
+            {#snippet control({ describedBy })}
+              <Input
+                id="passkey-name"
+                placeholder={defaultPasskeyName(platform)}
+                autocapitalize="words"
+                enterkeyhint="done"
+                bind:value={newPasskeyName}
+                oninput={() => (passkeyError = null)}
+                aria-invalid={passkeyError ? true : undefined}
+                aria-describedby={joinDescribedBy(
+                  passkeyError ? 'passkey-name-error' : undefined,
+                  describedBy
+                )}
+                onkeydown={(e) => {
+                  if (isSubmitEnter(e) && !isAddingPasskey) void handleAddPasskey();
+                }}
+              />
+            {/snippet}
           </FieldRow>
           {@render actionRow('Add a passkey', handleAddPasskey, { busy: isAddingPasskey })}
         {/if}
@@ -2058,10 +2155,28 @@
   </GroupedList.Section>
 {/snippet}
 
+{#snippet diagnosticsSection()}
+  <GroupedList.Section>
+    <GroupedList.Row
+      href="/grader-trial"
+      icon={FlaskConical}
+      label="Grader trial"
+      sublabel="Shadow AI grading benchmarks and latency"
+      chevron
+    />
+    <GroupedList.Row
+      href="/performance"
+      icon={TrendingUp}
+      label="Performance"
+      sublabel="Pipeline version snapshots and config diffs"
+      chevron
+    />
+  </GroupedList.Section>
+{/snippet}
+
 <!-- ───────────────────────────────── the page ───────────────────────────────── -->
 
 <div class="bg-background-grouped flex min-h-0 flex-1" bind:clientWidth={pageWidth}>
-  <p class="sr-only" role="status">{liveMessage}</p>
   {#if showPaneList}
     <!-- Desktop: the pane list, like macOS System Settings' sidebar. Its own scroller; its
          header lines up with the nav bar's 48px row and hairline across the split. -->
@@ -2069,7 +2184,7 @@
       aria-label="Settings sections"
       class="border-separator flex w-[212px] shrink-0 flex-col border-r lg:w-[260px]"
     >
-      <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
+      <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:49px]" viewportClass="overscroll-contain">
         <div class="border-separator bg-background-grouped sticky top-0 z-10 shrink-0 border-b">
           <p class="flex h-12 items-center px-4 text-[17px] leading-[22px] font-semibold lg:px-5">
             Settings
@@ -2086,36 +2201,50 @@
        scrolls away and the bar collapses. Keyed on the section and person: stacked (a phone, a
        narrow window) each is a new page and must open at its top, not at the previous page's
        scroll offset. -->
-  {#key `${section}|${person ?? ''}`}
-    <ScrollArea class="min-h-0 min-w-0 flex-1" viewportClass="overscroll-contain">
+  <!-- Keep provider saves and their optimistic state alive while other sections are open. -->
+  <div class="min-h-0 min-w-0 flex-1" class:hidden={section !== 'providers'}>
+    <ScrollArea class="h-full" viewportClass="overscroll-contain">
       <PageToolbarV2 title={barTitle} back={barBack} {largeTitle} grouped />
+      <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
+        {@render settingsFailedSection()}
+        {@render providersSection()}
+      </div>
+    </ScrollArea>
+  </div>
+  {#if section !== 'providers'}
+    {#key `${section}|${person ?? ''}`}
+      <ScrollArea class="min-h-0 min-w-0 flex-1" viewportClass="overscroll-contain">
+        <PageToolbarV2 title={barTitle} back={barBack} {largeTitle} grouped />
 
-      <!-- At md+ the column starts on the nav bar's 28px gutter, so the cards line up under the
+        <!-- At md+ the column starts on the nav bar's 28px gutter, so the cards line up under the
            title (or the Back button) as inset-grouped cells do under an iOS large title. It is
            not centred: in a wide window a centred column drifted hundreds of pixels away from a
            title pinned to the left. -->
-      <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
-        {#if section === null}
-          {@render sectionList(false)}
-        {:else if section === 'account'}
-          {@render accountSection()}
-        {:else if section === 'people'}
-          {@render peopleSection()}
-        {:else if section === 'updates'}
-          {@render updatesSection()}
-        {:else if isLoading}
-          {@render loadingSection()}
-        {:else}
-          {@render settingsFailedSection()}
-          {#if section === 'sources'}
-            {@render sourcesSection()}
-          {:else if section === 'providers'}
-            {@render providersSection()}
-          {:else if section === 'output'}
-            {@render outputSection()}
+        <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
+          {#if section === null}
+            {@render sectionList(false)}
+          {:else if section === 'account'}
+            {@render accountSection()}
+          {:else if section === 'people'}
+            {@render peopleSection()}
+          {:else if section === 'updates'}
+            {@render updatesSection()}
+          {:else if section === 'diagnostics'}
+            {@render diagnosticsSection()}
+          {:else if section === 'instance'}
+            <InstanceSettingsCard />
+          {:else if isLoading}
+            {@render loadingSection()}
+          {:else}
+            {@render settingsFailedSection()}
+            {#if section === 'sources'}
+              {@render sourcesSection()}
+            {:else if section === 'output'}
+              {@render outputSection()}
+            {/if}
           {/if}
-        {/if}
-      </div>
-    </ScrollArea>
-  {/key}
+        </div>
+      </ScrollArea>
+    {/key}
+  {/if}
 </div>

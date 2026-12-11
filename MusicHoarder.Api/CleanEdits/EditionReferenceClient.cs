@@ -3,8 +3,10 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.AppleMusic;
+using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.CleanEdits;
@@ -52,17 +54,13 @@ internal sealed class EditionReferenceClient(
     HttpClient http,
     IOptions<MusicEnricherOptions> options,
     ILogger<EditionReferenceClient> logger,
-    TimeSpan? deezerInterval = null) : IEditionReferenceClient
+    TimeSpan? deezerInterval = null,
+    IProviderRegistry? providerRegistry = null) : IEditionReferenceClient
 {
-    public static HttpClient CreateHttpClient()
-    {
-        var client = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
-        {
-            Timeout = TimeSpan.FromSeconds(20),
-        };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MusicHoarder-EditionCheck");
-        return client;
-    }
+    public static HttpClient CreateHttpClient() =>
+        SingletonHttpClientFactory.Create(
+            timeout: TimeSpan.FromSeconds(20),
+            userAgent: "MusicHoarder-EditionCheck");
     public const double DurationToleranceSeconds = 4;
 
     private static readonly TimeSpan DefaultDeezerInterval = TimeSpan.FromMilliseconds(350);
@@ -92,26 +90,45 @@ internal sealed class EditionReferenceClient(
         if (wanted.Length == 0)
             return new ReferenceLookup([], false);
 
-        try
-        {
-            found.AddRange(await SearchITunesAsync(query, wanted, listed, ct));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            incomplete = true;
-            logger.LogDebug(ex, "iTunes reference lookup failed");
-        }
+        IReadOnlyList<string> orderedProviders = providerRegistry is not null
+            ? await providerRegistry.GetEnabledAsync(
+                ProviderCategory.CleanEditReference,
+                [ProviderModuleIds.CleanEditITunes, ProviderModuleIds.CleanEditDeezer],
+                id => id,
+                ct)
+            : [ProviderModuleIds.CleanEditITunes, ProviderModuleIds.CleanEditDeezer];
 
-        try
+        if (orderedProviders.Count == 0)
+            return new ReferenceLookup([], Incomplete: true);
+
+        foreach (var providerId in orderedProviders)
         {
-            var (deezer, complete) = await SearchDeezerAsync(query, wanted, listed, ct);
-            found.AddRange(deezer);
-            incomplete |= !complete;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            incomplete = true;
-            logger.LogDebug(ex, "Deezer reference lookup failed");
+            if (providerId == ProviderModuleIds.CleanEditITunes)
+            {
+                try
+                {
+                    found.AddRange(await SearchITunesAsync(query, wanted, listed, ct));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    incomplete = true;
+                    logger.LogDebug(ex, "iTunes reference lookup failed");
+                }
+            }
+            else if (providerId == ProviderModuleIds.CleanEditDeezer)
+            {
+                try
+                {
+                    var (deezer, complete) = await SearchDeezerAsync(query, wanted, listed, ct);
+                    found.AddRange(deezer);
+                    incomplete |= !complete;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    incomplete = true;
+                    logger.LogDebug(ex, "Deezer reference lookup failed");
+                }
+            }
         }
 
         return new ReferenceLookup(found, incomplete, listed);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Component, Snippet } from 'svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 
   // The three non-content states every Inbox queue shares, so they cannot drift apart: a
@@ -9,7 +9,7 @@
   // bar — a phone always keeps Back to the Inbox, whatever the queue is doing.
   type Props =
     | { state: 'loading'; label: string; rows?: number; compact: boolean }
-    | { state: 'error'; message: string; onretry: () => void }
+    | { state: 'error'; title?: string; message: string; onretry: () => void | Promise<void> }
     | { state: 'empty'; icon: Component; title: string; children: Snippet };
 
   const props: Props = $props();
@@ -32,12 +32,13 @@
     {/each}
   </div>
 {:else if props.state === 'error'}
-  <div class="flex flex-col items-center gap-4 px-8 py-16 text-center">
-    <p class="text-destructive-text text-body max-w-md md:text-sm">{props.message}</p>
-    <Button class="h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3" onclick={props.onretry}
-      >Retry</Button
-    >
-  </div>
+  <LoadErrorState
+    variant="empty"
+    title={props.title ?? "Couldn't load this queue"}
+    detail={props.message}
+    onRetry={props.onretry}
+    class="py-16"
+  />
 {:else}
   {@const Icon = props.icon}
   <div class="flex flex-col items-center gap-3 px-8 py-16 text-center">
@@ -46,7 +47,13 @@
     >
       <Icon class="size-7 md:size-6" aria-hidden="true" />
     </span>
-    <h2 class="text-headline md:text-[15px]">{props.title}</h2>
+    <h2
+      tabindex="-1"
+      data-queue-empty=""
+      class="text-headline focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-[15px]"
+    >
+      {props.title}
+    </h2>
     <p class="text-subheadline text-muted-foreground max-w-sm text-balance md:text-[12.5px]">
       {@render props.children()}
     </p>

@@ -415,6 +415,33 @@ describe('the queue entry is rejected unless every song is one this app wrote', 
     const standIn = { ...song(1), standIn: true };
     expect(parseSnapshotQueue(entry([standIn]))?.songs).toEqual([standIn]);
   });
+
+  describe('a catalog track', () => {
+    const catalog = {
+      id: -3135556,
+      title: 'Harder, Better, Faster, Stronger',
+      artist: 'Daft Punk',
+      streamUrl: '/api/mh/api/catalog/full/3135556',
+      catalogId: '3135556'
+    };
+
+    it('comes back as one, so a reloaded catalog queue still streams from the catalog', () => {
+      expect(parseSnapshotQueue(entry([song(1), catalog]))?.songs).toEqual([song(1), catalog]);
+    });
+
+    const forged: Array<[string, unknown]> = [
+      ['an id that is not digits', { ...catalog, catalogId: '31a' }],
+      ['an id that is not a string', { ...catalog, catalogId: 3135556 }],
+      ['a player id that is not the catalog id negated', { ...catalog, id: 3135556 }],
+      [
+        'a stream that is not that track\u2019s',
+        { ...catalog, streamUrl: '/api/mh/songs/1/stream' }
+      ]
+    ];
+    for (const [label, song] of forged) {
+      it(`is rejected with ${label}`, () => expect(parseSnapshotQueue(entry([song]))).toBeNull());
+    }
+  });
 });
 
 describe('canAutoResume', () => {

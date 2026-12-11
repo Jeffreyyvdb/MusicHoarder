@@ -7,6 +7,7 @@ using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -58,10 +59,13 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
     private readonly IEnumerable<IEnrichmentProvider> _providers;
     private readonly ILrcLibService _lrcLibService;
     private readonly IGeniusLyricsService _geniusLyricsService;
+    private readonly IAppleMusicLyricsService _appleMusicLyricsService;
     private readonly IOptions<MusicEnricherOptions> _options;
     private readonly IRuntimeSettingsService _runtimeSettings;
     private readonly PipelineMetrics _metrics;
     private readonly ILogger<EnrichmentOrchestrator> _logger;
+    private readonly IProviderRegistry? _providerRegistry;
+    private readonly ILyricsFetcher? _lyricsFetcher;
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _providerSemaphores = new();
 
@@ -70,19 +74,25 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         IEnumerable<IEnrichmentProvider> providers,
         ILrcLibService lrcLibService,
         IGeniusLyricsService geniusLyricsService,
+        IAppleMusicLyricsService appleMusicLyricsService,
         IOptions<MusicEnricherOptions> options,
         IRuntimeSettingsService runtimeSettings,
         PipelineMetrics metrics,
-        ILogger<EnrichmentOrchestrator> logger)
+        ILogger<EnrichmentOrchestrator> logger,
+        IProviderRegistry? providerRegistry = null,
+        ILyricsFetcher? lyricsFetcher = null)
     {
         _scopeFactory = scopeFactory;
         _providers = providers;
         _lrcLibService = lrcLibService;
         _geniusLyricsService = geniusLyricsService;
+        _appleMusicLyricsService = appleMusicLyricsService;
         _options = options;
         _runtimeSettings = runtimeSettings;
         _metrics = metrics;
         _logger = logger;
+        _providerRegistry = providerRegistry;
+        _lyricsFetcher = lyricsFetcher;
 
         InitializeSemaphores(options.Value);
     }
@@ -109,9 +119,16 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return EnrichmentOutcome.Skipped;
         }
 
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        var enabledProviders = GetEnabledProviders(effective);
-        var enabledEnums = BuildEnabledEnums(effective);
+        // A quality upgrade's download is scanned as a provisional row that the merge sweep verifies and
+        // then hard-deletes; enriching it would only write rows for a song about to vanish.
+        if (await dbContext.UpgradeRequests.IgnoreQueryFilters().HoldProvisionalAsync(song, ct))
+        {
+            _logger.LogDebug("Skipping enrichment for quality-upgrade provisional song {SongId}", songId);
+            return EnrichmentOutcome.Skipped;
+        }
+
+        var enabledProviders = await GetEnabledProvidersAsync(ct).ConfigureAwait(false);
+        var enabledEnums = BuildEnabledEnums(enabledProviders);
 
         if (enabledProviders.Count == 0)
         {
@@ -134,39 +151,25 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         // identity. Independence is the whole point of consensus — so two providers now only share an
         // MBID/ISRC when each arrived at it on its own.
         var applicableProviders = ApplicableProviders(enabledProviders, song).ToList();
-        foreach (var (provider, providerEnum) in applicableProviders)
+        var providersToRun = new List<(IEnrichmentProvider Provider, EnrichmentProvider Enum)>(applicableProviders.Count);
+        foreach (var candidate in applicableProviders)
         {
-            if (existingAttempts.TryGetValue(providerEnum, out var existing))
-            {
-                // Matched candidates are kept; re-running won't improve them.
-                if (existing.Status == ProviderAttemptStatus.Matched)
-                    continue;
+            if (ShouldSkipProvider(existingAttempts, candidate.Enum))
+                continue;
 
-                // Terminal NoMatch/Failed are retried once their cooldown elapses (catalogs grow).
-                if (existing.Status is ProviderAttemptStatus.NoMatch or ProviderAttemptStatus.Failed)
-                {
-                    if (existing.NextRetryAfterUtc is null || existing.NextRetryAfterUtc > DateTime.UtcNow)
-                        continue;
-                }
+            providersToRun.Add(candidate);
+        }
 
-                if (existing.Status == ProviderAttemptStatus.RateLimited
-                    && existing.RetryAfterUtc > DateTime.UtcNow)
-                    continue;
-            }
-
+        if (providersToRun.Count > 0)
+        {
             anyProviderActed = true;
             song.RecordEnrichmentAttempt();
 
-            var semaphore = GetProviderSemaphore(provider.Name);
-            await semaphore.WaitAsync(ct);
-            try
-            {
-                await PersistProviderOutcomeAsync(provider, providerEnum, song, existingAttempts, ct);
-            }
-            finally
-            {
-                semaphore.Release();
-            }
+            var results = await Task.WhenAll(
+                providersToRun.Select(p => RunProviderLookupAsync(p.Provider, p.Enum, song, ct)));
+
+            foreach (var result in results)
+                RecordProviderOutcome(result, song, existingAttempts);
         }
 
         var now = DateTime.UtcNow;
@@ -231,7 +234,12 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
 
         var matched = ApplyConsensus(song, consensus, dbContext);
-        await dbContext.SaveChangesAsync(ct);
+        if (!await dbContext.TrySaveUnlessSongsDeletedAsync([song.Id], ct))
+        {
+            // Deleted while its providers ran (an upgrade merge removing its provisional row).
+            _logger.LogDebug("Song {SongId} was deleted during enrichment; dropping its result", song.Id);
+            return EnrichmentOutcome.Skipped;
+        }
 
         if (song.EnrichmentStatus != statusBefore && TerminalOutcomeTag(song.EnrichmentStatus) is { } outcome)
             _metrics.RecordTerminal(outcome);
@@ -364,15 +372,15 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
     public async Task<IReadOnlySet<EnrichmentProvider>> GetEnabledProviderEnumsAsync(CancellationToken ct = default)
     {
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        return BuildEnabledEnums(effective);
+        var enabledProviders = await GetEnabledProvidersAsync(ct).ConfigureAwait(false);
+        return BuildEnabledEnums(enabledProviders);
     }
 
     public async Task<IReadOnlySet<EnrichmentProvider>> GetApplicableProvidersAsync(
         SongMetadata song, CancellationToken ct = default)
     {
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        return ApplicableProviders(GetEnabledProviders(effective), song).Select(p => p.Enum).ToHashSet();
+        var enabledProviders = await GetEnabledProvidersAsync(ct).ConfigureAwait(false);
+        return ApplicableProviders(enabledProviders, song).Select(p => p.Enum).ToHashSet();
     }
 
     private static IEnumerable<(IEnrichmentProvider Provider, EnrichmentProvider Enum)> ApplicableProviders(
@@ -385,45 +393,99 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private IReadOnlySet<EnrichmentProvider> BuildEnabledEnums(EffectiveSettings effective)
+    private static IReadOnlySet<EnrichmentProvider> BuildEnabledEnums(IEnumerable<IEnrichmentProvider> enabledProviders)
     {
         var set = new HashSet<EnrichmentProvider>();
-        foreach (var p in _providers)
+        foreach (var p in enabledProviders)
         {
-            if (!IsProviderEnabled(p, effective)) continue;
             var e = MapProviderName(p.Name);
             if (e is not null) set.Add(e.Value);
         }
         return set;
     }
 
+    private sealed record ProviderLookupResult(
+        IEnrichmentProvider Provider,
+        EnrichmentProvider ProviderEnum,
+        ProviderOutcome? Outcome,
+        Exception? Exception);
+
+    private static bool ShouldSkipProvider(
+        Dictionary<EnrichmentProvider, SongProviderAttempt> existingAttempts,
+        EnrichmentProvider providerEnum)
+    {
+        if (!existingAttempts.TryGetValue(providerEnum, out var existing))
+            return false;
+
+        // Matched candidates are kept; re-running won't improve them.
+        if (existing.Status == ProviderAttemptStatus.Matched)
+            return true;
+
+        // Terminal NoMatch/Failed are retried once their cooldown elapses (catalogs grow).
+        if (existing.Status is ProviderAttemptStatus.NoMatch or ProviderAttemptStatus.Failed)
+        {
+            if (existing.NextRetryAfterUtc is null || existing.NextRetryAfterUtc > DateTime.UtcNow)
+                return true;
+        }
+
+        if (existing.Status == ProviderAttemptStatus.RateLimited
+            && existing.RetryAfterUtc > DateTime.UtcNow)
+            return true;
+
+        return false;
+    }
+
     /// <summary>
-    /// Runs a provider and records its attempt. Does NOT mutate the song's row — the row
-    /// decision is deferred to <see cref="ConsensusEvaluator"/>. A <see cref="ProviderMatched"/>
-    /// is always stored as a <see cref="ProviderAttemptStatus.Matched"/> attempt with its
-    /// candidate JSON (the candidate's own RecommendedStatus is preserved in the JSON for the
-    /// evaluator to weigh).
+    /// Runs a single provider lookup under its per-provider semaphore without mutating
+    /// <see cref="SongMetadata.ProviderAttempts"/> or <c>existingAttempts</c>. Non-cancellation
+    /// exceptions are captured in the returned result so sibling providers can complete.
     /// </summary>
-    private async Task PersistProviderOutcomeAsync(
+    private async Task<ProviderLookupResult> RunProviderLookupAsync(
         IEnrichmentProvider provider,
         EnrichmentProvider providerEnum,
         SongMetadata song,
-        Dictionary<EnrichmentProvider, SongProviderAttempt> existingAttempts,
         CancellationToken ct)
     {
-        // The term the provider searched, for the review timeline (what was queried + click-through).
-        var searchQuery = ProviderSearchQuery.For(providerEnum, song, _options.Value.SourceDirectory);
-
-        ProviderOutcome outcome;
+        var semaphore = GetProviderSemaphore(provider.Name);
+        await semaphore.WaitAsync(ct);
         try
         {
-            outcome = await provider.TryEnrichAsync(song, ct);
+            var outcome = await provider.TryEnrichAsync(song, ct);
+            return new ProviderLookupResult(provider, providerEnum, outcome, Exception: null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception ex)
+        {
+            return new ProviderLookupResult(provider, providerEnum, Outcome: null, Exception: ex);
+        }
+        finally
+        {
+            semaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// Records a completed provider lookup onto <paramref name="song"/> on the single orchestrator
+    /// continuation. Does NOT mutate the song's metadata fields — the row decision is deferred to
+    /// <see cref="ConsensusEvaluator"/>. A <see cref="ProviderMatched"/> is always stored as a
+    /// <see cref="ProviderAttemptStatus.Matched"/> attempt with its candidate JSON (the candidate's
+    /// own RecommendedStatus is preserved in the JSON for the evaluator to weigh).
+    /// </summary>
+    private void RecordProviderOutcome(
+        ProviderLookupResult lookup,
+        SongMetadata song,
+        Dictionary<EnrichmentProvider, SongProviderAttempt> existingAttempts)
+    {
+        var provider = lookup.Provider;
+        var providerEnum = lookup.ProviderEnum;
+
+        // The term the provider searched, for the review timeline (what was queried + click-through).
+        var searchQuery = ProviderSearchQuery.For(providerEnum, song, _options.Value.SourceDirectory);
+
+        if (lookup.Exception is { } ex)
         {
             _logger.LogWarning(ex, "Provider {Provider} threw for {Track} (SongId={SongId})",
                 provider.Name, song.TrackLabel, song.Id);
@@ -434,7 +496,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return;
         }
 
-        switch (outcome)
+        switch (lookup.Outcome)
         {
             case ProviderRateLimited rl:
                 _logger.LogInformation("Provider {Provider} rate-limited for {Track} (SongId={SongId}), retry after {Delay}s",
@@ -528,8 +590,16 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         };
     }
 
-    private IReadOnlyList<IEnrichmentProvider> GetEnabledProviders(EffectiveSettings effective)
+    private async Task<IReadOnlyList<IEnrichmentProvider>> GetEnabledProvidersAsync(CancellationToken ct)
     {
+        if (_providerRegistry is not null)
+        {
+            return await _providerRegistry
+                .GetEnabledAsync(ProviderCategory.Enrichment, _providers, p => p.ModuleId, ct)
+                .ConfigureAwait(false);
+        }
+
+        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
         return _providers
             .Where(p => IsProviderEnabled(p, effective))
             .OrderBy(p => p.Priority)
@@ -620,17 +690,24 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private async Task<LyricsResult?> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
+    private async Task<LyricsFetchOutcome> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
     {
-        var lrcLib = await _lrcLibService.FetchLyricsAsync(song, ct);
-        var lrcLibHasAnswer = lrcLib is not null
-            && (lrcLib.IsInstrumental
-                || !string.IsNullOrWhiteSpace(lrcLib.SyncedLyrics)
-                || !string.IsNullOrWhiteSpace(lrcLib.PlainLyrics));
-        if (lrcLibHasAnswer || !songHasNoLyrics || !_options.Value.EnableGeniusLyrics)
-            return lrcLib;
+        if (_lyricsFetcher is not null)
+            return await _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
 
-        return await _geniusLyricsService.FetchLyricsAsync(song, ct) ?? lrcLib;
+        var registry = _providerRegistry ?? new StaticProviderRegistry()
+            .Register(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, 100, true)
+            .Register(ProviderModuleIds.LyricsAppleMusic, ProviderCategory.Lyrics, 200, _options.Value.EnableAppleMusicLyrics)
+            .Register(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, 300, _options.Value.EnableGeniusLyrics);
+
+        var fetcher = new LyricsFetcher(
+            [
+                new LrcLibLyricsProvider(_lrcLibService),
+                new AppleMusicLyricsProvider(_appleMusicLyricsService),
+                new GeniusLyricsProvider(_geniusLyricsService),
+            ],
+            registry);
+        return await fetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
     }
 
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>
@@ -644,11 +721,12 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             return false;
         }
 
-        LyricsResult? result = null;
+        var attemptedAt = DateTime.UtcNow;
+        LyricsFetchOutcome? outcome = null;
         Exception? failure = null;
         try
         {
-            result = await FetchFromSourcesAsync(song, songHasNoLyrics: true, ct);
+            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics: true, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -658,6 +736,15 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         {
             failure = ex;
         }
+
+        if (failure is null && outcome is { Skipped: true })
+        {
+            _logger.LogDebug("Skipping lyrics fetch for {Track} (SongId={SongId}): all lyrics providers are disabled",
+                song.TrackLabel, song.Id);
+            return false;
+        }
+
+        var result = outcome?.Result;
 
         // The lookup takes seconds, in which "Sync with AI" may have stored words it found itself, so the
         // answer is applied to the song as it is now.
@@ -694,7 +781,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
                 _logger.LogInformation("Lyrics: fetched ({Kind}) for {Track} (SongId={SongId})", kind, song.TrackLabel, song.Id);
             }
 
-            RecordLyricsAttempt(song);
+            RecordLyricsAttempt(song, attemptedAt);
 
             // Re-tagged in this same save, before the rebuild interceptor sees the lyrics change, so the
             // destination path the re-tag keeps is the real one.
@@ -722,11 +809,12 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (!force && song.LyricsNextRecheckAfterUtc > DateTime.UtcNow)
             return false;
 
-        LyricsResult? result = null;
+        var attemptedAt = DateTime.UtcNow;
+        LyricsFetchOutcome? outcome = null;
         try
         {
             var songHasNoLyrics = string.IsNullOrWhiteSpace(song.SyncedLyrics) && string.IsNullOrWhiteSpace(song.PlainLyrics);
-            result = await FetchFromSourcesAsync(song, songHasNoLyrics, ct);
+            outcome = await FetchFromSourcesAsync(song, songHasNoLyrics, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -738,6 +826,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             // recorded, which pushes the next re-check out by one rung of the backoff.
             _logger.LogWarning(ex, "Lyrics re-check failed for {Track} (SongId={SongId})", song.TrackLabel, song.Id);
         }
+
+        if (outcome is { Skipped: true })
+            return false;
+
+        var result = outcome?.Result;
 
         // The lookup takes seconds, in which the AI sync may have saved the song (an instrumental mark, a
         // transcription), so the answer is applied to the song as it is now.
@@ -765,7 +858,7 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
                     song.TrackLabel, song.Id, kind, song.LyricsFetchAttempts + 1);
             }
 
-            RecordLyricsAttempt(song);
+            RecordLyricsAttempt(song, attemptedAt);
 
             if (improved && wasBuilt)
                 song.RequeueForRetag();
@@ -774,11 +867,11 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         return improved;
     }
 
-    private void RecordLyricsAttempt(SongMetadata song)
+    private void RecordLyricsAttempt(SongMetadata song, DateTime attemptedAt)
     {
         var opts = _options.Value;
         song.RecordLyricsAttempt(
-            DateTime.UtcNow,
+            attemptedAt,
             opts.LyricsRecheckCooldownDays,
             opts.LyricsRecheckMaxCooldownDays);
     }

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Format, lint and typecheck the frontend files this push changes, in a few seconds, so the
-# common failures show up before CI. CI still runs everything; this only fails earlier.
-# Installed by `bun install` in frontend/ (the `prepare` script sets core.hooksPath).
+# Run fast, path-scoped local checks (compose drift, affected .NET builds & formatting, frontend
+# format/lint/typecheck, perf/ and mobile/ TypeScript checks, Python lint/format/typecheck, shell
+# scripts, and GitHub Actions workflow permissions/timeouts/pinning/lint) before pushing so common
+# failures show up before CI. CI still runs everything; this only fails earlier.
+# Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
+# mobile/, or perf/, or manually via `bash scripts/install-git-hooks.sh`.
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -25,56 +28,309 @@ while read -r _ local_sha _ remote_sha; do
     base=$remote_sha
   fi
   mapfile -t -O "${#changed[@]}" changed < <(
-    git diff --name-only --diff-filter=ACMR "$base" "$local_sha" -- 'frontend/*'
+    git diff --name-only "$base" "$local_sha"
   )
 done
 
-frontend=()
-for file in "${changed[@]}"; do
-  [[ -f $root/$file ]] && frontend+=("${file#frontend/}")
-done
-((${#frontend[@]})) || exit 0
+((${#changed[@]})) || exit 0
 
-cd "$root/frontend"
-[[ -x node_modules/.bin/oxfmt ]] || { echo "pre-push: run 'bun install' in frontend/ first" >&2; exit 1; }
-mapfile -t code < <(printf '%s\n' "${frontend[@]}" | grep -E '\.(ts|js|mjs|svelte)$' || true)
-mapfile -t svelte < <(printf '%s\n' "${code[@]}" | grep -E '\.svelte$' || true)
+declare -A seen_paths=()
+declare -A dotnet_targets=()
+check_compose_drift=0
+check_action_pinning=0
+check_dockerfile_pinning=0
+check_workflow_permissions=0
+check_workflow_timeouts=0
+check_perf_typecheck=0
+check_mobile_typecheck=0
+cs_sln=()
+cs_perf=()
+frontend=()
+frontend_deleted_code=0
+check_all_python=0
+python_files=()
+shell_scripts=()
+workflows=()
+
+add_dotnet_target() {
+  dotnet_targets["$1"]=1
+}
+
+for file in "${changed[@]}"; do
+  [[ -n $file && -z ${seen_paths["$file"]+x} ]] || continue
+  seen_paths["$file"]=1
+
+  case "$file" in
+    MusicHoarder.AppHost/*|docker-compose.yml|scripts/check-aspire-compose-drift.sh)
+      check_compose_drift=1
+      ;;
+  esac
+
+  case "$file" in
+    MusicHoarder.Api/*|MusicHoarder.Api.Tests/*|MusicHoarder.ServiceDefaults/*)
+      add_dotnet_target "MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj"
+      ;;
+    MusicHoarder.AppHost/*)
+      add_dotnet_target "MusicHoarder.AppHost/MusicHoarder.AppHost.csproj"
+      ;;
+    perf/seed/*)
+      add_dotnet_target "perf/seed/MusicHoarder.PerfSeed.csproj"
+      ;;
+    Directory.Build.props|global.json|.editorconfig)
+      add_dotnet_target "MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj"
+      add_dotnet_target "MusicHoarder.AppHost/MusicHoarder.AppHost.csproj"
+      add_dotnet_target "perf/seed/MusicHoarder.PerfSeed.csproj"
+      ;;
+  esac
+
+  if [[ $file == *.cs && -f $root/$file && $file != MusicHoarder.Api/Persistence/Migrations/* ]]; then
+    if [[ $file == perf/seed/* ]]; then
+      cs_perf+=("$file")
+    else
+      cs_sln+=("$file")
+    fi
+  fi
+
+  if [[ $file == frontend/* ]]; then
+    if [[ -f $root/$file ]]; then
+      frontend+=("${file#frontend/}")
+    elif [[ $file =~ \.(ts|js|mjs|svelte)$ ]]; then
+      frontend_deleted_code=1
+    fi
+  fi
+
+  case "$file" in
+    perf/src/*|perf/tsconfig.json|perf/package.json|perf/bun.lock)
+      check_perf_typecheck=1
+      ;;
+    mobile/capacitor.config.ts|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock)
+      check_mobile_typecheck=1
+      ;;
+  esac
+
+  case "$file" in
+    .github/workflows/*|.github/actions/*|scripts/check-action-pinning.sh)
+      check_action_pinning=1
+      ;;
+  esac
+
+  if [[ $file != *.dockerignore ]]; then
+    case "$file" in
+      Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|*.Dockerfile|scripts/check-dockerfile-pinning.sh)
+        check_dockerfile_pinning=1
+        ;;
+    esac
+  fi
+
+  case "$file" in
+    .github/workflows/*.yml|.github/workflows/*.yaml)
+      check_workflow_permissions=1
+      check_workflow_timeouts=1
+      ;;
+    scripts/check-workflow-permissions.sh)
+      check_workflow_permissions=1
+      ;;
+    scripts/check-workflow-timeouts.sh)
+      check_workflow_timeouts=1
+      ;;
+  esac
+
+  if [[ -f $root/$file ]]; then
+    case "$file" in
+      *.py) python_files+=("$file") ;;
+      pyproject.toml) check_all_python=1 ;;
+      *.sh|.githooks/pre-push|.githooks/commit-msg) shell_scripts+=("$file") ;;
+      .github/workflows/*.yml|.github/workflows/*.yaml) workflows+=("$file") ;;
+    esac
+  fi
+done
+
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_perf_typecheck || check_mobile_typecheck || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
-if ! git diff --quiet HEAD -- "${frontend[@]}"; then
-  echo "pre-push: some of these files have uncommitted changes; checking the working tree copies" >&2
-fi
-# tsrs (the TypeScript 7 compiler in Rust) checks every .ts file in under a second. It reads a
-# .svelte import as the `*.svelte` wildcard module, so it cannot see named exports from
-# <script module>: drop exactly that error. Components themselves are typed by svelte-check in
-# CI (`bun run check`), which is too slow for a hook.
-typecheck() {
-  local out
-  out=$(node_modules/.bin/tsrs --noEmit -p tsconfig.json --pretty false 2>&1 || true)
-  out=$(grep -vF "error TS2614: Module '\"*.svelte\"'" <<<"$out" || true)
-  [[ -z $out ]] || { echo "$out"; return 1; }
-}
+frontend_failed=0
+dotnet_format_failed=0
+python_format_failed=0
+
 step() {
   local name=$1; shift
   local start=$EPOCHREALTIME
   if ! "$@"; then
     echo "pre-push: $name failed" >&2
     failed=1
+    return 1
   fi
   printf 'pre-push: %s %.1fs\n' "$name" "$(awk "BEGIN { print $EPOCHREALTIME - $start }")" >&2
 }
 
-mapfile -t formatted < <(printf '%s\n' "${frontend[@]}" | grep -E '\.(ts|js|mjs|svelte|json|css|html|md|yml|yaml)$' || true)
-((${#formatted[@]})) && step format node_modules/.bin/oxfmt --check "${formatted[@]}"
-if ((${#code[@]})); then
-  # Lint and typecheck read .svelte-kit/ (the tsconfig it extends, each route's ./$types).
-  node_modules/.bin/svelte-kit sync >/dev/null
-  step lint node_modules/.bin/oxlint "${code[@]}"
-  ((${#svelte[@]})) && step lint-markup bun oxlint/svelte-markup.mjs "${svelte[@]}"
-  step typecheck typecheck
+if ((check_compose_drift)); then
+  step compose-drift bash "$root/scripts/check-aspire-compose-drift.sh" || true
+fi
+
+if ((${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]})); then
+  if ! command -v dotnet >/dev/null 2>&1; then
+    echo "pre-push: dotnet SDK not found on PATH" >&2
+    failed=1
+  else
+    cd "$root"
+    if ((${#dotnet_targets[@]})); then
+      mapfile -t sorted_dotnet_targets < <(printf '%s\n' "${!dotnet_targets[@]}" | sort)
+      for proj in "${sorted_dotnet_targets[@]}"; do
+        step "dotnet-build ($proj)" dotnet build "$root/$proj" --nologo || true
+      done
+    fi
+    if ((${#cs_sln[@]} || ${#cs_perf[@]})); then
+      if ! git diff --quiet HEAD -- "${cs_sln[@]}" "${cs_perf[@]}"; then
+        echo "pre-push: some of these C# files have uncommitted changes; checking the working tree copies" >&2
+      fi
+      if ((${#cs_sln[@]})); then
+        step dotnet-format dotnet format whitespace MusicHoarder.slnx --verify-no-changes --include "${cs_sln[@]}" || dotnet_format_failed=1
+      fi
+      if ((${#cs_perf[@]})); then
+        step dotnet-format-perf dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes --include "${cs_perf[@]}" || dotnet_format_failed=1
+      fi
+    fi
+  fi
+fi
+
+if ((${#frontend[@]} || frontend_deleted_code)); then
+  cd "$root/frontend"
+  if [[ ! -x node_modules/.bin/oxfmt ]]; then
+    echo "pre-push: run 'bun install' in frontend/ first" >&2
+    failed=1
+    frontend_failed=1
+  else
+    mapfile -t code < <(printf '%s\n' "${frontend[@]}" | grep -E '\.(ts|js|mjs|svelte)$' || true)
+    mapfile -t svelte < <(printf '%s\n' "${code[@]}" | grep -E '\.svelte$' || true)
+
+    if ((${#frontend[@]})) && ! git diff --quiet HEAD -- "${frontend[@]}"; then
+      echo "pre-push: some of these files have uncommitted changes; checking the working tree copies" >&2
+    fi
+
+    # tsrs (the TypeScript 7 compiler in Rust) checks every .ts file in under a second. It reads a
+    # .svelte import as the `*.svelte` wildcard module, so it cannot see named exports from
+    # <script module>: drop exactly that error. Components themselves are typed by svelte-check in
+    # CI (`bun run check`), which is too slow for a hook.
+    typecheck() {
+      local raw filtered status=0
+      raw=$(node_modules/.bin/tsrs --noEmit -p tsconfig.json --pretty false 2>&1) || status=$?
+      filtered=$(grep -vF "error TS2614: Module '\"*.svelte\"'" <<<"$raw" || true)
+      if [[ -n $filtered ]]; then
+        echo "$filtered"
+        return 1
+      fi
+      if ((status != 0)) && ! grep -qF "error TS2614: Module '\"*.svelte\"'" <<<"$raw"; then
+        echo "pre-push: tsrs exited with status $status without output" >&2
+        return "$status"
+      fi
+    }
+
+    mapfile -t formatted < <(printf '%s\n' "${frontend[@]}" | grep -E '\.(ts|js|mjs|svelte|json|css|html|md|yml|yaml)$' || true)
+    if ((${#formatted[@]})); then
+      step format node_modules/.bin/oxfmt --check "${formatted[@]}" || frontend_failed=1
+    fi
+    if ((${#code[@]} || frontend_deleted_code)); then
+      # Lint and typecheck read .svelte-kit/ (the tsconfig it extends, each route's ./$types).
+      node_modules/.bin/svelte-kit sync >/dev/null
+      if ((${#code[@]})); then
+        step lint node_modules/.bin/oxlint "${code[@]}" || frontend_failed=1
+      fi
+      if ((${#svelte[@]})); then
+        step lint-markup bun oxlint/svelte-markup.mjs "${svelte[@]}" || frontend_failed=1
+      fi
+      step typecheck typecheck || frontend_failed=1
+    fi
+  fi
+fi
+
+run_ts_package_check() {
+  local pkg=$1
+  local step_name=$2
+  cd "$root/$pkg"
+  if ! command -v bun >/dev/null 2>&1; then
+    echo "pre-push: bun not found on PATH (run 'bun install' in $pkg/ first)" >&2
+    failed=1
+  elif [[ ! -x node_modules/.bin/tsc ]]; then
+    echo "pre-push: run 'bun install' in $pkg/ first" >&2
+    failed=1
+  else
+    step "$step_name" bun run check || true
+  fi
+}
+
+if ((check_perf_typecheck)); then
+  run_ts_package_check perf perf-typecheck
+fi
+
+if ((check_mobile_typecheck)); then
+  run_ts_package_check mobile mobile-typecheck
+fi
+
+cd "$root"
+if ((${#python_files[@]} || check_all_python)); then
+  if ((check_all_python)); then
+    py_targets=("sidecars/spotiflac" "invariants" "tools/yetracker-import")
+  else
+    py_targets=("${python_files[@]}")
+  fi
+  if ((${#python_files[@]})) && ! git diff --quiet HEAD -- "${python_files[@]}"; then
+    echo "pre-push: some of these Python files have uncommitted changes; checking the working tree copies" >&2
+  fi
+  if command -v ruff >/dev/null 2>&1; then
+    step ruff-check ruff check "${py_targets[@]}" || true
+    step ruff-format ruff format --check "${py_targets[@]}" || python_format_failed=1
+  else
+    echo "pre-push: ruff not found on PATH; skipping Python lint/format (CI will run it)" >&2
+  fi
+  if command -v mypy >/dev/null 2>&1; then
+    step mypy mypy "${py_targets[@]}" || true
+  else
+    echo "pre-push: mypy not found on PATH; skipping Python type check (CI will run it)" >&2
+  fi
+fi
+
+if ((${#shell_scripts[@]})); then
+  if command -v shellcheck >/dev/null 2>&1; then
+    step shellcheck shellcheck --severity=style "${shell_scripts[@]}" || true
+  else
+    echo "pre-push: shellcheck not found on PATH; skipping shell script lint (CI will run it)" >&2
+  fi
+fi
+
+if ((check_action_pinning)); then
+  step action-pinning bash "$root/scripts/check-action-pinning.sh" || true
+fi
+
+if ((check_dockerfile_pinning)); then
+  step dockerfile-pinning bash "$root/scripts/check-dockerfile-pinning.sh" || true
+fi
+
+if ((check_workflow_permissions)); then
+  step workflow-permissions bash "$root/scripts/check-workflow-permissions.sh" || true
+fi
+
+if ((check_workflow_timeouts)); then
+  step workflow-timeouts bash "$root/scripts/check-workflow-timeouts.sh" || true
+fi
+
+if ((${#workflows[@]})); then
+  if command -v actionlint >/dev/null 2>&1; then
+    step actionlint actionlint "${workflows[@]}" || true
+  else
+    echo "pre-push: actionlint not found on PATH; skipping workflow lint (CI will run it)" >&2
+  fi
 fi
 
 if ((failed)); then
-  echo "pre-push: fix the above (bun run format formats), or push with --no-verify to let CI judge" >&2
+  hints=()
+  ((frontend_failed)) && hints+=("cd frontend && bun run format")
+  ((dotnet_format_failed)) && hints+=("dotnet format whitespace MusicHoarder.slnx && dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj")
+  ((python_format_failed)) && hints+=("ruff format sidecars/spotiflac invariants tools/yetracker-import")
+  if ((${#hints[@]})); then
+    hint_text=$(printf '%s; ' "${hints[@]}")
+    echo "pre-push: fix the above (${hint_text%; }), or push with --no-verify to let CI judge" >&2
+  else
+    echo "pre-push: fix the above, or push with --no-verify to let CI judge" >&2
+  fi
   exit 1
 fi

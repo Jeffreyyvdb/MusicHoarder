@@ -1,6 +1,8 @@
 import type { ReadonlyURL } from '$app/state';
+import type { InstanceSettingGroup } from '#lib/api-client.ts';
 import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-settings.ts';
 
 /**
  * Settings' sections and which one a URL shows.
@@ -10,7 +12,15 @@ import type { SessionUser } from '#lib/auth/session-types.ts';
  * `?tab=people|sources|account|updates` are live deep links from elsewhere in the app (the Share
  * dialog, the storage sheet, the account panel, the update banner).
  */
-export type SectionId = 'sources' | 'account' | 'providers' | 'output' | 'people' | 'updates';
+export type SectionId =
+  | 'sources'
+  | 'account'
+  | 'providers'
+  | 'output'
+  | 'instance'
+  | 'people'
+  | 'updates'
+  | 'diagnostics';
 
 export type Section = { id: SectionId; label: string };
 
@@ -22,8 +32,10 @@ export const SECTIONS: readonly Section[] = [
   { id: 'account', label: 'Account' },
   { id: 'providers', label: 'Providers' },
   { id: 'output', label: 'Library output' },
+  { id: 'instance', label: 'Keys and integrations' },
   { id: 'people', label: 'People' },
-  { id: 'updates', label: 'Updates' }
+  { id: 'updates', label: 'Updates' },
+  { id: 'diagnostics', label: 'Diagnostics' }
 ];
 
 // Sections that were retired but may still be bookmarked, and where their content went. Filename
@@ -33,15 +45,19 @@ const RETIRED: ReadonlyMap<string, SectionId> = new Map([['rules', 'providers']]
 
 type Audience = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined;
 
+/** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
+const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
+
 /**
- * An admin sees every section. The demo sees all but People (inviting and sharing are
- * administration; its view of the rest is read-only). A member gets Settings for their own
+ * An admin sees every section. The demo sees all but People and Keys and integrations (inviting
+ * and sharing are administration, and the keys are the instance's credentials; its view of the
+ * rest is read-only). A member gets Settings for their own
  * account only — sign-out, passkeys — since every other section is instance
  * configuration.
  */
 export function visibleSections(user: Audience): Section[] {
   if (isAdmin(user)) return [...SECTIONS];
-  if (isDemo(user)) return SECTIONS.filter((s) => s.id !== 'people');
+  if (isDemo(user)) return SECTIONS.filter((s) => !ADMIN_ONLY.has(s.id));
   return SECTIONS.filter((s) => s.id === 'account');
 }
 
@@ -119,4 +135,50 @@ export function personHref(id: string): string {
 /** The URL of a section (what a row links to and what a desktop selection writes). */
 export function sectionHref(id: SectionId): string {
   return `/settings?tab=${id}`;
+}
+
+/** The URL of a specific Keys and integrations group (`?tab=instance&group=<group>`). */
+export function instanceGroupHref(group: InstanceSettingGroup): string {
+  return `/settings?tab=instance&group=${encodeURIComponent(group)}`;
+}
+
+export function isSectionId(value: string | null | undefined): value is SectionId {
+  return value != null && SECTIONS.some((s) => s.id === value);
+}
+
+export function isInstanceSettingGroup(
+  value: string | null | undefined
+): value is InstanceSettingGroup {
+  return value != null && INSTANCE_GROUPS.some((g) => g.id === value);
+}
+
+/**
+ * Resolves a backend-provided Settings deep-link target (`settingsTab` + optional `settingsGroup`)
+ * to a validated Settings URL for admins. Non-admin and demo accounts always receive null so they
+ * are never shown links to admin-only configuration forms.
+ */
+export function settingsTargetHref(
+  tab: string | null | undefined,
+  group?: string | null,
+  user?: Audience
+): string | null {
+  if (!isSectionId(tab)) return null;
+  if (user !== undefined && !isAdmin(user)) return null;
+  if (tab === 'instance' && isInstanceSettingGroup(group)) return instanceGroupHref(group);
+  return sectionHref(tab);
+}
+
+/** Human-readable destination label for a Settings deep link (e.g. "Keys and integrations · AI grading"). */
+export function settingsTargetLabel(
+  tab: string | null | undefined,
+  group?: string | null
+): string | null {
+  if (!isSectionId(tab)) return null;
+  const sectionLabel = SECTIONS.find((s) => s.id === tab)?.label ?? null;
+  if (!sectionLabel) return null;
+  if (tab === 'instance' && isInstanceSettingGroup(group)) {
+    const groupTitle = INSTANCE_GROUPS.find((g) => g.id === group)?.title;
+    if (groupTitle) return `${sectionLabel} · ${groupTitle}`;
+  }
+  return sectionLabel;
 }

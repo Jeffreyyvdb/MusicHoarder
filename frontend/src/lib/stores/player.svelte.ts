@@ -2,12 +2,15 @@ import { untrack } from 'svelte';
 import { browser } from '$app/env';
 import { toast } from 'svelte-sonner';
 import {
+  ApiError,
   coverThumbUrl,
   fetchRadio,
   reportSongPlayed,
+  resolveCatalogFullSong,
   toPlayerSong,
   type ApiSong
 } from '#lib/api-client.ts';
+import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import {
   convertedStreamUrl,
@@ -47,8 +50,16 @@ import {
   type QueueEdit,
   type QueuedBlock
 } from '#lib/player-queue.ts';
+import {
+  recordSkip,
+  skipAccount,
+  tracksSkips,
+  type SkipPress,
+  type SkipSource
+} from '#lib/skip-outbox.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';
+import type { PlaybackStatus } from '#lib/playback-status.ts';
 import {
   appliesTo,
   browserClock,
@@ -56,6 +67,8 @@ import {
   watchForWake,
   type WakeGuard
 } from '#lib/wake-guard.ts';
+
+export type { PlaybackStatus };
 
 /** How the loaded song replaced the one before: a step forward or back through the queue, or any other change. */
 export type TrackStep = 'next' | 'previous' | 'swap';
@@ -79,12 +92,21 @@ export interface PlayerSong {
    * becomes its row once they do (see `hydrateStandIns`).
    */
   standIn?: boolean;
+  /**
+   * The Deezer id of a track that streams from the catalog instead of the library, set on those
+   * entries only (see `catalogPlayerSong`, and `isCatalogSong` for what it switches off).
+   */
+  catalogId?: string;
 }
 
 let currentSong = $state<PlayerSong | null>(null);
 /** Compared by identity with `currentSong`, which holds the state proxy of the song assigned to it: record it after the assignment. */
 let arrival: { song: PlayerSong; step: 'next' | 'previous' } | null = null;
 let isPlaying = $state(false);
+let bufferingVisible = $state(false);
+let reconnecting = $state(false);
+let playbackFailed = $state(false);
+let playbackErrorState = $state<string | null>(null);
 let currentTime = $state(0);
 let duration = $state(0);
 let volumeState = $state(1);
@@ -190,6 +212,7 @@ let airPlayAvailable = $state(false);
 export interface PlayerRemote {
   /** True in remote/remembered mode: the getters and the transport route here. */
   readonly active: boolean;
+  readonly heldByReachableDevice: boolean;
   readonly song: PlayerSong | null;
   readonly isPlaying: boolean;
   /** Seconds, extrapolated from the last report. */
@@ -213,7 +236,7 @@ export interface PlaybackSyncHooks {
   /** After a reload: resolves true when the restored queue may start playing on its own. */
   restoreGate(): Promise<boolean>;
   /** A media key while the session is shown from elsewhere: pick it up here (one on, one back). */
-  playHere(step: 'none' | 'next' | 'previous'): void;
+  playHere(step: 'none' | 'next' | 'previous'): Promise<PlayOutcome>;
 }
 
 let sync = $state.raw<PlaybackSyncHooks | null>(null);
@@ -277,6 +300,7 @@ let sourceNeedsReload = false;
 let sourceFinished = false;
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 let stallTimer: ReturnType<typeof setTimeout> | null = null;
+let bufferingTimer: ReturnType<typeof setTimeout> | null = null;
 /** Pre-mute level, restored on unmute so toggling mute is non-destructive. */
 let lastNonZeroVolume = 1;
 let loadGeneration = 0;
@@ -284,7 +308,16 @@ let loadGeneration = 0;
  * The pick whose pre-flight is on its way (see `loadAndPlay`): the queue has moved to it, the
  * element has not yet. Stale once another load bumps the generation.
  */
-let pendingLoad: { gen: number; songId: number } | null = null;
+let pendingLoad = $state.raw<{ gen: number; songId: number } | null>(null);
+/**
+ * Initial seek timestamp requested by `playSong` / `startQueue` (e.g. clicking a synced lyric line
+ * or scrubbing before first play), applied once `loadedmetadata` arrives for that `loadGeneration`.
+ */
+let pendingStartTime: { gen: number; seconds: number } | null = null;
+
+function normalizeStartTime(seconds: number | undefined): number | null {
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
 /**
  * The generation of a song put on the element without playing it (see `dropPendingLoad`): its
  * listen is counted when it first plays, not when it loaded. Stale once another load bumps it.
@@ -443,7 +476,8 @@ function nativeTrack(song: PlayerSong): NativeTrack {
     album: song.album ?? '',
     // Our own cover endpoint is sized to the 512px WebP bucket; external URLs (Spotify CDN) pass
     // through unchanged.
-    artwork: coverThumbUrl(song.coverUrl, 512) ?? null
+    artwork: coverThumbUrl(song.coverUrl, 512) ?? null,
+    ...(tracksSkips(song) ? { songId: song.id, accountId: skipAccount() ?? undefined } : {})
   };
 }
 
@@ -500,20 +534,24 @@ function osPlay() {
  * A press on the lock screen, Control Center, a media key or a headset: one table for the page's
  * Media Session and the native shell's remote commands.
  */
-function remoteCommand(command: RemoteCommand, time?: number | null) {
+function remoteCommand(command: RemoteCommand, time?: number | null, origin?: 'widget') {
   if (command === 'pause' || (command === 'toggle' && isPlaying)) localPause();
   else if (command === 'play' || command === 'toggle') mediaKey('none');
   else if (command === 'next' || command === 'previous') {
-    if (remoteAvailable(command)) mediaKey(command);
+    if (remoteAvailable(command)) mediaKey(command, origin ?? 'system');
   } else if (typeof time === 'number') mediaSeek(time);
 }
 
-function mediaKey(step: 'none' | 'next' | 'previous') {
+function mediaKey(step: 'none' | 'next' | 'previous', source: SkipSource = 'system') {
   if (sync && remoteView()) {
-    sync.playHere(step);
+    const skip = step === 'next' ? skipToRecord(source) : null;
+    void sync.playHere(step).then((outcome) => {
+      // Picking the session up here at its last song stays on that song: nothing was skipped.
+      if (skip && outcome !== 'failed' && currentSong?.id !== skip.songId) recordSkip(skip);
+    });
     return;
   }
-  if (step === 'next') playNext();
+  if (step === 'next') playNext(source);
   else if (step === 'previous') playPrevious();
   else localResume();
 }
@@ -608,8 +646,10 @@ const RETRY_DELAYS_MS = [1000, 3000];
 const RETRY_BUDGET_RESET_S = 10;
 /** Tracks skipped in a row before giving up: by then it is the server that is gone, not a file. */
 const MAX_SKIPS_IN_A_ROW = 3;
-/** How long a playing stream may wait for data before it is reloaded. */
+/** How long a playing or loading stream may wait for data before it is reloaded. */
 const STALL_TIMEOUT_MS = 10_000;
+/** Delay before surfacing the buffering state so fast local loads and brief seeks never flash a spinner. */
+const BUFFERING_DELAY_MS = 300;
 /**
  * How late a recovery may fire and still act. Later than this the page was suspended in between,
  * and starting the music whenever the app is next opened — minutes or hours on — would be a
@@ -624,11 +664,63 @@ function clearRecovery() {
   stallTimer = null;
 }
 
+function clearBuffering() {
+  if (bufferingTimer !== null) clearTimeout(bufferingTimer);
+  bufferingTimer = null;
+  bufferingVisible = false;
+}
+
+/** Surface `'buffering'` only if audio frames do not arrive within `BUFFERING_DELAY_MS`. */
+function scheduleBuffering() {
+  if (
+    !wantsPlayback ||
+    reconnecting ||
+    playbackFailed ||
+    bufferingVisible ||
+    bufferingTimer !== null
+  )
+    return;
+  const gen = loadGeneration;
+  bufferingTimer = setTimeout(() => {
+    bufferingTimer = null;
+    if (typeof document === 'undefined') return;
+    if (wantsPlayback && gen === loadGeneration && !reconnecting && !playbackFailed) {
+      bufferingVisible = true;
+    }
+  }, BUFFERING_DELAY_MS);
+}
+
+/** Arm the stall watchdog for either a hanging initial load or a mid-track stall. */
+function armStallWatchdog(reset = false) {
+  const el = audioEl;
+  if (!el || !wantsPlayback) return;
+  if (!reset && stallTimer !== null) return;
+  if (stallTimer !== null) clearTimeout(stallTimer);
+  stallTimer = afterDelay(STALL_TIMEOUT_MS, () => {
+    stallTimer = null;
+    if (!el.paused && !recoverStream()) stopTrying();
+  });
+}
+
+function currentPlaybackStatus(): PlaybackStatus {
+  const remote = remoteView();
+  if (remote) {
+    if (!remote.song) return 'idle';
+    return remote.isPlaying ? 'playing' : 'paused';
+  }
+  if (!currentSong) return 'idle';
+  if (playbackFailed) return 'failed';
+  if (reconnecting) return 'reconnecting';
+  if (bufferingVisible) return 'buffering';
+  return isPlaying ? 'playing' : 'paused';
+}
+
 /** Run `action` after `delayMs`, unless playback was paused, moved on, or slept through it. */
 function afterDelay(delayMs: number, action: () => void): ReturnType<typeof setTimeout> {
   const gen = loadGeneration;
   const due = Date.now() + delayMs;
   return setTimeout(() => {
+    if (typeof document === 'undefined') return;
     if (!wantsPlayback || gen !== loadGeneration) return;
     if (Date.now() - due > RECOVERY_LATE_MS) stopTrying();
     else action();
@@ -659,6 +751,10 @@ function recoverStream(): boolean {
     const delay = RETRY_DELAYS_MS[trackRetries];
     trackRetries += 1;
     retriedFrom = lastPlayedPosition;
+    reconnecting = true;
+    playbackFailed = false;
+    playbackErrorState = null;
+    clearBuffering();
     if (recoveryTimer !== null) clearTimeout(recoveryTimer);
     recoveryTimer = afterDelay(delay, () => {
       reloadSource(el, song);
@@ -668,7 +764,7 @@ function recoverStream(): boolean {
   }
   if (skipsInARow >= MAX_SKIPS_IN_A_ROW || !canAdvance()) return false;
   skipsInARow += 1;
-  toast.error('Skipped a track', { description: `Could not play "${song.title}".` });
+  toast.error('Skipped a track', { description: cannotPlay(song) });
   nextTrack(); // the player moving on, not someone pressing Next: nothing to claim or steer
   return true;
 }
@@ -677,12 +773,28 @@ function recoverStream(): boolean {
 function stopTrying() {
   const song = currentSong;
   clearRecovery();
+  clearBuffering();
+  reconnecting = false;
   wantsPlayback = false;
   sourceNeedsReload = true;
   if (audioEl && !audioEl.paused) audioEl.pause();
   isPlaying = false;
   setPlaybackState('paused');
-  if (song) toast.error('Playback failed', { description: `Could not play "${song.title}".` });
+  const reason = song ? cannotPlay(song) : 'Playback failed.';
+  playbackFailed = true;
+  playbackErrorState = reason;
+  if (song) {
+    toast.error('Playback failed', {
+      description: reason,
+      action: { label: 'Retry', onClick: () => retry() }
+    });
+  }
+}
+
+function cannotPlay(song: PlayerSong): string {
+  return isCatalogSong(song)
+    ? `No full version found for "${song.title}".`
+    : `Could not play "${song.title}".`;
 }
 
 // ── Formats this browser cannot play ───────────────────────────────────────
@@ -711,6 +823,7 @@ function unplayableFormats(): UnplayableFormats {
 
 /** The URL to load for `song` here: the file as it is, unless this browser cannot play it. */
 function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+  if (isCatalogSong(song)) return { url: song.streamUrl, converted: false };
   const el = audioEl;
   const canPlayType =
     el && typeof el.canPlayType === 'function' ? (type: string) => el.canPlayType(type) : null;
@@ -722,16 +835,25 @@ function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } 
 /** Point the element at `song`'s source (see `streamSourceFor`) and start loading it. */
 function loadSource(el: PlayerAudio, song: PlayerSong) {
   sourceFinished = false;
+  pendingStartTime = null;
   const source = streamSourceFor(song);
   sourceIsConverted = source.converted;
   suspectedFormat = null;
   clearRecovery();
+  clearBuffering();
+  reconnecting = false;
+  playbackFailed = false;
+  playbackErrorState = null;
   lastPlayedPosition = 0;
   sourceHasPlayed = false;
   sourceNeedsReload = false;
   trackRetries = 0;
   el.src = source.url;
   el.load();
+  if (wantsPlayback) {
+    scheduleBuffering();
+    armStallWatchdog();
+  }
 }
 
 /**
@@ -749,7 +871,7 @@ function loadSource(el: PlayerAudio, song: PlayerSong) {
 function fallBackToConverted(): boolean {
   const el = audioEl;
   const song = currentSong;
-  if (!el || !song || sourceIsConverted) return false;
+  if (!el || !song || sourceIsConverted || isCatalogSong(song)) return false;
   const code = el.error?.code;
   // A network failure is not the format's fault; converting would not help.
   if (code !== MEDIA_ERR_DECODE && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return false;
@@ -822,6 +944,16 @@ function ensureAudioEl(): PlayerAudio | null {
 
   el.addEventListener('loadedmetadata', () => {
     duration = el.duration;
+    if (pendingStartTime && pendingStartTime.gen === loadGeneration) {
+      const target =
+        Number.isFinite(el.duration) && el.duration > 0
+          ? Math.min(pendingStartTime.seconds, el.duration)
+          : pendingStartTime.seconds;
+      pendingStartTime = null;
+      el.currentTime = target;
+      currentTime = target;
+      lastPlayedPosition = target;
+    }
     updatePositionState();
     confirmSuspectedFormat();
     sync?.changed(); // the session learns the track's length
@@ -832,12 +964,24 @@ function ensureAudioEl(): PlayerAudio | null {
   el.addEventListener('error', () => {
     stopRaf();
     isPlaying = false;
-    if (stallTimer !== null) clearTimeout(stallTimer);
+    clearBuffering();
+    if (stallTimer !== null) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
     if (fallBackToConverted()) return;
     if (recoverStream()) return;
     stopTrying();
     // Its `play` event already told the session this track was playing: say once that it is not.
     sync?.changed();
+  });
+  el.addEventListener('loadstart', () => {
+    if (!wantsPlayback) return;
+    scheduleBuffering();
+    armStallWatchdog();
+  });
+  el.addEventListener('canplay', () => {
+    clearBuffering();
   });
   el.addEventListener('timeupdate', () => {
     // Before metadata the element reports the position it is resetting from, not a real one.
@@ -856,16 +1000,16 @@ function ensureAudioEl(): PlayerAudio | null {
   el.addEventListener('playing', () => {
     sourceHasPlayed = true;
     skipsInARow = 0;
+    reconnecting = false;
+    playbackFailed = false;
+    playbackErrorState = null;
     clearRecovery(); // a stall that came back by itself needs no reload
+    clearBuffering();
   });
   el.addEventListener('waiting', () => {
-    // Waiting on a stream that has played is a stall. One that has not is still loading, and a
-    // load that fails reports itself through `error`.
-    if (!wantsPlayback || !sourceHasPlayed) return;
-    if (stallTimer !== null) clearTimeout(stallTimer);
-    stallTimer = afterDelay(STALL_TIMEOUT_MS, () => {
-      if (!el.paused && !recoverStream()) stopTrying();
-    });
+    if (!wantsPlayback) return;
+    scheduleBuffering();
+    armStallWatchdog(true);
   });
   el.addEventListener('play', () => {
     isPlaying = true;
@@ -875,6 +1019,11 @@ function ensureAudioEl(): PlayerAudio | null {
   });
   el.addEventListener('pause', () => {
     stopRaf();
+    clearBuffering();
+    if (stallTimer !== null) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
     isPlaying = false;
     setPlaybackState('paused');
     // The rAF stops here, so commit the exact paused position (the throttled
@@ -920,19 +1069,32 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
   claimPlaybackAudioSession();
   const el = audioEl;
   if (!el) return Promise.resolve('failed');
+  playbackFailed = false;
+  playbackErrorState = null;
+  if (
+    wantsPlayback &&
+    (!sourceHasPlayed || (typeof el.readyState === 'number' && el.readyState < 3))
+  ) {
+    scheduleBuffering();
+    armStallWatchdog();
+  }
   return el
     .play()
     .then((): PlayOutcome => {
       isPlaying = true;
       if (listenOwed === loadGeneration && currentSong) {
         listenOwed = null;
-        reportPlay(currentSong.id);
+        reportPlay(currentSong);
       }
       return 'played';
     })
     .catch((err: unknown): PlayOutcome => {
       isPlaying = false;
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        wantsPlayback = false;
+        reconnecting = false;
+        clearRecovery();
+        clearBuffering();
         // `quietBlock`: the caller explains it itself (a session sent here by another device).
         if (!options.quietBlock) {
           toast.error('Playback blocked', {
@@ -947,7 +1109,11 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
 }
 
 /** Load a fresh song onto the element and start playback (no queue changes). */
-async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
+async function loadAndPlay(
+  song: PlayerSong,
+  step?: 'next' | 'previous',
+  startTimeSeconds?: number
+) {
   if (!ensureAudioEl() || !audioEl) return;
 
   const gen = ++loadGeneration;
@@ -962,34 +1128,91 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   // swaps synchronously: the device may already be playing this track (it moves on by itself when
   // a song ends), and a failed pre-flight would leave the store on the song before it.
   if (!document.hidden && !nativeEl) {
-    try {
-      const res = await fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } });
-      if (!res.ok) {
-        toast.error('Unable to play track', {
-          description: 'The audio file could not be found on the server.'
-        });
+    if (isCatalogSong(song)) {
+      const failure = await catalogPreflight(song);
+      if (failure) {
+        toast.error(failure.title, { description: failure.description });
+        if (!moveOnFromUnplayable(song, gen)) preflightFailed(gen);
+        return;
+      }
+    } else {
+      try {
+        const res = await fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } });
+        if (!res.ok) {
+          toast.error('Unable to play track', {
+            description: 'The audio file could not be found on the server.'
+          });
+          preflightFailed(gen);
+          return;
+        }
+      } catch {
+        toast.error('Unable to play track', { description: 'Could not connect to the server.' });
         preflightFailed(gen);
         return;
       }
-    } catch {
-      toast.error('Unable to play track', { description: 'Could not connect to the server.' });
-      preflightFailed(gen);
-      return;
     }
 
     if (gen !== loadGeneration) return;
   }
 
+  const initialTime = normalizeStartTime(startTimeSeconds);
   pendingLoad = null;
   currentSong = song;
   arrival = step ? { song: currentSong, step } : null;
-  currentTime = 0;
+  currentTime = initialTime ?? 0;
   duration = 0;
   updateMediaMetadata(song);
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
   loadSource(audioEl, song);
+  if (initialTime !== null) {
+    pendingStartTime = { gen, seconds: initialTime };
+  }
   void attemptPlay();
-  reportPlay(song.id);
+  reportPlay(song);
+  warmNextCatalogSong();
+}
+
+async function catalogPreflight(
+  song: PlayerSong & { catalogId: string }
+): Promise<{ title: string; description?: string } | null> {
+  try {
+    await resolveCatalogFullSong(song.catalogId);
+    return null;
+  } catch (err) {
+    const code = err instanceof ApiError ? err.code : null;
+    if (code === 'not_found' || code === 'youtube_failed') {
+      return { title: `No full version found for ${song.title}` };
+    }
+    return {
+      title: `Unable to play ${song.title}`,
+      description:
+        err instanceof ApiError && err.message ? err.message : 'Could not connect to the server.'
+    };
+  }
+}
+
+function moveOnFromUnplayable(song: PlayerSong, gen: number): boolean {
+  if (gen !== loadGeneration) return false;
+  if (queue[queueIndex]?.id !== song.id) return false;
+  if (skipsInARow >= MAX_SKIPS_IN_A_ROW || !canAdvance()) return false;
+  skipsInARow += 1;
+  pendingLoad = null;
+  nextTrack();
+  return true;
+}
+
+let warming: string | null = null;
+
+function warmNextCatalogSong() {
+  const next = queue[queueIndex + 1];
+  if (!next || !isCatalogSong(next) || warming !== null) return;
+  const id = next.catalogId;
+  warming = id;
+  void resolveCatalogFullSong(id)
+    .catch(() => {})
+    .finally(() => {
+      if (warming === id) warming = null;
+    });
 }
 
 /**
@@ -1054,9 +1277,10 @@ function dropPendingLoad() {
  * audio, so nothing here may make the library re-derive: `notePlayed` only writes the play down,
  * and the songs store shows it once the track is under way.
  */
-function reportPlay(songId: number) {
-  songsStore.notePlayed(songId);
-  void reportSongPlayed(songId).catch(() => {});
+function reportPlay(song: PlayerSong) {
+  if (isCatalogSong(song)) return;
+  songsStore.notePlayed(song.id);
+  void reportSongPlayed(song.id).catch(() => {});
 }
 
 /**
@@ -1097,10 +1321,18 @@ function seedQueue(
 
   // A deliberate pick re-seeds the station and revives an exhausted one: the user has just said
   // what they want to hear next, which is exactly the question the radio answers.
-  radioSeedId = song.id;
+  radioSeedId = radioSeedFor(song);
   radioExhausted = false;
   skipsInARow = 0;
   maybePrefetchRadio();
+}
+
+/** Options for {@link playSong} when specifying shuffle or an initial seek timestamp. */
+export interface PlaySongOptions {
+  source?: PlaybackSource | null;
+  shuffle?: boolean;
+  /** Seek to this position (in seconds) once the track's metadata loads. */
+  startTimeSeconds?: number;
 }
 
 /**
@@ -1115,15 +1347,28 @@ async function playSong(
   song: PlayerSong,
   contextQueue?: PlayerSong[],
   index?: number,
-  source?: PlaybackSource
+  sourceOrOptions?: PlaybackSource | PlaySongOptions
 ) {
+  const opts: PlaySongOptions =
+    sourceOrOptions && 'href' in sourceOrOptions
+      ? { source: sourceOrOptions }
+      : (sourceOrOptions ?? {});
+  const initialTime = normalizeStartTime(opts.startTimeSeconds);
+  const hasExplicitStart = opts.startTimeSeconds !== undefined;
+
   // The session's song on another device toggles THERE, like the glyph on screen promises.
   // Match streamUrl too so starting a public share stream does not toggle an in-app library session
   // that happens to share the same song id.
   const remote = remoteView();
   if (remote && remote.song?.id === song.id && remote.song?.streamUrl === song.streamUrl) {
-    if (remote.isPlaying) remote.pause();
-    else remote.resume();
+    if (hasExplicitStart) {
+      remote.seek(initialTime ?? 0);
+      if (!remote.isPlaying) remote.resume();
+    } else if (remote.isPlaying) {
+      remote.pause();
+    } else {
+      remote.resume();
+    }
     return;
   }
   if (!ensureAudioEl() || !audioEl) return;
@@ -1135,20 +1380,34 @@ async function playSong(
   // Pausing or resuming the loaded song from its row's glyph is not a new list: the queue stays as
   // it is, or the row's list would replace it (shuffled, when that list's setting is on).
   if (!toggles) {
-    seedQueue(song, contextQueue, index, { source });
+    seedQueue(song, contextQueue, index, {
+      source: opts.source ?? null,
+      shuffle: opts.shuffle
+    });
   }
 
   if (toggles) {
-    if (audioEl.paused) {
-      localResume();
-    } else {
+    if (hasExplicitStart) {
+      localSeek(initialTime ?? 0);
+      if (playbackFailed) {
+        retry();
+      } else if (audioEl.paused) {
+        localResume();
+      }
+      return;
+    }
+    if (playbackFailed) {
+      retry();
+    } else if (isPlaying || wantsPlayback || reconnecting || bufferingVisible || !audioEl.paused) {
       pause();
+    } else {
+      localResume();
     }
     return;
   }
 
   sync?.playIntent();
-  await loadAndPlay(song);
+  await loadAndPlay(song, undefined, opts.startTimeSeconds);
 }
 
 /** How {@link startQueue} treats the song it starts at. */
@@ -1168,6 +1427,8 @@ export interface StartQueueOptions {
    * shuffle off in Now Playing carries on in the list's order.
    */
   shuffle?: boolean;
+  /** Seek to this position (in seconds) once the starting track's metadata loads. */
+  startTimeSeconds?: number;
 }
 
 /**
@@ -1214,6 +1475,9 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
     // place that clears this) only runs when paused.
     miniPlayerDismissed = false;
     refreshActionHandlers(); // the new queue decides whether Next is live
+    if (options.startTimeSeconds !== undefined) {
+      localSeek(normalizeStartTime(options.startTimeSeconds) ?? 0);
+    }
     if (audioEl.paused) {
       reloadIfGivenUp();
       void attemptPlay();
@@ -1223,37 +1487,70 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
     return;
   }
 
-  await loadAndPlay(song);
+  await loadAndPlay(song, undefined, options.startTimeSeconds);
+}
+
+function skipToRecord(source: SkipSource): SkipPress | null {
+  const remote = remoteView();
+  if (remote) {
+    const song = remote.song;
+    if (!remote.heldByReachableDevice || !song || !remote.hasNext || !tracksSkips(song))
+      return null;
+    return { songId: song.id, positionSeconds: remote.currentTime, source };
+  }
+  const song = currentSong;
+  const neverHeard = pendingPick() !== null;
+  const heardToTheEnd = sourceFinished;
+  if (!song || neverHeard || heardToTheEnd || !canAdvance() || !tracksSkips(song)) return null;
+  return { songId: song.id, positionSeconds: audioEl?.currentTime ?? currentTime, source };
 }
 
 /** Next, pressed by someone: steers the session where it plays, else a local play intent. */
-function playNext() {
+function playNext(source: SkipSource = 'app') {
+  stepForward(skipToRecord(source));
+}
+
+/** Leave a song that was just removed from the library: the same step as Next, but no skip. */
+function moveOnFromRemovedSong() {
+  stepForward(null);
+}
+
+function stepForward(skip: SkipPress | null) {
   const remote = remoteView();
   if (remote) {
+    if (skip) recordSkip(skip);
     remote.next();
     return;
   }
   if (queueIndex >= 0) sync?.playIntent();
-  nextTrack();
+  nextTrack(skip);
 }
 
 /** Move one on in the local queue (or let the station supply the next track). */
-function nextTrack() {
+function nextTrack(skip: SkipPress | null = null) {
   if (queueIndex < 0) return;
   if (queueIndex < queue.length - 1) {
+    if (skip) recordSkip(skip);
     advance();
     return;
   }
   // At the tail. This is the path a one-track album takes: nothing follows it in the queue, so the
   // station is what keeps the music going instead of the bar going silent.
+  const from = queueIndex;
+  const leaving = queue[from]?.id;
   void topUpRadio().then((appended) => {
+    // A second Next, or the song ending, while the station was asked has already moved on.
+    if (queueIndex !== from || queue[from]?.id !== leaving) return;
     if (appended) {
+      if (skip) recordSkip(skip);
       advance();
     } else if (wantsPlayback && canAdvance() && trackRetries < RETRY_DELAYS_MS.length) {
       // The station could not be asked (a redeploy, a dropped connection): ask again inside the
       // window a hidden page has before iOS suspends it, rather than ending on silence.
       if (recoveryTimer !== null) clearTimeout(recoveryTimer);
-      recoveryTimer = afterDelay(RETRY_DELAYS_MS[trackRetries++], nextTrack);
+      recoveryTimer = afterDelay(RETRY_DELAYS_MS[trackRetries++], () => nextTrack());
+    } else if (reconnecting) {
+      stopTrying();
     }
   });
 }
@@ -1375,10 +1672,31 @@ function moveInQueue(from: number, to: number) {
   applyQueueEdit(moveUpcoming(queue, queueIndex, queuedBlock, from, to));
 }
 
-/** Take the songs added by hand back out: what follows is the list again. */
-function clearAddedToQueue() {
-  if (!queueEditable() || queuedCount(queueIndex, queuedBlock) === 0) return;
+/**
+ * Take the songs added by hand back out: what follows is the list again.
+ * Returns the cleared songs in order so the caller can restore them on Undo.
+ */
+function clearAddedToQueue(): PlayerSong[] {
+  if (!queueEditable()) return [];
+  const cleared = queuedSongs(queue, queueIndex, queuedBlock);
+  if (cleared.length === 0) return [];
   applyQueueEdit(clearQueued(queue, queueIndex, queuedBlock));
+  return cleared;
+}
+
+/**
+ * Put previously cleared hand-added songs back at the head of the queue in their original order.
+ * Returns whether the songs were restored.
+ */
+function restoreAddedToQueue(songs: readonly PlayerSong[]): boolean {
+  if (!queueEditable() || songs.length === 0) return false;
+  const entries = songs.map((song) => {
+    const entry = { ...song };
+    addedByHand.add(entry);
+    return entry;
+  });
+  applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, entries, 'next'));
+  return true;
 }
 
 /**
@@ -1394,6 +1712,19 @@ function skipToInQueue(position: number) {
   queueIndex = at;
   void loadAndPlay(queue[queueIndex], 'next');
   maybePrefetchRadio();
+}
+
+function librarySongIds(songs: readonly PlayerSong[]): number[] {
+  return songs.filter((song) => !isCatalogSong(song)).map((song) => song.id);
+}
+
+/**
+ * The station ranks library songs, so a catalog pick seeds it from a library song of its list. A
+ * list with none has no station and ends at its last track.
+ */
+function radioSeedFor(song: PlayerSong): number | null {
+  if (!isCatalogSong(song)) return song.id;
+  return queue.find((entry) => !isCatalogSong(entry))?.id ?? null;
 }
 
 /** Fetch the next batch before the queue actually runs out, so no gap is heard. */
@@ -1417,7 +1748,7 @@ async function topUpRadio(): Promise<boolean> {
   const seed = radioSeedId;
   radioTopUp = (async () => {
     try {
-      const heard = queue.map((s) => s.id);
+      const heard = librarySongIds(queue);
       const ids = await fetchRadio(seed, heard.slice(-RADIO_EXCLUDE_CAP), RADIO_BATCH);
       // The user may have picked something else while this was in flight; those ids are for a
       // station nobody is listening to any more.
@@ -1504,7 +1835,11 @@ function pause() {
 
 function localPause() {
   wantsPlayback = false;
+  reconnecting = false;
+  playbackFailed = false;
+  playbackErrorState = null;
   clearRecovery();
+  clearBuffering();
   audioEl?.pause();
   isPlaying = false;
 }
@@ -1520,8 +1855,34 @@ function resume() {
 
 function localResume() {
   ensureAudioEl();
+  playbackFailed = false;
+  playbackErrorState = null;
+  reconnecting = false;
   if (currentSong) sync?.playIntent();
   reloadIfGivenUp();
+  void attemptPlay();
+}
+
+/** Reload the current track from `lastPlayedPosition` after a failure or stall. */
+function retry() {
+  const remote = remoteView();
+  if (remote) {
+    remote.resume();
+    return;
+  }
+  const el = ensureAudioEl();
+  const song = currentSong;
+  if (!el || !song) return;
+  playbackFailed = false;
+  playbackErrorState = null;
+  reconnecting = false;
+  clearRecovery();
+  clearBuffering();
+  trackRetries = 0;
+  skipsInARow = 0;
+  sourceNeedsReload = false;
+  sync?.playIntent();
+  reloadSource(el, song);
   void attemptPlay();
 }
 
@@ -1547,7 +1908,11 @@ function togglePlay() {
     else remote.resume();
     return;
   }
-  if (isPlaying) localPause();
+  if (playbackFailed) {
+    retry();
+    return;
+  }
+  if (isPlaying || wantsPlayback || reconnecting || bufferingVisible) localPause();
   else localResume();
 }
 
@@ -1561,6 +1926,7 @@ function seek(time: number) {
 }
 
 function localSeek(time: number) {
+  pendingStartTime = null;
   if (audioEl) {
     audioEl.currentTime = time;
     currentTime = time;
@@ -1619,6 +1985,7 @@ function dismissMiniPlayer() {
 
 function stop() {
   loadGeneration += 1; // a pick in its pre-flight, or a reload's gated resume, must not land after this
+  pendingStartTime = null;
   if (audioEl) {
     audioEl.pause();
     // Detach the source without assigning '' (an empty string resolves to the
@@ -1629,7 +1996,11 @@ function stop() {
   currentSong = null;
   isPlaying = false;
   wantsPlayback = false;
+  reconnecting = false;
+  playbackFailed = false;
+  playbackErrorState = null;
   clearRecovery();
+  clearBuffering();
   sourceIsConverted = false;
   suspectedFormat = null;
   sourceNeedsReload = false;
@@ -1955,7 +2326,7 @@ function adoptQueue(target: AdoptTarget): Promise<PlayOutcome> {
   el.currentTime = target.positionSec;
   lastPlayedPosition = target.positionSec;
   const played = attemptPlay({ quietBlock: true });
-  if (target.listen) reportPlay(song.id);
+  if (target.listen) reportPlay(song);
   maybePrefetchRadio();
   return played;
 }
@@ -2001,6 +2372,7 @@ export interface LocalPlaybackState {
    * leads the element until it gets there.
    */
   song: PlayerSong;
+  /** The queue's library songs: catalog tracks are this device's own, and in nobody's session. */
   queue: number[];
   queueIndex: number;
   positionMs: number;
@@ -2024,12 +2396,13 @@ function localState(): LocalPlaybackState | null {
     const loading = pendingPick() !== null;
     const song = loading || !currentSong ? item : currentSong;
     if (!song) return null;
-    let ids = queue.map((s) => s.id);
-    let index = queueIndex;
+    let ids = librarySongIds(queue);
+    let index =
+      ids.length === queue.length ? queueIndex : librarySongIds(queue.slice(0, queueIndex)).length;
     if (song.id !== item?.id) {
-      index = indexNear(ids, song.id, queueIndex);
+      index = indexNear(ids, song.id, index);
       if (index < 0) {
-        ids = [song.id];
+        ids = librarySongIds([song]);
         index = 0;
       }
     }
@@ -2095,7 +2468,7 @@ export const localPlayback = {
     if (!ensureAudioEl() || !currentSong) return Promise.resolve('failed');
     return attemptPlay({ quietBlock: true });
   },
-  next: nextTrack,
+  next: () => nextTrack(),
   previous: () => previousTrack(false),
   seek: localSeek,
   adopt: adoptQueue,
@@ -2142,6 +2515,12 @@ export const playerStore = {
     const remote = remoteView();
     return remote ? remote.isPlaying : isPlaying;
   },
+  get playbackStatus(): PlaybackStatus {
+    return currentPlaybackStatus();
+  },
+  get playbackError(): string | null {
+    return remoteView() ? null : playbackErrorState;
+  },
   get currentTime() {
     const remote = remoteView();
     return remote ? remote.currentTime : currentTime;
@@ -2167,6 +2546,13 @@ export const playerStore = {
   get trackStep(): TrackStep {
     if (remoteView() || !arrival || arrival.song !== currentSong) return 'swap';
     return arrival.step;
+  },
+  /**
+   * The pick this device is still asking the server about (see `loadAndPlay`), which the song and
+   * state getters do not show yet.
+   */
+  get loadingSong(): PlayerSong | null {
+    return remoteView() ? null : pendingPick();
   },
   get hasNext() {
     const remote = remoteView();
@@ -2237,14 +2623,17 @@ export const playerStore = {
   removeFromQueue,
   moveInQueue,
   clearAddedToQueue,
+  restoreAddedToQueue,
   skipToInQueue,
   playSong,
   startQueue,
   playNext,
+  moveOnFromRemovedSong,
   playPrevious,
   toggleShuffle,
   pause,
   resume,
+  retry,
   togglePlay,
   seek,
   setVolume,

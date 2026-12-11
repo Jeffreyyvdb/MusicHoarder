@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
@@ -115,9 +116,10 @@ public sealed class AuthService : IAuthService
             rawToken,
             forApp: string.Equals(client, "app", StringComparison.OrdinalIgnoreCase));
 
+        LinkDelivery delivery;
         try
         {
-            await _sender.SendAsync(user, callbackUrl, ct).ConfigureAwait(false);
+            delivery = await _sender.SendAsync(user, callbackUrl, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -126,7 +128,7 @@ public sealed class AuthService : IAuthService
         }
 
         // In Development, return the dev URL so devs can click without checking email.
-        var devUrl = _hostEnv.IsDevelopment() && _sender.IsConsoleFallback ? callbackUrl : null;
+        var devUrl = _hostEnv.IsDevelopment() && delivery == LinkDelivery.Console ? callbackUrl : null;
         return new RequestLinkResult(devUrl);
     }
 
@@ -156,7 +158,14 @@ public sealed class AuthService : IAuthService
         var session = CreateSession(token.UserId, ip, userAgent, nowUtc);
         db.Sessions.Add(session);
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return null;
+        }
         return session;
     }
 
@@ -214,6 +223,7 @@ public sealed class AuthService : IAuthService
 
         var ended = await demoSessions
             .Where(s => s.RevokedAtUtc != null || s.ExpiresAtUtc <= nowUtc)
+            .OrderBy(s => s.IssuedAtUtc).ThenBy(s => s.Id)
             .Take(DemoTrimBatch)
             .ToListAsync(ct).ConfigureAwait(false);
         // Every live session but the new one, which always stays: oldest first, so a backlog
@@ -382,19 +392,17 @@ public sealed class AuthService : IAuthService
         var session = await db.Sessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false);
         if (session is null) return;
 
-        if (allForUser)
+        var revokeAll = allForUser && session.UserId != WellKnownUsers.DemoId;
+        if (revokeAll)
         {
             var all = await db.Sessions
                 .Where(s => s.UserId == session.UserId && s.RevokedAtUtc == null)
                 .ToListAsync(ct).ConfigureAwait(false);
             foreach (var s in all) s.RevokedAtUtc = nowUtc;
 
-            // Push subscriptions are keyed by account, not session; drop them so signed-out
-            // browsers stop receiving notification previews.
-            var pushes = await db.WebPushSubscriptions.IgnoreQueryFilters()
-                .Where(p => p.UserId == session.UserId)
-                .ToListAsync(ct).ConfigureAwait(false);
-            db.WebPushSubscriptions.RemoveRange(pushes);
+            // Push subscriptions and app device tokens are keyed by account, not session; drop
+            // them so signed-out browsers and phones stop receiving notification previews.
+            await RemovePushRegistrationsAsync(db, session.UserId, createdBeforeUtc: null, ct).ConfigureAwait(false);
         }
         else
         {
@@ -403,11 +411,32 @@ public sealed class AuthService : IAuthService
         // A row that went while this request held it (a demo session trimmed past the limit) is
         // ended just as well, and must not undo the other rows of this save.
         await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        var revokedUtc = DateTime.UtcNow;
 
         // A revoked session must stop working on its very next request, not after the cache TTL.
         InvalidateSession(sessionId);
-        if (allForUser)
-            InvalidateUser(session.UserId);
+        if (!revokeAll) return;
+        InvalidateUser(session.UserId);
+
+        // Once more, now the revocation is committed: a registration that saved after the read
+        // above, but checked its session before this commit, is found here. One that saves after
+        // this read finds its session revoked and takes its own row back (PushEndpoints), so
+        // between the three no registration outlives this. Only rows made before the commit: one
+        // made since is a new sign-in's, or a late one that takes itself back.
+        await RemovePushRegistrationsAsync(db, session.UserId, revokedUtc, ct).ConfigureAwait(false);
+        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+    }
+
+    private static async Task RemovePushRegistrationsAsync(
+        MusicHoarderDbContext db, Guid userId, DateTime? createdBeforeUtc, CancellationToken ct)
+    {
+        var cutoff = createdBeforeUtc ?? DateTime.MaxValue;
+        db.WebPushSubscriptions.RemoveRange(await db.WebPushSubscriptions.IgnoreQueryFilters()
+            .Where(p => p.UserId == userId && p.CreatedAtUtc < cutoff)
+            .ToListAsync(ct).ConfigureAwait(false));
+        db.ApnsDevices.RemoveRange(await db.ApnsDevices.IgnoreQueryFilters()
+            .Where(d => d.UserId == userId && d.CreatedAtUtc < cutoff)
+            .ToListAsync(ct).ConfigureAwait(false));
     }
 
     public async Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
@@ -547,6 +576,10 @@ public sealed class AuthService : IAuthService
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 return session;
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                return null;
+            }
             catch (DbUpdateException) when (attempt == 0)
             {
                 _logger.LogInformation("Invite accept hit a concurrent user insert; retrying once.");
@@ -579,11 +612,7 @@ public sealed class AuthService : IAuthService
     internal static string GenerateRawToken()
     {
         // 32 bytes of entropy → 43-char base64-url string. URL-safe characters only.
-        var bytes = RandomNumberGenerator.GetBytes(32);
-        return Convert.ToBase64String(bytes)
-            .Replace('+', '-')
-            .Replace('/', '_')
-            .TrimEnd('=');
+        return Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
     }
 
     internal static byte[] Sha256(string value) =>

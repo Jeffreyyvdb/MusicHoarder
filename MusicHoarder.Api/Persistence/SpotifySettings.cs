@@ -29,6 +29,18 @@ public class SpotifySettings
         !string.IsNullOrWhiteSpace(AccessToken)
         && !string.IsNullOrWhiteSpace(RefreshToken);
 
+    /// <summary>
+    /// Scopes Spotify granted at the last connect (space separated), as its token response reported them.
+    /// Null on a connection made before the scope was recorded: it holds only the scopes the app asked for
+    /// then, so it has to reconnect to gain a new one.
+    /// </summary>
+    public string? GrantedScopes { get; set; }
+
+    public bool HasScope(string scope) =>
+        GrantedScopes?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(scope, StringComparer.Ordinal) == true;
+
+    public bool CanSaveLikes => IsConnected && HasScope(Spotify.SpotifyOAuthService.LibraryModifyScope);
+
     public bool HasCredentials =>
         !string.IsNullOrWhiteSpace(ClientId)
         && !string.IsNullOrWhiteSpace(ClientSecret);
@@ -36,16 +48,19 @@ public class SpotifySettings
     public bool IsTokenExpiringSoon(TimeSpan buffer) =>
         TokenExpiresAtUtc.HasValue && TokenExpiresAtUtc.Value - DateTime.UtcNow <= buffer;
 
-    public void StoreTokens(string accessToken, string refreshToken, int expiresInSeconds)
+    public void StoreTokens(string accessToken, string refreshToken, int expiresInSeconds, string? scope = null)
     {
+        GrantedScopes = scope;
         AccessToken = accessToken;
         RefreshToken = refreshToken;
         TokenExpiresAtUtc = DateTime.UtcNow.AddSeconds(expiresInSeconds);
         ConnectedAtUtc ??= DateTime.UtcNow;
     }
 
-    public void UpdateAccessToken(string accessToken, int expiresInSeconds, string? newRefreshToken = null)
+    public void UpdateAccessToken(string accessToken, int expiresInSeconds, string? newRefreshToken = null, string? scope = null)
     {
+        if (!string.IsNullOrWhiteSpace(scope))
+            GrantedScopes = scope;
         AccessToken = accessToken;
         TokenExpiresAtUtc = DateTime.UtcNow.AddSeconds(expiresInSeconds);
         if (!string.IsNullOrWhiteSpace(newRefreshToken))
@@ -58,6 +73,7 @@ public class SpotifySettings
         RefreshToken = null;
         TokenExpiresAtUtc = null;
         ConnectedAtUtc = null;
+        GrantedScopes = null;
         SpotifyLikedMatchStatsUpdatedAtUtc = null;
         SpotifyLikedMatchTotal = null;
         SpotifyLikedMatchInLibrary = null;

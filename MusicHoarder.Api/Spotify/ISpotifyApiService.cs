@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MusicHoarder.Api.Spotify;
 
 public interface ISpotifyApiService
@@ -13,6 +15,13 @@ public interface ISpotifyApiService
     /// doesn't exist.
     /// </summary>
     Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default);
+
+    /// <summary>
+    /// The connected account's Liked Songs, bound to the access token held right now. The account id and
+    /// every later call use that one token, so a sweep that began with one account cannot finish on another
+    /// when Spotify is reconnected meanwhile. Bind once per sweep.
+    /// </summary>
+    Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -49,7 +58,17 @@ public record SpotifyLikedSongsResponse(
     int Total,
     int Offset,
     int Limit,
-    IReadOnlyList<SpotifyTrackItem> Items);
+    IReadOnlyList<SpotifyTrackItem> Items,
+    [property: JsonIgnore] int? EntryCount = null)
+{
+    /// <summary>
+    /// How many entries Spotify sent on this page, counting the ones <see cref="Items"/> leaves out
+    /// (a track no longer available, a local file: no id). Paging advances by this; a page whose
+    /// every entry was left out is not the end of the list.
+    /// </summary>
+    [JsonIgnore]
+    public int Entries => EntryCount ?? Items.Count;
+}
 
 public record SpotifyPlaylistItem(
     string SpotifyId,
@@ -66,4 +85,37 @@ public record SpotifyPlaylistTracksResponse(
     int Total,
     int Offset,
     int Limit,
-    IReadOnlyList<SpotifyTrackItem> Items);
+    IReadOnlyList<SpotifyTrackItem> Items,
+    [property: JsonIgnore] int? EntryCount = null)
+{
+    /// <summary>
+    /// How many entries Spotify sent on this page, counting the ones <see cref="Items"/> leaves out
+    /// (a track no longer available, a local file: no id). Paging advances by this; a page whose
+    /// every entry was left out is not the end of the list.
+    /// </summary>
+    [JsonIgnore]
+    public int Entries => EntryCount ?? Items.Count;
+}
+
+/// <summary>
+/// One Spotify account's Liked Songs, reached with the token that named the account. It never refreshes
+/// or reloads that token: a 401 throws <see cref="SpotifyNotConnectedException"/>, and a rate limit that
+/// is not waited out in place throws <see cref="SpotifyRateLimitException"/> with Spotify's Retry-After.
+/// Each call takes at most <see cref="SpotifyApiService.MaxLibraryUris"/> tracks. These are the Library
+/// endpoints that replaced <c>/me/tracks</c> in February 2026; the old ones answer a bare 403 to a
+/// development-mode app.
+/// </summary>
+public interface ISpotifyLibraryWriter
+{
+    /// <summary>The Spotify user id (<c>GET /me</c>) the token belongs to.</summary>
+    string AccountId { get; }
+
+    /// <summary>Whether each track is in Liked Songs, in order.</summary>
+    Task<IReadOnlyList<bool>> ContainsAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+
+    /// <summary>Saves tracks to Liked Songs (needs <c>user-library-modify</c>).</summary>
+    Task SaveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+
+    /// <summary>Removes tracks from Liked Songs (needs <c>user-library-modify</c>).</summary>
+    Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default);
+}

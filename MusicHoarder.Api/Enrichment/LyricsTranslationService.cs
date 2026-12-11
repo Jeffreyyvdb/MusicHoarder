@@ -1,10 +1,9 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -20,6 +19,9 @@ public record LyricsTranslationResult(
 public interface ILyricsTranslationService
 {
     bool IsConfigured { get; }
+
+    /// <summary>True when credentials + model are present AND the <c>lyrics:ai-translation</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
 
     /// <summary>
     /// Generates a per-line pronunciation guide (romanization) and English translation of the given
@@ -43,14 +45,9 @@ public sealed class LyricsTranslationService(
     HttpClient httpClient,
     IOptionsMonitor<QualityGradingOptions> openRouter,
     IOptionsMonitor<LyricsTranslationOptions> options,
-    ILogger<LyricsTranslationService> logger) : ILyricsTranslationService
+    ILogger<LyricsTranslationService> logger,
+    IProviderRegistry? providerRegistry = null) : ILyricsTranslationService
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
     public bool IsConfigured
     {
         get
@@ -58,17 +55,33 @@ public sealed class LyricsTranslationService(
             var creds = openRouter.CurrentValue;
             var opts = options.CurrentValue;
             return opts.Enabled
-                && !string.IsNullOrWhiteSpace(creds.BaseUrl)
-                && !string.IsNullOrWhiteSpace(creds.ApiKey)
+                && creds.HasCredentials
                 && !string.IsNullOrWhiteSpace(opts.Model);
         }
+    }
+
+    public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
+        IsAvailableForAsync(openRouter.CurrentValue, options.CurrentValue, ct);
+
+    // Judged against the one snapshot a translation then sends with, so the check and the
+    // request cannot see different credentials across a settings save.
+    private async Task<bool> IsAvailableForAsync(
+        QualityGradingOptions creds, LyricsTranslationOptions opts, CancellationToken ct)
+    {
+        if (!creds.HasCredentials || string.IsNullOrWhiteSpace(opts.Model))
+            return false;
+        return providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.LyricsAiTranslation, ct).ConfigureAwait(false);
     }
 
     public async Task<LyricsTranslationResult> TranslateAsync(
         string? syncedLyrics, string? plainLyrics, string? artist, string? title, CancellationToken ct)
     {
-        if (!IsConfigured)
-            throw new InvalidOperationException("Lyrics translation is not configured.");
+        var creds = openRouter.CurrentValue;
+        var opts = options.CurrentValue;
+        if (!await IsAvailableForAsync(creds, opts, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Lyrics translation is disabled or not configured.");
 
         var source = !string.IsNullOrWhiteSpace(syncedLyrics)
             ? TranslatedLyricsAssembler.Parse(syncedLyrics)
@@ -76,7 +89,6 @@ public sealed class LyricsTranslationService(
         if (source.Count == 0)
             throw new InvalidOperationException("No lyric lines to translate.");
 
-        var opts = options.CurrentValue;
         var model = opts.Model;
 
         string? language = null;
@@ -86,7 +98,7 @@ public sealed class LyricsTranslationService(
         for (var offset = 0; offset < source.Count; offset += opts.ChunkSize)
         {
             var chunk = source.Skip(offset).Take(opts.ChunkSize).Select(l => l.Text).ToList();
-            var response = await TranslateChunkAsync(chunk, artist, title, language, ct);
+            var response = await TranslateChunkAsync(chunk, artist, title, language, creds, opts, ct);
 
             language ??= response.Language?.Trim().ToLowerInvariant();
 
@@ -124,7 +136,8 @@ public sealed class LyricsTranslationService(
     }
 
     private async Task<ChunkResponse> TranslateChunkAsync(
-        IReadOnlyList<string> lines, string? artist, string? title, string? knownLanguage, CancellationToken ct)
+        IReadOnlyList<string> lines, string? artist, string? title, string? knownLanguage,
+        QualityGradingOptions creds, LyricsTranslationOptions opts, CancellationToken ct)
     {
         const string system =
             "You help an English speaker learn to sing songs in other languages. For EACH numbered lyric " +
@@ -152,121 +165,53 @@ public sealed class LyricsTranslationService(
         for (var i = 0; i < lines.Count; i++)
             sb.Append(i).Append('\t').Append(lines[i]).Append('\n');
 
-        var content = await CompleteRawAsync(system, sb.ToString(), ct);
-        var json = ExtractJson(content)
+        var content = await CompleteRawAsync(system, sb.ToString(), creds, opts, ct);
+        var json = OpenRouterChatHelper.ExtractJson(content)
             ?? throw new InvalidOperationException("Translation LLM returned no JSON payload.");
 
         try
         {
-            return JsonSerializer.Deserialize<ChunkResponse>(json, Json)
+            return JsonSerializer.Deserialize<ChunkResponse>(json, OpenRouterChatHelper.Json)
                 ?? throw new InvalidOperationException("Translation LLM returned an empty JSON payload.");
         }
         catch (JsonException)
         {
             // A truncated array can be re-closed, but the count check in the caller will still reject it —
             // salvage only helps diagnose (the parse error becomes a clearer count-mismatch error).
-            var repaired = RepairTruncatedArrayJson(json)
+            var repaired = OpenRouterChatHelper.RepairTruncatedArrayJson(json)
                 ?? throw new InvalidOperationException("Translation LLM returned unparseable JSON.");
             logger.LogWarning("Translation LLM JSON was truncated; recovered the complete lines.");
-            return JsonSerializer.Deserialize<ChunkResponse>(repaired, Json)
+            return JsonSerializer.Deserialize<ChunkResponse>(repaired, OpenRouterChatHelper.Json)
                 ?? throw new InvalidOperationException("Translation LLM returned an empty JSON payload.");
         }
     }
 
     /// <summary>POSTs a JSON chat-completion to the OpenRouter endpoint with reasoning OFF (fast path).</summary>
-    private async Task<string?> CompleteRawAsync(string system, string user, CancellationToken ct)
+    private async Task<string?> CompleteRawAsync(
+        string system, string user, QualityGradingOptions creds, LyricsTranslationOptions opts, CancellationToken ct)
     {
-        var creds = openRouter.CurrentValue;
-        var opts = options.CurrentValue;
-        var url = $"{creds.BaseUrl.TrimEnd('/')}/chat/completions";
-
-        var body = new ChatRequest(
+        var result = await OpenRouterChatHelper.SendJsonChatAsync(
+            httpClient,
+            creds,
             opts.Model,
-            new[] { new ChatReqMessage("system", system), new ChatReqMessage("user", user) },
-            Temperature: 0,
-            MaxTokens: opts.MaxOutputTokens,
-            ResponseFormat: new ResponseFormat("json_object"));
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            system,
+            user,
+            opts.MaxOutputTokens,
+            TimeSpan.FromSeconds(opts.TimeoutSeconds),
+            ct);
+        if (!result.IsSuccess)
         {
-            Content = new StringContent(JsonSerializer.Serialize(body, Json), Encoding.UTF8, "application/json"),
-        };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", creds.ApiKey);
-        if (!string.IsNullOrWhiteSpace(creds.Referer))
-            req.Headers.TryAddWithoutValidation("HTTP-Referer", creds.Referer);
-        if (!string.IsNullOrWhiteSpace(creds.AppTitle))
-            req.Headers.TryAddWithoutValidation("X-Title", creds.AppTitle);
-
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(opts.TimeoutSeconds));
-
-        using var resp = await httpClient.SendAsync(req, cts.Token);
-        if (!resp.IsSuccessStatusCode)
-        {
-            var errorBody = await resp.Content.ReadAsStringAsync(cts.Token);
             // Never log the Authorization header; the URL/body carry no secret.
             logger.LogWarning("Lyrics translation LLM ({Model}) failed: {Status} {Body}",
-                opts.Model, (int)resp.StatusCode, Truncate(errorBody, 300));
+                opts.Model, (int)result.StatusCode, OpenRouterChatHelper.Truncate(result.ErrorBody ?? string.Empty, 300));
             throw new InvalidOperationException(
-                $"Translation LLM request failed with HTTP {(int)resp.StatusCode}.");
+                $"Translation LLM request failed with HTTP {(int)result.StatusCode}.");
         }
 
-        var parsed = await resp.Content.ReadFromJsonAsync<ChatResponse>(Json, cts.Token);
-        return parsed?.Choices?.FirstOrDefault()?.Message?.Content;
+        return result.Content;
     }
 
-    /// <summary>Closes a <c>{"lines":[ ... ]}</c> payload truncated mid-array at the last complete object.</summary>
-    private static string? RepairTruncatedArrayJson(string json)
-    {
-        var lastClose = json.LastIndexOf('}');
-        if (lastClose <= 0)
-            return null;
-        var candidate = json[..(lastClose + 1)] + "]}";
-        try
-        {
-            using var _ = JsonDocument.Parse(candidate);
-            return candidate;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static string? ExtractJson(string? content)
-    {
-        if (string.IsNullOrWhiteSpace(content))
-            return null;
-        var start = content.IndexOf('{');
-        var end = content.LastIndexOf('}');
-        return start >= 0 && end > start ? content[start..(end + 1)] : null;
-    }
-
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
-
-    // --- request/response DTOs ---
-
-    private sealed record ChatRequest(
-        [property: JsonPropertyName("model")] string Model,
-        [property: JsonPropertyName("messages")] IReadOnlyList<ChatReqMessage> Messages,
-        [property: JsonPropertyName("temperature")] double Temperature,
-        [property: JsonPropertyName("max_tokens")] int MaxTokens,
-        [property: JsonPropertyName("response_format")] ResponseFormat ResponseFormat);
-
-    private sealed record ChatReqMessage(
-        [property: JsonPropertyName("role")] string Role,
-        [property: JsonPropertyName("content")] string Content);
-
-    private sealed record ResponseFormat([property: JsonPropertyName("type")] string Type);
-
-    private sealed record ChatResponse(
-        [property: JsonPropertyName("choices")] List<ChatChoice>? Choices);
-
-    private sealed record ChatChoice(
-        [property: JsonPropertyName("message")] ChatRespMessage? Message);
-
-    private sealed record ChatRespMessage(
-        [property: JsonPropertyName("content")] string? Content);
+    // --- response DTOs ---
 
     private sealed record ChunkResponse(
         [property: JsonPropertyName("language")] string? Language,

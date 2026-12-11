@@ -163,24 +163,6 @@ export function providerAttemptRows(
     });
 }
 
-export interface EmbeddedTag {
-  key: string;
-  value: string;
-}
-
-/** The file's embedded id3 tags as ordered key/value rows for display. */
-export function embeddedTags(
-  track: Pick<ApiSong, 'title' | 'artist' | 'album' | 'year' | 'trackNumber'>
-): EmbeddedTag[] {
-  return [
-    { key: 'title', value: track.title ?? '' },
-    { key: 'artist', value: track.artist ?? '' },
-    { key: 'album', value: track.album ?? '' },
-    { key: 'year', value: track.year != null ? String(track.year) : '' },
-    { key: 'track', value: track.trackNumber != null ? String(track.trackNumber) : '' }
-  ];
-}
-
 /** Where the file lands once written, previewed live from the edited fields. */
 export function buildDestinationPath(
   fields: { artist?: string; album?: string; year?: string | number; title?: string },
@@ -546,7 +528,7 @@ export interface TimelineEvent {
   key: string;
   /** ISO timestamp. */
   time: string;
-  /** Stage pill label (SCAN, FINGERPRINT, FP LOOKUP, METADATA, FLAG, MATCHED, WRITE). */
+  /** Stage pill label (Scan, Fingerprint, Fingerprint lookup, Metadata, Flagged, Matched, Written). */
   stage: string;
   tint: TimelineTint;
   provider: { label: string; color: string; pct: number | null } | null;
@@ -579,20 +561,20 @@ export function buildTimeline(
     events.push({
       key: 'scan',
       time: indexedAtUtc,
-      stage: 'SCAN',
+      stage: 'Scan',
       tint: 'neutral',
       provider: { label: 'Embedded tags', color: providerColor(null), pct: null },
-      description: `discovered ${track.fileName}${noTags ? ' · no usable ID3' : ''}`
+      description: `Discovered ${track.fileName}${noTags ? ' · No embedded track tags' : ''}`
     });
   }
   if (track.hasFingerprint && firstAttempt) {
     events.push({
       key: 'fp',
       time: new Date(firstAttempt).toISOString(),
-      stage: 'FINGERPRINT',
+      stage: 'Fingerprint',
       tint: 'info',
       provider: { label: 'AcoustID', color: providerColor('AcoustID'), pct: null },
-      description: 'Chromaprint fingerprint computed'
+      description: 'Audio fingerprint created'
     });
   }
 
@@ -602,7 +584,7 @@ export function buildTimeline(
     const label = providerLabel(a.candidate?.matchedBy ?? a.provider);
     const pct =
       a.candidate?.matchConfidence != null ? Math.round(a.candidate.matchConfidence * 100) : null;
-    const stage = providerLabel(a.provider) === 'AcoustID' ? 'FP LOOKUP' : 'METADATA';
+    const stage = providerLabel(a.provider) === 'AcoustID' ? 'Fingerprint lookup' : 'Metadata';
     let tint: TimelineTint = 'ok';
     let description: string;
     switch (a.status) {
@@ -644,26 +626,26 @@ export function buildTimeline(
     events.push({
       key: 'write',
       time: libraryBuiltAtUtc,
-      stage: 'WRITE',
+      stage: 'Written',
       tint: 'ok',
       provider: null,
-      description: 'written to destination library'
+      description: 'Saved to library'
     });
   } else if (status === 'needsreview') {
     const reason = reasonFor(track);
     events.push({
       key: 'flag',
       time: detail?.manuallyApprovedAtUtc ?? lastTime,
-      stage: 'FLAG',
+      stage: 'Flagged',
       tint: 'warn',
       provider: { label: 'Embedded tags', color: providerColor(null), pct: null },
-      description: `awaiting manual review (${reason.label.toLowerCase()})`
+      description: `Awaiting manual review (${reason.label.toLowerCase()})`
     });
   } else if (status === 'matched') {
     events.push({
       key: 'matched',
       time: detail?.manuallyApprovedAtUtc ?? lastTime,
-      stage: 'MATCHED',
+      stage: 'Matched',
       tint: 'ok',
       provider: detail?.matchedBy
         ? {
@@ -673,8 +655,8 @@ export function buildTimeline(
           }
         : null,
       description: detail?.isManuallyApproved
-        ? 'accepted by reviewer'
-        : 'auto-accepted by consensus'
+        ? 'Accepted by reviewer'
+        : 'Auto-accepted by consensus'
     });
   }
 

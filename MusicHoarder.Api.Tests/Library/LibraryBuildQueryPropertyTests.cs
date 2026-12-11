@@ -138,7 +138,7 @@ public class LibraryBuildQueryPropertyTests
             }).ToList();
 
             var built = LibraryBuildQuery
-                .BuildCandidates(rows.AsQueryable(), null, 5, upgradeRequests: upgradeRequests.AsQueryable())
+                .BuildCandidates(rows.AsQueryable(), null, 5, upgradeRequests: upgradeRequests.AsQueryable(), hostedStorage: true)
                 .Select(s => s.Id)
                 .ToHashSet();
 

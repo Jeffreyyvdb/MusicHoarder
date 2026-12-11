@@ -52,13 +52,17 @@
   // bands scroll sideways rather than wrap.
   type Tab = { id: string; label: string; count?: number | string | null };
 
-  type Props = {
+  type BaseProps = {
     /** Ignored — decorative page glyphs are gone. Kept so existing call sites compile. */
     icon?: Component;
     /** The page name. Short — this is a label, not a sentence. */
     title: string;
-    /** Muted one-liner: counts, totals, status. Never prose. The subtitle on a phone. */
-    meta?: string;
+    /**
+     * Muted one-liner: counts, totals, status. Never prose. The subtitle on a phone. `null` means
+     * the page has one that is still loading: the phone keeps its line, so the page under the
+     * title does not drop when it arrives. Leave it `undefined` only on a page that never has one.
+     */
+    meta?: string | null;
     /**
      * Width the meta appears at on the desktop bar. Use 'lg' whenever the bar also carries a
      * search field, or the meta starves it on a laptop. A long meta never squeezes the title (it
@@ -73,6 +77,11 @@
     tabs?: Tab[];
     activeTab?: string;
     onselectTab?: (id: string) => void;
+    /**
+     * Prefix for deterministic tab and tabpanel IDs. Forwarded to `SegmentedControl` and
+     * `SectionTabsV2` so the page can pair its content container with `tabpanelProps`.
+     */
+    tabIdPrefix?: string;
     /** Toggles (FilterChips). A sideways-scrolling band under the title / under the bar. */
     filters?: Snippet;
     /**
@@ -94,8 +103,6 @@
     back?: NavBack | null;
     /** DropdownMenu items for a trailing More (…) pull-down. The bar renders the trigger. */
     more?: Snippet;
-    /** A search field (usually `SearchField`): under the large title on a phone, trailing on md+. */
-    search?: Snippet;
     /** Show the phone's large title (default). Off: the inline title shows at rest. */
     largeTitle?: boolean;
     /**
@@ -116,7 +123,33 @@
      * desktop bar must match. Defaults to the page's own surface (`surfaceFor`).
      */
     grouped?: boolean;
+    /**
+     * Optional explicit status text announced politely through the toolbar's persistent
+     * `role="status"` region (e.g. server-side search results where `shown === total`).
+     */
+    statusText?: string | null;
   };
+
+  /**
+   * How much of a list a search or filter leaves. While `shown` differs from `total` the subtitle
+   * reads "<shown> of <total>", then `detail` (what `meta` says besides its count), in place of
+   * `meta`; it shows from md even when `metaFrom` is lg, and is announced politely.
+   */
+  type Matches = { shown: number; total: number; detail?: string };
+
+  /**
+   * A page with a search field says how much of its list the search leaves, so the state is never
+   * lost when the field scrolls away: a `search` always comes with `matches`.
+   */
+  type SearchProps =
+    | { search?: undefined; matches?: Matches }
+    | {
+        /** A search field (usually `SearchField`): under the large title on a phone, trailing on md+. */
+        search: Snippet;
+        matches: Matches;
+      };
+
+  type Props = BaseProps & SearchProps;
 
   const {
     title,
@@ -125,17 +158,30 @@
     tabs,
     activeTab,
     onselectTab,
+    tabIdPrefix,
     filters,
     filterRow,
     actions,
     back,
     more,
     search,
+    matches,
     largeTitle = true,
     collapseAfter,
     titleLabel,
-    grouped
+    grouped,
+    statusText
   }: Props = $props();
+
+  const matchCount = $derived(
+    matches && matches.shown !== matches.total
+      ? `${matches.shown.toLocaleString()} of ${matches.total.toLocaleString()}`
+      : null
+  );
+  const liveStatus = $derived(statusText ?? matchCount ?? '');
+  const shownMeta = $derived(
+    matchCount ? [matchCount, matches?.detail].filter(Boolean).join(' · ') : meta
+  );
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -173,6 +219,8 @@
   const showAccount = $derived(isTabRoot(page.url, user));
 
   const tabCount = $derived(tabs?.length ?? 0);
+  // Desktop bar: tabs in a centred middle column (see the bar markup).
+  const centredTabs = $derived(Boolean(tabs) && tabCount > 1);
   const segmentItems = $derived(
     (tabs ?? []).map((t) => ({ value: t.id, label: t.label, count: t.count ?? undefined }))
   );
@@ -315,6 +363,14 @@
   });
 </script>
 
+<!-- The subtitle's line, kept while its text loads: same type style, so the same line height. -->
+{#snippet metaPlaceholder(textClass: string)}
+  <p aria-hidden="true" class={cn('max-w-full', textClass)}>
+    <span class="bg-muted inline-block h-[0.75em] w-full animate-pulse rounded-full align-middle"
+    ></span>
+  </p>
+{/snippet}
+
 {#snippet moreMenu(triggerClass: string)}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
@@ -337,6 +393,8 @@
         items={segmentItems}
         value={activeTab}
         label="{title} sections"
+        role="tablist"
+        idPrefix={tabIdPrefix}
         onValueChange={(id) => onselectTab?.(id)}
         class={segmentClass}
       />
@@ -346,6 +404,7 @@
         {tabs}
         active={activeTab ?? ''}
         label="{title} sections"
+        idPrefix={tabIdPrefix}
         onselect={onselectTab}
       />
     {/if}
@@ -404,13 +463,15 @@
           <h1 class="text-headline max-w-full truncate">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
           </h1>
-          {#if meta}
+          {#if shownMeta}
             <p
-              aria-hidden={titleLabel && meta === titleLabel ? 'true' : undefined}
+              aria-hidden={titleLabel && shownMeta === titleLabel ? 'true' : undefined}
               class="text-caption-1 text-muted-foreground max-w-full truncate font-normal tabular-nums"
             >
-              {meta}
+              {shownMeta}
             </p>
+          {:else if shownMeta === null}
+            {@render metaPlaceholder('text-caption-1 w-24')}
           {/if}
         </div>
       {/if}
@@ -443,8 +504,10 @@
   {#if largeTitle}
     <div class="shrink-0 px-4 pb-0.5">
       <h1 bind:this={titleEl} class="text-large-title line-clamp-2 break-words">{title}</h1>
-      {#if meta}
-        <p class="text-subheadline text-muted-foreground tabular-nums">{meta}</p>
+      {#if shownMeta}
+        <p class="text-subheadline text-muted-foreground tabular-nums">{shownMeta}</p>
+      {:else if shownMeta === null}
+        {@render metaPlaceholder('text-subheadline w-40')}
       {/if}
     </div>
   {:else}
@@ -452,7 +515,7 @@
   {/if}
 
   <!-- 3. The controls. They scroll away too (UISearchController's hide-on-scroll); a page that
-       filters says "N of M" in its subtitle, so the state is never lost with the field. -->
+       filters says "N of M" in its subtitle (`matches`), so the state is never lost with the field. -->
   {#if search}
     <!-- UISearchBar's 36pt field; its 44pt hit area overhangs the band's padding (see <style>). -->
     <div class={cn('nav-search shrink-0 px-4 pb-2', largeTitle ? 'pt-0' : 'pt-2')}>
@@ -489,10 +552,23 @@
     class="border-separator sticky top-0 z-20 shrink-0 border-b bg-(--page-bg)"
     style:--page-bg={pageBg}
   >
-    <div class="flex h-12 items-center gap-3 px-7">
+    <!-- With tabs, three columns: the tabs sit in the middle of the bar whatever the title beside
+         them says, so a count that arrives after the page (the title's meta) cannot push them
+         sideways under the pointer. -->
+    <div
+      class={cn(
+        'h-12 items-center gap-3 px-7',
+        centredTabs ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'flex'
+      )}
+    >
       <!-- shrink-0 + a max width: the tabs and the search give way first, and a long title still
            truncates at 45% rather than pushing the never-shrinking actions off the edge. -->
-      <div class="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1">
+      <div
+        class={cn(
+          'flex min-w-0 items-center gap-1',
+          centredTabs ? 'max-w-full' : 'max-w-[45%] shrink-0'
+        )}
+      >
         {#if backTarget}
           <Button
             variant="ghost"
@@ -512,23 +588,28 @@
           <h1 class="max-w-full shrink-0 truncate text-[17px] leading-[22px] font-semibold">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
           </h1>
-          {#if meta}
+          {#if shownMeta}
             <span
               class={cn(
                 'text-muted-foreground text-nav-xs hidden min-w-0 truncate whitespace-nowrap tabular-nums',
-                metaFrom === 'lg' ? 'lg:inline' : 'md:inline'
-              )}>{meta}</span
+                metaFrom === 'lg' && !matchCount ? 'lg:inline' : 'md:inline'
+              )}>{shownMeta}</span
             >
           {/if}
         </div>
       </div>
 
-      <div class="flex min-w-0 flex-1 justify-center">
+      <div class={cn('flex min-w-0 justify-center', !centredTabs && 'flex-1')}>
         {@render tabControl('w-auto', 'min-w-0')}
       </div>
 
       {#if search || actions || more}
-        <div class="flex min-w-0 shrink-0 items-center gap-1.5">
+        <div
+          class={cn(
+            'flex min-w-0 shrink-0 items-center gap-1.5',
+            centredTabs && 'justify-self-end'
+          )}
+        >
           {#if search}
             <div class="w-56 min-w-32 shrink lg:w-64">{@render search()}</div>
           {/if}
@@ -554,6 +635,9 @@
     {/if}
   </header>
 {/if}
+
+<!-- The count changes as someone types while focus stays in the field: say it without moving focus. -->
+<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 
 <style>
   /* The scroll edge: no bar background — a band behind the bar that is solid page colour at
@@ -619,8 +703,8 @@
     color: var(--foreground);
   }
   .nav-items
-    :global(:is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(.bg-primary):hover),
-  .nav-items > :global(:is(button, a):not(.bg-primary):hover),
+    :global(:is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(.bg-primary):active),
+  .nav-items > :global(:is(button, a):not(.bg-primary):active),
   .nav-items
     :global(
       :is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(
@@ -628,6 +712,17 @@
         )[aria-expanded='true']
     ) {
     background-color: var(--accent);
+  }
+  /* The hover fill only where a pointer can hover: a tap leaves :hover on the item until the next
+     tap elsewhere, so the press fill stuck on after Back or More had done their job. */
+  @media (hover: hover) and (pointer: fine) {
+    .nav-items
+      :global(
+        :is([data-slot='button'], [data-slot='dropdown-menu-trigger']):not(.bg-primary):hover
+      ),
+    .nav-items > :global(:is(button, a):not(.bg-primary):hover) {
+      background-color: var(--accent);
+    }
   }
   .nav-items :global(:is([data-slot='button'], [data-slot='dropdown-menu-trigger']) svg),
   .nav-items > :global(:is(button, a) svg) {

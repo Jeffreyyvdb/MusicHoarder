@@ -125,12 +125,51 @@ public class DemoReadOnlyMiddlewareTests
         Assert.Equal("demo_read_only", await ReadErrorAsync(ctx));
     }
 
+    [Theory]
+    [InlineData("/api/auth/logout", "?all=true")]
+    [InlineData("/api/auth/logout", "?all=True")]
+    [InlineData("/api/auth/logout", "?ALL=TRUE")]
+    [InlineData("/api/auth/logout/", "?all=true")]
+    [InlineData("/API/Auth/Logout", "?all=true")]
+    [InlineData("/api/auth/logout", "?all=false&all=true")]
+    [InlineData("/api/auth/logout", "?all=true&all=false")]
+    public async Task demo_logout_all_is_rejected_with_403(string path, string queryString)
+    {
+        var (ctx, nextCalled) = await InvokeAsync(Demo(), "POST", path, queryString);
+
+        Assert.False(nextCalled());
+        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
+        Assert.Equal("demo_read_only", await ReadErrorAsync(ctx));
+    }
+
+    [Theory]
+    [InlineData("/api/auth/logout", "")]
+    [InlineData("/api/auth/logout", "?all=false")]
+    [InlineData("/api/auth/logout", "?all=False")]
+    [InlineData("/api/auth/logout", "?all=")]
+    public async Task demo_single_logout_passes_through(string path, string queryString)
+    {
+        var (_, nextCalled) = await InvokeAsync(Demo(), "POST", path, queryString);
+
+        Assert.True(nextCalled());
+    }
+
     [Fact]
     public async Task owner_unsafe_request_passes_through()
     {
         var owner = new CurrentUser(WellKnownUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner");
 
         var (_, nextCalled) = await InvokeAsync(owner, "DELETE", "/songs/1");
+
+        Assert.True(nextCalled());
+    }
+
+    [Fact]
+    public async Task owner_logout_all_passes_through()
+    {
+        var owner = new CurrentUser(WellKnownUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner");
+
+        var (_, nextCalled) = await InvokeAsync(owner, "POST", "/api/auth/logout", "?all=true");
 
         Assert.True(nextCalled());
     }
@@ -148,11 +187,13 @@ public class DemoReadOnlyMiddlewareTests
         new(WellKnownUsers.DemoId, "demo@example.com", UserRole.Demo, "Demo");
 
     private static async Task<(HttpContext Context, Func<bool> NextCalled)> InvokeAsync(
-        CurrentUser? user, string method, string path)
+        CurrentUser? user, string method, string path, string queryString = "")
     {
         var ctx = new DefaultHttpContext();
         ctx.Request.Method = method;
         ctx.Request.Path = path;
+        if (!string.IsNullOrEmpty(queryString))
+            ctx.Request.QueryString = new QueryString(queryString);
         ctx.Response.Body = new MemoryStream();
 
         var called = false;

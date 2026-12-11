@@ -85,9 +85,11 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { toast } from 'svelte-sonner';
   import {
     Heart,
@@ -104,8 +106,17 @@
     Disc3,
     Ellipsis,
     SlidersHorizontal,
+    TriangleAlert,
     X
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import {
+    hasRequestsInFlight,
+    hasSourcesSyncing,
+    onWishlistActivity,
+    watchRequestsInFlight
+  } from '#lib/wishlist-progress.ts';
   import {
     albumCompletionSummary,
     fetchWishlist,
@@ -128,7 +139,15 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
-  import { formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { wishlistFilterAnnouncement } from '#lib/announcements.ts';
+  import {
+    isWishlistDownloadDisabled,
+    retryFailedSummary,
+    wishlistCountLabel
+  } from '#lib/wishlist-copy.ts';
+  import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
+  import { createWishlistItemsLoader, type WishlistPageSource } from './wishlist-items-loader.ts';
 
   type Filter = WishlistItemStatus | 'All';
 
@@ -161,11 +180,20 @@
   let sources = $state<WishlistSource[]>([]);
   let items = $state<WishlistItem[]>([]);
   let total = $state(0);
+  let serverFailedCount = $state(0);
   // Album completion's queue, kept apart from the list you curated. Collapsed by default: it's
   // machinery you occasionally want to inspect, not something to scroll past every visit.
+  // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
+  // whole instance, so they are the admin's; a member requests and retries their own items.
+  const admin = $derived(isAdmin(page.data.user));
+
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
+  let loadingMoreUser = $state(false);
+  let loadingMoreAlbumFill = $state(false);
+  let loadMoreUserError = $state<string | null>(null);
+  let loadMoreAlbumFillError = $state<string | null>(null);
   let statusFilter = $state<Filter>('All');
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -175,6 +203,17 @@
   let triggering = $state(false);
   let retryingFailed = $state(false);
   let banner = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let lastBanner: { type: 'success' | 'error'; message: string } | null = null;
+  $effect(() => {
+    const current = banner;
+    if (current && current !== lastBanner) {
+      liveAnnouncer.announce(current.message, {
+        politeness: current.type === 'error' ? 'assertive' : 'polite',
+        channel: 'wishlist-banner'
+      });
+    }
+    lastBanner = current;
+  });
   let busyItems = $state(new Set<number>());
   let busySources = $state(new Set<number>());
   let progress = $state<ProgressSnapshot | null>(null);
@@ -188,12 +227,19 @@
   let albumCompletionBusy = $state(false);
   let completionRunning = $state(false);
 
+  // md+ stacks Downloads and Sources above the items, each from its own request. Until both have
+  // answered the page shows one spinner, so a section landing late never pushes the list down.
+  let sourcesSettled = $state(false);
+  let settingsSettled = $state(false);
+
   async function loadSources() {
     try {
       const result = await fetchWishlistSources();
       sources = result.sources;
     } catch {
       // Non-fatal — the item list is the primary view.
+    } finally {
+      sourcesSettled = true;
     }
   }
 
@@ -205,6 +251,8 @@
       albumCompletion = settings.downloads.albumCompletion ?? false;
     } catch {
       // Non-fatal — the download buttons still work; we just can't show the auto-download state.
+    } finally {
+      settingsSettled = true;
     }
   }
 
@@ -299,33 +347,78 @@
     }
   }
 
-  async function loadItems(quiet = false) {
-    // Quiet reloads (live polling during a download) skip the spinner + error banner so the list
-    // updates in place without flicker; only an explicit load surfaces those.
-    if (!quiet) loading = true;
-    error = null;
-    errorIsPermission = false;
-    const status = statusFilter === 'All' ? undefined : statusFilter;
-    try {
-      // Two separate paged requests, not one list partitioned client-side: album-fill items can
-      // outnumber real wishlist rows by orders of magnitude and would consume every page.
-      const [mine, fill] = await Promise.all([
-        fetchWishlist(status, 0, 200, 'user'),
-        fetchWishlist(status, 0, 200, 'albumfill')
-      ]);
-      items = mine.items;
-      total = mine.total;
-      albumFillItems = fill.items;
-      albumFillTotal = fill.total;
-    } catch (err) {
-      if (!quiet) {
-        error = err instanceof Error ? err.message : 'Failed to load wishlist';
-        errorIsPermission = isPermissionError(err);
+  const wishlistLoader = createWishlistItemsLoader<Filter>({
+    getFilter: () => statusFilter,
+    isAdmin: () => admin,
+    getItems: () => items,
+    getTotal: () => total,
+    getAlbumFillItems: () => albumFillItems,
+    getAlbumFillTotal: () => albumFillTotal,
+    fetchPage: fetchWishlist,
+    hasRequestsInFlight,
+    isPermissionError,
+    onLoadingChange: (next) => {
+      loading = next;
+    },
+    onErrorChange: (nextError, isPermission) => {
+      error = nextError;
+      errorIsPermission = isPermission;
+    },
+    onLoadingMoreChange: (source, next) => {
+      if (source === 'user') loadingMoreUser = next;
+      else loadingMoreAlbumFill = next;
+    },
+    onLoadMoreErrorChange: (source, nextError) => {
+      if (source === 'user') loadMoreUserError = nextError;
+      else loadMoreAlbumFillError = nextError;
+    },
+    onSuccess: (result, activeFilter, quiet, announceFilter) => {
+      items = result.items;
+      total = result.total;
+      serverFailedCount = result.failedCount;
+      albumFillItems = result.albumFillItems;
+      albumFillTotal = result.albumFillTotal;
+      unfilteredInFlight = result.hasOutstanding ?? false;
+      if (announceFilter && !quiet) {
+        const visibleCount =
+          result.items.length === 0 && result.albumFillTotal === 0
+            ? 0
+            : result.total + result.albumFillTotal;
+        liveAnnouncer.announce(
+          wishlistFilterAnnouncement(
+            STATUS_LABEL[activeFilter],
+            activeFilter === 'All',
+            visibleCount
+          ),
+          { politeness: 'polite', channel: 'wishlist-filter' }
+        );
       }
-    } finally {
-      if (!quiet) loading = false;
+    },
+    onAppendPage: (source, nextItems, nextTotal, nextFailedCount) => {
+      if (source === 'user') {
+        items = nextItems;
+        total = nextTotal;
+        if (nextFailedCount != null) serverFailedCount = nextFailedCount;
+      } else {
+        albumFillItems = nextItems;
+        albumFillTotal = nextTotal;
+      }
+    },
+    onErrorAnnounce: (message) => {
+      if (errorIsPermission) {
+        liveAnnouncer.announce(message, {
+          politeness: 'assertive',
+          channel: 'wishlist-error'
+        });
+      }
     }
+  });
+
+  function loadItems(quiet = false, announceFilter = false) {
+    return wishlistLoader.loadItems(quiet, announceFilter);
   }
+
+  $effect(() => () => wishlistLoader.abort());
 
   $effect(() => {
     void loadSources();
@@ -333,13 +426,18 @@
   });
 
   // Reload the item list whenever the status filter changes.
+  let previousFilter: Filter | null = null;
   $effect(() => {
-    void statusFilter;
-    void loadItems();
+    const next = statusFilter;
+    const changed = previousFilter !== null && previousFilter !== next;
+    previousFilter = next;
+    void loadItems(false, changed);
   });
 
   // Live download progress: refresh the list when a download run finishes.
+  // Non-admins receive only idle SSE frames from /api/enrichment/progress, so skip the stream for them.
   $effect(() => {
+    if (!admin) return;
     let wasRunning = false;
     const close = openProgressStream((snapshot) => {
       progress = snapshot;
@@ -354,12 +452,32 @@
     return () => close();
   });
 
+  // Reload when a track or playlist is added from another surface (e.g. the top bar's Add from link).
+  $effect(() =>
+    onWishlistActivity(() => {
+      void loadItems(true);
+      void loadSources();
+    })
+  );
+
   // While a download run is active, poll the list so rows move Pending → Downloading → Downloaded
   // live instead of only refreshing once the run completes. Quiet reload = no spinner flicker.
   $effect(() => {
     if (!downloadingNow) return;
-    return poll(() => void loadItems(true), 3000);
+    return poll(() => loadItems(true), 3000);
   });
+
+  // Nobody but an admin is told about a run, so their own waiting rows (regardless of active status
+  // filter) keep the list fresh, and so does a source just added whose rows have not saved yet.
+  let unfilteredInFlight = $state(false);
+  const sourcesSyncing = $derived(!admin && hasSourcesSyncing(sources));
+  const requestsInFlight = $derived(!admin && (unfilteredInFlight || sourcesSyncing));
+  $effect(() =>
+    watchRequestsInFlight(requestsInFlight, async () => {
+      if (sourcesSyncing) await loadSources();
+      await loadItems(true);
+    })
+  );
 
   async function onTriggerDownload() {
     triggering = true;
@@ -381,10 +499,9 @@
     retryingFailed = true;
     banner = null;
     try {
-      const { reset } = await retryFailedWishlistItems();
       banner = {
         type: 'success',
-        message: `Requeued ${reset} item${reset === 1 ? '' : 's'} — use “Download now” to retry.`
+        message: retryFailedSummary(await retryFailedWishlistItems(), admin)
       };
       await loadItems();
     } catch (err) {
@@ -421,8 +538,6 @@
   // the undo is faithful by never sending the DELETE until the window closes: the row hides now,
   // and the request goes out when the toast auto-closes or is dismissed. Undo just un-hides it.
   // A reload inside the window drops the removal, which fails safe — the item is still there.
-  // Ten seconds: long enough to notice the wrong row went, read the toast and reach Undo.
-  const UNDO_MS = 10_000;
   let pendingRemoval = $state(new Set<number>());
 
   function setPendingRemoval(id: number, pending: boolean) {
@@ -439,6 +554,9 @@
       if (items.some((i) => i.id === item.id)) {
         items = items.filter((i) => i.id !== item.id);
         total = Math.max(0, total - 1);
+        if (item.status === 'Failed' || item.status === 'NotFound') {
+          serverFailedCount = Math.max(0, serverFailedCount - 1);
+        }
       }
       if (albumFillItems.some((i) => i.id === item.id)) {
         albumFillItems = albumFillItems.filter((i) => i.id !== item.id);
@@ -457,26 +575,15 @@
   function onRemoveItem(item: WishlistItem) {
     if (pendingRemoval.has(item.id)) return;
     setPendingRemoval(item.id, true);
-    // Exactly one of undo / commit ever runs, whichever of the toast's exits fires first.
-    let settled = false;
-    const commit = () => {
-      if (settled) return;
-      settled = true;
-      void commitRemoveItem(item);
-    };
-    toast('Removed from wishlist', {
+    scheduleUndoableToast({
+      message: 'Removed from wishlist',
       description: item.title,
-      duration: UNDO_MS,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          if (settled) return;
-          settled = true;
-          setPendingRemoval(item.id, false);
-        }
+      onUndo: () => {
+        setPendingRemoval(item.id, false);
       },
-      onAutoClose: commit,
-      onDismiss: commit
+      onCommit: () => {
+        void commitRemoveItem(item);
+      }
     });
   }
 
@@ -576,8 +683,19 @@
   }
 
   const downloadingNow = $derived(progress?.download?.status === 'Running');
+  const downloadDisabled = $derived(
+    isWishlistDownloadDisabled({ downloadsEnabled, triggering, downloadingNow })
+  );
+  const downloadsDisabledTitle = $derived(
+    downloadsEnabled === false
+      ? 'Wishlist downloads are turned off in server configuration.'
+      : undefined
+  );
   // Show the toggle/hint only when the feature is available on this deployment.
-  const showAutoDownloadControl = $derived(downloadsEnabled === true && autoDownload !== null);
+  const showAutoDownloadControl = $derived(
+    admin && downloadsEnabled === true && autoDownload !== null
+  );
+  const sectionsPending = $derived(!compact && !(sourcesSettled && settingsSettled));
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
 
@@ -596,19 +714,23 @@
   );
 
   // The subtitle is the list's status summary: how many items this view holds, how many failed
-  // (failed and not found, as Retry failed treats them — counted only when the whole list is
-  // loaded, so the number is never short), then what the downloader is doing.
+  // (failed and not found, as Retry failed treats them — counted server-side so lists larger than
+  // one page still report the full count, adjusted for pending undoable removals), then what the
+  // downloader is doing.
+  const pendingFailedRemovals = $derived(
+    items.filter(
+      (i) => pendingRemoval.has(i.id) && (i.status === 'Failed' || i.status === 'NotFound')
+    ).length
+  );
   const failedCount = $derived(
-    statusFilter === 'All' && items.length >= total
-      ? visibleItems.filter((i) => i.status === 'Failed' || i.status === 'NotFound').length
-      : 0
+    statusFilter === 'All' ? Math.max(0, serverFailedCount - pendingFailedRemovals) : 0
   );
   const meta = $derived.by(() => {
     // Nothing until the list has loaded: "0 queued" over a spinner is not a status.
-    if (loading || error) return undefined;
-    const n = visibleTotal.toLocaleString();
+    if (error) return undefined;
+    if (loading) return null;
     const parts = [
-      statusFilter === 'All' ? `${n} queued` : `${n} ${STATUS_LABEL[statusFilter].toLowerCase()}`
+      wishlistCountLabel(visibleTotal, statusFilter === 'All' ? null : STATUS_LABEL[statusFilter])
     ];
     if (failedCount > 0) parts.push(`${failedCount.toLocaleString()} failed`);
     if (downloadingNow) parts.push(`downloading ${progress?.downloaded ?? 0}`);
@@ -616,6 +738,40 @@
     return parts.join(' · ');
   });
 </script>
+
+{#snippet loadMoreRow(
+  source: WishlistPageSource,
+  shown: number,
+  rowTotal: number,
+  busy: boolean,
+  rowError: string | null
+)}
+  <GroupedList.Row
+    class="md:px-7"
+    onclick={() => wishlistLoader.loadMore(source)}
+    {busy}
+    value="Showing {shown.toLocaleString()} of {rowTotal.toLocaleString()}"
+  >
+    <span
+      class={cn(
+        'text-body flex items-center gap-2 font-medium md:text-sm',
+        busy ? 'text-muted-foreground' : 'text-primary'
+      )}
+    >
+      {#if busy}
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+        Loading…
+      {:else}
+        Load more
+      {/if}
+    </span>
+    {#if rowError}
+      <span role="alert" class="text-footnote text-destructive-text mt-0.5 md:text-xs">
+        {rowError} — Try again
+      </span>
+    {/if}
+  </GroupedList.Row>
+{/snippet}
 
 {#snippet sectionHeader(title: string, count?: number, first = false)}
   <h2
@@ -635,15 +791,18 @@
 
 {#snippet downloadAction()}
   {#if compact}
-    <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
-    <Button
-      size="icon"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-      aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
-    </Button>
+    {#if admin}
+      <!-- The page's one prominent action keeps its tint fill in the bar's capsule. -->
+      <Button
+        size="icon"
+        onclick={onTriggerDownload}
+        disabled={downloadDisabled}
+        title={downloadsDisabledTitle}
+        aria-label={downloadingNow ? `Downloading ${progress?.downloaded ?? 0}` : 'Download now'}
+      >
+        {#if triggering || downloadingNow}<Loader2 class="animate-spin" />{:else}<Download />{/if}
+      </Button>
+    {/if}
   {:else}
     <Button
       variant="outline"
@@ -658,19 +817,27 @@
         />{/if}
       <span class="text-nav-sm">Retry failed</span>
     </Button>
-    <Button
-      size="sm"
-      class="h-8 gap-1.5 px-2.5"
-      onclick={onTriggerDownload}
-      disabled={triggering || downloadingNow}
-    >
-      {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
-          class="size-4"
-        />{/if}
-      <span class="text-nav-sm"
-        >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+    {#if admin}
+      <Button
+        size="sm"
+        class="h-8 gap-1.5 px-2.5"
+        onclick={onTriggerDownload}
+        disabled={downloadDisabled}
+        title={downloadsDisabledTitle}
       >
-    </Button>
+        {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
+            class="size-4"
+          />{/if}
+        <!-- Sized for a three-digit "Downloading 000…" from the start: the run's status arrives
+             after the page, and the label growing then pushed Retry failed and the title aside. -->
+        <span class="text-nav-sm inline-grid text-center tabular-nums">
+          <span class="invisible col-start-1 row-start-1" aria-hidden="true">Downloading 000…</span>
+          <span class="col-start-1 row-start-1"
+            >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
+          >
+        </span>
+      </Button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -711,10 +878,24 @@
       {/snippet}
     </PageToolbarV2>
 
+    {#if admin && downloadsEnabled === false && !errorIsPermission}
+      <div class="px-4 pt-2 md:px-7">
+        <div
+          role="status"
+          class="bg-muted text-muted-foreground text-subheadline flex items-start gap-2.5 rounded-xl px-4 py-3 md:text-sm"
+        >
+          <TriangleAlert class="text-warning-text mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p class="min-w-0 flex-1">
+            Wishlist downloads are turned off in server configuration. Enable wishlist downloads on
+            the server to download queued tracks.
+          </p>
+        </div>
+      </div>
+    {/if}
+
     {#if banner}
       <div class="px-4 pt-2 md:px-7">
         <div
-          role={banner.type === 'error' ? 'alert' : 'status'}
           class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 md:text-sm {banner.type ===
           'success'
             ? 'bg-primary/10 text-foreground'
@@ -739,7 +920,7 @@
       </div>
     {/if}
 
-    {#if !compact}
+    {#if !compact && !sectionsPending}
       <!-- Downloads: the two deployment switches as list rows (a switch belongs in a row), each
            saying what it does — a hover title never reaches a phone. -->
       {#if showAutoDownloadControl}
@@ -774,15 +955,17 @@
         </p>
       </div>
     {:else if error}
-      <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-        <p class="text-body text-muted-foreground md:text-sm">{error}</p>
-        <Button
-          variant="outline"
-          class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-          onclick={() => loadItems()}>Retry</Button
-        >
-      </div>
+      <LoadErrorState
+        variant="empty"
+        title="Couldn't load wishlist"
+        detail={error}
+        onRetry={() => loadItems()}
+        retrying={loading}
+        announceChannel="wishlist-error"
+      />
+    {:else if sectionsPending}
+      <!-- Nothing yet: a spinner here would be pushed down when the sections above it land. -->
+      <span role="status" class="sr-only">Loading the wishlist…</span>
     {:else if loading}
       <div role="status" class="flex items-center justify-center py-12">
         <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
@@ -807,6 +990,15 @@
             {@render itemRow(item)}
           {/each}
         </ul>
+        {#if items.length < total}
+          {@render loadMoreRow(
+            'user',
+            visibleItems.length,
+            visibleTotal,
+            loadingMoreUser,
+            loadMoreUserError
+          )}
+        {/if}
       {/if}
 
       <!-- Deliberately outside the "you have items" branch: turning album completion on for the
@@ -839,6 +1031,15 @@
                 {@render itemRow(item)}
               {/each}
             </ul>
+            {#if albumFillItems.length < albumFillTotal}
+              {@render loadMoreRow(
+                'albumfill',
+                visibleAlbumFill.length,
+                visibleAlbumFillTotal,
+                loadingMoreAlbumFill,
+                loadMoreAlbumFillError
+              )}
+            {/if}
           {/if}
         </div>
       {/if}
@@ -971,7 +1172,7 @@
       label={source.name}
       sublabel="{playlistProviderLabel(source.provider)}{source.sourceType === 'LikedSongs'
         ? ''
-        : ' playlist'} · {source.itemCount.toLocaleString()} tracks"
+        : ' playlist'} · {formatCount(source.itemCount, 'track')}"
     >
       {#if source.lastSyncedAtUtc}
         <span class="text-footnote text-muted-foreground md:text-xs">
@@ -1105,22 +1306,27 @@
           >
         </div>
         {#if item.lastError && failed}
-          {@const why = describeDownloadError(item.lastError)}
-          <p class="text-footnote mt-0.5 md:text-xs">
-            <span class="text-destructive-text">{why.summary}</span>
-            {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
-          </p>
-          <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
-          <details class="text-footnote relative z-10 md:text-xs">
-            <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
-            <summary
-              class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
-            >
-              Details
-            </summary>
-            <pre
-              class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
-          </details>
+          {#if admin}
+            {@const why = describeDownloadError(item.lastError)}
+            <p class="text-footnote mt-0.5 md:text-xs">
+              <span class="text-destructive-text">{why.summary}</span>
+              {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
+            </p>
+            <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
+            <details class="text-footnote relative z-10 md:text-xs">
+              <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
+              <summary
+                class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
+              >
+                Details
+              </summary>
+              <pre
+                class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+            </details>
+          {:else}
+            {@const why = describeDownloadError(item.lastError)}
+            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{why.summary}</p>
+          {/if}
         {/if}
         {#if item.status === 'Failed'}
           <div class="text-footnote text-muted-foreground mt-0.5 truncate md:text-xs">
@@ -1163,7 +1369,9 @@
                 <CircleCheck />
                 {item.libraryBuildStatus === 'Done'
                   ? 'Open in library'
-                  : `Open (${item.libraryEnrichmentStatus ?? 'processing'})`}
+                  : item.libraryEnrichmentStatus === 'NeedsReview'
+                    ? 'Open (needs review)'
+                    : 'Open (processing)'}
               </DropdownMenu.Item>
             {/if}
             {#if failed}
@@ -1189,8 +1397,10 @@
             {#if item.libraryBuildStatus === 'Done'}
               <CircleCheck class="size-3.5 shrink-0" />
               In library
+            {:else if item.libraryEnrichmentStatus === 'NeedsReview'}
+              Needs review
             {:else}
-              {item.libraryEnrichmentStatus ?? 'Processing'}
+              Processing
             {/if}
           </Button>
         {/if}

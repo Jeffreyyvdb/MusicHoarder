@@ -63,6 +63,24 @@ public class MusicEnricherOptions
     public int ScanSettleSeconds { get; set; } = 60;
 
     /// <summary>
+    /// The largest share (percent) of a scan root's known songs one scan may treat as deleted. A scan
+    /// root that suddenly holds far fewer files than the database knows of is much more likely a share
+    /// that failed to mount (its mountpoint is still there, empty) or a subtree the scan could not
+    /// read than a real deletion. When a scan finds at least
+    /// <see cref="Scanner.IndexService.DeletionGuardMinimumFiles"/> files fewer than the root's known
+    /// songs, and that is more than this percentage of them, the scan treats the root as unavailable:
+    /// it adds, updates and soft-deletes nothing there and logs a warning. Moving or renaming folders
+    /// does not trip it, because the moved files are still found. Because it compares counts, new files
+    /// that arrive in the same scan offset missing ones: a share that drops out while as many new files
+    /// land elsewhere in the root still reconciles. To let an intended large deletion
+    /// through, set 0 (off) for one scan and then restore the value; 100 allows every deletion too. The
+    /// setting is read at startup, so both changes need a restart. It applies to every root, including
+    /// the scan that runs on startup, so turn it off only while every share is mounted.
+    /// </summary>
+    [Range(0, 100)]
+    public int ScanMaxDeletionPercent { get; set; } = 25;
+
+    /// <summary>
     /// How often (seconds) to probe whether the source/destination directories are
     /// reachable. Pipeline stages that touch the filesystem gate on the cached result,
     /// so an unreachable network share (e.g. laptop away from home) degrades gracefully
@@ -327,7 +345,10 @@ public class MusicEnricherOptions
     /// <summary>User-Agent sent to MusicBrainz (required by their policy). Include contact info.</summary>
     public string MusicBrainzUserAgent { get; set; } = "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)";
 
-    /// <summary>MusicBrainz rate limit (their policy is 1 request/second per app).</summary>
+    /// <summary>
+    /// MusicBrainz rate limit (their policy is 1 request/second per app). Requests go out strictly
+    /// spaced and slightly under this rate, because MusicBrainz enforces it with a sliding window.
+    /// </summary>
     [Range(1, 10)]
     public int MusicBrainzRequestsPerSecond { get; set; } = 1;
 
@@ -352,8 +373,8 @@ public class MusicEnricherOptions
     /// Upper bound (seconds) the canonical-album idle delay backs off to while there's nothing to fetch.
     /// The sweep materializes every matched song each cycle, so an empty run shouldn't repeat every 30s
     /// forever; the delay doubles from <see cref="CanonicalAlbumFetchIdleDelaySeconds"/> up to this ceiling
-    /// and resets the moment a sweep finds work. Kept well under <see cref="CanonicalAlbumFailedRetryMinutes"/>
-    /// so timer-driven NotFound/Failed retries are never starved. Default 300 (5 min).
+    /// and resets the moment a sweep finds work. Kept short enough that timer-driven
+    /// <see cref="CanonicalAlbumNotFoundRetryDays"/> retries are never starved. Default 300 (5 min).
     /// </summary>
     [Range(5, 3600)]
     public int CanonicalAlbumFetchMaxIdleDelaySeconds { get; set; } = 300;
@@ -361,10 +382,6 @@ public class MusicEnricherOptions
     /// <summary>Days before a NotFound canonical-album fetch is retried (catalogs grow). 0 = never.</summary>
     [Range(0, 3650)]
     public int CanonicalAlbumNotFoundRetryDays { get; set; } = 30;
-
-    /// <summary>Minutes to back off before retrying a transiently-failed canonical-album fetch.</summary>
-    [Range(1, 10080)]
-    public int CanonicalAlbumFailedRetryMinutes { get; set; } = 60;
 
     // --- External cover art (destination folder covers) ---
 
@@ -632,10 +649,12 @@ public class MusicEnricherOptions
     /// <summary>
     /// Ask Genius for lyrics when LRCLIB has none for a song (never when LRCLIB has any, or knows the
     /// track is instrumental). Genius's lyrics are read from its public song pages, plain text only, so
-    /// they are never synced. Genius sits behind Cloudflare and may refuse a datacenter address; a
-    /// refusal leaves the song exactly as LRCLIB's answer left it. Set false to use LRCLIB alone. Default on.
+    /// they are never synced. Default off: genius.com sits behind Cloudflare, which answers datacenter
+    /// addresses with 403, so from a hosted server every request is refused. The official Genius API is no
+    /// way around that, since it returns no lyrics. Turn it on only where genius.com answers (a home
+    /// connection); a refusal leaves the song exactly as LRCLIB's answer left it.
     /// </summary>
-    public bool EnableGeniusLyrics { get; set; } = true;
+    public bool EnableGeniusLyrics { get; set; }
 
     /// <summary>
     /// Max Genius requests per second, across every worker. A song costs up to two (search, then its
@@ -643,6 +662,23 @@ public class MusicEnricherOptions
     /// </summary>
     [Range(1, 5)]
     public int GeniusRequestsPerSecond { get; set; } = 1;
+
+    /// <summary>
+    /// Ask Apple Music for lyrics, through the third-party Paxsenix proxy (an unofficial, single-server
+    /// service, so strictly best-effort). Synced lyrics from Apple beat LRCLIB's plain text, and Apple's
+    /// plain text fills in when LRCLIB has none; LRCLIB's own synced lyrics are never replaced. The song is
+    /// found through the iTunes search by title and artist, and Paxsenix receives only the Apple catalog ID.
+    /// A Paxsenix failure leaves the song exactly as the other sources left it. Set false to use LRCLIB and
+    /// Genius only. Default on.
+    /// </summary>
+    public bool EnableAppleMusicLyrics { get; set; } = true;
+
+    /// <summary>
+    /// Max Paxsenix requests per second, across every worker. A song costs up to three when earlier copies
+    /// have no synced lyrics (the iTunes search has its own limit).
+    /// </summary>
+    [Range(1, 5)]
+    public int AppleMusicLyricsRequestsPerSecond { get; set; } = 1;
 
     /// <summary>
     /// The inline LRCLIB fetch only fires on the enrichment run that flips a song to <c>Matched</c>, so a
@@ -1283,6 +1319,26 @@ public class MusicEnricherOptions
         : string.IsNullOrWhiteSpace(DownloadDirectory) ? string.Empty
         : Path.Combine(DownloadDirectory, "content");
 
+    // ── Member request quotas (Wishlist.MemberQuotas; admins are never limited, 0 means no limit) ──
+
+    /// <summary>
+    /// Most requests a member may have waiting at once: Pending, Downloading, or Failed with a retry
+    /// scheduled. Every way of adding a track counts, and a request route refuses past it.
+    /// </summary>
+    [Range(0, 100000)]
+    public int MemberMaxOutstandingRequests { get; set; } = 1000;
+
+    /// <summary>
+    /// Most downloads a member's requests may complete in any 24 hours. Enforced when the worker claims
+    /// work, so a member past it simply waits; adding requests is never refused for it.
+    /// </summary>
+    [Range(0, 100000)]
+    public int MemberMaxDownloadsPerDay { get; set; } = 300;
+
+    /// <summary>Most artists a member may follow for new releases.</summary>
+    [Range(0, 10000)]
+    public int MemberMaxFollowedArtists { get; set; } = 50;
+
     // ── Storage usage ───────────────────────────────────────────────────────
 
     /// <summary>
@@ -1361,9 +1417,9 @@ public class MusicEnricherOptions
     public int DuplicateDurationToleranceSeconds { get; set; } = 3;
 
     /// <summary>
-    /// Largest metadata/identifier block that will be pairwise-expanded during candidate generation.
-    /// A pathological block (e.g. hundreds of untitled tracks sharing one normalized key) is skipped
-    /// with a warning instead of generating O(n²) comparisons.
+    /// Largest metadata/identifier block that will be pairwise-expanded in one piece during
+    /// candidate generation. A larger block (e.g. dozens of copies of one track) is expanded in
+    /// overlapping windows of this size instead, so it is still resolved without O(n²) comparisons.
     /// </summary>
     [Range(2, 1000)]
     public int DuplicateMaxBlockSize { get; set; } = 50;

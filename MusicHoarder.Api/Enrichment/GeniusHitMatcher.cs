@@ -36,23 +36,36 @@ public static partial class GeniusHitMatcher
         IEnumerable<GeniusHit> hits, string? title, string? artist, int? year,
         double titleThreshold, double artistThreshold)
     {
-        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist))
-            return null;
-
-        var primary = ArtistCreditNormalizer.GetPrimaryArtist(artist);
-        var expectedVersion = VersionQualifier.Detect(title);
-        var genericNumber = GenericTitleNumber(title);
-
         return hits.FirstOrDefault(hit =>
             string.Equals(hit.LyricsState, "complete", StringComparison.OrdinalIgnoreCase)
             && !hit.Instrumental
-            && (ArtistNameMatch.SameSpelling(artist, hit.PrimaryArtist, artistThreshold)
-                || ArtistNameMatch.SameSpelling(primary, hit.PrimaryArtist, artistThreshold))
-            && SameTitle(title, hit.Title, titleThreshold)
-            && VersionQualifier.Compare(expectedVersion, VersionQualifier.Detect(hit.Title))
+            && IsSameSong(
+                title, artist, year, hit.Title, hit.PrimaryArtist, hit.ReleaseYear, titleThreshold, artistThreshold));
+    }
+
+    /// <summary>
+    /// Whether a catalog entry is our song: its artist is ours by spelling (the full credit or its primary
+    /// artist), its title is ours, and the two agree on version. A generic title additionally needs the
+    /// same year and number on both sides. Shared with the Apple Music lyrics lookup.
+    /// </summary>
+    public static bool IsSameSong(
+        string? title, string? artist, int? year,
+        string candidateTitle, string candidateArtist, int? candidateYear,
+        double titleThreshold, double artistThreshold)
+    {
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist))
+            return false;
+
+        var primary = ArtistCreditNormalizer.GetPrimaryArtist(artist);
+        var genericNumber = GenericTitleNumber(title);
+
+        return (ArtistNameMatch.SameSpelling(artist, candidateArtist, artistThreshold)
+                || ArtistNameMatch.SameSpelling(primary, candidateArtist, artistThreshold))
+            && SameTitle(title, candidateTitle, titleThreshold)
+            && VersionQualifier.Compare(VersionQualifier.Detect(title), VersionQualifier.Detect(candidateTitle))
             && (genericNumber is null
-                || (year is not null && year == hit.ReleaseYear
-                    && GenericTitleNumber(hit.Title) is { } hitNumber && hitNumber.SequenceEqual(genericNumber))));
+                || (year is not null && year == candidateYear
+                    && GenericTitleNumber(candidateTitle) is { } hitNumber && hitNumber.SequenceEqual(genericNumber)));
     }
 
     /// <summary>The title without a featured-artist credit, in brackets or trailing.</summary>

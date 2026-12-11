@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -24,8 +25,13 @@ namespace MusicHoarder.Api.Enrichment;
 /// The LRCLIB entry the transcriber looked the official words up from itself, when the song held none; its
 /// id lets a later correction of that entry replace the words.
 /// </param>
+/// <param name="LineTiming">
+/// The song's official synced LRC with each line the transcript heard timed from the audio
+/// (<see cref="LyricsLineTimer"/>); null when the song had no synced LRC or nothing was heard.
+/// </param>
 public record TranscriptionResult(
-    string? SyncedLyrics, string? PlainLyrics, string Model, bool AlignedToReference = false, int? ReferenceLrclibId = null);
+    string? SyncedLyrics, string? PlainLyrics, string Model, bool AlignedToReference = false, int? ReferenceLrclibId = null,
+    LyricsLineTiming? LineTiming = null);
 
 /// <summary>
 /// The provider is rate-limiting us, or a local slot never came free. Deliberately its own type: this means
@@ -34,6 +40,8 @@ public record TranscriptionResult(
 /// "inconclusive" here would burn a song's probe attempts on our own throttling.
 /// </summary>
 /// <param name="retryAfter">How long until asking again could succeed, when anyone knows.</param>
+public sealed class TranscriptionUnavailableException(string message) : InvalidOperationException(message);
+
 public sealed class TranscriptionRateLimitedException(string message, TimeSpan? retryAfter = null) : Exception(message)
 {
     public TimeSpan? RetryAfter { get; } = retryAfter;
@@ -43,6 +51,9 @@ public interface ILyricsTranscriptionService
 {
     /// <summary>True when a key + base URL are configured (the transcribe endpoint 503s otherwise).</summary>
     bool IsConfigured { get; }
+
+    /// <summary>True when credentials are present AND the <c>lyrics:ai-transcription</c> module is enabled at runtime.</summary>
+    Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsConfigured);
 
     /// <summary>
     /// Transcodes the file to a compact mono mp3 with ffmpeg, POSTs it to the configured
@@ -93,18 +104,29 @@ public sealed class LyricsTranscriptionService(
     LyricsTranscriptionRateLimiter rateLimiter,
     IOptionsMonitor<LyricsTranscriptionOptions> options,
     IOptions<MusicEnricherOptions> enricherOptions,
-    ILogger<LyricsTranscriptionService> logger) : ILyricsTranscriptionService
+    ILogger<LyricsTranscriptionService> logger,
+    IProviderRegistry? providerRegistry = null) : ILyricsTranscriptionService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public bool IsConfigured => options.CurrentValue.IsConfigured;
 
+    public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
+    {
+        var opts = options.CurrentValue;
+        if (!opts.HasCredentials)
+            return false;
+        return providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.LyricsAiTranscription, ct).ConfigureAwait(false);
+    }
+
     public async Task<TranscriptionResult> TranscribeAsync(
         SongMetadata song, string audioFilePath, CancellationToken ct = default, Func<CancellationToken, Task>? beforeRetry = null)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
-            throw new InvalidOperationException("Lyrics transcription is not configured (missing BaseUrl/ApiKey).");
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+            throw new TranscriptionUnavailableException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
@@ -180,7 +202,8 @@ public sealed class LyricsTranscriptionService(
 
             var synced = lines is { Count: > 0 } ? LrcBuilder.Format(lines) : null;
             var plain = NullIfBlank(referenceText) ?? transcriptText;
-            return new TranscriptionResult(synced, plain, opts.Model, alignedToReference, referenceLrclibId);
+            var lineTiming = TimeOfficialLines(song, words);
+            return new TranscriptionResult(synced, plain, opts.Model, alignedToReference, referenceLrclibId, lineTiming);
         }
         finally
         {
@@ -197,8 +220,8 @@ public sealed class LyricsTranscriptionService(
         Func<CancellationToken, Task>? beforeRetry = null)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
-            throw new InvalidOperationException("Lyrics transcription is not configured (missing BaseUrl/ApiKey).");
+        if (!await IsAvailableAsync(ct).ConfigureAwait(false))
+            throw new TranscriptionUnavailableException("Lyrics transcription is disabled or not configured (missing BaseUrl/ApiKey).");
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("Audio file not found on disk.", audioFilePath);
@@ -223,6 +246,23 @@ public sealed class LyricsTranscriptionService(
         {
             TryDelete(tempMp3);
         }
+    }
+
+    /// <summary>
+    /// Times the lines of the song's own synced LRC from the words just heard, for the AI view to show instead of
+    /// the interpolated transcription when the LRC's timestamps are off. Null without an LRC or without words.
+    /// </summary>
+    private LyricsLineTiming? TimeOfficialLines(SongMetadata song, List<TimedWord> words)
+    {
+        var lrc = LyricsTimingValidator.ParseLrc(song.SyncedLyrics);
+        if (lrc.Count == 0 || words.Count == 0)
+            return null;
+        double? duration = song.DurationMs is { } ms ? ms / 1000d : song.DurationSeconds;
+        var timing = LyricsLineTimer.Time(lrc, words, duration);
+        logger.LogInformation(
+            "Line timing for SongId={SongId}: {Verdict}, {Timed} of {Lines} lines heard.",
+            song.Id, timing.Verdict, timing.TimedCount, lrc.Count);
+        return timing;
     }
 
     private static List<TimedWord> ToTimedWords(List<WhisperWord>? words)
@@ -255,6 +295,9 @@ public sealed class LyricsTranscriptionService(
     {
         if (!string.IsNullOrWhiteSpace(song.PlainLyrics))
             return (song.PlainLyrics, null);
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.LyricsLrcLib, ct).ConfigureAwait(false))
+            return (null, null);
         try
         {
             var result = await lrcLib.FetchLyricsAsync(song, ct);
@@ -354,6 +397,25 @@ public sealed class LyricsTranscriptionService(
         return string.Join(' ', words.Take(150));
     }
 
+    /// <summary>The longest <c>prompt</c> the transcription API accepts; a longer one is refused with 400 invalid_prompt.</summary>
+    internal const int MaxPromptChars = 896;
+
+    /// <summary>
+    /// Cuts a prompt to <see cref="MaxPromptChars"/> at a word boundary. Applied where the prompt is sent, so
+    /// every caller's prompt fits: 150 words of real lyrics often run past the limit, and the API rejects the
+    /// whole request rather than truncating. <see cref="string.Length"/> counts UTF-16 units, never fewer than
+    /// the API's characters, so the cap holds for any script.
+    /// </summary>
+    internal static string? CapPrompt(string? prompt)
+    {
+        if (prompt is null || prompt.Length <= MaxPromptChars)
+            return prompt;
+        var cut = prompt.LastIndexOf(' ', MaxPromptChars);
+        if (cut <= 0)
+            cut = char.IsHighSurrogate(prompt[MaxPromptChars - 1]) ? MaxPromptChars - 1 : MaxPromptChars; // never split a surrogate pair
+        return prompt[..cut].TrimEnd();
+    }
+
     /// <summary>Posts the mp3 to <c>/audio/transcriptions</c>, retrying transient failures with backoff.</summary>
     private async Task<WhisperVerboseResponse> UploadWithRetryAsync(
         string mp3Path,
@@ -363,6 +425,7 @@ public sealed class LyricsTranscriptionService(
         CancellationToken ct)
     {
         var url = $"{opts.BaseUrl.TrimEnd('/')}/audio/transcriptions";
+        promptText = CapPrompt(promptText);
         var maxAttempts = Math.Max(0, opts.MaxRetries) + 1;
 
         // Whether the last attempt sent audio the provider may have counted: a 429 is a refusal, not a run.
@@ -452,7 +515,9 @@ public sealed class LyricsTranscriptionService(
             {
                 throw; // caller cancellation — never retry
             }
-            catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)
+            // An HttpRequestException carrying a status is the verdict thrown above for a response we chose not
+            // to retry (a 400 invalid_prompt, say); only a status-less one is a network failure worth another try.
+            catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException { StatusCode: null } or IOException)
             {
                 if (attempt >= maxAttempts - 1)
                 {

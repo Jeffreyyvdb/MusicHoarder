@@ -34,12 +34,19 @@
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     </PropertyGroup>
 
+    <!-- CI pins ContainerBaseImage to the exact api-base digest built in the same workflow run
+         (MSBuild surfaces the MH_API_BASE_IMAGE env var as $(MH_API_BASE_IMAGE)) so concurrent
+         edge and release lanes cannot pull each other's base image. Unset locally → :latest above. -->
+    <PropertyGroup Condition="'$(MH_API_BASE_IMAGE)' != ''">
+        <ContainerBaseImage>$(MH_API_BASE_IMAGE)</ContainerBaseImage>
+    </PropertyGroup>
+
     <ItemGroup>
         <InternalsVisibleTo Include="MusicHoarder.Api.Tests" />
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.6.5" />
+        <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.1" />
         <!-- Aspire 13.6.5 asks only for Npgsql EF >= 10.0.3, which resolves to 10.x and pins EF Core
              Relational at 10. Referenced directly so the provider matches EF Core 11; drop this once
              the Aspire integration depends on Npgsql EF 11 itself. -->
@@ -53,7 +60,7 @@
         <!-- Fido2 4.3.2 depends on System.Formats.Cbor 9.0.0 (GHSA-vmv3-wvjp-wqpj). This project gets the
              patched assembly from the ASP.NET Core shared framework (hence NU1510), but the test and
              perf-seed projects that reference it do not, so pin the patched package for them. -->
-        <PackageReference Include="System.Formats.Cbor" Version="11.0.0" NoWarn="NU1510" />
+        <PackageReference Include="System.Formats.Cbor" Version="11.0.1" NoWarn="NU1510" />
         <PackageReference Include="FuzzySharp" Version="2.0.2" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
         <!-- Pinned directly (design-time only) to override a bad transitive resolution to
@@ -67,15 +74,14 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.OpenApi" Version="3.11.0" />
-        <PackageReference Include="Scalar.AspNetCore" Version="2.21.0" />
-        <PackageReference Include="SkiaSharp" Version="4.156.1" />
+        <PackageReference Include="Scalar.AspNetCore" Version="3.4.3" />
+        <PackageReference Include="SkiaSharp" Version="4.159.0" />
         <!-- Headless image decode/resize/encode only (no text rendering), so the NoDependencies
              native asset avoids needing libfontconfig in the Linux container. The base SkiaSharp
              package already carries the macOS/Windows natives for local dev. Managed SkiaSharp and
              the native asset must move together — a mismatch fails the native-lib version check. -->
-        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.156.1" />
-        <PackageReference Include="System.IO.Abstractions" Version="23.0.0" />
-        <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="23.0.0" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+        <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
     </ItemGroup>
 
@@ -92,8 +98,6 @@
              YeTrackerCatalogService from AppContext.BaseDirectory. Regenerate via tools/yetracker-import. -->
         <Content Update="Data\yetracker.json" CopyToOutputDirectory="PreserveNewest" />
         <Content Update="Data\yetracker-tracklists.json" CopyToOutputDirectory="PreserveNewest" />
-        <!-- Artwork catalog: no runtime consumer yet, kept alongside the others for later use. -->
-        <Content Update="Data\yetracker-art.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

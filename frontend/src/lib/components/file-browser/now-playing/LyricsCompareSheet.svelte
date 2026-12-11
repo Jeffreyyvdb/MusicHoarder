@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
-  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import type { AiLyrics, LyricsSource } from '#lib/lyrics/ai-lyrics.svelte.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import LyricsCompareColumn from './LyricsCompareColumn.svelte';
@@ -30,6 +30,7 @@
     lrclibUrl
   }: Props = $props();
 
+  const tabIdPrefix = $props.id();
   let side = $state<LyricsSource>('lrclib');
   const items = $derived<{ value: LyricsSource; label: string }[]>([
     { value: 'lrclib', label: lrclibDoc.sourceLabel },
@@ -48,8 +49,14 @@
     <BottomSheet.Action prominent onclick={() => (open = false)}>Done</BottomSheet.Action>
   {/snippet}
   <div class="flex flex-col gap-3 px-4">
-    <SegmentedControl {items} bind:value={side} label="Lyrics version" />
-    <div class="flex h-[50svh] min-h-0 flex-col">
+    <SegmentedControl
+      {items}
+      bind:value={side}
+      label="Lyrics version"
+      role="tablist"
+      idPrefix={tabIdPrefix}
+    />
+    <div {...tabpanelProps(tabIdPrefix, side)} class="flex h-[50svh] min-h-0 flex-col">
       <LyricsCompareColumn
         {ai}
         {songId}

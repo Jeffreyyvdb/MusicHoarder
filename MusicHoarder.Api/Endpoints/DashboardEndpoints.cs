@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
@@ -17,9 +18,12 @@ public static class DashboardEndpoints
         app.MapGet("/stats", GetStats).WithName("GetStats");
         app.MapGet("/insights", GetInsights).WithName("GetInsights");
         app.MapGet("/overview", GetOverview).WithName("GetOverview");
-        app.MapGet("/library/directory-tree", GetDirectoryTree).WithName("GetDirectoryTree");
-        app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles");
-        app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference");
+        app.MapGet("/library/directory-tree", GetDirectoryTree).WithName("GetDirectoryTree")
+            .RequireAdmin().AllowDemoRead();
+        app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles")
+            .RequireAdmin().AllowDemoRead();
+        app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference")
+            .RequireAdmin();
         return app;
     }
 
@@ -558,6 +562,7 @@ public static class DashboardEndpoints
         ScanProgressTracker scanTracker,
         FingerprintProgressTracker fingerprintTracker,
         EnrichmentProgressTracker enrichmentTracker,
+        JobManager jobManager,
         ICurrentUserAccessor currentUser)
     {
         var opts = options.Value;
@@ -573,6 +578,9 @@ public static class DashboardEndpoints
         var fingerprintRunning = fingerprintState is { IsComplete: false };
         var enrichmentState = isAdmin ? enrichmentTracker.GetCurrent() : null;
         var enrichmentRunning = enrichmentState is { IsComplete: false };
+        // A build-only run has no scan, fingerprint or enrichment state, but the shell still has to
+        // see it as running to start the live progress stream.
+        var buildRunning = isAdmin && jobManager.GetStepSnapshot(JobType.Build).Status == "Running";
 
         var now = DateTime.UtcNow;
         var activities = await PipelineSnapshot.ComputeRecentActivityAsync(active, 50);
@@ -598,7 +606,7 @@ public static class DashboardEndpoints
             },
             Job = new
             {
-                Status = scanRunning || fingerprintRunning || enrichmentRunning ? "running" : "completed",
+                Status = scanRunning || fingerprintRunning || enrichmentRunning || buildRunning ? "running" : "completed",
                 StartedAt = startedAt,
                 TracksDiscovered = counts.Discovered,
                 TracksProcessed = counts.Processed,

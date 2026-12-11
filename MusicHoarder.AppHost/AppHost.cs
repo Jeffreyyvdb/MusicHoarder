@@ -56,10 +56,10 @@ var spotifyOAuthRelayUrl = builder.AddParameter("spotify-oauth-relay-url", build
     .WithDescription("Absolute URL of the single registered Spotify OAuth relay (e.g. https://<prod-frontend>/api/spotify/relay). Used verbatim as redirect_uri in local dev. Empty → falls back to request-derived redirect (offline dev).")
     .AsOptional();
 var spotifyOAuthStateKey = builder.AddParameter("spotify-oauth-state-key", builder.Configuration["Parameters:spotify-oauth-state-key"] ?? "", secret: true)
-    .WithDescription("Shared HMAC key that signs the Spotify OAuth state. MUST be identical across local dev, the prod relay, and every PR preview. Empty → opaque unsigned state (offline dev only).")
+    .WithDescription("Shared HMAC key that signs the Spotify OAuth state. MUST be identical across local dev, the prod relay, and every PR preview. Empty → the API signs with a random per-process key, which the relay cannot verify (offline dev only).")
     .AsOptional();
 var spotifyReturnOriginAllowlist = builder.AddParameter("spotify-return-origin-allowlist", builder.Configuration["Parameters:spotify-return-origin-allowlist"] ?? "https://localhost:* http://127.0.0.1:*")
-    .WithDescription("Comma/space-separated origins the Spotify relay may bounce back to (prod origin, *.<preview-domain>, and loopback for local dev). Single '*' matches one host/port segment.")
+    .WithDescription("Comma/space-separated origins the Spotify relay may bounce back to (prod origin, https://pr-*-<preview-domain> for PR previews, and loopback for local dev). Single '*' matches one host/port segment.")
     .AsOptional();
 
 // Umami analytics is read by the frontend at runtime via $env/dynamic/public, so these are plain
@@ -99,6 +99,21 @@ var qualityGradingBaseUrl = builder.AddParameter("quality-grading-base-url", bui
     .WithDescription("Base URL of the OpenAI-compatible chat-completions API used for grading.");
 var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.Configuration["Parameters:quality-grading-model"] ?? "deepseek/deepseek-v4-flash")
     .WithDescription("Cheap model id used for grading (provider namespace, e.g. deepseek/deepseek-v4-flash or google/gemini-2.0-flash-001).");
+
+// Notifications for the iPhone app go through Apple's push service, signed with an APNs auth key of
+// the Apple developer team that built the app (mobile/README.md, "Notifications"). All blank: the
+// app gets none and browsers are unaffected. Team id, key id and key are all-or-nothing.
+var apnsTeamId = builder.AddParameter("apns-team-id", builder.Configuration["Parameters:apns-team-id"] ?? "")
+    .WithDescription("Apple developer team id that signs the iPhone app. Optional — the app gets no notifications when blank.")
+    .AsOptional();
+var apnsKeyId = builder.AddParameter("apns-key-id", builder.Configuration["Parameters:apns-key-id"] ?? "")
+    .WithDescription("Key id of the APNs auth key (the XXXXXXXXXX in AuthKey_XXXXXXXXXX.p8).")
+    .AsOptional();
+var apnsBundleId = builder.AddParameter("apns-bundle-id", builder.Configuration["Parameters:apns-bundle-id"] ?? "com.musichoarder.app")
+    .WithDescription("Bundle id of the iPhone app the server pushes to. An app built under another id is refused.");
+var apnsPrivateKey = builder.AddParameter("apns-private-key", builder.Configuration["Parameters:apns-private-key"] ?? "", secret: true)
+    .WithDescription("Contents of the APNs auth key (.p8): the PEM with its line breaks written \\n, or its base64 body on one line.")
+    .AsOptional();
 
 // Experimental AI lyrics transcription hits an OpenAI-compatible /audio/transcriptions endpoint
 // (Groq Whisper recommended). With the key blank the whole feature is hidden. Provider-neutral param
@@ -173,6 +188,7 @@ var postgres = builder.AddPostgres("postgres")
     .WithDataVolume(dataVolumeName);
 var postgresdb = postgres.AddDatabase("musichoarderdb");
 
+#pragma warning disable CS0618 // AddProject: see SuppressAspireAppHostSdkObsoleteWarning in the csproj.
 var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WaitFor(postgresdb)
     .WithReference(postgresdb)
@@ -191,6 +207,10 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("QualityGrading__ApiKey", qualityGradingApiKey)
     .WithEnvironment("QualityGrading__BaseUrl", qualityGradingBaseUrl)
     .WithEnvironment("QualityGrading__Model", qualityGradingModel)
+    .WithEnvironment("Apns__TeamId", apnsTeamId)
+    .WithEnvironment("Apns__KeyId", apnsKeyId)
+    .WithEnvironment("Apns__BundleId", apnsBundleId)
+    .WithEnvironment("Apns__PrivateKey", apnsPrivateKey)
     .WithEnvironment("LyricsTranscription__ApiKey", lyricsTranscriptionApiKey)
     .WithEnvironment("LyricsTranscription__BaseUrl", lyricsTranscriptionBaseUrl)
     .WithEnvironment("LyricsTranscription__Model", lyricsTranscriptionModel)
@@ -202,6 +222,7 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("StreamingFlac__SidecarUrl", streamingFlacSidecarUrl)
     .WithExternalHttpEndpoints()
     .WithUrl("/scalar", "Scalar");
+#pragma warning restore CS0618
 #pragma warning disable ASPIRECOMPUTE003
 #pragma warning disable ASPIREPIPELINES003 // WithRemoteImageTag is experimental.
 // The tag `aspire do push` writes. CI sets MH_IMAGE_TAG: `edge` on every push to main (what our own

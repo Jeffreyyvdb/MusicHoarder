@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronRight } from '@lucide/svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import Screenshot from '#lib/components/landing/Screenshot.svelte';
   import { createPrimaryCta } from '#lib/components/landing/cta.svelte.ts';
   import { githubUrl } from '#lib/components/landing/landing-content.ts';
@@ -27,7 +27,7 @@
     </p>
 
     <div class="mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
-      <Button size="pill" onclick={cta.activate} disabled={cta.busy}>{cta.label}</Button>
+      <PublicButton size="pill" onclick={cta.activate} busy={cta.busy}>{cta.label}</PublicButton>
       <a
         href={githubUrl}
         target="_blank"

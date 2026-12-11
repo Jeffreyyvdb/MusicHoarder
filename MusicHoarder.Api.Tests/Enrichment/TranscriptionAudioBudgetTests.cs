@@ -128,6 +128,25 @@ public class TranscriptionAudioBudgetTests
     }
 
     [Fact]
+    public async Task a_probe_past_the_probes_own_share_is_refused_by_that_share_and_other_background_work_is_not()
+    {
+        await using var db = NewDb();
+        var budget = TestBudget.Over(db, new LyricsTimingOptions
+        {
+            AudioSecondsPerHour = 1000,
+            AudioSecondsPerDay = 5000,
+            ProbeAudioSecondsPerDay = 60,
+        });
+        await Spend(budget, TranscriptionPurpose.TimingProbe, 60);
+
+        var refused = await Assert.ThrowsAsync<TranscriptionRateLimitedException>(
+            () => Spend(budget, TranscriptionPurpose.TimingProbe, 30));
+
+        Assert.Contains("daily timing-probe audio", refused.Message);
+        Assert.Equal("ok", await Spend(budget, TranscriptionPurpose.AutoSync, 200));
+    }
+
+    [Fact]
     public async Task a_refusal_says_when_the_oldest_spend_ages_out()
     {
         await using var db = NewDb();
@@ -138,7 +157,7 @@ public class TranscriptionAudioBudgetTests
             Purpose = TranscriptionPurpose.TimingProbe,
         });
         await db.SaveChangesAsync();
-        var budget = TestBudget.Over(db, new LyricsTimingOptions { AudioSecondsPerHour = 1000, AudioSecondsPerDay = 5000 });
+        var budget = TestBudget.Over(db, new LyricsTimingOptions { AudioSecondsPerHour = 1000, AudioSecondsPerDay = 5000, ProbeAudioSecondsPerDay = 5000 });
 
         var refused = await Assert.ThrowsAsync<TranscriptionRateLimitedException>(
             () => Spend(budget, TranscriptionPurpose.TimingProbe, 200));

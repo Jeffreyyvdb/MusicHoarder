@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { RuleTester } from 'oxlint/plugins-dev';
 import { describe, expect, it } from 'vitest';
 import local from './local.mjs';
@@ -108,6 +112,173 @@ tester.run('no-bare-poll', rules['no-bare-poll'], {
   ]
 });
 
+tester.run('no-goto-replace', rules['no-goto-replace'], {
+  valid: [
+    'goto(url);',
+    'goto(url, { replaceState: false });',
+    'goto(url, { replace: false });',
+    'replaceUrl(url);'
+  ],
+  invalid: [
+    { code: 'goto(url, { replace: true });', errors: 1 },
+    { code: 'await goto(`/x?${q}`, { replace: true, keepFocus: true });', errors: 1 }
+  ]
+});
+
+tester.run('no-role-branch', rules['no-role-branch'], {
+  valid: [
+    'const label = user.role;',
+    'if (isAdmin(user)) go();',
+    "const ok = user.name === 'Admin';",
+    'switch (user.kind) { case 1: break; }'
+  ],
+  invalid: [
+    { code: "if (user.role === 'Admin') go();", errors: 1 },
+    { code: "const demo = user?.role === 'Demo';", errors: 1 },
+    { code: "const other = 'Member' != page.data.user.role;", errors: 1 },
+    { code: "switch (user.role) { case 'Admin': break; }", errors: 1 }
+  ]
+});
+
+tester.run('no-audio-session', rules['no-audio-session'], {
+  valid: ['const audio = new Audio(src);', 'const session = player.session;'],
+  invalid: [
+    { code: "navigator.audioSession.type = 'playback';", errors: 1 },
+    { code: 'const ctx = new AudioContext();', errors: 1 },
+    { code: 'const Ctor = window.webkitAudioContext;', errors: 1 }
+  ]
+});
+
+tester.run('no-silent-fetch-catch', rules['no-silent-fetch-catch'], {
+  valid: [
+    'const people = await fetchChatPeople().catch((err) => { error = err.message; return null; });',
+    'try { songs = await fetchQualitySongs(cat); } catch (err) { error = String(err); }',
+    'void el.play().catch(() => {});',
+    'void navigator.share(data).catch(() => {});',
+    'void fetchAlbumStatuses().catch(() => { /* best-effort badge lookup */ });',
+    'async function run() { try { await fetchSettings(); } catch { /* non-fatal */ } }'
+  ],
+  invalid: [
+    { code: 'const items = await fetchChatPeople().catch(() => []);', errors: 1 },
+    {
+      code: 'fetchChatPeople().then((list) => (people = list)).catch(() => (people = []));',
+      errors: 1
+    },
+    { code: 'fetchAlbums(q).catch(() => { return []; });', errors: 1 },
+    { code: 'fetchAlbums(q).then((a) => (albums = a)).catch(() => {});', errors: 1 },
+    { code: 'listFriends().catch(() => undefined);', errors: 1 },
+    { code: 'async function run() { try { await fetchQualitySongs(cat); } catch {} }', errors: 1 },
+    {
+      code: 'async function run() { try { songs = await fetchQualitySongs(cat); } catch { if (seq === cur) songs = []; } }',
+      errors: 1
+    }
+  ]
+});
+
+describe('no-silent-fetch-catch inline disable directives', () => {
+  it('allows documented eslint-disable-next-line overrides in oxlint', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxlint-local-'));
+    try {
+      const cfg = join(dir, 'oxlint.json');
+      const file = join(dir, 'example.ts');
+      writeFileSync(
+        cfg,
+        JSON.stringify({
+          jsPlugins: [resolve('oxlint/local.mjs')],
+          rules: { 'local/no-silent-fetch-catch': 'error' }
+        })
+      );
+      writeFileSync(
+        file,
+        [
+          'declare function listSongShares(): Promise<unknown[]>;',
+          '// eslint-disable-next-line local/no-silent-fetch-catch -- best-effort cache',
+          'export const shares = listSongShares().catch(() => []);'
+        ].join('\n')
+      );
+      const out = execFileSync('node_modules/.bin/oxlint', ['-c', cfg, '-f', 'json', file], {
+        encoding: 'utf8'
+      }) as string;
+      const { diagnostics } = JSON.parse(out) as { diagnostics: { code?: string }[] };
+      expect(diagnostics.filter((d) => d.code?.includes('no-silent-fetch-catch'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+tester.run('no-substring-search', rules['no-substring-search'], {
+  valid: [
+    'const hit = matchesQuery(query, row.name, row.path);',
+    'const has = row.name.includes(q);',
+    'const lower = row.name.toLowerCase();'
+  ],
+  invalid: [
+    { code: 'const hit = row.name.toLowerCase().includes(q);', errors: 1 },
+    { code: 'const hit = row.name.toLocaleLowerCase().includes(q.toLowerCase());', errors: 1 },
+    { code: 'const hit = (row.email ?? "").toLowerCase()?.includes(q);', errors: 1 }
+  ]
+});
+
+tester.run('no-match-in-filter', rules['no-match-in-filter'], {
+  valid: [
+    'const hit = matchesQuery(query, row.name);',
+    'const rows = filterBySearch(index, searchTerms(query));',
+    'const rows = list.filter((row) => row.ok);'
+  ],
+  invalid: [
+    { code: 'const rows = list.filter((p) => matchesQuery(query, p.name));', errors: 1 },
+    {
+      code: 'const rows = list.filter(function (p) { return matchesQuery(q, p.a, p.b); });',
+      errors: 1
+    },
+    { code: 'const hit = list.some((p) => p.ok && matchesQuery(q, p.name));', errors: 1 }
+  ]
+});
+
+tester.run('no-global-assignment-in-tests', rules['no-global-assignment-in-tests'], {
+  valid: [
+    "vi.stubGlobal('fetch', mock);",
+    "vi.stubEnv('NODE_ENV', 'test');",
+    'const env = process.env.HOME;',
+    'const local = {}; local.fetch = mock;'
+  ],
+  invalid: [
+    { code: 'globalThis.fetch = mock;', errors: 1 },
+    { code: 'window.innerWidth = 400;', errors: 1 },
+    { code: 'global.document = doc;', errors: 1 },
+    { code: "process.env.TOKEN = 'x';", errors: 1 },
+    {
+      code: '(globalThis as unknown as Record<string, unknown>).fetch = mock;',
+      filename: 'cast.test.ts',
+      errors: 1
+    }
+  ]
+});
+
+tester.run('no-class-opacity', rules['no-class-opacity'], {
+  valid: [
+    "const c = 'text-muted-foreground-dim bg-secondary hover:bg-accent';",
+    "const c = 'bg-primary/50 text-primary/80 bg-black/40';",
+    "const c = 'focus-ring focus-ring-inset focus-ring-destructive focus-visible:ring-ring';",
+    "const c = 'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 ring-destructive/30';",
+    'const c = `text-foreground ${on}`;'
+  ],
+  invalid: [
+    { code: "const c = 'text-foreground/55';", errors: 1 },
+    { code: "const c = 'pointer-fine:hover:text-foreground/80';", errors: 1 },
+    { code: "const c = 'dark:bg-input/30';", errors: 1 },
+    { code: "const c = 'border-separator/50 text-muted-foreground/50';", errors: 1 },
+    { code: 'const c = `ring-switch-off/20 ${x}`;', errors: 1 },
+    { code: "const c = 'text-muted-foreground/[.35]';", errors: 1 },
+    { code: "const c = 'focus-visible:ring-ring/50';", errors: 1 },
+    { code: "const c = 'focus-visible:ring-destructive/20';", errors: 1 },
+    { code: "const c = 'dark:focus-visible:ring-destructive/40';", errors: 1 },
+    { code: "const c = 'has-[select:focus-visible]:ring-ring/50';", errors: 1 },
+    { code: "const c = 'focus:ring-ring/[.5]';", errors: 1 }
+  ]
+});
+
 tester.run('sideways-scroller', rules['sideways-scroller'], {
   valid: [
     "const row = 'flex overflow-x-auto overflow-y-hidden';",
@@ -143,5 +314,144 @@ describe('sideways-scroller in .svelte markup', () => {
   it('leaves the script blocks to oxlint', () => {
     const script = "<script>const row = 'overflow-x-auto';</script>";
     expect(checkSvelteMarkup('Row.svelte', script)).toEqual([]);
+  });
+});
+
+describe('search rules in .svelte markup', () => {
+  const source = [
+    '<script>',
+    '  const rows = list.filter((r) => r.ok);',
+    '</script>',
+    '',
+    '{#each rows.filter((r) => matchesQuery(query, r.name)) as row}{row.name}{/each}',
+    '{#each rows.filter((r) => r.name.toLowerCase().includes(q)) as row}{row.name}{/each}',
+    '{#each filterBySearch(index, searchTerms(query)) as row}{row.name}{/each}',
+    '{#if matchesQuery(query, title)}<p>{title}</p>{/if}'
+  ].join('\n');
+
+  it('reports a matchesQuery list filter and a lowercase-includes search in markup', () => {
+    expect(
+      checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Row.svelte:5:8: local(no-match-in-filter)',
+      'Row.svelte:6:27: local(no-substring-search)'
+    ]);
+  });
+});
+
+describe('no-class-opacity in .svelte markup', () => {
+  const source = [
+    '<div class="text-muted-foreground/50 flex">a</div>',
+    '<div class="text-muted-foreground-dim bg-secondary">b</div>',
+    "<div class={cn('gap-2', 'dark:bg-input/30')}></div>",
+    '<button aria-label="Compare text-muted-foreground/50">c</button>',
+    '<p class="text-muted-foreground/[.35]">d</p>',
+    '<button class="focus-visible:ring-ring/50 focus-ring">e</button>',
+    '<button class="dark:focus-visible:ring-destructive/40">f</button>',
+    '<button class="focus-ring aria-invalid:ring-destructive/20">g</button>'
+  ].join('\n');
+
+  it('reports each dimmed token in a class at its own line and column', () => {
+    expect(checkSvelteMarkup('Row.svelte', source).map((p) => p.split(': ')[0])).toEqual([
+      'Row.svelte:1:13',
+      'Row.svelte:3:25',
+      'Row.svelte:5:11',
+      'Row.svelte:6:16',
+      'Row.svelte:7:16'
+    ]);
+  });
+
+  it('exempts the media appearance file', () => {
+    expect(checkSvelteMarkup('src/lib/components/file-browser/LyricsPanel.svelte', source)).toEqual(
+      []
+    );
+  });
+});
+
+tester.run('no-tailwind-v3-utilities', rules['no-tailwind-v3-utilities'], {
+  valid: [
+    "const c = 'aspect-square h-auto! w-full! rounded-full! shadow-[0_12px_32px_rgb(0_0_0/0.28)]!';",
+    "const c = 'md:size-10! bg-linear-to-br from-emerald-400 to-emerald-900';",
+    'const c = `bg-linear-to-r ${extra}`;',
+    "const css = 'color: red !important';",
+    "const copy = 'Saved! Everything worked.';",
+    "const html = '<!doctype html>';",
+    'const ok = !hidden && !containerEl;'
+  ],
+  invalid: [
+    { code: "const c = 'aspect-square !h-auto !w-full';", errors: 1 },
+    { code: "const c = 'md:!w-full';", errors: 1 },
+    { code: "const c = '!shadow-[0_12px_32px_rgb(0_0_0/0.28)]';", errors: 1 },
+    { code: "const c = 'bg-gradient-to-br from-emerald-400 to-emerald-900';", errors: 1 },
+    { code: "const c = 'hover:bg-gradient-to-t from-black/85 to-transparent';", errors: 1 },
+    { code: 'const c = `shrink-0 !rounded-full ${extra}`;', errors: 1 }
+  ]
+});
+
+describe('no-tailwind-v3-utilities in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  const ok = 'aspect-square h-auto! w-full!';",
+    '</script>',
+    '',
+    '<div class="aspect-square !h-auto !w-full">!hidden as text is fine</div>',
+    '<div class="bg-gradient-to-br from-emerald-400 to-emerald-900"></div>',
+    '<div class="aspect-square h-auto! w-full! bg-linear-to-br"></div>',
+    "<div class={cn('flex', !hidden && 'w-full', !containerEl && 'h-auto!')}></div>",
+    "<div class={cn('shrink-0', '!rounded-full', playing && 'bg-gradient-to-r')}></div>",
+    '<button aria-label="Use !w-full and bg-gradient-to-r">a</button>',
+    "<button aria-label={cond ? '!hidden' : 'shown'}>b</button>",
+    '<div class={`md:!size-10 ${ok}`}></div>'
+  ].join('\n');
+
+  it('reports deprecated v3 utilities in class attributes and cn() calls without false positives', () => {
+    expect(
+      checkSvelteMarkup('Tile.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Tile.svelte:5:13: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:6:13: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:9:28: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:9:56: local(no-tailwind-v3-utilities)',
+      'Tile.svelte:12:14: local(no-tailwind-v3-utilities)'
+    ]);
+  });
+
+  it('exempts hardware skin components', () => {
+    expect(checkSvelteMarkup('src/lib/hardware/skin/ClassicFaceplate.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-empty-state-load-error in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  import { AlertCircle, MessageCircle, TriangleAlert } from '@lucide/svelte';",
+    '</script>',
+    '',
+    '<EmptyState icon={TriangleAlert} title="Could not load" />',
+    '<EmptyState icon={AlertCircle} title="Failed to load" />',
+    '<EmptyState icon={MessageCircle} title="No messages yet" />',
+    '<LoadErrorState variant="empty" title="Could not load" onRetry={retry} />'
+  ].join('\n');
+
+  it('reports EmptyState usages passing TriangleAlert or AlertCircle icons', () => {
+    expect(
+      checkSvelteMarkup('View.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'View.svelte:5:1: local(no-empty-state-load-error)',
+      'View.svelte:6:1: local(no-empty-state-load-error)'
+    ]);
+  });
+
+  it('mentions LoadErrorState in the diagnostic message', () => {
+    const problems = checkSvelteMarkup('View.svelte', source);
+    expect(problems.every((p) => p.includes('LoadErrorState'))).toBe(true);
+  });
+
+  it('allows benign EmptyState icons even when TriangleAlert is used elsewhere', () => {
+    const benign = [
+      '<EmptyState icon={MessageCircle} title="Empty" />',
+      '<TriangleAlert class="size-4" />'
+    ].join('\n');
+    expect(checkSvelteMarkup('View.svelte', benign)).toEqual([]);
   });
 });

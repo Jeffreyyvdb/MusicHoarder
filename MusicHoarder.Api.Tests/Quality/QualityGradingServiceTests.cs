@@ -193,6 +193,23 @@ public class QualityGradingServiceTests
         Assert.Equal(0, client.CallCount);
     }
 
+    [Fact]
+    public async Task GradeSong_AnotherAccountsSong_IsSkippedWithoutACall()
+    {
+        var db = CreateDb();
+        var song = AddSong(db);
+        song.OwnerUserId = Guid.NewGuid();
+        await db.SaveChangesAsync();
+        var client = new FakeChatClient(configured: true, content: """{"score": 80, "verdict": "good"}""");
+        var service = CreateService(db, client);
+
+        var result = await service.GradeSongAsync(song.Id, force: true);
+
+        Assert.Equal(GradeOutcome.NotFound, result.Outcome);
+        Assert.Equal(0, client.CallCount);
+        Assert.False(await db.SongQualityGrades.IgnoreQueryFilters().AnyAsync());
+    }
+
     // --- helpers ---
 
     private const string AnalysisOnlyReply =
@@ -228,6 +245,73 @@ public class QualityGradingServiceTests
         return new QualityGradingService(
             new SimpleScopeFactory(db), client, factory, opts,
             NullLogger<QualityGradingService>.Instance);
+    }
+
+    [Fact]
+    public async Task Live_model_change_mid_grade_does_not_mislabel_the_persisted_grade()
+    {
+        await using var db = CreateDb();
+        var song = AddSong(db);
+        await db.SaveChangesAsync();
+
+        var monitor = new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions
+        {
+            BaseUrl = "https://openrouter.ai/api/v1",
+            ApiKey = "sk-test",
+            Model = "model/a",
+        });
+
+        string? sentModel = null;
+        var handler = new CaptureModelHandler(m => sentModel = m);
+        var chatClient = new OpenAiCompatibleChatClient(
+            new HttpClient(handler), monitor, NullLogger<OpenAiCompatibleChatClient>.Instance);
+        // Flip the live monitor to model/b during dossier construction — between GradeSongAsync's
+        // initial snapshot and OpenAiCompatibleChatClient.CompleteAsync.
+        var factory = new MutatingDossierFactory(
+            new QualityDossierFactory(new FixedResolver(), monitor),
+            () => monitor.CurrentValue = new QualityGradingOptions
+            {
+                BaseUrl = "https://openrouter.ai/api/v1",
+                ApiKey = "sk-test",
+                Model = "model/b",
+            });
+
+        var svc = new QualityGradingService(
+            new SimpleScopeFactory(db), chatClient, factory, monitor,
+            NullLogger<QualityGradingService>.Instance);
+
+        var result = await svc.GradeSongAsync(song.Id);
+
+        Assert.Equal(GradeOutcome.Graded, result.Outcome);
+        Assert.Equal("model/a", sentModel);
+        Assert.Equal("model/a", result.Grade!.Model);
+    }
+
+    private sealed class MutatingDossierFactory(IQualityDossierFactory inner, Action onBuild) : IQualityDossierFactory
+    {
+        public SongGradingDossier Build(SongMetadata song, IReadOnlyList<SongMetadataChange> changeLog)
+        {
+            var dossier = inner.Build(song, changeLog);
+            onBuild();
+            return dossier;
+        }
+    }
+
+    private sealed class CaptureModelHandler(Action<string?> onModel) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            onModel(doc.RootElement.GetProperty("model").GetString());
+            const string reply = """
+            {"choices":[{"message":{"content":"{\"score\":90,\"verdict\":\"Good\",\"summary\":\"Solid\",\"issues\":[]}"},"finish_reason":"stop"}]}
+            """;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(reply, System.Text.Encoding.UTF8, "application/json"),
+            };
+        }
     }
 
     private sealed class FakeChatClient(bool configured, string content) : IChatCompletionClient

@@ -11,98 +11,14 @@ export type LyricsStatus = 'NotFetched' | 'Fetched' | 'Instrumental' | 'NotFound
 export type LyricsProvenance = 'Human' | 'AiEnhanced' | 'AiGenerated';
 
 /** Outcome of checking a stored LRC's timestamps against the audio. Mirrors the API enum. */
-export type LyricsSyncStatus = 'NotChecked' | 'Ok' | 'Suspect' | 'Corrected' | 'Unverifiable';
-
-export interface TrackMetadata {
-  title: string;
-  artist: string;
-  album: string;
-  year: number;
-  genre: string;
-  duration: number;
-  bitrate: number;
-  sampleRate: number;
-  format: string;
-  fileSize: number;
-  albumArt?: string;
-  lyrics?: string;
-  syncedLyrics?: string;
-  plainLyrics?: string;
-  lyricsStatus?: LyricsStatus;
-  hasSyncedLyrics?: boolean;
-  hasPlainLyrics?: boolean;
-  isInstrumental?: boolean;
-  fingerprint?: string;
-  enrichmentStatus: 'pending' | 'processing' | 'complete' | 'failed' | 'needsreview';
-  matchedBy?: string;
-  sources: {
-    musicbrainz?: boolean;
-    lastfm?: boolean;
-    spotify?: boolean;
-    genius?: boolean;
-  };
-  sourceIds?: {
-    musicBrainzId?: string;
-    musicBrainzReleaseId?: string;
-    spotifyId?: string;
-    acoustIdTrackId?: string;
-    lrclibId?: string;
-  };
-}
-
-export type ImportStatus =
-  | 'discovered'
-  | 'fingerprinting'
-  | 'enriching'
-  | 'copying'
-  | 'review'
-  | 'complete'
-  | 'failed';
-
-export interface ImportJob {
-  id: string;
-  sourcePath: string;
-  destinationPath: string;
-  status: 'running' | 'paused' | 'completed';
-  startedAt: Date;
-  tracksDiscovered: number;
-  tracksProcessed: number;
-  tracksCopied: number;
-  tracksReview: number;
-  tracksFailed: number;
-}
-
-export interface TrackImport {
-  id: string;
-  originalPath: string;
-  destinationPath?: string;
-  status: ImportStatus;
-  metadata?: TrackMetadata;
-  suggestedMetadata?: Partial<TrackMetadata>;
-  issues?: string[];
-  fingerprint?: string;
-}
-
-// Spotify Sync Types
-export interface SpotifyPlaylist {
-  id: string;
-  name: string;
-  description?: string;
-  image?: string;
-  trackCount: number;
-  owner: string;
-  syncStatus: 'not_synced' | 'syncing' | 'synced' | 'partial';
-  tracksMatched: number;
-  lastSynced?: Date;
-}
-
-export interface SpotifyTrack {
-  id: string;
-  name: string;
-  artist: string;
-  album: string;
-  albumArt?: string;
-  duration: number;
-  inLibrary: boolean;
-  matchConfidence?: number;
-}
+/**
+ * A synced lyric's timing verdict. Only 'Ok' (and 'Corrected') mean the audio was heard; 'Plausible' is the free
+ * checks finding nothing wrong, which an LRC a few seconds out also passes.
+ */
+export type LyricsSyncStatus =
+  | 'NotChecked'
+  | 'Plausible'
+  | 'Ok'
+  | 'Suspect'
+  | 'Corrected'
+  | 'Unverifiable';

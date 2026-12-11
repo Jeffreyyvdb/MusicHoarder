@@ -3,8 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -22,7 +24,7 @@ public static class WebAuthnEndpoints
     private const string RegistrationCookie = "mh_webauthn_reg";
     private const string AuthenticationCookie = "mh_webauthn_auth";
     private static readonly TimeSpan ChallengeTtl = TimeSpan.FromMinutes(5);
-    private static readonly object ChallengeLock = new();
+    private static readonly Lock ChallengeLock = new();
 
     public static IEndpointRouteBuilder MapWebAuthnEndpoints(this IEndpointRouteBuilder app)
     {
@@ -36,6 +38,7 @@ public static class WebAuthnEndpoints
                 IWebAuthnService webAuthn,
                 IDataProtectionProvider dp,
                 IMemoryCache cache,
+                IOptions<FrontendOptions> frontend,
                 CancellationToken ct) =>
             {
                 var userId = accessor.User!.Id;
@@ -43,7 +46,7 @@ public static class WebAuthnEndpoints
                 if (options is null)
                     return Results.Json(new { error = "user_unavailable" }, statusCode: 503);
 
-                WriteChallengeCookie(ctx, dp, cache, RegistrationCookie, options.ToJson());
+                WriteChallengeCookie(ctx, dp, cache, frontend, RegistrationCookie, options.ToJson());
                 return Results.Text(options.ToJson(), "application/json");
             })
             .RequireNonDemo()
@@ -56,10 +59,11 @@ public static class WebAuthnEndpoints
                 IWebAuthnService webAuthn,
                 IDataProtectionProvider dp,
                 IMemoryCache cache,
+                IOptions<FrontendOptions> frontend,
                 CancellationToken ct) =>
             {
                 var stored = ReadChallengeCookie(ctx, dp, cache, RegistrationCookie);
-                ClearCookie(ctx, RegistrationCookie);
+                ClearCookie(ctx, frontend, RegistrationCookie);
                 if (stored is null)
                     return Results.Json(new { error = "challenge_expired" }, statusCode: 400);
 
@@ -118,10 +122,11 @@ public static class WebAuthnEndpoints
                 HttpContext ctx,
                 IWebAuthnService webAuthn,
                 IDataProtectionProvider dp,
-                IMemoryCache cache) =>
+                IMemoryCache cache,
+                IOptions<FrontendOptions> frontend) =>
             {
                 var options = webAuthn.BeginAuthentication();
-                WriteChallengeCookie(ctx, dp, cache, AuthenticationCookie, options.ToJson());
+                WriteChallengeCookie(ctx, dp, cache, frontend, AuthenticationCookie, options.ToJson());
                 return Results.Text(options.ToJson(), "application/json");
             })
             .WithName("WebAuthnAuthenticateBegin");
@@ -133,10 +138,11 @@ public static class WebAuthnEndpoints
                 IAccountSwitchService accountSwitch,
                 IDataProtectionProvider dp,
                 IMemoryCache cache,
+                IOptions<FrontendOptions> frontend,
                 CancellationToken ct) =>
             {
                 var stored = ReadChallengeCookie(ctx, dp, cache, AuthenticationCookie);
-                ClearCookie(ctx, AuthenticationCookie);
+                ClearCookie(ctx, frontend, AuthenticationCookie);
                 if (stored is null)
                     return Results.Json(new { error = "challenge_expired" }, statusCode: 400);
 
@@ -174,14 +180,19 @@ public static class WebAuthnEndpoints
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(protectedValue)));
 
     private static void WriteChallengeCookie(
-        HttpContext ctx, IDataProtectionProvider dp, IMemoryCache cache, string name, string payload)
+        HttpContext ctx,
+        IDataProtectionProvider dp,
+        IMemoryCache cache,
+        IOptions<FrontendOptions> frontend,
+        string name,
+        string payload)
     {
         var protectedValue = dp.CreateProtector(ProtectorPurpose).Protect(payload);
         cache.Set(CacheKey(name, protectedValue), true, ChallengeTtl);
         ctx.Response.Cookies.Append(name, protectedValue, new CookieOptions
         {
             Path = "/",
-            Secure = ctx.Request.IsHttps,
+            Secure = CookieSecurity.IsSecure(ctx, frontend),
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
             Expires = DateTimeOffset.UtcNow.Add(ChallengeTtl),
@@ -214,11 +225,11 @@ public static class WebAuthnEndpoints
         }
     }
 
-    private static void ClearCookie(HttpContext ctx, string name) =>
+    private static void ClearCookie(HttpContext ctx, IOptions<FrontendOptions> frontend, string name) =>
         ctx.Response.Cookies.Delete(name, new CookieOptions
         {
             Path = "/",
-            Secure = ctx.Request.IsHttps,
+            Secure = CookieSecurity.IsSecure(ctx, frontend),
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
         });

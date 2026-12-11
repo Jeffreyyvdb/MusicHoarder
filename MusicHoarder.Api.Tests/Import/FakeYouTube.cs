@@ -12,7 +12,7 @@ public sealed class FakeYouTubePlaylistReader : IYouTubePlaylistReader
 
     public List<(string PlaylistId, int? MaxEntries)> Reads { get; } = [];
 
-    public Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, CancellationToken ct)
+    public Task<YouTubePlaylistOutcome> ReadAsync(string playlistId, int? maxEntries, Guid requestedBy, CancellationToken ct)
     {
         Reads.Add((playlistId, maxEntries));
         if (FailWith is not null)
@@ -31,6 +31,8 @@ public sealed class FakeYouTubePlaylistReader : IYouTubePlaylistReader
 /// <summary>A single-video probe that answers from a map keyed by watch URL; unknown videos fail.</summary>
 public sealed class FakeYouTubeMetadataResolver : IYouTubeMetadataResolver
 {
+    private readonly Lock _probeLock = new();
+
     public Dictionary<string, YouTubeProbeResult> Videos { get; } = new(StringComparer.Ordinal);
 
     public List<string> Probes { get; } = [];
@@ -38,9 +40,10 @@ public sealed class FakeYouTubeMetadataResolver : IYouTubeMetadataResolver
     /// <summary>Runs during each probe — lets a test act as a second sync writing at that moment.</summary>
     public Func<string, Task>? OnProbe { get; set; }
 
-    public async Task<YouTubeProbeOutcome> ProbeAsync(string url, CancellationToken ct = default)
+    public async Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default)
     {
-        Probes.Add(url);
+        lock (_probeLock)
+            Probes.Add(url);
         if (OnProbe is not null) await OnProbe(url);
         return Videos.TryGetValue(url, out var result)
             ? YouTubeProbeOutcome.Success(result)

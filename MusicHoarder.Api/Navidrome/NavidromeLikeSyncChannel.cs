@@ -1,7 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Navidrome;
 
@@ -16,7 +16,7 @@ public sealed class NavidromeLikeSyncChannel
     private readonly Channel<int> _channel = Channel.CreateUnbounded<int>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly HashSet<int> _queued = [];
 
     public ChannelReader<int> Reader => _channel.Reader;
@@ -38,7 +38,8 @@ public sealed class NavidromeLikeSyncChannel
 
 /// <summary>
 /// Thin gate the like endpoint calls after a toggle commits. A no-op unless Navidrome is configured
-/// and the song belongs to the owner tenant (demo likes never leave the instance).
+/// and the song is the library owner's: Navidrome serves their library, so nobody else's likes leave
+/// the instance.
 /// </summary>
 public interface INavidromeLikeEnqueuer
 {
@@ -51,8 +52,8 @@ public sealed class NavidromeLikeEnqueuer(
 {
     public void TryEnqueue(int songId, Guid ownerUserId)
     {
-        if (!options.CurrentValue.IsConfigured) return;
-        if (ownerUserId == WellKnownUsers.DemoId) return;
+        if (!options.CurrentValue.HasConnection) return;
+        if (!LibraryOwner.Owns(ownerUserId)) return;
         channel.Enqueue(songId);
     }
 }

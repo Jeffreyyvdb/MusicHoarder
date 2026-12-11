@@ -52,6 +52,11 @@ const fetched = $state<Record<FetchedInboxQueue, number | null>>({
   albums: null
 });
 
+// Live Tag review count published by InboxTagReviewV2, paired with the `songsStore.songs` array
+// reference it was published against. `$state.raw` keeps `songs` unproxied so reference equality
+// detects any library reload or sign-out reset and expires the override automatically.
+let publishedReview = $state.raw<{ count: number; songs: typeof songsStore.songs } | null>(null);
+
 // A refresh at most once a minute unless forced — the shell asks on every entry to and exit from
 // the Inbox, and a queue that has just loaded publishes its own fresher figure anyway.
 const STALE_MS = 60_000;
@@ -66,6 +71,13 @@ const inFlight: Record<'decisions' | 'names', Promise<void> | null> = {
 function songCount(status: NormalizedEnrichmentStatus): number | null {
   if (songsStore.songs.length === 0) return null;
   return songsStore.enrichmentStatusCounts[status];
+}
+
+function reviewCount(): number | null {
+  if (publishedReview && publishedReview.songs === songsStore.songs) {
+    return publishedReview.count;
+  }
+  return songCount('needsreview');
 }
 
 /**
@@ -92,6 +104,7 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
     if (kind === 'decisions') {
       // One lightweight request for both figures instead of fetching the full duplicate report and
       // quality overview on every document load just to count two numbers.
+      // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort nav badge counts; failure leaves row blank
       await fetchInboxDecisionCounts()
         .then((r) => {
           fetched.dupes = r.dupes;
@@ -104,6 +117,7 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
       // two numbers. The reports themselves belong to the Artist names and Album names
       // pages; asking for all three here made the server walk the library three times per page
       // load and send every suggestion just to have it counted.
+      // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort nav badge counts; failure leaves row blank
       await fetchInboxNameCounts()
         .then((r) => {
           fetched.artists = r.artists;
@@ -137,12 +151,20 @@ export function refreshInboxNameCounts(force = false): Promise<void> {
  * A queue that has just loaded (or just resolved an item) reports its own size, so the badge
  * follows a decision without waiting for the next refresh. `null` (still loading) is ignored.
  */
-export function publishInboxQueueCount(queue: FetchedInboxQueue, n: number | null): void {
-  if (n != null) fetched[queue] = n;
+export function publishInboxQueueCount(
+  queue: FetchedInboxQueue | 'review',
+  n: number | null
+): void {
+  if (n == null) return;
+  if (queue === 'review') {
+    publishedReview = { count: n, songs: songsStore.songs };
+    return;
+  }
+  fetched[queue] = n;
 }
 
 export function inboxCounts(): InboxCounts {
-  const review = songCount('needsreview');
+  const review = reviewCount();
   const parts = [review, fetched.dupes, fetched.ai].filter((n): n is number => n != null);
   return {
     review,
@@ -165,5 +187,5 @@ export function inboxBadgeCount(): number | null {
  * the Inbox hub) says what its page lists.
  */
 export function tagReviewCount(): number | null {
-  return songCount('needsreview');
+  return reviewCount();
 }

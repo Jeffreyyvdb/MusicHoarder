@@ -1,4 +1,5 @@
 """Unit tests for the spotiflac sidecar HTTP wrapper and error/health classification."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +9,8 @@ import tempfile
 import time
 import types
 import unittest
+from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import httpx
@@ -68,7 +71,7 @@ class HelpersAndHooksTests(unittest.TestCase):
         self.assertEqual(sidecar._normalize_service_name("DEEZER-py"), "deezer")
 
     def test_hook_signed_session_http1_patches_idempotently_and_preserves_kwargs(self) -> None:
-        fake_mod = types.ModuleType("mornye.extensions_plugins.test_signed_session_mobile")
+        fake_mod: Any = types.ModuleType("mornye.extensions_plugins.test_signed_session_mobile")
         fake_mod.httpx = httpx
 
         def make_client():
@@ -115,9 +118,7 @@ class HelpersAndHooksTests(unittest.TestCase):
             sidecar._sent_isrc.reset(token)
 
     def test_redact_urls_strips_secrets_from_query_strings(self) -> None:
-        redacted = sidecar._redact_urls(
-            "failed fetching https://relay.example/dl?token=SUPERSECRET123&id=9 (HTTP 503)"
-        )
+        redacted = sidecar._redact_urls("failed fetching https://relay.example/dl?token=SUPERSECRET123&id=9 (HTTP 503)")
         self.assertNotIn("SUPERSECRET123", redacted)
         self.assertNotIn("relay.example", redacted)
         self.assertIn("[url]", redacted)
@@ -260,7 +261,11 @@ class FailureClassificationTests(unittest.TestCase):
         self.assertEqual(res, {"status": "error", "error": "no lossless providers available"})
 
     def test_internal_failure_returns_generic_acquisition_failed(self) -> None:
-        for msg in ("download_failed", "Download returned no usable audio (segments unmergeable)", "Validation failed: truncated"):
+        for msg in (
+            "download_failed",
+            "Download returned no usable audio (segments unmergeable)",
+            "Validation failed: truncated",
+        ):
             with self.subTest(msg=msg):
                 outcome = sidecar._AcquireOutcome(
                     ok=False,
@@ -343,7 +348,9 @@ class HealthEndpointTests(unittest.TestCase):
                 "_installed_service_extensions",
                 return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
             ),
-            mock.patch("mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=fake_rows)),
+            mock.patch(
+                "mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=fake_rows)
+            ),
         ):
             resp = self._run_health()
 
@@ -379,7 +386,9 @@ class HealthEndpointTests(unittest.TestCase):
                 "_installed_service_extensions",
                 return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
             ),
-            mock.patch("mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=fake_rows)),
+            mock.patch(
+                "mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=fake_rows)
+            ),
         ):
             resp = self._run_health()
 
@@ -423,7 +432,9 @@ class HealthEndpointTests(unittest.TestCase):
                 return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
             ),
             mock.patch("mornye.core.health_check.run_extension_health_check", new=health_check_mock),
-            mock.patch.object(sidecar, "_probe_custom_endpoint", new=mock.AsyncMock(return_value=(False, "unexpected content"))),
+            mock.patch.object(
+                sidecar, "_probe_custom_endpoint", new=mock.AsyncMock(return_value=(False, "unexpected content"))
+            ),
         ):
             resp = self._run_health()
 
@@ -510,6 +521,86 @@ class AcquireEndpointTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"status": "error", "error": "invalid output path"})
 
+    def test_acquire_rejects_invalid_spotify_urls_without_creating_dirs_or_calling_mornye(self) -> None:
+        invalid_urls = [
+            "http://127.0.0.1:9/marker",
+            "https://example.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "http://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/album/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/playlist/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/track/tooshort",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv/extra",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv\n",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv ",
+            " https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=abc ",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=a\nb",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=a\rb",
+            "",
+        ]
+
+        for idx, bad_url in enumerate(invalid_urls):
+            probe_subdir = os.path.join(sidecar.STAGING_ROOT, f"probe-{idx}")
+            with (
+                mock.patch.object(sidecar, "_run_mornye") as run_mock,
+                self.assertLogs(sidecar.logger, level="WARNING") as logs,
+            ):
+                resp = self._post_acquire(
+                    {
+                        "spotify_url": bad_url,
+                        "output_dir": probe_subdir,
+                        "filename_stem": "test-marker",
+                    }
+                )
+            with self.subTest(bad_url=bad_url):
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json(), {"status": "error", "error": "invalid spotify url"})
+                self.assertFalse(os.path.exists(probe_subdir))
+                run_mock.assert_not_called()
+                if bad_url.startswith(("http://", "https://")):
+                    self.assertNotIn("127.0.0.1", "\n".join(logs.output))
+                    self.assertNotIn("example.com", "\n".join(logs.output))
+
+    def test_acquire_strips_query_and_fragment_from_valid_spotify_url(self) -> None:
+        seen_urls: list[str] = []
+
+        def fake_run(req, services, output_path):
+            seen_urls.append(req.spotify_url)
+            with open(output_path, "wb") as f:
+                f.write(b"fLaC" + b"\x00" * 64)
+            return sidecar._AcquireOutcome(ok=True, provider="qobuz")
+
+        for raw_url in (
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=deadbeef1234",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv?si=deadbeef1234#section",
+            "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv#section",
+        ):
+            with mock.patch.object(sidecar, "_run_mornye", side_effect=fake_run):
+                resp = self._post_acquire(
+                    {
+                        "spotify_url": raw_url,
+                        "services": ["qobuz"],
+                        "output_dir": sidecar.STAGING_ROOT,
+                        "filename_stem": "track456",
+                    }
+                )
+            with self.subTest(raw_url=raw_url):
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(
+                    resp.json(),
+                    {
+                        "status": "ok",
+                        "file": os.path.join(sidecar.STAGING_ROOT, "track456.flac"),
+                        "provider": "qobuz",
+                    },
+                )
+
+        self.assertEqual(
+            seen_urls,
+            ["https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv"] * 4,
+        )
+
 
 class DownloadAsyncTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -554,11 +645,12 @@ class DownloadAsyncTests(unittest.TestCase):
 
         async def fake_download(client, request):
             # Simulate Mornye writing a corrupt partial file into its staged output_path AND reporting failure.
-            with open(client.kwargs["output_path"], "wb") as f:
-                f.write(b"CORRUPT_PARTIAL")
+            await asyncio.to_thread(Path(client.kwargs["output_path"]).write_bytes, b"CORRUPT_PARTIAL")
             return types.SimpleNamespace(
                 succeeded=[],
-                failed=[types.SimpleNamespace(provider="tidal", reason="Validation failed: truncated", retryable=False)],
+                failed=[
+                    types.SimpleNamespace(provider="tidal", reason="Validation failed: truncated", retryable=False)
+                ],
             )
 
         req = sidecar.AcquireRequest(
@@ -582,8 +674,8 @@ class DownloadAsyncTests(unittest.TestCase):
         self.assertFalse(outcome.ok)
         self.assertEqual(len(outcome.failures), 1)
         # Pre-existing file at the same stem must remain completely intact.
-        with open(output_path, "rb") as f:
-            self.assertEqual(f.read(), b"EXISTING_FILE_BYTES")
+        with open(output_path, "rb") as rf:
+            self.assertEqual(rf.read(), b"EXISTING_FILE_BYTES")
         # Isolated temp directory must have been cleaned up.
         self.assertEqual(os.listdir(self._tmp.name), ["sharedstem.flac"])
 
@@ -592,11 +684,9 @@ class DownloadAsyncTests(unittest.TestCase):
 
         async def fake_download(client, request):
             staged = client.kwargs["output_path"]
-            with open(staged, "wb") as f:
-                f.write(b"fLaC" + b"\x01" * 128)
+            await asyncio.to_thread(Path(staged).write_bytes, b"fLaC" + b"\x01" * 128)
             # Also leave a stray temp segment inside work_dir to verify cleanup.
-            with open(os.path.join(client.kwargs["output_dir"], "segment.m4a"), "wb") as f:
-                f.write(b"temp")
+            await asyncio.to_thread(Path(os.path.join(client.kwargs["output_dir"], "segment.m4a")).write_bytes, b"temp")
             return types.SimpleNamespace(
                 succeeded=[types.SimpleNamespace(provider="ext:tidal-web", file_path=staged)],
                 failed=[],
@@ -672,7 +762,7 @@ class DownloadAsyncTests(unittest.TestCase):
         )
         orig_wait_for = asyncio.wait_for
 
-        async def fast_wait_for(coro, timeout=None):
+        async def fast_wait_for(coro, **_kwargs):
             return await orig_wait_for(coro, timeout=0.05)
 
         with (

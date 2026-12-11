@@ -10,14 +10,16 @@
     Check,
     ChevronRight,
     Ellipsis,
+    FolderPlus,
     Loader2,
-    Sparkles,
     Tag
   } from '@lucide/svelte';
   import { cleanDisplayName } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Self from './DirectoryTreeRow.svelte';
   import SourceFileRow from './SourceFileRow.svelte';
 
@@ -96,11 +98,19 @@
 
   async function loadFiles() {
     filesState = 'loading';
+    liveAnnouncer.announce(`Loading files in ${name}…`, {
+      politeness: 'polite',
+      channel: `directory-files-${node.path}`
+    });
     try {
       files = await fetchFolderFiles(node.path);
       filesState = 'idle';
     } catch {
       filesState = 'error';
+      liveAnnouncer.announce(`Couldn't load files in ${name}.`, {
+        politeness: 'assertive',
+        channel: `directory-files-error-${node.path}`
+      });
     }
   }
 
@@ -149,7 +159,7 @@
       type="button"
       onclick={toggle}
       class={cn(
-        'focus-visible:ring-ring/50 flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:ring-3 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-9',
+        'focus-ring-inset flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left md:min-h-9',
         'text-body md:text-[13px]',
         // Below md the indent stops growing after three levels and steps 14px, not 18px: a
         // folder four deep on a phone otherwise starts its name 80px in.
@@ -206,6 +216,7 @@
       <!-- Stacked status bar (desktop): written / matched / review / failed / queued. The same
            figures are in the tooltip and, per folder, in the badges and counts beside it. -->
       <span
+        aria-hidden="true"
         class="bg-muted hidden h-[6px] w-28 shrink-0 overflow-hidden rounded-full md:flex"
         title={`in library ${written} · matched ${matchedNotWritten} · review ${node.needsReview} · failed ${node.failed} · queued ${node.pending}`}
       >
@@ -214,6 +225,10 @@
         <span class="bg-warning h-full" style="width: {pct(node.needsReview)}%"></span>
         <span class="bg-destructive h-full" style="width: {pct(node.failed)}%"></span>
         <span class="bg-muted-foreground-dim h-full" style="width: {pct(node.pending)}%"></span>
+      </span>
+      <span class="sr-only">
+        {written.toLocaleString()} in library, {matchedNotWritten.toLocaleString()} matched, {node.pending.toLocaleString()}
+        queued
       </span>
 
       <span
@@ -240,9 +255,11 @@
     {#if hasMenu}
       <div class="flex shrink-0 items-center md:hidden">
         {#if isEnriching}
-          <Loader2 class="text-primary size-4 animate-spin" aria-label={enrichLabel} />
+          <Spinner class="text-primary" aria-label={enrichLabel} />
         {:else if enrichState === 'error'}
-          <AlertCircle class="text-destructive-text size-4" aria-label={enrichLabel} />
+          <AlertCircle class="text-destructive-text size-4" aria-hidden="true" /><span
+            class="sr-only">{enrichLabel}</span
+          >
         {/if}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -269,7 +286,7 @@
             {#if offerEnrich}
               <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
                 {enrichLabel}
-                <Sparkles />
+                <FolderPlus />
               </DropdownMenu.Item>
             {/if}
             {#if onToggleExpected}
@@ -327,8 +344,12 @@
             enrichState === 'error' && 'text-destructive-text'
           )}
           disabled={isEnriching}
-          title="Add every song under this folder to your library (enrich + build)"
-          aria-label={isEnriching || enrichState === 'error' ? enrichLabel : `Enrich ${name}`}
+          title="Add every song under this folder to your library"
+          aria-label={isEnriching
+            ? enrichLabel
+            : enrichState === 'error'
+              ? `Failed: retry adding ${name} to library`
+              : `Add to library: ${name}`}
           onclick={handleEnrichFolder}
         >
           {#if isEnriching}
@@ -338,8 +359,8 @@
             <AlertCircle class="size-3" aria-hidden="true" />
             Failed
           {:else}
-            <Sparkles class="size-3" aria-hidden="true" />
-            Enrich
+            <FolderPlus class="size-3" aria-hidden="true" />
+            Add to library
           {/if}
         </Button>
       {/if}

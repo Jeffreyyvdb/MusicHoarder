@@ -1,17 +1,19 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { Check, CircleCheck, Clock, Download, LoaderCircle, RotateCw } from '@lucide/svelte';
+  import { Check, CircleCheck, Clock, Download, LoaderCircle } from '@lucide/svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
-  import type { ArtistRelease } from '#lib/api-client.ts';
+  import type { ArtistRelease, CatalogArtist } from '#lib/api-client.ts';
   import {
     acquirableReleases,
     availableFilters,
     canAcquire,
+    catalogAlbumHref,
     catalogArtistCaption,
     DISCOGRAPHY_FILTERS,
     discographySummary,
@@ -33,6 +35,7 @@
   const { state: page, hrefFor, compact }: Props = $props();
 
   const data = $derived(page.data);
+  const canChoose = $derived(data?.canChooseCatalogArtist ?? false);
   const releases = $derived(data?.releases ?? []);
   const filters = $derived(availableFilters(releases));
 
@@ -98,49 +101,45 @@
       {/each}
     </div>
   {:else if page.error && !data}
-    <div class="flex items-center gap-3 px-4 md:px-0">
-      <p class="text-destructive-text text-subheadline md:text-sm">{page.error}</p>
-      <Button
-        variant="gray"
-        size="sm"
-        class="rounded-full"
-        onclick={() => page.artist && void page.load(page.artist)}
-      >
-        <RotateCw class="size-4" /> Retry
-      </Button>
-    </div>
+    <LoadErrorState
+      variant="banner"
+      title="Couldn't load discography"
+      detail={page.error}
+      retrying={page.loading}
+      announceChannel="artist-discography-error"
+      onRetry={() => (page.artist ? page.load(page.artist) : undefined)}
+    />
   {:else if data && data.catalog.status === 'unconfirmed'}
     <!-- The name alone did not prove which catalog artist this is: ask, rather than guess. -->
     <div class="bg-card mx-4 rounded-xl p-4 md:mx-0" data-elevated="">
       <p class="text-headline md:text-sm md:font-semibold">Which {data.artist} is this?</p>
       <p class="text-muted-foreground text-subheadline mt-0.5 md:text-xs">
-        No catalog artist by this name lists anything you own from them. Pick the right one to see
-        their releases.
+        {#if canChoose}
+          No catalog artist by this name lists anything you own from them. Pick the right one to see
+          their releases.
+        {:else}
+          No catalog artist by this name is confirmed as this one yet, so there are no releases to
+          show. To follow one of them,
+          <a href="/following" class="text-primary hover:underline">search the catalog</a>.
+        {/if}
       </p>
       <ul class="mt-3 flex flex-col">
         {#each data.candidates as candidate (candidate.id)}
           <li>
-            <button
-              type="button"
-              class="hover:bg-accent focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 rounded-lg px-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
-              onclick={() => void page.choose(candidate.id)}
-            >
-              <Cover
-                artist={candidate.name ?? data.artist}
-                title={candidate.name ?? data.artist}
-                coverUrl={candidate.pictureUrl}
-                size={40}
-                corner={20}
-                caption={false}
-              />
-              <span class="min-w-0 flex-1">
-                <span class="text-body block truncate md:text-sm">{candidate.name}</span>
-                <span class="text-muted-foreground text-footnote block md:text-xs">
-                  {catalogArtistCaption(candidate)}
-                </span>
-              </span>
-              <span class="text-primary text-subheadline md:text-sm">This one</span>
-            </button>
+            {#if canChoose}
+              <button
+                type="button"
+                class="hover:bg-accent focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 rounded-lg px-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+                onclick={() => void page.choose(candidate.id)}
+              >
+                {@render candidateIdentity(candidate, data.artist)}
+                <span class="text-primary text-subheadline md:text-sm">This one</span>
+              </button>
+            {:else}
+              <div class="flex min-h-14 items-center gap-3 px-2">
+                {@render candidateIdentity(candidate, data.artist)}
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -151,19 +150,13 @@
       <a href="/following" class="text-primary hover:underline">Search the catalog</a>.
     </p>
   {:else if data?.releasesUnavailable}
-    <div class="flex items-center gap-3 px-4 md:px-0">
-      <p class="text-muted-foreground text-subheadline md:text-sm">
-        The catalog could not be reached just now.
-      </p>
-      <Button
-        variant="gray"
-        size="sm"
-        class="rounded-full"
-        onclick={() => page.artist && void page.load(page.artist)}
-      >
-        <RotateCw class="size-4" /> Retry
-      </Button>
-    </div>
+    <LoadErrorState
+      variant="banner"
+      title="The catalog could not be reached just now."
+      retrying={page.loading}
+      announceChannel="artist-discography-unavailable"
+      onRetry={() => (page.artist ? page.load(page.artist) : undefined)}
+    />
   {:else if data && releases.length > 0}
     <!-- One band: sideways on a phone (data-scroll-x keeps the edge swipe out of it), wrapping on md+.
          The vertical padding is the room each chip's 44pt touch area needs. -->
@@ -207,7 +200,10 @@
         </ul>
       </ScrollArea>
     {:else}
-      <ul class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1">
+      <ul
+        id="artist-discography-list"
+        class="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-5 pt-1"
+      >
         {#each gridShown as release (release.key)}
           <li>{@render card(release)}</li>
         {/each}
@@ -215,6 +211,8 @@
       {#if shown.length > GRID_PREVIEW}
         <button
           type="button"
+          aria-expanded={showAll}
+          aria-controls="artist-discography-list"
           class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
           onclick={() => (showAll = !showAll)}
         >
@@ -229,9 +227,26 @@
   {/if}
 </section>
 
+{#snippet candidateIdentity(candidate: CatalogArtist, fallbackName: string)}
+  <Cover
+    artist={candidate.name ?? fallbackName}
+    title={candidate.name ?? fallbackName}
+    coverUrl={candidate.pictureUrl}
+    size={40}
+    corner={20}
+  />
+  <span class="min-w-0 flex-1">
+    <span class="text-body block truncate md:text-sm">{candidate.name}</span>
+    <span class="text-muted-foreground text-footnote block md:text-xs">
+      {catalogArtistCaption(candidate)}
+    </span>
+  </span>
+{/snippet}
+
 {#snippet card(release: ArtistRelease)}
   {@const state = releaseState(release)}
-  {@const href = state === 'complete' || state === 'partial' ? hrefFor(release) : null}
+  {@const owned = state === 'complete' || state === 'partial' ? hrefFor(release) : null}
+  {@const href = owned ?? catalogAlbumHref(release)}
   {@const status = releaseStatusLabel(release)}
   {@const busy = page.acquiring.has(release.key)}
   <div class="group relative flex flex-col gap-1.5">
@@ -309,9 +324,8 @@
     coverUrl={release.coverUrl}
     size={180}
     corner={8}
-    caption={false}
     class={cn(
-      'aspect-square !h-auto !w-full shadow-[0_2px_10px_rgb(0_0_0/0.15)]',
+      'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgb(0_0_0/0.15)]',
       state === 'missing' && 'opacity-90'
     )}
   />

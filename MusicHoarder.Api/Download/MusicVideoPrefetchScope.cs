@@ -27,7 +27,7 @@ public sealed record PrefetchSet(
 /// Which songs <see cref="MusicVideoCandidatePrefetch"/> searches for, in the order it takes them, and when one
 /// is due. The prefetch and the Background work page both read it from here, so the page cannot count a song
 /// the pass would not pick. The queries start from the context and lift its query filters themselves: a
-/// background scope has no caller, and the admin restriction below is the scope wanted.
+/// background scope has no caller, and the library-owner restriction below is the scope wanted.
 /// </summary>
 public static class MusicVideoPrefetchScope
 {
@@ -41,8 +41,9 @@ public static class MusicVideoPrefetchScope
     public const int PriorityUnbuilt = 2;
 
     /// <summary>
-    /// Live, non-duplicate songs of an admin that enrichment has finished with and that have a title:
-    /// the search is by artist and title, and enrichment is what corrects them.
+    /// Live, non-duplicate songs of the library owner, while that account is an admin, that enrichment has
+    /// finished with and that have a title: the search is by artist and title, and enrichment is what
+    /// corrects them.
     /// </summary>
     public static IQueryable<SongMetadata> Eligible(MusicHoarderDbContext db)
     {
@@ -50,6 +51,7 @@ public static class MusicVideoPrefetchScope
             .Where(u => u.Role == UserRole.Admin)
             .Select(u => u.Id);
         return db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .OnlyLibraryOwner()
             .Where(s => s.DeletedAtUtc == null
                 && !s.IsDuplicate
                 && !s.IsSynthetic
@@ -80,10 +82,12 @@ public static class MusicVideoPrefetchScope
 
     /// <summary>
     /// Whether the search runs at all: only where music videos are used, so an instance that has never fetched
-    /// one and has not asked for them to be downloaded automatically gets no YouTube traffic from it.
+    /// one and has not asked for them to be downloaded automatically gets no YouTube traffic from it. Counts
+    /// the library owner's videos (including soft-deleted owner songs) and ignores any other account's rows.
     /// </summary>
     public static async Task<bool> HasStartedAsync(MusicHoarderDbContext db, bool autoDownload, CancellationToken ct)
-        => autoDownload || await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(ct);
+        => autoDownload || await db.SongMusicVideos.IgnoreQueryFilters()
+            .AnyAsync(v => db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId), ct);
 
     /// <summary>
     /// Newest first within each priority tier: a song just added is searched before the back catalogue.

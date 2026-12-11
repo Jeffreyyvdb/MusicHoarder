@@ -11,6 +11,7 @@
     Play,
     Quote,
     Rewind,
+    RotateCw,
     FastForward,
     Volume2,
     VolumeX,
@@ -18,8 +19,7 @@
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { tick } from 'svelte';
-  import { fly } from 'svelte/transition';
-  import { EASE_OUT, motionFly, prefersReducedMotion } from '#lib/motion.ts';
+  import { EASE_OUT, fly, prefersReducedMotion } from '#lib/motion.ts';
   import { trackSlideIn, trackSlideOut } from '#lib/track-slide.ts';
   import { cubicOut } from 'svelte/easing';
   import { goto } from '$app/navigation';
@@ -34,12 +34,24 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { albumKeyForSong } from '#lib/api-client.ts';
+  import { isCatalogSong } from '#lib/catalog-song.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import { formatDuration } from '#lib/formatters.ts';
-  import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
+  import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
+  import { formatDuration, formatElapsed } from '#lib/formatters.ts';
+  import {
+    isPlaybackBusy,
+    playbackStatusLabel,
+    transportPlayAriaLabel
+  } from '#lib/playback-status.ts';
+  import {
+    blurAfterPointerClick,
+    cn,
+    mediaFocusRingClass,
+    transportGlyphClass
+  } from '#lib/utils.ts';
 
   // Two layouts. Compact (below md): an iOS mini player — a glass capsule docked above the tab bar
   // (or whatever owns the bottom slot), art · title/artist · play · next, the whole bar opening
@@ -50,7 +62,7 @@
   const isMobile = new IsMobile();
 
   function miniExit() {
-    return motionFly({ y: 8, duration: 200, easing: cubicOut });
+    return { y: 8, duration: 200, easing: cubicOut };
   }
 
   // Progress as a 0..1 fraction. Driven into the seek bar via `transform: scaleX`
@@ -63,6 +75,9 @@
   );
 
   const canSeek = $derived(Number.isFinite(playerStore.duration) && playerStore.duration > 0);
+  const playbackStatus = $derived(playerStore.playbackStatus);
+  const isBusy = $derived(isPlaybackBusy(playbackStatus));
+  const statusLabel = $derived(playbackStatusLabel(playbackStatus));
 
   // Apple-Music-style subtitle: "Artist — Album" when the album is known, artist
   // alone otherwise (em dash, matching the macOS now-playing bar).
@@ -79,7 +94,10 @@
     const id = playerStore.currentSong?.id;
     return id == null ? undefined : songsStore.songsById.get(id);
   });
-  const isLiked = $derived(Boolean(librarySong?.likedAtUtc));
+  const isLiked = $derived(librarySong ? Boolean(songsStore.likedAtOf(librarySong)) : false);
+  const streamsFromCatalog = $derived(
+    playerStore.currentSong !== null && isCatalogSong(playerStore.currentSong)
+  );
 
   async function toggleLike() {
     if (!librarySong) return;
@@ -303,7 +321,6 @@
               coverUrl={song.coverUrl ?? null}
               size={36}
               corner={9}
-              caption={false}
               class="size-9 shrink-0"
             />
           </button>
@@ -311,7 +328,7 @@
             type="button"
             onclick={openNowPlaying}
             data-mh-np-opener
-            aria-label={`Open now playing: ${song.title} by ${song.artist}`}
+            aria-label={`${song.title} by ${song.artist} — Open now playing`}
             class="text-subheadline focus-visible:ring-ring flex min-w-0 items-end rounded-md text-left font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
           >
             <span class="truncate">{song.title}</span>
@@ -350,7 +367,6 @@
               type="button"
               onclick={openNowPlaying}
               data-mh-np-opener
-              aria-label="Open now playing"
               class="focus-visible:ring-ring col-start-1 row-start-1 flex min-w-0 items-center gap-3 rounded-full pl-3.5 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
             >
               <Cover
@@ -359,15 +375,22 @@
                 coverUrl={song.coverUrl ?? null}
                 size={36}
                 corner={9}
-                caption={false}
                 class="size-9 shrink-0"
               />
               <!-- data-mh-lcd: under the hardware skin (#lib/hardware/app-skin.css) the titles are a
                    line of LCD; it styles nothing otherwise. -->
               <span data-mh-lcd class="flex min-w-0 flex-col">
                 <span class="text-subheadline truncate font-semibold">{song.title}</span>
-                <span class="text-footnote text-muted-foreground truncate">{song.artist}</span>
+                <span
+                  class={cn(
+                    'text-footnote truncate',
+                    playbackStatus === 'failed' ? 'text-destructive-text' : 'text-muted-foreground'
+                  )}
+                >
+                  {statusLabel ?? song.artist}
+                </span>
               </span>
+              <span class="sr-only"> — Open now playing</span>
             </button>
           {/key}
         </div>
@@ -380,9 +403,13 @@
           blurAfterPointerClick(e);
           playerStore.togglePlay();
         }}
-        aria-label={playerStore.isPlaying ? 'Pause' : 'Play'}
+        aria-label={transportPlayAriaLabel(playbackStatus)}
       >
-        {#if playerStore.isPlaying}
+        {#if isBusy}
+          <PlaybackSpinner class="size-6" />
+        {:else if playbackStatus === 'failed'}
+          <RotateCw class="size-6" strokeWidth={2} />
+        {:else if playbackStatus === 'playing'}
           <Pause class="size-6" fill="currentColor" strokeWidth={1.5} />
         {:else}
           <Play class="size-6 translate-x-px" fill="currentColor" strokeWidth={1.5} />
@@ -484,9 +511,13 @@
               blurAfterPointerClick(e);
               playerStore.togglePlay();
             }}
-            aria-label={playerStore.isPlaying ? 'Pause' : 'Play'}
+            aria-label={transportPlayAriaLabel(playbackStatus)}
           >
-            {#if playerStore.isPlaying}
+            {#if isBusy}
+              <PlaybackSpinner class="size-5.5" />
+            {:else if playbackStatus === 'failed'}
+              <RotateCw class="size-5.5" strokeWidth={2} />
+            {:else if playbackStatus === 'playing'}
               <Pause class="size-5.5" fill="currentColor" />
             {:else}
               <Play class="size-5.5 translate-x-px" fill="currentColor" />
@@ -520,7 +551,6 @@
                 type="button"
                 onclick={openNowPlaying}
                 data-mh-np-opener
-                aria-label="Open now playing"
                 class="group/np focus-visible:ring-ring col-start-1 row-start-1 flex max-w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 py-0.5 text-left focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <!-- Album art with an Apple-Music-style enlarge affordance: the cover
@@ -534,7 +564,6 @@
                     coverUrl={song.coverUrl ?? null}
                     size={36}
                     corner={4}
-                    caption={false}
                     class="size-9 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/np:scale-[1.08] motion-reduce:transition-none"
                   />
                   <span
@@ -546,10 +575,20 @@
                     />
                   </span>
                 </span>
-                <div data-mh-lcd class="min-w-0">
-                  <p class="truncate text-[13px] leading-tight font-medium">{song.title}</p>
-                  <p class="text-muted-foreground truncate text-[11px] leading-tight">{subtitle}</p>
-                </div>
+                <span data-mh-lcd class="flex min-w-0 flex-col">
+                  <span class="truncate text-[13px] leading-tight font-medium">{song.title}</span>
+                  <span
+                    class={cn(
+                      'truncate text-[11px] leading-tight',
+                      playbackStatus === 'failed'
+                        ? 'text-destructive-text'
+                        : 'text-muted-foreground'
+                    )}
+                  >
+                    {statusLabel ?? subtitle}
+                  </span>
+                </span>
+                <span class="sr-only"> — Open now playing</span>
               </button>
             {/key}
           </div>
@@ -566,9 +605,13 @@
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progress * 100)}
-            aria-valuetext={`${formatDuration(playerStore.currentTime)} of ${formatDuration(playerStore.duration)}`}
+            aria-valuetext={`${formatElapsed(playerStore.currentTime)} of ${formatDuration(playerStore.duration)}`}
             aria-label="Seek"
-            class="group/seek relative flex h-3 w-full max-w-[440px] cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-hidden"
+            aria-disabled={!canSeek || undefined}
+            class={cn(
+              "group/seek relative flex h-3 w-full max-w-[440px] cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']",
+              mediaFocusRingClass
+            )}
             onpointerdown={onSeekPointerDown}
             onpointermove={onSeekPointerMove}
             onpointerup={onSeekPointerUp}
@@ -586,6 +629,12 @@
                 class="bg-foreground/45 group-hover/seek:bg-primary group-focus-visible/seek:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                 style="transform: scaleX({progress})"
               ></div>
+              {#if isBusy}
+                <span
+                  aria-hidden="true"
+                  class="mh-buffer-shimmer via-foreground/40 pointer-events-none absolute inset-y-0 left-0 w-2/5 rounded-full bg-linear-to-r from-transparent to-transparent"
+                ></span>
+              {/if}
             </div>
             <div
               class={cn(
@@ -599,115 +648,129 @@
 
         <!-- RIGHT: actions -->
         <div class="flex shrink-0 items-center gap-1">
-          <!-- Where the music is when it is not here, or — quietly, as a glyph — the way to send
-               it somewhere else when another device is open. -->
-          {#if deviceLine}
-            <DevicePicker side="top" align="end">
-              {#snippet trigger(props)}
-                <button
-                  {...props}
-                  type="button"
-                  aria-label={`${deviceLine}. Choose a device`}
-                  class={cn(
-                    'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
-                    deviceTone
-                  )}
-                >
-                  <DeviceIcon class="size-4 shrink-0" />
-                  <span class="truncate">{deviceLine}</span>
-                </button>
-              {/snippet}
-            </DevicePicker>
-          {:else if playbackSync.hasOtherDevices}
-            <DevicePicker side="top" align="end">
-              {#snippet trigger(props)}
-                <button
-                  {...props}
-                  type="button"
-                  aria-label="Devices"
-                  title="Devices"
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
-                >
-                  <MonitorSpeaker class="size-4" />
-                </button>
-              {/snippet}
-            </DevicePicker>
-          {/if}
-          {#if librarySong}
+          <!-- One slot for where the music plays: the device line while it plays elsewhere, else
+               the Devices glyph and this device's volume. It keeps one width with a mouse (the
+               glyph and the volume together), so Play moving the music here, or the library
+               arriving, never slides Favourite and Lyrics sideways under the pointer. -->
+          <div class="flex min-w-0 items-center justify-end gap-1 pointer-fine:w-[138px]">
+            <!-- Where the music is when it is not here, or — quietly, as a glyph — the way to send
+               it somewhere else when another device is open. The slot is too narrow for the whole
+               line ("Playing on MusicHoarder on Android"), so it names only the place; the tinted
+               icon says it plays there, and the line is the label and the tooltip. -->
+            {#if deviceLine}
+              <DevicePicker side="top" align="end">
+                {#snippet trigger(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    aria-label={`${deviceLine}. Choose a device`}
+                    title={deviceLine}
+                    class={cn(
+                      'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
+                      deviceTone
+                    )}
+                  >
+                    <DeviceIcon class="size-4 shrink-0" />
+                    <span class="truncate">{playbackSync.place}</span>
+                  </button>
+                {/snippet}
+              </DevicePicker>
+            {:else if playbackSync.hasOtherDevices}
+              <DevicePicker side="top" align="end">
+                {#snippet trigger(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    aria-label="Devices"
+                    title="Devices"
+                    class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
+                  >
+                    <MonitorSpeaker class="size-4" />
+                  </button>
+                {/snippet}
+              </DevicePicker>
+            {/if}
+            <!-- Mouse/trackpad only: a plain in-app slider is not the platform's volume control on
+               touch, where the hardware buttons already do that job (Apple discourages an
+               in-app volume slider on mobile). Gated on pointer precision, not viewport width, so
+               a touch-first iPad in this width range hides it too. -->
+            <!-- This device's volume, which is not what anyone hears while another device plays. -->
+            <div
+              class={cn(
+                'hidden items-center gap-1.5',
+                !playbackSync.showsSession && 'pointer-fine:flex'
+              )}
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground hover:text-foreground size-8 shrink-0"
+                onclick={() => playerStore.toggleMute()}
+                aria-label={playerStore.volume === 0 ? 'Unmute' : 'Mute'}
+              >
+                {#if playerStore.volume === 0}
+                  <VolumeX class="size-4" />
+                {:else}
+                  <Volume2 class="size-4" />
+                {/if}
+              </Button>
+              <div
+                bind:this={volumeEl}
+                role="slider"
+                tabindex="0"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(playerStore.volume * 100)}
+                aria-valuetext={`Volume ${Math.round(playerStore.volume * 100)}%`}
+                aria-label="Volume"
+                class={cn(
+                  "group relative flex h-3 w-16 shrink-0 cursor-pointer touch-none items-center rounded-full select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']",
+                  mediaFocusRingClass
+                )}
+                onpointerdown={onVolumePointerDown}
+                onpointermove={onVolumePointerMove}
+                onkeydown={onVolumeKeyDown}
+              >
+                <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
+                  <div
+                    class="bg-foreground/55 group-hover:bg-primary group-focus-visible:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                    style="transform: scaleX({playerStore.volume})"
+                  ></div>
+                </div>
+                <div
+                  class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  style="left: {playerStore.volume * 100}%"
+                ></div>
+              </div>
+            </div>
+          </div>
+          {#if !streamsFromCatalog}
+            <!-- Disabled, not missing, until the song's library row arrives (a session picked up
+                 before the library loaded): its arrival must not move the buttons beside it. -->
             <Button
               variant="ghost"
               size="icon"
               class="{isLiked
                 ? 'text-primary hover:text-primary'
-                : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 active:scale-90"
+                : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
+              disabled={!librarySong}
               onclick={toggleLike}
               aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
               aria-pressed={isLiked}
             >
               <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
             </Button>
-          {/if}
-          <Button
-            variant="ghost"
-            size="icon"
-            class="text-muted-foreground hover:text-foreground size-8"
-            onclick={openNowPlaying}
-            data-mh-np-opener
-            aria-label="Lyrics"
-          >
-            <Quote class="size-4" />
-          </Button>
-
-          <!-- Mouse/trackpad only: a plain in-app slider is not the platform's volume control on
-               touch, where the hardware buttons already do that job (Apple discourages an
-               in-app volume slider on mobile). Gated on pointer precision, not viewport width, so
-               a touch-first iPad in this width range hides it too. -->
-          <!-- This device's volume, which is not what anyone hears while another device plays. -->
-          <div
-            class={cn(
-              'hidden items-center gap-1.5',
-              !playbackSync.showsSession && 'pointer-fine:flex'
-            )}
-          >
             <Button
               variant="ghost"
               size="icon"
-              class="text-muted-foreground hover:text-foreground size-8 shrink-0"
-              onclick={() => playerStore.toggleMute()}
-              aria-label={playerStore.volume === 0 ? 'Unmute' : 'Mute'}
+              class="text-muted-foreground hover:text-foreground size-8"
+              onclick={openNowPlaying}
+              data-mh-np-opener
+              aria-label="Lyrics"
             >
-              {#if playerStore.volume === 0}
-                <VolumeX class="size-4" />
-              {:else}
-                <Volume2 class="size-4" />
-              {/if}
+              <Quote class="size-4" />
             </Button>
-            <div
-              bind:this={volumeEl}
-              role="slider"
-              tabindex="0"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(playerStore.volume * 100)}
-              aria-valuetext={`Volume ${Math.round(playerStore.volume * 100)}%`}
-              aria-label="Volume"
-              class="group relative flex h-3 w-16 shrink-0 cursor-pointer touch-none items-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"
-              onpointerdown={onVolumePointerDown}
-              onpointermove={onVolumePointerMove}
-              onkeydown={onVolumeKeyDown}
-            >
-              <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
-                <div
-                  class="bg-foreground/55 group-hover:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
-                  style="transform: scaleX({playerStore.volume})"
-                ></div>
-              </div>
-              <div
-                class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100"
-                style="left: {playerStore.volume * 100}%"
-              ></div>
-            </div>
-          </div>
+          {/if}
 
           <Button
             variant="ghost"
@@ -722,6 +785,9 @@
       </div>
     </div>
   {/if}
+  <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+    {statusLabel ?? ''}
+  </span>
 {/if}
 
 <style>

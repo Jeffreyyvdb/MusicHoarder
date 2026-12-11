@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
@@ -31,11 +32,13 @@ public static class SongsEndpoints
         app.MapPost("/songs/{id:int}/lyrics/transcribe", TranscribeLyrics)
             .WithName("TranscribeLyrics")
             .WithSummary("Experimental: transcribe a song's audio via OpenAI Whisper into a synced LRC, stored separately from LRCLIB lyrics for comparison.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/verify-timing", VerifyLyricsTiming)
             .WithName("VerifyLyricsTiming")
             .WithSummary("Check a song's LRC timestamps against its audio using one short AI-transcribed window, and shift the whole LRC when the drift turns out to be a constant offset.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/songs/{id:int}/lyrics/recheck", RecheckLyrics)
             .WithName("RecheckSongLyrics")
             .WithSummary("Ask LRCLIB again for a song whose lyrics are missing or unsynced — LRCLIB gains lyrics over time. Ignores the automatic backoff; never clears lyrics already stored.")
@@ -47,7 +50,8 @@ public static class SongsEndpoints
         app.MapPost("/songs/{id:int}/lyrics/translate", TranslateLyrics)
             .WithName("TranslateSongLyrics")
             .WithSummary("Generate a pronunciation guide (romanization) + English translation of this song's lyrics via LLM. Display-only; never written to file tags.")
-            .WithTags("Lyrics");
+            .WithTags("Lyrics")
+            .RequireAdmin();
         app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch");
         app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
@@ -67,7 +71,9 @@ public static class SongsEndpoints
         app.MapGet("/api/library/duplicates", ListDuplicates)
             .WithName("GetDuplicates")
             .WithSummary("List duplicate clusters (confirmed + suspected) with keeper election and per-member match evidence.")
-            .WithTags("Library");
+            .WithTags("Library")
+            .RequireAdmin()
+            .AllowDemoRead();
 
         app.MapPatch("/songs/{id:int}/manual-review", ManualReviewTrack)
             .WithName("ManualReviewTrack")
@@ -149,13 +155,14 @@ public static class SongsEndpoints
     /// <para>
     /// The Navidrome and instance-sync enqueues stay strictly inside the owns-it branch. Those
     /// mirror the library owner's own taste to their own servers; pushing a guest's like there
-    /// would silently star tracks in the owner's Navidrome that the owner never liked.
+    /// would silently star tracks in the owner's Navidrome that the owner never liked. The same holds
+    /// for <see cref="ISpotifyLikeMirrorTrigger"/>, which never lets anyone else's like reach Spotify.
     /// </para>
     /// </summary>
     internal static async Task<IResult> LikeSong(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
-        ITrackSyncEnqueuer trackSync, CancellationToken ct)
+        ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
         if (found is null)
@@ -182,6 +189,7 @@ public static class SongsEndpoints
         {
             navidrome.TryEnqueue(song.Id, song.OwnerUserId);
             trackSync.TryEnqueue(song.Id, song.OwnerUserId);
+            spotifyLikes.Wake(song.OwnerUserId);
         }
         return Results.Ok(new { song.Id, song.LikedAtUtc });
     }
@@ -190,7 +198,7 @@ public static class SongsEndpoints
     internal static async Task<IResult> UnlikeSong(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
-        ITrackSyncEnqueuer trackSync, CancellationToken ct)
+        ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
         if (found is null)
@@ -214,6 +222,7 @@ public static class SongsEndpoints
         {
             navidrome.TryEnqueue(song.Id, song.OwnerUserId);
             trackSync.TryEnqueue(song.Id, song.OwnerUserId);
+            spotifyLikes.Wake(song.OwnerUserId);
         }
         return Results.Ok(new { song.Id, LikedAtUtc = (DateTime?)null });
     }
@@ -223,18 +232,77 @@ public static class SongsEndpoints
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver,
         ICurrentUserAccessor currentUser, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
+        var found = await scopeResolver.ResolveSongForPlayAsync(db, id, ct);
         if (found is null)
             return SongNotFound();
 
         var now = DateTime.UtcNow;
+        var callerId = currentUser.UserId;
+        var (songRef, slice) = found.Value;
 
-        if (!found.Value.Slice.IsSelf)
+        if (db.Database.IsRelational())
+        {
+            // Play counts and listening history are fire-and-forget playback telemetry: running this
+            // transaction with SET LOCAL synchronous_commit = off lets PostgreSQL return from WAL
+            // buffers instead of blocking the HTTP response (and tripping the 10 s proxy timeout)
+            // during host disk / checkpoint fdatasync stalls. SET LOCAL scopes strictly to this
+            // transaction and never leaks onto pooled connections. Updating the counter atomically
+            // in SQL also avoids a second full-row SELECT * of TOASTed columns and prevents lost
+            // increments under concurrent plays (like EF's prior SaveChanges retry, a lost commit
+            // ack under EnableRetryOnFailure is at-least-once, which is fine for play telemetry).
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                await db.Database.ExecuteSqlRawAsync("SET LOCAL synchronous_commit = off", ct);
+
+                int playCount;
+                if (!slice.IsSelf)
+                {
+                    playCount = (await db.Database
+                        .SqlQuery<int>($"""
+                            INSERT INTO "UserSongStates" ("UserId", "SongId", "PlayCount", "LastPlayedAtUtc")
+                            VALUES ({callerId}, {id}, 1, {now})
+                            ON CONFLICT ("UserId", "SongId") DO UPDATE
+                            SET "PlayCount" = "UserSongStates"."PlayCount" + 1,
+                                "LastPlayedAtUtc" = EXCLUDED."LastPlayedAtUtc"
+                            RETURNING "PlayCount" AS "Value"
+                            """)
+                        .ToListAsync(ct))
+                        .Single();
+                }
+                else
+                {
+                    var updated = await db.Database
+                        .SqlQuery<int>($"""
+                            UPDATE "Songs"
+                            SET "PlayCount" = "PlayCount" + 1,
+                                "LastPlayedAtUtc" = {now}
+                            WHERE "Id" = {id}
+                              AND "OwnerUserId" = {callerId}
+                              AND "DeletedAtUtc" IS NULL
+                            RETURNING "PlayCount" AS "Value"
+                            """)
+                        .ToListAsync(ct);
+                    if (updated.Count == 0)
+                        return SongNotFound();
+
+                    playCount = updated[0];
+                }
+
+                db.ListeningEvents.Add(ListeningEvent.From(callerId, id, songRef.Tags, now));
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(new { Id = id, PlayCount = playCount, LastPlayedAtUtc = (DateTime?)now });
+            });
+        }
+
+        if (!slice.IsSelf)
         {
             // Added before the upsert so the event is saved by the same SaveChanges as the counter,
             // and not twice when the upsert retries after losing an insert race.
-            db.ListeningEvents.Add(ListeningEvent.From(currentUser.UserId, found.Value.Song, now));
-            var state = await UserSongStateWriter.UpsertAsync(db, currentUser.UserId, id, s =>
+            db.ListeningEvents.Add(ListeningEvent.From(callerId, id, songRef.Tags, now));
+            var state = await UserSongStateWriter.UpsertAsync(db, callerId, id, s =>
             {
                 s.PlayCount++;
                 s.LastPlayedAtUtc = now;
@@ -248,7 +316,7 @@ public static class SongsEndpoints
 
         song.PlayCount++;
         song.LastPlayedAtUtc = now;
-        db.ListeningEvents.Add(ListeningEvent.From(currentUser.UserId, song, now));
+        db.ListeningEvents.Add(ListeningEvent.From(callerId, id, songRef.Tags, now));
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { song.Id, song.PlayCount, song.LastPlayedAtUtc });
     }
@@ -258,11 +326,10 @@ public static class SongsEndpoints
     ///
     /// <para>
     /// The two halves are deliberately asymmetric. Own rows run the original query and full
-    /// projection untouched, still behind the ambient tenancy filter. Granted rows go through
-    /// <see cref="ILibraryScopeResolver"/> and the redacted <see cref="SharedSongRowDto"/>. That
-    /// asymmetry is the safety property: a member owns zero song rows, so the own-rows half is
-    /// empty for them by construction, and an admin with no grants runs exactly the code path that
-    /// shipped before this endpoint was unified.
+    /// projection, still behind the ambient tenancy filter, so they can only be the caller's. Granted
+    /// rows go through <see cref="ILibraryScopeResolver"/> and the redacted <see cref="SharedSongRowDto"/>.
+    /// An own row names its host paths only when the self slice <see cref="LibrarySlice.ShowsHostDetails"/>:
+    /// a member's own rows leave them out, as a shared row does.
     /// </para>
     ///
     /// <para>
@@ -314,6 +381,10 @@ public static class SongsEndpoints
         var downloadDirectory = enricherOptions.Value.DownloadDirectory;
         var syncedSourceDirectory = syncOptions.Value.SyncedSourceDirectory;
 
+        // Stamp: who may see host paths is folded in.
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var hostDetails = scope.Slices[0].ShowsHostDetails;
+
         var songs = await query
             .Select(s => new
             {
@@ -332,7 +403,9 @@ public static class SongsEndpoints
                 s.Title,
                 s.Year,
                 s.TrackNumber,
-                s.DurationSeconds,
+                // fpcalc writes DurationSeconds; a row it never measured may still know its length
+                // from its tags (DurationMs), and a list showing "—" for it reads as broken.
+                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
                 s.DurationMs,
                 s.Bitrate,
                 s.HasCoverArt,
@@ -421,47 +494,49 @@ public static class SongsEndpoints
             var matchWarnings = DeserializeWarnings(s.MatchWarnings);
             return new
             {
-            s.Id, s.SourcePath, s.FileName, s.Extension, s.FileSizeBytes,
-            // When the track entered the collection. A row from before that column existed (the
-            // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
-            // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
-            // the list need not carry IndexedAtUtc and LibraryBuiltAtUtc just for it.
-            AcquiredAtUtc = s.AcquiredAtUtc ?? OldestOf(s.LibraryBuiltAtUtc, s.IndexedAtUtc),
-            s.DeletedAtUtc,
-            s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
-            s.DurationSeconds, s.DurationMs,
-            s.Bitrate,
-            s.HasCoverArt,
-            // Content version for the cover URL: present only when the row says it has art, so
-            // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
-            CoverVersion = s.HasCoverArt
+                s.Id,
+                SourcePath = hostDetails ? s.SourcePath : "",
+                s.FileName, s.Extension, s.FileSizeBytes,
+                // When the track entered the collection. A row from before that column existed (the
+                // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
+                // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
+                // the list need not carry IndexedAtUtc and LibraryBuiltAtUtc just for it.
+                AcquiredAtUtc = s.AcquiredAtUtc ?? OldestOf(s.LibraryBuiltAtUtc, s.IndexedAtUtc),
+                s.DeletedAtUtc,
+                s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
+                s.DurationSeconds, s.DurationMs,
+                s.Bitrate,
+                s.HasCoverArt,
+                // Content version for the cover URL: present only when the row says it has art, so
+                // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
+                CoverVersion = s.HasCoverArt
                 ? CoverVersionStamp.ForSong(
                     s.Id, s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt,
                     s.DestinationPath, s.SourcePath, s.CoverUpdatedAtUtc)
                 : null,
-            s.HasFingerprint,
+                s.HasFingerprint,
                 s.Isrc, s.MusicBrainzId, s.MusicBrainzReleaseId, s.SpotifyId, s.AcoustIdTrackId, s.LrclibId,
-            s.Genre, s.ReleaseDate, s.Label,
-            s.EnrichmentStatus, s.MatchedBy, s.MatchConfidence,
-            MatchWarnings = matchWarnings,
-            // Released vs unreleased (leak/snippet/stem), derived from the tracker category the
-            // enrichment match already recorded — see ReleaseClassifier.
-            ReleaseClassification = ReleaseClassifier
+                s.Genre, s.ReleaseDate, s.Label,
+                s.EnrichmentStatus, s.MatchedBy, s.MatchConfidence,
+                MatchWarnings = matchWarnings,
+                // Released vs unreleased (leak/snippet/stem), derived from the tracker category the
+                // enrichment match already recorded — see ReleaseClassifier.
+                ReleaseClassification = ReleaseClassifier
                 .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId)
                 .ToString(),
-            s.OriginalMetadataCaptured,
-            s.IsDuplicate, s.DuplicateOfId,
-            s.LibraryBuildStatus,
-            s.DestinationPath,
-            LyricsStatus = s.LyricsStatus.ToString(),
-            s.HasSyncedLyrics,
-            s.HasPlainLyrics,
-            s.IsInstrumental,
-            s.HasTranscribedLyrics,
-            PreferredLyricsSource = s.PreferredLyricsSource.ToString(),
-            // How much AI is in the lyrics this row would display, plus what the timing check concluded —
-            // the badge in the player and the "timing looks off" affordance both read these.
-            LyricsProvenance = SongMetadata.ComputeLyricsProvenance(
+                s.OriginalMetadataCaptured,
+                s.IsDuplicate, s.DuplicateOfId,
+                s.LibraryBuildStatus,
+                DestinationPath = hostDetails ? s.DestinationPath : null,
+                LyricsStatus = s.LyricsStatus.ToString(),
+                s.HasSyncedLyrics,
+                s.HasPlainLyrics,
+                s.IsInstrumental,
+                s.HasTranscribedLyrics,
+                PreferredLyricsSource = s.PreferredLyricsSource.ToString(),
+                // How much AI is in the lyrics this row would display, plus what the timing check concluded —
+                // the badge in the player and the "timing looks off" affordance both read these.
+                LyricsProvenance = SongMetadata.ComputeLyricsProvenance(
                 showingTranscription:
                     s.HasTranscribedLyrics
                     && s.LyricsStatus != LyricsStatus.Instrumental
@@ -470,45 +545,45 @@ public static class SongsEndpoints
                 alignedToReference: s.TranscriptionAlignedToReference,
                 hasSyncedLyrics: !s.SyncedLyricsBlank,
                 syncOffsetMs: s.LyricsSyncOffsetMs).ToString(),
-            LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
-            s.LyricsSyncOffsetMs,
-            s.LikedAtUtc,
-            s.PlayCount,
-            s.LastPlayedAtUtc,
-            // Provenance — how the file got here, which collection asked for it, and Spotify's own
-            // save date (distinct from LikedAtUtc, which is the local heart). The save date takes
-            // the earliest of the wishlist link and the liked-songs match cache: both are Spotify
-            // timestamps, and the earliest is the real "when did I save this" moment.
-            OriginKind = origin.Kind.ToString(),
-            OriginSource = origin.Source.ToString(),
-            OriginDetail = origin.Detail,
-            SpotifyAddedAtUtc = saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
-            // Spotify's save date for the Liked Songs collection *specifically* — what the library's
-            // "Spotify Liked" filter tests and orders by. SpotifyAddedAtUtc above cannot answer that:
-            // a playlist wishlist link also carries a date (when the track entered that playlist), so
-            // a track you never saved would read as liked. Only the liked-songs link and the
-            // liked_sync match cache (already filtered to that source) contribute here.
-            SpotifyLikedAtUtc = saveDates.SaveDateFor(
+                LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
+                s.LyricsSyncOffsetMs,
+                s.LikedAtUtc,
+                s.PlayCount,
+                s.LastPlayedAtUtc,
+                // Provenance — how the file got here, which collection asked for it, and Spotify's own
+                // save date (distinct from LikedAtUtc, which is the local heart). The save date takes
+                // the earliest of the wishlist link and the liked-songs match cache: both are Spotify
+                // timestamps, and the earliest is the real "when did I save this" moment.
+                OriginKind = origin.Kind.ToString(),
+                OriginSource = origin.Source.ToString(),
+                OriginDetail = origin.Detail,
+                SpotifyAddedAtUtc = saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
+                // Spotify's save date for the Liked Songs collection *specifically* — what the library's
+                // "Spotify Liked" filter tests and orders by. SpotifyAddedAtUtc above cannot answer that:
+                // a playlist wishlist link also carries a date (when the track entered that playlist), so
+                // a track you never saved would read as liked. Only the liked-songs link and the
+                // liked_sync match cache (already filtered to that source) contribute here.
+                SpotifyLikedAtUtc = saveDates.SaveDateFor(
                 s.Id, s.SpotifyId,
                 origin.Source == SongOriginSource.SpotifyLiked ? origin.SpotifyAddedAtUtc : null),
-            s.HasMusicVideo,
-            // Whether the owner asked for this track or album completion added it. Unlike the derived
-            // Origin* fields above this is a stored column, so it's the one "My music" filters on.
-            // Kept as a string alongside IsAlbumFill below: shipped Android builds read this name.
-            AcquisitionIntent = s.AcquisitionIntent.ToString(),
-            // Two facts both clients used to work out for themselves — from a stringly-typed enum and
-            // from a status-plus-path pair, each with its own number-or-name handling. They are
-            // decided here now, so "is this built" and "did album completion add this" have one
-            // definition instead of one per client. Both were already computed server-side for rows
-            // shared with you (SharedSongRowDto) and in the duplicates projection; emitting them for
-            // your own rows too is what removes the asymmetry, not just the duplication.
-            //
-            // The clients keep their old derivations as a fallback, because a phone from the Play
-            // Store can be newer than the self-hosted server it talks to. Those fallbacks can go once
-            // no supported server predates this field.
-            IsAlbumFill = s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
-            IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
-        };
+                s.HasMusicVideo,
+                // Whether the owner asked for this track or album completion added it. Unlike the derived
+                // Origin* fields above this is a stored column, so it's the one "My music" filters on.
+                // Kept as a string alongside IsAlbumFill below: shipped Android builds read this name.
+                AcquisitionIntent = s.AcquisitionIntent.ToString(),
+                // Two facts both clients used to work out for themselves — from a stringly-typed enum and
+                // from a status-plus-path pair, each with its own number-or-name handling. They are
+                // decided here now, so "is this built" and "did album completion add this" have one
+                // definition instead of one per client. Both were already computed server-side for rows
+                // shared with you (SharedSongRowDto) and in the duplicates projection; emitting them for
+                // your own rows too is what removes the asymmetry, not just the duplication.
+                //
+                // The clients keep their old derivations as a fallback, because a phone from the Play
+                // Store can be newer than the self-hosted server it talks to. Those fallbacks can go once
+                // no supported server predates this field.
+                IsAlbumFill = s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
+                IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
+            };
         }).ToList();
 
         // Anything shared with the caller, appended after their own rows. `includeDeleted` and
@@ -516,7 +591,6 @@ public static class SongsEndpoints
         // rows you own, and ScopeSongs already excludes deleted, duplicate, and synthetic rows.
         // Stamp: the grants, the grantors' names and songs, and the caller's listening state — see
         // the reads inside the resolver and the projection.
-        var scope = await scopeResolver.ResolveAsync(db, ct);
         var (sharedSongs, grantors) =
             await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
 
@@ -600,10 +674,16 @@ public static class SongsEndpoints
                 && !song.IsLyricsTranslationStale
                 // No words are shown for an instrumental, so neither is a translation of them.
                 && !song.ShowsAsInstrumental;
+            // Where the reader sees the AI re-sync, they see it as the owner does: the official lines with only
+            // the heard ones timed, when the line timer retimed them.
+            var partialLrc = StoredLineTiming.PartialLrcFor(song);
+            var guestSynced = partialLrc is not null && song.UseTranscribedForDisplay
+                ? partialLrc
+                : song.DisplaySyncedLyrics;
             return Results.Ok(new
             {
                 song.Id,
-                Synced = song.DisplaySyncedLyrics,
+                Synced = guestSynced,
                 Plain = song.DisplayPlainLyrics,
                 IsInstrumental = song.ShowsAsInstrumental,
                 LyricsOrigin = song.LyricsOrigin.ToString(),
@@ -630,6 +710,9 @@ public static class SongsEndpoints
             song.GeniusSongId,
             TranscribedSynced = song.TranscribedSyncedLyrics,
             TranscribedPlain = song.TranscribedPlainLyrics,
+            // The official lines with only the lines the AI heard timed; the AI view shows this in place of
+            // TranscribedSynced when present.
+            LineTimedSynced = StoredLineTiming.PartialLrcFor(song),
             TranscriptionStatus = song.TranscriptionStatus.ToString(),
             song.TranscribedAtUtc,
             song.TranscriptionModel,
@@ -674,9 +757,7 @@ public static class SongsEndpoints
         // A song that never had its first fetch belongs to the normal fetch path, not the re-check one.
         var updated = song.IsReadyForLyricsFetch
             ? await orchestrator.FetchLyricsForSongAsync(id, ct)
-            : song.IsLyricsRecheckCandidate
-                ? await orchestrator.RecheckLyricsForSongAsync(id, force: true, ct)
-                : false;
+            : song.IsLyricsRecheckCandidate && await orchestrator.RecheckLyricsForSongAsync(id, force: true, ct);
 
         if (!updated && !song.IsReadyForLyricsFetch && !song.IsLyricsRecheckCandidate)
         {
@@ -707,9 +788,9 @@ public static class SongsEndpoints
 
     /// <summary>
     /// On-demand timing check for one song — the "verify timing" button. Runs the free arithmetic checks
-    /// first (they are instant and cost nothing) and only pays for an AI window when they cannot settle it,
-    /// so pressing the button on an obviously-broken LRC still spends a window, while pressing it on a
-    /// healthy one spends nothing.
+    /// first (they are instant and cost nothing), then listens to an AI window whenever it can: the free
+    /// checks can show an LRC is wrong, but never that it is right, since one a few seconds out passes them.
+    /// Without a listen the answer is the free checks' <see cref="LyricsSyncStatus.Plausible"/> at best.
     /// </summary>
     internal static async Task<IResult> VerifyLyricsTiming(
         int id,
@@ -725,26 +806,24 @@ public static class SongsEndpoints
         if (string.IsNullOrWhiteSpace(song.SyncedLyrics))
             return Results.UnprocessableEntity(new { message = "This song has no synced lyrics whose timing could be wrong." });
 
-        // The free checks: decisive when they fire, free when they don't.
+        // The free checks: cheap, and the whole answer when no window can be heard.
+        var checkedLrc = song.SyncedLyrics;
         var free = LyricsTimingValidator.Check(song);
-        song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
 
-        var probed = false;
+        LyricsProbeResult? probeResult = null;
         var deferred = false;
-        if (free.Status != LyricsSyncStatus.Ok && probe.IsAvailable)
+        // Paid AI timing probes belong to the library owner's library; the free structural check above still runs for any row.
+        if (LibraryOwner.Owns(song.OwnerUserId) && await probe.IsAvailableAsync(ct))
         {
             var filePath = ResolveAudioFilePath(song);
             if (filePath is not null)
             {
                 try
                 {
+                    // A probe that stopped before listening (too few lines once blank ones are dropped, the file
+                    // gone) heard nothing: it is neither an attempt nor a verdict, and the free checks' answer stands.
                     var result = await probe.ProbeAsync(song, filePath, TranscriptionPurpose.ManualTimingProbe, ct);
-                    if (result is not null)
-                    {
-                        song.RecordLyricsSyncProbeAttempt();
-                        LyricsTimingCheckService.ApplyProbeResult(song, result, timingOptions.CurrentValue);
-                        probed = true;
-                    }
+                    probeResult = result is { SpentBudget: true } ? result : null;
                 }
                 catch (TranscriptionRateLimitedException)
                 {
@@ -755,7 +834,15 @@ public static class SongsEndpoints
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        // Saved only if the lines checked are still the song's: a verdict about older lines must not land on
+        // newer ones (another writer, or the probe-shift repair, may have replaced them meanwhile). A paid
+        // verdict is saved even if the caller has gone: the audio is spent either way, and a lost verdict
+        // leaves the song first in line to be paid for again.
+        var probed = probeResult is not null;
+        var saved = await LyricsTimingCheckService.SaveTimingVerdictAsync(
+            db, song, checkedLrc, free, probeResult, timingOptions.CurrentValue, probed ? CancellationToken.None : ct);
+        if (!saved)
+            return Results.Conflict(new { message = "The lyrics changed while their timing was being checked. Check again." });
 
         return Results.Ok(new
         {
@@ -766,8 +853,9 @@ public static class SongsEndpoints
             song.LyricsSyncConfidence,
             song.LyricsSyncCheckedAtUtc,
             LyricsProvenance = song.LyricsProvenance.ToString(),
-            // The caller reloads the lyrics when this is true — a repair rewrote every timestamp.
-            Repaired = song.LyricsSyncStatus == LyricsSyncStatus.Corrected,
+            // The caller reloads the lyrics when this is true — this request's probe rewrote every timestamp.
+            // An earlier repair kept without a listen is not news.
+            Repaired = probeResult is { Status: LyricsSyncStatus.Corrected } && song.LyricsSyncStatus == LyricsSyncStatus.Corrected,
             // False means the verdict came from the free checks alone and cost nothing.
             UsedAi = probed,
             // True when the AI listen was wanted but could not run right now (provider rate limit, or the
@@ -784,12 +872,12 @@ public static class SongsEndpoints
         TranscriptionAudioBudget budget,
         CancellationToken ct)
     {
-        if (!transcriber.IsConfigured)
+        if (!await transcriber.IsAvailableAsync(ct))
             return Results.Json(
-                new { message = "Lyrics transcription is not configured. Set LyricsTranscription:ApiKey (and optionally BaseUrl/Model)." },
+                new { message = "Lyrics transcription is disabled or not configured. Enable it in Settings → Providers and set LyricsTranscription:ApiKey." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        var song = await db.Songs.OnlyLibraryOwner().FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -838,6 +926,8 @@ public static class SongsEndpoints
             {
                 song.Id,
                 Synced = song.TranscribedSyncedLyrics,
+                // Only the heard lines timed, for the app's viewer; null unless the line timer retimed the song.
+                LineTimedSynced = StoredLineTiming.PartialLrcFor(song),
                 Plain = song.TranscribedPlainLyrics,
                 TranscriptionStatus = song.TranscriptionStatus.ToString(),
                 song.TranscribedAtUtc,
@@ -859,6 +949,10 @@ public static class SongsEndpoints
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (TranscriptionUnavailableException ex)
+        {
+            return Results.Json(new { message = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (TranscriptionRateLimitedException ex)
         {
@@ -901,18 +995,18 @@ public static class SongsEndpoints
         return $"The transcription quota is used up for now. Try again in {when}.";
     }
 
-    private static async Task<IResult> TranslateLyrics(
+    internal static async Task<IResult> TranslateLyrics(
         int id,
         MusicHoarderDbContext db,
         ILyricsTranslationService translator,
         CancellationToken ct)
     {
-        if (!translator.IsConfigured)
+        if (!await translator.IsAvailableAsync(ct))
             return Results.Json(
-                new { message = "Lyrics translation is not configured. Set QualityGrading:ApiKey/BaseUrl (and optionally LyricsTranslation:Model)." },
+                new { message = "Lyrics translation is disabled or not configured. Enable it in Settings → Providers and set QualityGrading:ApiKey/BaseUrl." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+        var song = await db.Songs.OnlyLibraryOwner().FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -1139,10 +1233,10 @@ public static class SongsEndpoints
         CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        // Paths only for a song the caller owns — for a granted row they are the grantor's.
+        // Paths only where the self slice shows them: for a granted row they are the grantor's.
         return found is null
             ? SongNotFound()
-            : await StreamSongFileAsync(found.Value.Song, format, decoder, ct, includePaths: found.Value.Slice.IsSelf);
+            : await StreamSongFileAsync(found.Value.Song, format, decoder, ct, includePaths: found.Value.Slice.ShowsHostDetails);
     }
 
     /// <summary>
@@ -1180,8 +1274,18 @@ public static class SongsEndpoints
     /// reflection test that pins that DTO cannot see this code path.
     /// </para>
     /// </param>
-    internal static async Task<IResult> StreamSongFileAsync(
+    internal static Task<IResult> StreamSongFileAsync(
         SongMetadata song,
+        string? format,
+        IPcmDecoder decoder,
+        CancellationToken ct,
+        bool includePaths = false,
+        DecodePool decodePool = DecodePool.Library) =>
+        StreamSongFileAsync(song.DestinationPath, song.SourcePath, format, decoder, ct, includePaths, decodePool);
+
+    internal static async Task<IResult> StreamSongFileAsync(
+        string? destinationPath,
+        string? sourcePath,
         string? format,
         IPcmDecoder decoder,
         CancellationToken ct,
@@ -1191,15 +1295,15 @@ public static class SongsEndpoints
         if (!StreamFormats.TryParse(format, out var streamFormat))
             return Results.BadRequest(new { message = "Unknown stream format." });
 
-        var filePath = ResolveAudioFilePath(song);
+        var filePath = ResolveAudioFilePath(destinationPath, sourcePath);
 
         if (filePath is null)
             return includePaths
                 ? Results.NotFound(new
                 {
                     message = "Audio file not found on disk.",
-                    sourcePath = song.SourcePath,
-                    destinationPath = song.DestinationPath
+                    sourcePath,
+                    destinationPath
                 })
                 : Results.NotFound(new { message = "Audio file not found on disk." });
 
@@ -1244,6 +1348,31 @@ public static class SongsEndpoints
         return Results.Stream(stream, contentType: mimeType, enableRangeProcessing: true);
     }
 
+    // Bounds concurrent blocking cover I/O (directory scans, file stats, TagLib reads) so album-grid
+    // scroll bursts on slow storage cannot saturate the thread pool. Aborted requests exit at the
+    // semaphore wait before touching disk.
+    internal static readonly int MaxCoverIoConcurrency = Math.Clamp(Environment.ProcessorCount, 4, 16);
+    internal static readonly SemaphoreSlim CoverIoGate = new(MaxCoverIoConcurrency, MaxCoverIoConcurrency);
+
+    internal static async Task<T> RunCoverIoAsync<T>(Func<T> work, CancellationToken ct)
+    {
+        await CoverIoGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(work, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            CoverIoGate.Release();
+        }
+    }
+
+    private static long SafeLastWriteTicks(string path)
+    {
+        try { return File.GetLastWriteTimeUtc(path).Ticks; }
+        catch { return 0; }
+    }
+
     internal static async Task<IResult> GetSongCover(
         int id,
         MusicHoarderDbContext db,
@@ -1274,65 +1403,10 @@ public static class SongsEndpoints
             ? CoverVersionStamp.ImmutableCacheControl
             : "private, max-age=86400";
 
-        // Warm path: the resolution is cached in memory, so a scroll burst serves straight from the
-        // on-disk thumbnail (or the cover file) with zero directory scans, zero TagLib reads and no
-        // extra DB queries. The identity file is re-statted at most once per cache StatInterval.
-        // An entry resolved for another version of the row (a rebuild into a new folder, a re-index,
-        // a replaced cover) is dropped: the bytes it points at may not be what this version serves.
-        if (coverCache.TryGet(song.Id, out var entry) && entry is not null
-            && !string.Equals(entry.Version, version, StringComparison.Ordinal))
-        {
-            coverCache.Invalidate(song.Id);
-            entry = null;
-        }
-
-        if (entry is not null)
-        {
-            var now = DateTime.UtcNow;
-            if (coverCache.RestatDue(entry, now))
-            {
-                long stamp;
-                try { stamp = File.GetLastWriteTimeUtc(entry.IdentityPath).Ticks; }
-                catch { stamp = 0; }
-                if (stamp != entry.IdentityStamp)
-                    coverCache.Invalidate(song.Id);
-                else
-                    coverCache.NoteStat(song.Id, now);
-            }
-
-            if (coverCache.TryGet(song.Id, out entry) && entry is not null)
-            {
-                if (size is int requested && requested > 0)
-                {
-                    var cachedThumb = thumbnails.GetCachedPath(entry.IdentityPath, entry.IdentityStamp, requested);
-                    if (cachedThumb is not null)
-                    {
-                        http.Response.Headers.CacheControl = thumbCacheControl;
-                        return Results.File(cachedThumb, contentType: "image/webp");
-                    }
-
-                    // Thumbnail not generated yet, but the cover is a plain file: generate it from
-                    // the cached resolution — still no directory scan, no TagLib, no DB.
-                    if (entry.CoverFilePath is not null)
-                    {
-                        var cover = new ResolvedCover { FilePath = entry.CoverFilePath, ContentType = entry.CoverContentType ?? "image/jpeg" };
-                        var thumb = await thumbnails.GetThumbnailAsync(cover, entry.IdentityPath, requested, http.RequestAborted);
-                        if (thumb?.FilePath is not null)
-                        {
-                            http.Response.Headers.CacheControl = thumbCacheControl;
-                            return Results.File(thumb.FilePath, contentType: thumb.ContentType);
-                        }
-                    }
-                    // Embedded art with no cached thumbnail: fall through to the full slow path.
-                }
-                else if (entry.CoverFilePath is not null && File.Exists(entry.CoverFilePath))
-                {
-                    http.Response.Headers.CacheControl = fullCacheControl;
-                    return Results.File(entry.CoverFilePath, contentType: entry.CoverContentType ?? "image/jpeg");
-                }
-                // Embedded art at full size: fall through to the slow path (rare — downloads/hero).
-            }
-        }
+        var cached = await TryServeCachedCoverAsync(
+            song, version, thumbnails, coverCache, http, size, thumbCacheControl, fullCacheControl);
+        if (cached is not null)
+            return cached;
 
         // Cold path: full resolution. The music-video thumbnail is looked up only when no real
         // cover art resolved — for artful tracks (the common case while scrolling) that query is
@@ -1343,6 +1417,93 @@ public static class SongsEndpoints
         return await ServeCoverAsync(
             song, coverArtResolver, thumbnails, coverCache, http, size, FallbackVideoThumbAsync,
             thumbCacheControl, fullCacheControl, version);
+    }
+
+    /// <summary>
+    /// Warm path shared by <see cref="GetSongCover"/> and <see cref="SharesEndpoints.GetSharedSongCover"/>:
+    /// serves straight from the cached resolution and on-disk thumbnail (or cover file) with zero
+    /// directory scans, zero TagLib reads, and no extra DB queries. Returns <c>null</c> when the
+    /// caller must fall through to <see cref="ServeCoverAsync"/>.
+    /// </summary>
+    internal static async Task<IResult?> TryServeCachedCoverAsync(
+        SongMediaRef song,
+        string version,
+        ICoverThumbnailService thumbnails,
+        ICoverResolutionCache coverCache,
+        HttpContext http,
+        int? size,
+        string thumbCacheControl,
+        string fullCacheControl,
+        bool allowVideoThumbnail = true)
+    {
+        // An entry resolved for another version of the row (a rebuild into a new folder, a re-index,
+        // a replaced cover) is dropped: the bytes it points at may not be what this version serves.
+        if (coverCache.TryGet(song.Id, out var entry) && entry is not null
+            && !string.Equals(entry.Version, version, StringComparison.Ordinal))
+        {
+            coverCache.Invalidate(song.Id);
+            entry = null;
+        }
+
+        if (entry is null)
+            return null;
+
+        // Anonymous share endpoints skip the music-video thumbnail fallback; do not serve a cached
+        // fallback entry there (and leave it intact for authenticated requests).
+        if (!allowVideoThumbnail && entry.VideoThumbnailPath is not null)
+            return null;
+
+        var ioCt = http.RequestAborted;
+        var now = DateTime.UtcNow;
+        if (coverCache.RestatDue(entry, now))
+        {
+            var stamp = await RunCoverIoAsync(() => SafeLastWriteTicks(entry.IdentityPath), ioCt);
+            if (stamp != entry.IdentityStamp)
+                coverCache.Invalidate(song.Id);
+            else
+                coverCache.NoteStat(song.Id, now);
+        }
+
+        if (!coverCache.TryGet(song.Id, out entry) || entry is null)
+            return null;
+
+        if (!allowVideoThumbnail && entry.VideoThumbnailPath is not null)
+            return null;
+
+        if (size is int requested && requested > 0)
+        {
+            var cachedThumb = await thumbnails.GetCachedPathAsync(entry.IdentityPath, entry.IdentityStamp, requested, ioCt);
+            if (cachedThumb is not null)
+            {
+                http.Response.Headers.CacheControl = thumbCacheControl;
+                return Results.File(cachedThumb, contentType: "image/webp");
+            }
+
+            // Thumbnail not generated yet, but the cover is a plain file: generate it from
+            // the cached resolution — still no directory scan, no TagLib, no DB.
+            if (entry.CoverFilePath is not null)
+            {
+                var cover = new ResolvedCover { FilePath = entry.CoverFilePath, ContentType = entry.CoverContentType ?? "image/jpeg" };
+                var thumb = await thumbnails.GetThumbnailAsync(cover, entry.IdentityPath, requested, ioCt);
+                if (thumb?.FilePath is not null)
+                {
+                    http.Response.Headers.CacheControl = thumbCacheControl;
+                    return Results.File(thumb.FilePath, contentType: thumb.ContentType);
+                }
+            }
+            // Embedded art with no cached thumbnail: fall through to the full slow path.
+            return null;
+        }
+
+        if (entry.CoverFilePath is not null
+            && await RunCoverIoAsync(() => File.Exists(entry.CoverFilePath), ioCt))
+        {
+            http.Response.Headers.CacheControl = fullCacheControl;
+            return Results.File(entry.CoverFilePath, contentType: entry.CoverContentType ?? "image/jpeg");
+        }
+
+        // Embedded art at full size: fall through to the slow path (rare — downloads/hero).
+        return null;
     }
 
     private static async Task<string?> FindMusicVideoThumbnailAsync(
@@ -1356,7 +1517,7 @@ public static class SongsEndpoints
             return null;
 
         var candidate = Path.ChangeExtension(videoFilePath, ".jpg");
-        return File.Exists(candidate) ? candidate : null;
+        return await RunCoverIoAsync(() => File.Exists(candidate), ct) ? candidate : null;
     }
 
     /// <summary>
@@ -1366,9 +1527,9 @@ public static class SongsEndpoints
     /// <para>
     /// This is the slow path: it stats/probes the filesystem and may read embedded art via TagLib.
     /// When <paramref name="coverCache"/> is given, the resolution is stored in it so later requests
-    /// take the warm path in <see cref="GetSongCover"/>, and the grid thumbnail sizes are prewarmed
-    /// in the background. <paramref name="lookupVideoThumbnail"/> runs only when no real cover art
-    /// resolved — the common artful case skips that query altogether.
+    /// take the warm path in <see cref="TryServeCachedCoverAsync"/>, and the grid thumbnail sizes
+    /// are prewarmed in the background. <paramref name="resolveMusicVideoThumbnail"/> runs only when
+    /// no real cover art resolved — the common artful case skips that query altogether.
     /// </para>
     /// </summary>
     internal static Task<IResult> ServeCoverAsync(
@@ -1380,7 +1541,9 @@ public static class SongsEndpoints
         int? size,
         string? musicVideoThumbnailPath = null) =>
         ServeCoverAsync(
-            new SongMediaRef(song.Id, song.IsSynthetic, song.SourcePath, song.DestinationPath),
+            new SongMediaRef(
+                song.Id, song.IsSynthetic, song.SourcePath, song.DestinationPath,
+                song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt, song.CoverUpdatedAtUtc),
             coverArtResolver,
             thumbnails,
             coverCache,
@@ -1400,7 +1563,8 @@ public static class SongsEndpoints
         string? fullCacheControl = null,
         string? version = null)
     {
-        var filePath = ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
+        var ioCt = http.RequestAborted;
+        var filePath = await RunCoverIoAsync(() => ResolveAudioFilePath(song.DestinationPath, song.SourcePath), ioCt);
 
         if (filePath is null)
             return Results.NotFound();
@@ -1408,11 +1572,13 @@ public static class SongsEndpoints
         // Fast path for ?size= requests: check folder art first (Navidrome priority) and probe the
         // on-disk WebP thumbnail cache BEFORE calling TagLib.File.Create to extract embedded bytes.
         ResolvedCover? folderCover = null;
+        var checkedFolderCover = false;
         if (size is int requestedFast && requestedFast > 0)
         {
-            folderCover = coverArtResolver.ResolveFolderCover(filePath);
+            checkedFolderCover = true;
+            folderCover = await RunCoverIoAsync(() => coverArtResolver.ResolveFolderCover(filePath), ioCt);
             var fastIdentity = folderCover?.FilePath ?? filePath;
-            var cached = thumbnails.TryGetCachedThumbnail(fastIdentity, requestedFast);
+            var cached = await thumbnails.TryGetCachedThumbnailAsync(fastIdentity, requestedFast, ioCt);
             if (cached?.FilePath is not null)
             {
                 http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";
@@ -1420,7 +1586,13 @@ public static class SongsEndpoints
             }
         }
 
-        var cover = folderCover ?? coverArtResolver.Resolve(filePath);
+        // If ResolveFolderCover already returned null above, only extract embedded art so we never
+        // scan the track directory twice on cold ?size= misses.
+        var cover = folderCover ?? await RunCoverIoAsync(
+            () => checkedFolderCover
+                ? coverArtResolver.ResolveEmbeddedCover(filePath)
+                : coverArtResolver.Resolve(filePath),
+            ioCt);
         var coverSourceAudioPath = filePath;
 
         // An artless source still gets a destination cover from the external fetch — serve that
@@ -1428,12 +1600,14 @@ public static class SongsEndpoints
         // audio file supplied embedded bytes so the thumbnail cache keys on that file's mtime.
         if (cover is null
             && filePath == song.SourcePath
-            && !string.IsNullOrEmpty(song.DestinationPath)
-            && File.Exists(song.DestinationPath))
+            && !string.IsNullOrEmpty(song.DestinationPath))
         {
-            cover = coverArtResolver.Resolve(song.DestinationPath);
+            var destPath = song.DestinationPath;
+            cover = await RunCoverIoAsync(
+                () => File.Exists(destPath) ? coverArtResolver.Resolve(destPath) : null,
+                ioCt);
             if (cover is not null)
-                coverSourceAudioPath = song.DestinationPath;
+                coverSourceAudioPath = destPath;
         }
 
         // Last resort: the music video's YouTube thumbnail (real art always wins when present).
@@ -1452,9 +1626,7 @@ public static class SongsEndpoints
         if (coverCache is not null)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            long identityStamp;
-            try { identityStamp = File.GetLastWriteTimeUtc(identity).Ticks; }
-            catch { identityStamp = 0; }
+            var identityStamp = await RunCoverIoAsync(() => SafeLastWriteTicks(identity), ioCt);
             coverCache.Store(song.Id, new CoverResolutionEntry(
                 AudioFilePath: filePath,
                 CoverFilePath: cover.FilePath,
@@ -1476,7 +1648,7 @@ public static class SongsEndpoints
         if (size is int requested && requested > 0)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            var thumb = await thumbnails.GetThumbnailAsync(cover, identity, requested, http.RequestAborted);
+            var thumb = await thumbnails.GetThumbnailAsync(cover, identity, requested, ioCt);
             if (thumb?.FilePath is not null)
             {
                 http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";
@@ -1679,7 +1851,7 @@ public static class SongsEndpoints
         });
     }
 
-    internal static async Task<IResult> GetEnrichmentDetail(int id, MusicHoarderDbContext db)
+    internal static async Task<IResult> GetEnrichmentDetail(int id, MusicHoarderDbContext db, ICurrentUserAccessor currentUser)
     {
         var song = await db.Songs
             .AsNoTracking()
@@ -1688,6 +1860,8 @@ public static class SongsEndpoints
 
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        var hostDetails = HostDetails.VisibleTo(currentUser.User);
 
         // "Embedded" tags = the file's original tags. Once an enrichment match is applied we snapshot
         // them into Original*; before that the live row still holds the untouched embedded tags. When
@@ -1735,7 +1909,7 @@ public static class SongsEndpoints
                 attemptedAtUtc = a.AttemptedAtUtc,
                 retryAfterUtc = a.RetryAfterUtc,
                 nextRetryAfterUtc = a.NextRetryAfterUtc,
-                error = a.Error,
+                error = hostDetails ? a.Error : null,
                 searchQuery = a.SearchQuery,
                 candidate = DeserializeCandidate(a.MatchedDataJson),
             })
@@ -1765,16 +1939,16 @@ public static class SongsEndpoints
         return Results.Ok(new
         {
             id = song.Id,
-            sourcePath = song.SourcePath,
+            sourcePath = hostDetails ? song.SourcePath : "",
             fileName = song.FileName,
-            destinationPath = song.DestinationPath,
+            destinationPath = hostDetails ? song.DestinationPath : null,
             enrichmentStatus = song.EnrichmentStatus.ToString(),
             isManuallyApproved = song.IsManuallyApproved,
             manuallyApprovedAtUtc = song.ManuallyApprovedAtUtc,
             matchedBy = song.MatchedBy,
             matchConfidence = song.MatchConfidence,
             matchWarnings = DeserializeWarnings(song.MatchWarnings),
-            enrichmentError = song.EnrichmentError,
+            enrichmentError = hostDetails ? song.EnrichmentError : null,
             // The full Chromaprint fingerprint lives here; the song list only says whether one exists.
             fingerprint = song.Fingerprint,
             // Read only by a single track's panes, so they live here rather than in GET /songs: the
@@ -1791,8 +1965,8 @@ public static class SongsEndpoints
             diff,
             providerAttempts,
             changeLog,
-            trackSync = await GetTrackSyncInfoAsync(db, id),
-            upgrade = await GetLatestUpgradeInfoAsync(db, id),
+            trackSync = hostDetails ? await GetTrackSyncInfoAsync(db, id) : null,
+            upgrade = hostDetails ? await GetLatestUpgradeInfoAsync(db, id) : null,
         });
     }
 

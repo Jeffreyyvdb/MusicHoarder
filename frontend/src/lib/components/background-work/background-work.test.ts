@@ -34,6 +34,9 @@ describe('PanelView', () => {
         const body = html(PanelView, { panel, now: NOW });
         if (panel.kind === 'figures') continue;
         expect(body, panel.title).toContain('<table');
+        expect(body, `${panel.title} column headers`).toContain('<th scope="col">');
+        expect(body, `${panel.title} row headers`).toContain('<th scope="row">');
+        expect(body, `${panel.title} bare th`).not.toContain('<th>');
       }
     }
   });

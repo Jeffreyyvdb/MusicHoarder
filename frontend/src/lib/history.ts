@@ -80,7 +80,7 @@ export const HISTORY_CATEGORIES: HistoryCategoryMeta[] = [
     id: 'lyrics',
     label: 'Lyrics',
     icon: Captions,
-    blurb: 'LRCLIB lookups, timing repairs, AI transcription and translations.'
+    blurb: 'Lyrics lookups, timing repairs, AI transcription and translations.'
   },
   {
     id: 'video',

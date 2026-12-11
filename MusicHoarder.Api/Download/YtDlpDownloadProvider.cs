@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Import;
@@ -55,7 +54,7 @@ public class YtDlpDownloadProvider(
         var opts = options.Value;
         var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
 
-        await using var cookies = await cookieJar.AcquireAsync(ct);
+        await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
         try
         {
@@ -64,7 +63,7 @@ public class YtDlpDownloadProvider(
             var target = DirectUrl(req);
             if (target is null)
             {
-                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, cookiesPath, ct);
+                var (picked, nothingToDownload) = await ResolveSearchAsync(opts, req, cookiesPath, anonymous: !req.IsLibraryOwner, ct);
                 if (picked is null)
                     return nothingToDownload!;
                 target = ImportUrlParser.YouTubeWatchUrl(picked.Id);
@@ -128,15 +127,10 @@ public class YtDlpDownloadProvider(
         var stem = Guid.NewGuid().ToString("N");
         var outputTemplate = Path.Combine(req.DestinationDirectory, stem + ".%(ext)s");
 
-        var psi = new ProcessStartInfo(opts.YtDlpPath)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        psi.ArgumentList.Add("--no-playlist");
-        psi.ArgumentList.Add("--no-progress");
+        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: true, anonymous: !req.IsLibraryOwner);
+        // Never backdate the staged file to YouTube's Last-Modified header: recovery uses mtime to
+        // tell abandoned staging leftovers from an overlapping deploy's active batch.
+        psi.ArgumentList.Add("--no-mtime");
         // Print the video id so the caller knows which
         // exact video the audio came from — the companion music-video download reuses it to fetch
         // the same video, making the sync offset 0 by construction. --print alone implies
@@ -152,52 +146,16 @@ public class YtDlpDownloadProvider(
         // Intentionally NOT --embed-metadata / --embed-thumbnail: yt-dlp would write the YouTube
         // uploader channel into ARTIST and the full video title into TITLE, poisoning enrichment.
         // The processor stamps the known Spotify identity via DownloadTagWriter after download.
-        // Built-in throttle: a short (optionally randomized) pause before each fetch so a bulk
-        // wishlist run doesn't machine-gun YouTube — rapid back-to-back requests are a strong
-        // bot-detection signal. Power users can still override via YtDlpExtraArgs.
-        if (opts.DownloadSleepSeconds > 0)
-        {
-            psi.ArgumentList.Add("--sleep-interval");
-            psi.ArgumentList.Add(opts.DownloadSleepSeconds.ToString());
-            if (opts.DownloadMaxSleepSeconds > opts.DownloadSleepSeconds)
-            {
-                psi.ArgumentList.Add("--max-sleep-interval");
-                psi.ArgumentList.Add(opts.DownloadMaxSleepSeconds.ToString());
-            }
-        }
-        if (!string.IsNullOrWhiteSpace(opts.FfmpegPath))
-        {
-            psi.ArgumentList.Add("--ffmpeg-location");
-            psi.ArgumentList.Add(opts.FfmpegPath);
-        }
-        // Authenticated cookies get past YouTube's datacenter-IP bot check ("Sign in to confirm
-        // you're not a bot"). cookiesPath is a writable copy of the configured file (or null when
-        // unset/missing/retrying anonymously) so yt-dlp's cookie-save-on-exit can't crash on a
-        // read-only mount.
-        if (cookiesPath is not null)
-        {
-            psi.ArgumentList.Add("--cookies");
-            psi.ArgumentList.Add(cookiesPath);
-        }
-        // Power-user escape hatch: extra extractor-args / proxy flags without a code change.
-        foreach (var extra in SplitArgs(opts.YtDlpExtraArgs))
-            psi.ArgumentList.Add(extra);
         psi.ArgumentList.Add("-o");
         psi.ArgumentList.Add(outputTemplate);
         psi.ArgumentList.Add(target);
 
-        using var process = new Process { StartInfo = psi };
-        process.Start();
-
-        // Read both streams concurrently to avoid buffer-full deadlock.
-        var outputTask = process.StandardOutput.ReadToEndAsync(ct);
-        var errorTask = process.StandardError.ReadToEndAsync(ct);
-        await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(ct));
+        var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
 
         return new Attempt(
-            process.ExitCode,
-            outputTask.Result,
-            errorTask.Result.Trim(),
+            exitCode,
+            stdout,
+            stderr,
             LocateProducedFile(req.DestinationDirectory, stem));
     }
 
@@ -214,9 +172,9 @@ public class YtDlpDownloadProvider(
     /// the result to hand back when there is nothing to download: Missing lets the next provider try.
     /// </summary>
     private async Task<(MusicVideoDownloader.SearchCandidate? Picked, DownloadResult? NothingToDownload)> ResolveSearchAsync(
-        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, CancellationToken ct)
+        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, bool anonymous, CancellationToken ct)
     {
-        var outcome = await YtDlpSearch.RunAsync(opts, req, cookiesPath, ct);
+        var outcome = await YtDlpSearch.RunAsync(opts, req, cookiesPath, ct, anonymous: anonymous);
         var query = YtDlpSearch.BuildQuery(req);
 
         switch (outcome.Status)

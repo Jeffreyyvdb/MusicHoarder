@@ -6,6 +6,11 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <UserSecretsId>df146f6f-c6e2-439e-aab4-9a0c9f006153</UserSecretsId>
+        <!-- Aspire 17 deprecates this SDK and AddProject for Microsoft.NET.Sdk + AddDotnetProject.
+             `aspire do push` builds and pushes the API image from this AppHost, so that move is its own
+             change, verified against a real push. Until then the legacy model stays, without its
+             deprecation warnings. -->
+        <SuppressAspireAppHostSdkObsoleteWarning>true</SuppressAspireAppHostSdkObsoleteWarning>
     </PropertyGroup>
 
     <ItemGroup>
@@ -13,9 +18,9 @@
     </ItemGroup>
 
     <ItemGroup>
-      <PackageReference Include="Aspire.Hosting.Docker" Version="17.0.0" />
-      <PackageReference Include="Aspire.Hosting.JavaScript" Version="17.0.0" />
-      <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.0" />
+      <PackageReference Include="Aspire.Hosting.Docker" Version="17.0.1" />
+      <PackageReference Include="Aspire.Hosting.JavaScript" Version="17.0.1" />
+      <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.1" />
       <PackageReference Include="MessagePack" Version="3.1.12" />
       <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
       <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />

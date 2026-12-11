@@ -33,43 +33,44 @@ on:
         type: string
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  actions: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      android_signing_ok: ${{ steps.android_signing.outputs.ok }}
+      android_play_ok: ${{ steps.android_play.outputs.ok }}
+    # Match ci.yml so [PostgresFact] persistence tests execute instead of skipping.
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      # semantic-release v25+ requires Node ^22.14.0 || >=24.10.0. Bun's runtime reports
-      # process.versions.node = 20.x, so the release step runs under Node via `npx`.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      # Set up here rather than with the Android steps below so the signing preflight can run
+      # Set up here rather than with the Android build job so the signing preflight can run
       # *before* semantic-release: a broken keystore config is then reported on every release run,
       # release or not, instead of surfacing after a version has already been cut.
       - name: Setup JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           # Capacitor's Android project (mobile/android) builds with JDK 21; newer ones fail in Gradle.
           distribution: temurin
@@ -165,20 +166,60 @@ jobs:
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
       # Gate the release on a green build of both deployables.
+      - name: Setup Bun (frontend)
+        if: inputs.android_version == ''
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+
+      - name: Setup .NET
+        if: inputs.android_version == ''
+        uses: ./.github/actions/setup-dotnet-cached
+
       - name: Frontend lint / check / test / build
         if: inputs.android_version == ''
         working-directory: frontend
-        run: |
-          bun install --frozen-lockfile
-          scripts/ci-checks.sh
+        run: scripts/ci-checks.sh
 
       - name: API tests
         if: inputs.android_version == ''
-        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+        run: dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
+        env:
+          MUSICHOARDER_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres
+
+  publish-release:
+    needs: verify
+    if: inputs.android_version == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # issues: write and pull-requests: write are required because @semantic-release/github in
+    # frontend/.releaserc keeps releasedLabels enabled by default.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+    outputs:
+      new_release_version: ${{ steps.semrel.outputs.new_release_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun (frontend)
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+
+      # semantic-release v26+ requires Node >=26.13.0. Bun's runtime reports
+      # process.versions.node = 20.x, so the release step runs under Node via `npx`.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
 
       - name: semantic-release
         id: semrel
-        if: inputs.android_version == ''
         working-directory: frontend
         run: npx semantic-release
         env:
@@ -201,15 +242,39 @@ jobs:
           VERSION: ${{ steps.semrel.outputs.new_release_version }}
         run: gh workflow run ios-testflight.yml --ref main -f version="$VERSION"
 
-      # ── Android APK (the app shell, mobile/) ────────────────────────────────────────────────
-      # Built *after* semantic-release on purpose: an Android breakage must never hold back the
-      # API/frontend release. mobile.yml builds it on every PR that touches mobile/, so this failing
-      # is the unusual case. The release exists for a
-      # minute or two without the APK attached.
-      #
-      # The shell names no server (MH_SERVER_URL stays unset): it asks for one on first start, so
-      # the store build serves every instance. Same application id, signing key and versionCode
-      # scheme as the native client it replaced, so it installs over it as an update.
+  # ── Android APK (the app shell, mobile/) ────────────────────────────────────────────────
+  # Built *after* semantic-release on purpose: an Android breakage must never hold back the
+  # API/frontend release. mobile.yml builds it on every PR that touches mobile/, so this failing
+  # is the unusual case. The release exists for a minute or two without the APK attached.
+  #
+  # The shell names no server (MH_SERVER_URL stays unset): it asks for one on first start, so
+  # the store build serves every instance. Same application id, signing key and versionCode
+  # scheme as the native client it replaced, so it installs over it as an update.
+  build-android:
+    needs: [verify, publish-release]
+    if: >-
+      !cancelled() &&
+      needs.verify.result == 'success' &&
+      (inputs.android_version != '' ||
+       (needs.publish-release.result == 'success' &&
+        needs.publish-release.outputs.new_release_version != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.ship.outputs.version }}
+      apk_name: ${{ steps.apk.outputs.apk_name }}
+      apk_artifact: ${{ steps.apk.outputs.apk_artifact }}
+      aab_name: ${{ steps.apk.outputs.aab_name }}
+      aab_artifact: ${{ steps.apk.outputs.aab_artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       # The version the Android steps build: the one semantic-release just cut, or, on a manual
       # re-publish (when Play refused an upload, say), an existing tag, checked out so the app is
@@ -217,7 +282,7 @@ jobs:
       - name: Version to ship
         id: ship
         env:
-          NEW_RELEASE: ${{ steps.semrel.outputs.new_release_version }}
+          NEW_RELEASE: ${{ needs.publish-release.outputs.new_release_version }}
           REPUBLISH: ${{ inputs.android_version }}
         run: |
           set -euo pipefail
@@ -232,27 +297,53 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Setup JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          # Capacitor's Android project (mobile/android) builds with JDK 21; newer ones fail in Gradle.
+          distribution: temurin
+          java-version: '21'
+
       - name: Setup Android SDK
-        if: steps.ship.outputs.version != ''
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Setup Gradle
-        if: steps.ship.outputs.version != ''
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           validate-wrappers: true
 
+      - name: Setup Bun (mobile)
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile
+
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      # The Capacitor project: generate the config and web assets inside mobile/android
+      # (JS deps were installed above). No MH_SERVER_URL — see above.
+      - name: Sync Capacitor project
+        working-directory: mobile
+        run: bun run sync
+
+      - name: Test native audio plugin
+        working-directory: mobile/android
+        run: ./gradlew :musichoarder-native-audio:testDebugUnitTest
+
       - name: Build Android APK and App Bundle
         id: apk
-        if: steps.ship.outputs.version != ''
         working-directory: mobile
         env:
           VERSION: ${{ steps.ship.outputs.version }}
-          SIGNING_OK: ${{ steps.android_signing.outputs.ok }}
+          SIGNING_OK: ${{ needs.verify.outputs.android_signing_ok }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           MH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           MH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           MH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
 
@@ -262,10 +353,6 @@ jobs:
           VERSION_CODE=$(( MAJOR * 1000000 + MINOR * 1000 + PATCH ))
           echo "Building $VERSION (versionCode $VERSION_CODE)"
 
-          # The Capacitor project: its JS deps (the CLI and the audio plugin), then the generated
-          # config and web assets inside mobile/android. No MH_SERVER_URL — see above.
-          bun install --frozen-lockfile
-          bun run sync
           cd android
 
           if [ "${SIGNING_OK:-false}" = "true" ]; then
@@ -276,13 +363,19 @@ jobs:
             ./gradlew :app:assembleRelease :app:bundleRelease \
               -PmhVersionName="$VERSION" -PmhVersionCode="$VERSION_CODE"
             SOURCE=app/build/outputs/apk/release/app-release.apk
-            APK="$RUNNER_TEMP/musichoarder-$VERSION.apk"
+            APK_NAME="musichoarder-$VERSION.apk"
+            APK="$RUNNER_TEMP/$APK_NAME"
 
             AAB_SOURCE=app/build/outputs/bundle/release/app-release.aab
-            AAB="$RUNNER_TEMP/musichoarder-$VERSION.aab"
+            AAB_NAME="musichoarder-$VERSION.aab"
+            AAB="$RUNNER_TEMP/$AAB_NAME"
             test -f "$AAB_SOURCE" || { echo "::error::Expected AAB at $AAB_SOURCE"; exit 1; }
             cp "$AAB_SOURCE" "$AAB"
-            echo "aab=$AAB" >> "$GITHUB_OUTPUT"
+            {
+              echo "aab=$AAB"
+              echo "aab_name=$AAB_NAME"
+              echo "aab_artifact=musichoarder-aab-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
+            } >> "$GITHUB_OUTPUT"
           else
             # The preflight rejected the signing secrets (or there are none). `assembleRelease`
             # would yield an APK nobody can install, so publish the debug build instead and say so
@@ -292,22 +385,48 @@ jobs:
             echo "::warning title=Unsigned release::Signing preflight did not pass — attaching a debug-signed APK and skipping Google Play. See the preflight step for the reason."
             ./gradlew :app:assembleDebug -PmhVersionName="$VERSION" -PmhVersionCode="$VERSION_CODE"
             SOURCE=app/build/outputs/apk/debug/app-debug.apk
-            APK="$RUNNER_TEMP/musichoarder-$VERSION-debug.apk"
+            APK_NAME="musichoarder-$VERSION-debug.apk"
+            APK="$RUNNER_TEMP/$APK_NAME"
           fi
 
           # Fail loudly rather than uploading nothing: a renamed output would otherwise leave the
           # release quietly APK-less.
           test -f "$SOURCE" || { echo "::error::Expected APK at $SOURCE"; exit 1; }
           cp "$SOURCE" "$APK"
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          {
+            echo "apk=$APK"
+            echo "apk_name=$APK_NAME"
+            echo "apk_artifact=musichoarder-apk-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Attach APK to the release
+          # Generate SHA-256 checksums using a relative filename so `sha256sum -c SHA256SUMS`
+          # works in any download directory (covers both signed release and debug fallback APKs).
+          CHECKSUMS="$RUNNER_TEMP/SHA256SUMS"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")") > "$CHECKSUMS"
+          cat "$CHECKSUMS"
+          echo "checksums=$CHECKSUMS" >> "$GITHUB_OUTPUT"
+
+      - name: Attest Android APK build provenance
         if: steps.ship.outputs.version != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.ship.outputs.version }}
-          APK: ${{ steps.apk.outputs.apk }}
-        run: gh release upload "v$VERSION" "$APK" --clobber
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.apk.outputs.apk }}
+
+      - name: Attest Android App Bundle build provenance
+        if: steps.apk.outputs.aab != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.apk.outputs.aab }}
+
+      - name: Upload the APK and checksums as a job artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.apk.outputs.apk_artifact }}
+          path: |
+            ${{ steps.apk.outputs.apk }}
+            ${{ steps.apk.outputs.checksums }}
+          retention-days: 7
+          if-no-files-found: error
 
       # The bundle is not attached to the Release — an .aab is not installable, and offering one
       # next to the APK only invites people to download the wrong file. It goes to the run's
@@ -315,12 +434,46 @@ jobs:
       # that has to happen before the API is allowed to publish (see mobile/README.md).
       - name: Upload the App Bundle as a run artifact
         if: steps.apk.outputs.aab != ''
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: musichoarder-aab-${{ steps.ship.outputs.version }}
+          name: ${{ steps.apk.outputs.aab_artifact }}
           path: ${{ steps.apk.outputs.aab }}
           retention-days: 30
           if-no-files-found: error
+
+  publish-android:
+    needs: [verify, build-android]
+    if: >-
+      !cancelled() &&
+      needs.verify.result == 'success' &&
+      needs.build-android.result == 'success' &&
+      needs.build-android.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download the APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build-android.outputs.apk_artifact }}
+          path: ${{ runner.temp }}/android-apk
+
+      - name: Attach APK and checksums to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build-android.outputs.version }}
+          APK: ${{ runner.temp }}/android-apk/${{ needs.build-android.outputs.apk_name }}
+          CHECKSUMS: ${{ runner.temp }}/android-apk/SHA256SUMS
+        run: gh release upload "v$VERSION" "$APK" "$CHECKSUMS" --clobber
+
+      - name: Download the App Bundle artifact
+        if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build-android.outputs.aab_artifact }}
+          path: ${{ runner.temp }}/android-aab
 
       # ── Google Play ────────────────────────────────────────────────────────────────────────
       # Play's "What's new" is 500 characters of plain text per locale, so the Release's markdown
@@ -332,10 +485,11 @@ jobs:
       # release that the truncation exists for.
       - name: Compose the Play release notes
         id: whatsnew
-        if: steps.apk.outputs.aab != '' && steps.android_play.outputs.ok == 'true'
+        if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.ship.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build-android.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -362,12 +516,12 @@ jobs:
       # Skipped when the preflight found no service-account key, so a fork releases exactly as it
       # did before this step existed.
       - name: Publish to Google Play
-        if: steps.apk.outputs.aab != '' && steps.android_play.outputs.ok == 'true'
-        uses: r0adkll/upload-google-play@v1.1.5
+        if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.ANDROID_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.musichoarder.app
-          releaseFiles: ${{ steps.apk.outputs.aab }}
+          releaseFiles: ${{ runner.temp }}/android-aab/${{ needs.build-android.outputs.aab_name }}
           track: ${{ vars.ANDROID_PLAY_TRACK || 'internal' }}
           status: ${{ vars.ANDROID_PLAY_STATUS || 'completed' }}
           whatsNewDirectory: ${{ steps.whatsnew.outputs.dir }}

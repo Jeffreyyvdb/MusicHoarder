@@ -4,6 +4,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -103,6 +104,33 @@ public class InboxNameDetectorTests
         Assert.Equal(new InboxNameCounts(2, 3), first);
         // And asking for one account changes nothing for the other.
         Assert.Equal(first, await Count(db, Owner));
+    }
+
+    // The split-album report is the library owner's Inbox: another library's split album never
+    // reaches it, and only becomes one of its suggestions once the library owner has the album.
+    [Fact]
+    public async Task A_members_split_album_stays_out_of_the_split_report()
+    {
+        await using var db = NewContext();
+        SeedLibrary(db);
+        await db.SaveChangesAsync();
+        var before = await Count(db, Owner);
+
+        var split = new[]
+        {
+            Song("/m/1.mp3", "One", album: "Random Access Memories", artist: "Daft Punk", year: 2013, owner: TestUsers.FriendId),
+            Song("/m/2.mp3", "Two", album: "Random Access Memories", artist: "Daft Punk", year: 2014, owner: TestUsers.FriendId),
+        };
+        db.Songs.AddRange(split);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(before, await Count(db, Owner));
+
+        foreach (var song in split)
+            song.OwnerUserId = Owner;
+        await db.SaveChangesAsync();
+
+        Assert.Equal(before with { Albums = before.Albums + 1 }, await Count(db, Owner));
     }
 
     // Detection must follow every write that changes a report, at once.
@@ -277,25 +305,25 @@ public class InboxNameDetectorTests
         string? releaseId = null,
         string? artistMbid = null,
         Guid? owner = null) => new()
-    {
-        OwnerUserId = owner ?? Owner,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        OriginalMetadataCaptured = true,
-        Artist = artist,
-        AlbumArtist = artist,
-        Artists = artistMbid is null ? null : artist,
-        ArtistMusicBrainzIds = artistMbid,
-        Album = album,
-        Title = title,
-        Year = year,
-        MusicBrainzReleaseId = releaseId,
-        LibraryBuildStatus = LibraryBuildStatus.Done,
-        DestinationPath = $"/dest/{artist}/{album}/{title}{Path.GetExtension(sourcePath)}",
-    };
+        {
+            OwnerUserId = owner ?? Owner,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            OriginalMetadataCaptured = true,
+            Artist = artist,
+            AlbumArtist = artist,
+            Artists = artistMbid is null ? null : artist,
+            ArtistMusicBrainzIds = artistMbid,
+            Album = album,
+            Title = title,
+            Year = year,
+            MusicBrainzReleaseId = releaseId,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
+            DestinationPath = $"/dest/{artist}/{album}/{title}{Path.GetExtension(sourcePath)}",
+        };
 }

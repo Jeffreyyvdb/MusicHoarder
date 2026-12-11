@@ -1,0 +1,30 @@
+<Project>
+
+    <PropertyGroup>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <AnalysisLevel>latest-recommended</AnalysisLevel>
+        <!-- NuGet's vulnerability audit stays a warning: a newly published advisory (NU1901-NU1904)
+             would otherwise fail every build until a package bump lands, which Dependabot raises, and
+             an audit source that cannot be reached (NU1900) would fail a restore with every package
+             already cached. -->
+        <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    </PropertyGroup>
+
+    <Target Name="InstallGitHooks"
+            BeforeTargets="BeforeBuild"
+            Condition="'$(CI)' != 'true' And '$(DesignTimeBuild)' != 'true' And Exists('$(MSBuildThisFileDirectory).git')">
+        <Exec Condition="'$(OS)' != 'Windows_NT'"
+              WorkingDirectory="$(MSBuildThisFileDirectory)"
+              Command="bash scripts/install-git-hooks.sh"
+              StandardOutputImportance="Low"
+              StandardErrorImportance="Low" />
+        <Exec Condition="'$(OS)' == 'Windows_NT'"
+              WorkingDirectory="$(MSBuildThisFileDirectory)"
+              Command="git config core.hooksPath .githooks"
+              IgnoreExitCode="true"
+              StandardOutputImportance="Low"
+              StandardErrorImportance="Low" />
+    </Target>
+
+</Project>

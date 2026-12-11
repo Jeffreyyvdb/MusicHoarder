@@ -18,7 +18,26 @@ namespace MusicHoarder.Api.Sharing;
 /// What the UI shows as "Shared by …". Never the grantor's email — that would leak an address to
 /// everyone they shared with.
 /// </param>
-public sealed record LibrarySlice(Guid GrantorUserId, bool IsSelf, string? GrantorDisplayName);
+public sealed record LibrarySlice(Guid GrantorUserId, bool IsSelf, string? GrantorDisplayName)
+{
+    /// <summary>
+    /// Whether responses about these rows may name host paths and carry raw pipeline error text. Only
+    /// for the caller's own rows, and never for a member (see <see cref="HostDetails"/>). False unless
+    /// the resolver says so, so a slice made anywhere else is safe by omission.
+    /// </summary>
+    public bool ShowsHostDetails { get; init; }
+}
+
+/// <summary>
+/// Who may see the host side of their own rows: the file paths on the server's disks, and error text
+/// a provider or yt-dlp wrote, which routinely embeds those paths. Admins run the host and the demo
+/// shows the whole product; a member only listens, so their rows are described without them.
+/// </summary>
+public static class HostDetails
+{
+    // Allowlist for authenticated callers (Admins and Demo); null stays true for unauthenticated unit-test scopes.
+    public static bool VisibleTo(CurrentUser? caller) => caller is null or { Role: UserRole.Admin or UserRole.Demo };
+}
 
 /// <summary>Everything the calling account may read, split by whose library it comes from.</summary>
 public interface ILibraryScope
@@ -33,9 +52,8 @@ public interface ILibraryScope
     /// The songs one slice exposes.
     ///
     /// <para>
-    /// For the self slice this is plain <c>db.Songs</c> with the ambient tenancy filter left ON,
-    /// which is what makes the unified endpoints safe: an account that owns no songs — every
-    /// member — gets an empty set by construction, with no role check anywhere. For a granted
+    /// For the self slice this is plain <c>db.Songs</c> with the ambient tenancy filter left ON, so
+    /// it only ever holds the caller's own rows, with no role check anywhere. For a granted
     /// slice it delegates to <see cref="ISharedLibraryGrantResolver.ScopeSongs"/>, which bypasses
     /// the filter only after a grant resolved and re-scopes explicitly to that grantor's rows.
     /// </para>
@@ -57,6 +75,13 @@ public sealed record SongMediaRef(
     DateTime? LibraryBuiltAtUtc = null,
     bool HasCoverArt = false,
     DateTime? CoverUpdatedAtUtc = null);
+
+/// <summary>
+/// Minimal projection for play reporting (<c>POST /songs/{id}/played</c>): only the scalar tags
+/// snapshotted into <see cref="ListeningEvent"/>, avoiding 100+ columns and multi-KB TOASTed
+/// fingerprint and lyrics blobs on every track start.
+/// </summary>
+public sealed record SongPlayRef(int Id, SongTags Tags);
 
 public interface ILibraryScopeResolver
 {
@@ -88,6 +113,20 @@ public interface ILibraryScopeResolver
                     found.Value.Song.LastModifiedUtc, found.Value.Song.LibraryBuiltAtUtc, found.Value.Song.HasCoverArt, found.Value.Song.CoverUpdatedAtUtc),
                 found.Value.Slice);
     }
+
+    /// <summary>
+    /// Lightweight point lookup for <c>POST /songs/{id}/played</c> — fetches only the scalar tag
+    /// columns snapshotted into <see cref="ListeningEvent"/>, skipping fingerprints, lyrics, and
+    /// other wide columns.
+    /// </summary>
+    async Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var found = await ResolveSongAsync(db, songId, ct);
+        return found is null
+            ? null
+            : (new SongPlayRef(found.Value.Song.Id, SongTags.Of(found.Value.Song)), found.Value.Slice);
+    }
 }
 
 public sealed class LibraryScopeResolver(
@@ -105,7 +144,7 @@ public sealed class LibraryScopeResolver(
         if (_cachedScope is { } cached && ReferenceEquals(cached.Db, db) && cached.CallerId == callerId)
             return cached.Scope;
 
-        var self = new LibrarySlice(callerId, IsSelf: true, GrantorDisplayName: null);
+        var self = SelfSlice(callerId);
 
         if (callerId == Guid.Empty)
             return new LibraryScope([self], grants);
@@ -150,7 +189,7 @@ public sealed class LibraryScopeResolver(
                 s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
             .FirstOrDefaultAsync(ct);
         if (own is not null)
-            return (own, new LibrarySlice(callerId, IsSelf: true, GrantorDisplayName: null));
+            return (own, SelfSlice(callerId));
 
         var sets = await grants.ResolveAsync(db, callerId, ct);
         if (sets.Count == 0)
@@ -179,6 +218,56 @@ public sealed class LibraryScopeResolver(
             new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: names.GetValueOrDefault(row.OwnerUserId)));
     }
 
+    public async Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var callerId = currentUser.UserId;
+        if (callerId == Guid.Empty)
+            return null;
+
+        var own = await db.Songs.AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null)
+            .Select(s => new
+            {
+                s.Id, s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album, s.Genre, s.DurationSeconds,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (own is not null)
+        {
+            return (
+                new SongPlayRef(
+                    own.Id,
+                    SongTags.Of(own.Title, own.FileName, own.Artist, own.AlbumArtist, own.Album, own.Genre, own.DurationSeconds)),
+                SelfSlice(callerId));
+        }
+
+        var sets = await grants.ResolveAsync(db, callerId, ct);
+        if (sets.Count == 0)
+            return null;
+
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null && !s.IsDuplicate && !s.IsSynthetic)
+            .Select(s => new
+            {
+                s.Id, s.OwnerUserId, s.LibraryBuildStatus,
+                s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album, s.Genre, s.DurationSeconds,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+
+        var set = sets.FirstOrDefault(x => x.OwnerUserId == row.OwnerUserId);
+        if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
+            return null;
+
+        // ReportPlayed never reads GrantorDisplayName, so skip the extra Users round-trip.
+        return (
+            new SongPlayRef(
+                row.Id,
+                SongTags.Of(row.Title, row.FileName, row.Artist, row.AlbumArtist, row.Album, row.Genre, row.DurationSeconds)),
+            new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
+    }
+
     public async Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(
         MusicHoarderDbContext db, int songId, CancellationToken ct)
     {
@@ -191,7 +280,7 @@ public sealed class LibraryScopeResolver(
         var own = await db.Songs.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (own is not null)
-            return (own, new LibrarySlice(callerId, IsSelf: true, GrantorDisplayName: null));
+            return (own, SelfSlice(callerId));
 
         var shared = await grants.ResolveSongAsync(db, callerId, songId, ct);
         if (shared is null)
@@ -203,6 +292,9 @@ public sealed class LibraryScopeResolver(
             IsSelf: false,
             GrantorDisplayName: names.GetValueOrDefault(shared.OwnerUserId)));
     }
+
+    private LibrarySlice SelfSlice(Guid callerId) =>
+        new(callerId, IsSelf: true, GrantorDisplayName: null) { ShowsHostDetails = HostDetails.VisibleTo(currentUser.User) };
 
     /// <summary>
     /// Display names for attribution. <c>Users</c> carries no query filter, so this is a plain

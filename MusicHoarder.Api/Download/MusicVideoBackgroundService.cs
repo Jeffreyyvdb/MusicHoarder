@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Download;
 
@@ -19,8 +21,12 @@ public class MusicVideoBackgroundService(
     IMusicVideoFileAnalyzer fileAnalyzer,
     IHttpClientFactory httpClientFactory,
     ILogger<MusicVideoBackgroundService> logger,
-    BackgroundWorkStatus? status = null) : BackgroundService
+    BackgroundWorkStatus? status = null,
+    IProviderRegistry? providerRegistry = null) : BackgroundService
 {
+    private const string SongRemoved = "song was removed before fetch finished";
+    private const string NotLibraryOwners = "music videos are fetched for the library owner's songs only";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await ResetStaleFetchingAsync(stoppingToken);
@@ -98,36 +104,44 @@ public class MusicVideoBackgroundService(
     /// Re-enqueues rows a restart left mid-fetch. The pinned video id survives on the row (stamped at
     /// enqueue time when the fetch had an explicit URL), so the retry hits the same video.
     /// </summary>
-    private async Task ResetStaleFetchingAsync(CancellationToken ct)
+    internal async Task ResetStaleFetchingAsync(CancellationToken ct)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             // IgnoreQueryFilters: background scope → the tenant filter resolves to Guid.Empty and
-            // would hide every row. Settle any Fetching row left behind on a soft-deleted song
-            // (preserving an existing file if present) so it does not re-enqueue on every restart.
+            // would hide every row. Settle any Fetching row left behind on a soft-deleted song or on
+            // another account's (preserving an existing file if present) so it does not re-enqueue on
+            // every restart.
             var stale = await db.SongMusicVideos
                 .IgnoreQueryFilters()
                 .Where(v => v.Status == MusicVideoStatus.Fetching)
-                .Select(v => new { v.Id, v.SongId, v.YouTubeVideoId, Deleted = v.Song.DeletedAtUtc != null })
+                .Select(v => new
+                {
+                    v.Id, v.SongId, v.YouTubeVideoId,
+                    Deleted = v.Song.DeletedAtUtc != null,
+                    LibraryOwners = v.Song.OwnerUserId == WellKnownUsers.OwnerId,
+                })
                 .ToListAsync(ct);
             if (stale.Count == 0)
                 return;
 
-            var deletedIds = stale.Where(r => r.Deleted).Select(r => r.Id).ToList();
-            if (deletedIds.Count > 0)
+            var reasonById = stale
+                .Where(r => r.Deleted || !r.LibraryOwners)
+                .ToDictionary(r => r.Id, r => r.Deleted ? SongRemoved : NotLibraryOwners);
+            if (reasonById.Count > 0)
             {
                 var toSettle = await db.SongMusicVideos
                     .IgnoreQueryFilters()
-                    .Where(v => deletedIds.Contains(v.Id))
+                    .Where(v => reasonById.Keys.Contains(v.Id))
                     .ToListAsync(ct);
                 foreach (var row in toSettle)
-                    SettleInterruptedFetch(row, "song was removed before fetch finished");
+                    SettleInterruptedFetch(row, reasonById[row.Id]);
                 await db.SaveChangesAsync(ct);
             }
 
-            var live = stale.Where(r => !r.Deleted).ToList();
+            var live = stale.Where(r => !reasonById.ContainsKey(r.Id)).ToList();
             if (live.Count == 0)
                 return;
 
@@ -152,16 +166,20 @@ public class MusicVideoBackgroundService(
     /// measurement existed, and any whose measurement failed last time (an unreadable file, ffmpeg
     /// missing). One keyframe decode each, run one at a time behind whatever else is queued.
     /// </summary>
-    private async Task EnqueueUnmeasuredAsync(CancellationToken ct)
+    internal async Task EnqueueUnmeasuredAsync(CancellationToken ct)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            // IgnoreQueryFilters: background scope (see ResetStaleFetchingAsync).
+            // IgnoreQueryFilters: background scope (see ResetStaleFetchingAsync). Match ProcessAsync's
+            // live library-owner check so startup never queues measurements the worker will discard.
             var unmeasured = await db.SongMusicVideos
                 .IgnoreQueryFilters()
-                .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.LetterboxFraction == null)
+                .Where(v => v.Status == MusicVideoStatus.Ready
+                    && v.FilePath != null
+                    && v.LetterboxFraction == null
+                    && db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId && s.DeletedAtUtc == null))
                 .Select(v => v.SongId)
                 .ToListAsync(ct);
             if (unmeasured.Count == 0)
@@ -186,20 +204,21 @@ public class MusicVideoBackgroundService(
         var song = await db.Songs
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(s => s.Id == work.SongId && s.DeletedAtUtc == null, ct);
-        if (song is null)
+        if (song is null || !LibraryOwner.Owns(song.OwnerUserId))
         {
-            // Settle any Fetching row left behind when the song was soft-deleted after enqueue,
-            // preserving an existing playable file rather than stranding it on disk.
+            var reason = song is null ? SongRemoved : NotLibraryOwners;
+            // Settle any Fetching row left behind, preserving an existing playable file rather than
+            // stranding it on disk.
             var orphaned = await db.SongMusicVideos
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync(v => v.SongId == work.SongId && v.Status == MusicVideoStatus.Fetching, ct);
             if (orphaned is not null)
             {
-                SettleInterruptedFetch(orphaned, "song was removed before fetch finished");
+                SettleInterruptedFetch(orphaned, reason);
                 await db.SaveChangesAsync(ct);
             }
             channel.EndFetch(work.SongId);
-            logger.LogInformation("Skipping music video work for missing/deleted song {SongId}", work.SongId);
+            logger.LogInformation("Skipping music video work for song {SongId}: {Reason}", work.SongId, reason);
             return;
         }
 
@@ -213,6 +232,16 @@ public class MusicVideoBackgroundService(
                 channel.BeginFetch(work.SongId);
                 try
                 {
+                    if (providerRegistry is not null
+                        && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+                    {
+                        if (video is not null)
+                        {
+                            SettleInterruptedFetch(video, "YouTube music video provider is disabled in Settings.");
+                            await db.SaveChangesAsync(ct);
+                        }
+                        break;
+                    }
                     await FetchAsync(db, alignment, song, video, work.ExplicitUrl, ct);
                 }
                 finally

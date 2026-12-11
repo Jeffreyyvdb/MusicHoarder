@@ -29,6 +29,20 @@ public class ChromaprintComparerTests
     }
 
     [Fact]
+    public void TryDecode_StandardBase64Input_MatchesFpcalcRawOutput()
+    {
+        var standardBase64 = A_128.Replace('-', '+').Replace('_', '/') + "==";
+        Assert.Contains('+', standardBase64);
+        Assert.Contains('/', standardBase64);
+        Assert.EndsWith("==", standardBase64);
+
+        Assert.True(ChromaprintComparer.TryDecode(standardBase64, out var frames));
+        Assert.Equal(83, frames.Length);
+        Assert.Equal(A_128_RawHead, frames[..10]);
+        Assert.Equal(1.0, ChromaprintComparer.Similarity(A_128, standardBase64));
+    }
+
+    [Fact]
     public void Similarity_SameRecordingAcrossCodecs_IsHigh()
     {
         var sim = ChromaprintComparer.Similarity(A_128, A_flac);

@@ -12,8 +12,8 @@ import {
 } from './match';
 
 /*
- * Exhaustive bounded checks of what a search query means (CLAUDE.md, "What a search query means is
- * one rule"). Each domain is stated next to its check. The alphabet carries one of each character
+ * Exhaustive bounded checks of what a search query means (one rule,
+ * defined in match.ts). Each domain is stated next to its check. The alphabet carries one of each character
  * class the fold treats differently: plain letters, a precomposed letter with a diacritic, a lone
  * combining mark, an apostrophe, other punctuation, a digit, a space, and a capital sigma (the one
  * letter whose lowercase depends on its neighbours).

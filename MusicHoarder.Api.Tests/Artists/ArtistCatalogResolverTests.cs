@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artists;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using static MusicHoarder.Api.Tests.Artists.ArtistTestKit;
 
@@ -82,4 +83,18 @@ public class ArtistCatalogResolverTests
 
     private static ArtistCatalogResolver Resolver(MusicHoarderDbContext db, FakeDeezerCatalogService deezer) =>
         new(db, deezer, Microsoft.Extensions.Options.Options.Create(EnricherOptions()), NullLogger<ArtistCatalogResolver>.Instance);
+
+    [Fact]
+    public async Task ChooseCatalogArtist_ADeezerOutageIsA502_NotAnUnknownArtist()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService { ArtistFailure = new HttpRequestException("HTTP 500") };
+
+        var result = await MusicHoarder.Api.Endpoints.ArtistDiscographyEndpoints.ChooseCatalogArtist(
+            new("Daft Punk", "27"), Resolver(db, deezer), new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), default);
+
+        var status = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result);
+        Assert.Equal(502, status.StatusCode);
+        Assert.Empty(db.ArtistCatalogLinks);
+    }
 }

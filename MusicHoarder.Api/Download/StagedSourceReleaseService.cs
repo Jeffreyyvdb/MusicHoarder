@@ -75,8 +75,13 @@ public class StagedSourceReleaseService(
     /// <summary>Container durations differ by a frame or two across writers; a real mismatch is seconds.</summary>
     internal const int DurationToleranceMs = 3000;
 
+    /// <summary>Maximum concurrent destination file probes per page; keeps NAS/network mounts responsive.</summary>
+    internal const int MaxVerificationConcurrency = 4;
+
     private sealed record Candidate(
         int Id, string SourcePath, string DestinationPath, long FileSizeBytes, int? DurationMs, int? DurationSeconds);
+
+    private readonly record struct PageVerification(bool OutsideManagedRoots, string? FailureReason);
 
     /// <summary>Why the release cannot run at all, or null when it can.</summary>
     public string? UnavailableReason()
@@ -164,16 +169,36 @@ public class StagedSourceReleaseService(
             if (page.Count == 0)
                 break;
 
-            foreach (var c in page)
+            var verifications = new PageVerification[page.Count];
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, page.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = MaxVerificationConcurrency, CancellationToken = ct },
+                async (index, token) =>
+                {
+                    var candidate = page[index];
+                    // Boundary-safe guards on both paths: the eligibility query matched on a prefix, this
+                    // is the last line before a delete and must never be talked into touching a file the
+                    // builder does not manage or a source outside staging.
+                    if (!SongOriginResolver.IsUnder(candidate.SourcePath, downloadRoot)
+                        || !SongOriginResolver.IsUnder(candidate.DestinationPath, destinationRoot))
+                    {
+                        verifications[index] = new PageVerification(OutsideManagedRoots: true, FailureReason: null);
+                        return;
+                    }
+
+                    verifications[index] = new PageVerification(
+                        OutsideManagedRoots: false,
+                        FailureReason: await VerifyDestinationAsync(candidate, token));
+                });
+
+            for (var i = 0; i < page.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                var c = page[i];
                 lastId = c.Id;
+                var verification = verifications[i];
 
-                // Boundary-safe guards on both paths: the eligibility query matched on a prefix, this
-                // is the last line before a delete and must never be talked into touching a file the
-                // builder does not manage or a source outside staging.
-                if (!SongOriginResolver.IsUnder(c.SourcePath, downloadRoot)
-                    || !SongOriginResolver.IsUnder(c.DestinationPath, destinationRoot))
+                if (verification.OutsideManagedRoots)
                 {
                     failed++;
                     logger.LogWarning(
@@ -183,12 +208,11 @@ public class StagedSourceReleaseService(
                     continue;
                 }
 
-                var verification = VerifyDestination(c);
-                if (verification is not null)
+                if (verification.FailureReason is not null)
                 {
                     skipped++;
                     logger.LogInformation("Skipping release of song {SongId}: {Reason} ({Destination})",
-                        c.Id, verification, c.DestinationPath);
+                        c.Id, verification.FailureReason, c.DestinationPath);
                     Report();
                     continue;
                 }
@@ -227,44 +251,64 @@ public class StagedSourceReleaseService(
     private async Task<ReleaseOutcome> ReleaseOneAsync(Candidate c, string downloadRoot, CancellationToken ct)
     {
         // Adoption links files under the same claim, so a file cannot become an asset mid-release.
-        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
-
-        // 1. Stamp the row first. From this moment the scanner treats the missing file as intended.
-        var song = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == c.Id, ct);
-        if (song is null || !StillEligible(song, c))
+        // Hold the global claim only for the DB eligibility check, stamp, and race verification; once
+        // SourceReleasedAtUtc is committed, adoption and hosted builds skip the row so disk deletion
+        // can run lock-free.
+        using (await Assets.AudioAssetRegistry.ClaimAsync(ct))
         {
+            // 1. Stamp the row first. From this moment the scanner treats the missing file as intended.
+            var song = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == c.Id, ct);
+            if (song is null || !StillEligible(song, c))
+            {
+                db.ChangeTracker.Clear();
+                return ReleaseOutcome.Raced;
+            }
+
+            var ownerId = song.OwnerUserId;
+            var sourcePath = c.SourcePath;
+
+            song.MarkSourceReleased();
+            await db.SaveChangesAsync(ct);
+
+            // 2. Re-read what is actually in the database now, combined with the asset and cross-owner
+            //    reference checks in a single query. A build/re-tag/upgrade that ran between our load
+            //    and our save changed the row's build state; the stamp must not stand on such a row.
+            var current = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.Id == c.Id)
+                .Select(s => new
+                {
+                    s.LibraryBuildStatus,
+                    s.PreviousDestinationPath,
+                    s.SourcePath,
+                    s.DeletedAtUtc,
+                    s.AudioAssetId,
+                    HasActiveAsset = db.AudioAssets.Any(a => a.StoragePath == sourcePath && a.PurgedAtUtc == null),
+                    // Another library's song can have this file as its own source; it has no destination copy to fall back on.
+                    HasOtherOwnerSong = db.Songs.IgnoreQueryFilters().Any(
+                        other => other.OwnerUserId != ownerId && other.DeletedAtUtc == null && other.SourcePath == sourcePath),
+                })
+                .FirstAsync(ct);
+            if (current.LibraryBuildStatus != LibraryBuildStatus.Done
+                || current.PreviousDestinationPath is not null
+                || current.DeletedAtUtc is not null
+                || current.AudioAssetId is not null
+                || current.HasActiveAsset
+                || current.HasOtherOwnerSong
+                || !string.Equals(current.SourcePath, sourcePath, StringComparison.Ordinal))
+            {
+                await RevertAsync(song, CancellationToken.None);
+                logger.LogInformation("Song {SongId} changed while being released; stamp reverted", c.Id);
+                return ReleaseOutcome.Raced;
+            }
+
             db.ChangeTracker.Clear();
-            return ReleaseOutcome.Raced;
         }
 
-        song.MarkSourceReleased();
-        await db.SaveChangesAsync(ct);
-
-        // 2. Re-read what is actually in the database now. A build/re-tag/upgrade that ran between our
-        //    load and our save changed the row's build state; the stamp must not stand on such a row.
-        var current = await db.Songs.IgnoreQueryFilters().AsNoTracking()
-            .Where(s => s.Id == c.Id)
-            .Select(s => new { s.LibraryBuildStatus, s.PreviousDestinationPath, s.SourcePath, s.DeletedAtUtc, s.AudioAssetId })
-            .FirstAsync(ct);
-        if (current.LibraryBuildStatus != LibraryBuildStatus.Done
-            || current.PreviousDestinationPath is not null
-            || current.DeletedAtUtc is not null
-            || current.AudioAssetId is not null
-            || await db.AudioAssets.AnyAsync(a => a.StoragePath == c.SourcePath && a.PurgedAtUtc == null, ct)
-            || !string.Equals(current.SourcePath, c.SourcePath, StringComparison.Ordinal))
-        {
-            await RevertAsync(song, ct);
-            logger.LogInformation("Song {SongId} changed while being released; stamp reverted", c.Id);
-            return ReleaseOutcome.Raced;
-        }
-
-        // 3. Unlink. A source that is already gone (hand-deleted) keeps the stamp — that is exactly the
-        //    state the stamp describes, and it saves the row from the next scan's deletion sweep.
+        // 3. Unlink outside the global asset lock. A source that is already gone (hand-deleted) keeps
+        //    the stamp — that is exactly the state the stamp describes, and it saves the row from the
+        //    next scan's deletion sweep.
         if (!fileSystem.File.Exists(c.SourcePath))
-        {
-            db.ChangeTracker.Clear();
             return ReleaseOutcome.AlreadyMissing;
-        }
 
         try
         {
@@ -272,14 +316,13 @@ public class StagedSourceReleaseService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await RevertAsync(song, ct);
+            await RevertByIdAsync(c.Id, CancellationToken.None);
             logger.LogWarning(ex, "Could not delete staged source for song {SongId} at {Path}; stamp reverted",
                 c.Id, c.SourcePath);
             return ReleaseOutcome.Failed;
         }
 
         PruneEmptyParents(fileSystem.Path.GetDirectoryName(c.SourcePath), downloadRoot);
-        db.ChangeTracker.Clear();
         return ReleaseOutcome.Released;
     }
 
@@ -287,6 +330,17 @@ public class StagedSourceReleaseService(
     {
         song.ClearSourceRelease();
         await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+
+    private async Task RevertByIdAsync(int songId, CancellationToken ct)
+    {
+        var song = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == songId, ct);
+        if (song is not null)
+        {
+            song.ClearSourceRelease();
+            await db.SaveChangesAsync(ct);
+        }
         db.ChangeTracker.Clear();
     }
 
@@ -300,7 +354,7 @@ public class StagedSourceReleaseService(
         && string.Equals(song.SourcePath, c.SourcePath, StringComparison.Ordinal);
 
     /// <summary>Returns why the destination copy cannot be trusted, or null when it checks out.</summary>
-    private string? VerifyDestination(Candidate c)
+    private async Task<string?> VerifyDestinationAsync(Candidate c, CancellationToken ct)
     {
         if (!fileSystem.File.Exists(c.DestinationPath))
             return "destination file is missing";
@@ -312,7 +366,7 @@ public class StagedSourceReleaseService(
                 return $"destination is {length} bytes, source was {c.FileSizeBytes}";
         }
 
-        var probed = probe.Probe(c.DestinationPath);
+        var probed = await probe.ProbeAsync(c.DestinationPath, ct);
         if (probed is not { DurationMs: > 0 } result)
             return "destination is not readable as audio";
 

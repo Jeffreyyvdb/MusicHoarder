@@ -1,25 +1,5 @@
 <script lang="ts" module>
-  import type { SongReportReason } from '#lib/api-client.ts';
-
-  /** The reasons, in the order the sheet offers them, with the words a person picks from. */
-  export const REPORT_REASONS: readonly {
-    id: SongReportReason;
-    label: string;
-    sublabel: string;
-  }[] = [
-    { id: 'WrongSong', label: 'Wrong song', sublabel: 'Another track or artist, or not music' },
-    {
-      id: 'WrongVersion',
-      label: 'Wrong version',
-      sublabel: 'Live, remix, cover, sped up, instrumental…'
-    },
-    { id: 'BadAudio', label: 'Bad audio', sublabel: 'Cut off, low quality, noise or silence' },
-    { id: 'Other', label: 'Something else', sublabel: 'Say what in the note' }
-  ];
-
-  export function reportReasonLabel(reason: SongReportReason): string {
-    return REPORT_REASONS.find((r) => r.id === reason)?.label ?? reason;
-  }
+  export { REPORT_REASONS, reportReasonLabel } from '#lib/report-reasons.ts';
 </script>
 
 <script lang="ts">
@@ -29,7 +9,9 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
-  import { reportSong } from '#lib/api-client.ts';
+  import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
+  import { reportSong, type SongReportReason } from '#lib/api-client.ts';
+  import { REPORT_REASONS } from '#lib/report-reasons.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
@@ -52,6 +34,8 @@
   let note = $state('');
   let remove = $state(true);
   let busy = $state(false);
+  const selectedIndex = $derived(REPORT_REASONS.findIndex((option) => option.id === reason));
+  const noteHintId = $props.id();
 
   $effect(() => {
     if (open) {
@@ -74,7 +58,7 @@
         });
         // Its files are gone: playing on would only fail.
         if (playerStore.currentSong?.id === songId) {
-          if (playerStore.hasNext) playerStore.playNext();
+          if (playerStore.hasNext) playerStore.moveOnFromRemovedSong();
           else playerStore.stop();
         }
         void songsStore.loadSongs({ silent: true });
@@ -110,11 +94,13 @@
 
   <div class="flex flex-col gap-7 pt-1 pb-2">
     <GroupedList.Section header="What's wrong?">
-      <div role="radiogroup" aria-label="What's wrong?" class="contents">
-        {#each REPORT_REASONS as option (option.id)}
+      <div role="radiogroup" aria-label="What's wrong?" use:radioGroup>
+        {#each REPORT_REASONS as option, index (option.id)}
           <GroupedList.Row
             role="radio"
             aria-checked={reason === option.id}
+            tabindex={radioTabIndex(index, selectedIndex)}
+            disabled={busy}
             label={option.label}
             sublabel={option.sublabel}
             onclick={() => (reason = option.id)}
@@ -132,6 +118,7 @@
     <GroupedList.Section
       header="Note"
       footer="Optional — what you expected, or what you got instead."
+      footerId={noteHintId}
     >
       <GroupedList.Row>
         <textarea
@@ -140,6 +127,7 @@
           rows={2}
           autocapitalize="sentences"
           aria-label="Note"
+          aria-describedby={noteHintId}
           placeholder="It's the live version from 2019"
           class="placeholder:text-muted-foreground text-body field-sizing-content min-h-12 w-full min-w-0 resize-none bg-transparent py-2.5 focus-visible:outline-hidden md:py-1.5 md:text-sm"
         ></textarea>

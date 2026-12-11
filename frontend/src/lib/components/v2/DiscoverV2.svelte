@@ -1,44 +1,30 @@
 <script lang="ts">
-  import { isSubmitEnter } from '#lib/keyboard.ts';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { Input } from '#lib/components/ui/input/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import {
-    Compass,
-    Link2,
-    Loader2,
-    ListMusic,
-    AlertCircle,
-    Plus,
-    CircleCheck,
-    Gift
-  } from '@lucide/svelte';
+  import { Compass, Link2, Loader2, ListMusic, Plus, CircleCheck, Gift } from '@lucide/svelte';
   import {
     fetchDiscoverPlaylists,
     fetchDiscoverPlaylist,
-    resolveDiscoverUrl,
     addWishlistSource,
-    subscribeToResolvedPlaylist,
-    playlistProviderLabel,
     removeWishlistSource,
     setWishlistSourceAutoSync,
     fetchSettings,
-    ApiError,
     type DiscoverPlaylistSummary,
-    type DiscoverPlaylistDetail,
-    type DiscoverResolveResult
+    type DiscoverPlaylistDetail
   } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { discoverSearchAnnouncement } from '#lib/announcements.ts';
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatCompactCount } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
@@ -57,6 +43,7 @@
 
   let searchQuery = $state('');
   let debouncedSearch = $state('');
+  let hadSearch = $state(false);
 
   // ── Detail state ──────────────────────────────────────────────────────────
   // The open playlist is a page of its own: /discover?playlist=spotify:<id>, a push from the grid,
@@ -85,14 +72,6 @@
       playlistParam && detail?.playlist.id === playlistParam ? detail.playlist.title : null;
     if (title && tabMemory.titleOf(page.url) !== title) tabMemory.setTitle(page.url, title);
   });
-
-  // ── Add-by-link state (a sheet on every width) ─────────────────────────────
-  let linkOpen = $state(false);
-  let linkUrl = $state('');
-  let resolving = $state(false);
-  let resolveResult = $state<DiscoverResolveResult | null>(null);
-  let resolveError = $state<{ kind: 'editorial' | 'generic'; message: string } | null>(null);
-  let subscribingLink = $state(false);
 
   // ── Shared feedback ───────────────────────────────────────────────────────
   let busyKeys = $state(new Set<string>());
@@ -130,7 +109,9 @@
       playlists = res.playlists;
     } catch (err) {
       if (token !== playlistsReq) return;
-      if (!quiet) playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
+      if (!quiet) {
+        playlistsError = err instanceof Error ? err.message : 'Failed to load playlists';
+      }
     } finally {
       if (token === playlistsReq && !quiet) loadingPlaylists = false;
     }
@@ -151,7 +132,9 @@
   $effect(() => {
     const q = searchQuery;
     const id = setTimeout(() => {
-      debouncedSearch = q.trim();
+      const trimmed = q.trim();
+      if (trimmed) hadSearch = true;
+      debouncedSearch = trimmed;
     }, 300);
     return () => clearTimeout(id);
   });
@@ -174,7 +157,9 @@
       detail = res;
     } catch (err) {
       if (token !== detailReq) return;
-      if (!quiet) detailError = err instanceof Error ? err.message : 'Failed to load playlist';
+      if (!quiet) {
+        detailError = err instanceof Error ? err.message : 'Failed to load playlist';
+      }
     } finally {
       if (token === detailReq && !quiet) loadingDetail = false;
     }
@@ -265,50 +250,12 @@
     }
   }
 
-  // ── Add by link ────────────────────────────────────────────────────────────
-  async function onResolve() {
-    const url = linkUrl.trim();
-    if (!url || resolving) return;
-    resolving = true;
-    resolveError = null;
-    resolveResult = null;
-    try {
-      resolveResult = await resolveDiscoverUrl(url);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'spotify_editorial_blocked') {
-        resolveError = { kind: 'editorial', message: err.message };
-      } else {
-        resolveError = {
-          kind: 'generic',
-          message: err instanceof Error ? err.message : 'Could not resolve that link'
-        };
+  function openAddLinkDialog() {
+    addLinkDialog.open({
+      onPlaylistSubscribed: (p, res) => {
+        syncSubState(p.playlistId, { subscribed: true, sourceId: res.sourceId, autoSync: true });
       }
-    } finally {
-      resolving = false;
-    }
-  }
-
-  async function onSubscribeLink() {
-    const r = resolveResult;
-    if (!r) return;
-    subscribingLink = true;
-    try {
-      const res = await subscribeToResolvedPlaylist(r);
-      resolveResult = { ...r, subscribed: true };
-      // Reflect on the grid/detail if this playlist is also visible there.
-      syncSubState(r.playlistId, { subscribed: true, sourceId: res.sourceId, autoSync: true });
-      toast.success(subscribedMessage(r.title));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to subscribe');
-    } finally {
-      subscribingLink = false;
-    }
-  }
-
-  function clearLink() {
-    linkUrl = '';
-    resolveResult = null;
-    resolveError = null;
+    });
   }
 
   // What the header says about a playlist: who made it, how many follow it, and its length once known.
@@ -331,9 +278,21 @@
   }
 
   const gridMeta = $derived.by(() => {
-    if (loadingPlaylists || playlistsError) return undefined;
+    // A status, not nothing: the subtitle's line was held while loading, and dropping it on an
+    // error would pull the page up by a line.
+    if (playlistsError) return 'Unavailable';
+    if (loadingPlaylists) return null;
     const n = `${playlists.length} playlist${playlists.length === 1 ? '' : 's'}`;
     return debouncedSearch ? `${n} matching “${debouncedSearch}”` : `Most followed · ${n}`;
+  });
+
+  const searchStatusText = $derived.by(() => {
+    if (loadingPlaylists || playlistsError) return null;
+    if (debouncedSearch) return discoverSearchAnnouncement(debouncedSearch, playlists.length);
+    if (hadSearch) {
+      return `Showing ${playlists.length} ${playlists.length === 1 ? 'playlist' : 'playlists'}.`;
+    }
+    return null;
   });
 
   // The cover's tint fills an empty cover (no artwork) — identity lives in the art.
@@ -467,17 +426,14 @@
 
         <!-- Tracks -->
         {#if detailError}
-          <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">{detailError}</p>
-            <Button
-              variant="outline"
-              class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-              onclick={() => loadDetail(p.id)}
-            >
-              Retry
-            </Button>
-          </div>
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load tracks"
+            detail={detailError}
+            onRetry={() => loadDetail(p.id)}
+            retrying={loadingDetail}
+            announceChannel="discover-detail-error"
+          />
         {:else if loadingDetail && detail.tracks.length === 0}
           <TrackListSkeleton />
         {:else if detail.tracks.length === 0}
@@ -531,17 +487,15 @@
           </ul>
         {/if}
       {:else if detailError}
-        <div class="flex flex-col items-center justify-center px-6 py-16 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{detailError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={() => playlistParam && loadDetail(playlistParam)}
-          >
-            Retry
-          </Button>
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load playlist"
+          detail={detailError}
+          onRetry={() => (playlistParam ? loadDetail(playlistParam) : undefined)}
+          retrying={loadingDetail}
+          announceChannel="discover-detail-error"
+          class="py-16"
+        />
       {:else}
         <!-- A deep link: nothing to seed the header from until the playlist arrives. -->
         <div
@@ -567,7 +521,14 @@
       class="min-h-0 flex-1"
       viewportClass="overscroll-contain"
     >
-      <PageToolbarV2 title="Discover" meta={gridMeta} metaFrom="lg">
+      <!-- The search asks the server for matching playlists, so the list is whatever it returned. -->
+      <PageToolbarV2
+        title="Discover"
+        meta={gridMeta}
+        metaFrom="lg"
+        matches={{ shown: playlists.length, total: playlists.length }}
+        statusText={searchStatusText}
+      >
         {#snippet search()}
           <SearchField bind:value={searchQuery} label="Search playlists" />
         {/snippet}
@@ -576,8 +537,8 @@
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Add a playlist from a link"
-              onclick={() => (linkOpen = true)}
+              aria-label="Add from link"
+              onclick={openAddLinkDialog}
             >
               <Link2 />
             </Button>
@@ -586,25 +547,24 @@
               variant="outline"
               size="sm"
               class="h-8 gap-1.5 px-2.5"
-              onclick={() => (linkOpen = true)}
+              onclick={openAddLinkDialog}
             >
               <Link2 class="size-4" />
-              <span class="text-nav-sm">Add link…</span>
+              <span class="text-nav-sm">Add from link</span>
             </Button>
           {/if}
         {/snippet}
       </PageToolbarV2>
 
       {#if playlistsError}
-        <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-          <AlertCircle class="text-destructive-text mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">{playlistsError}</p>
-          <Button
-            variant="outline"
-            class="mt-4 h-11 rounded-full px-5 md:h-8 md:rounded-lg md:px-3"
-            onclick={() => loadPlaylists()}>Retry</Button
-          >
-        </div>
+        <LoadErrorState
+          variant="empty"
+          title="Couldn't load playlists"
+          detail={playlistsError}
+          onRetry={() => loadPlaylists()}
+          retrying={loadingPlaylists}
+          announceChannel="discover-error"
+        />
       {:else if loadingPlaylists}
         <PlaylistGridSkeleton />
       {:else if playlists.length === 0}
@@ -641,111 +601,6 @@
     </ScrollArea>
   </div>
 {/if}
-
-<!-- Add a playlist from a link: the phone's path to it (it used to be a toolbar field that only
-     fitted from 640px), and the desktop's too. Fields stay at the top of the sheet: the iOS
-     keyboard is not dodged. -->
-<BottomSheet.Root
-  bind:open={linkOpen}
-  title="Add playlist"
-  description="Paste a Spotify, Deezer or YouTube playlist link to subscribe to it."
-  onOpenChange={(open) => {
-    if (!open) clearLink();
-  }}
->
-  {#snippet leading()}
-    <BottomSheet.Action onclick={() => (linkOpen = false)}
-      >{resolveResult?.subscribed ? 'Done' : 'Cancel'}</BottomSheet.Action
-    >
-  {/snippet}
-  {#snippet trailing()}
-    {#if resolveResult && !resolveResult.subscribed}
-      <BottomSheet.Action prominent disabled={subscribingLink} onclick={onSubscribeLink}>
-        {#if subscribingLink}<Loader2 class="size-4 animate-spin" />{/if}
-        Subscribe
-      </BottomSheet.Action>
-    {:else if !resolveResult}
-      <BottomSheet.Action prominent disabled={resolving || !linkUrl.trim()} onclick={onResolve}>
-        {#if resolving}<Loader2 class="size-4 animate-spin" />{/if}
-        Find
-      </BottomSheet.Action>
-    {/if}
-  {/snippet}
-
-  <div class="flex flex-col gap-6 px-4 pt-1">
-    <Input
-      type="url"
-      bind:value={linkUrl}
-      aria-label="Playlist link"
-      placeholder="https://open.spotify.com/playlist/…"
-      inputmode="url"
-      enterkeyhint="go"
-      autocapitalize="off"
-      autocorrect="off"
-      spellcheck={false}
-      oninput={() => {
-        resolveResult = null;
-        resolveError = null;
-      }}
-      onkeydown={(e) => {
-        if (isSubmitEnter(e)) void onResolve();
-      }}
-    />
-
-    {#if resolveError}
-      <div
-        role="alert"
-        class="bg-destructive/10 text-destructive-text text-subheadline flex items-start gap-2 rounded-xl px-4 py-3 md:text-sm"
-      >
-        <AlertCircle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <div class="min-w-0 flex-1">
-          {#if resolveError.kind === 'editorial'}
-            <p class="font-medium">Spotify won't let this app read that playlist.</p>
-            <p class="mt-0.5">{resolveError.message}</p>
-          {:else}
-            {resolveError.message}
-          {/if}
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  {#if resolveResult}
-    {@const r = resolveResult}
-    <GroupedList.Section
-      class="mt-6"
-      footer={downloadsEnabled
-        ? r.provider === 'youtube'
-          ? 'New videos added to it download automatically — the song and its music video.'
-          : 'New tracks added to it download automatically.'
-        : undefined}
-    >
-      <div class="flex items-center gap-3 px-4 py-3">
-        <div class="bg-muted size-14 shrink-0 overflow-hidden rounded-sm">
-          {#if r.coverUrl}
-            <img src={r.coverUrl} alt="" class="size-full object-cover" crossorigin="anonymous" />
-          {:else}
-            <div class="flex size-full items-center justify-center">
-              <ListMusic class="text-muted-foreground size-5" aria-hidden="true" />
-            </div>
-          {/if}
-        </div>
-        <div class="min-w-0 flex-1">
-          <div class="text-headline truncate md:text-sm">{r.title}</div>
-          <div class="text-subheadline text-muted-foreground md:text-xs">
-            {playlistProviderLabel(r.provider)} · {r.trackCount.toLocaleString()}
-            {r.provider === 'youtube' ? 'video' : 'track'}{r.trackCount === 1 ? '' : 's'}
-          </div>
-        </div>
-        {#if r.subscribed}
-          <span class="text-primary text-subheadline flex shrink-0 items-center gap-1.5 md:text-xs">
-            <CircleCheck class="size-5 md:size-4" aria-hidden="true" /> Subscribed
-          </span>
-        {/if}
-      </div>
-    </GroupedList.Section>
-  {/if}
-</BottomSheet.Root>
 
 <AlertDialog.Root bind:open={confirmUnsubscribe}>
   <AlertDialog.Content>

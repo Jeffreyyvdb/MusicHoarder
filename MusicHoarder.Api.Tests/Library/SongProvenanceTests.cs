@@ -245,6 +245,93 @@ public class SongProvenanceTests
         Assert.Null(fill.Fill);
     }
 
+    [Theory]
+    // Taken off the playlist, still liked: the like is why it stays. The playlist is left empty, so
+    // only its recorded flag says it was read.
+    [InlineData(false, true, true, true, false, false, "Liked on Spotify")]
+    // Still on the playlist: the playlist brought it and still has it.
+    [InlineData(true, true, true, true, false, false, "From Spotify playlist “Late Night”")]
+    // Taken off the playlist but not liked: nothing else claims it.
+    [InlineData(false, false, false, true, false, false, "From Spotify playlist “Late Night”")]
+    // The playlist was never read in full, so it not listing the track proves nothing.
+    [InlineData(false, true, true, false, false, false, "From Spotify playlist “Late Night”")]
+    // Liked Songs still lists it from an old sync, but the liked sweep confirmed the unlike since.
+    [InlineData(false, true, false, true, false, false, "From Spotify playlist “Late Night”")]
+    // Another account's Liked Songs lists this owner's item: that like is not this owner's.
+    [InlineData(false, true, true, true, true, false, "From Spotify playlist “Late Night”")]
+    // The playlist source was deleted. That leaves the same row as a pasted Spotify link, so the item
+    // keeps reading as added by hand.
+    [InlineData(false, true, true, true, false, true, "Added from a link")]
+    public async Task Build_CreditsALikedTrackToTheLikeOnceItsPlaylistDropsIt(
+        bool onPlaylist, bool inLikedSongs, bool likeConfirmed, bool playlistRecorded, bool likedSongsIsAnotherOwners,
+        bool playlistDeleted, string expectedLabel)
+    {
+        var likedAt = new DateTime(2026, 11, 26, 15, 0, 0, DateTimeKind.Utc);
+        var other = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
+        await using var db = NewContext();
+        var song = Song($"{DownloadDir}/Evil.opus", "Evil");
+        // Enriched to another release's id, and the liked sweep matched another copy: only the
+        // wishlist item's own track id leads to the like.
+        song.SpotifyId = "sp-evil-single";
+        db.Songs.Add(song);
+        var playlist = new WishlistSource
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.Playlist, Name = "Late Night",
+            TracksRecordedAtUtc = playlistRecorded ? likedAt : null,
+        };
+        var liked = new WishlistSource
+        {
+            OwnerUserId = likedSongsIsAnotherOwners ? other : WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs",
+        };
+        db.WishlistSources.AddRange(playlist, liked);
+        await db.SaveChangesAsync();
+        var item = new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, WishlistSource = playlist, Title = "Evil", Artist = "Doov",
+            SpotifyTrackId = "sp-evil", SpotifyAddedAtUtc = likedAt.AddDays(-1),
+            Status = WishlistItemStatus.Downloaded, DownloadedSongId = song.Id,
+        };
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        if (onPlaylist)
+            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = playlist.Id, Position = 0, WishlistItemId = item.Id });
+        if (inLikedSongs)
+            db.WishlistSourceTracks.Add(new WishlistSourceTrack { WishlistSourceId = liked.Id, Position = 0, WishlistItemId = item.Id });
+        if (playlistDeleted)
+        {
+            item.WishlistSource = null; // what deleting the source does to its items
+            item.WishlistSourceId = null;
+        }
+        // A confirmed unlike leaves the match behind as a plain page match with no date.
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, SpotifyTrackId = "sp-evil", MatchedSongId = null,
+            Source = likeConfirmed
+                ? MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceLikedSync
+                : MusicHoarder.Api.Spotify.SpotifyLibraryComparisonService.SourceApiPage,
+            SpotifyAddedAtUtc = likeConfirmed ? likedAt : null,
+        });
+        await db.SaveChangesAsync();
+
+        var group = Assert.Single((await Build(db, song.Id)).Groups);
+
+        Assert.Equal(expectedLabel, group.Label);
+        if (expectedLabel == "Liked on Spotify")
+        {
+            var track = Assert.Single(group.Tracks);
+            Assert.Equal(likedAt, track.AtUtc);
+            Assert.Equal("Liked", track.AtLabel);
+        }
+        // Hosted services read every tenant at once, past the owner filter that hides the other
+        // account's source above; they must credit the same source.
+        var hosted = await SpotifySaveDates.LoadAsync(db, CancellationToken.None, allTenants: true);
+        Assert.Equal(
+            playlistDeleted ? null
+                : expectedLabel == "Liked on Spotify" ? WishlistSourceType.LikedSongs : WishlistSourceType.Playlist,
+            hosted.LinkFor(song.Id)!.Value.SourceType);
+    }
+
     [Fact]
     public async Task Build_IgnoresIdsThatMatchNothing()
     {
@@ -312,20 +399,20 @@ public class SongProvenanceTests
 
     private static SongMetadata Song(
         string sourcePath, string title, SongAcquisitionIntent intent = SongAcquisitionIntent.Explicit) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = Path.GetExtension(sourcePath),
-        FileSizeBytes = 1,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Title = title,
-        Artist = "Daft Punk",
-        AlbumArtist = "Daft Punk",
-        Album = "Discovery",
-        AcquisitionIntent = intent,
-    };
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Title = title,
+            Artist = "Daft Punk",
+            AlbumArtist = "Daft Punk",
+            Album = "Discovery",
+            AcquisitionIntent = intent,
+        };
 
     private static MusicHoarderDbContext NewContext()
     {

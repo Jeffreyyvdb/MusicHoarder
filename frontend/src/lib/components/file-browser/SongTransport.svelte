@@ -1,11 +1,22 @@
 <script lang="ts">
-  import { FastForward, Pause, Play, Rewind, Shuffle } from '@lucide/svelte';
+  import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { mediaAppearance, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
+  import {
+    formatSpeedLabel,
+    PLAYBACK_SPEED_OPTIONS
+  } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import Scrubber from './Scrubber.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import {
+    isPlaybackBusy,
+    playbackStatusLabel,
+    transportPlayAriaLabel,
+    type PlaybackStatus
+  } from '#lib/playback-status.ts';
   import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
 
   /**
@@ -34,8 +45,18 @@
     speedAlways?: boolean;
     /** Inside Now Playing: its menus take the dark media appearance and open above its z-60. */
     media?: boolean;
-    /** Show the Shuffle toggle (Now Playing; the share page has no queue to shuffle). */
+    /** Show the Shuffle toggle (Now Playing and multi-track album shares). */
     shuffle?: boolean;
+    /** Optional pre-play seek handler forwarded to Scrubber when `isActive` is false. */
+    onSeek?: (seconds: number) => void;
+    /** Optional pre-play Previous handler when `isActive` is false. */
+    onPrevious?: () => void;
+    /** Optional pre-play Next handler when `isActive` is false. */
+    onNext?: () => void;
+    /** Pre-play Shuffle state when `isActive` is false. */
+    shuffleActive?: boolean;
+    /** Optional pre-play Shuffle toggle handler when `isActive` is false. */
+    onShuffleToggle?: () => void;
     layout?: Snippet<[scrubber: Snippet, times: Snippet, buttons: Snippet]>;
   };
   const {
@@ -48,22 +69,28 @@
     speedAlways = false,
     media = false,
     shuffle = false,
+    onSeek,
+    onPrevious,
+    onNext,
+    shuffleActive = false,
+    onShuffleToggle,
     layout
   }: Props = $props();
 
   // Prev/next walk the active playback queue, so they only act while this track is the one loaded
-  // in the player; a browsed song has no queue position to move within. Previous is otherwise
-  // always live (it restarts the first item), next while the queue or the radio can supply.
+  // in the player unless the parent supplies pre-play callbacks (e.g. an album share before first
+  // play). Previous is otherwise always live (it restarts the first item), next while the queue or
+  // the radio can supply.
   const skinForced = useSkinOverride();
-  const canGoPrevious = $derived(isActive && playerStore.hasPrevious);
-  const canGoNext = $derived(isActive && playerStore.hasNext);
-  // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track.
-  const canShuffle = $derived(isActive && playerStore.shuffleAvailable);
-  const shuffleOn = $derived(canShuffle && playerStore.shuffle);
+  const canGoPrevious = $derived(isActive ? playerStore.hasPrevious : onPrevious != null);
+  const canGoNext = $derived(isActive ? playerStore.hasNext : onNext != null);
+  // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track
+  // unless the parent supplies a pre-play toggle.
+  const canShuffle = $derived(isActive ? playerStore.shuffleAvailable : onShuffleToggle != null);
+  const shuffleOn = $derived(
+    isActive ? canShuffle && playerStore.shuffle : Boolean(onShuffleToggle && shuffleActive)
+  );
 
-  // Playback-speed presets (pitch-preserved — for singing/playing along, the slow end is
-  // deliberately finer-grained than the fast end).
-  const speedOptions = [0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5];
   // Not while the music plays on another device: the speed is this device's own (see
   // `playerStore.speedAdjustable`).
   const showSpeed = $derived(
@@ -75,16 +102,17 @@
   );
   const elapsed = $derived(isActive ? playerStore.currentTime : 0);
   const remaining = $derived(Math.max(0, duration - elapsed));
+  const effectiveStatus = $derived<PlaybackStatus>(
+    isActive ? playerStore.playbackStatus : isPlaying ? 'playing' : 'paused'
+  );
+  const isBusy = $derived(isPlaybackBusy(effectiveStatus));
+  const statusLabel = $derived(playbackStatusLabel(effectiveStatus));
 
   function formatTime(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
     return `${m}:${s.toString().padStart(2, '0')}`;
-  }
-
-  function speedLabel(rate: number): string {
-    return rate === 1 ? 'Normal' : `${rate}×`;
   }
 </script>
 
@@ -99,12 +127,12 @@
           {...props}
           type="button"
           class={cn(
-            "text-caption-1 focus-visible:ring-ring relative inline-flex h-5 items-center rounded-full px-2 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
+            "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
             playerStore.playbackRate === 1
               ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
               : 'bg-primary/15 text-primary'
           )}
-          aria-label={`Playback speed, ${speedLabel(playerStore.playbackRate)}`}
+          aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
           title="Playback speed"
         >
           {playerStore.playbackRate}×
@@ -121,9 +149,9 @@
         value={String(playerStore.playbackRate)}
         onValueChange={(v) => playerStore.setPlaybackRate(Number(v))}
       >
-        {#each speedOptions as rate (rate)}
+        {#each PLAYBACK_SPEED_OPTIONS as rate (rate)}
           <DropdownMenu.RadioItem value={String(rate)} class="tabular-nums">
-            {speedLabel(rate)}
+            {formatSpeedLabel(rate)}
           </DropdownMenu.RadioItem>
         {/each}
       </DropdownMenu.RadioGroup>
@@ -132,21 +160,35 @@
 {/snippet}
 
 {#snippet scrubber()}
-  <Scrubber {isActive} fallbackDuration={duration} />
+  <Scrubber {isActive} fallbackDuration={duration} {onSeek} />
 {/snippet}
 
 {#snippet times()}
   <div
-    class="text-caption-1 text-muted-foreground mt-1.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 font-medium tabular-nums"
+    class="text-caption-1 text-muted-foreground mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-medium tabular-nums"
   >
-    <span>{formatTime(elapsed)}</span>
-    <span data-mh-capsules class="flex items-center justify-center gap-1.5">
-      {#if format}
+    <span class="min-w-0 shrink-0">{formatTime(elapsed)}</span>
+    <span
+      data-mh-capsules
+      class="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-1.5"
+    >
+      {#if statusLabel}
+        <span
+          class={cn(
+            'inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold',
+            effectiveStatus === 'failed'
+              ? 'bg-destructive/15 text-destructive-text'
+              : cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
+          )}
+        >
+          {statusLabel}
+        </span>
+      {:else if format}
         <!-- Label-colour text on the capsule: over Now Playing's coloured wash the 72% secondary
            tone on a 14% white fill lands near 4:1, short of what 12px text needs. -->
         <span
           class={cn(
-            'bg-secondary inline-flex h-5 items-center rounded-full px-2 font-semibold tracking-wide',
+            'bg-secondary inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold tracking-wide',
             media ? 'text-foreground' : 'text-muted-foreground'
           )}
         >
@@ -157,7 +199,7 @@
         {@render speedMenu()}
       {/if}
     </span>
-    <span class="text-right">
+    <span class="min-w-0 shrink-0 text-right">
       <span aria-hidden="true">−{formatTime(remaining)}</span>
       <span class="sr-only">{formatTime(remaining)} remaining</span>
     </span>
@@ -175,9 +217,13 @@
           blurAfterPointerClick(e);
           onPlayToggle();
         }}
-        aria-label={isPlaying ? 'Pause' : 'Play'}
+        aria-label={transportPlayAriaLabel(effectiveStatus)}
       >
-        {#if isPlaying}
+        {#if isBusy}
+          <PlaybackSpinner class="size-9" />
+        {:else if effectiveStatus === 'failed'}
+          <RotateCw class="size-9" strokeWidth={2} />
+        {:else if effectiveStatus === 'playing'}
           <Pause class="size-9" fill="currentColor" />
         {:else}
           <Play class="size-9 translate-x-0.5" fill="currentColor" />
@@ -186,8 +232,9 @@
     </div>
   {:else}
     <!-- Naked solid glyphs, no disc and no hover wash (a translucent circle reads as a smudge on
-       artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. -->
-    <div class="mt-2 flex items-center justify-evenly" data-mh-rocker>
+       artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. Below 300px
+       inline width, hide the balancing spacer and scale controls to 44px/56px (188px total). -->
+    <div class="@container mt-2 flex items-center justify-evenly" data-mh-rocker>
       {#if shuffle}
         <!-- On: a dot under the glyph (Spotify's), so the state is not colour alone, and the green
            Now Playing keeps for live state (the liked heart's): its --primary is white there, since
@@ -197,20 +244,21 @@
           size="icon"
           class={cn(
             transportGlyphClass,
-            'relative size-11 disabled:opacity-30',
+            'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
             shuffleOn &&
               'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
           )}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            playerStore.toggleShuffle();
+            if (isActive) playerStore.toggleShuffle();
+            else onShuffleToggle?.();
           }}
           disabled={!canShuffle}
           aria-label="Shuffle"
           aria-pressed={shuffleOn}
           title={shuffleOn ? 'Shuffle on' : 'Shuffle off'}
         >
-          <Shuffle class="size-6" />
+          <Shuffle class="size-6 @max-[300px]:size-[24px]" />
           {#if shuffleOn}
             <span
               aria-hidden="true"
@@ -222,47 +270,57 @@
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30')}
+        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
         onclick={(e) => {
           blurAfterPointerClick(e);
-          playerStore.playPrevious();
+          if (isActive) playerStore.playPrevious();
+          else onPrevious?.();
         }}
         disabled={!canGoPrevious}
         aria-label="Previous track"
       >
-        <Rewind class="size-8" fill="currentColor" />
+        <Rewind class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
       </Button>
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-[72px]')}
+        class={cn(transportGlyphClass, 'size-[72px] @max-[300px]:size-[56px]')}
         onclick={(e) => {
           blurAfterPointerClick(e);
           onPlayToggle();
         }}
-        aria-label={isPlaying ? 'Pause' : 'Play'}
+        aria-label={transportPlayAriaLabel(effectiveStatus)}
       >
-        {#if isPlaying}
-          <Pause class="size-11" fill="currentColor" />
+        {#if isBusy}
+          <PlaybackSpinner class="size-11 @max-[300px]:size-[36px]" />
+        {:else if effectiveStatus === 'failed'}
+          <RotateCw class="size-11 @max-[300px]:size-[36px]" strokeWidth={2} />
+        {:else if effectiveStatus === 'playing'}
+          <Pause class="size-11 @max-[300px]:size-[36px]" fill="currentColor" />
         {:else}
-          <Play class="size-11 translate-x-0.5" fill="currentColor" />
+          <Play class="size-11 translate-x-0.5 @max-[300px]:size-[36px]" fill="currentColor" />
         {/if}
       </Button>
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30')}
+        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
         onclick={(e) => {
           blurAfterPointerClick(e);
-          playerStore.playNext();
+          if (isActive) playerStore.playNext();
+          else onNext?.();
         }}
         disabled={!canGoNext}
         aria-label="Next track"
       >
-        <FastForward class="size-8" fill="currentColor" />
+        <FastForward class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
       </Button>
       {#if shuffle}
-        <span class="size-11" aria-hidden="true" data-mh-decor="transport-spacer"></span>
+        <span
+          class="size-11 @max-[300px]:hidden"
+          aria-hidden="true"
+          data-mh-decor="transport-spacer"
+        ></span>
       {/if}
     </div>
   {/if}
@@ -275,3 +333,6 @@
   {@render times()}
   {@render buttons()}
 {/if}
+<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+  {statusLabel ?? ''}
+</span>

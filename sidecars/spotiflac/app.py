@@ -22,12 +22,11 @@ the write path is confined to SPOTIFLAC_STAGING_DIR and the filename is restrict
 so a malformed/hostile request can't traverse out of the staging volume, and error responses never
 carry raw exception text.
 """
+
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
 import contextvars
-from dataclasses import dataclass, field
 import logging
 import os
 import re
@@ -36,12 +35,14 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Optional
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from typing import Any
 
+import httpx
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-import httpx
 from pydantic import BaseModel
 
 logging.basicConfig(level=logging.INFO)
@@ -52,9 +53,7 @@ DEFAULT_SERVICES = ["qobuz", "tidal"]
 
 # `mornye` 2.x ships without a built-in extension registry; default to the official unified registry
 # so default configuration works out of the box. Override via SPOTIFLAC_REGISTRIES / MORNYE_REGISTRIES.
-DEFAULT_REGISTRY_URL = (
-    "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry-unified.json"
-)
+DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry-unified.json"
 
 # Optional self-hosted backends (point at your own hifi-api / Qobuz-DL instead of the community relay).
 TIDAL_CUSTOM_API = (os.environ.get("SPOTIFLAC_TIDAL_CUSTOM_API") or "").strip() or None
@@ -74,7 +73,7 @@ _URL_REDACT_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 
 # Per acquire: the (Spotify id, ISRC) the API sent. Context variable because acquires run concurrently
 # in worker threads, each with its own event loop whose tasks inherit the thread's context.
-_sent_isrc: contextvars.ContextVar[Optional[tuple[str, str]]] = contextvars.ContextVar("sent_isrc", default=None)
+_sent_isrc: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar("sent_isrc", default=None)
 
 _module_hooks_lock = threading.Lock()
 _isrc_hook_installed = False
@@ -96,7 +95,7 @@ _PROBE_TTL_EMPTY_S = 30.0
 _STARTUP_SYNC_TIMEOUT_S = 25.0
 
 _probe_lock = asyncio.Lock()
-_probe_cache: Optional["_HealthSnapshot"] = None
+_probe_cache: _HealthSnapshot | None = None
 
 # Mornye's JSExtensionProvider wraps every checkAvailability failure as "Track not available: <reason>",
 # even when <reason> is an HTTP 503 outage or Cloudflare block. Strip that prefix before classifying.
@@ -158,7 +157,7 @@ class _HealthSnapshot:
     probed_at: float
     providers: list[str]
     unhealthy_providers: dict[str, str] = field(default_factory=dict)
-    error: Optional[str] = None
+    error: str | None = None
 
 
 @dataclass
@@ -171,10 +170,10 @@ class _ProviderFailure:
 @dataclass
 class _AcquireOutcome:
     ok: bool = False
-    provider: Optional[str] = None
+    provider: str | None = None
     failures: list[_ProviderFailure] = field(default_factory=list)
     no_providers: bool = False
-    unexpected_error: Optional[str] = None
+    unexpected_error: str | None = None
     track_not_found_exception: bool = False
     hook_attached: bool = True
     services_count: int = 1
@@ -183,12 +182,12 @@ class _AcquireOutcome:
 class AcquireRequest(BaseModel):
     spotify_url: str
     quality: str = "LOSSLESS"
-    services: Optional[list[str]] = None
+    services: list[str] | None = None
     output_dir: str
     filename_stem: str
     timeout_s: int = 120
     # The track's ISRC as MusicHoarder knows it. Older API versions do not send it.
-    isrc: Optional[str] = None
+    isrc: str | None = None
 
 
 @asynccontextmanager
@@ -199,7 +198,7 @@ async def _lifespan(_app: FastAPI):
             run_in_threadpool(_ensure_extensions_synced, True),
             timeout=_STARTUP_SYNC_TIMEOUT_S,
         )
-    except Exception:  # noqa: BLE001 — startup sync is best-effort; /health and /acquire retry lazily.
+    except Exception:  # startup sync is best-effort; /health and /acquire retry lazily.
         logger.warning("initial extension sync did not complete during startup", exc_info=True)
     yield
 
@@ -214,11 +213,7 @@ def _redact_urls(text: str) -> str:
 
 def _configured_registries() -> list[str]:
     """Extension registry URLs to sync from (SPOTIFLAC_REGISTRIES -> MORNYE_REGISTRIES -> default)."""
-    raw = (
-        os.environ.get("SPOTIFLAC_REGISTRIES")
-        or os.environ.get("MORNYE_REGISTRIES")
-        or DEFAULT_REGISTRY_URL
-    )
+    raw = os.environ.get("SPOTIFLAC_REGISTRIES") or os.environ.get("MORNYE_REGISTRIES") or DEFAULT_REGISTRY_URL
     urls = [u.strip() for u in raw.split(",") if u.strip()]
     return urls or [DEFAULT_REGISTRY_URL]
 
@@ -242,7 +237,20 @@ def _normalize_service_name(name: str) -> str:
     return cleaned
 
 
-def _safe_output_path(output_dir: str, filename_stem: str) -> Optional[str]:
+def _canonical_spotify_track_url(url: str) -> str | None:
+    """
+    Validate a Spotify track URL and return its canonical ``https://open.spotify.com/track/<id>``
+    form with any query string or fragment stripped, or None if invalid.
+    """
+    if not isinstance(url, str) or any(ch.isspace() for ch in url):
+        return None
+    match = _SPOTIFY_TRACK_RE.fullmatch(url)
+    if match is None:
+        return None
+    return f"https://open.spotify.com/track/{match.group(1)}"
+
+
+def _safe_output_path(output_dir: str, filename_stem: str) -> str | None:
     """
     Resolve the absolute FLAC path for this request, or None if it would escape the staging root or
     the filename isn't a safe bare stem. Both checks act as sanitizers before any path is used on disk.
@@ -294,7 +302,7 @@ def _ensure_extensions_synced(force: bool = False) -> bool:
             _ext_last_sync_ok = utilities_ok and all(svc in installed_map for svc in DEFAULT_SERVICES)
             if utilities_ok:
                 _hook_signed_session_http1()
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("extension sync failed", exc_info=True)
             _ext_last_sync_ok = False
         finally:
@@ -312,7 +320,7 @@ def _installed_service_extensions() -> tuple[bool, dict[str, str]]:
 
         manager = ExtensionManager(auto_install_downloads=False)
         installed = manager.list_installed()
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("failed to list installed mornye extensions", exc_info=True)
         return False, {}
 
@@ -331,7 +339,7 @@ def _installed_service_extensions() -> tuple[bool, dict[str, str]]:
     return utilities_installed, services
 
 
-def _custom_endpoint_for(service: str) -> Optional[str]:
+def _custom_endpoint_for(service: str) -> str | None:
     if service == "tidal":
         return TIDAL_CUSTOM_API
     if service == "qobuz":
@@ -369,7 +377,9 @@ async def _probe_custom_endpoint(url: str, timeout_s: float) -> tuple[bool, str]
     bounded = max(1.0, timeout_s)
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=min(2.0, bounded), read=bounded, write=min(2.0, bounded), pool=min(2.0, bounded)),
+            timeout=httpx.Timeout(
+                connect=min(2.0, bounded), read=bounded, write=min(2.0, bounded), pool=min(2.0, bounded)
+            ),
             follow_redirects=False,
             http2=False,
         ) as client:
@@ -382,7 +392,7 @@ async def _probe_custom_endpoint(url: str, timeout_s: float) -> tuple[bool, str]
         return False, f"HTTP {resp.status_code}"
     except httpx.TimeoutException:
         return False, "timeout"
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False, "unreachable"
 
 
@@ -445,7 +455,7 @@ async def _health_snapshot() -> _HealthSnapshot:
 
         try:
             snapshot = await asyncio.wait_for(_probe_providers(), timeout=_PROBE_DEADLINE_S)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("health probe exceeded overall deadline of %.1fs", _PROBE_DEADLINE_S)
             snapshot = _HealthSnapshot(
                 probed_at=time.monotonic(),
@@ -453,7 +463,7 @@ async def _health_snapshot() -> _HealthSnapshot:
                 unhealthy_providers={svc: "timeout" for svc in DEFAULT_SERVICES},
                 error="health probe timed out",
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("health probe failed unexpectedly", exc_info=True)
             snapshot = _HealthSnapshot(
                 probed_at=time.monotonic(),
@@ -466,7 +476,7 @@ async def _health_snapshot() -> _HealthSnapshot:
         return snapshot
 
 
-def _cached_health() -> Optional[_HealthSnapshot]:
+def _cached_health() -> _HealthSnapshot | None:
     cached = _probe_cache
     if cached is None:
         return None
@@ -496,7 +506,7 @@ async def _probe_providers() -> _HealthSnapshot:
                 run_in_threadpool(_ensure_extensions_synced, False),
                 timeout=remaining,
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("extension sync during health probe failed", exc_info=True)
         utilities_ok, installed_map = await run_in_threadpool(_installed_service_extensions)
 
@@ -546,7 +556,7 @@ async def _probe_providers() -> _HealthSnapshot:
                 if svc:
                     out[svc] = row
             return out
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("extension health check failed", exc_info=True)
             return {}
 
@@ -554,10 +564,8 @@ async def _probe_providers() -> _HealthSnapshot:
         if not custom_targets:
             return {}
         svcs = list(custom_targets.keys())
-        results = await asyncio.gather(
-            *(_probe_custom_endpoint(custom_targets[s], remaining) for s in svcs)
-        )
-        return dict(zip(svcs, results))
+        results = await asyncio.gather(*(_probe_custom_endpoint(custom_targets[s], remaining) for s in svcs))
+        return dict(zip(svcs, results, strict=True))
 
     rows_by_service, custom_results = await asyncio.gather(
         _run_default_checks(),
@@ -608,6 +616,11 @@ async def acquire(req: AcquireRequest):
     Acquire one Spotify track as a single lossless FLAC named ``{filename_stem}.flac`` inside the
     request's output_dir, which must resolve within the staging root.
     """
+    canonical_url = _canonical_spotify_track_url(req.spotify_url)
+    if canonical_url is None:
+        logger.warning("rejected invalid spotify url (%r)", _redact_urls(req.spotify_url))
+        return {"status": "error", "error": "invalid spotify url"}
+
     raw_services = req.services or DEFAULT_SERVICES
     services: list[str] = []
     for svc in raw_services:
@@ -623,23 +636,24 @@ async def acquire(req: AcquireRequest):
         return {"status": "error", "error": "invalid output path"}
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    canonical_req = req.model_copy(update={"spotify_url": canonical_url})
 
     try:
         # Run off the event loop in an isolated worker thread with its own event loop so mornye's
         # per-loop NetworkManager cleanup cannot close another concurrent request's HTTP client.
-        outcome = await run_in_threadpool(_run_mornye, req, services, output_path)
-    except Exception:  # noqa: BLE001
-        logger.warning("acquire failed unexpectedly for %s", _redact_urls(req.spotify_url), exc_info=True)
+        outcome = await run_in_threadpool(_run_mornye, canonical_req, services, output_path)
+    except Exception:
+        logger.warning("acquire failed unexpectedly for %s", _redact_urls(canonical_url), exc_info=True)
         return {"status": "error", "error": "acquisition failed"}
 
-    if outcome.ok and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+    if outcome.ok and await run_in_threadpool(_is_nonempty_file, output_path):
         return {
             "status": "ok",
             "file": output_path,
             "provider": outcome.provider or services[0],
         }
 
-    return _classify_acquire_failure(req.spotify_url, outcome)
+    return _classify_acquire_failure(canonical_url, outcome)
 
 
 def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dict[str, str]:
@@ -662,8 +676,7 @@ def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dic
     # Check any recorded provider failures BEFORE accepting a track_not_found_exception, so an
     # earlier provider outage (e.g. Qobuz 503) is never masked by a later TRACK_NOT_FOUND.
     has_non_not_found_recorded = any(
-        f.provider in ("", "none") or f.retryable or not _is_confirmed_not_found(f.reason)
-        for f in outcome.failures
+        f.provider in ("", "none") or f.retryable or not _is_confirmed_not_found(f.reason) for f in outcome.failures
     )
     if outcome.track_not_found_exception and not has_non_not_found_recorded:
         logger.info("track not found for %s", safe_url)
@@ -726,9 +739,7 @@ def _run_mornye(req: AcquireRequest, services: list[str], output_path: str) -> _
         _sent_isrc.reset(token)
 
 
-async def _download_async(
-    req: AcquireRequest, services: list[str], output_path: str
-) -> _AcquireOutcome:
+async def _download_async(req: AcquireRequest, services: list[str], output_path: str) -> _AcquireOutcome:
     if shutil.which("node") is None:
         return _AcquireOutcome(no_providers=True, services_count=len(services))
 
@@ -767,16 +778,16 @@ async def _download_async(
             output_path=staged_output_path,  # exact single-file destination inside isolated work_dir
             services=services,
             quality=quality,
-            allow_fallback=True,             # HI_RES -> LOSSLESS is fine; still lossless
-            enrich_metadata=False,           # MusicHoarder owns metadata
-            embed_lyrics=False,              # MusicHoarder owns lyrics
+            allow_fallback=True,  # HI_RES -> LOSSLESS is fine; still lossless
+            enrich_metadata=False,  # MusicHoarder owns metadata
+            embed_lyrics=False,  # MusicHoarder owns lyrics
             save_canvas=False,
             save_animated_artwork=False,
             timeout_s=timeout_s,
             track_max_retries=1,
             tidal_custom_api=TIDAL_CUSTOM_API,
             qobuz_local_api_url=QOBUZ_LOCAL_API_URL,
-            sync_extensions=False,           # synced above under _ext_sync_lock
+            sync_extensions=False,  # synced above under _ext_sync_lock
         ) as client:
             _hook_signed_session_http1()
 
@@ -800,9 +811,9 @@ async def _download_async(
                                 )
                             )
                         else:
-                            is_retryable = bool(
-                                isinstance(err, MornyeError) and err.is_retryable()
-                            ) or isinstance(err, (asyncio.TimeoutError, TimeoutError, httpx.HTTPError))
+                            is_retryable = bool(isinstance(err, MornyeError) and err.is_retryable()) or isinstance(
+                                err, (asyncio.TimeoutError, TimeoutError, httpx.HTTPError)
+                            )
                             recorded_failures.append(
                                 _ProviderFailure(
                                     provider=_normalize_service_name(provider),
@@ -815,9 +826,7 @@ async def _download_async(
                 executor.execute_with_retry = recording_execute_with_retry
                 hook_attached = True
             else:
-                logger.warning(
-                    "mornye internals changed; per-provider failure recording hook could not be attached"
-                )
+                logger.warning("mornye internals changed; per-provider failure recording hook could not be attached")
 
             # Bound the entire acquisition (across retries and fallback providers) to timeout_s so
             # the sidecar returns before the C# client's timeout + 30s transport cutoff.
@@ -832,20 +841,8 @@ async def _download_async(
             )
 
         # Require an explicit success in DownloadReport matching our staged FLAC before promoting.
-        expected_real = os.path.realpath(staged_output_path)
-        matching_success = None
-        for result in getattr(report, "succeeded", None) or []:
-            res_path = getattr(result, "file_path", None)
-            if res_path and os.path.realpath(str(res_path)) == expected_real:
-                matching_success = result
-                break
-
-        if (
-            matching_success is not None
-            and os.path.isfile(staged_output_path)
-            and os.path.getsize(staged_output_path) > 0
-        ):
-            os.replace(staged_output_path, output_path)
+        matching_success = await asyncio.to_thread(_promote_staged_output, report, staged_output_path, output_path)
+        if matching_success is not None:
             winner = _normalize_service_name(getattr(matching_success, "provider", "") or services[0]) or services[0]
             return _AcquireOutcome(
                 ok=True,
@@ -870,7 +867,7 @@ async def _download_async(
             hook_attached=hook_attached,
             services_count=len(services),
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return _AcquireOutcome(
             ok=False,
             failures=recorded_failures,
@@ -894,7 +891,7 @@ async def _download_async(
             hook_attached=hook_attached,
             services_count=len(services),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _AcquireOutcome(
             ok=False,
             failures=recorded_failures,
@@ -906,9 +903,28 @@ async def _download_async(
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def _sent_isrc_for(spotify_url: str, isrc: Optional[str]) -> Optional[tuple[str, str]]:
+def _is_nonempty_file(path: str) -> bool:
+    return os.path.exists(path) and os.path.getsize(path) > 0
+
+
+def _promote_staged_output(report: Any, staged_output_path: str, output_path: str) -> Any:
+    expected_real = os.path.realpath(staged_output_path)
+    matching_success = None
+    for result in getattr(report, "succeeded", None) or []:
+        res_path = getattr(result, "file_path", None)
+        if res_path and os.path.realpath(str(res_path)) == expected_real:
+            matching_success = result
+            break
+
+    if matching_success is not None and os.path.isfile(staged_output_path) and os.path.getsize(staged_output_path) > 0:
+        os.replace(staged_output_path, output_path)
+        return matching_success
+    return None
+
+
+def _sent_isrc_for(spotify_url: str, isrc: str | None) -> tuple[str, str] | None:
     """The (Spotify id, ISRC) pair to answer the module's ISRC lookup with, when both are valid."""
-    match = _SPOTIFY_TRACK_RE.match(spotify_url)
+    match = _SPOTIFY_TRACK_RE.fullmatch(spotify_url)
     normalized = (isrc or "").strip().upper().replace("-", "")
     if match is None or not _ISRC_RE.fullmatch(normalized):
         return None
@@ -946,7 +962,8 @@ def _hook_isrc_lookup() -> None:
             return sent[1]
         return await lookup(self, track_id, *args, **kwargs)
 
-    IsrcHelper.get_isrc_async = lookup_preferring_sent
+    helper_cls: Any = IsrcHelper
+    helper_cls.get_isrc_async = lookup_preferring_sent
 
 
 class _Http1HttpxProxy:
@@ -960,7 +977,7 @@ class _Http1HttpxProxy:
     def __getattr__(self, name: str) -> Any:
         return getattr(httpx, name)
 
-    def AsyncClient(self, *args: Any, **kwargs: Any) -> httpx.AsyncClient:  # noqa: N802
+    def AsyncClient(self, *args: Any, **kwargs: Any) -> httpx.AsyncClient:
         kwargs["http2"] = False
         return httpx.AsyncClient(*args, **kwargs)
 
@@ -983,8 +1000,8 @@ def _hook_signed_session_http1() -> bool:
         import mornye.core.signed_session_mobile as ssm_mod
 
         modules.append(ssm_mod)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        logger.debug("could not import mornye.core.signed_session_mobile directly", exc_info=True)
 
     for name, mod in list(sys.modules.items()):
         if mod is not None and name.endswith("signed_session_mobile") and mod not in modules:

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { createPrimaryCta } from '#lib/components/landing/cta.svelte.ts';
@@ -13,7 +13,8 @@
 
   const cta = createPrimaryCta({
     signedOutLabel: 'Try the live demo',
-    shortSignedOutLabel: 'Live demo'
+    shortSignedOutLabel: 'Live demo',
+    shortSignedInLabel: 'Open app'
   });
 
   const sections: ReadonlyArray<{ id: string; label: string }> = [
@@ -24,6 +25,12 @@
     { id: 'quickstart', label: 'Self-host' }
   ];
 
+  // A phone has room for the brand and two controls, not three: with Sign in, the theme menu and
+  // the demo button the row was wider than a 390pt screen (and wider still in the hardware skin's
+  // monospace capitals), so the button was cut off at the edge. Below md the theme menu moves to
+  // the footer, the signed-in button takes a short label, and the wordmark is the one thing that
+  // gives way on a screen narrower still.
+  //
   // Every tap target in the bar is 44pt on a touch screen (the section links only show from md,
   // where a tablet still has a finger): the controls grow to 44px, the text links grow their hit
   // area with padding rather than their type.
@@ -43,13 +50,13 @@
   >
     <a
       href="/"
-      class="flex min-h-11 items-center gap-2 text-[17px] font-semibold tracking-tight md:text-[15px]"
+      class="flex min-h-11 min-w-0 items-center gap-2 text-[17px] font-semibold tracking-tight md:text-[15px]"
     >
-      <BrandMark class="size-7 md:size-6" />
-      <span>MusicHoarder</span>
+      <BrandMark class="size-7 shrink-0 md:size-6" />
+      <span class="truncate">MusicHoarder</span>
     </a>
 
-    <div class="flex items-center gap-1 md:gap-6">
+    <div class="flex shrink-0 items-center gap-1 md:gap-6">
       {#each sections as section (section.id)}
         <a href={sectionHref(section.id)} class={link}>{section.label}</a>
       {/each}
@@ -61,21 +68,21 @@
       >
         GitHub
       </a>
-      <ThemeToggle class="pointer-coarse:size-11" />
+      <ThemeToggle class="hidden md:inline-flex pointer-coarse:size-11" />
       {#if !signedIn}
-        <Button variant="ghost" size="sm" href="/login" class="h-11 rounded-full px-3 md:h-7">
+        <PublicButton variant="ghost" size="sm" href="/login" class="h-11 rounded-full px-3 md:h-7">
           Sign in
-        </Button>
+        </PublicButton>
       {/if}
-      <Button
+      <PublicButton
         size="sm"
         onclick={cta.activate}
-        disabled={cta.busy}
+        busy={cta.busy}
         class="h-11 rounded-full px-4 md:h-7 md:px-3"
       >
         <span class="sm:hidden">{cta.shortLabel}</span>
         <span class="hidden sm:inline">{cta.label}</span>
-      </Button>
+      </PublicButton>
     </div>
   </nav>
 </header>

@@ -208,31 +208,31 @@ public class ArtistCreditRepairOscillationTests
     private static SongMetadata Track(
         int i, string artist, string albumArtist, string artists, string artistMbids, int year,
         LibraryBuildStatus buildStatus = LibraryBuildStatus.Done) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = $"/source/u{i}.flac",
-        FileName = $"u{i}.flac",
-        Extension = ".flac",
-        FileSizeBytes = 11,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        EnrichmentStatus = EnrichmentStatus.Matched,
-        OriginalMetadataCaptured = true,
-        Artist = artist,
-        AlbumArtist = albumArtist,
-        Artists = artists,
-        ArtistMusicBrainzIds = artistMbids,
-        AlbumArtistMusicBrainzId = "mbid-hef",
-        MusicBrainzReleaseId = "rel-1",
-        Album = "Album X",
-        Title = $"Track {i}",
-        TrackNumber = i,
-        Year = year,
-        LibraryBuildStatus = buildStatus,
-        DestinationPath = buildStatus == LibraryBuildStatus.Done
+        {
+            OwnerUserId = WellKnownUsers.OwnerId,
+            SourcePath = $"/source/u{i}.flac",
+            FileName = $"u{i}.flac",
+            Extension = ".flac",
+            FileSizeBytes = 11,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = EnrichmentStatus.Matched,
+            OriginalMetadataCaptured = true,
+            Artist = artist,
+            AlbumArtist = albumArtist,
+            Artists = artists,
+            ArtistMusicBrainzIds = artistMbids,
+            AlbumArtistMusicBrainzId = "mbid-hef",
+            MusicBrainzReleaseId = "rel-1",
+            Album = "Album X",
+            Title = $"Track {i}",
+            TrackNumber = i,
+            Year = year,
+            LibraryBuildStatus = buildStatus,
+            DestinationPath = buildStatus == LibraryBuildStatus.Done
             ? $"/dest/{albumArtist}/{year} - Album X/{i:00} - Track {i}.flac"
             : null,
-    };
+        };
 
     private static CanonicalAlbum Canonical(string artistKey, string displayArtist) => new()
     {

@@ -6,6 +6,7 @@ using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Soulseek;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -29,10 +30,12 @@ public static class SoulseekEndpoints
     }
 
     private static async Task<IResult> Status(
-        IOptionsMonitor<SlskdOptions> options, ISlskdClient client, CancellationToken ct)
+        IOptionsMonitor<SlskdOptions> options, ISlskdClient client, IProviderRegistry providerRegistry, CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
+        var slskdEnabled = await providerRegistry.IsEnabledAsync(ProviderModuleIds.DownloadSlskd, ct)
+            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.UpgradeSlskd, ct);
+        if (!opts.HasConnection || !slskdEnabled)
             return Results.Ok(new { configured = false, connected = false, version = (string?)null });
 
         var state = await client.GetApplicationStateAsync(ct);
@@ -55,12 +58,15 @@ public static class SoulseekEndpoints
         ICurrentUserAccessor currentUser,
         QualityUpgradeChannel channel,
         IEnumerable<IUpgradeProvider> upgradeProviders,
+        IProviderRegistry providerRegistry,
         CancellationToken ct)
     {
-        // Need at least one configured provider that can upgrade a lossy file (slskd or spotiflac);
+        // Need at least one enabled, configured provider that can upgrade a lossy file (slskd or spotiflac);
         // otherwise the request would just sit and fail.
         var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0), null);
-        if (!upgradeProviders.Any(p => p.CanUpgrade(lossyProbe)))
+        var enabledUpgraders = await providerRegistry.GetEnabledAsync(
+            ProviderCategory.QualityUpgrade, upgradeProviders, p => ProviderModuleIds.ForUpgradeProvider(p.Name), ct);
+        if (!enabledUpgraders.Any(p => p.CanUpgrade(lossyProbe)))
             return Results.BadRequest(new { error = "no_upgrade_provider_configured" });
 
         var ownerId = currentUser.User!.Id;

@@ -7,18 +7,21 @@
     "plugin"
   ],
   "scripts": {
+    "check": "tsc --noEmit",
     "sync": "node scripts/prepare-www.mjs && cap sync",
     "open:ios": "cap open ios",
-    "open:android": "cap open android"
+    "open:android": "cap open android",
+    "prepare": "bash ../scripts/install-git-hooks.sh || true"
   },
   "dependencies": {
-    "@capacitor/core": "^8.0.0",
-    "@capacitor/ios": "^8.0.0",
-    "musichoarder-native-audio": "workspace:*",
-    "@capacitor/android": "^8.0.0"
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "musichoarder-native-audio": "workspace:*"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.0.0",
-    "typescript": "^5.7.0"
+    "@capacitor/cli": "^9.1.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

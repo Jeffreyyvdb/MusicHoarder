@@ -25,7 +25,7 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/enrichment/scan")]
     [InlineData("PUT", "/api/settings")]
     [InlineData("POST", "/api/shares")]
-    [InlineData("POST", "/api/friends/invites")]
+    [InlineData("POST", "/api/people/invites")]
     [InlineData("PATCH", "/api/auth/me")] // rename-self is not a member allowance
     [InlineData("POST", "/api/wishlist")]
     [InlineData("DELETE", "/api/people/1")]
@@ -124,6 +124,8 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/chat/conversations/7c9e6679-7425-40de-944b-e07fc1f90ae7/read")]
     [InlineData("POST", "/api/push/subscriptions")]
     [InlineData("POST", "/api/push/unsubscribe")]
+    [InlineData("POST", "/api/push/devices")]
+    [InlineData("POST", "/api/push/devices/remove")]
     [InlineData("POST", "/api/push/test")]
     public async Task Member_may_chat_and_manage_their_notifications_without_any_capability(string method, string path)
     {
@@ -223,6 +225,7 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/songs/1/like")]
     [InlineData("DELETE", "/songs/1/like")]
     [InlineData("POST", "/songs/1/played")]
+    [InlineData("POST", "/api/listening/skips")]
     public async Task Listening_writes_are_allowed_with_the_capability(string method, string path)
     {
         var (_, nextCalled) = await InvokeAsync(Listener, method, path);
@@ -233,6 +236,7 @@ public class MemberWriteGuardMiddlewareTests
     [Theory]
     [InlineData("POST", "/songs/1/like")]
     [InlineData("POST", "/songs/1/played")]
+    [InlineData("POST", "/api/listening/skips")]
     public async Task Listening_writes_are_denied_without_the_capability(string method, string path)
     {
         // The admin can switch a member's like and play tracking off; the guard is where that
@@ -242,6 +246,18 @@ public class MemberWriteGuardMiddlewareTests
         Assert.False(nextCalled());
         Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
         Assert.Equal("capability_required", await ReadErrorAsync(ctx));
+    }
+
+    [Theory]
+    [InlineData("DELETE", "/api/listening/skips")]
+    [InlineData("POST", "/api/listening/skips/1")]
+    [InlineData("POST", "/api/listening/skipsx")]
+    public async Task Only_the_exact_skips_report_is_allowed_for_a_member(string method, string path)
+    {
+        var (ctx, nextCalled) = await InvokeAsync(Listener, method, path);
+
+        Assert.False(nextCalled());
+        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
     }
 
     [Fact]

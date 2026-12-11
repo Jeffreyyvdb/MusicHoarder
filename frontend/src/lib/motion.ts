@@ -1,3 +1,5 @@
+import { fly as svelteFly, type FlyParams } from 'svelte/transition';
+
 /**
  * Shared motion constants, so every drag-to-dismiss and presentation in the app agrees.
  *
@@ -38,6 +40,15 @@ export function prefersReducedMotion(): boolean {
  */
 export function motionFly<T extends { duration?: number }>(params: T): T {
   return prefersReducedMotion() ? { ...params, duration: 0 } : params;
+}
+
+/**
+ * Svelte's `fly` with {@link motionFly} applied to its parameters. This is the only place
+ * `fly` is imported from `svelte/transition` (a lint rule enforces it), so no fly can skip Reduce
+ * Motion.
+ */
+export function fly(node: Element, params?: FlyParams): ReturnType<typeof svelteFly> {
+  return svelteFly(node, motionFly(params ?? {}));
 }
 
 /**

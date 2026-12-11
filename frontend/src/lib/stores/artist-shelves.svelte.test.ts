@@ -112,14 +112,27 @@ describe('artist shelves', () => {
     expect(shelves.suggestions).toEqual([]);
   });
 
-  it('asks for a choice when several catalog artists share the name, and follows nothing', async () => {
+  it('sends someone who may pick to the choice when several catalog artists share the name', async () => {
+    const shelves = await loadShelves([], [suggestion('Bo')]);
+    const candidate = { id: '1', name: 'Bo', pictureUrl: null, fans: 0, albumCount: 1 };
+    api.fetchArtistDiscography.mockResolvedValue({
+      ...discography(null, [candidate, { ...candidate, id: '2' }]),
+      canChooseCatalogArtist: true
+    });
+
+    await expect(shelves.follow(suggestion('Bo'))).resolves.toBe('needs-choice');
+
+    expect(api.followArtist).not.toHaveBeenCalled();
+  });
+
+  it('sends anyone who may not pick to the search when several share the name, and follows nothing', async () => {
     const shelves = await loadShelves([], [suggestion('Bo')]);
     const candidate = { id: '1', name: 'Bo', pictureUrl: null, fans: 0, albumCount: 1 };
     api.fetchArtistDiscography.mockResolvedValue(
       discography(null, [candidate, { ...candidate, id: '2' }])
     );
 
-    await expect(shelves.follow(suggestion('Bo'))).resolves.toBe('needs-choice');
+    await expect(shelves.follow(suggestion('Bo'))).resolves.toBe('needs-search');
 
     expect(api.followArtist).not.toHaveBeenCalled();
     expect(shelves.suggestions?.map((s) => s.artist)).toEqual(['Bo']);
@@ -164,5 +177,33 @@ describe('artist shelves', () => {
 
     expect(shelves.follows?.map((f) => f.name)).toEqual(['Zed']);
     expect(shelves.suggestions?.map((s) => s.artist)).toEqual(['Bo']);
+  });
+
+  it('marks settled once the first load answers, or after the wait budget expires', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      let resolveFollows: (value: unknown) => void = () => {};
+      let resolveSuggestions: (value: unknown) => void = () => {};
+      api.fetchFollowing.mockReturnValue(new Promise((r) => (resolveFollows = r)));
+      api.fetchArtistSuggestions.mockReturnValue(new Promise((r) => (resolveSuggestions = r)));
+      const { artistShelves } = await import('./artist-shelves.svelte.ts');
+
+      expect(artistShelves.settled).toBe(false);
+      const pending = artistShelves.load();
+
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(artistShelves.settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(artistShelves.settled).toBe(true);
+
+      resolveFollows({ follows: [], recent: [], monitorEnabled: true, downloadsEnabled: true });
+      resolveSuggestions([]);
+      await pending;
+      expect(artistShelves.settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

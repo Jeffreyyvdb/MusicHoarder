@@ -21,7 +21,13 @@ public class TranscriptionAudioBudgetPropertyTests
             {
                 using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
                     .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-                var budget = TestBudget.Over(db, new LyricsTimingOptions { AudioSecondsPerHour = perHour, AudioSecondsPerDay = perDay, RequestsPerDay = perDayRequests });
+                var budget = TestBudget.Over(db, new LyricsTimingOptions
+                {
+                    AudioSecondsPerHour = perHour,
+                    AudioSecondsPerDay = perDay,
+                    RequestsPerDay = perDayRequests,
+                    ProbeAudioSecondsPerDay = perDay,
+                });
                 var ceiling = Math.Min(perHour, perDay);
                 var total = 0.0;
                 var count = 0;

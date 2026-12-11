@@ -7,21 +7,24 @@ import { describe, expect, it } from 'vitest';
  * compositor. `height`, which it used to animate, had the browser lay the document out and paint
  * it sixty times a second, for three bars.
  *
- * No test in this suite renders a component, so this reads the rule as it is written, in each of
- * the components that carry a copy of it.
+ * No test in this suite renders a component, so this reads the shared rule in `src/app.css` and
+ * verifies that none of the track components carry a local copy of it.
  */
-const COPIES = [
+const TRACK_COMPONENTS = [
   'file-browser/TrackList.svelte',
   'file-browser/AlbumPage.svelte',
-  'v2/LibraryV2.svelte'
+  'v2/LibraryArtistDetailV2.svelte',
+  'catalog/CatalogTrackRows.svelte'
 ];
 
 /** Properties a browser animates without layout or paint. */
 const COMPOSITED = ['transform', 'opacity'];
 
-function styleOf(file: string): string {
-  const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
-  return source.slice(source.lastIndexOf('<style>'));
+function equalizerCssFromApp(): string {
+  const appCss = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+  const start = appCss.indexOf('.mh-eq {');
+  expect(start, '.mh-eq { is missing from app.css').toBeGreaterThanOrEqual(0);
+  return appCss.slice(start);
 }
 
 /** The body of the first block that `opener` starts, braces matched. */
@@ -40,13 +43,15 @@ function propertiesIn(block: string): string[] {
   return [...block.matchAll(/([a-z-]+)\s*:/g)].map((match) => match[1]);
 }
 
-describe.each(COPIES)('the now-playing equalizer in %s', (file) => {
-  const css = styleOf(file);
+describe('the shared now-playing equalizer in app.css', () => {
+  const css = equalizerCssFromApp();
 
   it('animates only what the compositor can animate by itself', () => {
-    const animated = propertiesIn(blockAfter(css, '@keyframes mh-eq'));
+    const keyframes = blockAfter(css, '@keyframes mh-eq');
+    const animated = propertiesIn(keyframes);
     expect(animated.length).toBeGreaterThan(0);
     expect(animated.filter((property) => !COMPOSITED.includes(property))).toEqual([]);
+    expect(keyframes).toMatch(/scaleY\(/);
   });
 
   it('scales the bars from their foot, and only while it plays', () => {
@@ -63,5 +68,11 @@ describe.each(COPIES)('the now-playing equalizer in %s', (file) => {
     // while a transform draws it shorter.
     const resting = blockAfter(css, '.mh-eq >');
     expect(bars).toContain(resting.match(/height:\s*[^;]+;/)?.[0]);
+    expect(bars).toMatch(/height:\s*35%/);
+  });
+
+  it.each(TRACK_COMPONENTS)('does not duplicate @keyframes mh-eq in %s', (file) => {
+    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+    expect(source).not.toContain('@keyframes mh-eq');
   });
 });

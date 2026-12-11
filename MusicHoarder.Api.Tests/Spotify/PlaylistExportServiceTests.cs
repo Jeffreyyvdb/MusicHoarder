@@ -436,6 +436,8 @@ public class PlaylistExportServiceTests
     {
         public int LookupCalls { get; private set; }
 
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
             var items = liked.Items.Skip(offset).Take(limit).ToList();

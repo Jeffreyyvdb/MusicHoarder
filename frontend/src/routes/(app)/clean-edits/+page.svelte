@@ -1,17 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import {
-    ChevronRight,
-    Loader2,
-    Play,
-    ScanSearch,
-    Square,
-    TriangleAlert,
-    VolumeX
-  } from '@lucide/svelte';
+  import { ChevronRight, Loader2, Play, ScanSearch, Square, VolumeX } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
@@ -74,6 +67,12 @@
     } finally {
       loading = false;
     }
+  }
+
+  async function retryLoad() {
+    if (loading) return;
+    loading = true;
+    await load();
   }
 
   async function showMore() {
@@ -195,7 +194,7 @@
       const line = progressLine(progress);
       if (line) return line;
     }
-    if (!list) return undefined;
+    if (!list) return loading ? null : undefined;
     return `${list.foundTotal.toLocaleString()} found · ${list.eligible.toLocaleString()} built songs`;
   });
 
@@ -243,14 +242,13 @@
       {/if}
 
       {#if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load the clean edit check"
-            sublabel={error}
-          />
-        </GroupedList.Section>
+        <LoadErrorState
+          variant="row"
+          title="Couldn't load the clean edit check"
+          detail={error}
+          onRetry={retryLoad}
+          retrying={loading}
+        />
       {:else if loading}
         <GroupedList.Section>
           {#each Array(5) as _, i (i)}

@@ -5,11 +5,12 @@
   "scripts": {
     "perf": "bun src/cli.ts",
     "check": "tsc --noEmit",
-    "test": "bun test src"
+    "test": "bun test src",
+    "prepare": "bash ../scripts/install-git-hooks.sh || true"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.0",
-    "playwright-core": "^1.56.0",
-    "typescript": "^5.9.0"
+    "@types/bun": "^1.4.5",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
   }
 }

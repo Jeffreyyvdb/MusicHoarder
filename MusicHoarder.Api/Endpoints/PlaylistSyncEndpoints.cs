@@ -60,7 +60,7 @@ public static class PlaylistSyncEndpoints
                         {
                             logger.LogWarning(ex, "Subscribe-triggered playlist export failed");
                         }
-                    });
+                    }, CancellationToken.None);
                 }
 
                 return Results.Json(new { id = row.Id, subscribed = true, queued = true }, statusCode: StatusCodes.Status202Accepted);

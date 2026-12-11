@@ -1,8 +1,10 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Sharing;
 using Microsoft.Extensions.Options;
@@ -14,7 +16,7 @@ namespace MusicHoarder.Api.Endpoints;
 /// owner-only fetch/offset/delete management. Reads rely on the per-user query filter (a foreign
 /// song id resolves to 404) so the demo account can watch; mutations are owner-only.
 /// </summary>
-public static class MusicVideoEndpoints
+public static partial class MusicVideoEndpoints
 {
     public static IEndpointRouteBuilder MapMusicVideoEndpoints(this IEndpointRouteBuilder app)
     {
@@ -123,7 +125,7 @@ public static class MusicVideoEndpoints
     /// track reports "no video". It is safe only because the song was already authorized.
     /// </para>
     /// </summary>
-    private static async Task<(SongMusicVideo? Video, bool IsSelf)> ResolveVideoAsync(
+    private static async Task<(SongMusicVideo? Video, bool ShowsHostDetails)> ResolveVideoAsync(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
         var found = await scopeResolver.ResolveSongAsync(db, id, ct);
@@ -131,16 +133,16 @@ public static class MusicVideoEndpoints
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(v => v.SongId == found.Value.Song.Id, ct);
-        return (video, found.Value.Slice.IsSelf);
+        return (video, found.Value.Slice.ShowsHostDetails);
     }
 
     internal static async Task<IResult> GetVideoInfo(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
-        var (video, isSelf) = await ResolveVideoAsync(id, db, scopeResolver, ct);
+        var (video, showsHostDetails) = await ResolveVideoAsync(id, db, scopeResolver, ct);
         return video is null
             ? Results.NotFound(new { message = "No music video for this song." })
-            : Results.Ok(ToDto(video, includeDiagnostics: isSelf));
+            : Results.Ok(ToDto(video, includeDiagnostics: showsHostDetails));
     }
 
     internal static async Task<IResult> StreamVideo(
@@ -198,9 +200,11 @@ public static class MusicVideoEndpoints
         MusicHoarderDbContext db,
         MusicVideoCandidateCache cache,
         IOptions<MusicEnricherOptions> options,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
         var song = await db.Songs.AsNoTracking()
+            .OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -213,6 +217,14 @@ public static class MusicVideoEndpoints
             .FirstOrDefaultAsync(ct);
 
         var remembered = refresh == true ? null : await cache.GetAsync(db, song, ct);
+        if (remembered is null
+            && providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         var list = remembered ?? await cache.SearchAsync(db, song, current, probeTop: false, ct);
 
         var candidates = list.Candidates.ToList();
@@ -251,12 +263,22 @@ public static class MusicVideoEndpoints
         MusicHoarderDbContext db,
         IMusicVideoProbe probe,
         MusicVideoCandidateCache cache,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(videoId, "^[A-Za-z0-9_-]{5,24}$"))
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (!YouTubeVideoIdRegex().IsMatch(videoId))
             return Results.BadRequest(new { message = "Not a YouTube video id." });
 
         var exists = await db.Songs.AsNoTracking()
+            .OnlyLibraryOwner()
             .AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (!exists)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -283,7 +305,7 @@ public static class MusicVideoEndpoints
     internal static async Task<IResult> GetCandidateThumbnail(
         int id, string videoId, IHttpClientFactory httpClientFactory, CancellationToken ct)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(videoId, "^[A-Za-z0-9_-]{5,24}$"))
+        if (!YouTubeVideoIdRegex().IsMatch(videoId))
             return Results.BadRequest(new { message = "Not a YouTube video id." });
 
         var client = httpClientFactory.CreateClient();
@@ -306,6 +328,9 @@ public static class MusicVideoEndpoints
         }
         return Results.NotFound(new { message = "No thumbnail available." });
     }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{5,24}$")]
+    private static partial Regex YouTubeVideoIdRegex();
 
     /// <param name="ProbeLimit">
     /// How many of the leading candidates the caller should measure without being asked. The server
@@ -412,9 +437,18 @@ public static class MusicVideoEndpoints
     public record FetchVideoRequest(string? Url);
 
     internal static async Task<IResult> FetchVideo(
-        int id, FetchVideoRequest? request, MusicHoarderDbContext db, MusicVideoChannel channel, CancellationToken ct)
+        int id, FetchVideoRequest? request, MusicHoarderDbContext db, MusicVideoChannel channel, CancellationToken ct,
+        IProviderRegistry? providerRegistry = null)
     {
-        var song = await db.Songs.AsNoTracking()
+        if (providerRegistry is not null
+            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+        {
+            return Results.Json(
+                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var song = await db.Songs.AsNoTracking().OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
@@ -443,6 +477,9 @@ public static class MusicVideoEndpoints
 
         if (request.ResetToAuto == true)
         {
+            // The worker aligns only the library owner's videos; reset another's and nothing would re-align it.
+            if (!await db.Songs.OnlyLibraryOwner().AnyAsync(s => s.Id == id, ct))
+                return Results.Conflict(new { message = "Automatic alignment is only available for the library owner's songs." });
             video.SyncOffsetMs = 0;
             video.SyncSource = MusicVideoSyncSource.Unaligned;
             video.SyncConfidence = null;

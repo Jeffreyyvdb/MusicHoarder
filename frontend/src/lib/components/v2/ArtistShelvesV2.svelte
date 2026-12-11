@@ -8,7 +8,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { getArtistImageUrl, type ArtistSuggestion } from '#lib/api-client.ts';
-  import { messageOf } from '#lib/artist-discography.ts';
+  import { catalogChoiceAdvice, messageOf } from '#lib/artist-discography.ts';
   import { easeInOut, prefersReducedMotion } from '#lib/motion.ts';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -106,11 +106,10 @@
           description: 'There is nothing to follow for new releases.'
         });
       } else {
-        toast(`Which ${s.artist}?`, {
-          description: 'The catalog has more than one. Pick yours on the artist page to follow it.'
-        });
+        const advice = catalogChoiceAdvice(s.artist, result === 'needs-choice');
+        toast(`Which ${s.artist}?`, { description: advice.description });
         // The lookup can take a while; someone who has since left the page keeps where they went.
-        if (mounted) await goto(artistHref(s.artist));
+        if (mounted) await goto(advice.href);
       }
     } catch (err) {
       toast.error(messageOf(err, `Could not follow ${s.artist}.`));
@@ -120,7 +119,7 @@
   const TILE =
     'flex w-[120px] shrink-0 snap-start flex-col items-center gap-2 rounded-lg md:w-[136px]';
   const PORTRAIT =
-    'aspect-square !h-auto !w-full !rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.15)]';
+    'aspect-square h-auto! w-full! rounded-full! shadow-[0_2px_10px_rgba(0,0,0,0.15)]';
 </script>
 
 {#snippet header(title: string, id: string, subtitle: string, href: string | null)}
@@ -178,7 +177,6 @@
                   coverUrl={getArtistImageUrl(f.name)}
                   fallbackUrl={f.pictureUrl}
                   size={136}
-                  caption={false}
                   interactive
                   class={cn(PORTRAIT, landing && 'opacity-0')}
                 />
@@ -236,7 +234,6 @@
                   title={s.artist}
                   coverUrl={getArtistImageUrl(s.artist)}
                   size={136}
-                  caption={false}
                   interactive
                   class={PORTRAIT}
                 />

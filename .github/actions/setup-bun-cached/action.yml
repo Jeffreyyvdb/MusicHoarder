@@ -1,0 +1,122 @@
+name: Setup Bun (cached)
+# Installs Bun, restores a per-project install cache (isolated via BUN_INSTALL_CACHE_DIR so a job
+# installing multiple Bun projects never overwrites one project's cache with another's), and
+# optionally runs `bun install --frozen-lockfile`.
+description: Set up Bun, restore its per-project install cache, and optionally install dependencies.
+inputs:
+  working-directory:
+    description: Directory containing bun.lock and package.json.
+    required: false
+    default: frontend
+  bun-version:
+    description: Pinned Bun version passed to oven-sh/setup-bun (and used by the retrying fallback).
+    required: false
+    default: '1.4.5'
+  install:
+    description: Whether to run `bun install --frozen-lockfile` inside working-directory.
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      id: setup-bun
+      continue-on-error: true
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Setup Bun (retrying fallback)
+      if: steps.setup-bun.outcome != 'success'
+      shell: bash
+      env:
+        BUN_VERSION: ${{ inputs.bun-version }}
+      run: |
+        set -euo pipefail
+
+        version="${BUN_VERSION#bun-}"
+        version="${version#v}"
+        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::Fallback Bun download requires an exact semver bun-version (got '${BUN_VERSION}')."
+          exit 1
+        fi
+
+        case "$(uname -s)" in
+          Linux) os="linux" ;;
+          Darwin) os="darwin" ;;
+          *)
+            echo "::error::Unsupported OS for fallback Bun download: $(uname -s)"
+            exit 1
+            ;;
+        esac
+
+        case "$(uname -m)" in
+          x86_64|amd64) arch="x64" ;;
+          aarch64|arm64) arch="aarch64" ;;
+          *)
+            echo "::error::Unsupported architecture for fallback Bun download: $(uname -m)"
+            exit 1
+            ;;
+        esac
+
+        asset="bun-${os}-${arch}.zip"
+        base_url="https://github.com/oven-sh/bun/releases/download/bun-v${version}"
+        cache_dir="${RUNNER_TOOL_CACHE:-$HOME/.bun/cache}/bun/${version}/${os}-${arch}"
+
+        if [[ ! -x "$cache_dir/bun" ]]; then
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 2 \
+            "${base_url}/${asset}" -o "$tmpdir/$asset"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 2 \
+            "${base_url}/SHASUMS256.txt" -o "$tmpdir/SHASUMS256.txt"
+
+          expected_sha="$(awk -v asset="$asset" '$2 == asset { print $1 }' "$tmpdir/SHASUMS256.txt")"
+          if [[ -z "$expected_sha" ]]; then
+            echo "::error::Checksum for ${asset} not found in SHASUMS256.txt"
+            exit 1
+          fi
+
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual_sha="$(sha256sum "$tmpdir/$asset" | awk '{ print $1 }')"
+          else
+            actual_sha="$(shasum -a 256 "$tmpdir/$asset" | awk '{ print $1 }')"
+          fi
+
+          if [[ "$actual_sha" != "$expected_sha" ]]; then
+            echo "::error::Checksum mismatch for ${asset}: expected ${expected_sha}, got ${actual_sha}"
+            exit 1
+          fi
+
+          unzip -q "$tmpdir/$asset" -d "$tmpdir"
+          mkdir -p "$cache_dir"
+          install -m 0755 "$tmpdir/bun-${os}-${arch}/bun" "$cache_dir/bun"
+          ln -sf "$cache_dir/bun" "$cache_dir/bunx"
+        fi
+
+        if [[ -L "$HOME/.bun/bin/bunx" && ! -e "$HOME/.bun/bin/bunx" ]]; then
+          rm -f "$HOME/.bun/bin/bunx"
+        fi
+
+        echo "$cache_dir" >> "$GITHUB_PATH"
+        "$cache_dir/bun" --version
+
+    - name: Cache Bun packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache/${{ inputs.working-directory }}
+        key: bun-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory)) }}
+        restore-keys: bun-${{ runner.os }}-${{ inputs.working-directory }}-
+
+    - name: Configure Bun cache directory
+      shell: bash
+      env:
+        WORKING_DIR: ${{ inputs.working-directory }}
+      run: echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache/$WORKING_DIR" >> "$GITHUB_ENV"
+
+    - name: Install dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bun install --frozen-lockfile

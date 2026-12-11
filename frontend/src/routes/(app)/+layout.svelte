@@ -2,12 +2,11 @@
   import { untrack, type Snippet } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
-  import ImportPipelineDrawer from '#lib/components/pipeline/ImportPipelineDrawer.svelte';
-  import CommandPalette from '#lib/components/CommandPalette.svelte';
-  import LyricsAutoSyncPrompt from '#lib/components/LyricsAutoSyncPrompt.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
-  import SendToSheet from '#lib/components/chat/SendToSheet.svelte';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { readPendingShare } from '#lib/chat/pending-share.ts';
   import { setAppBadge, syncPush } from '#lib/push/web-push.ts';
   import { initPlayer, playerStore } from '#lib/stores/player.svelte.ts';
@@ -16,16 +15,22 @@
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
+  import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
-  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
+  import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
-  import { fetchCurrentUser } from '#lib/api-client.ts';
-  import { installWebMcp } from '#lib/webmcp/install.ts';
+  import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
+  import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
+  import { findModelContext } from '#lib/webmcp/model-context.ts';
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
+  import { onPushOpened } from '#lib/native/push.ts';
+  import { watchNativeSkips } from '#lib/native/skips.ts';
+  import { startSkipOutbox } from '#lib/skip-outbox.ts';
   import { runLaunchAction } from '#lib/native/widget-actions.ts';
   import {
     buildShelf,
@@ -41,6 +46,7 @@
   // more: the ordinary endpoints already return their own rows plus whatever was shared with
   // them. This flag only hides administration chrome that would render empty or 403.
   const isFriendSession = $derived(!isAdmin(page.data.user));
+  const canRequest = $derived(canRequestMusic(page.data.user));
 
   const WIDGET_SHELF_DELAY_MS = 5000;
 
@@ -115,22 +121,10 @@
   });
 
   // Space plays and pauses, as it does in every media app — but only when nothing else claims the
-  // key: a focused control activates on Space (a button, a lyric line, a switch), a field types a
-  // space, and the expanded music video handles Space itself (it cancels the event in the capture
-  // phase). Scrolling the page with Space is given up only while something is loaded to play.
-  const SPACE_OWNERS =
-    'a[href], button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), ' +
-    '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"], ' +
-    '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], ' +
-    '[role="slider"], [role="textbox"], [role="combobox"], [role="spinbutton"]';
-
+  // key (shared guard in `#lib/keyboard.ts`). Scrolling the page with Space is given up only while
+  // something is loaded to play.
   function spaceTogglesPlayback(e: KeyboardEvent): boolean {
-    if (e.key !== ' ' || e.defaultPrevented || e.repeat) return false;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
-    if (typeof document !== 'undefined' && document.fullscreenElement) return false;
-    const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest(SPACE_OWNERS)) return false;
-    return playerStore.currentSong != null;
+    return playerStore.currentSong != null && canTogglePlaybackWithSpace(e);
   }
 
   // Global Cmd/Ctrl+K opens the "search everywhere" command palette; Cmd/Ctrl+I
@@ -165,6 +159,23 @@
     if (!isFriendSession) return pipelineOverlay.mount();
   });
 
+  // Before the player starts: its restored queue tells the app shell's device which songs to
+  // record skips for, and only once the account is named here.
+  const skipAccount = $derived(
+    !isDemo(page.data.user) && can(page.data.user, 'TrackListening')
+      ? (page.data.user?.id ?? null)
+      : null
+  );
+  $effect(() => {
+    if (!skipAccount) return;
+    const stopOutbox = startSkipOutbox(skipAccount);
+    const stopNative = watchNativeSkips();
+    return () => {
+      stopNative();
+      stopOutbox();
+    };
+  });
+
   // The player owns its audio element in JS (not the DOM), so warm it up once for
   // the session — it then survives every re-render and navigation. Handing it the
   // account id also brings back the queue a reload interrupted; the store keys the
@@ -184,7 +195,24 @@
   // WebMCP: the account's tools for an agent in the browser (search, play, playlists, and the
   // Inbox for an admin). Nothing happens in a browser without the API. The tools go away when the
   // account changes or the shell unmounts, so an agent never holds another account's tools.
-  $effect(() => installWebMcp(page.data.user));
+  $effect(() => {
+    const user = page.data.user;
+    if (!user || !findModelContext()) return;
+    let cancelled = false;
+    let cleanup: (() => void) | null = null;
+    void import('#lib/webmcp/install.ts')
+      .then(({ installWebMcp }) => {
+        if (cancelled) return;
+        cleanup = installWebMcp(user);
+      })
+      .catch(() => {
+        /* WebMCP is optional; a failed chunk load should not disrupt the app */
+      });
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  });
 
   // Looping, the problem reporter (#lib/looping.svelte.ts): what a report needs beyond the page —
   // which account, which build (the API version carries the commit), whether it came from the
@@ -195,7 +223,7 @@
       return user ? { id: user.id, role: user.role, isAdmin: isAdmin(user) } : null;
     });
     const offClient = setLoopingContext('client', () => ({
-      version: page.data.appVersion ?? null,
+      version: appVersionStore.current ?? page.data.appVersion ?? null,
       shell: nativePlatform() ?? (isInstalledApp() ? 'installed-web-app' : 'browser')
     }));
     const offPlayer = setLoopingContext('player', () => ({
@@ -235,7 +263,7 @@
   });
 
   // The Last played widget's shelf, once the library is loaded and a while after each counted
-  // play. The sort runs in the timer, never in a play's own task (see CLAUDE.md on plays), and
+  // play. The sort runs in the timer, never in a play's own task, and
   // publishShelf drops an unchanged shelf. Never for the demo account, whose library is shared.
   $effect(() => {
     if (!widgetsAvailable() || isDemo(page.data.user)) return;
@@ -253,7 +281,7 @@
   });
 
   // Chat: the account's conversations over the chat stream (the Chats badge, the list), and this
-  // browser's notification subscription kept current when the account turned notifications on.
+  // device's notification registration kept current when the account turned notifications on.
   // Neither runs for the demo account (chat is off for it).
   $effect(() => {
     const user = page.data.user;
@@ -283,6 +311,15 @@
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   });
+  // The same in the iPhone app, which has no service worker: the app keeps what was tapped until
+  // this page asks for it, so a tap that started the app is followed too.
+  $effect(() => {
+    const user = page.data.user;
+    return onPushOpened(
+      (path) => void goto(path),
+      (pathname) => isPathAllowedFor(pathname, user)
+    );
+  });
 
   // Something shared into the app while signed out (the share sheet → /share-target → sign-in)
   // comes back once someone is signed in. Once, when the shell mounts: the share page takes the
@@ -295,6 +332,30 @@
   });
 
   const drawerOpen = $derived(pipelineOverlay.isOpen);
+
+  // One-time admin prompt for background AI-timed lyrics. Checked after the library's cold load
+  // settles so the prompt dialog (and AlertDialog) only downloads when the server actually needs
+  // an answer.
+  const AUTO_SYNC_ASK_DELAY_MS = 2000;
+  let askAboutAutoSync = $state(false);
+  $effect(() => {
+    if (isFriendSession) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      // eslint-disable-next-line local/no-silent-fetch-catch -- optional prompt check; skip silently on error
+      fetchSettings()
+        .then((settings) => {
+          if (!cancelled && shouldAskAboutAutoSync(settings.lyricsTranscription)) {
+            askAboutAutoSync = true;
+          }
+        })
+        .catch(() => {});
+    }, AUTO_SYNC_ASK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  });
 </script>
 
 <svelte:head>
@@ -305,13 +366,35 @@
   {@render children()}
 </AppShellV2>
 
-<CommandPalette />
-<SendToSheet />
-
-{#if drawerOpen && !isFriendSession}
-  <ImportPipelineDrawer />
+<LazyOverlay
+  active={commandPalette.open}
+  load={() => import('#lib/components/CommandPalette.svelte')}
+  onError={() => commandPalette.setOpen(false)}
+/>
+<LazyOverlay
+  active={sendTo.open}
+  load={() => import('#lib/components/chat/SendToSheet.svelte')}
+  onError={() => (sendTo.open = false)}
+/>
+{#if canRequest}
+  <LazyOverlay
+    active={addLinkDialog.isOpen}
+    load={() => import('#lib/components/v2/AddFromUrlDialog.svelte')}
+    onError={() => addLinkDialog.close()}
+  />
 {/if}
 
 {#if !isFriendSession}
-  <LyricsAutoSyncPrompt />
+  <LazyOverlay
+    active={drawerOpen}
+    keepMounted={false}
+    load={() => import('#lib/components/pipeline/ImportPipelineDrawer.svelte')}
+    onError={() => pipelineOverlay.setOpen(false)}
+  />
+  <LazyOverlay
+    active={askAboutAutoSync}
+    load={() => import('#lib/components/LyricsAutoSyncPrompt.svelte')}
+    onError={() => (askAboutAutoSync = false)}
+    errorMessage={null}
+  />
 {/if}

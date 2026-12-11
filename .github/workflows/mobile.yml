@@ -12,11 +12,13 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - ".github/actions/setup-bun-cached/**"
   pull_request:
     branches: [main]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - ".github/actions/setup-bun-cached/**"
   workflow_dispatch:
 
 permissions:
@@ -24,26 +26,30 @@ permissions:
 
 concurrency:
   group: mobile-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ios:
     # The same Xcode image as ios-testflight.yml, so a PR finds what the new SDK breaks before a
     # release does.
     runs-on: xcode-27
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
+          working-directory: mobile
 
-      - run: bun install --frozen-lockfile
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
 
       # Writes the generated, untracked parts of the native projects (the bundled page, the
       # Capacitor config, the plugin list).
@@ -79,11 +85,24 @@ jobs:
           expect "The extension point" com.apple.widgetkit-extension "$(value NSExtension:NSExtensionPointIdentifier "$APPEX")"
           expect "The app's App Group" group.com.musichoarder.app "$(value MHAppGroup "$APP")"
           expect "The extension's App Group" group.com.musichoarder.app "$(value MHAppGroup "$APPEX")"
-          expect "The app's minimum iOS" 15.0 "$(value MinimumOSVersion "$APP")"
+          expect "The app's minimum iOS" 16.0 "$(value MinimumOSVersion "$APP")"
           # A widget button's intent runs in the app, so both bundles must hold its metadata.
           for bundle in "$APP" "$APPEX"; do
             [ -d "$bundle/Metadata.appintents" ] \
               || echo "::warning title=Mobile::$(basename "$bundle") has no Metadata.appintents: the widget's buttons may not run."
+          done
+
+      # No code registers a plugin: `bun run sync` lists the classes it finds in the plugin
+      # package (the first @objc(...) of each Swift file) and the bridge loads that list. A plugin
+      # that fell off it still compiles, and its page side just finds nothing to talk to.
+      - name: Check the app lists every plugin
+        run: |
+          set -euo pipefail
+          CONFIG="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app/capacitor.config.json"
+          [ -f "$CONFIG" ] || { echo "::error title=Mobile::The built app has no capacitor.config.json."; exit 1; }
+          for plugin in NativeAudioPlugin ShellServerPlugin WidgetsPlugin PushPlugin; do
+            jq -e --arg plugin "$plugin" 'any(.packageClassList[]; . == $plugin)' "$CONFIG" > /dev/null \
+              || { echo "::error title=Mobile::$plugin is missing from the app's plugin list, so the page would not find it."; exit 1; }
           done
 
       # What the app and the widgets share (the stored documents, when a widget stops offering a
@@ -103,39 +122,54 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun-cached
         with:
-          bun-version: latest
+          working-directory: mobile
+
+      # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
 
       - name: Setup JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - run: bun install --frozen-lockfile
+      - name: Type-check Capacitor config
+        run: bun run check
 
       - run: bun run sync
+
+      - name: Lint Android
+        working-directory: mobile/android
+        run: ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug
+
+      - name: Test the plugin
+        working-directory: mobile/android
+        run: ./gradlew :musichoarder-native-audio:testDebugUnitTest
 
       - name: Build the debug APK
         working-directory: mobile/android
         run: ./gradlew :app:assembleDebug
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: musichoarder-shell-debug-apk
           path: mobile/android/app/build/outputs/apk/debug/*.apk

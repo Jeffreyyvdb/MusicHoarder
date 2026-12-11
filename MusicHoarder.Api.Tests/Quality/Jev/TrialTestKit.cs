@@ -40,18 +40,18 @@ internal static class TrialTestKit
         string verdict = "good", double pWrong = 0.05, double pQuestionable = 0.10,
         double quality = 2.0, double unsupported = 0.03, decimal cost = 0.0003m) =>
         new(new Dictionary<string, DecisionAnswer>
+        {
+            ["verdict"] = new("choice", Choice: verdict, Confidence: 0.8, Probabilities: new Dictionary<string, double>
             {
-                ["verdict"] = new("choice", Choice: verdict, Confidence: 0.8, Probabilities: new Dictionary<string, double>
-                {
-                    ["excellent"] = 0.1, ["good"] = 1 - 0.1 - pWrong - pQuestionable,
-                    ["questionable"] = pQuestionable, ["wrong"] = pWrong, ["ungradeable"] = 0,
-                }),
-                ["quality"] = new("score", Score: quality, Confidence: 0.9),
-                ["unsupported_identity"] = new("noul", Noul: unsupported),
-                ["path_metadata_mismatch"] = new("noul", Noul: 0.02),
-                ["identity_changed"] = new("choice", Choice: "none", Probabilities: new Dictionary<string, double> { ["none"] = 0.9 }),
-                ["single_source"] = new("noul", Noul: 0.1),
-            },
+                ["excellent"] = 0.1, ["good"] = 1 - 0.1 - pWrong - pQuestionable,
+                ["questionable"] = pQuestionable, ["wrong"] = pWrong, ["ungradeable"] = 0,
+            }),
+            ["quality"] = new("score", Score: quality, Confidence: 0.9),
+            ["unsupported_identity"] = new("noul", Noul: unsupported),
+            ["path_metadata_mismatch"] = new("noul", Noul: 0.02),
+            ["identity_changed"] = new("choice", Choice: "none", Probabilities: new Dictionary<string, double> { ["none"] = 0.9 }),
+            ["single_source"] = new("noul", Noul: 0.1),
+        },
             "typesafe/jev-1.14-20261014", "TypeSafe", 6000, 70, cost);
 
     public static SongQualityGrade Grade(int songId, string fingerprint, SongQualityVerdict verdict = SongQualityVerdict.Good, Guid? owner = null) => new()

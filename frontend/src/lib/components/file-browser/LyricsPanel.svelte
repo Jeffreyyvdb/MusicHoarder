@@ -9,7 +9,6 @@
     AlertCircle,
     AlignLeft,
     AudioLines,
-    CircleCheck,
     ExternalLink,
     FileText,
     Loader2,
@@ -17,10 +16,16 @@
     RefreshCw,
     Timer
   } from '@lucide/svelte';
-  import { cn } from '#lib/utils.ts';
-  import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
+  import { cn, mediaFocusRingClass, mediaFocusRingInsetClass } from '#lib/utils.ts';
+  import { parseLrc, parseLrcWithUntimed } from '#lib/lyrics/parse-lrc.ts';
   import { createLyricsDoc, type LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import {
+    captureTopVisibleLine,
+    computeAnchoredScrollTop,
+    type LyricScrollAnchor
+  } from '#lib/lyrics/scroll-anchor.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import LyricsStatusBadge from './LyricsStatusBadge.svelte';
   import AiLyricsBadge from './AiLyricsBadge.svelte';
   import { isAdmin } from '#lib/auth/capabilities.ts';
@@ -60,7 +65,7 @@
      * on it while no panel is mounted). Without one the panel makes its own from the props above.
      */
     doc?: LyricsDoc;
-    /** Hide owner-only mutation controls (LRCLIB recheck) — used on the public share page. */
+    /** Hide owner-only mutation controls (lyrics re-check) — used on the public share page. */
     readOnly?: boolean;
   };
 
@@ -115,8 +120,10 @@
   const loadedPlain = $derived(doc.plain);
   const showSynced = $derived(doc.showSynced);
 
+  // An AI re-sync can time only the lines it heard; the rest come through untimed (`timeMs: null`)
+  // and are shown where they stand, never highlighted and never a seek target.
   const parsedLines = $derived(
-    Boolean(loadedSynced) && showSynced ? parseLrc(loadedSynced!) : null
+    Boolean(loadedSynced) && showSynced ? parseLrcWithUntimed(loadedSynced!) : null
   );
   // An empty array is truthy in JS, so guard on length: a non-empty synced string that
   // carries no parseable timestamps must NOT render an empty timed list — it falls back
@@ -135,7 +142,9 @@
     if (!parsedLines || currentTimeMs == null || currentTimeMs < 0) return -1;
     let active = -1;
     for (let i = 0; i < parsedLines.length; i++) {
-      if (parsedLines[i].timeMs <= currentTimeMs) active = i;
+      const timeMs = parsedLines[i].timeMs;
+      if (timeMs == null) continue;
+      if (timeMs <= currentTimeMs) active = i;
       else break;
     }
     return active;
@@ -160,14 +169,19 @@
       return null;
     if (parsedSecondary.length === parsedLines.length) return parsedSecondary.map((l) => l.text);
     const byTime = new Map(parsedSecondary.map((l) => [l.timeMs, l.text]));
-    return parsedLines.map((l) => byTime.get(l.timeMs) ?? '');
+    return parsedLines.map((l) => (l.timeMs == null ? '' : (byTime.get(l.timeMs) ?? '')));
   });
 
-  // Untimed fallback pairing: the generator dropped blank lines, so the j-th secondary line
-  // belongs to the j-th non-blank primary line.
-  const pairedFallbackLines = $derived.by(() => {
-    if (!secondaryPlain || !fallbackText) return null;
+  // Untimed fallback lines: rendered per line so view switches (Original / Pronunciation /
+  // Translation) keep stable `[data-lyric-line]` elements for scroll anchoring. When a secondary
+  // document is active, the generator dropped blank lines, so the j-th secondary line belongs to
+  // the j-th non-blank primary line.
+  const fallbackLines = $derived.by(() => {
+    if (!fallbackText) return null;
     const primary = fallbackText.split('\n');
+    if (!secondaryPlain) {
+      return primary.map((text) => ({ text, secondary: '' }));
+    }
     const secondary = secondaryPlain.split('\n');
     let j = 0;
     return primary.map((text) => ({
@@ -216,8 +230,41 @@
   $effect(() => {
     void parsedLines; // re-center when the track / lyric set changes
     void activeLineIndex;
+    void secondarySynced; // re-center when secondary lines appear/swap while following
+    void secondaryPlain;
     if (!followActive) return;
     scrollActiveLineIntoView();
+  });
+
+  // Preserve the top visible lyric line's viewport offset when the listener switches between
+  // Original, Pronunciation, and Translation while manually browsing (`followActive` is false).
+  let pendingAnchor: { songId: number | null; anchor: LyricScrollAnchor } | null = null;
+  let lastSecondaryKey: string | undefined;
+
+  $effect.pre(() => {
+    const key = `${secondarySynced ?? ''}\0${secondaryPlain ?? ''}`;
+    if (lastSecondaryKey === undefined) {
+      lastSecondaryKey = key;
+      return;
+    }
+    if (lastSecondaryKey === key) return;
+    lastSecondaryKey = key;
+    if (!followActive && followForSongId === songId && containerEl) {
+      const anchor = captureTopVisibleLine(containerEl);
+      pendingAnchor = anchor ? { songId, anchor } : null;
+    }
+  });
+
+  $effect(() => {
+    void secondarySynced;
+    void secondaryPlain;
+    const pending = pendingAnchor;
+    pendingAnchor = null;
+    if (!pending || pending.songId !== songId || followActive || !containerEl) return;
+    const nextTop = computeAnchoredScrollTop(containerEl, pending.anchor);
+    if (nextTop !== null) {
+      containerEl.scrollTo({ top: nextTop, behavior: 'auto' });
+    }
   });
 
   function disengageFollow() {
@@ -239,10 +286,43 @@
 
   // Only offered while there is a synced position to jump back to.
   const showSyncPill = $derived(hasParsedLines && isTracking && !followActive);
+
+  let lastLoadState: string | null = null;
+  $effect(() => {
+    const state = isInstrumental ? null : doc.loadState;
+    if (state !== lastLoadState) {
+      if (state === 'loading') {
+        liveAnnouncer.announce('Loading lyrics…', {
+          politeness: 'polite',
+          channel: 'lyrics-load'
+        });
+      } else if (state === 'error') {
+        liveAnnouncer.announce('Failed to load lyrics.', {
+          politeness: 'assertive',
+          channel: 'lyrics-error'
+        });
+      }
+      lastLoadState = state;
+    }
+  });
+
+  let lastRecheckState: string | null = null;
+  $effect(() => {
+    const state = doc.recheckState;
+    if (state !== lastRecheckState) {
+      if (state === 'unchanged') {
+        liveAnnouncer.announce('No lyrics were added or updated.', {
+          politeness: 'polite',
+          channel: 'lyrics-recheck'
+        });
+      }
+      lastRecheckState = state;
+    }
+  });
 </script>
 
 {#snippet recheckButton(label: string)}
-  <!-- Re-checking LRCLIB is a server write on the owner's row — hidden for friend/demo/share views. -->
+  <!-- Re-checking the lyrics sources writes to the owner's row — hidden for friend/demo/share views. -->
   {#if !readOnly && isAdmin(page.data.user)}
     <Button
       variant="subtle"
@@ -252,24 +332,22 @@
       onclick={() => doc.recheck()}
     >
       {#if doc.recheckState === 'checking'}
-        <Loader2 class="size-3.5 animate-spin" />
-        Checking LRCLIB…
+        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+        Searching lyrics sources…
       {:else}
-        <RefreshCw class="size-3.5" />
+        <RefreshCw class="size-3.5" aria-hidden="true" />
         {label}
       {/if}
     </Button>
     {#if doc.recheckState === 'unchanged'}
-      <p class="text-footnote text-muted-foreground">
-        LRCLIB still has nothing new for this track.
-      </p>
+      <p class="text-footnote text-muted-foreground">No lyrics were added or updated.</p>
     {/if}
   {/if}
 {/snippet}
 
 {#if isInstrumental}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
-    <Music class="text-muted-foreground size-10" />
+    <Music class="text-muted-foreground size-10" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground">
       This track is instrumental — no lyrics expected.
     </p>
@@ -277,12 +355,12 @@
   </div>
 {:else if doc.loadState === 'loading'}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
-    <Loader2 class="text-muted-foreground size-8 animate-spin" />
+    <Loader2 class="text-muted-foreground size-8 animate-spin" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground">Loading lyrics…</p>
   </div>
 {:else if doc.loadState === 'error'}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
-    <AlertCircle class="text-destructive-text size-8" />
+    <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground">Failed to load lyrics.</p>
     <Button
       variant="gray"
@@ -294,37 +372,25 @@
   </div>
 {:else if !doc.hasAny}
   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
-    <FileText class="text-muted-foreground size-10" />
+    <FileText class="text-muted-foreground size-10" aria-hidden="true" />
     <p class="text-subheadline text-muted-foreground max-w-xs text-balance">
       {#if doc.status === 'NotFound'}
         No lyrics found for this track.
       {:else if doc.status === 'Failed'}
-        Lyrics fetch encountered an error.
+        Couldn’t load lyrics for this track.
       {:else}
-        Lyrics have not been fetched yet — they are enriched automatically after a successful
-        metadata match.
+        No lyrics yet — they appear automatically once the track is matched.
       {/if}
     </p>
     <LyricsStatusBadge status={doc.status} />
-    {@render recheckButton('Check LRCLIB again')}
+    {@render recheckButton('Search for lyrics again')}
   </div>
 {:else}
   <div class="flex min-h-0 flex-1 flex-col gap-3">
     {#if !theater}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <LyricsStatusBadge status={doc.status} />
           <AiLyricsBadge provenance={doc.provenance} />
-          {#if doc.hasSynced}
-            <span
-              title="Synced lyrics (LRC)"
-              aria-label="Synced lyrics (LRC)"
-              role="img"
-              class="inline-flex"
-            >
-              <CircleCheck class="text-primary size-4 shrink-0" aria-hidden="true" />
-            </span>
-          {/if}
         </div>
         {#if doc.canToggleSynced}
           <ToggleGroup.Root
@@ -379,9 +445,9 @@
     {/if}
 
     <!--
-      Unsynced lyrics are not a dead end: LRCLIB is community-contributed, so someone may have
-      added an LRC for this track since it was enriched. Offered in both variants — the theater
-      view is where a missing LRC is actually noticed.
+      Unsynced lyrics are not a dead end: the lyrics sources keep growing (LRCLIB is
+      community-contributed), so one may have synced lyrics for this track since it was enriched.
+      Offered in both variants — the theater view is where a missing LRC is actually noticed.
     -->
     {#if !doc.hasSynced}
       <div
@@ -392,16 +458,18 @@
     {/if}
 
     <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- These listeners only observe scroll intent to disengage follow mode; the
-           region itself stays non-interactive. -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <!-- Keyboard users need focus on the scroll region to scroll overflowing lyrics;
+           the listeners observe scroll intent to disengage follow mode. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div
         bind:this={containerEl}
+        tabindex="0"
         role="region"
         aria-label="Lyrics"
         data-lyrics-variant={variant}
         class={cn(
           'no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(1rem_+_var(--mh-content-pad))]',
+          mediaFocusRingInsetClass,
           theater
             ? '[scrollbar-width:none] px-1 sm:px-6 [&::-webkit-scrollbar]:hidden'
             : 'bg-muted rounded-xl p-4'
@@ -416,6 +484,10 @@
         {#if hasParsedLines && parsedLines}
           <div class={cn('font-sans', !theater && 'text-body md:text-sm md:leading-relaxed')}>
             {#each parsedLines as line, i (i)}
+              <!-- null for a line the AI re-sync could not hear: it keeps its place and its
+                   past/future dim, but shows no time and is not a seek target. -->
+              {@const timeMs = line.timeMs}
+              {@const seekable = Boolean(onSeek) && timeMs != null}
               {@const isActive = isTracking && i === activeLineIndex}
               {@const isPast = isTracking && i < activeLineIndex}
               <!-- Before the first timestamp (activeLineIndex = -1) every line is still to come, so
@@ -448,24 +520,27 @@
                   // on the dimmed cover; on the share page 3.97:1 light, both over the 3:1 large-bold
                   // floor). Static lyrics (no tracking) read at full contrast.
                   theater && isActive && 'text-foreground',
-                  theater && (isPast || isFuture) && 'text-foreground/55',
+                  theater &&
+                    (isPast || isFuture) &&
+                    'text-foreground/55 contrast-more:text-foreground/70',
                   theater && !isTracking && 'text-foreground',
-                  onSeek &&
+                  seekable &&
                     (theater
                       ? 'pointer-fine:hover:text-foreground/80 cursor-pointer'
                       : 'hover:bg-primary/5 cursor-pointer')
                 )}
-                role={onSeek ? 'button' : undefined}
-                tabindex={onSeek ? 0 : undefined}
-                aria-label={onSeek && !line.text
-                  ? `Instrumental, ${formatLrcTime(line.timeMs)}`
+                data-lyric-untimed={timeMs == null || undefined}
+                role={seekable ? 'button' : undefined}
+                tabindex={seekable ? 0 : undefined}
+                aria-label={seekable && timeMs != null && !line.text
+                  ? `Instrumental, ${formatLrcTime(timeMs)}`
                   : undefined}
-                onclick={onSeek ? () => seekToLine(line.timeMs) : undefined}
-                onkeydown={onSeek
+                onclick={onSeek && timeMs != null ? () => seekToLine(timeMs) : undefined}
+                onkeydown={onSeek && timeMs != null
                   ? (e: KeyboardEvent) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        seekToLine(line.timeMs);
+                        seekToLine(timeMs);
                       }
                     }
                   : undefined}
@@ -477,7 +552,7 @@
                       isActive ? 'text-primary' : 'text-muted-foreground-dim'
                     )}
                   >
-                    {formatLrcTime(line.timeMs)}
+                    {timeMs == null ? '' : formatLrcTime(timeMs)}
                   </span>
                 {/if}
                 <span class="flex min-w-0 flex-1 flex-col">
@@ -515,15 +590,16 @@
               </div>
             {/each}
           </div>
-        {:else if pairedFallbackLines}
+        {:else if fallbackLines}
           <div class={cn('font-sans', !theater && 'text-body md:text-sm md:leading-relaxed')}>
-            {#each pairedFallbackLines as pair, i (i)}
-              <div class={cn('flex flex-col', theater ? 'py-1.5' : 'py-0.5')}>
+            {#each fallbackLines as pair, i (i)}
+              <div data-lyric-line={i} class={cn('flex flex-col', theater ? 'py-1.5' : 'py-0.5')}>
                 <span
                   class={cn(
+                    'whitespace-pre-wrap',
                     theater && 'text-title-1 text-foreground font-bold',
                     !pair.text && 'select-none'
-                  )}>{pair.text || ' '}</span
+                  )}>{pair.text || '\u00A0'}</span
                 >
                 {#if pair.secondary && pair.secondary !== pair.text}
                   <span
@@ -563,6 +639,7 @@
               'bg-foreground text-background inline-flex items-center gap-1.5 rounded-full',
               'font-semibold shadow-lg transition-transform duration-150',
               'active:scale-[0.97] pointer-fine:hover:scale-[1.03]',
+              mediaFocusRingClass,
               theater
                 ? 'text-subheadline h-11 px-4'
                 : 'h-8 px-3 text-xs pointer-coarse:h-11 pointer-coarse:px-4'

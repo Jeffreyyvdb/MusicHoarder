@@ -28,6 +28,8 @@ public class LibraryBuilderBackgroundService(
             opts.LibraryBuilderBatchSize,
             opts.LibraryBuilderWorkerConcurrency);
 
+        await ReportSharedDestinationPathsAsync(stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             Guid jobId;
@@ -42,11 +44,11 @@ public class LibraryBuilderBackgroundService(
             if (jobManager.BuildTriggers.TryRead(out var manualJobId))
             {
                 jobId = manualJobId;
-                jobToken = jobManager.GetCurrentCancellationToken();
+                jobToken = jobManager.GetCancellationToken(JobType.Build);
                 if (!directoriesAvailable)
                 {
                     logger.LogWarning("Library build {JobId} skipped — source/destination directory is offline", jobId);
-                    jobManager.SignalComplete(jobId, cancelled: true);
+                    jobManager.SignalComplete(JobType.Build, jobId, cancelled: true);
                     continue;
                 }
             }
@@ -137,26 +139,66 @@ public class LibraryBuilderBackgroundService(
 
                 progressTracker.CompleteRun(jobId);
                 var wasCancelled = ct.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
-                jobManager.SignalComplete(jobId, wasCancelled);
+                jobManager.SignalComplete(JobType.Build, jobId, wasCancelled);
 
                 if (wasCancelled)
                     logger.LogInformation("Library build run {RunId} cancelled via cancel endpoint", jobId);
                 else
                     logger.LogInformation("Library build run {RunId} complete", jobId);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            // ct links the job's token to app shutdown: a cancel or pause landing mid-batch throws from
+            // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalComplete(jobId, cancelled: true);
-                logger.LogInformation("Library build run {RunId} stopped with application", jobId);
+                jobManager.SignalComplete(JobType.Build, jobId, cancelled: true);
+                if (stoppingToken.IsCancellationRequested)
+                    logger.LogInformation("Library build run {RunId} stopped with application", jobId);
+                else
+                    logger.LogInformation("Library build run {RunId} cancelled mid-batch", jobId);
             }
             catch (Exception ex)
             {
                 if (runStarted) progressTracker.CompleteRun(jobId);
-                jobManager.SignalFailed(jobId);
+                jobManager.SignalFailed(JobType.Build, jobId);
                 logger.LogError(ex, "Library builder run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.LibraryBuilderIdleDelaySeconds), stoppingToken);
             }
+        }
+    }
+
+    private const int SharedPathReportLimit = 50;
+
+    // Surfaces library files two live rows claim (see SharedDestinationPathReport). The build guards
+    // keep either row from overwriting the other, so without this log those rows only show up as a
+    // collision failure if one of them happens to be rebuilt. Reporting must never stop the builder.
+    private async Task ReportSharedDestinationPathsAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var shared = await SharedDestinationPathReport.FindAsync(db, SharedPathReportLimit, ct);
+            if (shared.Count == 0)
+                return;
+
+            logger.LogWarning(
+                "Library has {Count}{More} destination paths held by more than one live song; a rebuild of any of these rows fails with a path collision until one row is retired",
+                shared.Count, shared.Count >= SharedPathReportLimit ? " or more" : "");
+            foreach (var entry in shared)
+            {
+                logger.LogWarning(
+                    "Shared destination path {DestinationPath} is held by songs {SongIds}",
+                    entry.DestinationPath, string.Join(",", entry.SongIds));
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Shared destination path report failed; continuing without it");
         }
     }
 

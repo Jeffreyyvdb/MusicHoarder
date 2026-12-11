@@ -45,7 +45,7 @@
   // ("Auto-aligned −9.0s · 92%") does not fit beside the label on a phone.
   const statusText = $derived(
     info?.status === 'Ready' && !info.fileMissing
-      ? `Ready · ${videoSyncLabel(info)}`
+      ? videoSyncLabel(info)
       : problem
         ? problem.text
         : info
@@ -251,7 +251,7 @@
       footer={info?.status === 'Failed' && info.lastError
         ? info.lastError
         : info?.status === 'Ready' && info.fileMissing
-          ? 'The video file is gone from disk — refetch to restore it.'
+          ? 'The saved video file is missing — download it again to restore it.'
           : undefined}
     >
       <GroupedList.Row label="Status">
@@ -307,7 +307,7 @@
     {#if info?.status !== 'Fetching'}
       <GroupedList.Section
         header="Find a video"
-        footer={pickerOpen ? 'Checked before downloading — nothing is on disk yet.' : undefined}
+        footer={pickerOpen ? 'Previewed before saving — not downloaded yet.' : undefined}
       >
         {#if !pickerOpen}
           <GroupedList.Row onclick={onBrowse} disabled={video.busy}>
@@ -458,7 +458,7 @@
                 class="h-8 rounded-full px-3 pointer-coarse:h-9 pointer-coarse:px-4"
                 disabled={fetchBlocked || !urlInput.trim()}
               >
-                {info ? 'Refetch' : 'Fetch'}
+                {info ? 'Replace' : 'Download'}
               </InputGroup.Button>
             </InputGroup.Addon>
           </InputGroup.Root>

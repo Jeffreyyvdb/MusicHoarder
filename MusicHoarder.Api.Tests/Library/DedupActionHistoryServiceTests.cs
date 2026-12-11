@@ -4,6 +4,8 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -167,6 +169,45 @@ public class DedupActionHistoryServiceTests
         db,
         NullLogger<DedupActionHistoryService>.Instance);
 
+    [Fact]
+    public async Task List_WithASpan_ListsOnlyTheActionsInsideIt() =>
+        await AssertSpanScenario(NewContext());
+
+    [PostgresFact]
+    public async Task List_WithASpan_ListsOnlyTheActionsInsideIt_OnPostgres()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await AssertSpanScenario(database.NewContextFor(TestCurrentUserAccessor.OwnerUser));
+    }
+
+    private static async Task AssertSpanScenario(MusicHoarderDbContext db)
+    {
+        await using var _ = db;
+        var song = Song(1, "/a/1.mp3");
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        DateTime Aug(int day) => new(2026, 8, day, 12, 0, 0, DateTimeKind.Utc);
+        db.SongMetadataChanges.AddRange(
+            Change(song.Id, "Artist", "JAYZ", "JAY-Z", "artist-merge", Aug(5)),
+            Change(song.Id, "Album", "Blueprint 3", "The Blueprint 3", "album-merge", Aug(12)),
+            Change(song.Id, "Artist", "A & B", "A", "artist-credit-split", Aug(25)));
+        foreach (var day in new[] { 11, 12, 13, 14, 15, 21, 22, 23, 24, 25 })
+            db.SongMetadataChanges.Add(
+                Change(song.Id, "AlbumArtist", "x", "Kanye West", "album-identity-heal", Aug(day).AddMinutes(1)));
+        await db.SaveChangesAsync();
+
+        var inSpan = await Service(db).ListAsync(take: 20, Aug(10), Aug(20));
+        Assert.Equal(
+            [("album-identity-heal", 15), ("album-identity-heal", 14), ("album-identity-heal", 13), ("album-merge", 12)],
+            inSpan.Select(a => (a.Source, a.CreatedAtUtc.Day)));
+
+        var newest = await Service(db).ListAsync(take: 20);
+        Assert.Equal(
+            [("album-identity-heal", 25), ("artist-credit-split", 25), ("album-identity-heal", 24),
+                ("album-identity-heal", 23), ("album-merge", 12), ("artist-merge", 5)],
+            newest.Select(a => (a.Source, a.CreatedAtUtc.Day)));
+    }
+
     private static MusicHoarderDbContext NewContext()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -177,16 +218,16 @@ public class DedupActionHistoryServiceTests
 
     private static SongMetadataChange Change(
         int songId, string field, string? oldValue, string? newValue, string source, DateTime stamp) => new()
-    {
-        SongId = songId,
-        FieldName = field,
-        OldValue = oldValue,
-        NewValue = newValue,
-        Source = source,
-        Confidence = 1.0,
-        CreatedAtUtc = stamp,
-        AppliedAtUtc = stamp,
-    };
+        {
+            SongId = songId,
+            FieldName = field,
+            OldValue = oldValue,
+            NewValue = newValue,
+            Source = source,
+            Confidence = 1.0,
+            CreatedAtUtc = stamp,
+            AppliedAtUtc = stamp,
+        };
 
     private static SongMetadata Song(int id, string sourcePath) => new()
     {

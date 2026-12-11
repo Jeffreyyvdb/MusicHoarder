@@ -35,6 +35,66 @@ public class UpgradeMergeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Merge_ToAPathTheRequestColumnCannotHold_LeavesTheRequestNamingNoFile()
+    {
+        await using var db = CreateDbContext();
+        var oldSource = WriteStagingFile("old.opus");
+        var longPath = "/" + new string('d', WishlistItem.MaxPathLength) + "/better.flac";
+        db.Songs.AddRange(
+            TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
+            ProvisionalSong(11, longPath, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
+        db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: longPath));
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Owner,
+            Title = "Song",
+            Artist = "Artist",
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedFilePath = oldSource,
+            DownloadedSongId = 10,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await CreateService(db).SweepAsync(default));
+
+        Assert.Equal(longPath, (await db.Songs.IgnoreQueryFilters().SingleAsync()).SourcePath);
+        var request = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.Null(request.DownloadedFilePath);
+        Assert.Equal(10, request.DownloadedSongId);
+    }
+
+    [Fact]
+    public async Task Merge_CountsCharactersNotUtf16Units_WhenDecidingWhetherTheRequestColumnHoldsThePath()
+    {
+        await using var db = CreateDbContext();
+        var oldSource = WriteStagingFile("old.opus");
+        // 1,100 characters outside the BMP: 2,200 UTF-16 units, but within the column's 2,048 characters.
+        var path = "/" + string.Concat(Enumerable.Repeat("\U0001F3B5", 1_100)) + ".flac";
+        db.Songs.AddRange(
+            TargetSong(10, oldSource, extension: ".opus", bitrate: 128),
+            ProvisionalSong(11, path, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
+        db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: path));
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Owner,
+            Title = "Song",
+            Artist = "Artist",
+            Status = WishlistItemStatus.Downloaded,
+            DownloadedFilePath = oldSource,
+            DownloadedSongId = 10,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await CreateService(db).SweepAsync(default));
+
+        Assert.Equal(path, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadedFilePath);
+    }
+
+    [Fact]
     public async Task Merge_SwapsSourcePreservingIdEnrichmentAndLyrics()
     {
         await using var db = CreateDbContext();
@@ -257,7 +317,7 @@ public class UpgradeMergeServiceTests : IDisposable
         await using var db = CreateDbContext();
         var newFile = WriteStagingFile("better.flac");
         var target = TargetSong(10, WriteStagingFile("old.opus"), extension: ".opus", bitrate: 128);
-        target.MarkAsDuplicate(11); // dedup raced and flagged target as duplicate of the provisional
+        target.MarkAsDuplicate(11, DuplicateFlagOwner.Detection); // dedup raced and flagged target as duplicate of the provisional
         db.Songs.AddRange(target, ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new"));
         db.UpgradeRequests.Add(AwaitingIngest(1, songId: 10, downloadedPath: newFile));
         await db.SaveChangesAsync();
@@ -286,7 +346,7 @@ public class UpgradeMergeServiceTests : IDisposable
         target.MarkBuildDone(Path.Combine(destinationDir, "Artist/2026 - Album/01 - Song.opus"));
         var occupant = TargetSong(12, WriteStagingFile("occupant.flac"), extension: ".flac", bitrate: 900);
         occupant.MarkBuildDone(sharedDestination);
-        occupant.MarkAsDuplicate(11);
+        occupant.MarkAsDuplicate(11, DuplicateFlagOwner.Detection);
         var newFile = WriteStagingFile("wrong.flac", bytes: 4096);
         var provisional = ProvisionalSong(11, newFile, extension: ".flac", bitrate: 900, fingerprint: "FP-new");
         provisional.DurationSeconds = 95; // target is 200s → abort
@@ -459,42 +519,42 @@ public class UpgradeMergeServiceTests : IDisposable
 
     private static SongMetadata TargetSong(
         int id, string sourcePath, string extension, int? bitrate, string? fingerprint = "FP-old") => new()
-    {
-        Id = id,
-        OwnerUserId = Owner,
-        SourcePath = sourcePath.Replace('\\', '/'),
-        FileSizeBytes = 1000,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = extension,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Fingerprint = fingerprint,
-        Bitrate = bitrate,
-        DurationSeconds = 200,
-        DurationMs = 200_000,
-        Artist = "Artist",
-        Title = "Song",
-        EnrichmentStatus = EnrichmentStatus.Matched,
-    };
+        {
+            Id = id,
+            OwnerUserId = Owner,
+            SourcePath = sourcePath.Replace('\\', '/'),
+            FileSizeBytes = 1000,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = extension,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Fingerprint = fingerprint,
+            Bitrate = bitrate,
+            DurationSeconds = 200,
+            DurationMs = 200_000,
+            Artist = "Artist",
+            Title = "Song",
+            EnrichmentStatus = EnrichmentStatus.Matched,
+        };
 
     private static SongMetadata ProvisionalSong(
         int id, string sourcePath, string extension, int? bitrate, string? fingerprint) => new()
-    {
-        Id = id,
-        OwnerUserId = Owner,
-        SourcePath = sourcePath.Replace('\\', '/'),
-        FileSizeBytes = 2048,
-        FileName = Path.GetFileName(sourcePath),
-        Extension = extension,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Fingerprint = fingerprint,
-        Bitrate = bitrate,
-        DurationSeconds = 200,
-        DurationMs = 200_000,
-        Artist = "Artist",
-        Title = "Song",
-    };
+        {
+            Id = id,
+            OwnerUserId = Owner,
+            SourcePath = sourcePath.Replace('\\', '/'),
+            FileSizeBytes = 2048,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = extension,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            Fingerprint = fingerprint,
+            Bitrate = bitrate,
+            DurationSeconds = 200,
+            DurationMs = 200_000,
+            Artist = "Artist",
+            Title = "Song",
+        };
 
     private static UpgradeRequest AwaitingIngest(int id, int songId, string downloadedPath) => new()
     {

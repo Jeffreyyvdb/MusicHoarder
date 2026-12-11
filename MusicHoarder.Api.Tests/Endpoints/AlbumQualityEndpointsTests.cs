@@ -8,6 +8,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
+using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -107,6 +108,64 @@ public class AlbumQualityEndpointsTests
         Assert.Equal(1, GetProperty<int>(Value(result), "outdatedCount"));
     }
 
+    [Fact]
+    public async Task GetProgress_WhenEnabled_ReportsConfiguredEnabledAndLastError()
+    {
+        var tracker = new AlbumGradingProgressTracker();
+        var runId = Guid.NewGuid();
+        tracker.StartCycle(runId, total: 5);
+        tracker.IncrementFailed();
+        tracker.RecordError("rate_limit", "429 Too Many Requests");
+
+        var result = await AlbumQualityEndpoints.GetProgress(
+            tracker, ConfiguredOpts(), new GradingSettings(enabled: true), CancellationToken.None);
+
+        var value = Value(result);
+        Assert.True(GetProperty<bool>(value, "active"));
+        Assert.True(GetProperty<bool>(value, "aiGradingConfigured"));
+        Assert.True(GetProperty<bool>(value, "aiGradingEnabled"));
+        Assert.Equal(runId, GetProperty<Guid>(value, "runId"));
+        Assert.Equal(5, GetProperty<int>(value, "total"));
+        Assert.Equal(1, GetProperty<int>(value, "processed"));
+        var lastError = GetProperty<object?>(value, "lastError");
+        Assert.NotNull(lastError);
+        Assert.Equal("rate_limit", GetProperty<string>(lastError, "code"));
+        Assert.Equal("429 Too Many Requests", GetProperty<string>(lastError, "message"));
+    }
+
+    [Fact]
+    public async Task GetProgress_WhenDisabled_ReportsConfiguredSeparatelyAndSuppressesLastError()
+    {
+        var tracker = new AlbumGradingProgressTracker();
+        tracker.RecordError("rate_limit", "429 Too Many Requests");
+
+        var result = await AlbumQualityEndpoints.GetProgress(
+            tracker, ConfiguredOpts(), new GradingSettings(enabled: false), CancellationToken.None);
+
+        var value = Value(result);
+        Assert.False(GetProperty<bool>(value, "active"));
+        Assert.True(GetProperty<bool>(value, "aiGradingConfigured"));
+        Assert.False(GetProperty<bool>(value, "aiGradingEnabled"));
+        Assert.Null(GetProperty<object?>(value, "lastError"));
+    }
+
+    private static IOptionsMonitor<QualityGradingOptions> ConfiguredOpts() =>
+        new TestOptionsMonitor(new QualityGradingOptions
+        {
+            Enabled = true, ApiKey = "key", BaseUrl = "https://grader.invalid", Model = CurrentModel,
+        });
+
+    private sealed class GradingSettings(bool enabled) : IRuntimeSettingsService
+    {
+        private readonly EffectiveSettings _settings = new(
+            true, true, true, true, true, true,
+            QualityGradingEnabled: enabled, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
+            ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null);
+
+        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_settings);
+        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_settings);
+    }
+
     private static object Value(IResult result) => result.GetType().GetProperty("Value")!.GetValue(result)!;
 
     private static T GetProperty<T>(object obj, string name)
@@ -144,15 +203,15 @@ public class AlbumQualityEndpointsTests
     private static CanonicalAlbumQualityGrade Grade(
         int albumId, SongQualityVerdict verdict, int score, DateTime? at = null,
         int? promptVersion = null, string? model = CurrentModel) => new()
-    {
-        CanonicalAlbumId = albumId,
-        OwnerUserId = WellKnownUsers.OwnerId,
-        Verdict = verdict,
-        Score = score,
-        PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
-        Model = model,
-        GradedAtUtc = at ?? DateTime.UtcNow,
-    };
+        {
+            CanonicalAlbumId = albumId,
+            OwnerUserId = WellKnownUsers.OwnerId,
+            Verdict = verdict,
+            Score = score,
+            PromptVersion = promptVersion ?? AlbumGradingPrompt.Version,
+            Model = model,
+            GradedAtUtc = at ?? DateTime.UtcNow,
+        };
 
     private static MusicHoarderDbContext NewContext() =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()

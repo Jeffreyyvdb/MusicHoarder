@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
   const version = $derived(page.data.appVersion as string | null | undefined);
 
@@ -33,11 +34,13 @@
           href={link.href}
           target={external ? '_blank' : null}
           rel={external ? 'noopener noreferrer' : null}
-          class="hover:text-foreground transition-colors pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:px-2"
+          class="mh-target-min hover:text-foreground transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center pointer-coarse:px-2"
         >
           {link.label}
         </a>
       {/each}
+      <!-- The nav bar has no room for the theme menu on a phone, so it lives here below md. -->
+      <ThemeToggle class="size-11 md:hidden" />
     </nav>
   </div>
 </footer>

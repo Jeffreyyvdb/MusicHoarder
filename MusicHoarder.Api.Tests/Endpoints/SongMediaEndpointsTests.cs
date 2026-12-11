@@ -194,6 +194,27 @@ public class SongMediaEndpointsTests : IDisposable
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
+    [Theory]
+    [InlineData(UserRole.Admin, true)]
+    [InlineData(UserRole.Demo, true)]
+    [InlineData(UserRole.Member, false)]
+    public async Task StreamSong_MissingFile_NamesTheHostPathsOnlyToANonMember(UserRole role, bool named)
+    {
+        await using var db = NewContext();
+        var song = NewSong("/nonexistent/source.mp3", "song.mp3");
+        song.DestinationPath = "/nonexistent/dest.mp3";
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var caller = new CurrentUser(song.OwnerUserId, "caller@test.local", role, null);
+        var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(caller), new FakePcmDecoder(), CancellationToken.None);
+
+        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
+        var body = System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value);
+        Assert.Equal(named, body.Contains("/nonexistent/source.mp3", StringComparison.Ordinal));
+        Assert.Equal(named, body.Contains("/nonexistent/dest.mp3", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task StreamSong_UnknownExtension_UsesOctetStream()
     {
@@ -622,5 +643,104 @@ public class SongMediaEndpointsTests : IDisposable
         Assert.Equal(thumbPath, fileResult.FileName);
         Assert.Equal("private, max-age=604800", http.Response.Headers.CacheControl.ToString());
         Assert.False(resolver.ResolveCalled, "A warm thumbnail cache hit must not parse the audio file via TagLib.");
+    }
+
+    [Fact]
+    public async Task GetSongCover_WithSize_ColdMissWithoutFolderArt_ScansFolderOnceAndUsesResolveEmbeddedCover()
+    {
+        var sourcePath = TempFile("song.mp3");
+        var thumbPath = TempFile("generated-thumb.webp");
+        var embeddedCover = new ResolvedCover { Bytes = [0x89, 0x50, 0x4E, 0x47], ContentType = "image/png" };
+
+        await using var db = NewContext();
+        var song = NewSong(sourcePath, "song.mp3");
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var resolver = new TrackingCoverArtResolver(folderCover: null, embeddedCover: embeddedCover);
+        var thumbs = new FakeThumbnailService(thumb: new ResolvedCover { FilePath = thumbPath, ContentType = "image/webp" });
+        var http = new DefaultHttpContext();
+
+        var result = await SongsEndpoints.GetSongCover(
+            song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, new CoverResolutionCache(), http, 256, null, CancellationToken.None);
+
+        var fileResult = Assert.IsType<PhysicalFileHttpResult>(result);
+        Assert.Equal(thumbPath, fileResult.FileName);
+        Assert.Equal(1, resolver.ResolveFolderCoverCalls);
+        Assert.Equal(1, resolver.ResolveEmbeddedCoverCalls);
+        Assert.Equal(0, resolver.ResolveCalls);
+    }
+
+    [Fact]
+    public async Task GetSongCover_CancelledWhileWaitingOnIoGate_ExitsBeforeTouchingResolver()
+    {
+        var sourcePath = TempFile("gated.mp3");
+
+        await using var db = NewContext();
+        var song = NewSong(sourcePath, "gated.mp3");
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var resolver = new TrackingCoverArtResolver(
+            folderCover: new ResolvedCover { FilePath = TempFile("cover.jpg"), ContentType = "image/jpeg" },
+            embeddedCover: null);
+        var thumbs = new FakeThumbnailService(null);
+
+        using var cts = new CancellationTokenSource();
+        var http = new DefaultHttpContext { RequestAborted = cts.Token };
+
+        // Saturate every slot of the bounded I/O gate so the request queues at WaitAsync(ct).
+        var held = 0;
+        try
+        {
+            for (var i = 0; i < SongsEndpoints.MaxCoverIoConcurrency; i++)
+            {
+                await SongsEndpoints.CoverIoGate.WaitAsync();
+                held++;
+            }
+
+            var pending = SongsEndpoints.GetSongCover(
+                song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, new CoverResolutionCache(), http, 256, null, CancellationToken.None);
+
+            // Cancel while queued on the gate; the request must abort without invoking the resolver.
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+            Assert.Equal(0, resolver.ResolveFolderCoverCalls);
+            Assert.Equal(0, resolver.ResolveEmbeddedCoverCalls);
+            Assert.Equal(0, resolver.ResolveCalls);
+        }
+        finally
+        {
+            if (held > 0)
+                SongsEndpoints.CoverIoGate.Release(held);
+        }
+    }
+
+    private sealed class TrackingCoverArtResolver(ResolvedCover? folderCover, ResolvedCover? embeddedCover) : ICoverArtResolver
+    {
+        public int ResolveCalls { get; private set; }
+        public int ResolveFolderCoverCalls { get; private set; }
+        public int ResolveEmbeddedCoverCalls { get; private set; }
+
+        public ResolvedCover? Resolve(string audioFilePath)
+        {
+            ResolveCalls++;
+            return folderCover ?? embeddedCover;
+        }
+
+        public ResolvedCover? ResolveFolderCover(string audioFilePath)
+        {
+            ResolveFolderCoverCalls++;
+            return folderCover;
+        }
+
+        public ResolvedCover? ResolveEmbeddedCover(string audioFilePath)
+        {
+            ResolveEmbeddedCoverCalls++;
+            return embeddedCover;
+        }
+
+        public bool DirectoryHasCoverImage(string? directory) => folderCover is not null;
     }
 }

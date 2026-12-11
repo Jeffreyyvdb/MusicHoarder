@@ -5,8 +5,9 @@ using MusicHoarder.Api.Deezer;
 namespace MusicHoarder.Api.Catalog;
 
 /// <summary>
-/// One search hit. Carries only whether a clip exists: the clip URL holds an expiring token and is
-/// served through <c>/api/catalog/preview/{deezerId}</c> instead.
+/// One catalog track. Carries only whether a clip exists: the clip URL holds an expiring token and is
+/// served through <c>/api/catalog/preview/{deezerId}</c> instead. <see cref="Disc"/> and
+/// <see cref="Position"/> are set on an album's tracklist only.
 /// </summary>
 public sealed record CatalogTrack(
     string DeezerId,
@@ -17,7 +18,11 @@ public sealed record CatalogTrack(
     string? CoverUrl,
     bool Explicit,
     bool HasPreview,
-    string? WishlistStatus)
+    string? WishlistStatus,
+    string? AlbumId = null,
+    string? ArtistId = null,
+    int? Disc = null,
+    int? Position = null)
 {
     internal static CatalogTrack From(DeezerCatalogTrack track, string? wishlistStatus) => new(
         track.Id,
@@ -28,10 +33,78 @@ public sealed record CatalogTrack(
         track.CoverUrl,
         track.Explicit,
         !string.IsNullOrEmpty(track.PreviewUrl),
-        wishlistStatus);
+        wishlistStatus,
+        track.AlbumId,
+        track.ArtistId);
+
+    /// <summary>A track of <paramref name="album"/>: it takes the album's title, id and cover.</summary>
+    internal static CatalogTrack From(DeezerAlbumTrackItem track, DeezerAlbumDetail album, string? wishlistStatus) => new(
+        track.Id!,
+        track.Title ?? "",
+        track.Artist ?? album.Artist ?? "",
+        album.Title,
+        track.DurationMs,
+        album.CoverUrl,
+        track.Explicit,
+        track.HasPreview,
+        wishlistStatus,
+        album.Id,
+        track.ArtistId ?? album.ArtistId,
+        track.DiscNumber,
+        track.TrackNumber);
 }
 
-public sealed record CatalogSearchResponse(IReadOnlyList<CatalogTrack> Tracks);
+public sealed record CatalogArtistHit(string DeezerId, string Name, string? PictureUrl, int Fans, int AlbumCount);
+
+/// <summary><see cref="Kind"/> is <c>album</c>, <c>single</c>, <c>ep</c> or <c>compilation</c>.</summary>
+public sealed record CatalogAlbumHit(
+    string DeezerId,
+    string Title,
+    string Artist,
+    string? ArtistId,
+    string? CoverUrl,
+    string Kind,
+    int TrackCount,
+    bool Explicit);
+
+public sealed record CatalogSearchResponse(
+    IReadOnlyList<CatalogArtistHit> Artists,
+    IReadOnlyList<CatalogAlbumHit> Albums,
+    IReadOnlyList<CatalogTrack> Tracks);
+
+/// <summary>An album with its whole tracklist in disc and position order.</summary>
+public sealed record CatalogAlbum(
+    string DeezerId,
+    string Title,
+    string Artist,
+    string? ArtistId,
+    string? ReleaseDate,
+    string? CoverUrl,
+    string Kind,
+    bool Explicit,
+    IReadOnlyList<CatalogTrack> Tracks);
+
+/// <summary>One release on an artist page; <see cref="DeezerId"/> is the edition worth opening.</summary>
+public sealed record CatalogRelease(
+    string DeezerId,
+    string Kind,
+    string Title,
+    string? ReleaseDate,
+    string? CoverUrl,
+    bool Explicit,
+    bool Upcoming);
+
+/// <summary>An artist page: top tracks and the folded discography. <see cref="ReleasesUnavailable"/> is
+/// true when the listing could not be read, which an empty <see cref="Releases"/> must not be mistaken for.</summary>
+public sealed record CatalogArtist(
+    string DeezerId,
+    string Name,
+    string? PictureUrl,
+    int Fans,
+    int AlbumCount,
+    IReadOnlyList<CatalogTrack> TopTracks,
+    IReadOnlyList<CatalogRelease> Releases,
+    bool ReleasesUnavailable);
 
 public sealed record FullTrackResolveResponse(string YouTubeVideoId, string VideoTitle, int? DurationMs);
 
@@ -75,15 +148,19 @@ internal static class CatalogHosts
 
     internal static bool IsGoogleVideo(string? url) => IsHttpsHostOrSubdomain(url, "googlevideo.com");
 
-    private static bool IsHttpsHostOrSubdomain(string? url, string domain)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort)
-            return false;
-        if (!string.IsNullOrEmpty(uri.UserInfo))
-            return false;
-        return uri.IdnHost.Equals(domain, StringComparison.OrdinalIgnoreCase)
-            || uri.IdnHost.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsHostOrSubdomain(string host, string domain) =>
+        host.Equals(domain, StringComparison.OrdinalIgnoreCase)
+        || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The host of an https URL on the default port with no user info; null for anything else.</summary>
+    internal static string? HttpsHostOf(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
+            && string.IsNullOrEmpty(uri.UserInfo)
+            ? uri.IdnHost
+            : null;
+
+    private static bool IsHttpsHostOrSubdomain(string? url, string domain) =>
+        HttpsHostOf(url) is { } host && IsHostOrSubdomain(host, domain);
 }
 
 /// <summary>

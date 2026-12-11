@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   PLAYBACK_STREAM_MAX_BACKOFF_MS,
   nextStreamBackoff,
+  openChatStream,
   openPlaybackStream,
   playbackStreamUrl
 } from '#lib/api-client.ts';
@@ -173,6 +174,102 @@ describe('openPlaybackStream', () => {
     expect(source.closed).toBe(true);
     source.fail(2);
     expect(timers).toHaveLength(0);
+  });
+});
+
+describe('openChatStream', () => {
+  function openChat() {
+    FakeEventSource.instances = [];
+    const handlers = {
+      onReady: vi.fn(),
+      onMessage: vi.fn(),
+      onRead: vi.fn()
+    };
+    const timers: { fn: () => void; ms: number; id: ReturnType<typeof setTimeout> }[] = [];
+    const clearTimer = vi.fn();
+    const close = openChatStream(handlers, {
+      createEventSource: (url) => new FakeEventSource(url) as unknown as EventSource,
+      setTimer: (fn, ms) => {
+        const id = (timers.length + 1) as unknown as ReturnType<typeof setTimeout>;
+        timers.push({ fn, ms, id });
+        return id;
+      },
+      clearTimer
+    });
+    return { handlers, timers, clearTimer, close, es: () => FakeEventSource.instances.at(-1)! };
+  }
+
+  it('connects to the chat stream and dispatches validated events', () => {
+    const { handlers, es } = openChat();
+    expect(es().url).toBe('/api/mh/api/chat/stream');
+
+    es().emit('ready', {});
+    es().emit('message', { conversationId: 'conv-1', messageId: 12 });
+    es().emit('read', {
+      conversationId: 'conv-1',
+      userId: 'u-2',
+      lastReadAtUtc: '2026-12-10T00:00:00Z'
+    });
+    es().emit('message', { conversationId: 123, messageId: 'bad' });
+    es().emit('read', { conversationId: 'conv-1', userId: 'u-2' });
+
+    expect(handlers.onReady).toHaveBeenCalledTimes(1);
+    expect(handlers.onMessage).toHaveBeenCalledTimes(1);
+    expect(handlers.onMessage).toHaveBeenCalledWith({ conversationId: 'conv-1', messageId: 12 });
+    expect(handlers.onRead).toHaveBeenCalledTimes(1);
+    expect(handlers.onRead).toHaveBeenCalledWith({
+      conversationId: 'conv-1',
+      userId: 'u-2',
+      lastReadAtUtc: '2026-12-10T00:00:00Z'
+    });
+  });
+
+  it('ignores non-closed errors, backs off on closed errors, and resets backoff on ready', () => {
+    const { timers, es } = openChat();
+    const first = es();
+
+    first.fail(0);
+    expect(timers).toHaveLength(0);
+
+    first.fail(2);
+    expect(first.closed).toBe(true);
+    expect(timers.at(-1)?.ms).toBe(1000);
+
+    timers.at(-1)!.fn();
+    expect(FakeEventSource.instances).toHaveLength(2);
+
+    // Stale onerror from the replaced EventSource is ignored.
+    first.fail(2);
+    expect(timers).toHaveLength(1);
+
+    es().fail(2);
+    expect(timers.at(-1)?.ms).toBe(2000);
+
+    timers.at(-1)!.fn();
+    es().emit('ready', {});
+    es().fail(2);
+    expect(timers.at(-1)?.ms).toBe(1000);
+  });
+
+  it('clears pending retry timer and closes active source on cleanup', () => {
+    const { timers, clearTimer, es, close } = openChat();
+    const first = es();
+    first.fail(2);
+    expect(timers).toHaveLength(1);
+
+    close();
+    expect(clearTimer).toHaveBeenCalledWith(timers[0].id);
+
+    // Firing the cleared timer callback after close must not open a new stream.
+    timers[0].fn();
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    const active = openChat();
+    const source = active.es();
+    active.close();
+    expect(source.closed).toBe(true);
+    source.fail(2);
+    expect(active.timers).toHaveLength(0);
   });
 });
 

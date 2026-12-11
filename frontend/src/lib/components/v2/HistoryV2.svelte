@@ -6,12 +6,12 @@
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
-    ApiError,
     fetchHistory,
     type HistoryCategory,
     type HistoryRawChange,
@@ -29,6 +29,9 @@
     type HistoryRangeKey
   } from '#lib/history.ts';
   import { cn } from '#lib/utils.ts';
+  import { historySummaryAnnouncement } from '#lib/announcements.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { createHistoryFeedLoader } from './history-feed-loader.ts';
 
   // The History feed. A desktop keeps its chip bands in the toolbar (range, Problems, the ten
   // categories — one click each). A phone cannot fit three sideways-scrolling rows of chips
@@ -98,7 +101,7 @@
       ? null
       : `${totalEvents.toLocaleString()} event${totalEvents === 1 ? '' : 's'}`;
     if (!compact) return events ?? undefined;
-    return [events, historyFilterSummary(filterState)].filter(Boolean).join(' · ');
+    return [events, historyFilterSummary(filterState)].filter(Boolean).join(' · ') || null;
   });
 
   /** Rows grouped under a "Today / Yesterday / Tue 12 Aug" header, in the viewer's own timezone. */
@@ -113,29 +116,22 @@
     return groups;
   });
 
-  // Last-writer-wins guard: switching range and category in quick succession fires overlapping
-  // requests, and without this the slower one paints over the newer selection.
-  let reqSeq = 0;
-  let inFlight: AbortController | null = null;
-
-  async function load() {
-    const w = dateWindow;
-    if (w === null) {
-      summaries = [];
-      loading = false;
-      return;
-    }
-    const seq = ++reqSeq;
-    inFlight?.abort();
-    const controller = new AbortController();
-    inFlight = controller;
-    loading = true;
-    try {
-      const res = await fetchHistory(
-        { ...w, category: selected, problems: problemsOnly || undefined },
-        controller.signal
-      );
-      if (seq !== reqSeq) return;
+  // Last-writer-wins guard shared by load() and loadMore(): switching range/category in quick
+  // succession or while paginating aborts stale requests and discards late payloads/errors.
+  const historyLoader = createHistoryFeedLoader({
+    getDateWindow: () => dateWindow,
+    getSelectedCategories: () => selected,
+    getProblemsOnly: () => problemsOnly,
+    getSummaries: () => summaries,
+    getNextCursor: () => nextCursor,
+    fetchPage: fetchHistory,
+    onLoadingChange: (next) => {
+      loading = next;
+    },
+    onLoadingMoreChange: (next) => {
+      loadingMore = next;
+    },
+    onLoadSuccess: (res) => {
       summaries = res.summaries;
       counts = res.categoryCounts ?? {};
       nextCursor = res.nextCursor ?? null;
@@ -143,45 +139,33 @@
       expanded = new Set();
       error = null;
       forbidden = false;
-    } catch (e) {
-      if (seq !== reqSeq || (e instanceof DOMException && e.name === 'AbortError')) return;
-      if (e instanceof ApiError && e.status === 403) {
-        forbidden = true;
-        summaries = [];
-        error = null;
-      } else {
-        error = e instanceof Error ? e.message : 'Failed to load history';
-      }
-    } finally {
-      if (seq === reqSeq) loading = false;
+    },
+    onEmptyWindow: () => {
+      summaries = [];
+    },
+    onForbidden: () => {
+      forbidden = true;
+      summaries = [];
+      error = null;
+    },
+    onError: (message) => {
+      error = message;
+    },
+    onAppendPage: (nextSummaries, cursor) => {
+      summaries = nextSummaries;
+      nextCursor = cursor;
     }
+  });
+
+  function load() {
+    return historyLoader.load();
   }
 
-  async function loadMore() {
-    const w = dateWindow;
-    if (w === null || nextCursor == null) return;
-    loadingMore = true;
-    try {
-      const res = await fetchHistory({
-        ...w,
-        category: selected,
-        problems: problemsOnly || undefined,
-        cursor: nextCursor
-      });
-      // De-dupe on append. The feed merges ten sources into one timestamp-ordered list, and a
-      // duplicate key in the {#each} below is a white screen, not a cosmetic glitch — this repo has
-      // shipped that crash twice.
-      const seen = new Set(summaries.map((s) => s.id));
-      summaries = [...summaries, ...res.summaries.filter((s) => !seen.has(s.id))];
-      nextCursor = res.nextCursor ?? null;
-    } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) {
-        error = e instanceof Error ? e.message : 'Failed to load more';
-      }
-    } finally {
-      loadingMore = false;
-    }
+  function loadMore() {
+    return historyLoader.loadMore();
   }
+
+  $effect(() => () => historyLoader.abort());
 
   function toggleExpanded(id: string) {
     const next = new Set(expanded);
@@ -211,6 +195,40 @@
     void selected;
     void problemsOnly;
     void load();
+  });
+
+  let lastHistoryStatusKey: string | null = null;
+  $effect(() => {
+    if (forbidden || error || (range === 'custom' && dateWindow === null)) {
+      lastHistoryStatusKey = 'suppressed';
+      return;
+    }
+    const nextKey = loading
+      ? 'loading'
+      : `ready:${summaries.length}:${totalEvents}:${problemCount}:${problemsOnly}:${anythingInWindow}`;
+    if (nextKey === lastHistoryStatusKey) return;
+    const isFirstRender = lastHistoryStatusKey === null;
+    lastHistoryStatusKey = nextKey;
+    if (loading) {
+      liveAnnouncer.announce('Loading history…', {
+        politeness: 'polite',
+        channel: 'history-status'
+      });
+    } else if (!isFirstRender) {
+      liveAnnouncer.announce(
+        historySummaryAnnouncement({
+          count: summaries.length,
+          totalEvents,
+          problemCount,
+          problemsOnly,
+          anythingInWindow
+        }),
+        {
+          politeness: 'polite',
+          channel: 'history-status'
+        }
+      );
+    }
   });
 
   const rangeItems = HISTORY_RANGES.map((r) => ({ value: r.key, label: r.label }));
@@ -262,7 +280,7 @@
   // picker), while the fill it draws stays iOS's 36pt compact-picker pill: the pill is the label's
   // ::before, inset 4px top and bottom, and the input over it is transparent.
   const DATE_TARGET =
-    'relative -my-2 flex h-11 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:rounded-lg before:bg-muted has-[input:focus-visible]:before:ring-3 before:ring-ring/50';
+    'relative -my-2 flex h-11 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:rounded-lg before:bg-muted has-[input:focus-visible]:before:outline-2 has-[input:focus-visible]:before:outline-offset-2 has-[input:focus-visible]:before:outline-ring';
   const DATE_FIELD = 'relative h-11 bg-transparent px-2.5 text-base focus-visible:outline-hidden';
 
   // An in-row text link (track, album, artist): 44pt tall on touch via a pseudo-element.
@@ -281,7 +299,7 @@
       bind:value={customFrom}
       max={customTo || today}
       aria-label="From date"
-      class="bg-input text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full px-3 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3"
     />
     <span class="text-muted-foreground text-nav-xs shrink-0" aria-hidden="true">→</span>
     <input
@@ -290,7 +308,7 @@
       min={customFrom || undefined}
       max={today}
       aria-label="To date"
-      class="bg-input text-nav-sm focus-visible:ring-ring/50 h-8 shrink-0 rounded-full px-3 focus-visible:ring-3 focus-visible:outline-hidden"
+      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3"
     />
   {/if}
   <span class="bg-separator mx-1 h-5 w-px shrink-0" aria-hidden="true"></span>
@@ -331,7 +349,7 @@
 {/snippet}
 
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
-  <ScrollArea class="min-h-0 flex-1">
+  <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:calc(10px_+_18px_*_var(--mh-dt,1))]">
     <!-- No filters for an account the feed refuses: there is nothing for them to narrow. -->
     <PageToolbarV2
       title="History"
@@ -370,24 +388,12 @@
           'This page shows everything MusicHoarder has done to a library — the account you are signed in with does not own one.'
         )}
       {:else if error}
-        <GroupedList.Section>
-          <GroupedList.Row
-            icon={TriangleAlert}
-            iconClass="bg-destructive/12 text-destructive-text"
-            label="Couldn't load history"
-            sublabel={error}
-          >
-            {#snippet trailing()}
-              <Button
-                variant="ghost"
-                class="text-primary hover:text-primary h-11 md:h-8"
-                onclick={() => void load()}
-              >
-                Retry
-              </Button>
-            {/snippet}
-          </GroupedList.Row>
-        </GroupedList.Section>
+        <LoadErrorState
+          title="Couldn't load history"
+          detail={error}
+          onRetry={load}
+          retrying={loading}
+        />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
           {@render message('Pick a start and end date')}
@@ -591,7 +597,7 @@
 
     <div class="flex flex-col gap-6 pt-2">
       <div class="px-4">
-        <SegmentedControl items={rangeItems} bind:value={range} label="Range" />
+        <SegmentedControl items={rangeItems} bind:value={range} label="Range" role="radiogroup" />
       </div>
 
       {#if range === 'custom'}

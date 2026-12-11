@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, isAdmin, isDemo } from './capabilities';
+import { can, canRequestMusic, isAdmin, isDemo } from './capabilities';
 import type { Capability } from './session-types';
 
 const CAPABILITIES: Capability[] = [
@@ -61,5 +61,25 @@ describe('can() over every audience × capability', () => {
       expect(isAdmin(user)).toBe(user.isAdmin ?? user.role === 'Admin');
       expect(isDemo(user)).toBe(user.role === 'Demo');
     }
+  });
+});
+
+describe('canRequestMusic() over every audience', () => {
+  it('is never true for the demo or for no account, always true for an admin, else exactly DownloadMusic', () => {
+    const wrong: string[] = [];
+    for (const user of AUDIENCES) {
+      const expected = !!user && !isDemo(user) && (isAdmin(user) || can(user, 'DownloadMusic'));
+      if (canRequestMusic(user) !== expected) wrong.push(JSON.stringify(user));
+    }
+    expect(wrong).toEqual([]);
+    expect(canRequestMusic(null)).toBe(false);
+    expect(canRequestMusic({ role: 'Demo', isAdmin: false, capabilities: ['DownloadMusic'] })).toBe(
+      false
+    );
+    expect(canRequestMusic({ role: 'Member', isAdmin: false, capabilities: [] })).toBe(false);
+    expect(
+      canRequestMusic({ role: 'Member', isAdmin: false, capabilities: ['DownloadMusic'] })
+    ).toBe(true);
+    expect(canRequestMusic({ role: 'Admin', isAdmin: true, capabilities: [] })).toBe(true);
   });
 });

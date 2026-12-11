@@ -17,8 +17,8 @@ updates:
       include:
         - '*'
     commit-message:
-      prefix: 'fix(deps)'
-      prefix-development: 'chore(deps)'
+      prefix: 'fix'
+      prefix-development: 'chore'
       include: 'scope'
     # @sveltejs/adapter-node 5.5.5 ONLY is broken: that release bundled the
     # request handler into a nested build/server/chunks/*.js instead of
@@ -85,7 +85,7 @@ updates:
     cooldown:
       default-days: 5
     commit-message:
-      prefix: 'chore(ci)'
+      prefix: 'chore'
       include: 'scope'
     # All github-actions bumps land in one weekly PR. Actions versions
     # don't tend to break things subtly, and this ecosystem doesn't drive
@@ -115,7 +115,7 @@ updates:
     # via semver tags — it ships via the docker-publish workflow's
     # sha-tagged GHCR images, so the prefix is purely informational.
     commit-message:
-      prefix: 'chore(deps)'
+      prefix: 'chore'
       include: 'scope'
     groups:
       nuget-deps:
@@ -125,3 +125,194 @@ updates:
     labels:
       - 'dependencies'
       - 'nuget'
+
+  # Tracks FROM base images in Dockerfile and Dockerfile.api-base. Binary tool
+  # pins (yt-dlp, deno) are handled separately by .github/workflows/tool-pins.yml.
+  - package-ecosystem: 'docker'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      docker-root-images:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'docker'
+
+  - package-ecosystem: 'docker'
+    directory: '/frontend'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      docker-frontend-images:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'docker'
+
+  - package-ecosystem: 'docker'
+    directory: '/sidecars/spotiflac'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      docker-spotiflac-images:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'docker'
+
+  - package-ecosystem: 'pip'
+    directory: '/sidecars/spotiflac'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    # `mornye` ships frequently and must be bumped deliberately after live-testing
+    # against the extension registry and downloads (see sidecars/spotiflac/requirements.txt).
+    ignore:
+      - dependency-name: 'mornye'
+    groups:
+      spotiflac-python-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'python'
+
+  - package-ecosystem: 'bun'
+    directory: '/mobile'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      # Capacitor's core, CLI and platform packages ship together and must share a version, so every
+      # update to them, majors included, arrives as one PR. Listed first: a dependency joins the
+      # first group that matches it.
+      capacitor:
+        patterns:
+          - '@capacitor/*'
+      mobile-bun-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'bun'
+
+  - package-ecosystem: 'bun'
+    directory: '/perf'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      perf-bun-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'bun'
+
+  - package-ecosystem: 'gradle'
+    directory: '/mobile/android'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      android-gradle-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'gradle'
+
+  # Majors (including androidx.media3, which follows Capacitor's compileSdk)
+  # stay ungrouped and are never auto-merged so they receive manual review.
+  - package-ecosystem: 'gradle'
+    directory: '/mobile/plugin/android'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      android-plugin-gradle-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'gradle'

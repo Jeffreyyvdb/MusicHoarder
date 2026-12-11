@@ -1,14 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import {
-    Bell,
-    BellOff,
-    MessageCircle,
-    SquarePen,
-    TriangleAlert,
-    UserRound
-  } from '@lucide/svelte';
+  import { Bell, BellOff, MessageCircle, SquarePen, UserRound } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -16,6 +9,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import {
     listAccounts,
@@ -24,12 +18,22 @@
     startChatConversation,
     type ChatPerson
   } from '#lib/api-client.ts';
+  import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { disablePush, pushState, type PushState } from '#lib/push/web-push.ts';
+  import { isNativeShell } from '#lib/native/shell.ts';
+  import {
+    clearPushAskDismissed,
+    disablePush,
+    enablePush,
+    pushState,
+    pushUnblockHint,
+    type PushState
+  } from '#lib/push/web-push.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { runMutation } from '#lib/ui-feedback.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
   import ChatThread from './ChatThread.svelte';
@@ -63,6 +67,7 @@
     const wanted = forAccount;
     otherAccount = null;
     if (!wanted || !user || wanted === user.id) return;
+    // eslint-disable-next-line local/no-silent-fetch-catch -- best-effort lookup for optional account-switch banner
     void listAccounts()
       .then((accounts) => {
         const match = accounts.find((a) => a.userId === wanted && !a.isActive);
@@ -72,16 +77,56 @@
   });
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────
+  const unblockHint = pushUnblockHint(isNativeShell());
   let push = $state<PushState | null>(null);
+  let pushWorking = $state(false);
   $effect(() => {
-    if (user && !demo) void pushState(user.id).then((s) => (push = s));
+    if (!user || demo) {
+      push = null;
+      return;
+    }
+    let cancelled = false;
+    void pushState(user.id).then((s) => {
+      if (!cancelled) push = s;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
+
+  async function turnOnNotifications() {
+    if (!user || pushWorking) return;
+    const userId = user.id;
+    pushWorking = true;
+    try {
+      // Called directly inside the menu click handler so iOS Safari accepts the user gesture.
+      const next = await enablePush(userId);
+      push = next;
+      if (next === 'on') {
+        clearPushAskDismissed(userId);
+        toast.success('Notifications are on');
+      } else if (next === 'denied') {
+        toast.error(`Notifications are blocked. ${unblockHint}`);
+      } else if (next === 'unavailable') {
+        toast.error('Notifications are turned off.');
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not turn on notifications.');
+    } finally {
+      pushWorking = false;
+    }
+  }
 
   async function turnOffNotifications() {
     if (!user) return;
-    await disablePush(user.id);
-    push = 'off';
-    toast.success('Notifications are off on this device');
+    const userId = user.id;
+    await runMutation(() => disablePush(userId), {
+      fallbackError: 'Could not turn off notifications.',
+      onSuccess: () => {
+        push = 'off';
+        toast.success('Notifications are off on this device');
+      }
+    });
   }
 
   async function testNotification() {
@@ -96,16 +141,13 @@
 
   // ── New message ────────────────────────────────────────────────────────────────────────────
   let pickerOpen = $state(false);
-  let people = $state<ChatPerson[]>([]);
-  let peopleLoading = $state(false);
+  const peopleResource = createAsyncResource(() => fetchChatPeople(), {
+    fallbackError: 'Could not load people.'
+  });
 
   function newMessage() {
     pickerOpen = true;
-    peopleLoading = true;
-    fetchChatPeople()
-      .then((list) => (people = list))
-      .catch(() => (people = []))
-      .finally(() => (peopleLoading = false));
+    void peopleResource.load();
   }
 
   async function startWith(person: ChatPerson) {
@@ -127,24 +169,33 @@
   const showThread = $derived(conversationId != null);
 </script>
 
+{#snippet moreMenu()}
+  {#if push === 'on'}
+    <DropdownMenu.Item onSelect={testNotification}>
+      <Bell /> Send a test notification
+    </DropdownMenu.Item>
+    <DropdownMenu.Item onSelect={turnOffNotifications}>
+      <BellOff /> Turn off notifications here
+    </DropdownMenu.Item>
+  {:else if push === 'off'}
+    <DropdownMenu.Item onSelect={turnOnNotifications} disabled={pushWorking}>
+      <Bell /> Turn on notifications here
+    </DropdownMenu.Item>
+  {/if}
+{/snippet}
+
 {#snippet list()}
   <div class="min-h-0 flex-1 overflow-y-auto pb-(--mh-content-pad)">
-    <PageToolbarV2 title="Chats" meta={headerMeta}>
+    <PageToolbarV2
+      title="Chats"
+      meta={headerMeta}
+      more={!demo && (push === 'on' || push === 'off') ? moreMenu : undefined}
+    >
       {#snippet actions()}
         {#if !demo}
           <Button variant="ghost" size="icon" aria-label="New message" onclick={newMessage}>
             <SquarePen aria-hidden="true" />
           </Button>
-        {/if}
-      {/snippet}
-      {#snippet more()}
-        {#if !demo && push === 'on'}
-          <DropdownMenu.Item onSelect={testNotification}>
-            <Bell /> Send a test notification
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={turnOffNotifications}>
-            <BellOff /> Turn off notifications here
-          </DropdownMenu.Item>
         {/if}
       {/snippet}
     </PageToolbarV2>
@@ -175,7 +226,7 @@
         {/if}
 
         {#if user}
-          <NotificationsRow userId={user.id} onchange={(s) => (push = s)} />
+          <NotificationsRow userId={user.id} status={push} onchange={(s) => (push = s)} />
         {/if}
 
         {#if !chatStore.loaded}
@@ -191,10 +242,11 @@
             {/each}
           </div>
         {:else if chatStore.failed && conversations.length === 0}
-          <EmptyState
-            icon={TriangleAlert}
+          <LoadErrorState
+            variant="empty"
             title="Couldn’t load your chats"
-            action={{ label: 'Try again', onclick: () => void chatStore.refresh() }}
+            retryLabel="Try again"
+            onRetry={() => chatStore.refresh()}
           />
         {:else if conversations.length === 0}
           <EmptyState
@@ -214,7 +266,7 @@
                   aria-current={selected ? 'page' : undefined}
                   class={cn(
                     'focus-visible:ring-ring flex items-center gap-3 px-4 py-2.5 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:rounded-xl md:px-3',
-                    selected ? 'bg-secondary' : 'hover:bg-secondary/0 md:hover:bg-accent'
+                    selected ? 'bg-secondary' : 'md:hover:bg-accent'
                   )}
                 >
                   <ChatAvatar person={conversation.members[0]} size={compact ? 52 : 44} />
@@ -303,6 +355,13 @@
     <BottomSheet.Action onclick={() => (pickerOpen = false)}>Cancel</BottomSheet.Action>
   {/snippet}
   <div class="pb-6 md:px-4">
-    <PeoplePicker {people} loading={peopleLoading} onpick={startWith} />
+    <PeoplePicker
+      people={peopleResource.data ?? []}
+      loading={peopleResource.isLoading && !peopleResource.isRetrying}
+      error={peopleResource.error}
+      retrying={peopleResource.isRetrying}
+      onretry={() => void peopleResource.retry()}
+      onpick={startWith}
+    />
   </div>
 </BottomSheet.Root>

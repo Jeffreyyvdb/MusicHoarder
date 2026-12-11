@@ -156,7 +156,8 @@ describe('shared cuts', () => {
     fetchSongs.mockResolvedValue([
       // A duo credited as one album artist: the Artists grid lists its members, not "A & B".
       song(1, { ...local, artist: 'A & B', albumArtist: 'A & B', artists: 'A;B' }),
-      song(2, { ...local, artist: 'A' }),
+      // Hearted: the Favourites figure counts it.
+      song(2, { ...local, artist: 'A', likedAtUtc: '2026-01-01T00:00:00Z' }),
       // A featured-only guest never leads a release, so the grid leaves them out.
       song(3, { ...local, artist: 'Nina', artists: 'Nina;Guest' }),
       // The same lead in other capitals is one artist.
@@ -182,10 +183,11 @@ describe('shared cuts', () => {
     expect(store.leadArtistGroups.map((g) => g.label)).toEqual(['A', 'Nina', 'Zed']);
     expect(store.libraryCounts).toEqual({
       tracks: store.trackListSongs.length,
+      favourites: store.trackListSongs.filter((s) => s.likedAtUtc).length,
       albums: store.albums.length,
       artists: store.leadArtistGroups.length
     });
-    expect(store.libraryCounts).toEqual({ tracks: 4, albums: 2, artists: 3 });
+    expect(store.libraryCounts).toEqual({ tracks: 4, favourites: 1, albums: 2, artists: 3 });
 
     // The rule the sidebar used to apply on its own (distinct album-artist strings over built
     // songs) said 4 here — "A & B" counted as an artist the grid does not list.
@@ -305,13 +307,15 @@ describe('a play', () => {
     });
   });
 
-  it('survives a like, which does replace the row', async () => {
+  it('survives a like without replacing the row', async () => {
     likeSong.mockResolvedValue({ likedAtUtc: '2026-09-24T10:00:00Z' });
     const store = await loaded([row(1, { playCount: 4 })]);
+    const rows = store.songs;
     store.notePlayed(1);
     vi.advanceTimersByTime(1000);
     await store.toggleLike(1);
-    expect(store.songs[0].likedAtUtc).toBe('2026-09-24T10:00:00Z');
+    expect(store.songs).toBe(rows);
+    expect(store.likedAtOf(store.songs[0])).toBe('2026-09-24T10:00:00Z');
     expect(store.playStatsOf(store.songs[0]).playCount).toBe(5);
   });
 
@@ -636,8 +640,8 @@ describe('revalidating against the server', () => {
     expect(store.songs).toBe(songs);
   });
 
-  it('asks again when a like landed while "unchanged" was on its way', async () => {
-    const { store } = await loadedStore();
+  it('keeps the songs validator and local like override when "unchanged" lands after a like', async () => {
+    const { store, songs } = await loadedStore();
     let answer: (v: unknown) => void = () => {};
     fetchSongsIfChanged.mockReturnValueOnce(new Promise((r) => (answer = r)));
     fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
@@ -645,14 +649,12 @@ describe('revalidating against the server', () => {
 
     likeSong.mockResolvedValue({ likedAtUtc: '2026-09-24T10:00:00Z' });
     await store.toggleLike(2);
-    const sentAgain = [song(1), song(2, { likedAtUtc: '2026-09-24T10:00:00Z' })];
-    fetchSongsIfChanged.mockResolvedValueOnce(rows(sentAgain, 's2'));
-    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a2'));
     answer(unchanged('s1'));
     await refresh;
 
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith(null);
-    expect(store.songs).toBe(sentAgain);
+    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
+    expect(store.songs).toBe(songs);
+    expect(store.likedAtOf(store.songs[1])).toBe('2026-09-24T10:00:00Z');
   });
 
   it('asks again when another load replaced the rows while "unchanged" was on its way', async () => {
@@ -727,5 +729,124 @@ describe('revalidating against the server', () => {
     store.ensureDetailAlbums();
     expect(fetchAlbumsIfChanged).toHaveBeenLastCalledWith({ builtOnly: false, merge: false }, null);
     await flush();
+  });
+});
+
+describe('like overrides sidecar', () => {
+  const song = (id: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    fileName: `${id}.mp3`,
+    sourcePath: `/src/${id}.mp3`,
+    fileSizeBytes: 1,
+    title: `Song ${id}`,
+    album: 'Album',
+    artist: 'Nina',
+    isBuilt: true,
+    originKind: 'Scanned',
+    ...extra
+  });
+  const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
+  const unchanged = (etag: string) => ({ notModified: true as const, etag });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps songs, songsById, builtSongs, albums, trackListSongs, leadArtistGroups, and enrichmentStatusCounts references stable on a standard track like', async () => {
+    fetchSongsIfChanged.mockResolvedValueOnce(rows([song(1), song(2)], 's1'));
+    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
+    const store = await freshStore();
+    const release = store.retainViews();
+    await store.loadSongs();
+    await flush();
+
+    const beforeSongs = store.songs;
+    const beforeSongsById = store.songsById;
+    const beforeBuiltSongs = store.builtSongs;
+    const beforeAlbums = store.albums;
+    const beforeTrackListSongs = store.trackListSongs;
+    const beforeLeadArtistGroups = store.leadArtistGroups;
+    const beforeEnrichmentStatusCounts = store.enrichmentStatusCounts;
+
+    likeSong.mockResolvedValueOnce({ likedAtUtc: '2026-09-24T10:00:00Z' });
+    await store.toggleLike(1);
+    await flush();
+
+    expect(store.likedAtOf(store.songs[0])).toBe('2026-09-24T10:00:00Z');
+    expect(store.libraryCounts?.favourites).toBe(1);
+    expect(store.songs).toBe(beforeSongs);
+    expect(store.songsById).toBe(beforeSongsById);
+    expect(store.builtSongs).toBe(beforeBuiltSongs);
+    expect(store.albums).toBe(beforeAlbums);
+    expect(store.trackListSongs).toBe(beforeTrackListSongs);
+    expect(store.leadArtistGroups).toBe(beforeLeadArtistGroups);
+    expect(store.enrichmentStatusCounts).toBe(beforeEnrichmentStatusCounts);
+    release();
+  });
+
+  it('adds a liked AlbumFill track to trackListSongs, increments libraryCounts.favourites, and invokes refreshAlbums', async () => {
+    fetchSongsIfChanged.mockResolvedValueOnce(
+      rows(
+        [
+          song(1),
+          song(2, {
+            originKind: 'Downloaded',
+            originSource: 'AlbumCompletion',
+            acquisitionIntent: 'AlbumFill'
+          })
+        ],
+        's1'
+      )
+    );
+    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
+    const store = await freshStore();
+    const release = store.retainViews();
+    await store.loadSongs();
+    await flush();
+
+    expect(store.trackListSongs.map((s) => s.id)).toEqual([1]);
+    expect(store.libraryCounts?.favourites).toBe(0);
+
+    const beforeSongs = store.songs;
+    const beforeBuiltSongs = store.builtSongs;
+    const beforeLeadArtistGroups = store.leadArtistGroups;
+
+    likeSong.mockResolvedValueOnce({ likedAtUtc: '2026-09-24T10:00:00Z' });
+    fetchAlbums.mockResolvedValueOnce([{ key: 'a-updated' }]);
+    await store.toggleLike(2);
+    await flush();
+
+    expect(store.likedAtOf(store.songs[1])).toBe('2026-09-24T10:00:00Z');
+    expect(store.trackListSongs.map((s) => s.id)).toEqual([1, 2]);
+    expect(store.libraryCounts?.favourites).toBe(1);
+    expect(fetchAlbums).toHaveBeenCalledOnce();
+    expect(store.albums).toEqual([{ key: 'a-updated' }]);
+    // Unrelated full-library indexes stay cached.
+    expect(store.songs).toBe(beforeSongs);
+    expect(store.builtSongs).toBe(beforeBuiltSongs);
+    expect(store.leadArtistGroups).toBe(beforeLeadArtistGroups);
+    release();
+  });
+
+  it('reverts likedAtOf and preserves songsEtag for the next revalidate when toggleLike is rejected', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-24T10:00:00Z'));
+    const initial = [song(1), song(2)];
+    fetchSongsIfChanged.mockResolvedValueOnce(rows(initial, 's1'));
+    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
+    const store = await freshStore();
+    await store.loadSongs();
+
+    likeSong.mockRejectedValueOnce(new Error('demo read-only'));
+    await expect(store.toggleLike(1)).rejects.toThrow('demo read-only');
+    expect(store.likedAtOf(store.songs[0])).toBeNull();
+
+    // Advance past REVALIDATE_AFTER_MS and confirm songsEtag is still sent and 304 keeps rows.
+    vi.setSystemTime(new Date('2026-09-24T10:00:31Z'));
+    fetchSongsIfChanged.mockResolvedValueOnce(unchanged('s1'));
+    fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
+    store.revalidate();
+    await flush();
+
+    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
+    expect(store.songs).toBe(initial);
   });
 });

@@ -36,28 +36,20 @@
   {:else}
     <div class="bg-card grid gap-4 rounded-xl p-5 lg:grid-cols-[280px_1fr]">
       <div class="flex flex-col gap-1.5">
-        <div class="text-[12px] font-semibold">Algorithm patterns</div>
-        <div class="text-[13.5px] leading-snug font-medium">
-          The {top.length} most common issues across the graded library — fix these patterns to lift the
-          most tracks at once.
-        </div>
-        <div class="text-muted-foreground text-[11px] leading-relaxed">
-          Each pattern is an issue the AI grader flagged most often. Open one to see every track it
-          affects.
+        <div class="text-[12px] font-semibold">Most common issues</div>
+        <div class="text-muted-foreground text-[13px] leading-snug">
+          The {top.length} issues the AI grader flagged most often — open one to see every track it affects.
         </div>
       </div>
       <div class="flex flex-col gap-1.5">
-        {#each top as ins, i (ins.code)}
+        {#each top as ins (ins.code)}
           <!-- The grader's raw code is the hover title, not a second label. -->
           <button
             type="button"
             title={ins.code}
             onclick={() => onSelectIssue?.(ins.code)}
-            class="bg-muted hover:bg-secondary-hover focus-visible:ring-ring/50 grid grid-cols-[24px_1fr] items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors focus-visible:ring-3 focus-visible:outline-hidden active:scale-[0.99]"
+            class="bg-muted hover:bg-secondary-hover focus-ring block rounded-lg px-3 py-2 text-left transition-colors active:scale-[0.99]"
           >
-            <span class="text-muted-foreground text-[12px] font-semibold tabular-nums"
-              >{String(i + 1).padStart(2, '0')}</span
-            >
             <div class="min-w-0">
               <div class="truncate text-[12.5px] font-medium">{issueLabel(ins.code)}</div>
               <div class="text-muted-foreground text-[11px]">

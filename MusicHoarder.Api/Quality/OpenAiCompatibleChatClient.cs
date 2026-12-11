@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Quality;
 
@@ -13,7 +14,8 @@ namespace MusicHoarder.Api.Quality;
 public class OpenAiCompatibleChatClient(
     HttpClient httpClient,
     IOptionsMonitor<QualityGradingOptions> options,
-    ILogger<OpenAiCompatibleChatClient> logger) : IChatCompletionClient
+    ILogger<OpenAiCompatibleChatClient> logger,
+    IProviderRegistry? providerRegistry = null) : IChatCompletionClient
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -23,11 +25,23 @@ public class OpenAiCompatibleChatClient(
 
     public bool IsConfigured => options.CurrentValue.IsConfigured;
 
+    public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
+        IsAvailableForAsync(options.CurrentValue, ct);
+
+    public async Task<bool> IsAvailableForAsync(QualityGradingOptions opts, CancellationToken ct = default)
+    {
+        if (!opts.HasCredentials)
+            return false;
+        return providerRegistry is null
+            ? opts.Enabled
+            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.AiGradingChat, ct).ConfigureAwait(false);
+    }
+
     public async Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default)
     {
-        var opts = options.CurrentValue;
-        if (!opts.IsConfigured)
-            throw new InvalidOperationException("Quality grading is not configured (missing BaseUrl/ApiKey).");
+        var opts = request.Options ?? options.CurrentValue;
+        if (!await IsAvailableForAsync(opts, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Quality grading is disabled or not configured (missing BaseUrl/ApiKey).");
 
         var url = $"{opts.BaseUrl.TrimEnd('/')}/chat/completions";
         var payload = new ChatRequestBody(

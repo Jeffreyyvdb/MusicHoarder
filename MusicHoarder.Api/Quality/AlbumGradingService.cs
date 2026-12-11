@@ -1,9 +1,6 @@
-using System.Diagnostics;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality.Jev;
@@ -20,8 +17,6 @@ public sealed class AlbumGradingService(
     ILogger<AlbumGradingService> logger,
     IGraderTrialRecorder? trialRecorder = null) : IAlbumGradingService
 {
-    private static readonly JsonSerializerOptions CompactJson = new(JsonSerializerDefaults.Web);
-
     public async Task<GradeAlbumResult> GradeAlbumAsync(int canonicalAlbumId, bool force = false, CancellationToken ct = default)
     {
         var opts = options.CurrentValue;
@@ -42,80 +37,46 @@ public sealed class AlbumGradingService(
         var latestVerdicts = await LoadLatestSongVerdictsAsync(db, ownedSongs, ct);
 
         var dossier = dossierFactory.Build(album, ownedSongs, latestVerdicts, enricherOptions.Value.IdentityTitleThreshold);
-        var fingerprint = DossierFingerprint.Of(dossier);
 
-        var latest = await db.CanonicalAlbumQualityGrades
-            .IgnoreQueryFilters()
-            .Where(g => g.CanonicalAlbumId == canonicalAlbumId && g.OwnerUserId == owner)
-            .OrderByDescending(g => g.GradedAtUtc)
-            .FirstOrDefaultAsync(ct);
-
-        // A blank grade (an empty reply stored as "ungradeable") is never reused: it judged nothing.
-        if (!force
-            && latest is not null
-            && !latest.IsBlank()
-            && latest.InputFingerprint == fingerprint
-            && latest.Model == opts.Model
-            && latest.PromptVersion == AlbumGradingPrompt.Version)
-        {
-            return new GradeAlbumResult(GradeOutcome.Skipped, latest);
-        }
-
-        if (!chatClient.IsConfigured)
-            return new GradeAlbumResult(GradeOutcome.NotConfigured, latest);
-
-        GradingResult parsed;
-        string rawContent;
-        var stats = new GradingCallStats();
-        var sw = Stopwatch.StartNew();
-        try
-        {
-            (parsed, rawContent) = await GradingCompletion.RequestGradeAsync(
-                chatClient, AlbumGradingPrompt.BuildMessages(dossier), opts, logger, ct, stats);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Album grading failed for canonical album {AlbumId}", canonicalAlbumId);
-            var code = GradingErrorCode.Of(ex);
-            await RecordTrialAsync(GraderTrialRows.Incumbent(
-                GraderSubjectKind.Album, album.Id, owner, opts.Model, AlbumGradingPrompt.Version, fingerprint,
-                null, stats, (int)Math.Min(int.MaxValue, sw.ElapsedMilliseconds), code, ex.Message), ct);
-            return new GradeAlbumResult(GradeOutcome.Failed, latest, ex.Message, code);
-        }
-        sw.Stop();
-
-        var grade = new CanonicalAlbumQualityGrade
-        {
-            CanonicalAlbumId = album.Id,
-            OwnerUserId = owner,
-            Score = parsed.Score,
-            Verdict = parsed.Verdict,
-            Summary = parsed.Summary,
-            IssuesJson = parsed.Issues.Count > 0 ? JsonSerializer.Serialize(parsed.Issues, CompactJson) : null,
-            Model = opts.Model,
-            PromptVersion = AlbumGradingPrompt.Version,
-            InputFingerprint = fingerprint,
-            OwnedTrackCount = ownedSongs.Count,
-            CanonicalTrackCount = album.Tracks.Count,
-            DurationMs = (int)Math.Min(int.MaxValue, sw.ElapsedMilliseconds),
-            RawResponseJson = rawContent.Length > BlankGrade.MaxStoredResponseChars
-                ? rawContent[..BlankGrade.MaxStoredResponseChars]
-                : rawContent,
-            GradedAtUtc = DateTime.UtcNow,
-        };
-
-        db.CanonicalAlbumQualityGrades.Add(grade);
-        await db.SaveChangesAsync(ct);
-
-        await RecordTrialAsync(GraderTrialRows.Incumbent(
-            GraderSubjectKind.Album, album.Id, owner, opts.Model, AlbumGradingPrompt.Version, fingerprint,
-            parsed, stats, grade.DurationMs, null, null), ct);
-
-        return new GradeAlbumResult(GradeOutcome.Graded, grade);
+        return await GradingPipeline.ExecuteAsync(
+            db,
+            chatClient,
+            opts,
+            logger,
+            trialRecorder,
+            GraderSubjectKind.Album,
+            album.Id,
+            owner,
+            AlbumGradingPrompt.Version,
+            dossier,
+            force,
+            loadLatestAsync: token => db.CanonicalAlbumQualityGrades
+                .IgnoreQueryFilters()
+                .Where(g => g.CanonicalAlbumId == canonicalAlbumId && g.OwnerUserId == owner)
+                .OrderByDescending(g => g.GradedAtUtc)
+                .FirstOrDefaultAsync(token),
+            inspectLatest: g => new GradingPipeline.ExistingGradeInfo(
+                g.IsBlank(), g.InputFingerprint, g.Model, g.PromptVersion),
+            buildMessages: () => AlbumGradingPrompt.BuildMessages(dossier),
+            createGrade: v => new CanonicalAlbumQualityGrade
+            {
+                CanonicalAlbumId = album.Id,
+                OwnerUserId = owner,
+                Score = v.Parsed.Score,
+                Verdict = v.Parsed.Verdict,
+                Summary = v.Parsed.Summary,
+                IssuesJson = v.IssuesJson,
+                Model = opts.Model,
+                PromptVersion = AlbumGradingPrompt.Version,
+                InputFingerprint = v.InputFingerprint,
+                OwnedTrackCount = ownedSongs.Count,
+                CanonicalTrackCount = album.Tracks.Count,
+                DurationMs = v.DurationMs,
+                RawResponseJson = v.RawResponseJson,
+                GradedAtUtc = v.GradedAtUtc,
+            },
+            createResult: (outcome, grade, error, errorCode) => new GradeAlbumResult(outcome, grade, error, errorCode),
+            ct);
     }
 
     public async Task<AlbumGradingDossier?> BuildDossierAsync(int canonicalAlbumId, CancellationToken ct = default)
@@ -137,25 +98,22 @@ public sealed class AlbumGradingService(
     }
 
     /// <summary>The owner's Matched songs whose normalized (albumArtist??artist, album) identity is this album.</summary>
-    private static async Task<List<OwnedSongForGrading>> LoadOwnedSongsAsync(
-        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album, CancellationToken ct)
-    {
-        var candidates = await db.Songs
+    private static Task<List<OwnedSongForGrading>> LoadOwnedSongsAsync(
+        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album, CancellationToken ct) =>
+        QueryOwnedSongs(db, owner, album).ToListAsync(ct);
+
+    internal static IQueryable<OwnedSongForGrading> QueryOwnedSongs(
+        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album) =>
+        db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.OwnerUserId == owner && s.DeletedAtUtc == null && !s.IsSynthetic
                 && s.EnrichmentStatus == EnrichmentStatus.Matched
-                && s.Album != null && s.Album != "")
-            .Select(s => new { s.Id, s.AlbumArtist, s.Artist, s.Album, s.Title, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId })
-            .ToListAsync(ct);
-
-        return candidates
-            .Where(s => TitleNormalizer.NormalizeForSearch(s.AlbumArtist ?? s.Artist) == album.ArtistKey
-                && TitleNormalizer.NormalizeForSearch(s.Album) == album.AlbumKey)
+                && s.Album != null && s.Album != ""
+                && s.NormalizedArtistKey == album.ArtistKey
+                && s.NormalizedAlbumKey == album.AlbumKey)
             .Select(s => new OwnedSongForGrading(
-                s.Id, s.Title, s.Artist, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId))
-            .ToList();
-    }
+                s.Id, s.Title, s.Artist, s.DiscNumber, s.TrackNumber, s.DurationSeconds, s.MusicBrainzId));
 
     private static async Task<Dictionary<int, SongQualityVerdict>> LoadLatestSongVerdictsAsync(
         MusicHoarderDbContext db, List<OwnedSongForGrading> ownedSongs, CancellationToken ct)
@@ -175,7 +133,4 @@ public sealed class AlbumGradingService(
             .GroupBy(g => g.SongId)
             .ToDictionary(grp => grp.Key, grp => grp.OrderByDescending(x => x.GradedAtUtc).First().Verdict);
     }
-
-    private Task RecordTrialAsync(GraderComparisonRun run, CancellationToken ct) =>
-        trialRecorder?.RecordAsync(run, ct) ?? Task.CompletedTask;
 }

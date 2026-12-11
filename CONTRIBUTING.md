@@ -28,13 +28,16 @@ dotnet user-secrets set "Parameters:source-directory" "/tmp/musichoarder-source"
 dotnet user-secrets set "Parameters:destination-directory" "/tmp/musichoarder-dest" --project MusicHoarder.AppHost
 ```
 
-See `README.md` and `CLAUDE.md` for the full architecture overview and configuration details.
+See `README.md` for the architecture overview and configuration details.
 
 ## Running checks locally
 
 Please make sure these pass before opening a PR — CI runs the same checks.
 
 ```bash
+# Aspire compose drift (verifies generated compose files carry AppHost env keys)
+bash scripts/check-aspire-compose-drift.sh
+
 # API tests (xUnit, in-memory EF provider — no Postgres/Docker required)
 dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
 
@@ -44,6 +47,20 @@ bun run check   # svelte-check + TypeScript
 bun run lint    # oxlint, type-aware
 bun run build   # SvelteKit + adapter-node build
 ```
+
+## Git hooks
+
+Native git hooks live in `.githooks/` and are enabled automatically on your first local `dotnet build` (via `Directory.Build.props`) or `bun install` in `frontend/`, `mobile/`, or `perf/`. To enable them manually:
+
+```bash
+bash scripts/install-git-hooks.sh
+# Equivalent to: git config core.hooksPath .githooks
+```
+
+- **`.githooks/commit-msg`**: checks that your commit subject follows Conventional Commits (matching `.github/workflows/pr-title.yml`), while allowing standard `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits.
+- **`.githooks/pre-push`**: runs fast, path-scoped checks before pushing — `scripts/check-aspire-compose-drift.sh` for AppHost/compose edits, targeted `dotnet build` (with `TreatWarningsAsErrors`) and `dotnet format whitespace` for `.NET` edits, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` edits, `bun run check` for `perf/` and `mobile/` TypeScript edits, `ruff`/`mypy` (when on `PATH`) for Python edits, `shellcheck` (when on `PATH`) for shell scripts, and `scripts/check-action-pinning.sh`, `scripts/check-workflow-permissions.sh`, `scripts/check-workflow-timeouts.sh`, and `actionlint` (when on `PATH`) for GitHub Actions workflow edits.
+
+If you need to bypass a hook temporarily (for example, pushing a WIP branch), pass `--no-verify` to `git commit` or `git push`. CI still runs the full check suite and PR title validation.
 
 ## Commit messages
 
@@ -76,8 +93,8 @@ semantic-release, and your commit subject decides the release bump.
 - **Never commit secrets, credentials, personal data, or local environment paths.**
   See `SECURITY.md`.
 
-`AGENTS.md` has the long-form design notes and conventions, including a frontend
-flex/scrolling gotcha that comes up often.
+Most conventions are enforced by the lint rules in `frontend/oxlint/` and the tests; a failing
+check's message says what the rule is and why.
 
 ## License
 

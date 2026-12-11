@@ -8,6 +8,13 @@
   import { cn } from '#lib/utils.ts';
   import { getArtistImageUrl, type ArtistPortrait, type GroupSummary } from '#lib/api-client.ts';
   import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import {
+    ALL_LETTERS,
+    ARTIST_INDEX_LETTERS as INDEX,
+    artistIndexValueText,
+    firstArtistLetter as firstLetter,
+    resolveSliderKeyIndex
+  } from './artist-index-slider.ts';
 
   // Two presentations of one list. A phone gets the iOS indexed list (Contacts, Music's Artists):
   // round portraits, sticky letter headers, and a vertical A–Z index down the trailing edge that
@@ -53,15 +60,6 @@
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
 
-  const ALL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-  /** The phone index: A–Z, then "#" for names that start with anything else (iOS puts it last). */
-  const INDEX = [...ALL_LETTERS, '#'];
-
-  function firstLetter(label: string): string {
-    const c = label.trim()[0]?.toUpperCase() ?? '';
-    return /[A-Z]/.test(c) ? c : '#';
-  }
-
   const presentLetters = $derived.by(() => {
     const set = new Set<string>();
     for (const g of groups) set.add(firstLetter(g.label));
@@ -84,30 +82,45 @@
   );
   const showIndex = $derived(compact && groups.length >= PHONE_INDEX_THRESHOLD);
 
+  const sectionLetters = $derived(sections.map((s) => s.letter));
   const sectionEls: Record<string, HTMLElement | undefined> = {};
-  const indexButtons: Record<string, HTMLButtonElement | undefined> = {};
+  const indexMarkers: Record<string, HTMLSpanElement | undefined> = {};
+  let activeLetter = $state<string | null>(null);
   let lastJump: string | null = null;
+
+  const activeSectionIndex = $derived.by(() => {
+    if (sectionLetters.length === 0) return 0;
+    if (activeLetter !== null) {
+      const idx = sectionLetters.indexOf(activeLetter);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
+  const activeSectionLetter = $derived(sectionLetters[activeSectionIndex] ?? null);
+  const activeSectionValueText = $derived(artistIndexValueText(activeSectionLetter));
 
   function jump(l: string) {
     if (!presentLetters.has(l)) return;
+    activeLetter = l;
     lastJump = l;
     // The section (not its sticky header, whose box moves while it is stuck) carries a
     // scroll-margin of the nav bar's height, so the letter lands just under the bar.
     sectionEls[l]?.scrollIntoView({ block: 'start' });
   }
 
-  // Scrubbing: drag a finger down the index and the list follows, the way the iOS index does. The
-  // letter under the finger is found from the buttons' own boxes (the column is centred, so they
-  // don't fill it evenly). Absent letters are inert — the list stays where it was.
+  // Spatial slider scrubbing: tap or drag down the index and the list follows, the way the iOS
+  // index does. The letter under the pointer is found from the markers' own boxes (the column is
+  // centred, so they don't fill it evenly). Absent letters are inert — the list stays where it was.
   let scrubbing = false;
   function letterAt(y: number): string | null {
     for (const l of INDEX) {
-      const r = indexButtons[l]?.getBoundingClientRect();
-      if (r && y >= r.top && y < r.bottom) return l;
+      const r = indexMarkers[l]?.getBoundingClientRect();
+      if (r && y >= r.top && y <= r.bottom) return l;
     }
     return null;
   }
   function onIndexDown(e: PointerEvent) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     scrubbing = true;
     lastJump = null;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -121,6 +134,17 @@
   }
   function onIndexUp() {
     scrubbing = false;
+  }
+  function onIndexKeydown(e: KeyboardEvent) {
+    const nextIndex = resolveSliderKeyIndex(sectionLetters, activeSectionIndex, e.key, {
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey
+    });
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const targetLetter = sectionLetters[nextIndex];
+    if (targetLetter) jump(targetLetter);
   }
 
   // ── windowing ──────────────────────────────────────────────────────────────
@@ -229,7 +253,6 @@
                       fallbackUrl={group.coverUrl}
                       size={44}
                       corner={22}
-                      caption={false}
                       dprCap={3}
                       class="shrink-0"
                     />
@@ -252,36 +275,45 @@
     </div>
 
     {#if showIndex && !indexSuppressed}
-      <!-- The index: fixed to the trailing edge between the nav bar and the tab bar, a 44pt-wide
-           hit column. touch-none so a scrub moves the list rather than the page. -->
-      <nav
+      <!-- The index: a single vertical spatial slider fixed to the trailing edge between the nav
+           bar and the tab bar (44pt-wide hit column). Visual letter markers are non-interactive
+           aria-hidden spans so no undersized nested targets exist (WCAG 2.2 SC 2.5.8). -->
+      <div
+        role="slider"
+        tabindex="0"
+        aria-orientation="vertical"
         aria-label="Artist index"
-        class="fixed top-[calc(env(safe-area-inset-top)+56px)] right-[max(0px,env(safe-area-inset-right))] bottom-(--mh-content-pad) z-10 flex w-11 touch-none flex-col items-center justify-center select-none"
+        aria-valuemin={0}
+        aria-valuemax={Math.max(0, sectionLetters.length - 1)}
+        aria-valuenow={activeSectionIndex}
+        aria-valuetext={activeSectionValueText}
+        class="focus-visible:ring-ring fixed top-[calc(env(safe-area-inset-top)+56px)] right-[max(0px,env(safe-area-inset-right))] bottom-(--mh-content-pad) z-10 flex w-11 touch-none flex-col items-center justify-center rounded-md select-none focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
         onpointerdown={onIndexDown}
         onpointermove={onIndexMove}
         onpointerup={onIndexUp}
         onpointercancel={onIndexUp}
+        onkeydown={onIndexKeydown}
       >
         {#each INDEX as l (l)}
           {@const present = presentLetters.has(l)}
-          <button
-            bind:this={() => indexButtons[l], (el) => (indexButtons[l] = el)}
-            type="button"
-            tabindex={present ? 0 : -1}
-            aria-disabled={!present || undefined}
-            aria-label={l === '#' ? 'Jump to other names' : `Jump to ${l}`}
-            onclick={() => jump(l)}
+          {@const active = activeSectionLetter === l}
+          <span
+            bind:this={() => indexMarkers[l], (el) => (indexMarkers[l] = el)}
+            aria-hidden="true"
+            data-index-letter={l}
+            data-active={active || undefined}
             class={cn(
               // 16pt a letter (the iOS index pitch), shrinking evenly on a short screen. Centred in
               // the column, the run of 27 clears the search field on a 393×852 phone.
-              'text-caption-2 flex h-4 min-h-0 w-full shrink items-center justify-center leading-none font-semibold focus-visible:underline focus-visible:outline-hidden',
-              present ? 'text-primary' : 'text-muted-foreground-dim'
+              'text-caption-2 pointer-events-none flex h-4 min-h-0 w-full shrink items-center justify-center leading-none font-semibold',
+              present ? 'text-primary' : 'text-muted-foreground-dim',
+              active && 'font-bold'
             )}
           >
             {l}
-          </button>
+          </span>
         {/each}
-      </nav>
+      </div>
     {/if}
   {/if}
 {:else}
@@ -366,9 +398,8 @@
               fallbackUrl={group.coverUrl}
               size={160}
               corner={80}
-              caption={false}
               interactive
-              class="aspect-square !h-auto !w-full !rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.12)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
+              class="aspect-square h-auto! w-full! rounded-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
             />
           {:else}
             <!-- Not built yet (see `builtKeys`): the link is already a working tile of the right

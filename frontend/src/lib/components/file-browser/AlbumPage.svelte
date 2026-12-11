@@ -33,19 +33,18 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import AlbumTimelineDialog from '#lib/components/file-browser/AlbumTimelineDialog.svelte';
-  import ProvenanceSheet from '#lib/components/file-browser/ProvenanceSheet.svelte';
-  import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
-  import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
+  import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { albumTint, coverTint } from '#lib/album-tint.ts';
   import { buildDisplayRows } from '#lib/album-rows.ts';
   import {
@@ -86,7 +85,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { can, isAdmin } from '#lib/auth/capabilities.ts';
+  import { can, hasReviewQueue, isAdmin } from '#lib/auth/capabilities.ts';
 
   type Props = {
     album: AlbumSummary | null;
@@ -143,6 +142,7 @@
   // The ScrollArea viewport, so we can clamp scrollTop after the list shrinks (see below).
   let scrollViewport = $state<HTMLElement | null>(null);
   // The hero's album title: the nav bar's inline title fades in once it has scrolled under the bar.
+  const PLAY_LABELS = ['Play', 'Pause'] as const;
   let heroTitleEl = $state<HTMLElement | null>(null);
   // What identifies the album we need the detail for. Kept apart from the fetching effect on
   // purpose: `album` is a *fresh object* after every songs-store refresh (the library rebuilds its
@@ -359,6 +359,7 @@
   // Account-to-account sharing (grants) and public links are an owner power; friends/demo get
   // neither (and no ⋯ at all — every item in it is an admin action).
   const isOwner = $derived(isAdmin(page.data.user));
+  const showsReview = $derived(hasReviewQueue(page.data.user));
   const canShareWithPeople = $derived(isOwner && can(page.data.user, 'ManageOwnShares'));
   let shareWithFriendOpen = $state(false);
 
@@ -434,11 +435,9 @@
     };
   });
 
-  /** `H` toggles hiding missing tracks — page-scoped, ignored while typing or with modifiers. */
+  /** `H` toggles hiding missing tracks — page-scoped, guarded by single-key shortcut prefs. */
   function onKeydown(e: KeyboardEvent) {
-    const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!canTriggerCharacterShortcut(e)) return;
     if (e.key.toLowerCase() === 'h' && missingCount > 0) {
       e.preventDefault();
       albumViewPrefs.toggleHideMissing();
@@ -530,8 +529,7 @@
   }
 
   /** The desktop row's glyph shows Play/Pause for its own song, so it is the one that toggles. */
-  function playTrack(s: ApiSong, e: MouseEvent) {
-    e.stopPropagation();
+  function playTrack(s: ApiSong) {
     if (!album) return;
     const queue = tracks.map((t) => toPlayerSong(t, album.artist));
     void playerStore.playSong(
@@ -540,15 +538,6 @@
       tracks.findIndex((t) => t.id === s.id),
       playbackSource
     );
-  }
-
-  /** Desktop rows are role=button; a key press on a control inside them is that control's. */
-  function onRowKeydown(e: KeyboardEvent, s: ApiSong) {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      selectTrack(s);
-    }
   }
 
   function trackBitrateLabel(s: ApiSong): string {
@@ -814,16 +803,20 @@
             size={240}
             corner={10}
             dprCap={3}
-            class="aspect-square !h-auto !w-full !shadow-[0_12px_32px_rgb(0_0_0/0.28)]"
+            class="aspect-square h-auto! w-full! shadow-[0_12px_32px_rgb(0_0_0/0.28)]!"
           />
         </div>
         <div
           class="mt-4 flex w-full min-w-0 flex-1 flex-col items-center md:mt-0 md:w-auto md:items-start"
         >
+          <!-- Clamped: a real album title can run to 400 characters (Fiona Apple's second), which
+               wrapped to sixteen lines and pushed Play off a phone screen. The full title is the
+               tooltip and the nav bar's. -->
           <h2
             bind:this={heroTitleEl}
             data-mh-hero-title=""
-            class="text-title-2 max-w-full text-balance md:text-[28px] md:leading-tight"
+            title={album.title}
+            class="text-title-2 line-clamp-4 max-w-full text-balance [overflow-wrap:anywhere] md:line-clamp-3 md:text-[28px] md:leading-tight"
           >
             {album.title}
           </h2>
@@ -877,12 +870,22 @@
             </div>
           {:else}
             <div class="mt-4 flex gap-2">
-              <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAlbumStart}>
-                {#if playerStore.isPlaying && currentlyPlaying}
-                  <Pause class="size-4" fill="currentColor" /> Pause
-                {:else}
-                  <Play class="size-4" fill="currentColor" /> Play
-                {/if}
+              <!-- As wide as "Pause" from the start, so Shuffle beside it never moves on a press. -->
+              <Button size="sm" class="h-8 rounded-full px-3" onclick={playAlbumStart}>
+                <StableLabel
+                  labels={PLAY_LABELS}
+                  current={playerStore.isPlaying && currentlyPlaying ? 'Pause' : 'Play'}
+                  class="gap-1.5"
+                >
+                  {#snippet item(label)}
+                    {#if label === 'Pause'}
+                      <Pause class="size-4" fill="currentColor" />
+                    {:else}
+                      <Play class="size-4" fill="currentColor" />
+                    {/if}
+                    {label}
+                  {/snippet}
+                </StableLabel>
               </Button>
               {#if shuffleScope}
                 <ShuffleToggle scope={shuffleScope} appearance="sm" />
@@ -898,19 +901,19 @@
               onclick={() => (infoOpen = true)}
               class="bg-secondary hover:bg-secondary-hover text-subheadline focus-visible:ring-ring mt-3 flex min-h-11 w-full max-w-full items-center gap-2 rounded-xl px-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:w-auto md:max-w-[min(100%,28rem)] md:text-sm"
             >
-              <span
-                aria-hidden="true"
-                class={cn(
-                  'size-2 shrink-0 rounded-full',
-                  wrongMatch
-                    ? 'bg-destructive'
-                    : linkStatus === 'linked'
-                      ? 'bg-primary'
+              {#if wrongMatch || linkStatus !== 'linked'}
+                <span
+                  aria-hidden="true"
+                  class={cn(
+                    'size-2 shrink-0 rounded-full',
+                    wrongMatch
+                      ? 'bg-destructive'
                       : linkStatus === 'localOnly'
                         ? 'ring-muted-foreground ring-[1.5px] ring-inset'
                         : 'bg-muted-foreground-dim animate-pulse'
-                )}
-              ></span>
+                  )}
+                ></span>
+              {/if}
               <span class="min-w-0 flex-1 truncate">
                 {statusLine}{#if wrongMatch}<span class="text-destructive-text">
                     · Likely wrong match</span
@@ -978,7 +981,8 @@
             {@const song = row.song}
             {@const isLoaded = playerStore.currentSong?.id === song.id}
             {@const artist = trackArtist(song)}
-            {@const needsReview = mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+            {@const needsReview =
+              showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
             <li
               use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
               use:swipeRow={{
@@ -1014,7 +1018,7 @@
                   <!-- The heart LEADS the title here — most album rows have no second line for it
                        to lead, as it does in Tracks (TrackRowText). -->
                   <span class="flex min-w-0 items-center gap-1.5">
-                    {#if song.likedAtUtc}
+                    {#if songsStore.likedAtOf(song)}
                       <Heart
                         class="text-primary size-3.5 shrink-0"
                         fill="currentColor"
@@ -1128,228 +1132,238 @@
           <span aria-hidden="true"></span>
         </div>
 
-        {#each visibleRows as row (row.key)}
-          {@const numLabel = multiDisc ? `${row.disc}.${row.n}` : String(row.n)}
-          {#if row.kind === 'owned'}
-            {@const song = row.song}
-            {@const isSelected = selectedTrackId === song.id}
-            {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
-            {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
-            {@const matchValue = trackMatchValue(song)}
-            {@const artist = trackArtist(song)}
-            <div
-              role="button"
-              tabindex="0"
-              aria-current={isCurrentlyLoaded ? 'true' : undefined}
-              onclick={() => selectTrack(song)}
-              onkeydown={(e) => onRowKeydown(e, song)}
-              oncontextmenu={(e) => onRowContextMenu(e, song.id)}
-              use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
-              class={cn(
-                'group grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
-                DESKTOP_GRID,
-                'hover:bg-accent',
-                isSelected && 'bg-primary/12 hover:bg-primary/12',
-                isCurrentlyLoaded && 'text-primary'
-              )}
-            >
-              <span
-                class="text-muted-foreground relative grid h-full place-items-center text-right"
+        <div role="list" aria-label="Tracks">
+          {#each visibleRows as row (row.key)}
+            {@const numLabel = multiDisc ? `${row.disc}.${row.n}` : String(row.n)}
+            {#if row.kind === 'owned'}
+              {@const song = row.song}
+              {@const isSelected = selectedTrackId === song.id}
+              {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
+              {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
+              {@const matchValue = trackMatchValue(song)}
+              {@const artist = trackArtist(song)}
+              <div
+                role="listitem"
+                oncontextmenu={(e) => onRowContextMenu(e, song.id)}
+                use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
+                class={cn(
+                  'group relative grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
+                  DESKTOP_GRID,
+                  'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
+                  isSelected && 'bg-primary/12 hover:bg-primary/12',
+                  isCurrentlyLoaded && 'text-primary'
+                )}
               >
-                <!-- Button first so the index/equalizer can hide off its `peer` focus state:
-                     exactly one of the two is ever visible. The index/equalizer must stay
-                     `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
-                     stacking context and paints *over* the absolutely positioned button, so
-                     it would otherwise swallow the click — the press and release then resolve
-                     to different nodes and the browser retargets `click` to this wrapper,
-                     which reads as a row click and opens the detail panel instead of playing. -->
-                <button
-                  type="button"
-                  onclick={(e) => playTrack(song, e)}
-                  aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
-                  class={cn(
-                    'peer absolute inset-0 grid place-items-center opacity-0 transition-[opacity,scale] duration-100 ease-out group-hover:opacity-100 focus-visible:opacity-100 active:scale-[0.97] pointer-coarse:opacity-100',
-                    isCurrentlyLoaded ? 'text-primary' : 'text-foreground'
-                  )}
+                <span
+                  class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
-                  {#if isCurrentlyPlaying}
-                    <Pause class="size-4" fill="currentColor" />
+                  <!-- Button first so the index/equalizer can hide off its `peer` focus state:
+                       exactly one of the two is ever visible. The index/equalizer must stay
+                       `pointer-events-none`: once hover fades it to `opacity-0` it becomes a
+                       stacking context and paints *over* the absolutely positioned button, so
+                       it would otherwise swallow the click. -->
+                  <button
+                    type="button"
+                    onclick={() => playTrack(song)}
+                    aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
+                    class={cn(
+                      'peer focus-visible:ring-ring absolute inset-0 grid place-items-center rounded opacity-0 transition-[opacity,scale] duration-100 ease-out group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97] pointer-coarse:opacity-100',
+                      isCurrentlyLoaded ? 'text-primary' : 'text-foreground'
+                    )}
+                  >
+                    {#if isCurrentlyPlaying}
+                      <Pause class="size-4" fill="currentColor" />
+                    {:else}
+                      <Play class="size-4" fill="currentColor" />
+                    {/if}
+                  </button>
+                  {#if isCurrentlyLoaded}
+                    {@render equalizer(
+                      isCurrentlyPlaying,
+                      'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
+                    )}
                   {:else}
-                    <Play class="size-4" fill="currentColor" />
-                  {/if}
-                </button>
-                {#if isCurrentlyLoaded}
-                  {@render equalizer(
-                    isCurrentlyPlaying,
-                    'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
-                  )}
-                {:else}
-                  <span
-                    class="pointer-events-none text-sm tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
-                  >
-                    {numLabel}
-                  </span>
-                {/if}
-              </span>
-
-              <div class="min-w-0">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  {#if song.likedAtUtc}
-                    <Heart
-                      class="text-primary size-3 shrink-0"
-                      fill="currentColor"
-                      role="img"
-                      aria-label="In favourites"
-                    />
-                  {/if}
-                  <span
-                    class={cn('truncate text-sm font-medium', isCurrentlyLoaded && 'text-primary')}
-                  >
-                    {#if isCurrentlyLoaded}<span class="sr-only">Now playing, </span>{/if}{(
-                      song.title ?? song.fileName
-                    ).trim() || song.fileName}
-                  </span>
-                </div>
-                <div class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[11.5px]">
-                  <span class="truncate">{artist ?? album.artist}</span>
-                  {#if mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
-                    <Badge
-                      variant="warning"
-                      class="min-h-0 px-1.5 py-px"
-                      title="Enrichment uncertain — needs review">Review</Badge
-                    >
-                  {/if}
-                  <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->
-                  {#if song.hasSyncedLyrics || song.lrclibId}
                     <span
-                      class={cn(
-                        'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100',
-                        isSelected && 'opacity-100'
-                      )}
+                      class="pointer-events-none text-sm tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
                     >
-                      LRC
+                      {numLabel}
                     </span>
                   {/if}
+                </span>
+
+                <div class="min-w-0">
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    {#if songsStore.likedAtOf(song)}
+                      <Heart
+                        class="text-primary size-3 shrink-0"
+                        fill="currentColor"
+                        role="img"
+                        aria-label="In favourites"
+                      />
+                    {/if}
+                    <button
+                      type="button"
+                      data-row-main=""
+                      onclick={() => selectTrack(song)}
+                      aria-current={isCurrentlyLoaded ? 'true' : undefined}
+                      aria-pressed={isSelected}
+                      class={cn(
+                        "focus-visible:ring-ring flex min-w-0 items-center rounded-sm text-left text-sm font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
+                        isCurrentlyLoaded && 'text-primary'
+                      )}
+                    >
+                      <span class="truncate">
+                        {#if isCurrentlyLoaded}<span class="sr-only">Now playing, </span>{/if}{(
+                          song.title ?? song.fileName
+                        ).trim() || song.fileName}
+                      </span>
+                    </button>
+                  </div>
+                  <div class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[11.5px]">
+                    <span class="truncate">{artist ?? album.artist}</span>
+                    {#if showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+                      <Badge
+                        variant="warning"
+                        class="min-h-0 px-1.5 py-px"
+                        title="Match uncertain — needs review">Review</Badge
+                      >
+                    {/if}
+                    <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->
+                    {#if song.hasSyncedLyrics || song.lrclibId}
+                      <span
+                        class={cn(
+                          'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
+                          isSelected && 'opacity-100'
+                        )}
+                      >
+                        LRC
+                      </span>
+                    {/if}
+                  </div>
                 </div>
-              </div>
 
-              <span
-                class="text-muted-foreground hidden truncate text-[11px] tabular-nums @xl:block"
-              >
-                {trackBitrateLabel(song)}
-              </span>
-              <span class="text-muted-foreground hidden text-[11px] tabular-nums @3xl:block">
-                {formatFileSize(song.fileSizeBytes)}
-              </span>
-              <span class="hidden items-center gap-2 @3xl:flex">
-                {#if matchValue != null}
-                  <span class="bg-secondary h-1 flex-1 overflow-hidden rounded-full">
+                <span
+                  class="text-muted-foreground hidden truncate text-[11px] tabular-nums @xl:block"
+                >
+                  {trackBitrateLabel(song)}
+                </span>
+                <span class="text-muted-foreground hidden text-[11px] tabular-nums @3xl:block">
+                  {formatFileSize(song.fileSizeBytes)}
+                </span>
+                <span class="hidden items-center gap-2 @3xl:flex">
+                  {#if matchValue != null}
+                    <span class="bg-secondary h-1 flex-1 overflow-hidden rounded-full">
+                      <span
+                        class="bg-muted-foreground block h-full rounded-full"
+                        style="width: {matchValue * 100}%;"
+                      ></span>
+                    </span>
                     <span
-                      class="bg-muted-foreground block h-full rounded-full"
-                      style="width: {matchValue * 100}%;"
-                    ></span>
-                  </span>
-                  <span
-                    class="text-muted-foreground min-w-[28px] text-right text-[11px] tabular-nums"
-                  >
-                    {matchValue.toFixed(2)}
-                  </span>
-                {:else}
-                  <span
-                    class="text-muted-foreground flex-1 text-right text-[11px]"
-                    title="No match confidence recorded for this track"
-                  >
-                    —
-                  </span>
-                {/if}
-              </span>
-              <span class="text-muted-foreground text-right text-[11px] tabular-nums">
-                {formatDuration(row.durationSeconds)}
-              </span>
+                      class="text-muted-foreground min-w-[28px] text-right text-[11px] tabular-nums"
+                    >
+                      {matchValue.toFixed(2)}
+                    </span>
+                  {:else}
+                    <span
+                      class="text-muted-foreground flex-1 text-right text-[11px]"
+                      title="No match confidence recorded for this track"
+                    >
+                      —
+                    </span>
+                  {/if}
+                </span>
+                <span class="text-muted-foreground text-right text-[11px] tabular-nums">
+                  {formatDuration(row.durationSeconds)}
+                </span>
 
-              <TrackRowMenu
-                bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
-                {song}
-                albumKey={album.key}
-                showAlbum={false}
-                onplay={() => playFrom(song)}
-                class="size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
-              />
-            </div>
-          {:else}
-            <!-- Canonical track the user is missing — greyed out, with a way to go find it. -->
-            <div class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}>
-              <span class="text-muted-foreground-dim text-right text-sm tabular-nums"
-                >{numLabel}</span
+                <TrackRowMenu
+                  bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
+                  {song}
+                  albumKey={album.key}
+                  showAlbum={false}
+                  onplay={() => playFrom(song)}
+                  class="relative z-10 size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+                />
+              </div>
+            {:else}
+              <!-- Canonical track the user is missing — greyed out, with a way to go find it. -->
+              <div
+                role="listitem"
+                class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
               >
-              <div class="min-w-0">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span class="text-muted-foreground truncate text-sm font-medium">{row.title}</span
-                  >
-                  <!-- Narrow table: the Missing / Bonus? tag rides with the title (its column is
+                <span class="text-muted-foreground-dim text-right text-sm tabular-nums"
+                  >{numLabel}</span
+                >
+                <div class="min-w-0">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="text-muted-foreground truncate text-sm font-medium"
+                      >{row.title}</span
+                    >
+                    <!-- Narrow table: the Missing / Bonus? tag rides with the title (its column is
                        hidden), so the state still reads in words. -->
+                    <span
+                      class="bg-muted text-foreground shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold @3xl:hidden"
+                    >
+                      {row.contested ? 'Bonus?' : 'Missing'}
+                    </span>
+                  </div>
+                  <div class="mt-0.5 flex items-center gap-1">
+                    {#if row.canonicalTrackId != null}
+                      {@const id = row.canonicalTrackId}
+                      {#if acquired.has(id)}
+                        <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
+                          <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
+                        </span>
+                      {:else}
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          disabled={acquiring.has(id)}
+                          aria-busy={acquiring.has(id) || undefined}
+                          onclick={() => onAcquire(id)}
+                          class="text-muted-foreground hover:text-primary -ml-2 h-6"
+                          title="Queue this track for download"
+                        >
+                          {#if acquiring.has(id)}
+                            <Loader2 class="animate-spin" /> Queueing…
+                          {:else}
+                            <Download /> Get this track
+                          {/if}
+                        </Button>
+                      {/if}
+                    {/if}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      href={findUrl(row.title)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-muted-foreground hover:text-primary h-6"
+                    >
+                      <Search /> Find this track
+                    </Button>
+                  </div>
+                </div>
+                <span class="text-muted-foreground-dim hidden text-[11px] @xl:block">—</span>
+                <span class="text-muted-foreground-dim hidden text-[11px] @3xl:block">—</span>
+                <span class="hidden items-center @3xl:flex">
                   <span
-                    class="bg-muted text-foreground shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold @3xl:hidden"
+                    class="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                    title={row.contested
+                      ? 'Only some providers list this track — it may be a bonus/edition-specific track'
+                      : 'Not in your library'}
                   >
                     {row.contested ? 'Bonus?' : 'Missing'}
                   </span>
-                </div>
-                <div class="mt-0.5 flex items-center gap-1">
-                  {#if row.canonicalTrackId != null}
-                    {@const id = row.canonicalTrackId}
-                    {#if acquired.has(id)}
-                      <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
-                        <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
-                      </span>
-                    {:else}
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={acquiring.has(id)}
-                        aria-busy={acquiring.has(id) || undefined}
-                        onclick={() => onAcquire(id)}
-                        class="text-muted-foreground hover:text-primary -ml-2 h-6"
-                        title="Queue this track for download"
-                      >
-                        {#if acquiring.has(id)}
-                          <Loader2 class="animate-spin" /> Queueing…
-                        {:else}
-                          <Download /> Get this track
-                        {/if}
-                      </Button>
-                    {/if}
-                  {/if}
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    href={findUrl(row.title)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-muted-foreground hover:text-primary h-6"
-                  >
-                    <Search /> Find this track
-                  </Button>
-                </div>
-              </div>
-              <span class="text-muted-foreground-dim hidden text-[11px] @xl:block">—</span>
-              <span class="text-muted-foreground-dim hidden text-[11px] @3xl:block">—</span>
-              <span class="hidden items-center @3xl:flex">
-                <span
-                  class="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                  title={row.contested
-                    ? 'Only some providers list this track — it may be a bonus/edition-specific track'
-                    : 'Not in your library'}
-                >
-                  {row.contested ? 'Bonus?' : 'Missing'}
                 </span>
-              </span>
-              <span class="text-muted-foreground-dim text-right text-[11px] tabular-nums">
-                {formatDuration(row.durationSeconds)}
-              </span>
-              <span></span>
-            </div>
-          {/if}
-        {/each}
+                <span class="text-muted-foreground-dim text-right text-[11px] tabular-nums">
+                  {formatDuration(row.durationSeconds)}
+                </span>
+                <span></span>
+              </div>
+            {/if}
+          {/each}
+        </div>
       </div>
     {/if}
 
@@ -1431,28 +1445,60 @@
     </dl>
   </ScrollArea>
 
-  <AlbumTimelineDialog bind:open={timelineOpen} artist={album.artist} album={album.title} />
+  <LazyOverlay
+    active={timelineOpen}
+    load={() => import('#lib/components/file-browser/AlbumTimelineDialog.svelte')}
+    onError={() => (timelineOpen = false)}
+  >
+    {#snippet children(AlbumTimelineDialogView)}
+      <AlbumTimelineDialogView bind:open={timelineOpen} artist={album.artist} album={album.title} />
+    {/snippet}
+  </LazyOverlay>
 
-  <ProvenanceSheet
-    bind:open={provenanceOpen}
-    {provenance}
-    loading={!provenance && !provenanceError}
-    error={provenanceError}
-    canManage={isOwner}
-  />
+  <LazyOverlay
+    active={provenanceOpen}
+    load={() => import('#lib/components/file-browser/ProvenanceSheet.svelte')}
+    onError={() => (provenanceOpen = false)}
+  >
+    {#snippet children(ProvenanceSheetView)}
+      <ProvenanceSheetView
+        bind:open={provenanceOpen}
+        {provenance}
+        loading={!provenance && !provenanceError}
+        error={provenanceError}
+        canManage={isOwner}
+      />
+    {/snippet}
+  </LazyOverlay>
 
-  <AddToPlaylistSheet
-    bind:open={addToPlaylistOpen}
-    songIds={tracks.map((t) => t.id)}
-    label={album.title}
-  />
+  <LazyOverlay
+    active={addToPlaylistOpen}
+    load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+    onError={() => (addToPlaylistOpen = false)}
+  >
+    {#snippet children(AddToPlaylistSheetView)}
+      <AddToPlaylistSheetView
+        bind:open={addToPlaylistOpen}
+        songIds={tracks.map((t) => t.id)}
+        label={album.title}
+      />
+    {/snippet}
+  </LazyOverlay>
 
   {#if isOwner}
-    <ShareWithFriendDialog
-      bind:open={shareWithFriendOpen}
-      artist={album.artist}
-      album={album.title}
-    />
+    <LazyOverlay
+      active={shareWithFriendOpen}
+      load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
+      onError={() => (shareWithFriendOpen = false)}
+    >
+      {#snippet children(ShareWithFriendDialogView)}
+        <ShareWithFriendDialogView
+          bind:open={shareWithFriendOpen}
+          artist={album.artist}
+          album={album.title}
+        />
+      {/snippet}
+    </LazyOverlay>
 
     <!-- Album info: what the status row summarises. Provider link, completeness, the AI grade
          (tap to re-grade), and the explanations that used to live in hover tooltips. -->
@@ -1551,52 +1597,8 @@
     --album-wash: 55%;
   }
 
-  /* Apple-style now-playing equalizer: three bars, animated only while playing. */
   .mh-eq {
-    display: inline-flex;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 2px;
-    height: 14px;
-    transition: opacity 150ms;
-  }
-  .mh-eq > :global(i) {
-    width: 3px;
-    height: 35%;
-    border-radius: 1px;
-    background: currentColor;
-  }
-  /* As in TrackList: while it animates, a bar is full height and scaled from its foot, so the
-     animation runs on the compositor instead of laying the page out on every frame. */
-  .mh-eq.is-playing > :global(i) {
-    height: 100%;
-    transform-origin: bottom;
-    animation: mh-eq 0.9s ease-in-out infinite;
-  }
-  .mh-eq > :global(i:nth-child(1)) {
-    animation-delay: -0.5s;
-  }
-  .mh-eq > :global(i:nth-child(2)) {
-    animation-delay: -0.2s;
-  }
-  .mh-eq > :global(i:nth-child(3)) {
-    animation-delay: -0.7s;
-  }
-  @keyframes mh-eq {
-    0%,
-    100% {
-      transform: scaleY(0.3);
-    }
-    50% {
-      transform: scaleY(1);
-    }
-  }
-  /* Belt-and-braces alongside the global app.css reduced-motion guard: the
-     equalizer holds a static three-bar pose instead of animating. */
-  @media (prefers-reduced-motion: reduce) {
-    .mh-eq.is-playing > :global(i) {
-      height: 35%;
-      animation: none;
-    }
+    --mh-eq-height: 14px;
+    --mh-eq-bar-width: 3px;
   }
 </style>

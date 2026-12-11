@@ -1,6 +1,7 @@
 import type { ReadonlyURL } from '$app/state';
 import {
   backFor,
+  isFavouritesView,
   isTabRoot,
   resolveNav,
   tabFor,
@@ -100,7 +101,8 @@ export function labelFor(url: ReadonlyURL | string, user: NavAudience): string {
   const u = toUrl(url);
   if (isTabRoot(u, user)) {
     const tab = tabFor(u, user);
-    if (tab) return tab.label;
+    // A member's Tracks tab root narrowed to the heart chip is Favourites, not My tracks.
+    if (tab) return isFavouritesView(u) ? (resolveNav(u)?.item?.label ?? tab.label) : tab.label;
   }
   const path = normUrl(u).split('?')[0];
   if (path === '/library') {
@@ -174,7 +176,10 @@ export function reduceTabStacks(
   };
 
   const forced = ctx.tabId ? tabsFor(ctx.user).find((t) => t.id === ctx.tabId) : undefined;
-  const tab = forced ?? tabFor(toUrlValue, ctx.user, state.activeTabId);
+  // Browser Back/Forward returns to a page some stack already holds: give it back to that tab
+  // rather than the one that happens to be active, or Back would graft it onto the wrong stack.
+  const recorded = nav.type === 'popstate' ? tabHolding(state, to, ctx.user) : undefined;
+  const tab = forced ?? recorded ?? tabFor(toUrlValue, ctx.user, state.activeTabId);
   if (!tab) return { ...state, lastNav };
 
   const stack = state.stacks[tab.id] ?? [];
@@ -203,6 +208,15 @@ export function reduceTabStacks(
     stacks: { ...state.stacks, [tab.id]: capped(next) },
     lastNav
   };
+}
+
+/** The tab whose stack holds `url`, preferring the active tab when several do. */
+function tabHolding(state: TabMemoryState, url: string, user: NavAudience): NavTab | undefined {
+  const tabs = tabsFor(user);
+  const holds = (t: NavTab) => lastIndexOfUrl(state.stacks[t.id] ?? [], url) >= 0;
+  const active = tabs.find((t) => t.id === state.activeTabId);
+  if (active && holds(active)) return active;
+  return tabs.find(holds);
 }
 
 /**

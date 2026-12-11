@@ -388,8 +388,10 @@ describe('formats the browser cannot play', () => {
     expect(audio.play).not.toHaveBeenCalled();
   });
 
-  it('does not send a network failure to the decoded stream', async () => {
+  it('does not send a network failure to the decoded stream', async ({ onTestFinished }) => {
     const { playerStore, audio } = await loadPlayer();
+    // Cancel the scheduled recovery before it can claim another test's audio session.
+    onTestFinished(playerStore.pause);
     await playerStore.playSong(song(1, 'opus'));
 
     audio.fail(MEDIA_ERR_NETWORK);
@@ -515,6 +517,7 @@ describe('recovering a stream', () => {
     audio.fail(MEDIA_ERR_NETWORK);
     playerStore.resume();
     expect(audio.load).toHaveBeenCalledTimes(1);
+    audio.playFrom(60);
 
     vi.advanceTimersByTime(60_000);
     expect(audio.load).toHaveBeenCalledTimes(1);
@@ -546,14 +549,16 @@ describe('recovering a stream', () => {
     expect(audio.play).toHaveBeenCalledTimes(1);
   });
 
-  it('does not take a new track still loading for a stall', async () => {
-    const { audio } = await playingInBackground();
+  it('recovers a new track whose initial load hangs past the stall watchdog', async () => {
+    const { playerStore, audio } = await playingInBackground();
     audio.loopToStart();
     audio.load.mockClear();
 
     audio.dispatchEvent(new Event('waiting'));
-    vi.advanceTimersByTime(60_000);
-    expect(audio.load).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(10_000);
+    expect(playerStore.playbackStatus).toBe('reconnecting');
+    vi.advanceTimersByTime(1000);
+    expect(audio.load).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1336,5 +1341,77 @@ describe('the queue', () => {
     await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(4));
     expect(upNextIds(playerStore)).toEqual([5]);
     expect(playerStore.hasPrevious).toBe(true);
+  });
+
+  it('applies startTimeSeconds on loadedmetadata for playSong and startQueue and clamps to duration', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    await playerStore.playSong(song(1), album, 0, { startTimeSeconds: 42.5 });
+    expect(playerStore.currentTime).toBe(42.5);
+
+    audio.duration = 180;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(42.5);
+    expect(playerStore.currentTime).toBe(42.5);
+
+    // Subsequent loadedmetadata does not re-apply the consumed start time.
+    audio.currentTime = 90;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(90);
+
+    // startQueue clamps startTimeSeconds past the track's duration.
+    await playerStore.startQueue(album, 1, { startTimeSeconds: 999 });
+    audio.duration = 120;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(120);
+    expect(playerStore.currentTime).toBe(120);
+  });
+
+  it('preserves shuffle when playSong passes { shuffle: true } and keeps shuffle active on skipToInQueue', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(album[0], album, 0, { shuffle: true });
+    expect(playerStore.shuffle).toBe(true);
+    expect(playerStore.currentSong?.id).toBe(1);
+    expect(upNextIds(playerStore).toSorted((a, b) => a - b)).toEqual([2, 3, 4, 5]);
+
+    const firstUpNextId = playerStore.upNext[0].id;
+    playerStore.skipToInQueue(0);
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(firstUpNextId));
+    expect(playerStore.shuffle).toBe(true);
+
+    // Switching to another track with { shuffle: true } keeps shuffle enabled.
+    await playerStore.playSong(album[2], album, 2, { shuffle: true });
+    expect(playerStore.shuffle).toBe(true);
+    expect(playerStore.currentSong?.id).toBe(3);
+  });
+
+  it('snapshots cleared hand-added songs and restores them at the head of the queue in order', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.startQueue(album, 0);
+    playerStore.addToQueue(song(9));
+    playerStore.addToQueue(song(10));
+    playerStore.addToQueue(song(11));
+
+    const cleared = playerStore.clearAddedToQueue();
+    expect(cleared.map((s) => s.id)).toEqual([9, 10, 11]);
+    expect(upNextIds(playerStore)).toEqual([2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(0);
+
+    // Clearing again when empty returns an empty snapshot.
+    expect(playerStore.clearAddedToQueue()).toEqual([]);
+
+    // Even if another song was added before Undo, restored songs return to the head in order.
+    playerStore.addToQueue(song(12));
+    expect(playerStore.restoreAddedToQueue(cleared)).toBe(true);
+    expect(upNextIds(playerStore)).toEqual([9, 10, 11, 12, 2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(4);
+  });
+
+  it('restoreAddedToQueue returns false when nothing is loaded or given an empty list', async () => {
+    const { playerStore } = await loadPlayer();
+    expect(playerStore.restoreAddedToQueue([song(9)])).toBe(false);
+
+    await playerStore.startQueue(album, 0);
+    expect(playerStore.restoreAddedToQueue([])).toBe(false);
+    expect(playerStore.upNextAdded).toBe(0);
   });
 });

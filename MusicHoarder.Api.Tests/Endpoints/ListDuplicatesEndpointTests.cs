@@ -66,7 +66,7 @@ public class ListDuplicatesEndpointTests
         var keeper = Song(1, ".flac");
         var lossy = Song(2, ".mp3", bitrate: 320);
         var unflagged = Song(3, ".mp3", bitrate: 128);
-        lossy.MarkAsDuplicate(keeper.Id);
+        lossy.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
         db.Songs.AddRange(keeper, lossy, unflagged);
         db.SongDuplicateLinks.AddRange(
             Link(1, 2, DuplicateMatchReason.ExactFingerprint, DuplicateConfidence.Confirmed),
@@ -386,16 +386,16 @@ public class ListDuplicatesEndpointTests
         double? similarity = null,
         DuplicateLinkStatus status = DuplicateLinkStatus.Active,
         Guid? owner = null) => new()
-    {
-        OwnerUserId = owner ?? OwnerA,
-        SongIdLow = low,
-        SongIdHigh = high,
-        Reasons = reasons,
-        Confidence = confidence,
-        Similarity = similarity,
-        Status = status,
-        DetectedAtUtc = DateTime.UtcNow,
-    };
+        {
+            OwnerUserId = owner ?? OwnerA,
+            SongIdLow = low,
+            SongIdHigh = high,
+            Reasons = reasons,
+            Confidence = confidence,
+            Similarity = similarity,
+            Status = status,
+            DetectedAtUtc = DateTime.UtcNow,
+        };
 
     private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
     {

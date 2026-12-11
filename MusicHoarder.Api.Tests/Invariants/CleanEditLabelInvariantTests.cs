@@ -51,15 +51,15 @@ public class CleanEditLabelInvariantTests
     {
         var cases = 0;
         foreach (var candidate in Titles)
-        foreach (var credit in Credits)
-        foreach (var requested in new[] { "Song", "So Fresh, So Clean", "Clean" })
-        {
-            cases++;
-            Assert.True(
-                CleanEditLabel.IsUnrequestedCleanEdit(candidate + credit, "Artist", requested)
-                    == CleanEditLabel.IsUnrequestedCleanEdit(candidate, "Artist", requested),
-                $"credit \"{credit}\" changed the verdict on \"{candidate}\" for request \"{requested}\"");
-        }
+            foreach (var credit in Credits)
+                foreach (var requested in new[] { "Song", "So Fresh, So Clean", "Clean" })
+                {
+                    cases++;
+                    Assert.True(
+                        CleanEditLabel.IsUnrequestedCleanEdit(candidate + credit, "Artist", requested)
+                            == CleanEditLabel.IsUnrequestedCleanEdit(candidate, "Artist", requested),
+                        $"credit \"{credit}\" changed the verdict on \"{candidate}\" for request \"{requested}\"");
+                }
         Assert.Equal(Titles.Count * Credits.Length * 3, cases);
     }
 

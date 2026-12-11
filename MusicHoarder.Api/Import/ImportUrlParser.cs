@@ -66,6 +66,9 @@ public static partial class ImportUrlParser
     /// <summary>Canonical clean watch URL for a parsed YouTube video id (no playlist/timestamp params).</summary>
     public static string YouTubeWatchUrl(string videoId) => $"https://www.youtube.com/watch?v={videoId}";
 
+    /// <summary>The thumbnail every YouTube video has (480×360), for when nothing better was read.</summary>
+    public static string YouTubeThumbnailUrl(string videoId) => $"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg";
+
     /// <summary>Canonical open.spotify.com track URL for a parsed track id.</summary>
     public static string SpotifyTrackUrl(string trackId) => $"https://open.spotify.com/track/{trackId}";
 

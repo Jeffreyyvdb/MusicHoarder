@@ -52,6 +52,7 @@ final class AudioEngine implements Player.Listener {
     private final DataSource.Factory dataSourceFactory;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final WidgetPublisher widgets;
+    private final SkipOutbox skips;
 
     @Nullable
     private Listener listener;
@@ -96,6 +97,7 @@ final class AudioEngine implements Player.Listener {
         sessionPlayer = new SessionPlayer(player);
         // A new engine holds nothing: whatever the widget says a previous one was doing is over.
         widgets = WidgetPublisher.get(context);
+        skips = SkipOutbox.get(context);
         widgets.demote();
     }
 
@@ -402,7 +404,7 @@ final class AudioEngine implements Player.Listener {
      */
     boolean widgetCommand(String command) {
         if (!loaded) return false;
-        remote(command, Double.NaN);
+        remote(command, Double.NaN, true);
         return true;
     }
 
@@ -413,6 +415,10 @@ final class AudioEngine implements Player.Listener {
      * out here only when the page does not answer (it is asleep).
      */
     private void remote(String command, double time) {
+        remote(command, time, false);
+    }
+
+    private void remote(String command, double time, boolean fromWidget) {
         if (!loaded) return;
         final int id = ++remoteId;
         pendingRemotes.add(id);
@@ -420,16 +426,17 @@ final class AudioEngine implements Player.Listener {
         data.put("id", id);
         data.put("command", command);
         if (!Double.isNaN(time)) data.put("time", time);
+        if (fromWidget) data.put("source", "widget");
         emit("remote", data);
         handler.postDelayed(
             () -> {
-                if (pendingRemotes.remove(Integer.valueOf(id))) carryOut(command, time);
+                if (pendingRemotes.remove(Integer.valueOf(id))) carryOut(command, time, fromWidget);
             },
             REMOTE_ACK_TIMEOUT_MS
         );
     }
 
-    private void carryOut(String command, double time) {
+    private void carryOut(String command, double time, boolean fromWidget) {
         switch (command) {
             case "play":
                 play(seq);
@@ -439,6 +446,11 @@ final class AudioEngine implements Player.Listener {
                 break;
             case "next":
                 if (player.hasNextMediaItem()) {
+                    Track.SkipOwner owner = Track.skipOwnerOf(player.getCurrentMediaItem());
+                    if (owner != null) {
+                        skips.add(owner.songId, owner.accountId, player.getCurrentPosition() / 1000.0,
+                            fromWidget ? "widget" : "system");
+                    }
                     advanceRequested = true;
                     player.seekToNextMediaItem();
                 }

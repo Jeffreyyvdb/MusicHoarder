@@ -20,15 +20,16 @@
     toneText,
     toneGlyph,
     toneBorder,
-    verdictGlyph,
     classifyBucket,
     issueLabel
   } from '#lib/quality-ui.ts';
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import CandidateGrid from '#lib/components/review/CandidateGrid.svelte';
   import BeforeAfterView from '#lib/components/review/BeforeAfterView.svelte';
@@ -38,7 +39,16 @@
   import { cleanDisplayName } from '#lib/formatters.ts';
   import { coverUrlForSongId } from '#lib/components/v2/inbox/song-cover.ts';
   import { cn } from '#lib/utils.ts';
-  import { Sparkles, Loader2, Copy, ExternalLink } from '@lucide/svelte';
+  import {
+    Check,
+    CircleHelp,
+    Copy,
+    ExternalLink,
+    Loader2,
+    Sparkles,
+    TriangleAlert,
+    X
+  } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -140,7 +150,6 @@
   // Algorithm verdict (left card) is inferred from the enrichment status at grade time.
   const algoTone = $derived(bucket === 'flagged' ? 'amber' : 'green');
   const algoLabel = $derived(bucket === 'flagged' ? "Wasn't confident" : 'Auto-accepted');
-  const algoGlyph = $derived(bucket === 'flagged' ? '⚠' : '✓');
   const algoSub = $derived(
     bucket === 'flagged'
       ? detail?.matchWarnings?.length
@@ -184,8 +193,10 @@
   const reviewHref = $derived(row ? `/track/${row.songId}` : '#');
   const writeLabel = $derived(bucket === 'flagged' ? 'Will write to' : 'Current write');
 
+  const canRegrade = $derived(isAdmin(page.data.user));
+
   async function onRegrade() {
-    if (!row) return;
+    if (!row || !canRegrade) return;
     regradeBusy = true;
     try {
       const r = await gradeSong(row.songId);
@@ -213,6 +224,7 @@
     }
   }
 
+  const dossierTabIdPrefix = $props.id();
   const noop = (_k: EditableFieldKey, _v: string) => {};
   const views = [
     { value: 'before' as const, label: 'Before → After' },
@@ -228,7 +240,6 @@
       coverUrl={row ? coverUrlForSongId(row.songId) : null}
       size={coverSize}
       corner={6}
-      caption={false}
     />
     <div class="min-w-0 flex-1">
       <div class={cn('text-footnote font-semibold md:text-[12px]', eyebrowTone)}>{eyebrow}</div>
@@ -255,8 +266,17 @@
     >
       <div>
         <div class="text-footnote text-muted-foreground font-medium md:text-[11px]">Algorithm</div>
-        <div class={cn('text-headline mt-1 md:text-[15px]', toneText(algoTone))}>
-          <span class={toneGlyph(algoTone)} aria-hidden="true">{algoGlyph}</span>
+        <div
+          class={cn(
+            'text-headline mt-1 inline-flex items-center gap-1.5 md:text-[15px]',
+            toneText(algoTone)
+          )}
+        >
+          {#if bucket === 'flagged'}
+            <TriangleAlert class={cn('size-4 shrink-0', toneGlyph(algoTone))} aria-hidden="true" />
+          {:else}
+            <Check class={cn('size-4 shrink-0', toneGlyph(algoTone))} aria-hidden="true" />
+          {/if}
           {algoLabel}
         </div>
         <div class="text-subheadline text-muted-foreground mt-1 md:text-[12px]">{algoSub}</div>
@@ -282,8 +302,14 @@
             toneText(aiTone)
           )}
         >
-          <span>
-            <span class={toneGlyph(aiTone)} aria-hidden="true">{verdictGlyph(verdict)}</span>
+          <span class="inline-flex items-center gap-1.5">
+            {#if verdict === 'Excellent' || verdict === 'Good'}
+              <Check class={cn('size-4 shrink-0', toneGlyph(aiTone))} aria-hidden="true" />
+            {:else if verdict === 'Wrong'}
+              <X class={cn('size-4 shrink-0', toneGlyph(aiTone))} aria-hidden="true" />
+            {:else if verdict === 'Questionable'}
+              <CircleHelp class={cn('size-4 shrink-0', toneGlyph(aiTone))} aria-hidden="true" />
+            {/if}
             {verdict}
           </span>
           {#if score != null}<span
@@ -303,7 +329,6 @@
   {#if verdict && (summary || issues.length > 0)}
     <div class={cn('bg-card rounded-xl border-l-[3px] p-4', toneBorder(aiTone))}>
       <div class="flex flex-wrap items-center gap-2">
-        <Sparkles class={cn('size-3.5', toneGlyph(aiTone))} aria-hidden="true" />
         <span class="text-subheadline font-semibold md:text-[12px]"
           >Why the AI graded it this way</span
         >
@@ -354,13 +379,15 @@
           items={views}
           bind:value={view}
           label="Dossier view"
+          role="tablist"
+          idPrefix={dossierTabIdPrefix}
           class="w-full sm:w-auto"
         />
       </div>
 
-      <!-- The review components are wide tables; they scroll sideways inside the page rather than
-           widening it. -->
-      <div data-scroll-x="" class="min-w-0 space-y-3 overflow-x-auto overflow-y-hidden">
+      <!-- Each review table owns its own focusable horizontal scroll region so it scrolls sideways
+           inside the page without nested scroll containers. -->
+      <div {...tabpanelProps(dossierTabIdPrefix, view)} class="min-w-0 space-y-3">
         {#if candidates.length > 0}
           <CandidateGrid {candidates} pickedKey={null} onpick={() => {}} readonly />
         {/if}
@@ -386,24 +413,24 @@
   {/if}
 {/snippet}
 
+{#snippet regradeAction()}
+  <Button onclick={onRegrade} disabled={regradeBusy} class="rounded-full">
+    {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
+        aria-hidden="true"
+      />{/if}
+    <span class="max-md:sr-only">Re-grade</span>
+  </Button>
+{/snippet}
+
 {#if layout === 'page'}
   <PageToolbarV2
     title={row ? cleanDisplayName(title) || 'Track' : 'Track'}
     meta={position}
     largeTitle={false}
     {back}
+    actions={row && canRegrade ? regradeAction : undefined}
     grouped
   >
-    {#snippet actions()}
-      {#if row}
-        <Button onclick={onRegrade} disabled={regradeBusy} class="rounded-full">
-          {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-              aria-hidden="true"
-            />{/if}
-          <span class="max-md:sr-only">Re-grade</span>
-        </Button>
-      {/if}
-    {/snippet}
     {#snippet more()}
       {#if row}
         <DropdownMenu.Item onSelect={onCopy}>
@@ -482,17 +509,19 @@
         >
           <ExternalLink aria-hidden="true" /> Open in review
         </Button>
-        <Button
-          size="sm"
-          class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
-          disabled={regradeBusy}
-          onclick={onRegrade}
-        >
-          {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-              aria-hidden="true"
-            />{/if}
-          Re-grade
-        </Button>
+        {#if canRegrade}
+          <Button
+            size="sm"
+            class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
+            disabled={regradeBusy}
+            onclick={onRegrade}
+          >
+            {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
+                aria-hidden="true"
+              />{/if}
+            Re-grade
+          </Button>
+        {/if}
       </div>
     {/if}
   </div>

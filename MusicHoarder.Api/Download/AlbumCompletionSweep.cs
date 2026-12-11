@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -78,7 +79,8 @@ public class AlbumCompletionSweep(
     IAlbumCompletionIdentityResolver identityResolver,
     IOptions<MusicEnricherOptions> options,
     IOptions<SyncOptions> syncOptions,
-    ILogger<AlbumCompletionSweep> logger)
+    ILogger<AlbumCompletionSweep> logger,
+    IProviderRegistry? providerRegistry = null)
 {
     /// <summary>Owned-song fields the sweep needs, projected before grouping.</summary>
     private sealed record SongRow(
@@ -106,7 +108,8 @@ public class AlbumCompletionSweep(
         // Album completion rides the wishlist downloader, so it is meaningless without one. The
         // owner-facing on/off is the runtime overlay (config supplies its default), matching how
         // AutoDownloadWishlist works — so the Settings toggle takes effect without a redeploy.
-        if (!opts.EnableWishlistDownloads)
+        if (!opts.EnableWishlistDownloads || (providerRegistry is not null
+            && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.Download, ct)))
             return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleDownloadsDisabled);
 
         var effective = await runtimeSettings.GetAsync(ct);

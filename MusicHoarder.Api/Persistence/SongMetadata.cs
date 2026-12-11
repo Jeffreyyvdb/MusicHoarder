@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MusicHoarder.Api.Matching;
 
 namespace MusicHoarder.Api.Persistence;
 
@@ -93,15 +94,109 @@ public class SongMetadata
     public int? AudioAssetId { get; set; }
     public AudioAsset? AudioAsset { get; set; }
 
-    public string? Artist { get; set; }
-    public string? AlbumArtist { get; set; }
-    public string? Album { get; set; }
+    private string? _artist;
+    public string? Artist
+    {
+        get => _artist;
+        set
+        {
+            _artist = value;
+            UpdateNormalizedArtistKey();
+        }
+    }
+
+    private string? _albumArtist;
+    public string? AlbumArtist
+    {
+        get => _albumArtist;
+        set
+        {
+            _albumArtist = value;
+            UpdateNormalizedArtistKey();
+        }
+    }
+
+    private string? _album;
+    public string? Album
+    {
+        get => _album;
+        set
+        {
+            _album = value;
+            NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(value);
+        }
+    }
+
+    /// <summary>
+    /// Normalized album-artist key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
+    /// <c>AlbumArtist ?? Artist</c>), matching <see cref="CanonicalAlbum.ArtistKey"/> so album queries
+    /// can filter in PostgreSQL via a composite index instead of scanning the owner's library. Note:
+    /// private-setter columns are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
+    /// <c>SongColumnSet</c>, so do not read them on light-projected entities.
+    /// </summary>
+    public string? NormalizedArtistKey { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Normalized album-title key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
+    /// <see cref="Album"/>), matching <see cref="CanonicalAlbum.AlbumKey"/>.
+    /// </summary>
+    public string? NormalizedAlbumKey { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Normalized artist-credit keys (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to each
+    /// ';'-separated entry of <see cref="Artists"/>), stored as PostgreSQL <c>text[]</c> with a GIN index
+    /// so artist discography queries can match featured/multi-artist credits in SQL without scanning the library.
+    /// </summary>
+    public string[]? NormalizedArtistCredits { get; private set; } = [];
+
+    private void UpdateNormalizedArtistKey() =>
+        NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
+
+    internal static string[] ComputeNormalizedArtistCredits(string? artists)
+    {
+        if (string.IsNullOrWhiteSpace(artists))
+            return [];
+
+        var parts = artists.Split(';');
+        var unique = new HashSet<string>(StringComparer.Ordinal);
+        List<string>? credits = null;
+        foreach (var part in parts)
+        {
+            var normalized = TitleNormalizer.NormalizeForSearch(part);
+            if (normalized.Length > 0 && unique.Add(normalized))
+                (credits ??= new List<string>(parts.Length)).Add(normalized);
+        }
+
+        return credits is null ? [] : credits.ToArray();
+    }
+
+    /// <summary>
+    /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>, and
+    /// <see cref="NormalizedArtistCredits"/> from the current raw fields without marking those fields
+    /// modified, so startup backfill populates legacy rows without triggering
+    /// <c>RebuildOnMetadataChangeInterceptor</c>.
+    /// </summary>
+    public void RefreshNormalizedAlbumKeys()
+    {
+        NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
+        NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(_album);
+        NormalizedArtistCredits = ComputeNormalizedArtistCredits(_artists);
+    }
     public string? Title { get; set; }
     public int? Year { get; set; }
     public int? TrackNumber { get; set; }
 
+    private string? _artists;
     /// <summary>Discrete track-artist names, ';'-joined (incl. featured), display order. See <see cref="Metadata.MultiValue"/>.</summary>
-    public string? Artists { get; set; }
+    public string? Artists
+    {
+        get => _artists;
+        set
+        {
+            _artists = value;
+            NormalizedArtistCredits = ComputeNormalizedArtistCredits(value);
+        }
+    }
 
     /// <summary>Per-artist MusicBrainz IDs, ';'-joined, positionally aligned with <see cref="Artists"/>.</summary>
     public string? ArtistMusicBrainzIds { get; set; }
@@ -202,6 +297,30 @@ public class SongMetadata
     /// private-setter flags are omitted by <c>SongMetadataLightQuery.WithoutHeavyText</c> and
     /// <c>SongColumnSet</c>, so do not read them on light-projected entities.</summary>
     public bool HasFingerprint { get; private set; }
+
+    /// <summary>
+    /// Why fpcalc last failed on this file, with the <see cref="FileSizeBytes"/> and
+    /// <see cref="LastModifiedUtc"/> it had then. The fingerprint sweep skips the row while both
+    /// stamps still match, so an unreadable file is not retried on every API start; a changed file
+    /// (a re-scan writes the new size and mtime) is retried. Cleared by a successful fingerprint.
+    /// </summary>
+    public string? FingerprintError { get; set; }
+    public long? FingerprintFailedFileSizeBytes { get; set; }
+    public DateTime? FingerprintFailedLastModifiedUtc { get; set; }
+
+    public void MarkFingerprintFailed(string? reason)
+    {
+        FingerprintError = Truncate(string.IsNullOrWhiteSpace(reason) ? "fpcalc failed" : reason, MaxErrorLength);
+        FingerprintFailedFileSizeBytes = FileSizeBytes;
+        FingerprintFailedLastModifiedUtc = LastModifiedUtc;
+    }
+
+    public void ClearFingerprintFailure()
+    {
+        FingerprintError = null;
+        FingerprintFailedFileSizeBytes = null;
+        FingerprintFailedLastModifiedUtc = null;
+    }
     public int? Bitrate { get; set; }
 
     /// <summary>
@@ -225,6 +344,14 @@ public class SongMetadata
 
     public bool IsDuplicate { get; set; }
     public int? DuplicateOfId { get; set; }
+
+    /// <summary>
+    /// Which component set <see cref="IsDuplicate"/>. Duplicate detection clears only the flags it
+    /// set itself: clearing the library builder's path and track-position collision flags made the
+    /// two oscillate, and left the rows reading as not-duplicates between a detection run and the
+    /// next build. Meaningless while <see cref="IsDuplicate"/> is false.
+    /// </summary>
+    public DuplicateFlagOwner DuplicateFlaggedBy { get; set; }
     public SongMetadata? DuplicateOf { get; set; }
 
     /// <summary>
@@ -352,9 +479,9 @@ public class SongMetadata
     // re-builds, and must never re-tag the destination file.
 
     /// <summary>
-    /// Whether the owner asked for this track or the app added it to complete an album. Written once,
-    /// by <c>WishlistDownloadProcessor.LinkDownloadedItemsAsync</c>, when a wishlist item is linked to
-    /// its ingested song — never by enrichment. This is the authoritative fact the "My music" view
+    /// Whether the owner asked for this track or the app added it to complete an album. Written when a
+    /// wishlist item is linked to its song: by the index in the save that creates the row, and by
+    /// <c>WishlistDownloadProcessor.LinkDownloadedItemsAsync</c> for links made later — never by enrichment. This is the authoritative fact the "My music" view
     /// filters on; <see cref="Library.SongOriginResolver"/>'s derived origin is display-only and can
     /// lose the link (soft-delete, upgrade merge, wishlist deletion), which is exactly why this is a
     /// column and not another derivation.
@@ -380,6 +507,14 @@ public class SongMetadata
     public bool? LikeLastSyncedValue { get; set; }
 
     /// <summary>
+    /// Normalized Navidrome server + username (<c>baseUrl|username</c>) that
+    /// <see cref="LikeLastSyncedValue"/> and <see cref="NavidromeSongId"/> belong to. When Navidrome
+    /// switches to another server or account, any row synced to a different target is treated as
+    /// having no merge base so missing stars on the new account never remove local likes.
+    /// </summary>
+    public string? LikeLastSyncedTarget { get; set; }
+
+    /// <summary>
     /// Cached Navidrome (Subsonic) <c>media_file</c> id, resolved during sync by path/MBID/fuzzy
     /// match. An optimization for star/unstar; the reconciler re-resolves it when null.
     /// </summary>
@@ -401,7 +536,12 @@ public class SongMetadata
     }
 
     /// <summary>Records the like value the sync has reconciled with Navidrome (the merge base).</summary>
-    public void MarkLikeSynced(bool liked) => LikeLastSyncedValue = liked;
+    public void MarkLikeSynced(bool liked, string? target = null)
+    {
+        LikeLastSyncedValue = liked;
+        if (target is not null)
+            LikeLastSyncedTarget = target;
+    }
 
     // --- Provider attempts ---
 
@@ -576,8 +716,9 @@ public class SongMetadata
         IsInstrumental,
         hasDisplayWords: !string.IsNullOrWhiteSpace(DisplaySyncedLyrics) || !string.IsNullOrWhiteSpace(DisplayPlainLyrics));
 
+    /// <summary>Whether read-only surfaces show the AI transcription rather than the LRCLIB version.</summary>
     /// <remarks>Never for a song LRCLIB calls instrumental: its verdict outranks an earlier transcript.</remarks>
-    private bool UseTranscribedForDisplay => ComputeUseTranscribedForDisplay(
+    public bool UseTranscribedForDisplay => ComputeUseTranscribedForDisplay(
         LyricsStatus,
         hasTranscribedWords: !string.IsNullOrWhiteSpace(TranscribedSyncedLyrics) || !string.IsNullOrWhiteSpace(TranscribedPlainLyrics),
         PreferredLyricsSource,
@@ -601,6 +742,14 @@ public class SongMetadata
     /// once the request ends. See <see cref="LyricsProvenance"/>.
     /// </summary>
     public bool TranscriptionAlignedToReference { get; set; }
+
+    /// <summary>
+    /// The line timer's per-line result for the official <see cref="SyncedLyrics"/> from the last transcription:
+    /// which lines were heard, when, and on what evidence (<see cref="Enrichment.StoredLineTiming"/>, as JSON).
+    /// Kept apart from the LRC and never written into it or into the file. Replaced by every transcription,
+    /// cleared with it, and ignored once the LRC's lines change.
+    /// </summary>
+    public string? LyricsLineTimingJson { get; set; }
 
     // --- Lyrics timing validation ---
     //
@@ -626,6 +775,22 @@ public class SongMetadata
     /// displayed LRCLIB lyrics carry AI-derived timing, which is what makes them <i>AI enhanced</i>.
     /// </summary>
     public int? LyricsSyncOffsetMs { get; set; }
+
+    /// <summary>
+    /// When the probe last shifted <see cref="SyncedLyrics"/> by <see cref="LyricsSyncOffsetMs"/>. Unlike
+    /// <see cref="LyricsSyncCheckedAtUtc"/>, a later verdict ("verify timing") leaves it alone, so it dates the
+    /// shift itself. Null on a shift from before this column existed.
+    /// </summary>
+    public DateTime? LyricsSyncShiftedAtUtc { get; set; }
+
+    /// <summary>
+    /// Which version of the timing probe (<see cref="Enrichment.LyricsTimingProbe.ShiftVersion"/>) shifted
+    /// <see cref="SyncedLyrics"/>; after more than one shift, the oldest of them, since the offset holds them all.
+    /// It tells the shifts of a probe found to shift wrongly apart from those of the one that replaced it, which
+    /// their times cannot while both run side by side during a deploy. Null on a shift from before this column
+    /// existed.
+    /// </summary>
+    public int? LyricsSyncShiftProbeVersion { get; set; }
 
     /// <summary>Fraction of probed reference words the transcript agreed with, 0-1. Diagnostics + label confidence.</summary>
     public double? LyricsSyncConfidence { get; set; }
@@ -1133,16 +1298,18 @@ public class SongMetadata
 
     // --- Duplicate detection lifecycle ---
 
-    public void MarkAsDuplicate(int duplicateOfId)
+    public void MarkAsDuplicate(int duplicateOfId, DuplicateFlagOwner flaggedBy)
     {
         IsDuplicate = true;
         DuplicateOfId = duplicateOfId;
+        DuplicateFlaggedBy = flaggedBy;
     }
 
     public void ClearDuplicate()
     {
         IsDuplicate = false;
         DuplicateOfId = null;
+        DuplicateFlaggedBy = DuplicateFlagOwner.Detection;
     }
 
     // --- Library build lifecycle ---
@@ -1169,6 +1336,22 @@ public class SongMetadata
         LibraryBuildError = null;
         LibraryBuildAttempts = 0;
         DestinationPath = destinationPath;
+        PreviousDestinationPath = null;
+    }
+
+    /// <summary>
+    /// A duplicate row gives its library file up to the row that was just built over the same path.
+    /// The file is now the other row's bytes, so this row must not keep claiming it: two rows holding
+    /// one path is what made the staged-source release re-check (and skip) the duplicate every sweep,
+    /// and what would let a later delete or rebuild of the duplicate remove the keeper's file. Back to
+    /// Pending with no path and no <see cref="PreviousDestinationPath"/> (that would make a rebuild
+    /// delete the keeper's file as "its old copy"); duplicates are never build candidates, so it rests
+    /// there until un-retired, and then builds fresh through the path guards.
+    /// </summary>
+    public void YieldDestinationPath()
+    {
+        LibraryBuildStatus = LibraryBuildStatus.Pending;
+        DestinationPath = null;
         PreviousDestinationPath = null;
     }
 
@@ -1297,8 +1480,7 @@ public class SongMetadata
         // so it must survive the reset for the builder to re-copy from it.
         if (!IsSourceReleased)
             PreviousDestinationPath = null;
-        IsDuplicate = false;
-        DuplicateOfId = null;
+        ClearDuplicate();
         DuplicateKeeperPinnedAtUtc = null;
         IsUnreleased = false;
         // A re-fingerprint invalidates everything we knew about prior writes; drop the snapshot so the
@@ -1324,7 +1506,7 @@ public class SongMetadata
         LyricsOrigin = origin;
         GeniusSongId = origin == LyricsOrigin.Genius ? geniusSongId : null;
         if (lrclibId is not null) LrclibId = lrclibId.Value.ToString();
-        if (lrclibDuration is > 0) LrclibDurationSeconds = lrclibDuration;
+        LrclibDurationSeconds = lrclibDuration is > 0 ? lrclibDuration : null;
         // New text means any earlier timing verdict (and any offset we applied to the old text) is void.
         ResetLyricsSyncCheck();
         if (instrumental)
@@ -1360,6 +1542,10 @@ public class SongMetadata
         var previousSynced = SyncedLyrics;
         SyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
         PlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        // A timing verdict, and any offset applied, was about the old LRC.
+        if (SyncedLyrics != previousSynced)
+            ResetLyricsSyncCheck();
+
         var changed = (PlainLyrics is not null && PlainLyrics != previousPlain)
             || (SyncedLyrics is not null && SyncedLyrics != previousSynced);
         if (!changed)
@@ -1442,7 +1628,7 @@ public class SongMetadata
     /// results shift over time, so a later query returning nothing (or a bare instrumental flag) for a
     /// song we already have plain lyrics for is treated as noise and ignored rather than clearing them.
     /// Anything that would leave the song unchanged returns false so the caller skips the re-tag.
-    /// LRCLIB's plain text replaces Genius's.
+    /// Plain text follows a strict one-way upgrade order: Genius → Apple Music → LRCLIB.
     /// </summary>
     public bool TryApplyLyricsUpgrade(
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
@@ -1465,7 +1651,10 @@ public class SongMetadata
         }
 
         var gainedSynced = !string.IsNullOrWhiteSpace(syncedLyrics);
-        var gainedPlain = (!hasPlain || (LyricsOrigin == LyricsOrigin.Genius && origin == LyricsOrigin.Lrclib))
+        // Plain text upgrades one-way along the source order: Genius → Apple Music → LRCLIB.
+        var gainedPlain = (!hasPlain
+                || (LyricsOrigin == LyricsOrigin.Genius && origin is LyricsOrigin.Lrclib or LyricsOrigin.AppleMusic)
+                || (LyricsOrigin == LyricsOrigin.AppleMusic && origin == LyricsOrigin.Lrclib))
             && !string.IsNullOrWhiteSpace(plainLyrics);
         // The same LRCLIB entry with different words is a correction someone made there. A different entry is
         // not: search results shift over time, and taking each new one would swap the words back and forth.
@@ -1509,9 +1698,11 @@ public class SongMetadata
     /// own guess at the words — the bit <see cref="LyricsProvenance"/> turns into an "AI enhanced" vs
     /// "AI generated" label.
     /// </param>
+    /// <param name="lineTimingJson">The line timer's result for the official LRC, or null when it did not run.</param>
     public void ApplyTranscriptionResult(
-        string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false)
+        string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false, string? lineTimingJson = null)
     {
+        LyricsLineTimingJson = lineTimingJson;
         TranscribedSyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
         TranscribedPlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
         TranscriptionStatus = TranscriptionStatus.Completed;
@@ -1560,6 +1751,7 @@ public class SongMetadata
         TranscriptionError = null;
         TranscriptionAlignedToReference = false;
         TranscriptionWordsStampUtc = null;
+        LyricsLineTimingJson = null;
     }
 
     // --- Lyrics timing validation lifecycle ---
@@ -1571,6 +1763,8 @@ public class SongMetadata
         LyricsSyncIssue = null;
         LyricsSyncCheckedAtUtc = null;
         LyricsSyncOffsetMs = null;
+        LyricsSyncShiftedAtUtc = null;
+        LyricsSyncShiftProbeVersion = null;
         LyricsSyncConfidence = null;
         LyricsSyncProbeAttempts = 0;
     }
@@ -1579,7 +1773,7 @@ public class SongMetadata
     public void ApplyLyricsSyncVerdict(LyricsSyncStatus status, string? issue, double? confidence = null)
     {
         LyricsSyncStatus = status;
-        LyricsSyncIssue = status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected || issue is null
+        LyricsSyncIssue = status is LyricsSyncStatus.Ok or LyricsSyncStatus.Corrected or LyricsSyncStatus.Plausible || issue is null
             ? null
             : Truncate(issue, MaxErrorLength);
         LyricsSyncCheckedAtUtc = DateTime.UtcNow;
@@ -1591,15 +1785,44 @@ public class SongMetadata
     /// Replaces <see cref="SyncedLyrics"/> with the same lines shifted by a measured constant offset. The
     /// words are untouched — only the timestamps move — so the result stays the human-written lyric with
     /// AI-derived timing, which <see cref="LyricsProvenance"/> reports as <see cref="LyricsProvenance.AiEnhanced"/>.
+    /// <paramref name="probeVersion"/> is the <see cref="Enrichment.LyricsTimingProbe.ShiftVersion"/> that measured it.
     /// </summary>
-    public void ApplyLyricsSyncOffset(string shiftedLrc, int offsetMs, double? confidence)
+    public void ApplyLyricsSyncOffset(string shiftedLrc, int offsetMs, double? confidence, int probeVersion)
     {
         SyncedLyrics = string.IsNullOrWhiteSpace(shiftedLrc) ? SyncedLyrics : shiftedLrc;
         // Accumulate: a second probe measures against the ALREADY-shifted text, so the total drift from the
         // LRCLIB original is the sum, and that total is what the label reasons about.
+        var shiftedBefore = LyricsSyncOffsetMs is not null;
         LyricsSyncOffsetMs = (LyricsSyncOffsetMs ?? 0) + offsetMs;
+        // The oldest probe in the sum, so an offset that holds an old probe's shift is never taken for a newer one's.
+        // An earlier shift with no version predates the column, and stays unversioned.
+        LyricsSyncShiftProbeVersion = !shiftedBefore ? probeVersion
+            : LyricsSyncShiftProbeVersion is { } earlier ? Math.Min(earlier, probeVersion)
+            : null;
         ApplyLyricsSyncVerdict(LyricsSyncStatus.Corrected, null, confidence);
+        LyricsSyncShiftedAtUtc = LyricsSyncCheckedAtUtc;
     }
+
+    /// <summary>
+    /// Takes back <see cref="ApplyLyricsSyncOffset"/>: stores the LRC with its lines moved back and clears the
+    /// verdict, so the probe checks the song again. Like the shift, it bypasses <see cref="SetOfficialLyricsText"/>,
+    /// because the words did not change.
+    /// </summary>
+    public void RevertLyricsSyncOffset(string originalLrc)
+    {
+        if (string.IsNullOrWhiteSpace(originalLrc))
+            throw new ArgumentException("An LRC to restore is required.", nameof(originalLrc));
+        SyncedLyrics = originalLrc;
+        ResetLyricsSyncCheck();
+    }
+
+    /// <summary>
+    /// Whether the current timing verdict rests on audio: a probe has run on these lines, or they carry a shift
+    /// one measured. A verdict reset by new lines is not heard, nor is an Ok from before
+    /// <see cref="LyricsSyncStatus.Plausible"/> that no probe made.
+    /// </summary>
+    public bool LyricsSyncHeard => LyricsSyncStatus == LyricsSyncStatus.Corrected
+        || (LyricsSyncStatus != LyricsSyncStatus.NotChecked && LyricsSyncProbeAttempts > 0);
 
     /// <summary>Notes that the paid AI probe ran, whatever it concluded, so a hopeless row stops being retried.</summary>
     public void RecordLyricsSyncProbeAttempt() => LyricsSyncProbeAttempts++;
@@ -1702,6 +1925,7 @@ public enum LyricsOrigin
 {
     Lrclib = 0,
     Genius = 1,
+    AppleMusic = 2,
 }
 
 public enum PreferredLyricsSource
@@ -1716,7 +1940,10 @@ public enum LyricsSyncStatus
     /// <summary>No verdict yet (no synced lyrics, or the check has not run).</summary>
     NotChecked = 0,
 
-    /// <summary>The LRC's timing is consistent with the track. Either the free checks passed or the AI probe agreed.</summary>
+    /// <summary>
+    /// The AI probe heard the lines in place: the timing is confirmed against the audio. Only a probe gives it,
+    /// and the sweep never checks an Ok again; the free checks' "nothing wrong" is <see cref="Plausible"/>.
+    /// </summary>
     Ok = 1,
 
     /// <summary>The timing is inconsistent with the track — most often an LRC belonging to a different recording.</summary>
@@ -1727,6 +1954,12 @@ public enum LyricsSyncStatus
 
     /// <summary>Checked, but nothing conclusive could be said (too few lines, unknown track duration).</summary>
     Unverifiable = 4,
+
+    /// <summary>
+    /// The free arithmetic checks found nothing wrong, and no probe has listened yet. Not a confirmation: an LRC
+    /// running a few seconds early or late passes every free check, so the probe sweep still owes it a listen.
+    /// </summary>
+    Plausible = 5,
 }
 
 /// <summary>How much of the lyrics the app is currently displaying came from an AI. DB contract — never renumber.</summary>

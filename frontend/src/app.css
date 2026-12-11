@@ -8,6 +8,18 @@
    classes (`data-open:animate-in`) and Tailwind's default `data-*` variants look for. */
 @custom-variant data-open (&[data-state="open"]);
 @custom-variant data-closed (&[data-state="closed"]);
+/* `hover:` only where the primary pointer can hover AND is precise. Tailwind's default checks
+   `(hover: hover)` alone, which some Android phones claim with a touchscreen: there a tap leaves
+   :hover applied until the next tap elsewhere, so a row or button stays lit after it was used.
+   Press feedback on touch comes from `active:`. A touch-first device (an iPad, even with a
+   trackpad) gets the `pointer-coarse:` resting state that every hover reveal already has. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
 
 /* Hide the scrollbar while keeping the element scrollable (e.g. horizontal tab
  * strips that swipe-scroll on mobile, the sidebar content, the command list) — on touch-only
@@ -20,6 +32,40 @@
       display: none;
     }
   }
+}
+
+/* Shared WCAG 2.2 focus-visible indicators (SC 1.4.11 >= 3:1, SC 2.4.7, SC 2.4.13 2px perimeter,
+ * Techniques G195, C40, C41, C45). Using native CSS outline preserves focus indicators in Windows
+ * High Contrast (forced-colors: active) where box-shadow rings are stripped. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility focus-ring-inset {
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 4px var(--background);
+  }
+}
+
+@utility focus-ring-destructive {
+  &:focus-visible {
+    outline: 2px solid var(--ring-destructive);
+    outline-offset: 2px;
+  }
+}
+
+/* Minimum 24x24px interactive target box per WCAG 2.2 SC 2.5.8 (Technique C42). Expands the real
+ * box model so pointer hitboxes, assistive technology frames, and :focus-visible outlines match. */
+@utility mh-target-min {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
 }
 
 /*
@@ -88,6 +134,7 @@
   /* Opaque, used sparingly (a control that keeps a stroke, the sidebar edge). List hairlines use
      --separator, which is translucent like UIKit's. */
   --border: #e5e5ea;
+  --control-border: #8a8a8e;
   --separator: rgb(60 60 67 / 0.2);
   --input: rgb(118 118 128 / 0.12);
   /* iOS's off track. It is 1.21:1 against white on purpose — state is carried by the thumb's
@@ -95,6 +142,8 @@
   --switch-off: rgb(120 120 128 / 0.16);
   --segmented-thumb: #ffffff;
   --ring: #006b1f;
+  /* 5.39:1 on white, 4.83:1 on grouped (#f2f2f7). */
+  --ring-destructive: #cc272e;
   --chart-1: oklch(0.5 0.17 145);
   --chart-2: oklch(0.55 0.14 200);
   --chart-3: oklch(0.5 0.14 280);
@@ -167,12 +216,15 @@
   /* 10.22:1 on black, 8.28 on #1C1C1E. */
   --warning-text: #ff9f0a;
   --border: #2c2c2e;
+  --control-border: #7c7c80;
   --separator: rgb(84 84 88 / 0.45);
   --input: rgb(118 118 128 / 0.24);
   --switch-off: rgb(120 120 128 / 0.32);
   /* White label on it 5.99:1. */
   --segmented-thumb: #636366;
   --ring: #2fbd55;
+  /* 7.45:1 on black, 6.03:1 on #1c1c1e, 4.94:1 on #2c2c2e elevated dialogs. */
+  --ring-destructive: #ff6961;
   --chart-1: oklch(0.65 0.2 145);
   --chart-2: oklch(0.6 0.15 200);
   --chart-3: oklch(0.55 0.15 280);
@@ -228,10 +280,13 @@
     --muted-foreground-dim: #48484d;
     /* 3.44:1 against white. */
     --border: #8a8a8e;
+    /* 5.99:1 against white. */
+    --control-border: #636366;
     --separator: #8a8a8e;
     /* 8.25:1 on white, 7.39 on grouped; white label 8.25. */
     --primary: #005c1a;
     --ring: #005c1a;
+    --ring-destructive: #9f0f1a;
     --sidebar-primary: #005c1a;
     --sidebar-ring: #005c1a;
     /* 8.21:1 on white. */
@@ -253,10 +308,13 @@
     --muted-foreground-dim: #aeaeb2;
     /* 5.05:1 against black, 4.09 against #1C1C1E. */
     --border: #7c7c80;
+    /* 5.93:1 against #1C1C1E, 4.85 against #2C2C2E. */
+    --control-border: #98989d;
     --separator: #7c7c80;
     /* 12.20:1 on black, 9.89 on #1C1C1E; black label 12.20. */
     --primary: #4ce070;
     --ring: #4ce070;
+    --ring-destructive: #ff8a82;
     --sidebar-primary: #4ce070;
     --sidebar-ring: #4ce070;
     /* 6.11:1 on #2C2C2E. */
@@ -403,11 +461,13 @@
   --color-warning-text: var(--warning-text);
   --color-tab-active: var(--tab-active);
   --color-border: var(--border);
+  --color-control-border: var(--control-border);
   --color-separator: var(--separator);
   --color-input: var(--input);
   --color-switch-off: var(--switch-off);
   --color-segmented-thumb: var(--segmented-thumb);
   --color-ring: var(--ring);
+  --color-ring-destructive: var(--ring-destructive);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -462,6 +522,12 @@
   html {
     background-color: var(--mh-page-surface, var(--background));
     scroll-behavior: smooth;
+  }
+  /* A sideways scroller (shelves, chip rows, tab strips; the edge swipe already skips them) keeps
+     a sideways scroll to itself: at its first item a trackpad swipe or a fling would otherwise
+     chain to the page, which in Chrome and Safari on a Mac is the Back gesture. */
+  [data-scroll-x] {
+    overscroll-behavior-x: contain;
   }
   /* This clamp covers CSS transitions and animations only. Svelte's `transition:fly` (and friends)
      run through the Web Animations API, which it cannot reach: give those `motionFly(...)` from
@@ -575,19 +641,39 @@
   --mh-toast-player: calc(max(56px, calc(18px + 38px * var(--mh-dt, 1))) + 8px);
 }
 
-/* Page content scrolls behind the floating MiniPlayer / tab bar. Every ScrollArea
-   viewport inside the main content area (marked `data-mh-content` in AppShellV2)
-   reserves the floating-chrome clearance (`--mh-content-pad`, above) as trailing
-   scroll padding so the last items still clear the bar. Scoped so portaled dialogs /
-   command palette / the sidebar are untouched; resolves to 0 wherever
-   `--mh-content-pad` is unset. Horizontal-only ScrollAreas (the overview's shelves)
-   are skipped: they never scroll vertically, so the clearance would only open a gap
-   under the row. So is a pane that ends above a bar of its own (`data-mh-no-clearance`,
-   e.g. an Inbox detail over its action bar): the bar takes the clearance, not the pane. */
+/* Public marketing and prose routes (PublicPageShell) scroll the document behind the sticky
+   LandingNav (56px mobile / 48px md+ plus its 1px border and safe-area-inset-top). Adding an 8px
+   focus-ring buffer keeps reverse-tabbed links and hash-anchor targets clear of the header. */
+:root:has([data-mh-public-shell]) {
+  scroll-padding-top: calc(env(safe-area-inset-top) + 65px);
+}
+@media (width >= 48rem) {
+  :root:has([data-mh-public-shell]) {
+    scroll-padding-top: calc(env(safe-area-inset-top) + 57px);
+  }
+}
+
+/* Page content scrolls behind the floating MiniPlayer / tab bar and under PageToolbarV2 (plus any
+   secondary sticky sub-header). Every vertical ScrollArea viewport inside the main content area
+   (marked `data-mh-content` in AppShellV2) reserves top scroll-padding from `--mh-navbar-h`
+   (written by PageToolbarV2) and `--mh-subheader-h` (set by containers with a secondary sticky
+   bar) plus an 8px focus-ring buffer, and bottom scroll-padding/padding from `--mh-content-pad`.
+   Scoped so portaled dialogs / command palette / the sidebar are untouched; resolves to 0 wherever
+   the custom properties are unset. Horizontal-only ScrollAreas (the overview's shelves) are
+   skipped: they never scroll vertically, so the clearance would only open a gap under the row.
+   Panes ending above a bar of their own (`data-mh-no-clearance`, e.g. an Inbox detail over its
+   action bar) still clear PageToolbarV2 at the top while keeping bottom clearance at 0px. */
+:is([data-mh-content], [data-mh-back-preview])
+  [data-slot='scroll-area']:not([data-orientation='horizontal'])
+  > .cn-scroll-area-viewport {
+  scroll-padding-top: calc(var(--mh-navbar-h, 0px) + var(--mh-subheader-h, 0px) + 8px);
+  scroll-padding-bottom: 0px;
+}
 :is([data-mh-content], [data-mh-back-preview])
   [data-slot='scroll-area']:not([data-orientation='horizontal'], [data-mh-no-clearance])
   > .cn-scroll-area-viewport {
   padding-bottom: var(--mh-content-pad, 0px);
+  scroll-padding-bottom: var(--mh-content-pad, 0px);
 }
 
 /* The glass material, for the controls that float over content ONLY: the tab bar, the search
@@ -595,6 +681,11 @@
    cards, rows, menus or content. Always paired with `.mh-glass`, the accessibility hook below.
    A utility (not a component class) so it takes variants, e.g. `max-md:mh-chrome`. */
 @utility mh-chrome {
+  /* Chrome is controls, never content: holding a tab or the mini player must not select its label
+     or open iOS's link preview, as it would on a page link in a browser tab. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   background: var(--chrome);
   -webkit-backdrop-filter: blur(24px) saturate(1.5);
   backdrop-filter: blur(24px) saturate(1.5);
@@ -651,6 +742,18 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   pointer-events: auto;
 }
 
+/* The chat message a reply's quote jumped to (ChatMessageView): a quick swell and brighten that
+   says "this one", then settles. */
+.mh-chat-flash {
+  animation: mh-chat-flash 700ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes mh-chat-flash {
+  30% {
+    transform: scale(1.04);
+    filter: brightness(1.3);
+  }
+}
+
 /* Live "job running" pulse dot shared by the sidebar, pipeline sub-nav, bottom
    nav and pipeline home. Under prefers-reduced-motion the animation stops and
    the dot stays as a static status indicator. */
@@ -675,6 +778,79 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   }
 }
 
+/* Apple-style now-playing equalizer: three bars, animated only while playing.
+   Shared by TrackList, AlbumPage, LibraryV2, CatalogTrackRows and PlaylistDetailV2. */
+.mh-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  height: var(--mh-eq-height, 13px);
+  transition: opacity 150ms;
+}
+.mh-eq > i {
+  width: var(--mh-eq-bar-width, 2.5px);
+  height: 35%;
+  border-radius: 1px;
+  background: currentColor;
+}
+/* While it animates, a bar is full height and drawn shorter by a transform from its foot, so
+   the animation runs on the compositor. Animating `height` laid the document out and painted
+   it on every frame, for as long as a song played with its row on screen. */
+.mh-eq.is-playing > i {
+  height: 100%;
+  transform-origin: bottom;
+  animation: mh-eq 0.9s ease-in-out infinite;
+}
+.mh-eq > i:nth-child(1) {
+  animation-delay: -0.5s;
+}
+.mh-eq > i:nth-child(2) {
+  animation-delay: -0.2s;
+}
+.mh-eq > i:nth-child(3) {
+  animation-delay: -0.7s;
+}
+@keyframes mh-eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+/* Belt-and-braces alongside the global reduced-motion clamp: a static three-bar pose. */
+@media (prefers-reduced-motion: reduce) {
+  .mh-eq.is-playing > i {
+    height: 35%;
+    animation: none;
+  }
+}
+
+/* Indeterminate buffering shimmer along the audio seek bar (MiniPlayer, Scrubber).
+   Under prefers-reduced-motion, replace the sweeping highlight with a static subtle opacity cue. */
+@keyframes mh-buffer-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.mh-buffer-shimmer {
+  animation: mh-buffer-shimmer 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mh-buffer-shimmer {
+    animation: none;
+    left: 0;
+    width: 100%;
+    transform: none;
+    opacity: 0.35;
+  }
+}
+
 /* Blend artwork/video into the document canvas that Safari uses for its chrome.
    This sits above the backdrop and below content, never over controls. */
 .mh-surface-edges {
@@ -690,22 +866,24 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
 
 /* Now Playing's vibrancy tokens — shared by SongDetailHost and the public /share/[token] player.
    The dim layer keeps the BRIGHTEST part of the wash at or below ~70/255 grey (cover-dim.ts), so
-   white clears 9.4:1, the 72% secondary tone 5.8:1 and the 55% inactive lyric lines 4.2:1; on a
-   white-8% cell the 72% tone still clears 4.8:1. Menus and sheets opened from here are portaled
-   out of this element and keep the plain dark tokens on their solid surfaces. The `.dark.mh-np`
-   pair outranks the plain `.dark` block. */
+   white clears 9.4:1, the 72% secondary tone 5.8:1, the 60% tertiary tone 4.6:1 and the 55%
+   inactive lyric lines 4.2:1; on a white-8% cell the 72% tone still clears 4.8:1. Menus and
+   sheets opened from here are portaled out of this element and keep the plain dark tokens on
+   their solid surfaces. The `.dark.mh-np` pair outranks the plain `.dark` block. */
 .dark.mh-np {
   color-scheme: dark;
   --np-secondary: rgb(255 255 255 / 0.72);
+  --np-tertiary: rgb(255 255 255 / 0.6);
   --np-fill: rgb(255 255 255 / 0.12);
   --np-liked: #4ce070;
   --primary: #ffffff;
   --primary-foreground: #000000;
   --ring: #ffffff;
+  --ring-destructive: #ffc2be;
   --warning-text: #ffc266;
   --destructive-text: #ffc2be;
   --muted-foreground: var(--np-secondary);
-  --muted-foreground-dim: var(--np-secondary);
+  --muted-foreground-dim: var(--np-tertiary);
   --secondary: rgb(255 255 255 / 0.14);
   --secondary-hover: rgb(255 255 255 / 0.2);
   --muted: rgb(255 255 255 / 0.1);
@@ -715,12 +893,99 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   --separator: rgb(255 255 255 / 0.14);
   --border: rgb(255 255 255 / 0.16);
   --segmented-thumb: rgb(255 255 255 / 0.28);
+  /* Shared video scrim contrast floor tokens (0.73 matches DIM_UNKNOWN in cover-dim.ts,
+     keeping pure white frames at <= 69/255 equivalent grey so white clears 9.4:1, secondary
+     5.8:1, tertiary 4.6:1, and inactive theater lyrics 4.2:1). */
+  --np-video-scrim-edge: 0.85;
+  --np-video-scrim-mid: 0.73;
+  --np-video-lyrics-scrim-floor: 0.73;
+  --np-video-lyrics-scrim-bottom: 0.88;
+}
+.np-dim {
+  background: rgb(0 0 0 / var(--np-dim, 0.6));
+}
+/* Ambient video backdrop scrim: no backdrop-filter over moving video. */
+.mh-video-scrim {
+  background: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / var(--np-video-scrim-edge, 0.85)) 0%,
+    rgb(0 0 0 / var(--np-video-scrim-mid, 0.73)) 50%,
+    rgb(0 0 0 / var(--np-video-scrim-edge, 0.85)) 100%
+  );
+}
+/* Bounded watch-mode lyrics scrim: keeps the entire text and scroll area at or above the 0.73
+   floor, with a soft feather positioned outside the box above bottom: 100%. */
+.mh-video-lyrics-scrim {
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / var(--np-video-lyrics-scrim-bottom, 0.88)) 0%,
+    rgb(0 0 0 / var(--np-video-lyrics-scrim-floor, 0.73)) 100%
+  );
+}
+.mh-video-lyrics-scrim::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 1rem;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / var(--np-video-lyrics-scrim-floor, 0.73)),
+    transparent
+  );
 }
 @media (prefers-contrast: more) {
   .dark.mh-np {
     --np-secondary: rgb(255 255 255 / 0.86);
+    --np-tertiary: rgb(255 255 255 / 0.72);
     --np-fill: rgb(255 255 255 / 0.2);
     --separator: rgb(255 255 255 / 0.4);
     --border: rgb(255 255 255 / 0.45);
+  }
+}
+/* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:
+   deepen the shared cover dim and video scrim floors rather than blurring more. */
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .dark.mh-np {
+    --np-video-scrim-edge: 0.9;
+    --np-video-scrim-mid: 0.8;
+    --np-video-lyrics-scrim-floor: 0.88;
+    --np-video-lyrics-scrim-bottom: 0.94;
+  }
+  .np-dim {
+    background: rgb(0 0 0 / max(var(--np-dim, 0.6), 0.8));
+  }
+  .mh-video-scrim {
+    background: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / max(var(--np-video-scrim-edge, 0.85), 0.9)) 0%,
+      rgb(0 0 0 / max(var(--np-video-scrim-mid, 0.73), 0.8)) 50%,
+      rgb(0 0 0 / max(var(--np-video-scrim-edge, 0.85), 0.9)) 100%
+    );
+  }
+  .mh-video-lyrics-scrim {
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / max(var(--np-video-lyrics-scrim-bottom, 0.88), 0.94)) 0%,
+      rgb(0 0 0 / max(var(--np-video-lyrics-scrim-floor, 0.73), 0.88)) 100%
+    );
+  }
+  .mh-video-lyrics-scrim::before {
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / max(var(--np-video-lyrics-scrim-floor, 0.73), 0.88)),
+      transparent
+    );
+  }
+}
+@media (forced-colors: active) {
+  .mh-video-lyrics-scrim {
+    background: Canvas;
+    color: CanvasText;
+    border-top: 1px solid CanvasText;
+  }
+  .mh-video-lyrics-scrim::before {
+    display: none;
   }
 }

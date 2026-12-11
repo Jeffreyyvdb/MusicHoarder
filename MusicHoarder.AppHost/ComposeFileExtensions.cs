@@ -153,7 +153,9 @@ internal static class ComposeFileExtensions
         // stop-first: one task at a time. Two relays would race nothing (each acquire writes its own
         // GUID-stemmed file), but a single instance keeps upstream request volume predictable, and a
         // brief gap on redeploy only costs the in-flight track, which the chain retries.
-        file.AddStreamingFlacSidecar().WithStopFirstUpdate();
+        var sidecar = file.AddStreamingFlacSidecar().WithStopFirstUpdate();
+
+        file.BindStorageHostPaths(api, sidecar);
 
         ApplyProviderEnvDefaults(api);
 
@@ -210,7 +212,8 @@ internal static class ComposeFileExtensions
     /// swarm build's app/env contract but keeps an orchestrator-appropriate plain-compose shape —
     /// <c>restart</c>/<c>pull_policy: always</c> instead of swarm <c>deploy:</c> blocks, the destination
     /// as a managed named volume (reaped on teardown) instead of a host bind, no demo media, and the
-    /// preview-only knobs (manual pipeline, no auto wishlist sync, shared-parent passkey Rp id + seed).
+    /// preview-only knobs (manual pipeline, no auto wishlist sync). The passkey RP id is left to derive
+    /// from each preview's own host, so a preview can never act on another deployment's passkeys.
     /// </summary>
     private static void ConfigureForPreview(this ComposeFile file)
     {
@@ -247,10 +250,6 @@ internal static class ComposeFileExtensions
         // stages (fingerprint/enrich/build) are driven manually from the UI; no background wishlist sync.
         api.Environment["MusicEnricher__AutoStartPipeline"] = "false";
         api.Environment["Spotify__WishlistSyncIntervalMinutes"] = "0";
-        // Pin the passkey relying-party id to the shared parent domain (not the per-PR host) so one
-        // registered passkey works on every pr-<n> subdomain; the seed gives owner login on a fresh DB.
-        api.Environment["WebAuthn__RpId"] = "${WEBAUTHN_RP_ID:-}";
-        api.Environment["Auth__OwnerSeedCredentialJson"] = "${OWNER_SEED_CREDENTIAL_JSON:-}";
 
         // No swarm depends_on conditions (the api retries Postgres via Npgsql; the frontend's health
         // probe is independent). No demo media on previews (MountDemoMedia is swarm-only).
@@ -380,7 +379,7 @@ internal static class ComposeFileExtensions
         // their public origin (PUBLIC_BASE_URL) — no shared relay, so drop the relay env and the
         // frontend's relay-only vars.
         api.Environment.Remove("Spotify__OAuthRelayUrl");
-        api.Environment.Remove("Spotify__OAuthStateSigningKey"); // relay-only; direct redirect doesn't sign state
+        api.Environment.Remove("Spotify__OAuthStateSigningKey"); // relay-only; the API signs the state with a per-process key
         api.Environment["Spotify__OAuthRedirectBaseUrl"] = "${PUBLIC_BASE_URL:-http://localhost:3000}";
         frontend.Environment.Remove("SPOTIFY_OAUTH_STATE_SIGNING_KEY");
         frontend.Environment.Remove("SPOTIFY_RETURN_ORIGIN_ALLOWLIST");
@@ -440,6 +439,12 @@ internal static class ComposeFileExtensions
         api.Environment["LyricsTranscription__Model"] = "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}";
         api.Environment["LyricsTranscription__LlmModel"] = "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}";
         api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-2.5-flash}";
+        // Notifications for the iPhone app (APNs). All blank → the app gets none, which is every
+        // instance whose operator does not build the app themselves; the bundle id alone has a default.
+        api.Environment["Apns__TeamId"] = "${APNS_TEAM_ID:-}";
+        api.Environment["Apns__KeyId"] = "${APNS_KEY_ID:-}";
+        api.Environment["Apns__BundleId"] = "${APNS_BUNDLE_ID:-com.musichoarder.app}";
+        api.Environment["Apns__PrivateKey"] = "${APNS_PRIVATE_KEY:-}";
         // Soulseek via user-operated slskd. All blank → integration off; the "slskd" chain entry then
         // reports NotFound and every wishlist download falls through to yt-dlp, so these defaults are
         // safe on instances (e.g. the public VPS) that never configure slskd.
@@ -620,9 +625,39 @@ internal static class ComposeFileExtensions
     }
 
     /// <summary>
+    /// On musichoarder.app, downloads, synced-source and the destination library live on an rclone FUSE
+    /// mount. Host bind mounts of its subdirectories (fstab binds onto a named volume's <c>_data</c>,
+    /// local-driver bind opts) go stale once rclone reissues a directory node: runc then fails every new
+    /// container with ENOENT on them, so deploys roll back and a crashed api cannot restart, while a bind
+    /// straight from the FUSE path keeps working. So the stack binds the host paths themselves, resolved
+    /// fresh at each container start. The content store is a subdirectory of the downloads path there, so
+    /// its nested mount is dropped. A deploy without these variables fails instead of starting on empty
+    /// directories.
+    /// </summary>
+    private static void BindStorageHostPaths(this ComposeFile file, Service api, Service sidecar)
+    {
+        BindHostPath(api, "/data/downloads", "DOWNLOADS_HOST_PATH");
+        BindHostPath(sidecar, "/data/downloads", "DOWNLOADS_HOST_PATH");
+        BindHostPath(api, "/data/synced-source", "SYNCED_SOURCE_HOST_PATH");
+        BindHostPath(api, "${DESTINATION_DIRECTORY}", "DESTINATION_HOST_PATH");
+
+        api.Volumes.Remove(api.Volumes.Single(v => v.Target == "/data/downloads/content"));
+        file.Volumes.Remove("musichoarder-downloads");
+        file.Volumes.Remove("musichoarder-content");
+        file.Volumes.Remove("musichoarder-synced-source");
+    }
+
+    private static void BindHostPath(Service service, string target, string hostPathVariable)
+    {
+        var mount = service.Volumes.Single(v => v.Target == target);
+        mount.Type = "bind";
+        mount.Source = $"${{{hostPathVariable}:?{hostPathVariable} must name the host directory to bind}}";
+    }
+
+    /// <summary>
     /// Bind-mounts the host music library into the API container at the same paths the app reads
     /// (compose interpolates <c>${SOURCE_DIRECTORY}</c>/<c>${DESTINATION_DIRECTORY}</c> from the
-    /// deploy env; Docker creates the host dirs if missing).
+    /// deploy env). <see cref="BindStorageHostPaths"/> later points the destination's host side elsewhere.
     /// </summary>
     private static void MountMusicLibrary(Service api)
     {

@@ -44,8 +44,9 @@ public interface ILibraryChangeStamp
 /// duplicate and unbuilt ones included, since <c>includeDeleted</c> and the grant scopes pick among
 /// them.</item>
 /// <item><c>SongMusicVideos</c> of those songs.</item>
-/// <item>The caller's <c>WishlistSources</c>, their <c>WishlistItems</c> that link a song, and their
-/// liked-songs rows in <c>SpotifyTrackLibraryMatches</c> that carry a save date.</item>
+/// <item>The caller's <c>WishlistSources</c>, the <c>WishlistSourceTracks</c> they list, their
+/// <c>WishlistItems</c> that link a song, and their liked-songs rows in
+/// <c>SpotifyTrackLibraryMatches</c> that carry a save date.</item>
 /// <item>Every <c>LibraryShareGrants</c> row naming the caller as grantee, the granting accounts'
 /// <c>Users</c> rows (the "Shared by" name), and the caller's <c>UserSongStates</c>.</item>
 /// <item>The two directory options a song's origin is derived from, and who is asking.</item>
@@ -112,6 +113,7 @@ public sealed class LibraryChangeStamp(
             return Compose(
                 ProcessId,
                 callerId,
+                scope.Slices[0].ShowsHostDetails,
                 grantorIds,
                 enricherOptions.Value.DownloadDirectory,
                 syncOptions.Value.SyncedSourceDirectory,
@@ -133,6 +135,7 @@ public sealed class LibraryChangeStamp(
     internal static string Compose(
         string processId,
         Guid callerId,
+        bool showsHostDetails,
         IReadOnlyList<Guid> grantorIds,
         string? downloadDirectory,
         string? syncedSourceDirectory,
@@ -141,6 +144,7 @@ public sealed class LibraryChangeStamp(
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Append(hash, processId);
         Append(hash, callerId.ToString("N"));
+        Append(hash, showsHostDetails.ToString());
         Append(hash, grantorIds.Count.ToString());
         foreach (var grantorId in grantorIds)
             Append(hash, grantorId.ToString("N"));
@@ -215,6 +219,10 @@ public sealed class LibraryChangeStamp(
               (SELECT {RowVersions.FoldSql("w", Column<WishlistSource>(nameof(WishlistSource.Id)), RowVersions.Kept("w", RowVersions.List))}
                  FROM {Table<WishlistSource>()} w
                 WHERE w.{Column<WishlistSource>(nameof(WishlistSource.OwnerUserId))} = @caller),
+              (SELECT {RowVersions.FoldSql("st", Column<WishlistSourceTrack>(nameof(WishlistSourceTrack.Id)), RowVersions.Physical("st"))}
+                 FROM {Table<WishlistSourceTrack>()} st
+                 JOIN {Table<WishlistSource>()} ws ON ws.{Column<WishlistSource>(nameof(WishlistSource.Id))} = st.{Column<WishlistSourceTrack>(nameof(WishlistSourceTrack.WishlistSourceId))}
+                WHERE ws.{Column<WishlistSource>(nameof(WishlistSource.OwnerUserId))} = @caller),
               (SELECT {RowVersions.FoldSql("i", Column<WishlistItem>(nameof(WishlistItem.Id)), RowVersions.Physical("i"))}
                  FROM {Table<WishlistItem>()} i
                 WHERE i.{Column<WishlistItem>(nameof(WishlistItem.OwnerUserId))} = @caller

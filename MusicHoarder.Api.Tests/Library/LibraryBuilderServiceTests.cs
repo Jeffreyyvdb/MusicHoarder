@@ -1435,6 +1435,48 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
+    public async Task ProcessNextBatchAsync_LegacySharedPath_RetagOfEitherRow_FailsWithoutOverwritingTheOther()
+    {
+        // Legacy shape: two live, different songs built before the path guards both hold one file.
+        // Re-tagging either row must fail with a collision error naming the other row, and leave
+        // the file's bytes alone, rather than rewrite the other song's audio.
+        var sharedDestination = "/dest/Artist/2026 - Album/Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/track.mp3"] = new("AAAAA"),
+            ["/source/b/other.mp3"] = new("BBBBBBB"),
+            [sharedDestination] = new("BBBBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var retagged = CreateMatchedSong("/source/a/track.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
+        retagged.TrackNumber = null;
+        retagged.DestinationPath = sharedDestination;
+        var other = CreateMatchedSong("/source/b/other.mp3", 7, title: "Something Else", libraryBuildStatus: LibraryBuildStatus.Done);
+        other.TrackNumber = null;
+        other.DestinationPath = sharedDestination;
+        db.Songs.AddRange(retagged, other);
+        await db.SaveChangesAsync();
+        retagged.RequeueForRetag();
+        await db.SaveChangesAsync();
+
+        var tagWriter = new RecordingTagWriter();
+        var service = CreateService(db, fileSystem, tagWriter);
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedRetagged = await db.Songs.SingleAsync(s => s.Id == retagged.Id);
+        var storedOther = await db.Songs.SingleAsync(s => s.Id == other.Id);
+        Assert.Equal(0, result.Done);
+        Assert.Equal(LibraryBuildStatus.Failed, storedRetagged.LibraryBuildStatus);
+        Assert.Contains($"song {other.Id} already holds {sharedDestination}", storedRetagged.LibraryBuildError);
+        Assert.False(storedRetagged.IsDuplicate);
+        Assert.Equal(LibraryBuildStatus.Done, storedOther.LibraryBuildStatus);
+        Assert.Equal(sharedDestination, storedOther.DestinationPath);
+        Assert.Equal("BBBBBBB", fileSystem.File.ReadAllText(sharedDestination));
+        Assert.Empty(tagWriter.Paths);
+    }
+
+    [Fact]
     public async Task ProcessNextBatchAsync_CrossBatchPathCollision_SameTitle_RetiresCandidateAsDuplicate()
     {
         // Same title on the occupied path == the same recording acquired twice; the already-built
@@ -1499,6 +1541,89 @@ public class LibraryBuilderServiceTests
         Assert.True(storedOccupant.IsDuplicate);
         Assert.Equal(candidate.Id, storedOccupant.DuplicateOfId);
         Assert.Equal("BBBBBBBBBB", fileSystem.File.ReadAllText(occupantDestination));
+        // The retired occupant gives the path up: the file is the candidate's bytes now, and two rows
+        // holding one path is what kept the staged-source release skipping the occupant forever.
+        Assert.Null(storedOccupant.DestinationPath);
+        Assert.Null(storedOccupant.PreviousDestinationPath);
+        Assert.Equal(LibraryBuildStatus.Pending, storedOccupant.LibraryBuildStatus);
+        Assert.Single(await db.Songs.Where(s => s.DestinationPath == occupantDestination).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_DuplicateStillHoldingThePath_GivesItUpWhenAnotherRowBuildsThere()
+    {
+        // Legacy shape: a row retired as a duplicate kept its DestinationPath. The cross-batch guard
+        // ignores duplicates, so a candidate resolving to that path builds there; the duplicate must
+        // not keep claiming the file the candidate now owns.
+        var sharedDestination = "/dest/Artist/2026 - Album/Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/dup.mp3"] = new("AAAAA"),
+            [sharedDestination] = new("AAAAA"),
+            ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
+        keeper.TrackNumber = null;
+        db.Songs.Add(keeper);
+        await db.SaveChangesAsync();
+        var duplicate = CreateMatchedSong("/source/a/dup.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
+        duplicate.TrackNumber = null;
+        duplicate.DestinationPath = sharedDestination;
+        duplicate.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
+        db.Songs.Add(duplicate);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedKeeper = await db.Songs.SingleAsync(s => s.Id == keeper.Id);
+        var storedDuplicate = await db.Songs.SingleAsync(s => s.Id == duplicate.Id);
+        Assert.Equal(1, result.Done);
+        Assert.Equal(sharedDestination, storedKeeper.DestinationPath);
+        Assert.Null(storedDuplicate.DestinationPath);
+        Assert.Null(storedDuplicate.PreviousDestinationPath);
+        Assert.Equal(LibraryBuildStatus.Pending, storedDuplicate.LibraryBuildStatus);
+        Assert.True(storedDuplicate.IsDuplicate);
+        Assert.Equal("BBBBBBBBBB", fileSystem.File.ReadAllText(sharedDestination));
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_DuplicateKeepsItsPath_WhenTheBuildOverItFails()
+    {
+        // The duplicate's claim is cleared only in the save that marks the new row Done: a build that
+        // fails leaves the duplicate's file in place, so the duplicate must still point at it.
+        var sharedDestination = "/dest/Artist/2026 - Album/Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/dup.mp3"] = new("AAAAA"),
+            [sharedDestination] = new("AAAAA"),
+            ["/source/b/keeper.mp3"] = new("BBBBBBBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var keeper = CreateMatchedSong("/source/b/keeper.mp3", 10, title: "Track");
+        keeper.TrackNumber = null;
+        db.Songs.Add(keeper);
+        await db.SaveChangesAsync();
+        var duplicate = CreateMatchedSong("/source/a/dup.mp3", 5, title: "Track", libraryBuildStatus: LibraryBuildStatus.Done);
+        duplicate.TrackNumber = null;
+        duplicate.DestinationPath = sharedDestination;
+        duplicate.MarkAsDuplicate(keeper.Id, DuplicateFlagOwner.Detection);
+        db.Songs.Add(duplicate);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingThrowingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedKeeper = await db.Songs.SingleAsync(s => s.Id == keeper.Id);
+        var storedDuplicate = await db.Songs.SingleAsync(s => s.Id == duplicate.Id);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(LibraryBuildStatus.Failed, storedKeeper.LibraryBuildStatus);
+        Assert.Equal(sharedDestination, storedDuplicate.DestinationPath);
+        Assert.Equal(LibraryBuildStatus.Done, storedDuplicate.LibraryBuildStatus);
+        Assert.Equal("AAAAA", fileSystem.File.ReadAllText(sharedDestination));
     }
 
     [Fact]
@@ -1659,6 +1784,74 @@ public class LibraryBuilderServiceTests
         Assert.False(fileSystem.File.Exists(oldDestination));
         Assert.False(fileSystem.Directory.Exists("/dest/Old Artist"));
         Assert.NotNull(reloaded.SourceReleasedAtUtc);
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_KeepsTheOldFile_WhenAnotherRowStillHoldsItAfterAMove()
+    {
+        // Legacy shape: two live rows claim one library file (built before the path guards existed).
+        // When one of them moves to a new folder, the old file is still the other row's only library
+        // copy, so the move must leave it where it is rather than prune it as "its own old copy".
+        var sharedDestination = "/dest/Old Artist/2020 - Old Album/01 - Track.mp3";
+        var newDestination = "/dest/Artist/2026 - Album/01 - Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/track.mp3"] = new("AAAAA"),
+            ["/source/b/track.mp3"] = new("BBBBB"),
+            [sharedDestination] = new("BBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var mover = CreateMatchedSong("/source/a/track.mp3", 5);
+        mover.MarkBuildDone(sharedDestination);
+        mover.ResetLibraryBuild();   // e.g. artist credit healed → new folder
+        var holder = CreateMatchedSong("/source/b/track.mp3", 5, libraryBuildStatus: LibraryBuildStatus.Done);
+        holder.DestinationPath = sharedDestination;
+        db.Songs.AddRange(mover, holder);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedMover = await db.Songs.SingleAsync(s => s.Id == mover.Id);
+        var storedHolder = await db.Songs.SingleAsync(s => s.Id == holder.Id);
+        Assert.Equal(1, result.Done);
+        Assert.Equal(newDestination, storedMover.DestinationPath);
+        Assert.Equal("AAAAA", fileSystem.File.ReadAllText(newDestination));
+        Assert.Equal(sharedDestination, storedHolder.DestinationPath);
+        Assert.Equal("BBBBB", fileSystem.File.ReadAllText(sharedDestination));
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_KeepsTheOldFile_WhenAReleasedRowWaitingToRebuildStillNeedsIt()
+    {
+        // The other row was reset (its path parked in PreviousDestinationPath) and its staged source
+        // was released, so the shared file is the only copy it can rebuild from.
+        var sharedDestination = "/dest/Old Artist/2020 - Old Album/01 - Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/track.mp3"] = new("AAAAA"),
+            [sharedDestination] = new("BBBBB"),
+        });
+
+        await using var db = CreateDbContext();
+        var mover = CreateMatchedSong("/source/a/track.mp3", 5);
+        mover.MarkBuildDone(sharedDestination);
+        mover.ResetLibraryBuild();
+        var released = CreateMatchedSong("/source/b/track.mp3", 5, enrichmentStatus: EnrichmentStatus.NeedsReview);
+        released.MarkBuildDone(sharedDestination);
+        released.MarkSourceReleased();
+        released.ResetLibraryBuild();
+        db.Songs.AddRange(mover, released);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        var storedReleased = await db.Songs.SingleAsync(s => s.Id == released.Id);
+        Assert.Equal(1, result.Done);
+        Assert.Equal(sharedDestination, storedReleased.PreviousDestinationPath);
+        Assert.Equal("BBBBB", fileSystem.File.ReadAllText(sharedDestination));
     }
 
     [Fact]
@@ -2025,7 +2218,7 @@ public class LibraryBuilderServiceTests
         {
             ct.ThrowIfCancellationRequested();
             Paths.Add(path);
-            throw new UnreadableAudioFileException(path, new ArgumentNullException("data"));
+            throw new UnreadableAudioFileException(path, new ArgumentNullException(paramName: null, message: "Simulated unreadable tag data"));
         }
     }
 

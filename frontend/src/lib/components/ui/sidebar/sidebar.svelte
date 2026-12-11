@@ -18,6 +18,18 @@
   } = $props();
 
   const sidebar = useSidebar();
+  let containerRef = $state<HTMLDivElement | null>(null);
+  const isOffcanvasCollapsed = $derived(
+    collapsible === 'offcanvas' && sidebar.state === 'collapsed'
+  );
+
+  // Move focus back to the trigger before `inert` is applied to the DOM so the browser does not
+  // drop focus onto `document.body` when the sidebar is collapsed from inside it (e.g. Cmd/Ctrl+B).
+  $effect.pre(() => {
+    if (isOffcanvasCollapsed) {
+      sidebar.restoreFocusIfContained(containerRef);
+    }
+  });
 
   // No mobile branch: below md the app has no sidebar at all (the tab bar, the hubs and each
   // page's nav bar replace it — AppSidebarV2 renders nothing there and SidebarState.toggle() is a
@@ -58,6 +70,9 @@
       )}
     ></div>
     <div
+      bind:this={containerRef}
+      id={sidebar.contentId}
+      inert={isOffcanvasCollapsed || undefined}
       data-slot="sidebar-container"
       class={cn(
         'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex',

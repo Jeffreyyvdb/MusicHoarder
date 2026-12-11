@@ -1,11 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
   import {
     Check,
     X,
-    ChevronUp,
-    ChevronDown,
     Loader2,
     RefreshCw,
     History,
@@ -14,13 +11,13 @@
     SkipForward
   } from '@lucide/svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
   import {
     fetchReviewQueue,
     fetchEnrichmentDetail,
     submitManualReview,
     resetSongEnrichment,
-    copyQualitySongDossier,
     bulkApprove,
     coverUrlForSong
   } from '#lib/api-client.ts';
@@ -40,21 +37,28 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import CandidateGrid from '#lib/components/review/CandidateGrid.svelte';
   import BeforeAfterView from '#lib/components/review/BeforeAfterView.svelte';
-  import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Popover } from 'bits-ui';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
+  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
+  import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from '#lib/webmcp/events.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
+  import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
+  import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
   import { QueueSelection } from './queue-selection.svelte';
   import { nextAfterDecision } from './queue-selection';
+  import { copySongDossierWithToast } from './track-detail-actions';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
 
   // Reports its live remaining count up to the Inbox header (for the subtab pill).
@@ -95,7 +99,13 @@
 
   // Bulk-approve: approves every NeedsReview row at/above the chosen confidence.
   let bulkOpen = $state(false);
+  let bulkConfirming = false;
   let bulkThreshold = $state(0.9);
+  let queueContainer = $state<HTMLElement | null>(null);
+  const queueFocus = new QueueFocus({
+    container: () => queueContainer,
+    items: () => orderedIds
+  });
   const BULK_THRESHOLDS = [0.95, 0.9, 0.85, 0.8, 0.75] as const;
   function countAtOrAbove(threshold: number): number {
     return tracks.filter((t) => t.matchConfidence != null && t.matchConfidence >= threshold).length;
@@ -108,7 +118,7 @@
   const skippedCount = $derived(tracks.length - remainingCount);
   const queueMeta = $derived(
     loading
-      ? undefined
+      ? null
       : `${remainingCount.toLocaleString()} awaiting review` +
           (skippedCount > 0 ? ` · ${skippedCount} skipped` : '')
   );
@@ -120,7 +130,7 @@
   // parent that writes the count into its own state on every call turns that
   // into a self-sustaining loop → effect_update_depth_exceeded.
   $effect(() => {
-    const n = loading ? null : remainingCount;
+    const n = loading ? null : tracks.length;
     untrack(() => oncount?.(n));
   });
 
@@ -162,7 +172,6 @@
   const selectedTrack = $derived(tracks.find((t) => t.id === selectedId) ?? null);
   const selectedDetail = $derived(selectedTrack ? (details[selectedTrack.id] ?? null) : null);
   const candidates = $derived(candidatesFromDetail(selectedDetail));
-  const compactDetail = $derived(compact && selectedTrack != null);
 
   async function loadQueue() {
     try {
@@ -352,6 +361,7 @@
   async function handleAccept() {
     const track = selectedTrack;
     if (!track || actionLoading) return;
+    queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
       error = null;
@@ -359,6 +369,7 @@
       decisions = { ...decisions, [track.id]: 'accept' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
+      void songsStore.loadSongs({ silent: true });
       const title = editedMetadata[track.id]?.title || track.title || track.fileName;
       // Ten seconds, not sonner's four: long enough to notice the wrong one went, read the
       // toast and reach it.
@@ -370,6 +381,7 @@
       error = err instanceof Error ? err.message : 'Failed to accept track';
     } finally {
       actionLoading = false;
+      await queueFocus.restore();
     }
   }
 
@@ -380,6 +392,7 @@
   async function undoAccept(songId: number, title: string) {
     try {
       await resetSongEnrichment(songId, true, true);
+      void songsStore.loadSongs({ silent: true });
       toast.success(`Restored the original tags of “${title}”`, {
         description: 'Re-matching it now. It comes back here if it still needs review.'
       });
@@ -391,6 +404,7 @@
   async function handleReject() {
     const track = selectedTrack;
     if (!track || actionLoading) return;
+    queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
       error = null;
@@ -398,10 +412,29 @@
       decisions = { ...decisions, [track.id]: 'reject' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
+      void songsStore.loadSongs({ silent: true });
+      const title = track.title || track.fileName;
+      toast.success(`Rejected “${title}”`, {
+        duration: 10_000,
+        action: { label: 'Undo', onClick: () => void undoReject(track.id, title) }
+      });
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to reject track';
     } finally {
       actionLoading = false;
+      await queueFocus.restore();
+    }
+  }
+
+  async function undoReject(songId: number, title: string) {
+    try {
+      await resetSongEnrichment(songId, true, false);
+      void songsStore.loadSongs({ silent: true });
+      toast.success(`Undid rejection of “${title}”`, {
+        description: 'Re-matching it now. It comes back here if it still needs review.'
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Undo failed');
     }
   }
 
@@ -412,34 +445,28 @@
     advanceAfter(track.id, false);
   }
 
-  async function onCopyDossier(songId: number) {
-    try {
-      await copyQualitySongDossier(songId);
-      toast.success(
-        'Copied dossier to clipboard — paste into an AI assistant for a second opinion'
-      );
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Copy failed');
-    }
-  }
-
   async function handleBulkApprove() {
     if (actionLoading) return;
+    queueFocus.capture({ force: true });
     try {
       actionLoading = true;
       error = null;
       const res = await bulkApprove(bulkThreshold);
+      bulkConfirming = true;
       bulkOpen = false;
       toast.success(
         `Approved ${res.approvedCount} track${res.approvedCount === 1 ? '' : 's'}` +
           (res.skippedCount > 0 ? ` · ${res.skippedCount} skipped` : '')
       );
       await loadQueue();
+      void songsStore.loadSongs({ silent: true });
     } catch (err) {
+      bulkConfirming = false;
       error = err instanceof Error ? err.message : 'Failed to bulk approve';
       toast.error(error);
     } finally {
       actionLoading = false;
+      await queueFocus.restore();
     }
   }
 
@@ -485,17 +512,17 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.key.toLowerCase()) {
       case 'a':
-        if (!e.shiftKey) return;
+        if (!e.shiftKey || !canTriggerCharacterShortcut(e)) return;
         e.preventDefault();
         void handleAccept();
         break;
       case 's':
-        if (e.shiftKey) return;
+        if (e.shiftKey || !canTriggerCharacterShortcut(e)) return;
         e.preventDefault();
         handleSkip();
         break;
       case 'r':
-        if (!e.shiftKey) return;
+        if (!e.shiftKey || !canTriggerCharacterShortcut(e)) return;
         e.preventDefault();
         void handleReject();
         break;
@@ -511,25 +538,6 @@
         break;
     }
   }
-
-  // The phone's list unmounts while a detail is pushed; put it back where it was on return.
-  let listScroller = $state<HTMLElement | null>(null);
-  let listScrollTop = 0;
-  $effect(() => {
-    const el = listScroller;
-    if (el && listScrollTop > 0) requestAnimationFrame(() => (el.scrollTop = listScrollTop));
-  });
-  // Each item opens at its top: the chevrons and an auto-advance reuse the same scroller.
-  let detailScroller = $state<HTMLElement | null>(null);
-  $effect(() => {
-    void selectedId;
-    untrack(() => detailScroller?.scrollTo({ top: 0 }));
-  });
-
-  function openRow(event: MouseEvent, id: number) {
-    if (compact && listScroller) listScrollTop = listScroller.scrollTop;
-    selection.onRowClick(event, id);
-  }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -541,7 +549,7 @@
   ></span>
 {/snippet}
 
-{#snippet queueList()}
+{#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
   {#each grouped as group, gi (group.key)}
     <!-- A labelled group, not a <section>: a named section is a region landmark, and ten albums
          of them crowded VoiceOver's Landmarks rotor. -->
@@ -608,7 +616,8 @@
     variant="outline"
     size="sm"
     class="h-8 gap-1.5 px-2.5"
-    disabled={actionLoading || tracks.length === 0}
+    disabled={tracks.length === 0}
+    busy={actionLoading}
     onclick={() => (bulkOpen = true)}
   >
     <CheckCheck class="size-4" />
@@ -619,42 +628,16 @@
     size="icon"
     aria-label="Refresh review queue"
     title="Refresh"
+    data-queue-fallback=""
     onclick={() => void loadQueue()}
   >
     <RefreshCw />
   </Button>
 {/snippet}
 
-{#snippet detailChevrons()}
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Previous track"
-    disabled={position.prev == null}
-    onclick={() => selection.select(position.prev)}
-  >
-    <ChevronUp />
-  </Button>
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Next track"
-    disabled={position.next == null}
-    onclick={() => selection.select(position.next)}
-  >
-    <ChevronDown />
-  </Button>
-{/snippet}
-
 {#snippet detailMore()}
   {#if selectedTrack}
-    {@const id = selectedTrack.id}
-    <DropdownMenu.Item onSelect={() => void onCopyDossier(id)}>
-      <Copy /> Copy dossier
-    </DropdownMenu.Item>
-    <DropdownMenu.Item onSelect={() => void goto(`/track/${id}`)}>
-      <History /> View timeline
-    </DropdownMenu.Item>
+    <InboxTrackDetailMenu songId={selectedTrack.id} />
   {/if}
 {/snippet}
 
@@ -686,90 +669,251 @@
   {/if}
 {/snippet}
 
-{#if compact}
-  {#if compactDetail && selectedTrack && banner && original && guess}
-    <!-- ── Phone: the pushed detail, a grouped form ──────────────────────────────── -->
-    <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
-      <ScrollArea
-        bind:viewportRef={detailScroller}
-        class="min-h-0 flex-1"
-        viewportClass="overscroll-contain"
+<InboxQueueShell
+  bind:queueContainer
+  {compact}
+  {loading}
+  hasSelection={selectedTrack != null && banner != null && original != null && guess != null}
+  {selection}
+  title="Tag review"
+  meta={queueMeta}
+  listLabel="Tracks awaiting review"
+  prevLabel="Previous track"
+  nextLabel="Next track"
+  showCompactStates={loading || tracks.length === 0}
+  showDesktopStates={!loading && tracks.length === 0}
+  compactListClass="[--mh-subheader-h:calc(20px_+_18px_*_var(--mh-dt,1))]"
+  desktopListClass="[--mh-subheader-h:28px]"
+  desktopListInnerClass="px-1.5 pb-1.5"
+  {queueList}
+  {queueStates}
+  compactListMore={listMore}
+  desktopActions={tracks.length > 0 ? desktopActions : undefined}
+  {detailMore}
+>
+  {#snippet compactListBanner()}
+    {#if error}
+      <div class="px-4 pb-2">{@render errorNote()}</div>
+    {/if}
+  {/snippet}
+
+  {#snippet compactDetail()}
+    {#if selectedTrack && banner && original && guess}
+      <GroupedList.Section>
+        <div class="flex items-center gap-3 px-4 py-3">
+          <Cover
+            artist={original.subtitle || 'Unknown'}
+            title={original.title}
+            coverUrl={coverUrlForSong(selectedTrack)}
+            size={60}
+            corner={6}
+            dprCap={3}
+          />
+          <div class="min-w-0 flex-1">
+            <h2
+              tabindex="-1"
+              data-queue-detail-heading=""
+              class={cn(
+                'text-headline focus-visible:ring-ring line-clamp-2 rounded-sm break-words focus-visible:ring-2 focus-visible:outline-hidden',
+                original.titleFromFilename && 'font-mono'
+              )}
+            >
+              {original.title}
+            </h2>
+            {#if original.subtitle}
+              <p class="text-subheadline text-muted-foreground truncate">
+                {original.subtitle}
+              </p>
+            {/if}
+            <p class="text-subheadline mt-0.5 flex items-center gap-1.5">
+              {@render statusDot(banner.tone)}
+              {banner.title}
+            </p>
+          </div>
+        </div>
+        {#snippet footer()}
+          <!-- The status explanation is a hover title on desktop; a finger never hovers,
+                 so here it is simply said. -->
+          <p>{banner.body}</p>
+          {#if guess.title && guess.title !== original.title}
+            <p class="mt-1">
+              Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
+                ? ' · ' + guess.subtitle
+                : ''}
+            </p>
+          {/if}
+          <p class="mt-1 font-mono break-all">{original.fileName}</p>
+        {/snippet}
+      </GroupedList.Section>
+
+      {#if error}
+        <div class="mx-4">{@render errorNote()}</div>
+      {/if}
+
+      <GroupedList.Section
+        header="Candidates"
+        footer="Pick a provider’s answer, or edit the tags below."
       >
-        <!-- "5 of 10" alone says nothing about where you are; the queue's name rides under it
-             (and follows the heading for VoiceOver). -->
-        <PageToolbarV2
-          title="{position.position} of {position.total}"
-          titleLabel="Tag review"
-          meta="Tag review"
-          largeTitle={false}
-          grouped
-          actions={detailChevrons}
-          more={detailMore}
+        <CandidateGrid
+          layout="rows"
+          {candidates}
+          pickedKey={pickedKey[selectedTrack.id] ?? null}
+          loading={detailLoading[selectedTrack.id]}
+          onpick={pickCandidate}
         />
-        <div class="flex flex-col gap-7 pt-3 pb-6">
-          <GroupedList.Section>
-            <div class="flex items-center gap-3 px-4 py-3">
-              <Cover
-                artist={original.subtitle || 'Unknown'}
-                title={original.title}
-                coverUrl={coverUrlForSong(selectedTrack)}
-                size={60}
-                corner={6}
-                caption={false}
-                dprCap={3}
-              />
-              <div class="min-w-0 flex-1">
-                <h2
-                  class={cn(
-                    'text-headline line-clamp-2 break-words',
-                    original.titleFromFilename && 'font-mono'
-                  )}
+      </GroupedList.Section>
+
+      <BeforeAfterView
+        rows={beforeRows}
+        values={finalValues}
+        {fromFolder}
+        fileName={selectedTrack.fileName}
+        fromMeta={fmtFromMeta(selectedTrack)}
+        {destinationPath}
+        destFormat={destFormat(selectedTrack)}
+        onset={setField}
+        oncopy={copyEmbedded}
+      />
+    {/if}
+  {/snippet}
+
+  {#snippet compactDecisionBar()}
+    <!-- At larger text sizes the secondary actions fall back to glyphs (their words stay for
+         VoiceOver) — see InboxDecisionBar. -->
+    <InboxDecisionBar label="Review decision">
+      <Button
+        variant="ghost"
+        class="text-destructive-text hover:text-destructive-text text-body h-11 rounded-full px-4 in-data-tight:px-3"
+        onclick={handleReject}
+        busy={actionLoading}
+        data-queue-focus="reject"
+      >
+        <X class="hidden size-5 in-data-tight:block" aria-hidden="true" />
+        <span class="in-data-tight:sr-only">Reject</span>
+      </Button>
+      <Button
+        variant="ghost"
+        class="text-body h-11 rounded-full px-4 in-data-tight:px-3"
+        onclick={handleSkip}
+        busy={actionLoading}
+        data-queue-focus="skip"
+      >
+        <SkipForward class="hidden size-5 in-data-tight:block" aria-hidden="true" />
+        <span class="in-data-tight:sr-only">Skip</span>
+      </Button>
+      <Button
+        class="text-headline ml-auto h-11 gap-1.5 rounded-full px-5 in-data-tight:min-w-0 in-data-tight:shrink"
+        onclick={handleAccept}
+        busy={actionLoading}
+        data-queue-focus="accept"
+      >
+        {#if actionLoading}<Loader2 class="size-5 animate-spin" />{:else}<Check
+            class="size-5"
+            strokeWidth={2.5}
+          />{/if}
+        <span class="truncate">Accept</span>
+      </Button>
+    </InboxDecisionBar>
+  {/snippet}
+
+  {#snippet desktopDetail()}
+    {#if selectedTrack && banner && original && guess}
+      <!-- Header — status is a small inline dot + label beside the title, not a banner. -->
+      <div
+        class="border-separator flex flex-wrap items-start gap-x-4 gap-y-3 border-b px-4 py-4 @min-[36rem]:px-6"
+      >
+        <Cover
+          artist={original.subtitle || 'Unknown'}
+          title={original.title}
+          coverUrl={coverUrlForSong(selectedTrack)}
+          size={52}
+          corner={8}
+        />
+        <div class="min-w-0 flex-1">
+          <div class="text-muted-foreground text-[11px]">Original file</div>
+          <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <h2
+              tabindex="-1"
+              data-queue-detail-heading=""
+              class={cn(
+                'focus-visible:ring-ring my-0.5 max-w-full min-w-0 truncate rounded-sm text-[20px] font-semibold tracking-tight focus-visible:ring-2 focus-visible:outline-hidden',
+                original.titleFromFilename && 'font-mono text-[16px]'
+              )}
+            >
+              {original.title}
+            </h2>
+            <Tooltip.Provider delayDuration={150}>
+              <Tooltip.Root>
+                <Tooltip.Trigger
+                  type="button"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                 >
-                  {original.title}
-                </h2>
-                {#if original.subtitle}
-                  <p class="text-subheadline text-muted-foreground truncate">
-                    {original.subtitle}
-                  </p>
-                {/if}
-                <p class="text-subheadline mt-0.5 flex items-center gap-1.5">
                   {@render statusDot(banner.tone)}
                   {banner.title}
-                </p>
-              </div>
+                </Tooltip.Trigger>
+                <Tooltip.Content side="bottom" align="start" class="max-w-sm text-left">
+                  {banner.body}
+                </Tooltip.Content>
+              </Tooltip.Root>
+            </Tooltip.Provider>
+          </div>
+          {#if original.subtitle}<div class="text-muted-foreground truncate text-[12.5px]">
+              {original.subtitle}
+            </div>{/if}
+          <div class="text-muted-foreground-dim truncate font-mono text-[11px]">
+            {original.fileName}
+          </div>
+          {#if guess.title && guess.title !== original.title}
+            <div class="text-muted-foreground mt-1.5 truncate text-[12px]">
+              Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
+                ? ' · ' + guess.subtitle
+                : ''}
             </div>
-            {#snippet footer()}
-              <!-- The status explanation is a hover title on desktop; a finger never hovers,
-                     so here it is simply said. -->
-              <p>{banner.body}</p>
-              {#if guess.title && guess.title !== original.title}
-                <p class="mt-1">
-                  Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
-                    ? ' · ' + guess.subtitle
-                    : ''}
-                </p>
-              {/if}
-              <p class="mt-1 font-mono break-all">{original.fileName}</p>
-            {/snippet}
-          </GroupedList.Section>
-
-          {#if error}
-            <div class="mx-4">{@render errorNote()}</div>
           {/if}
-
-          <GroupedList.Section
-            header="Candidates"
-            footer="Pick a provider’s answer, or edit the tags below."
+        </div>
+        <div class="flex w-full flex-wrap items-center gap-2 @min-[36rem]:w-auto">
+          <Button
+            variant="outline"
+            size="sm"
+            class="gap-1.5"
+            onclick={() => void copySongDossierWithToast(selectedTrack.id)}
           >
-            <CandidateGrid
-              layout="rows"
-              {candidates}
-              pickedKey={pickedKey[selectedTrack.id] ?? null}
-              loading={detailLoading[selectedTrack.id]}
-              onpick={pickCandidate}
-            />
-          </GroupedList.Section>
+            <Copy class="size-3.5" /> Copy dossier
+          </Button>
+          <Button variant="outline" size="sm" class="gap-1.5" href={`/track/${selectedTrack.id}`}>
+            <History class="size-3.5" /> View timeline
+          </Button>
+        </div>
+      </div>
 
+      {#if error}
+        <div class="mx-4 mt-3 @min-[36rem]:mx-6">{@render errorNote()}</div>
+      {/if}
+
+      <!-- Scrollable body: candidates + before/after diff -->
+      <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
+        <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
+          <div class="flex items-baseline gap-2">
+            <span class="text-foreground text-[13px] font-semibold">Candidates</span>
+            <span class="text-muted-foreground text-[11.5px]"
+              >Pick a provider's answer, or override fields below.</span
+            >
+          </div>
+          <CandidateGrid
+            {candidates}
+            pickedKey={pickedKey[selectedTrack.id] ?? null}
+            loading={detailLoading[selectedTrack.id]}
+            onpick={pickCandidate}
+          />
+
+          <div class="flex items-baseline gap-2 pt-1">
+            <span class="text-foreground text-[13px] font-semibold">Tags to write</span>
+            <span class="text-muted-foreground text-[11.5px]"
+              >Embedded tags → what we'll write.</span
+            >
+          </div>
+          <!-- A narrow pane gets the grouped form; on this white pane its cells take the fill
+             the path cards use, or the group would not show. -->
           <BeforeAfterView
             rows={beforeRows}
             values={finalValues}
@@ -780,278 +924,144 @@
             destFormat={destFormat(selectedTrack)}
             onset={setField}
             oncopy={copyEmbedded}
+            cellClass="bg-muted"
           />
         </div>
       </ScrollArea>
 
-      <!-- At larger text sizes the secondary actions fall back to glyphs (their words stay for
-           VoiceOver) — see InboxDecisionBar. -->
-      <InboxDecisionBar label="Review decision">
-        <Button
-          variant="ghost"
-          class="text-destructive-text hover:text-destructive-text text-body h-11 rounded-full px-4 in-data-tight:px-3"
-          onclick={handleReject}
-          disabled={actionLoading}
-        >
-          <X class="hidden size-5 in-data-tight:block" aria-hidden="true" />
-          <span class="in-data-tight:sr-only">Reject</span>
-        </Button>
-        <Button
-          variant="ghost"
-          class="text-body h-11 rounded-full px-4 in-data-tight:px-3"
-          onclick={handleSkip}
-          disabled={actionLoading}
-        >
-          <SkipForward class="hidden size-5 in-data-tight:block" aria-hidden="true" />
-          <span class="in-data-tight:sr-only">Skip</span>
-        </Button>
-        <Button
-          class="text-headline ml-auto h-11 gap-1.5 rounded-full px-5 in-data-tight:min-w-0 in-data-tight:shrink"
-          onclick={handleAccept}
-          disabled={actionLoading}
-        >
-          {#if actionLoading}<Loader2 class="size-5 animate-spin" />{:else}<Check
-              class="size-5"
-              strokeWidth={2.5}
-            />{/if}
-          <span class="truncate">Accept</span>
-        </Button>
-      </InboxDecisionBar>
-    </div>
-  {:else}
-    <!-- ── Phone: the queue list ─────────────────────────────────────────────────── -->
-    <div class="flex min-h-0 flex-1 flex-col">
-      <ScrollArea
-        bind:viewportRef={listScroller}
-        class="min-h-0 flex-1"
-        viewportClass="overscroll-contain"
-      >
-        <PageToolbarV2 title="Tag review" meta={queueMeta} more={listMore} />
-        {#if loading || tracks.length === 0}
-          {@render queueStates()}
-        {:else}
-          {#if error}
-            <div class="px-4 pb-2">{@render errorNote()}</div>
-          {/if}
-          {@render queueList()}
-        {/if}
-      </ScrollArea>
-    </div>
-  {/if}
-{:else}
-  <!-- ── Desktop: list pane + detail pane ──────────────────────────────────────────── -->
-  <div class="flex min-h-0 flex-1 flex-col">
-    <PageToolbarV2
-      title="Tag review"
-      meta={queueMeta}
-      actions={tracks.length > 0 ? desktopActions : undefined}
-    />
-    {#if !loading && tracks.length === 0}
-      <ScrollArea class="min-h-0 flex-1">
-        {@render queueStates()}
-      </ScrollArea>
-    {:else}
-      <!-- The list pane gives up width first (down to 240px) so a narrow window — iPad portrait,
-           a laptop with the sidebar open — still leaves the detail room for its actions. -->
+      <!-- Action bar — keyboard shortcuts live in a "?" popover with an inline toggle for
+           single-key shortcuts. It is the last thing in a full-height column, so it carries
+           the mini player's clearance (--mh-content-pad, 88px on desktop while the player
+           shows) as its own bottom padding. -->
       <div
-        class="grid min-h-0 flex-1 grid-cols-[clamp(240px,30%,320px)_minmax(0,1fr)] overflow-hidden"
+        class="border-separator bg-background flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
       >
-        <aside
-          aria-label="Tracks awaiting review"
-          class="border-separator bg-surface-sunken flex min-h-0 flex-col border-r"
-        >
-          <ScrollArea class="min-h-0 flex-1">
-            <div class="px-1.5 pb-1.5">
-              {#if loading}
-                {@render queueStates()}
-              {:else}
-                {@render queueList()}
-              {/if}
-            </div>
-          </ScrollArea>
-        </aside>
-
-        {#if selectedTrack && banner && original && guess}
-          <!-- The pane lays itself out by its own width (a container), not the window's: under
-               36rem the header's buttons and the action bar wrap onto their own rows instead of
-               being cut off by the pane's overflow. -->
-          <div class="@container flex min-h-0 min-w-0 flex-col overflow-hidden">
-            <!-- Header — status is a small inline dot + label beside the title, not a banner. -->
-            <div
-              class="border-separator flex flex-wrap items-start gap-x-4 gap-y-3 border-b px-4 py-4 @min-[36rem]:px-6"
+        <div class="flex items-center">
+          <Popover.Root>
+            <Popover.Trigger
+              class="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 place-items-center rounded-full border text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+              aria-label="Keyboard shortcuts"
             >
-              <Cover
-                artist={original.subtitle || 'Unknown'}
-                title={original.title}
-                coverUrl={coverUrlForSong(selectedTrack)}
-                size={52}
-                corner={8}
-                caption={false}
-              />
-              <div class="min-w-0 flex-1">
-                <div class="text-muted-foreground text-[11px]">Original file</div>
-                <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                  <h2
+              ?
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                side="top"
+                align="start"
+                sideOffset={8}
+                aria-label="Keyboard shortcuts"
+                class="bg-popover text-popover-foreground border-border z-50 w-64 rounded-xl border p-3 text-xs shadow-lg focus-visible:outline-hidden"
+              >
+                <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
+                <dl class="space-y-1.5">
+                  <div
                     class={cn(
-                      'my-0.5 max-w-full min-w-0 truncate text-[20px] font-semibold tracking-tight',
-                      original.titleFromFilename && 'font-mono text-[16px]'
+                      'flex items-center justify-between gap-3',
+                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
                     )}
                   >
-                    {original.title}
-                  </h2>
-                  <span
-                    class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px]"
-                    title={banner.body}
-                  >
-                    {@render statusDot(banner.tone)}
-                    {banner.title}
-                  </span>
-                </div>
-                {#if original.subtitle}<div class="text-muted-foreground truncate text-[12.5px]">
-                    {original.subtitle}
-                  </div>{/if}
-                <div class="text-muted-foreground-dim truncate font-mono text-[11px]">
-                  {original.fileName}
-                </div>
-                {#if guess.title && guess.title !== original.title}
-                  <div class="text-muted-foreground mt-1.5 truncate text-[12px]">
-                    Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
-                      ? ' · ' + guess.subtitle
-                      : ''}
+                    <dt>Accept</dt>
+                    <dd class="font-mono">⇧A</dd>
                   </div>
-                {/if}
-              </div>
-              <div class="flex w-full flex-wrap items-center gap-2 @min-[36rem]:w-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="gap-1.5"
-                  onclick={() => onCopyDossier(selectedTrack.id)}
-                >
-                  <Copy class="size-3.5" /> Copy dossier
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="gap-1.5"
-                  href={`/track/${selectedTrack.id}`}
-                >
-                  <History class="size-3.5" /> View timeline
-                </Button>
-              </div>
-            </div>
-
-            {#if error}
-              <div class="mx-4 mt-3 @min-[36rem]:mx-6">{@render errorNote()}</div>
-            {/if}
-
-            <!-- Scrollable body: candidates + before/after diff -->
-            <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
-              <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
-                <div class="flex items-baseline gap-2">
-                  <span class="text-foreground text-[13px] font-semibold">Candidates</span>
-                  <span class="text-muted-foreground text-[11.5px]"
-                    >Pick a provider's answer, or override fields below.</span
+                  <div
+                    class={cn(
+                      'flex items-center justify-between gap-3',
+                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                    )}
                   >
-                </div>
-                <CandidateGrid
-                  {candidates}
-                  pickedKey={pickedKey[selectedTrack.id] ?? null}
-                  loading={detailLoading[selectedTrack.id]}
-                  onpick={pickCandidate}
-                />
-
-                <div class="flex items-baseline gap-2 pt-1">
-                  <span class="text-foreground text-[13px] font-semibold">Field diff</span>
-                  <span class="text-muted-foreground text-[11.5px]"
-                    >Embedded tags → what we'll write.</span
+                    <dt>Skip</dt>
+                    <dd class="font-mono">S</dd>
+                  </div>
+                  <div
+                    class={cn(
+                      'flex items-center justify-between gap-3',
+                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                    )}
                   >
-                </div>
-                <!-- A narrow pane gets the grouped form; on this white pane its cells take the fill
-                   the path cards use, or the group would not show. -->
-                <BeforeAfterView
-                  rows={beforeRows}
-                  values={finalValues}
-                  {fromFolder}
-                  fileName={selectedTrack.fileName}
-                  fromMeta={fmtFromMeta(selectedTrack)}
-                  {destinationPath}
-                  destFormat={destFormat(selectedTrack)}
-                  onset={setField}
-                  oncopy={copyEmbedded}
-                  cellClass="bg-muted"
-                />
-              </div>
-            </ScrollArea>
-
-            <!-- Action bar — keyboard shortcuts live in a "?" tooltip. It is the last thing in a
-                 full-height column, so it carries the mini player's clearance (--mh-content-pad,
-                 88px on desktop while the player shows) as its own bottom padding. -->
-            <div
-              class="border-separator bg-background flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
-            >
-              <div class="flex items-center">
-                <Tooltip.Provider delayDuration={150}>
-                  <Tooltip.Root>
-                    <Tooltip.Trigger
-                      class="border-border text-muted-foreground hover:bg-accent hover:text-foreground grid size-7 place-items-center rounded-full border text-[12px] font-medium transition-colors"
-                      aria-label="Keyboard shortcuts">?</Tooltip.Trigger
-                    >
-                    <Tooltip.Content side="top" align="start">
-                      ⇧A accept · S skip · ⇧R reject · ← → navigate
-                    </Tooltip.Content>
-                  </Tooltip.Root>
-                </Tooltip.Provider>
-              </div>
-              <!-- The phone's order and words: the destructive action first, the prominent one
-                   last. -->
-              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onclick={handleReject}
-                  disabled={actionLoading}
-                  class="text-destructive-text hover:text-destructive-text gap-1.5"
+                    <dt>Reject</dt>
+                    <dd class="font-mono">⇧R</dd>
+                  </div>
+                  <div class="flex items-center justify-between gap-3">
+                    <dt>Navigate queue</dt>
+                    <dd class="font-mono">← →</dd>
+                  </div>
+                </dl>
+                <label
+                  class="border-separator mt-3 flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 select-none"
                 >
-                  {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<X
-                      class="size-3.5"
-                    />{/if}
-                  Reject
-                </Button>
-                <Button variant="outline" onclick={handleSkip} disabled={actionLoading}>Skip</Button
-                >
-                <Button onclick={handleAccept} disabled={actionLoading} class="gap-1.5">
-                  {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<Check
-                      class="size-3.5"
-                      strokeWidth={2}
-                    />{/if}
-                  Accept
-                </Button>
-              </div>
-            </div>
-          </div>
-        {/if}
+                  <span class="text-foreground font-medium">Single-key shortcuts</span>
+                  <Switch
+                    size="sm"
+                    bind:checked={() => shortcutPrefs.enabled, (v) => shortcutPrefs.setEnabled(v)}
+                    aria-label="Single-key shortcuts"
+                  />
+                </label>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        </div>
+        <!-- The phone's order and words: the destructive action first, the prominent one
+             last. -->
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            onclick={handleReject}
+            busy={actionLoading}
+            data-queue-focus="reject"
+            class="text-destructive-text hover:text-destructive-text gap-1.5"
+          >
+            {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<X
+                class="size-3.5"
+              />{/if}
+            Reject
+          </Button>
+          <Button
+            variant="outline"
+            onclick={handleSkip}
+            busy={actionLoading}
+            data-queue-focus="skip">Skip</Button
+          >
+          <Button
+            onclick={handleAccept}
+            busy={actionLoading}
+            data-queue-focus="accept"
+            class="gap-1.5"
+          >
+            {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<Check
+                class="size-3.5"
+                strokeWidth={2}
+              />{/if}
+            Accept
+          </Button>
+        </div>
       </div>
     {/if}
-  </div>
-{/if}
+  {/snippet}
+</InboxQueueShell>
 
 <!-- Bulk approve: a choice with consequences, so a sheet with the thresholds as rows (each with
      its live count) and the confirming action trailing — not an alert with chips. A centred
      dialog on desktop, the same content. -->
 <BottomSheet.Root
   bind:open={bulkOpen}
+  onCloseAutoFocus={(e) => {
+    if (!bulkConfirming) return;
+    bulkConfirming = false;
+    e.preventDefault();
+  }}
   title="Bulk approve"
   description="Approves every track whose top match is at or above the chosen confidence, applying its winning candidate. This writes to the library and can’t be undone in bulk."
 >
   {#snippet leading()}
-    <BottomSheet.Action disabled={actionLoading} onclick={() => (bulkOpen = false)}
+    <BottomSheet.Action busy={actionLoading} onclick={() => (bulkOpen = false)}
       >Cancel</BottomSheet.Action
     >
   {/snippet}
   {#snippet trailing()}
     <BottomSheet.Action
       prominent
-      disabled={actionLoading || bulkAffectedCount === 0}
+      disabled={bulkAffectedCount === 0}
+      busy={actionLoading}
       onclick={() => void handleBulkApprove()}
     >
       {#if actionLoading}<Loader2 class="size-4 animate-spin" />{/if}

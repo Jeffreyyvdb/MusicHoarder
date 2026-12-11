@@ -9,6 +9,7 @@
  */
 
 import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+import { isCatalogSong } from '#lib/catalog-song.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import { indexForSearch, rankBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
 import type { ModelContextTool } from './model-context.ts';
@@ -35,6 +36,8 @@ export interface LibraryView {
   songsById: ReadonlyMap<number, ApiSong>;
   albums: readonly AlbumSummary[];
   artists: readonly GroupSummary[];
+  /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
+  likedAtOf?: (song: ApiSong) => string | null | undefined;
 }
 
 export interface PlayerPort {
@@ -116,7 +119,10 @@ function leadArtistOf(s: ApiSong): string {
   return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
 }
 
-export function songSummary(s: ApiSong): SongSummary {
+export function songSummary(
+  s: ApiSong,
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): SongSummary {
   return {
     id: s.id,
     title: titleOfSong(s),
@@ -124,7 +130,7 @@ export function songSummary(s: ApiSong): SongSummary {
     album: s.album ?? null,
     year: s.year ?? null,
     durationSeconds: s.durationSeconds ?? null,
-    liked: Boolean(s.likedAtUtc)
+    liked: Boolean(likedAtOf(s))
   };
 }
 
@@ -139,7 +145,8 @@ function albumSummary(a: AlbumSummary) {
 }
 
 function playerSongSummary(s: PlayerSong) {
-  return { id: s.id, title: s.title, artist: s.artist, album: s.album ?? null };
+  const names = { title: s.title, artist: s.artist, album: s.album ?? null };
+  return isCatalogSong(s) ? { id: null, ...names, inLibrary: false } : { id: s.id, ...names };
 }
 
 function playlistSummary(p: LibraryPlaylist) {
@@ -190,7 +197,7 @@ export function searchLibrary(
         s.albumArtist
       ])
     );
-    out.songs = rankBySearch(index, terms, limit).map(songSummary);
+    out.songs = rankBySearch(index, terms, limit).map((s) => songSummary(s, library.likedAtOf));
   }
   if (kind === 'all' || kind === 'albums') {
     const index = cached(albumIndexes, library.albums, () =>
@@ -319,10 +326,14 @@ export function createListenTools(deps: ListenDeps): ModelContextTool[] {
       execute: (input) =>
         guarded(async () => {
           const key = requiredString(input, 'albumKey');
-          const album = findAlbum(await deps.library(), key);
+          const lib = await deps.library();
+          const album = findAlbum(lib, key);
           if (!album)
             return toolFailure(`No album has the key "${key}". Use search_library first.`);
-          return { ...albumSummary(album), tracks: album.songs.map(songSummary) };
+          return {
+            ...albumSummary(album),
+            tracks: album.songs.map((s) => songSummary(s, lib.likedAtOf))
+          };
         })
     },
     {
@@ -504,13 +515,13 @@ export function createListenTools(deps: ListenDeps): ModelContextTool[] {
           const limit = limitOf(input, 'limit', 50, 200);
           const playlist = (await deps.playlists.list()).find((p) => p.id === id);
           if (!playlist) return toolFailure(`No playlist has the id ${id}.`);
-          const { songsById } = await deps.library();
+          const { songsById, likedAtOf } = await deps.library();
           const songs = playlist.songIds
             .map((songId) => songsById.get(songId))
             .filter((s): s is ApiSong => s !== undefined);
           return {
             ...playlistSummary(playlist),
-            tracks: songs.slice(0, limit).map(songSummary),
+            tracks: songs.slice(0, limit).map((s) => songSummary(s, likedAtOf)),
             ...(songs.length > limit ? { more: songs.length - limit } : {})
           };
         })

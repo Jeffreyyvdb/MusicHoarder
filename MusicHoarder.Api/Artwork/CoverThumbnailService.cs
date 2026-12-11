@@ -29,6 +29,20 @@ public interface ICoverThumbnailService
     ResolvedCover? TryGetCachedThumbnail(string identityPath, int size);
 
     /// <summary>
+    /// Asynchronous counterpart to <see cref="GetCachedPath"/> that offloads filesystem probes
+    /// off request threads.
+    /// </summary>
+    Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default) =>
+        Task.FromResult(GetCachedPath(identityPath, identityStamp, requestedSize));
+
+    /// <summary>
+    /// Asynchronous counterpart to <see cref="TryGetCachedThumbnail"/> that offloads filesystem
+    /// probes off request threads.
+    /// </summary>
+    Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int size, CancellationToken ct = default) =>
+        Task.FromResult(TryGetCachedThumbnail(identityPath, size));
+
+    /// <summary>
     /// Returns a cached WebP thumbnail of <paramref name="source"/> at <paramref name="size"/> (max
     /// edge, no upscaling), generating + caching it on first request. Concurrent misses for the
     /// same source/size share one generation (single-flight). <paramref name="identityPath"/> is
@@ -73,6 +87,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
     internal const int MaxPendingPrewarms = 64;
     private readonly ConcurrentDictionary<string, byte> _prewarming = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _prewarmSlots = new(2);
+    internal SemaphoreSlim PrewarmSlots => _prewarmSlots;
 
     public string CacheDirectory => cacheDirectory;
 
@@ -93,15 +108,33 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
     public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) =>
         GetCachedPath(identityPath, SafeLastWriteTicks(identityPath), size) is { } path ? Webp(path) : null;
 
-    public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
+    public Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default)
     {
-        var stamp = SafeLastWriteTicks(identityPath);
-        var cacheFile = CacheFileFor(identityPath, stamp, size);
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(() => GetCachedPath(identityPath, identityStamp, requestedSize), ct);
+    }
 
-        if (File.Exists(cacheFile))
-            return Task.FromResult<ResolvedCover?>(Webp(cacheFile));
+    public Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int size, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(() => TryGetCachedThumbnail(identityPath, size), ct);
+    }
 
-        return GenerateOnceAsync(source, identityPath, stamp, size, cacheFile).WaitAsync(ct);
+    public async Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var (stamp, cacheFile, exists) = await Task.Run(() =>
+        {
+            var s = SafeLastWriteTicks(identityPath);
+            var file = CacheFileFor(identityPath, s, size);
+            return (s, file, File.Exists(file));
+        }, ct).ConfigureAwait(false);
+
+        if (exists)
+            return Webp(cacheFile);
+
+        return await GenerateOnceAsync(source, identityPath, stamp, size, cacheFile).WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>The one generation of this identity+size, started now unless one is already running.</summary>
@@ -143,9 +176,10 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
 
     public void Prewarm(ResolvedCover source, string identityPath)
     {
+        // Capture the mtime before queueing so a file change while waiting for a slot cannot
+        // cache old source bytes under the new stamp.
         var stamp = SafeLastWriteTicks(identityPath);
-        var key = $"{ThumbnailKey(identityPath, stamp, 0)}|prewarm";
-        if (_prewarming.Count >= MaxPendingPrewarms || !_prewarming.TryAdd(key, 0))
+        if (_prewarming.Count >= MaxPendingPrewarms || !_prewarming.TryAdd(identityPath, 0))
             return;
 
         // No token: a prewarm outlives the request or pipeline step that asked for it, and a token
@@ -176,7 +210,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
             }
             finally
             {
-                _prewarming.TryRemove(key, out _);
+                _prewarming.TryRemove(identityPath, out _);
             }
         });
     }

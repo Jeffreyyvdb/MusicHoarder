@@ -4,7 +4,7 @@ import type { LyricsStatus } from '#lib/types.ts';
 
 /**
  * The lyrics document moved out of LyricsPanel so Now Playing's ⋯ menu and lyrics status row can
- * drive "Check LRCLIB again" / "Check the timing" with no panel mounted. What is pinned here is
+ * drive "Search for lyrics again" / "Check the timing" with no panel mounted. What is pinned here is
  * what used to be implicit in the panel: the reset is keyed on the song (not on the text props),
  * a document that was handed its text never fetches, and a result that lands after the song
  * changed is dropped instead of painted onto the next one.
@@ -163,7 +163,15 @@ describe('createLyricsDoc', () => {
       { songId: 7, hasSynced: true },
       {
         api: {
-          lastFetchedTrackLyrics: () => ({ id: 7, lyricsStatus: 'Fetched', synced: lrc }),
+          lastFetchedTrackLyrics: () => ({
+            id: 7,
+            lyricsStatus: 'Fetched',
+            synced: lrc,
+            lyricsOrigin: 'Genius',
+            geniusSongId: 42,
+            lyricsSyncStatus: 'Suspect',
+            lyricsSyncIssue: 'Lines run 4s early.'
+          }),
           fetchTrackLyrics: vi.fn(async () => {
             throw Object.assign(new Error('Not found'), { status: 404 });
           }) as LyricsDocApi['fetchTrackLyrics']
@@ -172,9 +180,33 @@ describe('createLyricsDoc', () => {
     );
     drive();
     expect(doc.synced).toBe(lrc);
+    expect(doc.origin).toBe('genius');
     await flush();
     expect(doc.loadState).toBe('error');
     expect(doc.synced).toBeUndefined();
+    // Nothing the remembered answer said about those lyrics stands either.
+    expect(doc.origin).toBe('lrclib');
+    expect(doc.geniusSongId).toBeNull();
+    expect(doc.syncStatus).toBeNull();
+    expect(doc.syncIssue).toBeNull();
+  });
+
+  it('loads, and can fail, past a remembered answer with no words in it', async () => {
+    const { doc, drive } = setup(
+      { songId: 7, hasSynced: true },
+      {
+        api: {
+          lastFetchedTrackLyrics: () => ({ id: 7, lyricsStatus: 'NotFound' }),
+          fetchTrackLyrics: vi.fn(async () => {
+            throw Object.assign(new Error('Unavailable'), { status: 503 });
+          }) as LyricsDocApi['fetchTrackLyrics']
+        }
+      }
+    );
+    drive();
+    expect(doc.loadState).toBe('loading');
+    await flush();
+    expect(doc.loadState).toBe('error');
   });
 
   it('keeps a timing repair when an older load lands after it', async () => {
@@ -234,7 +266,33 @@ describe('createLyricsDoc', () => {
     expect(doc.plain).toBe('second');
   });
 
-  it('reports an unchanged LRCLIB re-check, and swaps the text in when there is news', async () => {
+  it('keeps the newest load when an older one for the same song lands after it', async () => {
+    // Song 1, then 2, then 1 again: two loads for song 1 are in flight (nothing collapsed them).
+    const answers: ((v: unknown) => void)[] = [];
+    const { doc, drive, set } = setup(
+      { songId: 1, hasSynced: true },
+      {
+        api: {
+          fetchTrackLyrics: vi.fn(
+            () => new Promise((resolve) => answers.push(resolve))
+          ) as LyricsDocApi['fetchTrackLyrics']
+        }
+      }
+    );
+    drive();
+    set({ songId: 2, plain: 'second', hasPlain: true });
+    drive();
+    set({ songId: 1, hasSynced: true });
+    drive();
+    expect(answers).toHaveLength(2);
+    answers[1]({ id: 1, lyricsStatus: 'Fetched', synced: '[00:01.00] newer' });
+    await flush();
+    answers[0]({ id: 1, lyricsStatus: 'Fetched', synced: '[00:01.00] older' });
+    await flush();
+    expect(doc.synced).toBe('[00:01.00] newer');
+  });
+
+  it('reports an unchanged lyrics re-check, and swaps the text in when there is news', async () => {
     const quiet = setup({ songId: 3, status: 'NotFound' });
     quiet.drive();
     await quiet.doc.recheck();
@@ -332,5 +390,26 @@ describe('createLyricsDoc', () => {
     await deferred.doc.verifyTiming();
     expect(deferred.doc.verifyMessage).toMatch(/rate-limited/);
     expect(deferred.doc.syncStatus).toBe('Suspect');
+  });
+
+  it('never says the timing matches when only the free checks ran', async () => {
+    const unheard = setup(
+      { songId: 4, synced: lrc, hasSynced: true },
+      {
+        api: {
+          verifyLyricsTiming: vi.fn(async (id: number) => ({
+            id,
+            lyricsSyncStatus: 'Plausible' as const,
+            repaired: false,
+            usedAi: false
+          }))
+        }
+      }
+    );
+    unheard.drive();
+    await unheard.doc.verifyTiming();
+    expect(unheard.doc.syncStatus).toBe('Plausible');
+    expect(unheard.doc.verifyMessage).not.toMatch(/matches/);
+    expect(unheard.doc.verifyMessage).toMatch(/could not listen/);
   });
 });
