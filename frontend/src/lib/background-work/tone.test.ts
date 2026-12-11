@@ -18,14 +18,15 @@ describe('tone colours', () => {
     expect(new Set(TONES.map(toneColor)).size).toBe(TONES.length);
   });
 
-  it('steps a repeated tone toward the card and leaves the first alone', () => {
-    const fills = toneFills(['good', 'ai', 'ai', 'ai', 'bad']);
+  it('steps a repeated tone toward the foreground ink and leaves the first alone', () => {
+    const fills = toneFills(['good', 'ai', 'ai', 'ai', 'ai', 'ai', 'bad']);
     expect(fills[0]).toBe('var(--viz-good)');
     expect(fills[1]).toBe('var(--viz-ai)');
-    expect(fills[2]).toContain('color-mix');
-    expect(fills[3]).toContain('color-mix');
-    expect(fills[2]).not.toBe(fills[3]);
-    expect(fills[4]).toBe('var(--viz-bad)');
+    expect(fills[2]).toBe('color-mix(in oklab, var(--viz-ai) 78%, var(--foreground))');
+    expect(fills[3]).toBe('color-mix(in oklab, var(--viz-ai) 58%, var(--foreground))');
+    expect(fills[4]).toBe('color-mix(in oklab, var(--viz-ai) 42%, var(--foreground))');
+    expect(fills[5]).toBe('color-mix(in oklab, var(--viz-ai) 42%, var(--foreground))');
+    expect(fills[6]).toBe('var(--viz-bad)');
   });
 
   it('writes trouble in the destructive and warning text tokens, everything else in plain ink', () => {
