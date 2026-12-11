@@ -32,6 +32,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { createQualityPollController, isAbortError } from '#lib/quality-poll.ts';
   import {
     QUALITY_BUCKETS,
     VERDICT_TABS,
@@ -49,7 +50,7 @@
     X
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   // The AI-quality workbench. Two shapes, split at lg rather than the usual md, because the
   // master-detail needs the width:
@@ -109,13 +110,44 @@
     return Number.isInteger(n) && n > 0 ? n : null;
   });
 
+  let destroyed = false;
+  let overviewController: AbortController | null = null;
+
+  const pollController = createQualityPollController({
+    fetchProgress: (signal) => fetchQualityProgress(signal),
+    onProgress: (p) => {
+      gradingConfigured = p.aiGradingConfigured ?? true;
+      gradingError = p.lastError ?? null;
+      gradeProgress = p.total ? { processed: p.processed ?? 0, total: p.total } : null;
+    },
+    onComplete: () => loadOverview(),
+    onPollingChange: (active) => {
+      polling = active;
+    },
+    onClearProgress: () => {
+      gradeProgress = null;
+    }
+  });
+
+  onMount(() => () => {
+    destroyed = true;
+    pollController.destroy();
+    overviewController?.abort();
+    overviewController = null;
+  });
+
   async function loadOverview() {
+    if (destroyed) return;
+    overviewController?.abort();
+    const controller = new AbortController();
+    overviewController = controller;
     try {
       // Grading progress is the admin's to see; everyone else (the demo account) gets the rollups alone.
       const [ov, progress] = await Promise.all([
-        fetchQualityOverview(),
-        isAdmin(page.data.user) ? fetchQualityProgress() : null
+        fetchQualityOverview(controller.signal),
+        isAdmin(page.data.user) ? fetchQualityProgress(controller.signal) : null
       ]);
+      if (destroyed || controller.signal.aborted) return;
       overview = ov;
       gradingConfigured = progress?.aiGradingConfigured ?? true;
       gradingError = progress?.lastError ?? null;
@@ -125,9 +157,11 @@
         category = ov.silentFailureCount > 0 ? 'silent' : ov.flaggedCount > 0 ? 'flagged' : 'all';
       }
     } catch (e) {
+      if (destroyed || controller.signal.aborted || isAbortError(e)) return;
       error = e instanceof Error ? e.message : 'Failed to load quality overview';
     } finally {
-      isLoading = false;
+      if (overviewController === controller) overviewController = null;
+      if (!destroyed && !controller.signal.aborted) isLoading = false;
     }
   }
 
@@ -258,23 +292,9 @@
     verified: overview?.verifiedCleanCount ?? 0
   });
 
-  async function pollUntilDone() {
-    if (polling) return;
-    polling = true;
-    try {
-      for (let i = 0; i < 600; i++) {
-        const p = await fetchQualityProgress();
-        gradingConfigured = p.aiGradingConfigured ?? true;
-        gradingError = p.lastError ?? null;
-        gradeProgress = p.total ? { processed: p.processed ?? 0, total: p.total } : null;
-        if (!p.active) break;
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-      await loadOverview();
-    } finally {
-      polling = false;
-      gradeProgress = null;
-    }
+  function pollUntilDone() {
+    if (destroyed) return;
+    pollController.start();
   }
 
   // Re-grading the library queues every gradeable song for the LLM — whatever changed since its
@@ -283,28 +303,34 @@
   let confirmGradeAll = $state(false);
 
   async function onGradeAll() {
+    if (destroyed) return;
     busy = true;
     try {
       const r = await gradeAllSongs();
+      if (destroyed) return;
       toast.success(`Queued ${r.enqueued.toLocaleString()} songs for grading`);
-      void pollUntilDone();
+      pollUntilDone();
     } catch (e) {
+      if (destroyed) return;
       toast.error(e instanceof Error ? e.message : 'Failed to start grading');
     } finally {
-      busy = false;
+      if (!destroyed) busy = false;
     }
   }
 
   async function onGradeOutdated() {
+    if (destroyed) return;
     busy = true;
     try {
       const r = await gradeOutdatedSongs();
+      if (destroyed) return;
       toast.success(`Queued ${r.enqueued.toLocaleString()} outdated songs for re-grading`);
-      void pollUntilDone();
+      pollUntilDone();
     } catch (e) {
+      if (destroyed) return;
       toast.error(e instanceof Error ? e.message : 'Failed to start grading');
     } finally {
-      busy = false;
+      if (!destroyed) busy = false;
     }
   }
 

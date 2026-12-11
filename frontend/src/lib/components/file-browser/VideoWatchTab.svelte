@@ -55,6 +55,12 @@
     togglePictureInPicture,
     watchPictureInPicture
   } from '#lib/video-player/picture-in-picture.ts';
+  import {
+    canHideControls,
+    dismissResumeChip,
+    isChromePinned,
+    type ResumeDismissReason
+  } from '#lib/video-player/chrome.ts';
   import { readResume, saveResume } from '#lib/video-player/resume.ts';
   import VideoOsd, { type SkipHint, type VolumeHint } from './VideoOsd.svelte';
   import VideoControlBar from './VideoControlBar.svelte';
@@ -359,13 +365,24 @@
   });
 
   let barFocused = $state(false);
+  let osdFocused = $state(false);
+  let osdHovered = $state(false);
+  const chromePinned = $derived(isChromePinned({ barFocused, osdFocused, osdHovered }));
 
   function scheduleHide() {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      // Not while scrubbing or a keyboard user is in the bar: it would vanish under them.
-      if (scrub === null && !barFocused) controlsVisible = false;
-      else scheduleHide();
+      // Not while scrubbing, hovering the resume chip, or while keyboard focus is in the chrome.
+      if (
+        canHideControls(isPlaying, {
+          scrubbing: scrub !== null,
+          barFocused,
+          osdFocused,
+          osdHovered
+        })
+      )
+        controlsVisible = false;
+      else if (isPlaying) scheduleHide();
     }, CONTROLS_IDLE_MS);
   }
 
@@ -375,7 +392,10 @@
   }
 
   function hideControls() {
-    if (!isPlaying || barFocused) return;
+    if (
+      !canHideControls(isPlaying, { scrubbing: scrub !== null, barFocused, osdFocused, osdHovered })
+    )
+      return;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
     controlsVisible = false;
@@ -384,6 +404,18 @@
   function onBarFocusChange(focused: boolean) {
     barFocused = focused;
     if (focused) wakeControls();
+    else if (isPlaying) scheduleHide();
+  }
+
+  function onOsdFocusChange(focused: boolean) {
+    osdFocused = focused;
+    if (focused) wakeControls();
+    else if (isPlaying) scheduleHide();
+  }
+
+  function onOsdHoverChange(hovered: boolean) {
+    osdHovered = hovered;
+    if (hovered) wakeControls();
     else if (isPlaying) scheduleHide();
   }
 
@@ -414,10 +446,22 @@
   const resumeKey = $derived(streamUrl ? `share:${songId}` : `song:${songId}`);
   const RESUME_IF_BEFORE_S = 3;
   const RESUME_SAVE_EVERY_S = 5;
-  const RESUME_CHIP_MS = 6000;
   let resumeChecked: string | null = null;
   let lastSavedBucket = -1;
   let resumedAt = $state<number | null>(null);
+
+  function clearResumeChip(reason: ResumeDismissReason): boolean {
+    const result = dismissResumeChip({ resumedAt, osdFocused, osdHovered }, reason);
+    resumedAt = result.next.resumedAt;
+    osdFocused = result.next.osdFocused;
+    osdHovered = result.next.osdHovered;
+    if (result.restoreFocus) {
+      void tick().then(() => {
+        pictureEl?.focus({ preventScroll: true });
+      });
+    }
+    return result.seekToStart;
+  }
 
   $effect(() => {
     const key = resumeKey;
@@ -426,7 +470,7 @@
     untrack(() => {
       resumeChecked = key;
       lastSavedBucket = -1;
-      resumedAt = null;
+      clearResumeChip('song-change');
       if (playerStore.currentTime > RESUME_IF_BEFORE_S) return;
       const at = readResume(key, effectiveDuration);
       if (at === null) return;
@@ -438,7 +482,18 @@
   $effect(() => {
     void resumeKey;
     if (!isCurrentSong || !playerStore.speedAdjustable) {
-      resumedAt = null;
+      untrack(() => {
+        clearResumeChip('song-change');
+      });
+    }
+  });
+
+  // Browsers do not fire focusout/pointerleave when an element unmounts, so reset chip flags
+  // whenever resumedAt clears.
+  $effect(() => {
+    if (resumedAt === null) {
+      osdFocused = false;
+      osdHovered = false;
     }
   });
 
@@ -460,15 +515,13 @@
       })
   );
 
-  $effect(() => {
-    if (resumedAt === null) return;
-    const timer = setTimeout(() => (resumedAt = null), RESUME_CHIP_MS);
-    return () => clearTimeout(timer);
-  });
-
   function startOver() {
-    resumedAt = null;
-    if (isCurrentSong && playerStore.speedAdjustable) playerStore.seek(0);
+    const shouldSeek = clearResumeChip('start-over');
+    if (shouldSeek && isCurrentSong && playerStore.speedAdjustable) playerStore.seek(0);
+  }
+
+  function dismissResume() {
+    clearResumeChip('dismiss');
   }
 
   // ── Skips and volume, with what they show on the picture ──────────────────────────────────
@@ -491,6 +544,7 @@
     if (!canSeek) return;
     const { by, total } = burst.press(direction, performance.now());
     if (by !== 0) {
+      clearResumeChip('seek');
       playerStore.seek(Math.max(0, Math.min(effectiveDuration, playerStore.currentTime + by)));
     }
     skipHint = { total, key: ++hintKey };
@@ -788,6 +842,8 @@
 
   function onWindowKeyDown(e: KeyboardEvent) {
     if (expanded && e.key === 'Escape') {
+      // Let Escape dismiss the focused resume chip first; the next press exits fullscreen.
+      if (resumedAt !== null && osdFocused) return;
       // Capture phase + stopPropagation: the track panel lives inside a bits-ui Dialog
       // that also closes on Escape, and collapsing the video must not close the panel.
       e.stopPropagation();
@@ -852,6 +908,7 @@
     const next = seekTargetForKey(e.key, playerStore.currentTime, effectiveDuration);
     if (next === null) return;
     e.preventDefault();
+    clearResumeChip('seek');
     wakeControls();
     playerStore.seek(next);
   }
@@ -879,7 +936,10 @@
   let scrub = $state<{ time: number; ratio: number } | null>(null);
   function onScrub(at: { time: number; ratio: number } | null) {
     scrub = at;
-    if (at) wakeControls();
+    if (at) {
+      clearResumeChip('seek');
+      wakeControls();
+    }
   }
 </script>
 
@@ -947,7 +1007,7 @@
     style:width={expanded ? undefined : `${fit.width}px`}
     style:height={expanded ? undefined : `${fit.height}px`}
     onpointerleave={(e) => {
-      if (e.pointerType === 'mouse' && scrub === null && !barFocused) hideControls();
+      if (e.pointerType === 'mouse' && scrub === null && !chromePinned) hideControls();
     }}
     role={expanded ? 'dialog' : 'presentation'}
     aria-modal={expanded ? 'true' : undefined}
@@ -1063,8 +1123,12 @@
       skip={skipHint}
       {holding}
       loading={spinnerShown}
-      resumedAt={controlsVisible ? resumedAt : null}
+      {resumedAt}
+      visible={controlsVisible}
       onStartOver={startOver}
+      onDismiss={dismissResume}
+      onFocusChange={onOsdFocusChange}
+      onHoverChange={onOsdHoverChange}
     />
 
     {#if expanded}

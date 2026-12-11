@@ -12,7 +12,8 @@
     FastForward,
     Volume1,
     Volume2,
-    VolumeX
+    VolumeX,
+    X
   } from '@lucide/svelte';
   import { fade } from 'svelte/transition';
   import { videoSkipAnnouncement, videoVolumeAnnouncement } from '#lib/announcements.ts';
@@ -30,14 +31,22 @@
     holding,
     loading,
     resumedAt,
-    onStartOver
+    visible = true,
+    onStartOver,
+    onDismiss,
+    onFocusChange,
+    onHoverChange
   }: {
     volume: VolumeHint | null;
     skip: SkipHint | null;
     holding: boolean;
     loading: boolean;
     resumedAt: number | null;
+    visible?: boolean;
     onStartOver: () => void;
+    onDismiss?: () => void;
+    onFocusChange?: (focused: boolean) => void;
+    onHoverChange?: (hovered: boolean) => void;
   } = $props();
 
   let lastVolumeKey: number | null = null;
@@ -96,6 +105,14 @@
     }
     wasLoading = loading;
   });
+
+  function onChipKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && onDismiss) {
+      e.preventDefault();
+      e.stopPropagation();
+      onDismiss();
+    }
+  }
 </script>
 
 {#if holding}
@@ -178,16 +195,44 @@
 
 {#if resumedAt !== null}
   <div
+    data-drag-ignore
+    role="group"
+    aria-label="Resume playback"
     transition:fade={{ duration: 150 }}
-    class="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-30 flex items-center gap-1 rounded-full bg-black/75 py-1 pr-1 pl-3 text-white"
+    class={cn(
+      'absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-30 flex items-center gap-1 rounded-full bg-black/75 py-1 pr-1 pl-3 text-white transition-opacity duration-200',
+      visible ? 'opacity-100' : 'pointer-events-none opacity-0'
+    )}
+    onfocusin={() => onFocusChange?.(true)}
+    onfocusout={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusChange?.(false);
+    }}
+    onpointerenter={(e) => {
+      if (e.pointerType !== 'touch') onHoverChange?.(true);
+    }}
+    onpointerleave={(e) => {
+      if (e.pointerType !== 'touch') onHoverChange?.(false);
+    }}
   >
     <span class="text-footnote">Resumed at {formatElapsed(resumedAt)}</span>
     <button
       type="button"
       class="text-footnote rounded-full px-2.5 py-1.5 font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-white"
       onclick={onStartOver}
+      onkeydown={onChipKeyDown}
     >
       Start over
     </button>
+    {#if onDismiss}
+      <button
+        type="button"
+        class="flex size-7 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+        onclick={onDismiss}
+        onkeydown={onChipKeyDown}
+        aria-label="Dismiss resume notice"
+      >
+        <X class="size-4" aria-hidden="true" />
+      </button>
+    {/if}
   </div>
 {/if}

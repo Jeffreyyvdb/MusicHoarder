@@ -8,6 +8,8 @@
   interface ToggleGroupContext extends ToggleVariants {
     spacing?: number;
     orientation?: 'horizontal' | 'vertical';
+    /** One choice at a time (`type="single"`): under the Glass theme it is a travelling lens. */
+    single?: boolean;
   }
 
   export function setToggleGroupCtx(props: ToggleGroupContext) {
@@ -22,6 +24,7 @@
 <script lang="ts">
   import { ToggleGroup as ToggleGroupPrimitive } from 'bits-ui';
   import { cn } from '#lib/utils.js';
+  import { glassSegments } from '#lib/glass/glass-controls.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -55,6 +58,9 @@
     },
     get orientation() {
       return orientation;
+    },
+    get single() {
+      return restProps.type === 'single';
     }
   });
 </script>
@@ -78,4 +84,7 @@ get along, so we shut typescript up by casting `value` to `never`.
     className
   )}
   {...restProps}
+  {@attach restProps.type === 'single'
+    ? glassSegments(() => ({ value: (value as string | undefined) || null }))
+    : undefined}
 />

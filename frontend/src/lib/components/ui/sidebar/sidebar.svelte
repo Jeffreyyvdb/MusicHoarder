@@ -1,6 +1,8 @@
 <script lang="ts">
   import { cn, type WithElementRef } from '#lib/utils.js';
   import type { HTMLAttributes } from 'svelte/elements';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { panelGlass } from '#lib/glass/surfaces.ts';
   import { useSidebar } from './context.svelte.js';
 
   let {
@@ -91,6 +93,7 @@
         data-sidebar="sidebar"
         data-slot="sidebar-inner"
         class="mh-glass bg-sidebar group-data-[variant=floating]:bg-sidebar/70 group-data-[variant=floating]:ring-sidebar-border flex size-full flex-col [--mh-glass-solid:var(--sidebar)] group-data-[variant=floating]:overflow-hidden group-data-[variant=floating]:rounded-2xl group-data-[variant=floating]:shadow-[0_4px_24px_oklch(0%_0_0/0.08)] group-data-[variant=floating]:ring-1 group-data-[variant=floating]:backdrop-blur-xl group-data-[variant=floating]:backdrop-saturate-150 dark:group-data-[variant=floating]:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
+        {@attach glassSurface(panelGlass)}
       >
         {@render children?.()}
       </div>

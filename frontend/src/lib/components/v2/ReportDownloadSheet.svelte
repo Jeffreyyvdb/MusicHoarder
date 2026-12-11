@@ -9,6 +9,7 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
   import { reportSong, type SongReportReason } from '#lib/api-client.ts';
   import { REPORT_REASONS } from '#lib/report-reasons.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -33,6 +34,7 @@
   let note = $state('');
   let remove = $state(true);
   let busy = $state(false);
+  const selectedIndex = $derived(REPORT_REASONS.findIndex((option) => option.id === reason));
   const noteHintId = $props.id();
 
   $effect(() => {
@@ -92,11 +94,13 @@
 
   <div class="flex flex-col gap-7 pt-1 pb-2">
     <GroupedList.Section header="What's wrong?">
-      <div role="radiogroup" aria-label="What's wrong?" class="contents">
-        {#each REPORT_REASONS as option (option.id)}
+      <div role="radiogroup" aria-label="What's wrong?" use:radioGroup>
+        {#each REPORT_REASONS as option, index (option.id)}
           <GroupedList.Row
             role="radio"
             aria-checked={reason === option.id}
+            tabindex={radioTabIndex(index, selectedIndex)}
+            disabled={busy}
             label={option.label}
             sublabel={option.sublabel}
             onclick={() => (reason = option.id)}
