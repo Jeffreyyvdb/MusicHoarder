@@ -409,15 +409,21 @@ public class AlbumCompletionSweepPerformanceTests
         Assert.Single(trackQueries);
     }
 
+    // Shared across calls so EF Core reuses a single internal service provider for logged InMemory
+    // contexts rather than creating a new one per test invocation.
+    private static readonly InMemoryDatabaseRoot SharedInMemoryRoot = new();
+    private static readonly IMemoryCache SharedNoCompiledQueryCache = new NoCompiledQueryCache();
+
     private static async Task<(AlbumCompletionSweepResult Result, List<string> Queries, int TrackedEntities)>
         RunIdlePassAndCountQueriesAsync(int albumCount)
     {
         var dbName = Guid.NewGuid().ToString("N");
-        var root = new InMemoryDatabaseRoot();
         var now = DateTime.UtcNow;
 
         await using (var seed = new MusicHoarderDbContext(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName, root).Options))
+            new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseInMemoryDatabase(dbName, SharedInMemoryRoot)
+                .Options))
         {
             var canonicals = new List<CanonicalAlbum>(albumCount);
             for (var i = 0; i < albumCount; i++)
@@ -447,11 +453,10 @@ public class AlbumCompletionSweepPerformanceTests
             await seed.SaveChangesAsync();
         }
 
-        using var queryCache = new MemoryCache(new MemoryCacheOptions());
         var queries = new List<string>();
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(dbName, root)
-            .UseMemoryCache(queryCache)
+            .UseInMemoryDatabase(dbName, SharedInMemoryRoot)
+            .UseMemoryCache(SharedNoCompiledQueryCache)
             .LogTo(message => queries.Add(message), [CoreEventId.QueryExecutionPlanned])
             .Options;
 
@@ -459,6 +464,27 @@ public class AlbumCompletionSweepPerformanceTests
         var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
         var tracked = db.ChangeTracker.Entries().Count();
         return (result, queries, tracked);
+    }
+
+    // Bypass EF Core's compiled-query cache (while still caching the model) so InMemory LogTo
+    // emits CoreEventId.QueryExecutionPlanned on every query execution, not only on first compile.
+    private sealed class NoCompiledQueryCache : IMemoryCache
+    {
+        private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+
+        public ICacheEntry CreateEntry(object key) => _inner.CreateEntry(key);
+        public void Dispose() => _inner.Dispose();
+        public void Remove(object key) => _inner.Remove(key);
+
+        public bool TryGetValue(object key, out object? value)
+        {
+            if (key.GetType().Name.Contains("CompiledQueryCacheKey", StringComparison.Ordinal))
+            {
+                value = null;
+                return false;
+            }
+            return _inner.TryGetValue(key, out value);
+        }
     }
 
     private static async Task<(AlbumCompletionSweepResult Result, List<string> Queries)>
