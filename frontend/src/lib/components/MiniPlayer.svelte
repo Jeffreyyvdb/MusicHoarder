@@ -24,7 +24,7 @@
   import { cubicOut } from 'svelte/easing';
   import { goto } from '$app/navigation';
   import { playerStore } from '#lib/stores/player.svelte.ts';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { glassSlider } from '#lib/glass/glass-controls.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';

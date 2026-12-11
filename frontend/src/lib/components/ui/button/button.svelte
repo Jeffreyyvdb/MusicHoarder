@@ -87,7 +87,7 @@
 </script>
 
 <script lang="ts">
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import type { GlassMaterial } from 'liquid-glass-svelte';
 
   let {

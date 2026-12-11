@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { DYNAMIC_TYPE_CHANGE } from '#lib/dynamic-type.ts';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // The compact decision toolbar of a pushed Inbox detail (Tag review, Duplicates, AI flagged).

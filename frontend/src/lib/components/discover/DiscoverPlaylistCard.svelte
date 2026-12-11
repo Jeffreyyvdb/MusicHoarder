@@ -2,7 +2,7 @@
   import type { DiscoverPlaylistSummary } from '#lib/api-client.ts';
   import { ListMusic, Plus, Check, Loader2 } from '@lucide/svelte';
   import { formatCompactCount } from '#lib/formatters.ts';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // One playlist in Discover's grid: the Apple Music tile — the cover (8px radius, no card

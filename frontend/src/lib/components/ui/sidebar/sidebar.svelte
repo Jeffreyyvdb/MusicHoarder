@@ -1,7 +1,7 @@
 <script lang="ts">
   import { cn, type WithElementRef } from '#lib/utils.js';
   import type { HTMLAttributes } from 'svelte/elements';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
   import { useSidebar } from './context.svelte.js';
 

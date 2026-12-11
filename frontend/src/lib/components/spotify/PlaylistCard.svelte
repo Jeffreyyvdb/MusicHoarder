@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { SpotifyApiPlaylist } from '#lib/api-client.ts';
   import { ListMusic, Plus, Loader2 } from '@lucide/svelte';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // One Spotify playlist in the grid — the same cover tile as Discover's: the art with the title

@@ -24,7 +24,7 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { navBack } from '#lib/stores/nav-back.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass, panelGlass } from '#lib/glass/surfaces.ts';
 
   // The bar sticks inside the page's scroller, so its glass takes the picture behind it again on every

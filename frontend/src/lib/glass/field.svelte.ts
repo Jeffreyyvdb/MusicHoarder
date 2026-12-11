@@ -13,20 +13,21 @@
  * with them a Tailwind focus ring, which is a box-shadow. FIELD_CSS therefore draws the ring on a
  * pseudo-element, from the same `--ring` and `--destructive` the plain field uses.
  */
-import { FIELD_OPTICS, glass, injectGlassCss } from 'liquid-glass-svelte';
 import type { Attachment } from 'svelte/attachments';
 import { glassActive } from './glass-mode.svelte.ts';
-import type { GlassSurfaceOptions } from './glass.ts';
+import { withEngine, type GlassSurfaceOptions } from './glass.svelte.ts';
 
-/** A field is a surface a press lights where it lands, never pulled or swollen: it holds the caret. */
-export const fieldGlass = {
+/**
+ * A field is a surface a press lights where it lands, never pulled or swollen: it holds the caret.
+ * Its optics are the library's fields' (GlassSearch, GlassInput), so a field and a search field are
+ * one material.
+ */
+const FIELD = {
   material: 'clear',
   swell: false,
   pull: false,
   tint: 0.74,
-  blur: 3.5,
-  // The library's fields' glass (GlassSearch, GlassInput), so a field and a search field are one material.
-  optics: FIELD_OPTICS
+  blur: 3.5
 } satisfies GlassSurfaceOptions;
 
 /** How far outside the viewport a field already holds its glass, so it is drawn before it scrolls in. */
@@ -51,23 +52,20 @@ const FIELD_CSS = `
  * On the element that is the field's body, while the theme is on: glass while the field is near the
  * viewport, nothing (its own look) while it is far. Switching the theme adds or removes it live.
  */
-export function glassField(options: GlassSurfaceOptions = fieldGlass): Attachment<HTMLElement> {
+export function glassField(): Attachment<HTMLElement> {
   return (host) => {
     if (!glassActive()) return;
-    injectGlassCss('mh-glass-field', FIELD_CSS);
     host.setAttribute('data-mh-glass-field', '');
-    let release: (() => void) | undefined;
     let stop: (() => void) | undefined;
     const hold = () => {
-      if (stop) return;
-      stop = $effect.root(() => {
-        release = glass(options)(host) as (() => void) | undefined;
+      stop ??= withEngine(({ glass, injectGlassCss, FIELD_OPTICS }) => {
+        injectGlassCss('mh-glass-field', FIELD_CSS);
+        return glass({ ...FIELD, optics: FIELD_OPTICS })(host);
       });
     };
     const drop = () => {
-      release?.();
       stop?.();
-      release = stop = undefined;
+      stop = undefined;
     };
     const watch = new IntersectionObserver(([entry]) => (entry.isIntersecting ? hold() : drop()), {
       rootMargin: NEAR

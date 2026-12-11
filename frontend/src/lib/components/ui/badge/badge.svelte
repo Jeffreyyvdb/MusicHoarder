@@ -39,7 +39,7 @@
   import type { HTMLAnchorAttributes } from 'svelte/elements';
   import type { GlassMaterial } from 'liquid-glass-svelte';
   import { cn, type WithElementRef } from '#lib/utils.js';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
 
   let {
     ref = $bindable(null),

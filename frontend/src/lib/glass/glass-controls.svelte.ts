@@ -32,7 +32,7 @@ import {
   sliderOptics
 } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
-import { glassSurface, keepGlassFocusRing } from './glass.ts';
+import { glassSurface, keepGlassFocusRing } from './glass.svelte.ts';
 
 const CSS = `
 [data-mh-glass-control]>canvas[data-mh-glass-canvas]{position:absolute;max-width:none;pointer-events:none}

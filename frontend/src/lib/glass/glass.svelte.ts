@@ -8,13 +8,40 @@
  *
  * The element keeps its own CSS look until the first glass frame is drawn, and for good without
  * WebGL2; then the library drops its background, border and shadow (`[data-glass-ready]`).
+ *
+ * Button is on every page, the root error page included, which SvelteKit loads up front on the
+ * public pages too, so the engine is imported only once the theme is on (`withEngine`).
  */
 import type { Attachment } from 'svelte/attachments';
-import { glass, injectGlassCss, type GlassLayerProps } from 'liquid-glass-svelte';
+import type { GlassLayerProps } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
-import { GLASS_MENU_TRIGGER } from './glass-menu.svelte.ts';
 
 export type GlassSurfaceOptions = GlassLayerProps;
+
+/** Every control that opens a menu: the menu's glass is drawn on it, and it has none of its own. */
+export const GLASS_MENU_TRIGGER = '[data-slot=dropdown-menu-trigger]';
+
+type Engine = typeof import('./glass-engine.ts');
+let engine: Engine | undefined;
+let loading: Promise<Engine> | undefined;
+
+/**
+ * Runs `attach` with the engine in an effect scope of its own: at once once the engine is loaded,
+ * else when it arrives (the first glass after the theme is switched on). Returns what undoes it.
+ */
+export function withEngine(attach: (engine: Engine) => (() => void) | void): () => void {
+  if (engine) return $effect.root(() => attach(engine!));
+  let stop: (() => void) | undefined;
+  let gone = false;
+  void (loading ??= import('./glass-engine.ts')).then((loaded) => {
+    engine = loaded;
+    if (!gone) stop = $effect.root(() => attach(loaded));
+  });
+  return () => {
+    gone = true;
+    stop?.();
+  };
+}
 
 /**
  * A Tailwind focus ring is a box-shadow, so the library's `box-shadow: none` on a drawn host takes
@@ -25,7 +52,11 @@ export type GlassSurfaceOptions = GlassLayerProps;
 const FOCUS_RING_CSS = `[data-glass-ready]:not([data-mh-glass-field]):is(:focus-visible,:has(:focus-visible)){box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000)!important}`;
 
 export function keepGlassFocusRing(): void {
-  injectGlassCss('mh-glass-focus-ring', FOCUS_RING_CSS);
+  if (document.head.querySelector('style[data-glass-css="mh-glass-focus-ring"]')) return;
+  const style = document.createElement('style');
+  style.dataset.glassCss = 'mh-glass-focus-ring';
+  style.textContent = FOCUS_RING_CSS;
+  document.head.append(style);
 }
 
 /**
@@ -39,6 +70,6 @@ export function glassSurface(
   return (element) => {
     if (!glassActive() || element.matches(GLASS_MENU_TRIGGER)) return;
     keepGlassFocusRing();
-    return glass(options)(element);
+    return withEngine(({ glass }) => glass(options)(element));
   };
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isSubmitEnter } from '#lib/keyboard.ts';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';

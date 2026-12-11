@@ -2,7 +2,7 @@
   import { AlertCircle, Loader2 } from '@lucide/svelte';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   const {

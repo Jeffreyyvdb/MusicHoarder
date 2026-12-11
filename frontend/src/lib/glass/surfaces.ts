@@ -3,7 +3,7 @@
  * pick their own numbers. A surface that differs says so by spreading one: `{ ...chromeGlass, swell: false }`.
  * Large things never wobble: `swell: false` also turns off the drag-and-spring-back (`pull`).
  */
-import type { GlassSurfaceOptions } from './glass.ts';
+import type { GlassSurfaceOptions } from './glass.svelte.ts';
 
 /** A bar, card or panel: large, still under the pointer, frosted enough to read text over any backdrop. */
 export const panelGlass = {

@@ -6,7 +6,7 @@
   import OctagonXIcon from '@lucide/svelte/icons/octagon-x';
   import InfoIcon from '@lucide/svelte/icons/info';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-  import { glassToasts } from '#lib/glass/glass-overlay.svelte.ts';
+  import { glassToasts } from '#lib/glass/glass-toasts.ts';
 
   let { ...restProps }: SonnerProps = $props();
 

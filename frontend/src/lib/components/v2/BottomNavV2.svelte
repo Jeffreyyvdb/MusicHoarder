@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Search } from '@lucide/svelte';
-  import { glassSurface } from '#lib/glass/glass.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
   import { page } from '$app/state';
   import { tabFor, tabsFor, type NavTab } from '#lib/nav.ts';
