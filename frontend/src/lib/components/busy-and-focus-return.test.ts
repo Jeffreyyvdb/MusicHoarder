@@ -332,14 +332,14 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(source).toContain('if (serverSubmitting) return;');
   });
 
-  it('ShareWithFriendDialog uses SwitchRow for friend toggles and role="status" for loading', () => {
+  it('ShareWithFriendDialog uses SwitchRow for friend toggles and SheetStatusNotice for loading', () => {
     const source = readSrc('lib/components/file-browser/ShareWithFriendDialog.svelte');
 
     expect(source).toContain('<SwitchRow');
     expect(source).toContain('busy={busyId === friend.id}');
     expect(source).toContain('disabled={covered || viaArtist}');
-    expect(source).toContain('<div role="status"');
-    expect(source).toContain('<span class="sr-only">Loading</span>');
+    expect(source).toContain('<SheetStatusNotice');
+    expect(source).toContain('srOnlyMessage');
     expect(source).not.toContain('aria-label="Loading"');
     expect(source).not.toContain('aria-label="Saving"');
   });

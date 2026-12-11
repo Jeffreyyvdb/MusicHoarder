@@ -239,11 +239,16 @@
   let provenanceFor = $state<{ albumKey: string; data: SongProvenance } | null>(null);
   let provenanceError = $state<string | null>(null);
   let provenanceOpen = $state(false);
+  let provenanceRetry = $state(0);
   const provenance = $derived(
     provenanceFor && provenanceFor.albumKey === album?.key ? provenanceFor.data : null
   );
+  function retryProvenance() {
+    provenanceRetry += 1;
+  }
   $effect(() => {
     const key = provenanceKey;
+    void provenanceRetry;
     provenanceError = null;
     if (!key) return;
     const albumKey = untrack(() => album?.key) ?? '';
@@ -1466,6 +1471,7 @@
         {provenance}
         loading={!provenance && !provenanceError}
         error={provenanceError}
+        onRetry={retryProvenance}
         canManage={isOwner}
       />
     {/snippet}
