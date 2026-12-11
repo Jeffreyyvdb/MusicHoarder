@@ -10,7 +10,8 @@
     "check": "tsc --noEmit",
     "sync": "node scripts/prepare-www.mjs && cap sync",
     "open:ios": "cap open ios",
-    "open:android": "cap open android"
+    "open:android": "cap open android",
+    "prepare": "bash ../scripts/install-git-hooks.sh || true"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.1",
