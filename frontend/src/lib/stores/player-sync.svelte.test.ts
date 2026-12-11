@@ -16,9 +16,12 @@ vi.mock('svelte-sonner', () => ({
 }));
 const reportSongPlayed = vi.fn(async () => {});
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: (...args: unknown[]) => reportSongPlayed(...(args as [])),
+  reportSongPlayed: (...args: unknown[]) => reportSongPlayed(...(args as []))
+}));
+vi.mock('#lib/media-urls.ts', () => ({
+  artistOfSong: () => '',
+  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   toPlayerSong: vi.fn()
 }));
 const notePlayed = vi.fn();
@@ -179,6 +182,7 @@ function fakeSync(overrides: Partial<PlayerRemote> = {}) {
 
 async function load() {
   const mod = await import('./player.svelte');
+  await mod.preloadPlayerLibraryDeps();
   return mod;
 }
 
@@ -541,7 +545,7 @@ describe('localPlayback.adopt', () => {
       positionSec: 10,
       radioSeedId: 1
     });
-    const { toPlayerSong } = await import('#lib/api-client.ts');
+    const { toPlayerSong } = await import('#lib/media-urls.ts');
     vi.mocked(toPlayerSong).mockImplementation((row) => song(row.id));
     const rows = new Map([1, 2, 3].map((id) => [id, { id } as never]));
     localPlayback.hydrate(rows);

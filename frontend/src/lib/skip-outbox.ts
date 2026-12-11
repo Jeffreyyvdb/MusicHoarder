@@ -1,11 +1,5 @@
-import {
-  ApiError,
-  getSongStreamUrl,
-  isPermissionError,
-  postListeningSkips,
-  type ListeningSkip,
-  type ListeningSkipSource
-} from '#lib/api-client.ts';
+import type { ListeningSkip, ListeningSkipSource } from '#lib/api-client.ts';
+import { getSongStreamUrl } from '#lib/media-urls.ts';
 
 export type SkipSource = ListeningSkipSource;
 export type SkipEntry = ListeningSkip;
@@ -25,6 +19,22 @@ const SOURCES: readonly SkipSource[] = ['app', 'system', 'widget', 'assistant'];
 let account: string | null = null;
 let flushing: Promise<void> | null = null;
 let flushAgain = false;
+
+type SkipApiClient = Pick<
+  typeof import('#lib/api-client.ts'),
+  'ApiError' | 'isPermissionError' | 'postListeningSkips'
+>;
+let cachedSkipApi: SkipApiClient | null = null;
+let skipApiPromise: Promise<SkipApiClient> | null = null;
+
+function loadSkipApi(): Promise<SkipApiClient> {
+  if (cachedSkipApi) return Promise.resolve(cachedSkipApi);
+  skipApiPromise ??= import('#lib/api-client.ts').then((mod) => {
+    cachedSkipApi = mod;
+    return mod;
+  });
+  return skipApiPromise;
+}
 
 function keyFor(userId: string): string {
   return `mh:skips:${userId}`;
@@ -92,15 +102,17 @@ function uuid(): string {
 
 /** False when the batch is worth sending again; a refusal (no permission, a bad batch) is not. */
 async function send(batch: readonly SkipEntry[]): Promise<boolean> {
+  const api = cachedSkipApi ?? (await loadSkipApi());
   try {
-    await postListeningSkips(batch);
+    await api.postListeningSkips(batch);
     return true;
   } catch (err) {
-    return isPermissionError(err) || (err instanceof ApiError && err.status === 400);
+    return api.isPermissionError(err) || (err instanceof api.ApiError && err.status === 400);
   }
 }
 
 async function drain(userId: string): Promise<void> {
+  if (!cachedSkipApi) await loadSkipApi();
   for (;;) {
     const stored = read(userId);
     if (stored === null) return;
@@ -174,6 +186,7 @@ export function recordSkip(press: SkipPress): void {
 
 export function startSkipOutbox(userId: string): () => void {
   account = userId;
+  void loadSkipApi();
   void flushSkips();
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') void flushSkips();

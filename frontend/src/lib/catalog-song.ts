@@ -1,4 +1,5 @@
-import { catalogFullUrl, type CatalogTrack } from '#lib/api-client.ts';
+import type { CatalogTrack } from '#lib/api-client.ts';
+import { catalogFullUrl } from '#lib/media-urls.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
 /** A Deezer id as the catalog routes take it: digits only, and short enough to be an exact number. */

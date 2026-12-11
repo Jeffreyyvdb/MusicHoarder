@@ -1,4 +1,4 @@
-import { catalogFullUrl } from '#lib/api-client.ts';
+import { catalogFullUrl } from '#lib/media-urls.ts';
 import { isCatalogId } from '#lib/catalog-song.ts';
 import type { QueuedBlock } from '#lib/player-queue.ts';
 import { isShuffleScope, type ShuffleScope } from '#lib/shuffle-prefs.ts';

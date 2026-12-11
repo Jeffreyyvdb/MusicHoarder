@@ -7,16 +7,17 @@
   import { cn } from '#lib/utils.ts';
 
   type Props = {
+    open?: boolean;
     onOpenChange?: (open: boolean) => void;
     class?: string;
     children: Snippet;
   };
-  const { onOpenChange, class: className, children }: Props = $props();
+  let { open = $bindable(false), onOpenChange, class: className, children }: Props = $props();
 
   const skinForced = useSkinOverride();
 </script>
 
-<DropdownMenu.Root {onOpenChange}>
+<DropdownMenu.Root bind:open {onOpenChange}>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
       <Button

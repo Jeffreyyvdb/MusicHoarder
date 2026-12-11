@@ -7,9 +7,12 @@ let recorded: SkipPress[] = [];
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
+  reportSongPlayed: vi.fn(async () => {})
+}));
+vi.mock('#lib/media-urls.ts', () => ({
+  artistOfSong: vi.fn(() => ''),
+  coverThumbUrl: () => null,
   toPlayerSong: vi.fn()
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
@@ -190,8 +193,9 @@ describe('a Next somebody pressed', () => {
   it('is counted at the end of the queue once the station supplies a song, and not before', async () => {
     vi.useFakeTimers();
     const api = await import('#lib/api-client.ts');
+    const mediaUrls = await import('#lib/media-urls.ts');
     const { songsStore } = await import('#lib/stores/songs.svelte.ts');
-    vi.mocked(api.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
+    vi.mocked(mediaUrls.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
     (songsStore.songsById as Map<number, unknown>).set(7, { id: 7 });
     const fetchRadio = vi.mocked(api.fetchRadio);
     fetchRadio.mockRejectedValue(new TypeError('Load failed'));
@@ -216,8 +220,9 @@ describe('a Next somebody pressed', () => {
   it('is counted once when Next is pressed again while the station is asked', async () => {
     vi.useFakeTimers();
     const api = await import('#lib/api-client.ts');
+    const mediaUrls = await import('#lib/media-urls.ts');
     const { songsStore } = await import('#lib/stores/songs.svelte.ts');
-    vi.mocked(api.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
+    vi.mocked(mediaUrls.toPlayerSong).mockImplementation((row) => song((row as { id: number }).id));
     const rows = songsStore.songsById as Map<number, unknown>;
     rows.set(7, { id: 7 });
     rows.set(8, { id: 8 });

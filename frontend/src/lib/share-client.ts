@@ -187,6 +187,22 @@ export function reportSharePlay(token: string, songId: number): void {
   }).catch(() => {});
 }
 
+/** The conversation a share link you opened was put in, and who shared it; null when there is none. */
+export async function fetchChatShareContext(
+  token: string
+): Promise<{ conversationId: string; ownerName: string } | null> {
+  try {
+    const response = await fetch(
+      `${API_PREFIX}/api/chat/share-links/${encodeURIComponent(token)}`,
+      { cache: 'no-store' }
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as { conversationId: string; ownerName: string };
+  } catch {
+    return null;
+  }
+}
+
 // ── Umami events (named, in the self-hosted analytics; see $lib/analytics/umami) ─────────────
 
 /** Umami caps event-data strings at 500 characters. */

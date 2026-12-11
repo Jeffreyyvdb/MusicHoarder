@@ -1,6 +1,6 @@
 <script lang="ts">
   import { albumTint } from '#lib/album-tint.ts';
-  import { coverThumbUrl } from '#lib/api-client.ts';
+  import { coverThumbUrl } from '#lib/media-urls.ts';
   import { computeInitials } from '#lib/formatters.ts';
   import { cn } from '#lib/utils.ts';
 
