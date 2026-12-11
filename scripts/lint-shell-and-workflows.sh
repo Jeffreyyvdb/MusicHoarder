@@ -24,6 +24,7 @@ shell_scripts=(
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
   scripts/check-dockerfile-pinning.sh
+  scripts/check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
