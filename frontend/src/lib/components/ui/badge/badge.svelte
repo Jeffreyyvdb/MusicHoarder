@@ -46,10 +46,16 @@
     href,
     class: className,
     variant = 'default',
+    glass = true,
     children,
     ...restProps
   }: WithElementRef<HTMLAnchorAttributes> & {
     variant?: BadgeVariant;
+    /**
+     * False for a badge in a list row: each glass badge in a scrolling list pictures the page again
+     * on every scroll, and a long list of them is what made /quality stutter on real GPUs.
+     */
+    glass?: boolean;
   } = $props();
 
   // Under the Glass theme a solid badge is tinted glass (its colour is its own background) and a
@@ -62,7 +68,7 @@
     tinted: 'clear',
     outline: 'clear'
   };
-  const material = $derived(GLASS[variant ?? 'default']);
+  const material = $derived(glass ? GLASS[variant ?? 'default'] : undefined);
   const surface = $derived(
     material ? glassSurface({ material, swell: false, pull: false, tint: 0.5, blur: 6 }) : undefined
   );
