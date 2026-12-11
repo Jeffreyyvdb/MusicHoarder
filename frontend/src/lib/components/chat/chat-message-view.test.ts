@@ -58,4 +58,52 @@ describe('ChatMessageView', () => {
 
     expect(body).not.toContain('sr-only');
   });
+
+  it('renders a shared touch-visible reply button with fine-pointer hover reveal when onreply is set', () => {
+    const { body } = render(ChatMessageView, {
+      props: {
+        message: makeMessage({ mine: false }),
+        senderName: 'Alex',
+        onreply: vi.fn()
+      }
+    });
+
+    expect(body).toContain('data-slot="button"');
+    expect(body).not.toContain('pointer-coarse:sr-only');
+    expect(body).toContain('pointer-coarse:size-11');
+    expect(body).toContain('pointer-fine:opacity-0');
+    expect(body).toContain('aria-label="Reply to Alex"');
+  });
+
+  it('uses the sent-message reply label and reserves card width when onreply is set', () => {
+    const { body } = render(ChatMessageView, {
+      props: {
+        message: makeMessage({
+          mine: true,
+          share: {
+            token: 'tok-1',
+            songId: 42,
+            scope: 'Song',
+            title: 'Midnight Echo',
+            artist: 'The Waves',
+            hasCover: false,
+            ownedByViewer: false,
+            revoked: false
+          },
+          link: {
+            url: 'https://open.spotify.com/track/123',
+            provider: 'spotify',
+            kind: 'track',
+            title: 'Midnight Echo',
+            subtitle: 'The Waves'
+          }
+        }),
+        senderName: 'Alex',
+        onreply: vi.fn()
+      }
+    });
+
+    expect(body).toContain('aria-label="Reply to your message"');
+    expect(body).toContain('w-[min(calc(100cqw-3.25rem),24rem)]');
+  });
 });

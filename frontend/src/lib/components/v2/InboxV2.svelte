@@ -38,14 +38,13 @@
 
 <!-- No page toolbar here: the hub and each queue draw their own nav bar. The counts on the tab
      bar, the sidebar and the hub come from nav-badges.svelte.ts; the mounted queue reports its
-     own size there as soon as it loads and after every decision, so the badge follows a Keep or
-     Merge at once instead of on the next refresh. Tag review has no callback: its count is the
-     songs store's needs-review rows (nav-badges.svelte.ts), not a figure a queue can publish. -->
+     own size there as soon as it loads and after every decision, so the badge follows an Accept,
+     Reject, Keep or Merge at once instead of waiting for the next refresh. -->
 <!-- Body: the hub, or only the active queue (keyed so switching resets state). -->
 {#if showHub}
   <GroupHubV2 group="inbox" />
 {:else if tab === 'review'}
-  <InboxTagReviewV2 />
+  <InboxTagReviewV2 oncount={(n) => publishInboxQueueCount('review', n)} />
 {:else if tab === 'dupes'}
   <InboxDuplicatesV2 oncount={(n) => publishInboxQueueCount('dupes', n)} />
 {:else if tab === 'artists'}

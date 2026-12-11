@@ -16,7 +16,7 @@ This folder holds what does not fit a test run:
 
 - Z3 proofs for unbounded arithmetic. Each script transcribes the code it cites by `file:line`, and
   a test cross-checks that transcription against the real code. Run with
-  `pip install z3-solver` and then `python3 -I invariants/<area>/<script>.py`.
+  `pip install -r invariants/requirements.txt` and then `python3 -I invariants/<area>/<script>.py`.
   - `audio/wav_range.py`: WAV byte ranges, header, seek and lead-in arithmetic.
     `--emit` regenerates `audio/wav_range_cases.json`, which `WavRangeInvariantTests` replays.
   - `audio/catalog_expiry.py`: how long a resolved catalog audio URL is cached.
