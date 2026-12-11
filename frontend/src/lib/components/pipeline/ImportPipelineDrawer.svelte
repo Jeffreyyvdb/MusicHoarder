@@ -30,6 +30,8 @@
     type PipelineCoarseState
   } from '#lib/announcements.ts';
 
+  const headingId = $props.id();
+
   const snap = $derived(pipelineOverlay.snapshot);
   const overview = $derived(pipelineOverlay.overview);
   const rates = $derived(pipelineOverlay.rates);
@@ -147,6 +149,7 @@
 </script>
 
 <aside
+  aria-labelledby={headingId}
   class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t md:flex"
   transition:fly={{ y: 40, duration: 250, easing: cubicOut, opacity: 0 }}
 >
@@ -154,12 +157,17 @@
     <div class="flex min-w-0 items-center gap-3">
       {#if anyRunning}
         <span
-          class="bg-primary relative inline-flex size-2.5 shrink-0 animate-pulse rounded-full"
+          class="bg-primary ring-primary/25 relative inline-flex size-2.5 shrink-0 rounded-full ring-2"
           aria-hidden="true"
         ></span>
       {/if}
       <div class="min-w-0">
-        <div class="text-sm font-semibold">Import pipeline</div>
+        <div class="flex items-center gap-2">
+          <h2 id={headingId} class="text-sm font-semibold">Import pipeline</h2>
+          {#if anyRunning}
+            <span class="text-primary text-xs font-medium">Running</span>
+          {/if}
+        </div>
         <div class="text-muted-foreground flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
           <span class="truncate">{sourcePath}</span>
           <ArrowRight class="size-3 shrink-0" />

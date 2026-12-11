@@ -253,6 +253,11 @@
   &[data-playing] i {
     animation: spectrum calc(420ms + var(--i) * 37ms) ease-in-out infinite alternate;
     animation-delay: calc(var(--i) * -91ms);
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      height: 45%;
+    }
   }
 }
 
@@ -661,7 +666,12 @@
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.04);
 
   [data-done] > & {
-    animation: blink 0.6s steps(1) infinite;
+    animation: blink 0.6s steps(1) 8;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      opacity: 1;
+    }
   }
 }
 
@@ -709,7 +719,12 @@
 
   & [data-kit="lcd-lit"] {
     [data-done] > & {
-      animation: blink 0.6s steps(1) infinite;
+      animation: blink 0.6s steps(1) 8;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+        opacity: 1;
+      }
     }
   }
 }

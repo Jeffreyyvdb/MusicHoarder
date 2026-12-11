@@ -263,7 +263,7 @@ function allowanceHours(): SeriesPanel {
     series: ALLOWANCE_SERIES,
     points: hourStarts(72).map((start, i) => {
       const busy = wobble(i + 5) > 0.18 ? 1 : 0.1;
-      const level = 5_200 * busy * (0.55 + wobble(i) * 0.45);
+      const level = 1_000 * busy * (0.55 + wobble(i) * 0.45);
       return {
         startUtc: iso(start),
         values: [Math.round(level * 0.6), Math.round(level * 0.3), Math.round(level * 0.1)].map(
@@ -272,8 +272,8 @@ function allowanceHours(): SeriesPanel {
       };
     }),
     limits: [
-      { label: 'Our hourly ceiling 6,000 s', value: 6_000, tone: 'warning' },
-      { label: "Provider's limit 7,200 s", value: 7_200, tone: 'bad' }
+      { label: 'Our hourly ceiling 1,200 s', value: 1_200, tone: 'warning' },
+      { label: "Provider's limit 1,800 s", value: 1_800, tone: 'bad' }
     ]
   };
 }
@@ -288,10 +288,10 @@ const allowanceSummary: BackgroundJobSummary = {
   lastWorkedAtUtc: '2026-11-25T10:14:00Z',
   nextRunAtUtc: '2026-11-25T10:00:00Z',
   headline: {
-    value: 15_840,
-    of: 20_000,
+    value: 3_960,
+    of: 5_400,
     format: 'duration',
-    caption: "of today's 5 h 33 min allowance used",
+    caption: "of today's 1 h 30 min allowance used",
     etaUtc: null,
     etaLabel: null
   },
@@ -308,10 +308,10 @@ const allowanceDetail: BackgroundJobDetail = {
       'The last 14 UTC days against the daily ceilings.',
       ALLOWANCE_SERIES,
       [60, 30, 10],
-      17_000,
+      4_500,
       [
-        { label: 'Our daily ceiling 20,000 s', value: 20_000, tone: 'warning' },
-        { label: "Provider's limit 28,800 s", value: 28_800, tone: 'bad' }
+        { label: 'Our daily ceiling 5,400 s', value: 5_400, tone: 'warning' },
+        { label: "Provider's limit 7,200 s", value: 7_200, tone: 'bad' }
       ],
       'duration',
       21
@@ -335,14 +335,14 @@ const allowanceDetail: BackgroundJobDetail = {
           label: 'This hour',
           value: 0,
           format: 'duration',
-          sublabel: 'of 6,000 s spent, resets at 11:00',
+          sublabel: 'of 1,200 s spent, resets at 11:00',
           tone: 'warning'
         },
         {
           label: 'Today',
-          value: 4_160,
+          value: 1_440,
           format: 'duration',
-          sublabel: 'left of 20,000 s',
+          sublabel: 'left of 5,400 s',
           tone: 'good'
         },
         {

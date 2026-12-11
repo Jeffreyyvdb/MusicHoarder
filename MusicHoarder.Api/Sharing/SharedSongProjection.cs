@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Contracts;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Sharing;
@@ -83,7 +84,7 @@ public static class SharedSongProjection
     }
 
     internal static IQueryable<ProjectedSharedSong> Project(IQueryable<SongMetadata> query) =>
-        query.Select(s => new ProjectedSharedSong
+        SharedLyricsProjection.ProjectWithLyrics(query, (s, lyrics) => new ProjectedSharedSong
         {
             Id = s.Id,
             FileName = s.FileName,
@@ -112,22 +113,7 @@ public static class SharedSongProjection
             AcquiredAtUtc = s.AcquiredAtUtc ?? s.IndexedAtUtc,
             IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done
                 && (!string.IsNullOrWhiteSpace(s.DestinationPath) || s.AudioAssetId != null),
-            LyricsStatus = s.LyricsStatus,
-            IsInstrumental = s.IsInstrumental,
-            PreferredLyricsSource = s.PreferredLyricsSource,
-            HasNonBlankSyncedLyrics = s.HasNonBlankSyncedLyrics,
-            HasNonBlankPlainLyrics = s.HasNonBlankPlainLyrics,
-            // Guarded with HasTranscribedLyrics so PostgreSQL short-circuits and never detoasts
-            // Transcribed* text columns for rows without a stored transcription.
-            // Keep the ternary form so EF Core translates it to SQL CASE WHEN rather than AND.
-#pragma warning disable IDE0075
-            HasNonBlankTranscribedSyncedLyrics = s.HasTranscribedLyrics
-                ? !string.IsNullOrWhiteSpace(s.TranscribedSyncedLyrics)
-                : false,
-            HasNonBlankTranscribedPlainLyrics = s.HasTranscribedLyrics
-                ? !string.IsNullOrWhiteSpace(s.TranscribedPlainLyrics)
-                : false,
-#pragma warning restore IDE0075
+            Lyrics = lyrics,
         });
 
     internal static void SortInPlace(List<ProjectedSharedSong> rows)
@@ -135,22 +121,10 @@ public static class SharedSongProjection
         // Sort in memory rather than in PostgreSQL: matches GET /songs and GET /api/albums
         // (InvariantCulture + deterministic Id tie-break, plus DiscNumber ?? 1). Rows that tie on
         // all metadata keys still get a deterministic order so LibraryChangeStamp stays stable.
-        var names = StringComparer.InvariantCulture;
-        rows.Sort((a, b) =>
-        {
-            var cmp = names.Compare(a.Artist ?? string.Empty, b.Artist ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Album ?? string.Empty, b.Album ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = (a.DiscNumber ?? 1).CompareTo(b.DiscNumber ?? 1);
-            if (cmp != 0) return cmp;
-            cmp = (a.TrackNumber ?? 0).CompareTo(b.TrackNumber ?? 0);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Title ?? string.Empty, b.Title ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.FileName, b.FileName);
-            return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
-        });
+        SongListOrdering.SortInPlace(
+            rows,
+            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber),
+            includeDisc: true);
     }
 
     private static SharedSongRowDto ToDto(
@@ -159,20 +133,7 @@ public static class SharedSongProjection
         bool hasMusicVideo,
         UserSongState? state)
     {
-        var hasOfficialWords = row.HasNonBlankSyncedLyrics || row.HasNonBlankPlainLyrics;
-        var hasTranscribedWords = row.HasNonBlankTranscribedSyncedLyrics || row.HasNonBlankTranscribedPlainLyrics;
-        var useTranscribed = SongMetadata.ComputeUseTranscribedForDisplay(
-            row.LyricsStatus,
-            hasTranscribedWords,
-            row.PreferredLyricsSource,
-            hasOfficialWords);
-
-        var hasSyncedLyrics = useTranscribed ? row.HasNonBlankTranscribedSyncedLyrics : row.HasNonBlankSyncedLyrics;
-        var hasPlainLyrics = useTranscribed ? row.HasNonBlankTranscribedPlainLyrics : row.HasNonBlankPlainLyrics;
-        var isInstrumental = SongMetadata.ComputeShowsAsInstrumental(
-            row.LyricsStatus,
-            row.IsInstrumental,
-            hasDisplayWords: hasSyncedLyrics || hasPlainLyrics);
+        var lyrics = row.Lyrics.ResolveDisplayFlags();
 
         return new SharedSongRowDto
         {
@@ -200,9 +161,9 @@ public static class SharedSongProjection
             Isrc = row.Isrc,
             SpotifyId = row.SpotifyId,
             HasCoverArt = row.HasCoverArt,
-            HasSyncedLyrics = hasSyncedLyrics,
-            HasPlainLyrics = hasPlainLyrics,
-            IsInstrumental = isInstrumental,
+            HasSyncedLyrics = lyrics.HasSyncedLyrics,
+            HasPlainLyrics = lyrics.HasPlainLyrics,
+            IsInstrumental = lyrics.IsInstrumental,
             HasMusicVideo = hasMusicVideo,
             AcquiredAtUtc = row.AcquiredAtUtc,
             IsBuilt = row.IsBuilt,
@@ -241,12 +202,6 @@ public static class SharedSongProjection
         public bool HasCoverArt { get; init; }
         public DateTime AcquiredAtUtc { get; init; }
         public bool IsBuilt { get; init; }
-        public LyricsStatus LyricsStatus { get; init; }
-        public bool? IsInstrumental { get; init; }
-        public PreferredLyricsSource PreferredLyricsSource { get; init; }
-        public bool HasNonBlankSyncedLyrics { get; init; }
-        public bool HasNonBlankPlainLyrics { get; init; }
-        public bool HasNonBlankTranscribedSyncedLyrics { get; init; }
-        public bool HasNonBlankTranscribedPlainLyrics { get; init; }
+        public required ProjectedLyricsPresence Lyrics { get; init; }
     }
 }

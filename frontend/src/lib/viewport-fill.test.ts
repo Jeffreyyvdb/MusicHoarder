@@ -296,4 +296,29 @@ describe('carryBuiltTiles', () => {
     // Settled: the same list again changes nothing.
     expect(carryBuiltTiles(cleared, list('a', 'b', 'm', 'n', 'o'), 2)).toBe(cleared);
   });
+
+  it('supports a custom key selector across filter, sort, and clear transitions', () => {
+    const byId = (...ids: string[]) => ids.map((id) => ({ id }));
+    const keyOf = (item: { readonly id: string }) => item.id;
+
+    // Initial screenful recorded by id.
+    const initial = carryBuiltTiles(new Set(), byId('p1', 'a1', 'ar1', 'a2'), 2, keyOf);
+    expect([...initial]).toEqual(['p1', 'a1']);
+
+    // Re-sorting keeps the exact same set reference when all built items remain present.
+    const sorted = carryBuiltTiles(initial, byId('a1', 'a2', 'ar1', 'p1'), 1, keyOf);
+    expect(sorted).toBe(initial);
+
+    // Filtering drops items that left the list and records newly visible first-screen items.
+    const filtered = carryBuiltTiles(sorted, byId('a2', 'ar1'), 1, keyOf);
+    expect([...filtered]).toEqual(['a2']);
+
+    // Clearing the filter restores the full list without rebuilding items that were forgotten.
+    const cleared = carryBuiltTiles(filtered, byId('p1', 'a1', 'ar1', 'a2'), 2, keyOf);
+    expect([...cleared].sort()).toEqual(['a1', 'a2', 'p1']);
+    expect(cleared.has('ar1')).toBe(false);
+
+    // Clearing the list completely forgets all built IDs.
+    expect(carryBuiltTiles(cleared, byId(), 24, keyOf).size).toBe(0);
+  });
 });

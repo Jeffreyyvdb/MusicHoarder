@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "check": "tsc --noEmit",
+    "lint": "oxfmt --check && oxlint",
+    "format": "oxfmt",
     "sync": "node scripts/prepare-www.mjs && cap sync",
     "open:ios": "cap open ios",
     "open:android": "cap open android",
@@ -22,6 +24,8 @@
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",
     "@types/node": "^26.6.11",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "typescript": "^7.0.2"
   }
 }

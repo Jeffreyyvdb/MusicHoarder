@@ -12,11 +12,11 @@
 #
 # An unsigned archive carries no entitlements, and the export signs with the ones it finds. The
 # app and its widget extension share a folder through an App Group, so between archive and export
-# the bundles are signed ad hoc (no certificate) with theirs, and a first export that is only
-# inspected proves the group survived before anything is uploaded. Without the group the widgets
-# would be blank, and no build log would say why. The app's push entitlement (aps-environment)
-# travels the same way and is checked in the same export: the tracked file says "development",
-# an App Store export turns it into "production", and an app without it gets no notifications.
+# the bundles are signed ad hoc (no certificate) with theirs, and the exported .ipa is inspected
+# before it is checksummed, attested, and uploaded. Without the group the widgets would be blank,
+# and no build log would say why. The app's push entitlement (aps-environment) travels the same
+# way and is checked in the same export: the tracked file says "development", an App Store export
+# turns it into "production", and an app without it gets no notifications.
 #
 # Setup, once (see mobile/README.md, "iOS: TestFlight"):
 #
@@ -52,6 +52,10 @@ jobs:
     # job names the Xcode image itself, and the SDK check below refuses an app built with an older one.
     runs-on: xcode-27
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: mobile
@@ -158,7 +162,10 @@ jobs:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         run: |
           set -euo pipefail
-          KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
+          KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$KEY_DIR"
+          chmod 700 "$KEY_DIR"
+          KEY_PATH="$KEY_DIR/AuthKey_${KEY_ID}.p8"
           printf '%s\n' "$KEY_P8" > "$KEY_PATH"
           chmod 600 "$KEY_PATH"
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
@@ -253,18 +260,23 @@ jobs:
           done
           echo "APP_GROUP=$GROUP" >> "$GITHUB_ENV"
 
-      # The same export as the upload below, but to a folder, so the signed result can be read
-      # before it goes anywhere: an upload export leaves nothing behind to inspect.
-      - name: Check the export keeps the App Group and the push entitlement
+      # Export once to a folder so the signed .ipa can be inspected, checksummed, attested, and
+      # then uploaded as that exact verified binary.
+      - name: Export, verify, and checksum the signed IPA
+        id: export
         if: steps.preflight.outputs.ok == 'true'
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           fail() { echo "::error title=iOS TestFlight::$1"; exit 1; }
-          cat > "$RUNNER_TEMP/CheckOptions.plist" <<PLIST
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -280,7 +292,7 @@ jobs:
           PLIST
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/CheckOptions.plist" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -exportPath "$RUNNER_TEMP/check" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" \
@@ -306,40 +318,58 @@ jobs:
             || fail "The exported app's aps-environment is '${APS:-missing}', not 'production', so it could never be sent a notification. Nothing was uploaded. The App ID needs the Push Notifications capability: see mobile/README.md, iOS: TestFlight, step 3."
           echo "The app is signed for production push."
 
-      # Export for App Store Connect with `destination: upload`: xcodebuild signs for distribution
-      # and uploads in one step, with the same key. The build then shows in TestFlight after
-      # Apple's processing (usually 5–30 minutes).
+          IPA_NAME="musichoarder-${VERSION}-${BUILD}.ipa"
+          VERIFIED_IPA="$RUNNER_TEMP/$IPA_NAME"
+          cp "$IPA" "$VERIFIED_IPA"
+
+          # Generate SHA-256 checksums using a relative filename so `shasum -a 256 -c SHA256SUMS`
+          # (or `sha256sum -c SHA256SUMS`) works in any download directory.
+          CHECKSUMS="$RUNNER_TEMP/SHA256SUMS"
+          (cd "$RUNNER_TEMP" && shasum -a 256 "$IPA_NAME") > "$CHECKSUMS"
+          cat "$CHECKSUMS"
+
+          {
+            echo "ipa=$VERIFIED_IPA"
+            echo "checksums=$CHECKSUMS"
+            echo "checksums_artifact=musichoarder-ios-checksums-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Attest iOS IPA build provenance
+        if: steps.preflight.outputs.ok == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.export.outputs.ipa }}
+
+      - name: Upload iOS checksums as a run artifact
+        if: steps.preflight.outputs.ok == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.export.outputs.checksums_artifact }}
+          path: ${{ steps.export.outputs.checksums }}
+          retention-days: 30
+          if-no-files-found: error
+
+      # Upload the exact verified and attested .ipa produced above via altool, which reads
+      # AuthKey_${KEY_ID}.p8 from ~/.appstoreconnect/private_keys. The build then shows in
+      # TestFlight after Apple's processing (usually 5–30 minutes).
       - name: Upload to App Store Connect
         if: steps.preflight.outputs.ok == 'true'
         env:
+          IPA: ${{ steps.export.outputs.ipa }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>${TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>uploadSymbols</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$KEY_ID" \
-            -authenticationKeyIssuerID "$ISSUER_ID" \
-            | tail -n 40
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA" \
+            --apiKey "$KEY_ID" \
+            --apiIssuer "$ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/altool.log"
+          # altool from Xcode 26 on can exit 0 after a refused upload, so read what it printed too.
+          if grep -qE 'UPLOAD FAILED|ERROR: |Failed to upload' "$RUNNER_TEMP/altool.log"; then
+            echo "::error title=iOS TestFlight::altool reported a failed upload, see the log above."
+            exit 1
+          fi
 
       - name: Remove the API key
         if: always() && env.KEY_PATH != ''
