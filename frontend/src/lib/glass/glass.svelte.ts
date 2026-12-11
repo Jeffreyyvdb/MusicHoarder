@@ -33,10 +33,18 @@ export function withEngine(attach: (engine: Engine) => (() => void) | void): () 
   if (engine) return $effect.root(() => attach(engine!));
   let stop: (() => void) | undefined;
   let gone = false;
-  void (loading ??= import('./glass-engine.ts')).then((loaded) => {
-    engine = loaded;
-    if (!gone) stop = $effect.root(() => attach(loaded));
+  // A failed load leaves the surface its own look, and the next surface asks again.
+  loading ??= import('./glass-engine.ts').catch((error: unknown) => {
+    loading = undefined;
+    throw error;
   });
+  void loading.then(
+    (loaded) => {
+      engine = loaded;
+      if (!gone) stop = $effect.root(() => attach(loaded));
+    },
+    () => {}
+  );
   return () => {
     gone = true;
     stop?.();
