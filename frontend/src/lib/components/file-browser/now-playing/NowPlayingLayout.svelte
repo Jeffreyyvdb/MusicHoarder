@@ -65,6 +65,8 @@
     consoleLike?: Snippet;
     transport: Snippet<[layout?: Snippet<[Snippet, Snippet, Snippet]>]>;
     bottomRow: Snippet;
+    /** Accessible name for the desktop player column landmark. */
+    playerLabel?: string;
     modeContent: Snippet;
   };
   const {
@@ -92,6 +94,7 @@
     consoleLike,
     transport,
     bottomRow,
+    playerLabel = 'Now playing',
     modeContent
   }: Props = $props();
 
@@ -330,7 +333,11 @@
            in hard edges at the column's sides. `my-auto` (not justify-center) centres the block
            while it fits and lets it overflow downward only, so its top is never unreachable —
            which is why the ScrollArea's content element is made a flex column. -->
-      <aside class="-mx-12 -mb-8 flex min-h-0 flex-col" bind:this={asideEl}>
+      <aside
+        aria-label={playerLabel}
+        class="-mx-12 -mb-8 flex min-h-0 flex-col"
+        bind:this={asideEl}
+      >
         <ScrollArea
           class="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]>*]:flex [&>[data-slot=scroll-area-viewport]>*]:flex-col"
           viewportClass="px-12 pt-6 pb-8"
