@@ -71,16 +71,7 @@ public sealed class PlaylistExportService(
 
         try
         {
-            // The playlists folder is shared with MusicHoarder's own playlists; see PlaylistFolder.
-            await PlaylistFolder.Lock.WaitAsync(ct);
-            try
-            {
-                return await RunExportCoreAsync(ct);
-            }
-            finally
-            {
-                PlaylistFolder.Lock.Release();
-            }
+            return await RunExportCoreAsync(ct);
         }
         finally
         {
@@ -116,10 +107,10 @@ public sealed class PlaylistExportService(
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         }
 
-        var summaries = new List<ExportedPlaylistSummary>();
-        var usedFileNames = await LoadLibraryPlaylistFileNamesAsync(ct);
-        var totalTracks = 0;
-        var matchedTracks = 0;
+        // Phase 1 (unlocked): fetch Spotify pages and resolve local library matches so interactive
+        // playlist mutations and local library exports never stall behind network I/O or matching.
+        var prepared = new List<PreparedCollection>();
+        var confirmedMissing = new List<Subscription>();
 
         foreach (var sub in subscriptions)
         {
@@ -137,10 +128,15 @@ public sealed class PlaylistExportService(
                     // Missing from /me/playlists. That list alone is not proof the playlist is gone
                     // (another Spotify account connected, a short answer), and dropping deletes the
                     // subscription and its file, so ask Spotify about this playlist directly.
-                    var confirmed = await ConfirmPlaylistAsync(sub, ct);
-                    if (confirmed is null)
+                    var confirmation = await ConfirmPlaylistAsync(sub, ct);
+                    if (confirmation.Status == PlaylistConfirmationStatus.NotFound)
+                    {
+                        confirmedMissing.Add(sub);
                         continue;
-                    name = confirmed.Name;
+                    }
+                    if (confirmation.Status != PlaylistConfirmationStatus.Found || confirmation.Playlist is null)
+                        continue;
+                    name = confirmation.Playlist.Name;
                 }
             }
             else
@@ -161,11 +157,75 @@ public sealed class PlaylistExportService(
                 continue;
             }
 
-            var collection = new ExportCollection(sub.Kind, sub.SpotifyPlaylistId, name, tracks);
-            var (total, matched, summary) = await ExportCollectionAsync(collection, playlistsDir, usedFileNames, ct);
-            totalTracks += total;
-            matchedTracks += matched;
-            summaries.Add(summary);
+            var entries = await ResolveEntriesAsync(tracks, ct);
+            prepared.Add(new PreparedCollection(sub.Id, sub.Kind, sub.SpotifyPlaylistId, name, tracks.Count, entries));
+        }
+
+        // Phase 2 (locked): commit removals, filename deduplication, .m3u8 writes, and row updates
+        // while holding PlaylistFolder.Lock so shared folder mutations never interleave.
+        return await CommitPreparedAsync(playlistsDir, prepared, confirmedMissing, ct);
+    }
+
+    private async Task<PlaylistExportResult> CommitPreparedAsync(
+        string playlistsDir,
+        IReadOnlyList<PreparedCollection> prepared,
+        IReadOnlyList<Subscription> confirmedMissing,
+        CancellationToken ct)
+    {
+        if (prepared.Count == 0 && confirmedMissing.Count == 0)
+        {
+            logger.LogInformation("Playlist export finished: 0 playlists, 0/0 tracks written");
+            return new PlaylistExportResult(true, 0, 0, 0, []);
+        }
+
+        var summaries = new List<ExportedPlaylistSummary>();
+        var totalTracks = 0;
+        var matchedTracks = 0;
+
+        // The playlists folder is shared with MusicHoarder's own playlists; see PlaylistFolder.
+        await PlaylistFolder.Lock.WaitAsync(ct);
+        try
+        {
+            var usedFileNames = await LoadLibraryPlaylistFileNamesAsync(ct);
+
+            foreach (var missing in confirmedMissing)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await UnsubscribeLockedAsync(missing.Id, playlistsDir, ct))
+                {
+                    logger.LogWarning(
+                        "Removed subscription for playlist Spotify reports as not found: {Name} ({PlaylistId})",
+                        missing.Name, missing.SpotifyPlaylistId);
+                }
+            }
+
+            if (prepared.Count > 0)
+            {
+                // Re-check active subscriptions inside the lock: a collection unsubscribed during
+                // unlocked preparation must not recreate its row or leave an orphaned .m3u8 on disk.
+                var activeSubscriptionIds = await LoadActiveSubscriptionIdsAsync(ct);
+
+                foreach (var collection in prepared)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!activeSubscriptionIds.Contains(collection.SubscriptionId))
+                    {
+                        logger.LogInformation(
+                            "Skipping export for {Name} ({SubscriptionId}): unsubscribed during preparation",
+                            collection.Name, collection.SubscriptionId);
+                        continue;
+                    }
+
+                    var (total, matched, summary) = await CommitCollectionAsync(collection, playlistsDir, usedFileNames, ct);
+                    totalTracks += total;
+                    matchedTracks += matched;
+                    summaries.Add(summary);
+                }
+            }
+        }
+        finally
+        {
+            PlaylistFolder.Lock.Release();
         }
 
         logger.LogInformation(
@@ -226,6 +286,19 @@ public sealed class PlaylistExportService(
     {
         var playlistsDir = ResolvePlaylistsDir();
 
+        await PlaylistFolder.Lock.WaitAsync(ct);
+        try
+        {
+            return await UnsubscribeLockedAsync(id, playlistsDir, ct);
+        }
+        finally
+        {
+            PlaylistFolder.Lock.Release();
+        }
+    }
+
+    private async Task<bool> UnsubscribeLockedAsync(int id, string? playlistsDir, CancellationToken ct)
+    {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
         var ownerId = ownerLookup.OwnerUserId;
@@ -245,13 +318,24 @@ public sealed class PlaylistExportService(
 
     private sealed record Subscription(int Id, ExportedPlaylistKind Kind, string? SpotifyPlaylistId, string Name);
 
+    private enum PlaylistConfirmationStatus
+    {
+        Found,
+        NotFound,
+        TransientFailure,
+    }
+
+    private readonly record struct PlaylistConfirmation(
+        PlaylistConfirmationStatus Status,
+        SpotifyPlaylistItem? Playlist);
+
     /// <summary>
-    /// Looks up a subscribed playlist that <c>/me/playlists</c> did not list. Returns it when Spotify
-    /// still serves it, so it keeps syncing. Drops the subscription (row and file) only on Spotify's
-    /// definite "not found" (a 404), and returns null. Any other failure keeps the subscription and
-    /// its current file, skips it for this run, and also returns null.
+    /// Looks up a subscribed playlist that <c>/me/playlists</c> did not list. Returns <see cref="PlaylistConfirmationStatus.Found"/>
+    /// when Spotify still serves it, <see cref="PlaylistConfirmationStatus.NotFound"/> only on Spotify's
+    /// definite "not found" (a 404) so the commit phase drops the subscription and file, and
+    /// <see cref="PlaylistConfirmationStatus.TransientFailure"/> on any other failure so it is kept as-is.
     /// </summary>
-    private async Task<SpotifyPlaylistItem?> ConfirmPlaylistAsync(Subscription sub, CancellationToken ct)
+    private async Task<PlaylistConfirmation> ConfirmPlaylistAsync(Subscription sub, CancellationToken ct)
     {
         SpotifyPlaylistLookupResult lookup;
         try
@@ -263,7 +347,7 @@ public sealed class PlaylistExportService(
             logger.LogWarning(ex,
                 "Could not confirm subscribed playlist {Name} ({PlaylistId}); keeping it and skipping this run",
                 sub.Name, sub.SpotifyPlaylistId);
-            return null;
+            return new PlaylistConfirmation(PlaylistConfirmationStatus.TransientFailure, null);
         }
 
         if (lookup.Found && lookup.Playlist is not null)
@@ -271,14 +355,10 @@ public sealed class PlaylistExportService(
             logger.LogInformation(
                 "Subscribed playlist {Name} ({PlaylistId}) is not in /me/playlists but still exists; keeping it",
                 sub.Name, sub.SpotifyPlaylistId);
-            return lookup.Playlist;
+            return new PlaylistConfirmation(PlaylistConfirmationStatus.Found, lookup.Playlist);
         }
 
-        await UnsubscribeAsync(sub.Id, ct);
-        logger.LogWarning(
-            "Removed subscription for playlist Spotify reports as not found: {Name} ({PlaylistId})",
-            sub.Name, sub.SpotifyPlaylistId);
-        return null;
+        return new PlaylistConfirmation(PlaylistConfirmationStatus.NotFound, null);
     }
 
     /// <summary>The file names MusicHoarder's own playlists hold in the shared folder, so this run never takes one.</summary>
@@ -294,6 +374,22 @@ public sealed class PlaylistExportService(
             .Select(p => p.ExportFilePath!)
             .ToListAsync(ct);
         return new HashSet<string>(paths.Select(Path.GetFileName).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task<HashSet<int>> LoadActiveSubscriptionIdsAsync(CancellationToken ct)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        var ownerId = ownerLookup.OwnerUserId;
+
+        var ids = await db.ExportedPlaylists
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(e => e.OwnerUserId == ownerId)
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+
+        return ids.ToHashSet();
     }
 
     private async Task<List<Subscription>> LoadSubscriptionsAsync(CancellationToken ct)
@@ -327,28 +423,29 @@ public sealed class PlaylistExportService(
             r => (r.Items, r.Total), ct);
     }
 
-    private sealed record ExportCollection(
+    private sealed record PreparedCollection(
+        int SubscriptionId,
         ExportedPlaylistKind Kind,
         string? SpotifyPlaylistId,
         string Name,
-        IReadOnlyList<SpotifyTrackItem> Tracks);
+        int SpotifyTrackTotal,
+        List<M3uEntry> Entries);
 
-    private async Task<(int Total, int Matched, ExportedPlaylistSummary Summary)> ExportCollectionAsync(
-        ExportCollection collection, string playlistsDir, HashSet<string> usedFileNames, CancellationToken ct)
+    private async Task<(int Total, int Matched, ExportedPlaylistSummary Summary)> CommitCollectionAsync(
+        PreparedCollection collection, string playlistsDir, HashSet<string> usedFileNames, CancellationToken ct)
     {
-        var entries = await ResolveEntriesAsync(collection.Tracks, ct);
         var fileName = BuildUniqueFileName(collection, usedFileNames);
         var filePath = Path.Combine(playlistsDir, fileName);
 
-        await writer.WriteAsync(filePath, playlistsDir, entries, ct);
-        await UpsertRowAsync(collection, filePath, collection.Tracks.Count, entries.Count, ct);
+        await writer.WriteAsync(filePath, playlistsDir, collection.Entries, ct);
+        await UpsertRowAsync(collection, filePath, collection.SpotifyTrackTotal, collection.Entries.Count, ct);
 
         logger.LogInformation(
             "Exported playlist {Name}: {Matched}/{Total} tracks → {Path}",
-            collection.Name, entries.Count, collection.Tracks.Count, filePath);
+            collection.Name, collection.Entries.Count, collection.SpotifyTrackTotal, filePath);
 
-        return (collection.Tracks.Count, entries.Count, new ExportedPlaylistSummary(
-            collection.Kind.ToString(), collection.Name, filePath, collection.Tracks.Count, entries.Count));
+        return (collection.SpotifyTrackTotal, collection.Entries.Count, new ExportedPlaylistSummary(
+            collection.Kind.ToString(), collection.Name, filePath, collection.SpotifyTrackTotal, collection.Entries.Count));
     }
 
     private static async Task<List<SpotifyTrackItem>> PageAllAsync<TResponse>(
@@ -442,7 +539,7 @@ public sealed class PlaylistExportService(
         return rows.ToDictionary(r => r.Id);
     }
 
-    private async Task UpsertRowAsync(ExportCollection collection, string filePath, int total, int matched, CancellationToken ct)
+    private async Task UpsertRowAsync(PreparedCollection collection, string filePath, int total, int matched, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -451,21 +548,12 @@ public sealed class PlaylistExportService(
 
         var row = await db.ExportedPlaylists
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(e => e.OwnerUserId == ownerId
-                && e.Kind == collection.Kind
-                && e.SpotifyPlaylistId == collection.SpotifyPlaylistId, ct);
+            .FirstOrDefaultAsync(e => e.Id == collection.SubscriptionId && e.OwnerUserId == ownerId, ct);
 
         if (row is null)
-        {
-            row = new ExportedPlaylist
-            {
-                OwnerUserId = ownerId,
-                Kind = collection.Kind,
-                SpotifyPlaylistId = collection.SpotifyPlaylistId,
-            };
-            db.ExportedPlaylists.Add(row);
-        }
-        else if (!string.IsNullOrEmpty(row.FilePath) && !string.Equals(row.FilePath, filePath, StringComparison.Ordinal))
+            return;
+
+        if (!string.IsNullOrEmpty(row.FilePath) && !string.Equals(row.FilePath, filePath, StringComparison.Ordinal))
         {
             // The collection was renamed on Spotify (same id, new sanitized filename): drop the old file.
             TryDeletePlaylistFile(row.FilePath, Path.GetDirectoryName(filePath));
@@ -511,7 +599,7 @@ public sealed class PlaylistExportService(
         return Path.Combine(opts.DestinationDirectory, folderName);
     }
 
-    private static string BuildUniqueFileName(ExportCollection collection, HashSet<string> used)
+    private static string BuildUniqueFileName(PreparedCollection collection, HashSet<string> used)
     {
         var baseName = DestinationPathResolver.Sanitize(collection.Name).Trim();
         if (baseName.Length == 0)
