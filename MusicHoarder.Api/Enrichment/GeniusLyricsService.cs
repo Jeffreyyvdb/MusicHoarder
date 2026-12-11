@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Metadata;
@@ -21,7 +22,7 @@ public interface IGeniusLyricsService
 /// this uses the site's own search endpoint and song page. Both sit behind Cloudflare, which may refuse
 /// a datacenter address; every failure is reported as "nothing". Requests are throttled to
 /// <see cref="MusicEnricherOptions.GeniusRequestsPerSecond"/> across every caller, and a run of refusals
-/// stops them for a while (<see cref="GeniusRefusalGate"/>).
+/// stops them for a while (<see cref="ExponentialCooldownGate{TKey}"/>).
 /// </summary>
 public sealed class GeniusLyricsService(
     HttpClient httpClient,
@@ -32,7 +33,11 @@ public sealed class GeniusLyricsService(
     private const int SearchHitLimit = 5;
 
     private readonly ReconfigurableRateLimiter _rateLimiter = new();
-    private readonly GeniusRefusalGate _refusals = new();
+    private readonly ExponentialCooldownGate<GeniusRequest> _refusals = new(
+        failuresToTrip: 5,
+        firstCooldown: TimeSpan.FromHours(1),
+        maxCooldown: TimeSpan.FromHours(24),
+        resetCounterOnTrip: false);
 
     public async Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
     {
@@ -99,19 +104,23 @@ public sealed class GeniusLyricsService(
             return response;
         }
 
-        if (!GeniusRefusalGate.IsRefusal(response.StatusCode))
+        if (!IsRefusal(response.StatusCode))
             return response;
 
         var now = time.GetUtcNow();
-        if (_refusals.Refused(request, response.StatusCode, RetryAfterHeader.Read(response, now), now) is { } trip)
+        if (_refusals.Failed(request, now, RetryAfterHeader.Read(response, now)) is { } trip)
         {
             logger.LogWarning(
                 "Genius refused {Refusals} {Request} requests in a row, last with {Status}; not asking it again until {Until}",
-                trip.ConsecutiveRefusals, trip.Request, (int)trip.LastStatus, trip.Until);
+                trip.ConsecutiveFailures, request, (int)response.StatusCode, trip.Until);
         }
 
         return response;
     }
+
+    // Cloudflare answers a refused address with 403 (a challenge or block) or 429 (a rate limit rule).
+    private static bool IsRefusal(HttpStatusCode status) =>
+        status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests;
 
     private bool Succeeded([NotNullWhen(true)] HttpResponseMessage? response, string request, int songId)
     {
@@ -120,7 +129,7 @@ public sealed class GeniusLyricsService(
         if (response.IsSuccessStatusCode)
             return true;
 
-        if (GeniusRefusalGate.IsRefusal(response.StatusCode))
+        if (IsRefusal(response.StatusCode))
             logger.LogDebug("Genius refused the {Request} for SongId={SongId} with {Status}", request, songId, (int)response.StatusCode);
         else
             logger.LogWarning("Genius {Request} returned {Status} for SongId={SongId}", request, (int)response.StatusCode, songId);
@@ -165,4 +174,10 @@ public sealed class GeniusLyricsService(
         && year.TryGetInt32(out var value)
             ? value
             : null;
+}
+
+internal enum GeniusRequest
+{
+    Search,
+    SongPage,
 }
