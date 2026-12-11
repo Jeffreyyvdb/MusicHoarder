@@ -338,7 +338,8 @@ old download.
 shows the bundled page instead (`errorPath`), and that page lists the downloads. On a network that
 leads nowhere (a plane's Wi-Fi before paying) the first page would hang for a minute, so the plugin
 stops it after 10 seconds when there is something to play. While the app is already open, the
-downloaded songs of the current queue keep playing, but a page that was not loaded yet cannot open.
+downloaded songs of the current queue keep playing, also those that arrived after it was queued, but
+a page that was not loaded yet cannot open.
 
 **What is missing offline.** Listens and skips are not counted, there are no lyrics or videos, and
 the queue of the bundled page is its own: opening the library again stops the music.

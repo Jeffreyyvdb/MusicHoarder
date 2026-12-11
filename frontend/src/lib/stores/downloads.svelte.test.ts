@@ -133,6 +133,13 @@ describe('downloadsStore', () => {
     ]);
   });
 
+  it('counts a song that is converted at the size it is stored in', async () => {
+    phone();
+    const store = await load();
+    const opus = { ...song(2, '.opus'), durationSeconds: 100, fileSizeBytes: 1_600_000 };
+    expect(store.sizeOf([{ ...song(1), fileSizeBytes: 30_000_000 }, opus])).toBe(49_200_000);
+  });
+
   it('leaves nothing of an account that signs out', async () => {
     const { device } = phone();
     const store = await load();
@@ -142,6 +149,6 @@ describe('downloadsStore', () => {
     expect(device.collections.map((each) => each.songIds)).toEqual([[1, 2]]);
     await store.forget();
     expect(device.songs).toEqual([]);
-    expect(store.isKept(1)).toBe(false);
+    expect(store.stateOf(1)).toBeNull();
   });
 });

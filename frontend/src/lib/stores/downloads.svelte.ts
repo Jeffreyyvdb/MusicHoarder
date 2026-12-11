@@ -12,7 +12,8 @@ import {
   parseDownloads,
   type DownloadCollection,
   type DownloadLibrary,
-  type DownloadRequest
+  type DownloadRequest,
+  type DownloadState
 } from '#lib/native/downloads.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
 
@@ -26,6 +27,9 @@ export type DownloadStatus =
 
 /** Where songs downloaded one by one are kept together. */
 const PICKED: DownloadCollection = { id: 'songs', title: 'Songs', subtitle: '', artwork: null };
+
+/** 16-bit stereo at 48 kHz, which is what the server converts to. */
+const WAV_BYTES_PER_SECOND = 192_000;
 
 let library = $state.raw<DownloadLibrary>(EMPTY_DOWNLOADS);
 let account: string | null = null;
@@ -78,8 +82,19 @@ export const downloadsStore = {
     });
   },
 
-  isKept(songId: number): boolean {
-    return library.songs.has(songId);
+  /** Where this song's download stands, or null when it was never asked for. */
+  stateOf(songId: number): DownloadState | null {
+    return library.songs.get(songId)?.state ?? null;
+  },
+
+  /** About how much room these songs take. A converted one is stored as WAV, whatever it was. */
+  sizeOf(songs: readonly ApiSong[]): number {
+    let bytes = 0;
+    for (const song of songs) {
+      const { converted } = playerStore.sourceFor(toPlayerSong(song, fallbackArtistOf(song)));
+      bytes += converted ? (song.durationSeconds ?? 0) * WAV_BYTES_PER_SECOND : song.fileSizeBytes;
+    }
+    return bytes;
   },
 
   /** How much of the list behind `collectionId`, as it is now, is on the phone. */

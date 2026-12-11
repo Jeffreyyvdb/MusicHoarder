@@ -331,9 +331,7 @@
       </div>
     </section>
 
-    <script type="module">
-      import { isInUse, showDownloads } from './offline.js';
-
+    <script>
       (function () {
         var cap = window.Capacitor;
         function plugin(method, options) {
@@ -352,6 +350,24 @@
         var submit = document.getElementById('submit');
         var cancel = document.getElementById('cancel');
         var server = null;
+        // Loaded only where there can be downloads. The rest of this page has to work without it:
+        // Android serves this one file when a server cannot be reached, and no script beside it.
+        var music = null;
+        function loadMusic() {
+          var headers = (cap && cap.PluginHeaders) || [];
+          var able = headers.some(function (header) {
+            return header.name === 'Downloads';
+          });
+          if (!able) return Promise.resolve(false);
+          return import('./offline.js')
+            .then(function (loaded) {
+              music = loaded;
+              return music.showDownloads();
+            })
+            .catch(function () {
+              return false;
+            });
+        }
         // Android 17 keeps the app off the phone's own network until the user allows it.
         var localNetworkBlocked = false;
 
@@ -376,7 +392,7 @@
           }
           document.getElementById('downloads-reason').textContent =
             'Can’t reach ' + new URL(server).host + '. These play without it.';
-          showDownloads().then(function (shown) {
+          loadMusic().then(function (shown) {
             if (!shown || offline.hidden) return;
             offline.hidden = true;
             main.hidden = true;
@@ -459,7 +475,7 @@
         window.addEventListener('online', function () {
           if (!offline.hidden) retry();
           // Back by itself only when that interrupts nothing.
-          else if (!downloads.hidden && !isInUse()) openLibrary();
+          else if (!downloads.hidden && !music.isInUse()) openLibrary();
         });
 
         plugin('getServer').then(

@@ -11,6 +11,8 @@ import OfflineMusic
 /// each web view. Main thread only, the session's delegate calls included.
 final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     static let shared = DownloadCenter()
+    /// Songs arrived on the device, or left it. Posted on the main thread.
+    static let filesChanged = Notification.Name("MusicHoarderDownloadedFilesChanged")
 
     private static let sessionIdentifier = "com.musichoarder.downloads"
     private static let ownerKey = "MusicHoarderDownloadsOwner"
@@ -81,12 +83,17 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         network.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             let waits = path.status == .satisfied && path.usesInterfaceType(.cellular)
+                && !path.usesInterfaceType(.wifi)
             guard waits != self.waitsForWifi else { return }
             self.waitsForWifi = waits
             self.onChange?()
         }
         network.start(queue: .main)
     }
+
+    /// Take over the transfers of an earlier start, and what they finished since. Starts none: until
+    /// a page has loaded, the web view may not have its cookies yet, and `open` follows that.
+    func wake() { _ = session }
 
     // MARK: - What the page asks for
 
@@ -109,18 +116,21 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func remove(collection id: String) {
         store?.remove(collection: id)
         cancelUnwanted()
+        NotificationCenter.default.post(name: Self.filesChanged, object: nil)
         onChange?()
     }
 
     func remove(song id: Int) {
         store?.remove(song: id)
         cancelUnwanted()
+        NotificationCenter.default.post(name: Self.filesChanged, object: nil)
         onChange?()
     }
 
     func removeAll() {
         store?.removeAll()
         cancelUnwanted()
+        NotificationCenter.default.post(name: Self.filesChanged, object: nil)
         onChange?()
     }
 
@@ -203,15 +213,22 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             switch job {
             case .song(_, let id, let url):
                 // A sign-in page answers 200 as well.
-                if status == 200, type.hasPrefix("audio/") || type == "application/octet-stream" {
+                // 206 is iOS picking up a transfer that broke off; the file is whole all the same.
+                if status == 200 || status == 206,
+                   type.hasPrefix("audio/") || type == "application/octet-stream" {
                     try store.take(location, song: id, from: url)
+                    // A start that did not know this one was done may have asked again.
+                    if let other = active[job], other.taskIdentifier != downloadTask.taskIdentifier {
+                        other.cancel()
+                    }
+                    NotificationCenter.default.post(name: Self.filesChanged, object: nil)
                 } else if (status >= 500 || status == 429), retries[job, default: 0] < Self.serverRetries {
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
                 } else if status != 401 { // signed out: it stays waiting until the account is back
                     store.failed(song: id, from: url, because: status == 403 || status == 404 ? .gone : .server)
                 }
             case .art(_, let cover):
-                if status == 200, type.hasPrefix("image/") { try store.takeArt(location, cover: cover) }
+                if status == 200 || status == 206, type.hasPrefix("image/") { try store.takeArt(location, cover: cover) }
             }
         } catch {
             if case .song(_, let id, let url) = job { store.failed(song: id, from: url, because: .space) }

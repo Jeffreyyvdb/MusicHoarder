@@ -40,7 +40,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
                 store.getAllCookies(done)
             }
             // What finished while the app was away is handed over now.
-            center.resume()
+            center.wake()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstPageTimeout) { [weak self] in
             self?.giveUpOnFirstPage()

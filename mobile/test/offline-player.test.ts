@@ -127,6 +127,18 @@ describe('OfflinePlayer', () => {
     expect(device.status).toBe('paused');
   });
 
+  test('a song that fails while it waits stops the device, not the music', () => {
+    const { device, player } = setup();
+    player.start(songs.slice(0, 5));
+    device.upcoming = device.upcoming.slice(0, 1); // song 3 failed: dropped, with all behind it
+    device.finishSong();
+    device.finishSong();
+    device.report();
+    expect([player.current?.id, device.heard, player.playing]).toEqual([3, 3, true]);
+    device.handlers.error?.({ loadId: device.loadId, index: 0 });
+    expect([device.heard, device.upcoming.length]).toEqual([4, 1]);
+  });
+
   test('a new page takes over what plays, with what follows, less what is not on the phone', async () => {
     const { device, player } = setup();
     player.start(songs.slice(0, 5));

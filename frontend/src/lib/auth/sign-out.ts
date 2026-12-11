@@ -22,10 +22,11 @@ import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
 
-export async function signOutAndReset(allSessions = false): Promise<void> {
+/** False when the user kept their downloads, and so stayed signed in. */
+export async function signOutAndReset(allSessions = false): Promise<boolean> {
   // Hours of downloading, perhaps minutes before a flight: never gone on one stray tap.
   const kept = downloadsStore.library.songs.size;
-  if (kept > 0 && !(await signOutPrompt.ask(kept))) return;
+  if (kept > 0 && !(await signOutPrompt.ask(kept))) return false;
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
@@ -37,7 +38,7 @@ export async function signOutAndReset(allSessions = false): Promise<void> {
     // The server promoted a parked account. A hard reload (not `goto`) resets every module
     // singleton for the new identity — same reasoning as `switch-account.ts`.
     location.assign(APP_HOME);
-    return;
+    return true;
   }
   // Drop cached user data so it can't leak into the next session — including who shared what,
   // or the next account would briefly see the previous one's "Shared by …" attribution.
@@ -49,4 +50,5 @@ export async function signOutAndReset(allSessions = false): Promise<void> {
   resetFolderCovers();
   resetTrackLyrics();
   await goto('/login', { refreshAll: true });
+  return true;
 }

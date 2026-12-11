@@ -140,6 +140,12 @@ export class OfflinePlayer {
     this.position = state.position;
     this.duration = state.duration || this.current.duration || 0;
     if (state.status === 'playing') this.#failures = 0;
+    // The device ran out with songs still to come: one of them failed while it waited, which makes
+    // the device drop it and everything behind it.
+    if (state.ended && this.hasNext) {
+      this.#load(this.index + 1);
+      return;
+    }
     this.#onchange();
   }
 

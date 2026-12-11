@@ -20,7 +20,6 @@
     status.kind === 'partial' &&
       songs.some((song) => downloadsStore.library.songs.get(song.id)?.failure === 'space')
   );
-  const size = $derived(songs.reduce((sum, song) => sum + song.fileSizeBytes, 0));
 
   const label = $derived.by(() => {
     switch (status.kind) {
@@ -57,7 +56,7 @@
     if (noSpace) toast.error('Your iPhone ran out of space', { description: 'Trying again.' });
     else {
       toast(`Downloading ${collection.title}`, {
-        description: `${formatBytesShort(size)}, over Wi-Fi only.`
+        description: `${formatBytesShort(downloadsStore.sizeOf(songs))}, over Wi-Fi only.`
       });
     }
     void run(downloadsStore.keep(collection, songs));

@@ -210,11 +210,21 @@
       { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
     ];
     if (downloadsStore.available) {
-      library.push(
-        downloadsStore.isKept(song.id)
-          ? { label: 'Remove download', icon: Trash2, run: () => changeDownload('remove') }
-          : { label: 'Download', icon: ArrowDownToLine, run: () => changeDownload('keep') }
-      );
+      const download = downloadsStore.stateOf(song.id);
+      if (download === null || download === 'failed') {
+        library.push({
+          label: download ? 'Try download again' : 'Download',
+          icon: ArrowDownToLine,
+          run: () => changeDownload('keep')
+        });
+      }
+      if (download) {
+        library.push({
+          label: 'Remove download',
+          icon: Trash2,
+          run: () => changeDownload('remove')
+        });
+      }
     }
     if (showAlbum && albumHref) {
       const href = albumHref;

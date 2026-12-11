@@ -136,11 +136,10 @@
     location.assign('/login?switch');
   }
 
-  function signOut() {
+  async function signOut() {
     // Sign-out without a parked account to fall back to is a soft navigation to /login, so the
     // module cache would outlive the session; drop it with the rest of the user's state.
-    accounts = null;
-    void signOutAndReset();
+    if (await signOutAndReset()) accounts = null;
   }
 
   // The app shell asks for its server on first start; this takes the user back to that question.
