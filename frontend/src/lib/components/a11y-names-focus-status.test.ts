@@ -160,6 +160,8 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.isRemote = false;
     mockState.showsSession = false;
     mockState.hasOtherDevices = false;
+    mockState.currentTime = 65;
+    mockState.duration = 210;
     mockState.currentSong = {
       id: 42,
       title: 'Midnight Drive',
@@ -244,6 +246,27 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     expect(volumeInner).toContain('group-focus-visible:bg-primary');
     expect(volumeInner).toContain('group-focus-visible:opacity-100');
   });
+
+  it('seek slider announces 0:00 at track start and exposes aria-disabled when seeking is unavailable', () => {
+    mockState.isMobile = false;
+    mockState.currentTime = 0;
+    mockState.duration = 225;
+    const seekable = render(MiniPlayer).body;
+
+    const seekableSlider = seekable.match(/<div\b[^>]*aria-label="Seek"[^>]*>/);
+    expect(seekableSlider).not.toBeNull();
+    expect(seekableSlider![0]).toContain('aria-valuetext="0:00 of 3:45"');
+    expect(seekableSlider![0]).not.toContain('aria-disabled=');
+
+    mockState.currentTime = 0;
+    mockState.duration = 0;
+    const unseekable = render(MiniPlayer).body;
+
+    const disabledSlider = unseekable.match(/<div\b[^>]*aria-label="Seek"[^>]*>/);
+    expect(disabledSlider).not.toBeNull();
+    expect(disabledSlider![0]).toContain('aria-valuetext="0:00 of —"');
+    expect(disabledSlider![0]).toContain('aria-disabled="true"');
+  });
 });
 
 describe('DirectoryTreeRow accessible names and status text', () => {
@@ -305,6 +328,79 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     );
     expect(source).toContain('`Failed: retry adding ${name} to library`');
     expect(source).toContain('`Add to library: ${name}`');
+  });
+
+  it('uses shared Spinner with role="status" while enriching and pairs AlertCircle with sr-only text', () => {
+    const { body } = render(DirectoryTreeRow, {
+      props: { node: sampleNode, enrichingPaths: new Set([sampleNode.path]) }
+    });
+
+    expect(body).toContain('role="status"');
+    expect(body).toContain('aria-label="Adding…"');
+
+    const source = readFileSync(
+      resolve(import.meta.dirname, 'directories/DirectoryTreeRow.svelte'),
+      'utf8'
+    );
+    expect(source).not.toContain('<Loader2 class="text-primary size-4 animate-spin" aria-label=');
+    expect(source).not.toContain('<AlertCircle class="text-destructive-text size-4" aria-label=');
+    expect(source).toContain('<Spinner class="text-primary" aria-label={enrichLabel} />');
+    expect(source).toContain(
+      '<AlertCircle class="text-destructive-text size-4" aria-hidden="true" />'
+    );
+    expect(source).toContain('{enrichLabel}');
+  });
+});
+
+describe('Semantic ARIA patterns across catalog, settings, and Spotify components', () => {
+  it('CatalogTrackRows hides the visual E badge glyph and exposes Explicit via sr-only', () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, 'catalog/CatalogTrackRows.svelte'),
+      'utf8'
+    );
+
+    expect(source).not.toContain('aria-label="Explicit"');
+    expect(source).toContain(
+      '<span aria-hidden="true">E</span><span class="sr-only">Explicit</span>'
+    );
+  });
+
+  it('CatalogAlbumPage, CatalogArtistPage, and YourLibraryV2 use role="status" with sr-only loading text', () => {
+    const cases = [
+      { file: 'catalog/CatalogAlbumPage.svelte', label: 'Loading album' },
+      { file: 'catalog/CatalogArtistPage.svelte', label: 'Loading artist' },
+      { file: 'v2/YourLibraryV2.svelte', label: 'Loading library' }
+    ];
+
+    for (const { file, label } of cases) {
+      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
+      expect(source).not.toContain(`aria-label="${label}"`);
+      expect(source).toContain('role="status"');
+      expect(source).toContain(`<span class="sr-only">${label}</span>`);
+    }
+  });
+
+  it('InstanceSettingsCard and YouTubeCookiesCard use the shared Spinner primitive instead of raw aria-labeled Loader2', () => {
+    for (const file of [
+      'settings/InstanceSettingsCard.svelte',
+      'settings/YouTubeCookiesCard.svelte'
+    ]) {
+      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
+      expect(source).toContain('<Spinner ');
+      expect(source).not.toMatch(/<Loader2\b[^>]*aria-label=/);
+    }
+  });
+
+  it('spotify/+page.svelte and PlaylistDetailView.svelte hide Clock icons and expose Duration via sr-only', () => {
+    for (const file of [
+      '../../routes/(app)/spotify/+page.svelte',
+      'spotify/PlaylistDetailView.svelte'
+    ]) {
+      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
+      expect(source).not.toContain('aria-label="Duration"');
+      expect(source).toContain('<Clock class="inline size-3.5" aria-hidden="true" />');
+      expect(source).toMatch(/<span class="sr-only"\s*>Duration<\/span\s*>/);
+    }
   });
 });
 
