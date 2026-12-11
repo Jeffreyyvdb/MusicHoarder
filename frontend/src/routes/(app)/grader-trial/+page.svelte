@@ -50,6 +50,7 @@
   } from '#lib/grader-trial.ts';
   import { cn } from '#lib/utils.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // The grader trial: the chat grader and the decision models (Jev) grade the same dossiers, the
   // decision models in shadow. This page shows what the trial has measured and asks for the one
@@ -61,6 +62,16 @@
   let queue = $state<GraderTrialQueueItem[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let lastAnnouncedError: string | null = null;
+  $effect(() => {
+    if (error && error !== lastAnnouncedError) {
+      liveAnnouncer.announce(`Couldn't load the trial. ${error}`, {
+        politeness: 'assertive',
+        channel: 'grader-trial-error'
+      });
+    }
+    lastAnnouncedError = error;
+  });
   let busy = $state<string | null>(null);
   /** Per queue item: the "no source supports this identity" box, ticked before pressing Wrong. */
   let unsupported = $state<Record<string, boolean>>({});
@@ -289,6 +300,8 @@
       {#if error}
         <GroupedList.Section>
           <GroupedList.Row
+            role="alert"
+            aria-live="off"
             icon={TriangleAlert}
             iconClass="bg-destructive/12 text-destructive-text"
             label="Couldn't load the trial"

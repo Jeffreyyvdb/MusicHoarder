@@ -39,6 +39,7 @@
   import { acoustIdSourceConnected, lrclibSourceConnected } from '#lib/source-connection.ts';
   import { cn } from '#lib/utils.ts';
   import { PROVENANCE_ICON, seedSublabel } from '#lib/provenance.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import type { LyricsStatus } from '#lib/types.ts';
 
@@ -250,12 +251,20 @@
     if (upgradeRequesting || !song) return;
     upgradeRequesting = true;
     upgradeError = null;
+    liveAnnouncer.announce('Searching for better quality…', {
+      politeness: 'polite',
+      channel: 'now-playing-upgrade'
+    });
     try {
       await soulseek.requestUpgrade({ songId: song.id });
       loadedSongId = null; // force a refetch so the button reflects the new active state
       await loadEnrichmentDetail(song.id, section);
     } catch (err) {
       upgradeError = err instanceof Error ? err.message : 'Failed to queue upgrade';
+      liveAnnouncer.announce(upgradeError, {
+        politeness: 'assertive',
+        channel: 'now-playing-upgrade'
+      });
     } finally {
       upgradeRequesting = false;
     }
@@ -271,9 +280,16 @@
     try {
       await copyQualitySongDossier(song.id);
       copied = true;
+      liveAnnouncer.announce('Dossier copied.', {
+        politeness: 'polite',
+        channel: 'now-playing-copy'
+      });
       setTimeout(() => (copied = false), 1500);
     } catch {
-      // keep the panel quiet; failure leaves the icon unchanged
+      liveAnnouncer.announce('Failed to copy dossier.', {
+        politeness: 'assertive',
+        channel: 'now-playing-copy'
+      });
     }
   }
 
@@ -294,12 +310,25 @@
 
   async function handleGradeNow() {
     gradeBusy = true;
+    liveAnnouncer.announce(quality?.graded ? 'Re-grading track…' : 'Grading track…', {
+      politeness: 'polite',
+      channel: 'now-playing-grade'
+    });
     try {
       await gradeSong(song.id);
       quality = await fetchSongQualityGrade(song.id);
       qualityLoadedId = song.id;
+      liveAnnouncer.announce(
+        quality?.graded
+          ? `Graded ${quality.verdict}, score ${quality.score}.`
+          : 'Grading complete.',
+        { politeness: 'polite', channel: 'now-playing-grade' }
+      );
     } catch {
-      // surfaced via the unchanged grade card; keep the panel quiet
+      liveAnnouncer.announce('Failed to grade track.', {
+        politeness: 'assertive',
+        channel: 'now-playing-grade'
+      });
     } finally {
       gradeBusy = false;
     }
@@ -337,14 +366,26 @@
   async function handleResetEnrichment() {
     resetState = 'loading';
     resetError = null;
+    liveAnnouncer.announce('Resetting metadata…', {
+      politeness: 'polite',
+      channel: 'now-playing-reset'
+    });
     try {
       await resetSongEnrichment(song.id);
       resetState = 'success';
+      liveAnnouncer.announce('Metadata reset.', {
+        politeness: 'polite',
+        channel: 'now-playing-reset'
+      });
       onResetEnrichment?.();
       setTimeout(() => (resetState = 'idle'), 3000);
     } catch (err) {
       resetState = 'error';
       resetError = err instanceof Error ? err.message : 'Failed to reset enrichment';
+      liveAnnouncer.announce(resetError, {
+        politeness: 'assertive',
+        channel: 'now-playing-reset'
+      });
       setTimeout(() => {
         resetState = 'idle';
         resetError = null;
@@ -356,12 +397,20 @@
     enrichState = 'loading';
     enrichError = null;
     enrichOutcome = null;
+    liveAnnouncer.announce(inLibrary ? 'Updating in library…' : 'Adding to library…', {
+      politeness: 'polite',
+      channel: 'now-playing-enrich'
+    });
     try {
       // reset=true gives a clean re-run from scratch and returns the exact outcome —
       // works even when the automatic pipeline is disabled.
       const result = await enrichSong(song.id, true);
       enrichState = 'success';
       enrichOutcome = result.outcome;
+      liveAnnouncer.announce(result.outcome || 'Done.', {
+        politeness: 'polite',
+        channel: 'now-playing-enrich'
+      });
       onResetEnrichment?.();
       setTimeout(() => {
         enrichState = 'idle';
@@ -370,6 +419,10 @@
     } catch (err) {
       enrichState = 'error';
       enrichError = err instanceof Error ? err.message : 'Failed to enrich song';
+      liveAnnouncer.announce(enrichError, {
+        politeness: 'assertive',
+        channel: 'now-playing-enrich'
+      });
       setTimeout(() => {
         enrichState = 'idle';
         enrichError = null;
@@ -879,7 +932,10 @@
             >{quality?.graded ? 'Re-grade' : 'Grade now'}</span
           >
           {#snippet trailing()}
-            {#if gradeBusy}<Loader2 class="text-muted-foreground size-4 animate-spin" />{/if}
+            {#if gradeBusy}<Loader2
+                class="text-muted-foreground size-4 animate-spin"
+                aria-hidden="true"
+              />{/if}
           {/snippet}
         </GroupedList.Row>
         <GroupedList.Row onclick={handleCopyDossier} icon={copied ? Check : Copy}>
@@ -927,9 +983,9 @@
           {/if}
           {#snippet trailing()}
             {#if enrichState === 'loading'}
-              <Loader2 class="text-muted-foreground size-4 animate-spin" />
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
             {:else if enrichState === 'success'}
-              <Check class="text-primary size-4" />
+              <Check class="text-primary size-4" aria-hidden="true" />
             {/if}
           {/snippet}
         </GroupedList.Row>
@@ -944,7 +1000,7 @@
             >
             {#snippet trailing()}
               {#if upgradeRequesting || enrichmentDetail?.upgrade?.active}
-                <Loader2 class="text-muted-foreground size-4 animate-spin" />
+                <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
               {/if}
             {/snippet}
           </GroupedList.Row>
@@ -968,9 +1024,9 @@
         >
           {#snippet trailing()}
             {#if resetState === 'loading'}
-              <Loader2 class="text-muted-foreground size-4 animate-spin" />
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
             {:else if resetState === 'success'}
-              <Check class="text-primary size-4" />
+              <Check class="text-primary size-4" aria-hidden="true" />
             {/if}
           {/snippet}
         </GroupedList.Row>

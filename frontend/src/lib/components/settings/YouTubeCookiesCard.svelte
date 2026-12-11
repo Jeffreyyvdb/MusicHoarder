@@ -25,6 +25,7 @@
     type YouTubeCookieStatus
   } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     CookieFileError,
     describeExpiry,
@@ -55,7 +56,13 @@
   onMount(() => {
     void fetchYouTubeCookies().then(
       (s) => (status = s),
-      () => (loadError = 'Could not read the YouTube cookie status.')
+      () => {
+        loadError = 'Could not read the YouTube cookie status.';
+        liveAnnouncer.announce(loadError, {
+          politeness: 'assertive',
+          channel: 'youtube-cookies-error'
+        });
+      }
     );
   });
 
@@ -68,10 +75,23 @@
     checking = true;
     notice = null;
     actionError = null;
+    liveAnnouncer.announce('Checking YouTube cookies…', {
+      politeness: 'polite',
+      channel: 'youtube-cookies'
+    });
     try {
       status = await checkYouTubeCookies();
+      const summary = summarizeCheck(status?.check ?? null);
+      liveAnnouncer.announce(`YouTube cookies checked: ${summary.value}.`, {
+        politeness: summary.problem ? 'assertive' : 'polite',
+        channel: 'youtube-cookies'
+      });
     } catch {
       actionError = 'Could not check the cookies.';
+      liveAnnouncer.announce(actionError, {
+        politeness: 'assertive',
+        channel: 'youtube-cookies-error'
+      });
     } finally {
       checking = false;
     }
@@ -104,6 +124,10 @@
       draft = '';
       actionError = null;
       notice = 'Cookies saved. Downloads use them from now on.';
+      liveAnnouncer.announce(notice, {
+        politeness: 'polite',
+        channel: 'youtube-cookies'
+      });
     } catch (err) {
       sheetError = err instanceof Error ? err.message : 'Could not save the cookies.';
     } finally {
@@ -117,8 +141,16 @@
     try {
       status = await removeYouTubeCookies();
       notice = 'Uploaded cookies removed.';
+      liveAnnouncer.announce(notice, {
+        politeness: 'polite',
+        channel: 'youtube-cookies'
+      });
     } catch {
       actionError = 'Could not remove the cookies.';
+      liveAnnouncer.announce(actionError, {
+        politeness: 'assertive',
+        channel: 'youtube-cookies-error'
+      });
     }
   }
 </script>
@@ -126,13 +158,13 @@
 {#snippet footer()}
   <div class="flex flex-col gap-2">
     {#if loadError}
-      <StatusLine tone="error">{loadError}</StatusLine>
+      <StatusLine tone="error" role={null}>{loadError}</StatusLine>
     {/if}
     {#if actionError}
-      <StatusLine tone="error">{actionError}</StatusLine>
+      <StatusLine tone="error" role={null}>{actionError}</StatusLine>
     {/if}
     {#if notice}
-      <StatusLine tone="success">{notice}</StatusLine>
+      <StatusLine tone="success" role={null}>{notice}</StatusLine>
     {/if}
     <p>
       YouTube downloads need a signed-in session to get past YouTube’s bot check on a server. To get
@@ -229,7 +261,7 @@
   {#snippet trailing()}
     <BottomSheet.Action prominent onclick={save} busy={saving} disabled={draft.trim().length === 0}>
       {#if saving}
-        <Loader2 class="size-4 animate-spin" />
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
       {/if}
       Save
     </BottomSheet.Action>
