@@ -38,7 +38,7 @@ cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -des
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/check-action-pinning.sh                              # verify GitHub Actions workflows and composite actions pin external uses to commit SHAs
-bash scripts/check-dockerfile-pinning.sh                          # verify Dockerfiles pin external FROM base images to tag@sha256 digests
+bash scripts/check-dockerfile-pinning.sh                          # verify Dockerfiles pin external FROM, COPY --from=, and RUN --mount=...,from= images to tag@sha256 digests
 bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
 bash scripts/check-workflow-concurrency.sh                        # verify main-push and scheduled workflows do not set unconditional cancel-in-progress: true
 bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning (matches CI)
