@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run fast, path-scoped local checks (compose drift, affected .NET builds & formatting, frontend
 # format/lint/typecheck, perf/ and mobile/ TypeScript checks, Python lint/format/typecheck, shell
-# scripts, and GitHub Actions workflow permissions/timeouts/pinning/lint) before pushing so common
+# scripts, and GitHub Actions workflow permissions/timeouts/concurrency/pinning/lint) before pushing so common
 # failures show up before CI. CI still runs everything; this only fails earlier.
 # Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
 # mobile/, or perf/, or manually via `bash scripts/install-git-hooks.sh`.
@@ -41,6 +41,7 @@ check_action_pinning=0
 check_dockerfile_pinning=0
 check_workflow_permissions=0
 check_workflow_timeouts=0
+check_workflow_concurrency=0
 check_perf_typecheck=0
 check_mobile_typecheck=0
 cs_sln=()
@@ -126,12 +127,16 @@ for file in "${changed[@]}"; do
     .github/workflows/*.yml|.github/workflows/*.yaml)
       check_workflow_permissions=1
       check_workflow_timeouts=1
+      check_workflow_concurrency=1
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
       ;;
     scripts/check-workflow-timeouts.sh)
       check_workflow_timeouts=1
+      ;;
+    scripts/check-workflow-concurrency.sh)
+      check_workflow_concurrency=1
       ;;
   esac
 
@@ -145,7 +150,7 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_perf_typecheck || check_mobile_typecheck || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_perf_typecheck || check_mobile_typecheck || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
@@ -311,6 +316,10 @@ fi
 
 if ((check_workflow_timeouts)); then
   step workflow-timeouts bash "$root/scripts/check-workflow-timeouts.sh" || true
+fi
+
+if ((check_workflow_concurrency)); then
+  step workflow-concurrency bash "$root/scripts/check-workflow-concurrency.sh" || true
 fi
 
 if ((${#workflows[@]})); then

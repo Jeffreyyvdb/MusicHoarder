@@ -24,6 +24,7 @@ shell_scripts=(
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
   scripts/check-dockerfile-pinning.sh
+  scripts/test-check-dockerfile-pinning.sh
   scripts/check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
@@ -46,7 +47,10 @@ echo "Running actionlint on .github/workflows/..."
 echo "Checking GitHub Actions commit SHA pinning..."
 bash "$ROOT/scripts/check-action-pinning.sh"
 
-echo "Checking Dockerfile base image digest pinning..."
+echo "Checking Dockerfile image digest pinning..."
 bash "$ROOT/scripts/check-dockerfile-pinning.sh"
+
+echo "Running Dockerfile pinning regression tests..."
+bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 
 echo "shellcheck, actionlint, action pinning, and Dockerfile pinning checks passed"

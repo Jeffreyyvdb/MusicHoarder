@@ -915,7 +915,7 @@
                       ? 'bg-destructive'
                       : linkStatus === 'localOnly'
                         ? 'ring-muted-foreground ring-[1.5px] ring-inset'
-                        : 'bg-muted-foreground-dim animate-pulse'
+                        : 'bg-muted-foreground-dim'
                   )}
                 ></span>
               {/if}
@@ -956,7 +956,7 @@
               {:else}
                 <span
                   aria-hidden="true"
-                  class="bg-muted-foreground-dim mx-1 size-2 shrink-0 animate-pulse rounded-full"
+                  class="bg-muted-foreground-dim mx-1 size-2 shrink-0 rounded-full"
                 ></span>
               {/if}
               <!-- Two lines rather than an ellipsis: the tail ("· 16 filled in") is the part

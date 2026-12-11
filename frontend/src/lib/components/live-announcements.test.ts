@@ -23,7 +23,8 @@ import {
   videoClipEndedAnnouncement,
   videoSkipAnnouncement,
   videoVolumeAnnouncement,
-  wishlistFilterAnnouncement
+  wishlistFilterAnnouncement,
+  wishlistLoadMoreAnnouncement
 } from '#lib/announcements.ts';
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
 
@@ -234,6 +235,19 @@ describe('Global banners and announcement copy helpers', () => {
     expect(wishlistFilterAnnouncement('Failed', false, 0)).toBe('No wishlist items (failed).');
     expect(wishlistFilterAnnouncement('All', true, 0)).toBe('No wishlist items yet.');
     expect(wishlistFilterAnnouncement('Pending', false, 3)).toBe('Pending filter: 3 items.');
+
+    expect(wishlistLoadMoreAnnouncement(0, 200, 200)).toBe(
+      'No more tracks loaded. Showing 200 of 200.'
+    );
+    expect(wishlistLoadMoreAnnouncement(1, 201, 201)).toBe(
+      'Loaded 1 more track. Showing 201 of 201.'
+    );
+    expect(wishlistLoadMoreAnnouncement(50, 250, 450)).toBe(
+      'Loaded 50 more tracks. Showing 250 of 450.'
+    );
+    expect(wishlistLoadMoreAnnouncement(200, 1200, 1500)).toBe(
+      'Loaded 200 more tracks. Showing 1,200 of 1,500.'
+    );
   });
 });
 
@@ -609,9 +623,9 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     const qualityDetail = readSrc('lib/components/quality/QualityDetail.svelte');
     expect(qualityDetail).toContain("channel: 'quality-detail-dossier-loading'");
     expect(qualityDetail).toContain("channel: 'quality-detail-track-loading'");
-    expect(qualityDetail).toContain("channel: 'quality-detail-dossier-error'");
+    expect(qualityDetail).toContain('<LoadErrorState');
+    expect(qualityDetail).toContain('announceChannel="quality-dossier-error"');
     expect(qualityDetail).toContain("politeness: 'polite'");
-    expect(qualityDetail).toContain("politeness: 'assertive'");
     expect(
       qualityDetail.match(/role="status"[\s\S]*?aria-live="off"/g)?.length
     ).toBeGreaterThanOrEqual(2);
@@ -626,10 +640,30 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(shareDialog).toContain("channel: 'share-friends-save'");
     expect(shareDialog).toContain("channel: 'share-friends-save-error'");
     expect(shareDialog).toContain("politeness: 'assertive'");
-    expect(shareDialog).toContain('aria-busy={busyId === friend.id || undefined}');
-    expect(shareDialog).toContain('aria-disabled={busyId !== null || undefined}');
-    for (const spinner of shareDialog.match(/<Loader2[\s\S]*?\/>/g) ?? []) {
+    expect(shareDialog).toContain('<SwitchRow');
+    expect(shareDialog).toContain('busy={busyId === friend.id}');
+
+    const switchRow = readSrc('lib/components/settings/SwitchRow.svelte');
+    expect(switchRow).toContain("aria-busy={busy ? 'true' : undefined}");
+    expect(switchRow).toContain("aria-disabled={busy ? 'true' : undefined}");
+    for (const spinner of switchRow.match(/<Loader2[\s\S]*?\/>/g) ?? []) {
       expect(spinner).toContain('aria-hidden="true"');
     }
+  });
+
+  it('wires WishlistV2 pagination live announcements, removes nested role="alert" from loadMoreRow, and adds tabindex="-1" focus targets', () => {
+    const wishlist = readSrc('lib/components/v2/WishlistV2.svelte');
+    expect(wishlist).toContain('wishlistLoadMoreAnnouncement(');
+    expect(wishlist).toContain("'wishlist-load-more-user'");
+    expect(wishlist).toContain("'wishlist-load-more-albumfill'");
+    expect(wishlist).toContain("'wishlist-load-more-error-user'");
+    expect(wishlist).toContain("'wishlist-load-more-error-albumfill'");
+    expect(wishlist).toContain('source != null || errorIsPermission');
+    expect(wishlist).not.toContain('role="alert"');
+    expect(wishlist).toMatch(
+      /<li[\s\S]*?data-wishlist-item-id=\{item\.id\}[\s\S]*?tabindex="-1"[\s\S]*?focus-visible:ring-ring/
+    );
+    expect(wishlist).toContain('bind:ref={albumFillToggleRef}');
+    expect(wishlist).toMatch(/<h2[\s\S]*?bind:this=\{requestedHeadingRef\}[\s\S]*?tabindex="-1"/);
   });
 });

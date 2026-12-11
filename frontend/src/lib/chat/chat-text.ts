@@ -6,7 +6,6 @@ import type { ChatConversation, ChatLink, ChatMessage, ChatPerson } from '#lib/a
  * The server makes the same decisions about links (ChatLinkParser.cs) — these only shape display.
  */
 
-const URL_PATTERN = /https?:\/\/[^\s<>"']+/i;
 const URL_PATTERN_GLOBAL = /https?:\/\/[^\s<>"']+/gi;
 const TRAILING_PUNCTUATION = /[.,;:!?'"’”]+$/;
 
@@ -18,11 +17,27 @@ function trimUrl(raw: string): string {
   return url.replace(TRAILING_PUNCTUATION, '');
 }
 
-/** The first web address in `text`, or null. */
+/** Parse a candidate as an absolute http(s) URL with a non-empty host (matching ChatLinkParser.cs). */
+function parseHttpUrl(candidate: string): URL | null {
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** The first valid http(s) web address in `text`, or null. */
 export function firstUrl(text: string | null | undefined): string | null {
   if (!text) return null;
-  const match = URL_PATTERN.exec(text);
-  return match ? trimUrl(match[0]) : null;
+  for (const match of text.matchAll(URL_PATTERN_GLOBAL)) {
+    const url = trimUrl(match[0]);
+    if (parseHttpUrl(url)) return url;
+  }
+  return null;
 }
 
 /**
@@ -38,6 +53,19 @@ export function sharedLink(fields: {
   return firstUrl(fields.url) ?? firstUrl(fields.text) ?? firstUrl(fields.title);
 }
 
+export type LinkProvider = 'spotify' | 'youtube';
+
+/** Identify known music link providers from a URL, or null for other/invalid URLs. */
+export function linkProvider(url: string | null | undefined): LinkProvider | null {
+  if (!url) return null;
+  const parsed = parseHttpUrl(url);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (/(^|\.)spotify\.(com|link|app\.link)$/.test(host)) return 'spotify';
+  if (/(^|\.)(youtube\.com|youtu\.be)$/.test(host)) return 'youtube';
+  return null;
+}
+
 export type TextSegment =
   | { kind: 'text'; value: string }
   | { kind: 'link'; value: string; href: string };
@@ -49,6 +77,7 @@ export function linkSegments(text: string): TextSegment[] {
   for (const match of text.matchAll(URL_PATTERN_GLOBAL)) {
     const start = match.index ?? 0;
     const url = trimUrl(match[0]);
+    if (!parseHttpUrl(url)) continue;
     if (start > last) segments.push({ kind: 'text', value: text.slice(last, start) });
     segments.push({ kind: 'link', value: url, href: url });
     last = start + url.length;

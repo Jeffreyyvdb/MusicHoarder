@@ -233,7 +233,7 @@
             oninput={() => (serverError = null)}
             aria-invalid={serverError ? 'true' : undefined}
             aria-describedby={serverError ? `${serverAddressId}-error` : undefined}
-            disabled={serverSubmitting}
+            busy={serverSubmitting}
           />
           {#if serverError}
             <p
@@ -253,7 +253,7 @@
             size="pill"
             class="md:h-9 md:rounded-lg md:px-4 md:text-sm md:font-medium"
             onclick={() => handleServerDialogOpenChange(false)}
-            disabled={serverSubmitting}
+            busy={serverSubmitting}
           >
             Cancel
           </Button>
