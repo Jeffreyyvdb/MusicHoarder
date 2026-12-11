@@ -935,11 +935,18 @@
       >
         <div class="flex items-center">
           <Popover.Root>
-            <Popover.Trigger
-              class="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 place-items-center rounded-full border text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-              aria-label="Keyboard shortcuts"
-            >
-              ?
+            <Popover.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  variant="bordered"
+                  size="icon-sm"
+                  class="text-muted-foreground hover:bg-accent hover:text-foreground rounded-full text-[12px]"
+                  aria-label="Keyboard shortcuts"
+                >
+                  ?
+                </Button>
+              {/snippet}
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content

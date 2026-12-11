@@ -78,6 +78,10 @@
   const playbackStatus = $derived(playerStore.playbackStatus);
   const isBusy = $derived(isPlaybackBusy(playbackStatus));
   const statusLabel = $derived(playbackStatusLabel(playbackStatus));
+  const restorePillLabel = $derived.by(() => {
+    const song = playerStore.currentSong;
+    return song ? `Show player, ${song.title} by ${song.artist}` : 'Show player';
+  });
 
   // Apple-Music-style subtitle: "Artist — Album" when the album is known, artist
   // alone otherwise (em dash, matching the macOS now-playing bar).
@@ -277,9 +281,110 @@
   }
 </script>
 
-{#if playerStore.currentSong && !playerStore.isPanelMounted && !playerStore.isMiniPlayerDismissed}
+{#if playerStore.currentSong && !playerStore.isPanelMounted}
   {@const song = playerStore.currentSong}
-  {#if isMobile.current}
+  {#if playerStore.isMiniPlayerDismissed}
+    {#if isMobile.current}
+      <!-- Compact restore pill: frosted glass capsule docked above the trailing Search circle
+           (--mh-player-bottom). Keeps a >=44x44px touch target without claiming full-bar
+           bottom padding (--mh-player-space remains 0). -->
+      <button
+        type="button"
+        data-mh-mini-restore="compact"
+        aria-label={restorePillLabel}
+        onclick={(e) => {
+          blurAfterPointerClick(e);
+          playerStore.restoreMiniPlayer();
+        }}
+        class="mh-mini-enter mh-glass mh-chrome focus-ring text-foreground fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) z-40 inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full pr-3.5 pl-2.5 transition-transform active:scale-[0.98] motion-reduce:transition-none"
+        out:fly={miniExit()}
+      >
+        <Cover
+          artist={song.artist}
+          title={song.title}
+          coverUrl={song.coverUrl ?? null}
+          size={24}
+          corner={6}
+          class="size-6 shrink-0"
+        />
+        {#if isBusy}
+          <PlaybackSpinner class="text-primary size-3.5 shrink-0" />
+        {:else if playbackStatus === 'playing'}
+          <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
+            <i></i><i></i><i></i>
+          </span>
+        {:else}
+          <Pause
+            class="text-muted-foreground size-3.5 shrink-0"
+            fill="currentColor"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        {/if}
+        <span class="text-footnote font-medium whitespace-nowrap">Show player</span>
+      </button>
+    {:else}
+      <!-- Desktop restore pill: bottom-right glass capsule with thumbnail, Show player trigger,
+           and quick play/pause toggle. Leaves --mh-content-pad reclaimed at 0px. -->
+      <div
+        role="group"
+        aria-label="Minimized player"
+        data-mh-mini-restore="wide"
+        class="mh-mini-enter mh-glass mh-chrome fixed right-4 bottom-3 z-40 flex h-11 items-center gap-1 rounded-full p-1 pr-1.5 select-none"
+        out:fly={miniExit()}
+      >
+        <button
+          type="button"
+          data-mh-mini-restore-trigger
+          aria-label={restorePillLabel}
+          onclick={(e) => {
+            blurAfterPointerClick(e);
+            playerStore.restoreMiniPlayer();
+          }}
+          class="focus-ring hover:bg-accent text-foreground flex h-9 items-center gap-2 rounded-full pr-2.5 pl-1.5 text-left transition-colors active:scale-[0.98] motion-reduce:transition-none"
+        >
+          <Cover
+            artist={song.artist}
+            title={song.title}
+            coverUrl={song.coverUrl ?? null}
+            size={24}
+            corner={6}
+            class="size-6 shrink-0"
+          />
+          {#if playbackStatus === 'playing'}
+            <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
+              <i></i><i></i><i></i>
+            </span>
+          {/if}
+          <span class="text-xs font-medium whitespace-nowrap">Show player</span>
+        </button>
+        <span aria-hidden="true" class="bg-border h-4 w-px shrink-0"></span>
+        <button
+          type="button"
+          data-mh-mini-restore-toggle
+          class={cn(
+            transportGlyphClass,
+            'focus-ring hover:bg-accent flex size-9 shrink-0 items-center justify-center rounded-full transition-colors motion-reduce:transition-none'
+          )}
+          onclick={(e) => {
+            blurAfterPointerClick(e);
+            playerStore.togglePlay();
+          }}
+          aria-label={transportPlayAriaLabel(playbackStatus)}
+        >
+          {#if isBusy}
+            <PlaybackSpinner class="size-4" />
+          {:else if playbackStatus === 'failed'}
+            <RotateCw class="size-4" strokeWidth={2} />
+          {:else if playbackStatus === 'playing'}
+            <Pause class="size-4" fill="currentColor" />
+          {:else}
+            <Play class="size-4 translate-x-px" fill="currentColor" />
+          {/if}
+        </button>
+      </div>
+    {/if}
+  {:else if isMobile.current}
     <!-- Compact: a glass capsule, 56px, docked 8px above the tab bar / decision toolbar
          (--mh-player-bottom). No progress line and no close button — Hide player is in the
          long-press menu and in Now Playing's ⋯ menu. touch-none so a swipe up reaches us instead

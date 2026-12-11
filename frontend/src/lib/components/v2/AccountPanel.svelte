@@ -14,7 +14,6 @@
   let accounts = $state<AccountView[] | null>(null);
   let accountsError = $state(false);
   let accountsLoading = false;
-  let switchingTo = $state<string | null>(null);
 
   function loadAccounts(): void {
     if (accounts !== null || accountsLoading) return;
@@ -60,9 +59,8 @@
     SegmentedControl,
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
+  import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
-  import { signOutAndReset } from '#lib/auth/sign-out.ts';
-  import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { canChangeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
@@ -122,13 +120,8 @@
   });
 
   async function handleSwitch(account: AccountView) {
-    if (account.isActive || switchingTo) return;
-    switchingTo = account.userId;
-    try {
-      await switchAccountAndReload(account.userId);
-    } catch {
-      switchingTo = null;
-    }
+    if (account.isActive) return;
+    await accountActions.switchAccountWithFeedback(account.userId);
   }
 
   function addAccount() {
@@ -138,9 +131,12 @@
 
   function signOut() {
     // Sign-out without a parked account to fall back to is a soft navigation to /login, so the
-    // module cache would outlive the session; drop it with the rest of the user's state.
-    accounts = null;
-    void signOutAndReset();
+    // module cache would outlive the session; drop it only after the server confirms sign-out.
+    void accountActions.signOutWithFeedback(false, {
+      onBeforeNavigate: () => {
+        accounts = null;
+      }
+    });
   }
 
   // The app shell asks for its server on first start; this takes the user back to that question.
@@ -338,7 +334,7 @@
             {@const accountName = account.displayName?.trim() || account.email}
             <GroupedList.Row
               onclick={account.isActive ? undefined : () => handleSwitch(account)}
-              disabled={switchingTo !== null && switchingTo !== account.userId}
+              busy={!account.isActive && accountActions.busy}
               label={accountName}
               sublabel={accountSubtitle(account)}
               aria-label={account.isActive ? undefined : `Switch to ${accountName}`}
@@ -350,7 +346,7 @@
                 {#if account.isActive}
                   <Check class="text-primary size-5" strokeWidth={2.5} aria-hidden="true" />
                   <span class="sr-only">Signed in</span>
-                {:else if switchingTo === account.userId}
+                {:else if accountActions.switchingTo === account.userId}
                   <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
                   <span class="sr-only">Switching…</span>
                 {/if}
@@ -358,7 +354,7 @@
             </GroupedList.Row>
           {/each}
         {/if}
-        <GroupedList.Row onclick={addAccount} disabled={switchingTo !== null}>
+        <GroupedList.Row onclick={addAccount} busy={accountActions.busy}>
           {#snippet leading()}
             <span aria-hidden="true" class="bg-muted grid size-8 place-items-center rounded-full">
               <Plus class="text-primary size-[18px]" strokeWidth={2.25} />
@@ -442,7 +438,19 @@
 
       <div class="flex flex-col gap-1">
         <GroupedList.Section>
-          <GroupedList.Row onclick={signOut} label="Sign out" destructive />
+          <GroupedList.Row
+            onclick={signOut}
+            label="Sign out"
+            destructive
+            busy={accountActions.busy}
+          >
+            {#snippet trailing()}
+              {#if accountActions.signingOut}
+                <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
+                <span class="sr-only">Signing out…</span>
+              {/if}
+            {/snippet}
+          </GroupedList.Row>
         </GroupedList.Section>
         {@render versionLine()}
       </div>
@@ -484,7 +492,9 @@
           <DropdownMenu.Item
             closeOnSelect={false}
             onSelect={() => handleSwitch(account)}
-            disabled={switchingTo !== null && switchingTo !== account.userId}
+            disabled={accountActions.busy && accountActions.switchingTo !== account.userId}
+            aria-disabled={accountActions.switchingTo === account.userId ? 'true' : undefined}
+            aria-busy={accountActions.switchingTo === account.userId ? 'true' : undefined}
             class="gap-2.5"
           >
             {@render avatar(accountName, account.email, 'size-7 text-[11px]')}
@@ -497,14 +507,14 @@
             {#if account.isActive}
               <Check class="text-primary size-4" aria-hidden="true" />
               <span class="sr-only">Signed in</span>
-            {:else if switchingTo === account.userId}
+            {:else if accountActions.switchingTo === account.userId}
               <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
               <span class="sr-only">Switching…</span>
             {/if}
           </DropdownMenu.Item>
         {/each}
       {/if}
-      <DropdownMenu.Item onSelect={addAccount} disabled={switchingTo !== null}>
+      <DropdownMenu.Item onSelect={addAccount} disabled={accountActions.busy}>
         <UserPlus /> Add account
       </DropdownMenu.Item>
     </DropdownMenu.Group>
@@ -610,8 +620,19 @@
     {/if}
 
     <DropdownMenu.Separator />
-    <DropdownMenu.Item variant="destructive" onSelect={signOut}>
-      <LogOut /> Sign out
+    <DropdownMenu.Item
+      variant="destructive"
+      closeOnSelect={false}
+      disabled={accountActions.switchingTo !== null}
+      aria-disabled={accountActions.busy ? 'true' : undefined}
+      aria-busy={accountActions.signingOut ? 'true' : undefined}
+      onSelect={signOut}
+    >
+      {#if accountActions.signingOut}
+        <Loader2 class="animate-spin" aria-hidden="true" /> Signing out…
+      {:else}
+        <LogOut /> Sign out
+      {/if}
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
     {@render versionLine()}

@@ -76,7 +76,7 @@
   </span>
   {#if busy}
     <!-- Only while saving: an empty cell would still push the switch 12px left. -->
-    <span class="col-start-3 row-start-1 ml-3 flex items-center">
+    <span role="status" class="col-start-3 row-start-1 ml-3 flex items-center">
       <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
       <span class="sr-only">Saving</span>
     </span>
@@ -90,10 +90,10 @@
           onCheckedChange(v);
         }
       }
-      {disabled}
+      disabled={busy ? undefined : disabled}
       aria-label={ariaLabel ?? label}
       aria-describedby={sublabel ? `${id}-desc` : undefined}
-      aria-disabled={busy && !disabled ? 'true' : undefined}
+      aria-disabled={busy ? 'true' : undefined}
       aria-busy={busy ? 'true' : undefined}
     />
   </span>
