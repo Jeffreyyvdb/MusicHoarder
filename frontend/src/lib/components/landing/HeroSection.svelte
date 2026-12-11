@@ -27,8 +27,7 @@
     </p>
 
     <div class="mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
-      <PublicButton size="pill" onclick={cta.activate} disabled={cta.busy}>{cta.label}</PublicButton
-      >
+      <PublicButton size="pill" onclick={cta.activate} busy={cta.busy}>{cta.label}</PublicButton>
       <a
         href={githubUrl}
         target="_blank"

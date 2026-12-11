@@ -73,8 +73,8 @@
     href={disabled || busy ? undefined : href}
     aria-disabled={disabled || busy ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
-    role={disabled && !busy ? 'link' : undefined}
-    tabindex={disabled && !busy ? -1 : undefined}
+    role={disabled || busy ? 'link' : undefined}
+    tabindex={busy ? 0 : disabled ? -1 : undefined}
     onclick={disabled || busy ? suppressClick : onclick}
     {...restProps}
   >

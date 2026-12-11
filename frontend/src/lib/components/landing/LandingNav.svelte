@@ -77,7 +77,7 @@
       <PublicButton
         size="sm"
         onclick={cta.activate}
-        disabled={cta.busy}
+        busy={cta.busy}
         class="h-11 rounded-full px-4 md:h-7 md:px-3"
       >
         <span class="sm:hidden">{cta.shortLabel}</span>
