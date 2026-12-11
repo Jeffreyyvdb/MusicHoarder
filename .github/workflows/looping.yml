@@ -6,9 +6,9 @@
 #   1. fetch-report (permissions: {})        – talks to Looping with LOOPING_ADMIN_TOKEN, uploads report artifact.
 #   2. triage       (contents: read only)    – runs Claude on a .git-free working copy with CLAUDE_CODE_OAUTH_TOKEN
 #                                              (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1), no Bash tools, and no write scopes;
-#                                              captures fix.patch against a fresh BASE_SHA checkout + triage-result.json,
+#                                              captures fix.patch against a fresh checkout of github.sha + triage-result.json,
 #                                              validates, and uploads artifact.
-#   3. verify       (permissions: {})        – checks out BASE_SHA with zero secrets, re-validates artifacts, applies
+#   3. verify       (permissions: {})        – checks out github.sha with zero secrets, re-validates artifacts, applies
 #                                              fix.patch, runs Bun and .NET checks, downgrades to issue-only on failure,
 #                                              and uploads the verified artifact.
 #   4. publish      (contents/issues/prs: w) – re-validates verified artifacts, creates issue + optional draft PR,
@@ -202,8 +202,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    outputs:
-      base_sha: ${{ steps.base.outputs.sha }}
     env:
       REPORT_ID: ${{ github.event.client_payload.report_id || inputs.report_id }}
     steps:
@@ -215,13 +213,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Record base commit and strip .git
-        id: base
-        run: |
-          set -euo pipefail
-          base_sha="$(git rev-parse HEAD)"
-          echo "sha=${base_sha}" >> "$GITHUB_OUTPUT"
-          rm -rf .git
+      - name: Strip .git before running Claude
+        run: rm -rf .git
 
       - name: Download report artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -271,7 +264,6 @@ jobs:
       - name: Checkout clean base commit for diff capture
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.base.outputs.sha }}
           clean: true
           persist-credentials: false
 
@@ -306,16 +298,12 @@ jobs:
     env:
       REPORT_ID: ${{ github.event.client_payload.report_id || inputs.report_id }}
     steps:
-      - name: Validate report id and base commit
-        env:
-          BASE_SHA: ${{ needs.triage.outputs.base_sha }}
+      - name: Validate report id
         run: |
           [[ "$REPORT_ID" =~ ^lp_[a-z2-9]{10}$ ]] || { echo "invalid report id"; exit 1; }
-          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid base sha"; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.triage.outputs.base_sha }}
           persist-credentials: false
 
       - name: Download triage output artifact
