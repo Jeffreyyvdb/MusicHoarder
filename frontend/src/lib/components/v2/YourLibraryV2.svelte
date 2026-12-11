@@ -12,7 +12,6 @@
   import { page } from '$app/state';
   import {
     ArrowUpDown,
-    Ellipsis,
     ExternalLink,
     FolderOpen,
     Heart,
@@ -35,6 +34,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
@@ -351,10 +351,7 @@
   function openMenuFromButton(e: MouseEvent, item: LibraryFeedItem) {
     const button = e.currentTarget as HTMLElement;
     const rect = button.getBoundingClientRect();
-    const link =
-      button.closest<HTMLElement>('[data-library-item]')?.querySelector<HTMLElement>('a[href]') ??
-      button;
-    openMenu(item, { x: rect.left, y: rect.bottom }, link);
+    openMenu(item, { x: rect.left, y: rect.bottom }, button);
   }
 </script>
 
@@ -606,16 +603,12 @@
       </button>
     {/if}
     {#if built}
-      <button
-        type="button"
-        aria-label={`More actions for ${item.title}`}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen && menuItem?.id === item.id}
+      <MoreActionsButton
+        label={`More actions for ${item.title}`}
+        expanded={menuOpen && menuItem?.id === item.id}
         onclick={(e) => openMenuFromButton(e, item)}
-        class="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring relative z-10 mr-1 grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-      >
-        <Ellipsis class="size-4" aria-hidden="true" />
-      </button>
+        class="relative z-10 mr-1"
+      />
     {/if}
   </li>
 {/snippet}
@@ -688,16 +681,24 @@
         </div>
       {/if}
     </a>
-    {#if built && isPlayable(item)}
+    {#if built}
       <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
-        <button
-          type="button"
-          aria-label={`Play ${item.title}`}
-          onclick={() => playItem(item)}
-          class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
-        >
-          <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
-        </button>
+        <MoreActionsButton
+          label={`More actions for ${item.title}`}
+          expanded={menuOpen && menuItem?.id === item.id}
+          onclick={(e) => openMenuFromButton(e, item)}
+          class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
+        />
+        {#if isPlayable(item)}
+          <button
+            type="button"
+            aria-label={`Play ${item.title}`}
+            onclick={() => playItem(item)}
+            class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
+          >
+            <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
