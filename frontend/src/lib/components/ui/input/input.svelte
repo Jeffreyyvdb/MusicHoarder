@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { HTMLInputAttributes, HTMLInputTypeAttribute } from 'svelte/elements';
   import { cn, type WithElementRef } from '#lib/utils.js';
-  import GlassField from '#lib/glass/GlassField.svelte';
 
   type InputType = Exclude<HTMLInputTypeAttribute, 'file'>;
 
@@ -46,18 +45,6 @@
   ) as Record<string, unknown>;
 </script>
 
-{#snippet text(extraClass: string)}
-  <input
-    bind:this={ref}
-    data-slot={dataSlot}
-    class={cn(fieldClass, type === 'search' && 'rounded-full px-4 md:px-3', extraClass)}
-    {type}
-    bind:value
-    {...keyboardDefaults}
-    {...restProps}
-  />
-{/snippet}
-
 {#if type === 'file'}
   <input
     bind:this={ref}
@@ -68,8 +55,14 @@
     bind:value
     {...restProps}
   />
-{:else if dataSlot === 'input'}
-  <GlassField class={className} control={text} />
 {:else}
-  {@render text(cn(className))}
+  <input
+    bind:this={ref}
+    data-slot={dataSlot}
+    class={cn(fieldClass, type === 'search' && 'rounded-full px-4 md:px-3', className)}
+    {type}
+    bind:value
+    {...keyboardDefaults}
+    {...restProps}
+  />
 {/if}

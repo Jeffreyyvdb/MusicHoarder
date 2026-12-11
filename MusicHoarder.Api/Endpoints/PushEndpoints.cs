@@ -103,26 +103,38 @@ public static class PushEndpoints
         var auth = body.Keys?.Auth?.Trim();
         if (!WebPushSender.IsAllowedEndpoint(endpoint))
             return Results.BadRequest(new { error = "unsupported_push_service", message = "This browser's push service is not supported." });
-        if (string.IsNullOrEmpty(p256dh) || p256dh.Length > 128 || string.IsNullOrEmpty(auth) || auth.Length > 64)
-            return Results.BadRequest(new { error = "invalid_subscription", message = "The subscription is missing its keys." });
+        if (!WebPushCrypto.IsValidSubscriptionKeys(p256dh, auth))
+            return Results.BadRequest(new { error = "invalid_subscription", message = "The subscription is missing valid keys." });
 
         var existing = await db.WebPushSubscriptions.FirstOrDefaultAsync(s => s.UserId == me.Id && s.Endpoint == endpoint, ct);
         WebPushSubscription? added = null;
         if (existing is null)
         {
+            var currentCount = await db.WebPushSubscriptions.CountAsync(s => s.UserId == me.Id, ct);
+            if (currentCount >= PushDispatcher.MaxSubscriptionsPerUser)
+            {
+                var toEvict = await db.WebPushSubscriptions
+                    .Where(s => s.UserId == me.Id)
+                    .OrderBy(s => s.LastDeliveredAtUtc ?? s.CreatedAtUtc)
+                    .ThenBy(s => s.Id)
+                    .Take(currentCount - PushDispatcher.MaxSubscriptionsPerUser + 1)
+                    .ToListAsync(ct);
+                db.WebPushSubscriptions.RemoveRange(toEvict);
+            }
+
             added = db.WebPushSubscriptions.Add(new WebPushSubscription
             {
                 UserId = me.Id,
                 Endpoint = endpoint!,
-                P256dh = p256dh,
-                Auth = auth,
+                P256dh = p256dh!,
+                Auth = auth!,
                 CreatedAtUtc = DateTime.UtcNow,
             }).Entity;
         }
         else
         {
-            existing.P256dh = p256dh;
-            existing.Auth = auth;
+            existing.P256dh = p256dh!;
+            existing.Auth = auth!;
             existing.FailureCount = 0;
         }
 
@@ -193,6 +205,18 @@ public static class PushEndpoints
         ApnsDevice? added = null;
         if (existing is null)
         {
+            var currentCount = await db.ApnsDevices.CountAsync(d => d.UserId == me.Id, ct);
+            if (currentCount >= PushDispatcher.MaxDevicesPerUser)
+            {
+                var toEvict = await db.ApnsDevices
+                    .Where(d => d.UserId == me.Id)
+                    .OrderBy(d => d.LastDeliveredAtUtc ?? d.CreatedAtUtc)
+                    .ThenBy(d => d.Id)
+                    .Take(currentCount - PushDispatcher.MaxDevicesPerUser + 1)
+                    .ToListAsync(ct);
+                db.ApnsDevices.RemoveRange(toEvict);
+            }
+
             added = db.ApnsDevices.Add(new ApnsDevice
             {
                 UserId = me.Id,
@@ -240,9 +264,13 @@ public static class PushEndpoints
     }
 
     internal static async Task<IResult> SendTest(
-        ICurrentUserAccessor accessor, IPushDispatcher dispatcher, CancellationToken ct)
+        ICurrentUserAccessor accessor, IPushDispatcher dispatcher, PushTestLimiter limiter, CancellationToken ct)
     {
         if (accessor.User is not { } me) return Unauthenticated();
+        if (!limiter.TryAcquire(me.Id))
+            return Results.Json(
+                new { error = "push_test_rate_limited", message = "Too many test notifications. Wait a moment before trying again." },
+                statusCode: StatusCodes.Status429TooManyRequests);
 
         var result = await dispatcher.SendAsync(
             new PushNotification(

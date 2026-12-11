@@ -119,7 +119,7 @@ public class PushRegistrationRaceTests
         new(TestPush.Token('a'), "production", BundleId);
 
     private static PushEndpoints.SubscribeRequest Subscription() =>
-        new(Endpoint, new PushEndpoints.PushKeys("p256dh-key", "auth-secret"));
+        new(Endpoint, new PushEndpoints.PushKeys(TestPush.ValidP256dh(), TestPush.ValidAuth()));
 
     private static async Task<Guid> AddSessionAsync(DbContextOptions<MusicHoarderDbContext> options, Guid userId, bool revoked)
     {

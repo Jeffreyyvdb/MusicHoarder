@@ -91,6 +91,12 @@ public sealed class PushDispatcher(
     /// <summary>Deliveries that fail without the push service saying "gone" before a target is dropped.</summary>
     internal const int MaxConsecutiveFailures = 20;
 
+    /// <summary>Maximum Web Push subscriptions kept and dispatched per account.</summary>
+    internal const int MaxSubscriptionsPerUser = 20;
+
+    /// <summary>Maximum APNs devices kept and dispatched per account.</summary>
+    internal const int MaxDevicesPerUser = 20;
+
     // Callers run outside any request as often as inside one, so every read names its account
     // explicitly instead of leaning on the context's per-user filter.
     public async Task<HashSet<Guid>> ReachableAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct)
@@ -115,9 +121,17 @@ public sealed class PushDispatcher(
 
         var subscriptions = await db.WebPushSubscriptions.IgnoreQueryFilters()
             .Where(s => s.UserId == notification.UserId)
+            .OrderByDescending(s => s.LastDeliveredAtUtc ?? s.CreatedAtUtc)
+            .ThenByDescending(s => s.Id)
+            .Take(MaxSubscriptionsPerUser)
             .ToListAsync(ct);
         List<ApnsDevice> devices = apnsOptions.Value.IsConfigured
-            ? await db.ApnsDevices.IgnoreQueryFilters().Where(d => d.UserId == notification.UserId).ToListAsync(ct)
+            ? await db.ApnsDevices.IgnoreQueryFilters()
+                .Where(d => d.UserId == notification.UserId)
+                .OrderByDescending(d => d.LastDeliveredAtUtc ?? d.CreatedAtUtc)
+                .ThenByDescending(d => d.Id)
+                .Take(MaxDevicesPerUser)
+                .ToListAsync(ct)
             : [];
         if (subscriptions.Count == 0 && devices.Count == 0) return default;
 
