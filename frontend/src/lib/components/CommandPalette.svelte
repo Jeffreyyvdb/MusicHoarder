@@ -1,12 +1,15 @@
 <script module lang="ts">
-  import type { ApiSong, AlbumSummary, GroupSummary } from '#lib/api-client.ts';
+  import type { ApiSong, AlbumSummary, GroupSummary, LibraryPlaylist } from '#lib/api-client.ts';
+  import { sourceLabel } from '#lib/playlists.ts';
   import { searchEntryFor, type SearchEntry } from '#lib/search/match.ts';
 
-  // Per-row search entry caches keyed by object identity. `songsStore` replaces row objects
-  // wholesale on patch or refetch, so unchanged rows skip Unicode normalization without going stale.
+  // Per-row search entry caches keyed by object identity. `songsStore` and `playlistsStore` replace
+  // row objects wholesale on patch or refetch, so unchanged rows skip Unicode normalization without
+  // going stale.
   const trackSearchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
   const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
   const artistSearchCache = new WeakMap<GroupSummary, SearchEntry<GroupSummary>>();
+  const playlistSearchCache = new WeakMap<LibraryPlaylist, SearchEntry<LibraryPlaylist>>();
 
   const trackSearchFields = (s: ApiSong) => [
     s.title ?? s.fileName,
@@ -15,6 +18,10 @@
   ];
   const albumSearchFields = (a: AlbumSummary) => [a.title, a.artist];
   const artistSearchFields = (a: GroupSummary) => [a.label];
+  const playlistSearchFields = (p: LibraryPlaylist) => [
+    p.name,
+    p.source ? sourceLabel(p.source.type) : ''
+  ];
 
   const WARM_SLICE = 300;
 
@@ -28,15 +35,17 @@
   }
 
   /**
-   * Pre-warm track and album search entries in 300-row idle slices while the palette is open so
-   * the first keystroke hits the WeakMap cache without blocking dialog open.
+   * Pre-warm playlist, track, and album search entries in 300-row idle slices while the palette is
+   * open so the first keystroke hits the WeakMap cache without blocking dialog open.
    */
   function warmPaletteSearchCache(
     songs: readonly ApiSong[],
-    albumList: readonly AlbumSummary[]
+    albumList: readonly AlbumSummary[],
+    playlistList: readonly LibraryPlaylist[]
   ): () => void {
     let cancelled = false;
     let cancelPending: (() => void) | null = null;
+    let playlistIdx = 0;
     let songIdx = 0;
     let albumIdx = 0;
 
@@ -44,6 +53,10 @@
       cancelPending = null;
       if (cancelled) return;
       let remaining = WARM_SLICE;
+      while (remaining > 0 && playlistIdx < playlistList.length) {
+        searchEntryFor(playlistList[playlistIdx++], playlistSearchFields, playlistSearchCache);
+        remaining--;
+      }
       while (remaining > 0 && songIdx < songs.length) {
         searchEntryFor(songs[songIdx++], trackSearchFields, trackSearchCache);
         remaining--;
@@ -52,7 +65,11 @@
         searchEntryFor(albumList[albumIdx++], albumSearchFields, albumSearchCache);
         remaining--;
       }
-      if (songIdx < songs.length || albumIdx < albumList.length) {
+      if (
+        playlistIdx < playlistList.length ||
+        songIdx < songs.length ||
+        albumIdx < albumList.length
+      ) {
         cancelPending = scheduleIdle(step);
       }
     };
@@ -98,6 +115,8 @@
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
+  import { playlistSubtitle } from '#lib/playlists.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { indexForSearch, rankBySearch, searchTerms } from '#lib/search/match.ts';
@@ -277,24 +296,33 @@
   // shown the library, and the exact rows the detail panel resolves against —
   // so picking a track can open it with no further request.
   const songCount = $derived(songsStore.songs.length);
-  const loading = $derived(songsStore.isLoading && songCount === 0);
+  const songsLoading = $derived(songsStore.isLoading && songCount === 0);
+  const playlistsLoading = $derived(playlistsStore.isLoading && !playlistsStore.hasLoaded);
+  const loading = $derived(songsLoading || playlistsLoading);
 
-  // Warm the store and pre-fold track/album entries in idle slices when the palette opens.
-  // untrack: ensureLoaded reads the same isLoading flag the fetch writes, and a
+  // Warm the stores and pre-fold playlist/track/album entries in idle slices when the palette opens.
+  // untrack: ensureLoaded and revalidate read the same loading flags the fetches write, and a
   // tracked read here would re-fire this effect on its own write.
   $effect(() => {
     if (!commandPalette.open) return;
-    untrack(() => songsStore.ensureLoaded());
+    untrack(() => {
+      songsStore.ensureLoaded();
+      playlistsStore.revalidate();
+    });
     const currentSongs = builtSongs;
     const currentAlbums = albums;
-    if (currentSongs.length === 0 && currentAlbums.length === 0) return;
-    return warmPaletteSearchCache(currentSongs, currentAlbums);
+    const currentPlaylists = playlists;
+    if (currentSongs.length === 0 && currentAlbums.length === 0 && currentPlaylists.length === 0) {
+      return;
+    }
+    return warmPaletteSearchCache(currentSongs, currentAlbums, currentPlaylists);
   });
 
   // Only built songs can be opened/browsed from here, so scope every index to
   // them once instead of filtering per keystroke. Everything below is `$derived`
   // and therefore lazy — none of it runs while the dialog is closed or before the user types.
   const builtSongs = $derived(songsStore.builtSongs);
+  const playlists = $derived(playlistsStore.playlists);
 
   // The same cards the Library page shows — one result per album even when it is split across
   // destination folders on disk, and the same `?album=` keys, because it is literally the same list.
@@ -304,6 +332,9 @@
   // Per-entity folded haystacks, rebuilt only when the dataset changes and cached per row identity
   // so unchanged rows skip Unicode normalization. Fields are passed most-significant first, which
   // ranks a title hit over an album hit (`#lib/search/match.ts`).
+  const playlistIndex = $derived(
+    indexForSearch(playlists, playlistSearchFields, playlistSearchCache)
+  );
   const trackIndex = $derived(indexForSearch(builtSongs, trackSearchFields, trackSearchCache));
   const albumIndex = $derived(indexForSearch(albums, albumSearchFields, albumSearchCache));
   const artistIndex = $derived(indexForSearch(artists, artistSearchFields, artistSearchCache));
@@ -363,12 +394,18 @@
   // `buildArtistGroups` before the user types.
   const navMatches = $derived(hasQuery ? rankBySearch(navIndex, terms, MAX_PER_GROUP * 2) : []);
 
+  const libraryPlaylists = $derived(
+    hasQuery ? rankBySearch(playlistIndex, terms, MAX_PER_GROUP) : []
+  );
   const libraryArtists = $derived(hasQuery ? rankBySearch(artistIndex, terms, MAX_PER_GROUP) : []);
   const libraryAlbums = $derived(hasQuery ? rankBySearch(albumIndex, terms, MAX_PER_GROUP) : []);
   const libraryTracks = $derived(hasQuery ? rankBySearch(trackIndex, terms, MAX_PER_GROUP) : []);
 
   const hasLibraryResults = $derived(
-    libraryArtists.length > 0 || libraryAlbums.length > 0 || libraryTracks.length > 0
+    libraryPlaylists.length > 0 ||
+      libraryArtists.length > 0 ||
+      libraryAlbums.length > 0 ||
+      libraryTracks.length > 0
   );
 
   const statusMessage = $derived(
@@ -515,7 +552,9 @@
   >
     <Dialog.Title class="sr-only">Search everywhere</Dialog.Title>
     <Dialog.Description class="sr-only">
-      Search tracks, albums, artists and pages{canSearchCatalog ? ', or the music catalog' : ''}.
+      Search playlists, tracks, albums, artists and pages{canSearchCatalog
+        ? ', or the music catalog'
+        : ''}.
     </Dialog.Description>
     <Command.Root
       label={commandPaletteLabel(canSearchCatalog)}
@@ -673,13 +712,20 @@
           </Command.Group>
         {/if}
 
-        {#if loading && hasQuery}
-          <div
-            class="text-muted-foreground max-md:text-body flex items-center gap-2 px-3 py-6 text-sm"
-          >
-            <Loader2 class="size-4 animate-spin" />
-            Loading library…
-          </div>
+        {#if libraryPlaylists.length > 0}
+          <Command.Group heading="Playlists">
+            {#each libraryPlaylists as playlist (playlist.id)}
+              <Command.Item
+                value={`lib-playlist-${playlist.id}`}
+                onSelect={() => navigate(`/playlists/${playlist.id}`)}
+              >
+                <span class={twoLine}>
+                  <span class="truncate">{playlist.name}</span>
+                  <span class={secondLine}>{playlistSubtitle(playlist)}</span>
+                </span>
+              </Command.Item>
+            {/each}
+          </Command.Group>
         {/if}
 
         {#if libraryArtists.length > 0}
@@ -728,6 +774,15 @@
               </Command.Item>
             {/each}
           </Command.Group>
+        {/if}
+
+        {#if loading && hasQuery}
+          <div
+            class="text-muted-foreground max-md:text-body flex items-center gap-2 px-3 py-6 text-sm"
+          >
+            <Loader2 class="size-4 animate-spin" />
+            Loading library…
+          </div>
         {/if}
 
         {#if offersCatalog && !catalogShown}
