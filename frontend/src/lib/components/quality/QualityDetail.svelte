@@ -414,7 +414,7 @@
 {/snippet}
 
 {#snippet regradeAction()}
-  <Button onclick={onRegrade} disabled={regradeBusy} class="rounded-full">
+  <Button onclick={onRegrade} busy={regradeBusy} class="rounded-full">
     {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
         aria-hidden="true"
       />{/if}
@@ -513,7 +513,7 @@
           <Button
             size="sm"
             class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
-            disabled={regradeBusy}
+            busy={regradeBusy}
             onclick={onRegrade}
           >
             {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles

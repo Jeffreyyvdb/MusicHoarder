@@ -1862,7 +1862,6 @@
             sublabel="Messages, shared songs, and new releases"
             checked={pushStatus === 'on'}
             busy={pushWorking}
-            disabled={pushWorking}
             onCheckedChange={handlePushToggle}
           />
           {#if pushStatus === 'on'}
