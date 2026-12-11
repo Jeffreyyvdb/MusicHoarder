@@ -24,7 +24,7 @@
   import { cubicOut } from 'svelte/easing';
   import { goto } from '$app/navigation';
   import { playerStore } from '#lib/stores/player.svelte.ts';
-  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { bareTrigger, glassSurface } from '#lib/glass/glass.svelte.ts';
   import { glassSeek, glassSlider } from '#lib/glass/glass-controls.svelte.ts';
   import { barGlass } from '#lib/glass/surfaces.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
@@ -671,7 +671,7 @@
                     type="button"
                     aria-label={`${deviceLine}. Choose a device`}
                     title={deviceLine}
-                    data-variant="ghost"
+                    {...bareTrigger()}
                     class={cn(
                       'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
                       deviceTone
@@ -690,7 +690,7 @@
                     type="button"
                     aria-label="Devices"
                     title="Devices"
-                    data-variant="ghost"
+                    {...bareTrigger()}
                     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
                   >
                     <MonitorSpeaker class="size-4" />

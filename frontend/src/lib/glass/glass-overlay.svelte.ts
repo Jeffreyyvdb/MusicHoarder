@@ -51,19 +51,20 @@ export function glassSkip(): Attachment<HTMLElement> {
   return (el) => (glassActive() ? skip()(el) : undefined);
 }
 
+/**
+ * A pane leaves the floating bars it covers (the tab bar, the MiniPlayer) out of its picture: they
+ * are words and icons of their own, and on a phone they were a ghost behind a sheet's text.
+ */
+const PANE = { ...GLASS_PANE, except: '.mh-chrome' };
+
 /** On a dialog's or an alert's content: the library's pane (GlassDialog's glass); Command-Period cancels. */
 export function glassPane(): Attachment<HTMLElement> {
-  return (el) => (glassActive() ? pane()(el) : undefined);
+  return (el) => (glassActive() ? pane(PANE)(el) : undefined);
 }
 
-/**
- * On a bottom sheet's content: the pane, following the sheet while it slides or is dragged on a
- * phone. The bars it covers there are left out of its picture: they are words and icons of their
- * own, and through a sheet they were a ghost behind its text.
- */
+/** On a bottom sheet's content: the pane, following the sheet while it slides or is dragged on a phone. */
 export function glassSheet(compact: () => boolean): Attachment<HTMLElement> {
-  return (el) =>
-    glassActive() ? sheet(compact, { ...GLASS_PANE, except: '.mh-chrome' })(el) : undefined;
+  return (el) => (glassActive() ? sheet(compact, PANE)(el) : undefined);
 }
 
 /** On Sonner's list: every toast that shows is a glass toast for as long as it does. */

@@ -21,6 +21,13 @@ export type GlassSurfaceOptions = GlassLayerProps;
 /** Every control that opens a menu: the menu's glass is drawn on it, and it has none of its own. */
 export const GLASS_MENU_TRIGGER = '[data-slot=dropdown-menu-trigger]';
 
+/**
+ * Props for a menu's trigger that is a bare icon rather than a Button: spread on it, the theme's menu
+ * grows out of it without putting a glass disc round it, as it does for a ghost Button. Nothing while
+ * the theme is off.
+ */
+export const bareTrigger = () => (glassActive() ? { 'data-variant': 'ghost' } : undefined);
+
 type Engine = typeof import('./glass-engine.ts');
 let engine: Engine | undefined;
 let loading: Promise<Engine> | undefined;
