@@ -61,6 +61,7 @@
     isChromePinned,
     type ResumeDismissReason
   } from '#lib/video-player/chrome.ts';
+  import { buildCaptionsVtt } from '#lib/video-player/captions-vtt.ts';
   import { readResume, saveResume } from '#lib/video-player/resume.ts';
   import VideoOsd, { type SkipHint, type VolumeHint } from './VideoOsd.svelte';
   import VideoControlBar from './VideoControlBar.svelte';
@@ -94,6 +95,9 @@
     onToggleLyrics,
     lyricsOverlay,
     syncedLyrics,
+    secondarySynced,
+    captionsUrl,
+    captionsLang,
     onPlayRequest
   }: {
     songId: number;
@@ -123,8 +127,14 @@
     lyricsAvailability?: MediaAvailability;
     onToggleLyrics?: () => void;
     lyricsOverlay?: Snippet;
-    /** The song's synced lyrics (LRC): the scrub preview names the line sung at its time. */
+    /** The song's synced lyrics (LRC): the scrub preview names the line sung at its time and feeds the native captions track. */
     syncedLyrics?: string;
+    /** Optional secondary synced LRC (translation/pronunciation) merged into the native captions track. */
+    secondarySynced?: string;
+    /** Optional external WebVTT file URL; when provided, takes precedence over the generated LRC track. */
+    captionsUrl?: string;
+    /** Optional BCP 47 language tag for the `<track kind="captions">` element. */
+    captionsLang?: string;
     onPlayRequest: () => void;
   } = $props();
 
@@ -137,6 +147,7 @@
   let frameEl = $state<HTMLElement | null>(null);
   let pictureEl = $state<HTMLButtonElement | null>(null);
   let videoEl = $state<HTMLVideoElement | null>(null);
+  let trackEl = $state<HTMLTrackElement | null>(null);
   let videoFailed = $state(false);
   let clipOver = $state(false);
   let videoLoadRetries = 0; // non-reactive: only read inside the onerror handler
@@ -271,6 +282,66 @@
   const effectiveDuration = $derived(
     isCurrentSong && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
   );
+
+  // ── Native WebVTT captions ─────────────────────────────────────────────────────────────────
+  // Generate a WebVTT Blob URL from synced LRC when no external captionsUrl is supplied so
+  // captions survive Picture-in-Picture and honour OS/browser caption styling (WCAG SC 1.2.2).
+  const generatedVtt = $derived(
+    captionsUrl || !syncedLyrics
+      ? null
+      : buildCaptionsVtt(syncedLyrics, {
+          offsetMs,
+          durationS: effectiveDuration,
+          secondarySynced
+        })
+  );
+  let generatedTrackUrl = $state<string | null>(null);
+  $effect(() => {
+    const vtt = generatedVtt;
+    if (!vtt) {
+      generatedTrackUrl = null;
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt;charset=utf-8' }));
+    generatedTrackUrl = url;
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  });
+  const activeTrackUrl = $derived(captionsUrl || generatedTrackUrl);
+
+  // The lyrics overlay follows the audio clock (it outlives a clip shorter than its song) and
+  // moves clear of the control bar; native cues do neither. So the track only takes over where
+  // the overlay can't be seen: in Picture-in-Picture, or when the caller passes no overlay.
+  const nativeCaptions = $derived(Boolean(activeTrackUrl) && (pipActive || !lyricsOverlay));
+
+  // `'hidden'` rather than `'disabled'` otherwise, so the track stays toggleable (WCAG G87).
+  $effect(() => {
+    const track = trackEl?.track;
+    if (!track) return;
+    const desiredMode: TextTrackMode = lyricsVisible && nativeCaptions ? 'showing' : 'hidden';
+    if (track.mode !== desiredMode) {
+      track.mode = desiredMode;
+    }
+  });
+
+  // Mirror native Picture-in-Picture / browser caption toggles back to the app toggle.
+  $effect(() => {
+    const el = videoEl;
+    if (!el || !nativeCaptions || !el.textTracks) return;
+    const onTextTrackChange = () => {
+      const track = trackEl?.track;
+      if (!track) return;
+      const isShowing = track.mode === 'showing';
+      if (isShowing !== lyricsVisible) {
+        onToggleLyrics?.();
+      }
+    };
+    el.textTracks.addEventListener('change', onTextTrackChange);
+    return () => {
+      el.textTracks.removeEventListener('change', onTextTrackChange);
+    };
+  });
 
   // New song (or a refetched file), fresh slate for the failure/retry state.
   $effect(() => {
@@ -1037,7 +1108,19 @@
       onpause={onVideoPause}
       onerror={onVideoError}
       use:releaseMedia
-    ></video>
+    >
+      {#if activeTrackUrl}
+        {#key activeTrackUrl}
+          <track
+            bind:this={trackEl}
+            kind="captions"
+            label="Captions"
+            srclang={captionsLang}
+            src={activeTrackUrl}
+          />
+        {/key}
+      {/if}
+    </video>
 
     <!-- The picture's own layer under the chrome: click, tap, double-tap and hold land here. -->
     <button
@@ -1061,7 +1144,7 @@
       aria-label={isCurrentSong ? 'Toggle playback' : 'Play this song'}
     ></button>
 
-    {#if lyricsVisible && lyricsOverlay}
+    {#if lyricsVisible && lyricsOverlay && !nativeCaptions}
       <div
         class={cn(
           'mh-video-lyrics-scrim pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex max-h-[55%] flex-col px-4 pt-4 pb-3 text-white transition-[bottom] duration-200 sm:px-6 sm:pt-6 sm:pb-6',

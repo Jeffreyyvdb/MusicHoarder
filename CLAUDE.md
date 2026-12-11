@@ -30,15 +30,17 @@ python3 -I invariants/audio/catalog_expiry.py                             # Z3 c
 python3 -I invariants/audio/wav_range.py                                  # Z3 WAV range proof
 python3 -I invariants/formatters/relative_time_monotone.py                # Z3 relative-time monotonicity proof
 python3 -I invariants/player/floor_draw.py                                # Z3 shuffle floor-draw proof (~195s)
-cd perf && bun run check && bun run test                          # perf type check + unit tests
-cd mobile && bun run check                                        # Capacitor config TypeScript check
+cd perf && bun run lint && bun run check && bun run test          # perf format/lint, type check, unit tests
+cd perf && bun run format                                         # auto-format perf in place (oxfmt)
+cd mobile && bun run lint && bun run check                        # mobile format/lint + TypeScript/JS check
+cd mobile && bun run format                                       # auto-format mobile in place (oxfmt)
 cd mobile/android && ./gradlew :musichoarder-native-audio:lintDebug :app:lintDebug  # Android Lint (after `cd mobile && bun run sync`)
 cd mobile/android && ./gradlew :musichoarder-native-audio:testDebugUnitTest  # Android native audio plugin unit tests (run `cd mobile && bun run sync` first)
 cd mobile/plugin && xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO  # iOS widgets' shared module unit tests (macOS/Xcode; run `cd mobile && bun install` first)
 bash scripts/check-aspire-compose-drift.sh                        # verify generated compose files match AppHost env keys
 bash scripts/check-workflow-permissions.sh                        # verify GitHub Actions workflows have read-only/empty top-level permissions
 bash scripts/check-action-pinning.sh                              # verify GitHub Actions workflows and composite actions pin external uses to commit SHAs
-bash scripts/check-dockerfile-pinning.sh                          # verify Dockerfiles pin external FROM base images to tag@sha256 digests
+bash scripts/check-dockerfile-pinning.sh                          # verify Dockerfiles pin external FROM, COPY --from=, and RUN --mount=...,from= images to tag@sha256 digests
 bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
 bash scripts/check-workflow-concurrency.sh                        # verify main-push and scheduled workflows do not set unconditional cancel-in-progress: true
 bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning (matches CI)
@@ -51,7 +53,7 @@ docker build -f sidecars/spotiflac/Dockerfile ./sidecars/spotiflac # validate sp
 
 Local git hooks in `.githooks/` are configured automatically by `dotnet build` (`Directory.Build.props`) and `bun install` in `frontend/`, `mobile/`, or `perf/` via `scripts/install-git-hooks.sh` (or manually via `git config core.hooksPath .githooks`):
 - `.githooks/commit-msg` validates Conventional Commit subjects locally on `git commit` (allowing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits).
-- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, `scripts/check-dockerfile-pinning.sh` for Dockerfile changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) and `dotnet format whitespace` for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, `bun run check` for `perf/` and `mobile/` TypeScript changes, `ruff`/`mypy` (when on `PATH`) for Python (`*.py` / `pyproject.toml`) changes, `shellcheck` (when on `PATH`) for shell scripts, and `scripts/check-action-pinning.sh`, `scripts/check-workflow-permissions.sh`, `scripts/check-workflow-timeouts.sh`, and `actionlint` (when on `PATH`) for GitHub Actions workflows.
+- `.githooks/pre-push` runs fast, path-scoped checks before pushing: `scripts/check-aspire-compose-drift.sh` for AppHost/compose changes, `scripts/check-dockerfile-pinning.sh` for Dockerfile changes, targeted `dotnet build` (with `TreatWarningsAsErrors`) and `dotnet format whitespace` for `.NET` changes, `oxfmt`/`oxlint`/`svelte-markup`/`tsrs` for `frontend/` changes, `bun run lint` (`oxfmt --check` + `oxlint`) and `bun run check` for `perf/` and `mobile/` (including `mobile/scripts/prepare-www.mjs`) changes, `ruff`/`mypy` (when on `PATH`) for Python (`*.py` / `pyproject.toml`) changes, `shellcheck` (when on `PATH`) for shell scripts, and `scripts/check-action-pinning.sh`, `scripts/check-workflow-permissions.sh`, `scripts/check-workflow-timeouts.sh`, `scripts/check-workflow-concurrency.sh`, and `actionlint` (when on `PATH`) for GitHub Actions workflows.
 - Pass `--no-verify` to bypass a hook when needed; CI (`.github/workflows/ci.yml` and `.github/workflows/pr-title.yml`) remains the final gate.
 
 Required checks on `main` are the `dotnet` and `frontend` jobs of `.github/workflows/ci.yml`, which also runs `compose-drift`, `workflow-permissions`, `shell-and-workflow-lint`, `spotiflac`, `perf`, and path-aware container validation (`docker-changes`, `docker-build`, `docker-builds-gate`) in parallel. The `invariants` job (`MusicHoarder.Api.Tests/Invariants`, `cd frontend && bun run test:invariants`), `z3-invariants` (`invariants/**/*.py`), and `mobile.yml` are not required, so a failure there does not block a merge: run them yourself when you touch what they cover (`.github/workflows/release.yml` and `.github/workflows/ios-testflight.yml` enforce the Android and iOS native unit tests before publishing). Schema changes go through an EF migration under `MusicHoarder.Api/Persistence/Migrations/`.

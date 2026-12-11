@@ -240,7 +240,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.13'
           cache: pip
           cache-dependency-path: invariants/requirements.txt
 
@@ -315,6 +315,9 @@ jobs:
         with:
           working-directory: perf
 
+      - name: Lint and format check
+        run: bun run lint
+
       - name: Type check
         run: bun run check
 
@@ -337,7 +340,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: 0
       - uses: ./.github/actions/budget
 
       - name: Detect affected Docker targets
@@ -362,15 +365,21 @@ jobs:
               echo "::error::pull_request base SHA is empty."
               exit 1
             fi
+            if ! git cat-file -e "${BASE_SHA}^{commit}"; then
+              echo "::error::pull_request base commit ${BASE_SHA} is missing from git history."
+              exit 1
+            fi
+            changed_files="${RUNNER_TEMP}/docker-changed-files.bin"
+            git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
             while IFS= read -r -d '' file; do
               [ -n "$file" ] || continue
               case "$file" in
-                Dockerfile|docker/api-entrypoint.sh|Directory.Build.props|.github/workflows/ci.yml|MusicHoarder.Api/*|MusicHoarder.ServiceDefaults/*)
+                Dockerfile|.dockerignore|docker/api-entrypoint.sh|Directory.Build.props|.github/workflows/ci.yml|MusicHoarder.Api/*|MusicHoarder.ServiceDefaults/*)
                   build_api=true
                   ;;
               esac
               case "$file" in
-                Dockerfile.api-base|docker/api-entrypoint.sh|.github/workflows/ci.yml)
+                Dockerfile.api-base|.dockerignore|docker/api-entrypoint.sh|.github/workflows/ci.yml)
                   build_api_base=true
                   ;;
               esac
@@ -384,7 +393,7 @@ jobs:
                   build_spotiflac=true
                   ;;
               esac
-            done < <(git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD")
+            done < "$changed_files"
           fi
 
           targets=()

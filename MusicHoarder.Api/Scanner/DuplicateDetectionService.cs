@@ -178,7 +178,7 @@ public class DuplicateDetectionService(
         }
 
         // --- Project Confirmed clusters onto IsDuplicate via union-find + keeper election ---
-        var unionFind = new UnionFind();
+        var unionFind = new SongIdUnionFind();
         foreach (var (pair, verdict) in verdicts)
         {
             if (verdict.Confidence != DuplicateConfidence.Confirmed)
@@ -237,35 +237,5 @@ public class DuplicateDetectionService(
 
         var suspected = verdicts.Count(v => v.Value.Confidence == DuplicateConfidence.Suspected);
         return new OwnerOutcome(clusters.Count, flagged, cleared, suspected);
-    }
-
-    private sealed class UnionFind
-    {
-        private readonly Dictionary<int, int> _parent = [];
-
-        private int Find(int x)
-        {
-            if (!_parent.TryGetValue(x, out var p))
-            {
-                _parent[x] = x;
-                return x;
-            }
-            if (p == x)
-                return x;
-            var root = Find(p);
-            _parent[x] = root;
-            return root;
-        }
-
-        public void Union(int a, int b)
-        {
-            var ra = Find(a);
-            var rb = Find(b);
-            if (ra != rb)
-                _parent[Math.Max(ra, rb)] = Math.Min(ra, rb);
-        }
-
-        public IEnumerable<List<int>> Clusters() =>
-            _parent.Keys.ToList().GroupBy(Find).Select(g => g.ToList());
     }
 }

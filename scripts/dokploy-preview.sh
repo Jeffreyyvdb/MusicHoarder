@@ -270,9 +270,12 @@ EOF
     existing="$(printf '%s' "$projects" | count_preview_stacks)"
     if (( existing >= max )); then
       # Non-fatal: the author's PR shouldn't show a red check because *other* PRs hold open
-      # previews. Skip cleanly (no preview_url → the comment step is a no-op) and let genuine
-      # provisioning errors below still fail loudly.
+      # previews. Skip cleanly (no preview_url → the comment step is a no-op; deployed=false →
+      # the verify job skips) and let genuine provisioning errors below still fail loudly.
       echo "::warning::Preview stack cap reached (${existing}/${max}). Skipping preview for ${NAME} — close an open PR's preview or raise PREVIEW_MAX_STACKS." >&2
+      if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        echo "deployed=false" >>"$GITHUB_OUTPUT"
+      fi
       return 0
     fi
     echo "Creating compose '${NAME}' (appName=${APP_NAME})..."
@@ -320,9 +323,13 @@ EOF
   wait_for_deploy "$compose_id" "$before" "$public_url"
 
   echo "Preview ready: ${public_url}"
-  # Surface the URL to the workflow (for the PR comment).
+  # Surface the URL to the workflow (for the in-job PR comment) and a non-secret flag for the
+  # downstream verify job (job outputs containing secrets are stripped by GitHub Actions).
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    echo "preview_url=${public_url}" >>"$GITHUB_OUTPUT"
+    {
+      echo "deployed=true"
+      echo "preview_url=${public_url}"
+    } >>"$GITHUB_OUTPUT"
   fi
 }
 

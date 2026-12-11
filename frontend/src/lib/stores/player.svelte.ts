@@ -2035,6 +2035,14 @@ function dismissMiniPlayer() {
   miniPlayerDismissed = true;
 }
 
+/**
+ * Restore a dismissed MiniPlayer bar without disturbing playback, queue position,
+ * Media Session state, or cross-device sync.
+ */
+function restoreMiniPlayer() {
+  miniPlayerDismissed = false;
+}
+
 function stop() {
   loadGeneration += 1; // a pick in its pre-flight, or a reload's gated resume, must not land after this
   pendingStartTime = null;
@@ -2695,6 +2703,7 @@ export const playerStore = {
   toggleMute,
   showAirPlayPicker,
   dismissMiniPlayer,
+  restoreMiniPlayer,
   stop,
   registerPanel
 };

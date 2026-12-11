@@ -277,10 +277,10 @@
                     {catalogArtistCaption(artist)}
                   </p>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="bordered"
                   class={cn(
-                    'border-border focus-visible:ring-ring text-subheadline relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-4 font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[""] focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-60 md:text-sm',
+                    'text-subheadline relative rounded-full px-4 font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[""] disabled:opacity-60 md:text-sm',
                     !following && 'hover:border-foreground'
                   )}
                   disabled={following || busy.has(artist.id)}
@@ -293,7 +293,7 @@
                     class={busy.has(artist.id) ? 'opacity-0' : undefined}
                   />
                   {#if busy.has(artist.id)}<Spinner class="absolute inset-0 m-auto size-3.5" />{/if}
-                </button>
+                </Button>
               </li>
             {/each}
           </ul>
