@@ -68,18 +68,6 @@ public static class MusicVideoAutoPick
             : MusicVideoSearchOutcome.Clip;
 
     /// <summary>
-    /// The outcome the schedule recorded for a stored set. A set that carries an error or a run of empty
-    /// searches was last searched with nothing usable, whatever list it kept from before; one with no
-    /// candidates at all is the same.
-    /// </summary>
-    public static MusicVideoSearchOutcome OutcomeOfStoredSet(
-        bool hasError, int emptySearches, IReadOnlyList<CachedVideoCandidate> candidates,
-        string? artist, int? durationMs, int? durationSeconds, MusicVideoPickGates gates)
-        => hasError || emptySearches > 0 || candidates.Count == 0
-            ? MusicVideoSearchOutcome.Empty
-            : OutcomeOf(candidates, artist, durationMs, durationSeconds, gates);
-
-    /// <summary>
     /// Evaluates a stored candidate list once, returning both the chosen clip (if any) and the
     /// <see cref="MusicVideoVerdict"/> remembered in <see cref="MusicVideoOutcomeMemo"/>. Shared by
     /// the prefetch drain and the Background work sheet so their cached verdicts can never drift.

@@ -23,7 +23,7 @@
           // The pre-redesign outline: an opaque stroke on the page colour. For the SSR landing
           // and anywhere a stroked control is genuinely wanted.
           bordered:
-            'border-border bg-background text-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent',
+            'border-control-border bg-background text-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent',
           secondary:
             'bg-secondary text-secondary-foreground hover:bg-secondary-hover aria-expanded:bg-secondary-hover aria-expanded:text-secondary-foreground',
           ghost:

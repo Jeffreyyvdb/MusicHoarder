@@ -54,7 +54,6 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     [
         ("ApplyEnrichmentMatch(A)", s => s.ApplyEnrichmentMatch(MatchA)),
         ("ApplyEnrichmentMatch(B)", s => s.ApplyEnrichmentMatch(MatchB)),
-        ("MarkEnrichmentNeedsReview", s => s.MarkEnrichmentNeedsReview("r")),
         ("MarkProviderNeedsReview", s => s.MarkProviderNeedsReview("SpotifyAPI", 0.8, null)),
         ("MarkEnrichmentFailed", s => s.MarkEnrichmentFailed("e")),
         ("ResetEnrichment(restore)", s => s.ResetEnrichment(restoreOriginal: true)),
@@ -98,7 +97,7 @@ public class SongStateMachineInvariantTests(ITestOutputHelper output)
     private static readonly Machine Enrichment = new(
         "enrichment",
         [
-            "ApplyEnrichmentMatch(A)", "ApplyEnrichmentMatch(B)", "MarkEnrichmentNeedsReview", "MarkProviderNeedsReview",
+            "ApplyEnrichmentMatch(A)", "ApplyEnrichmentMatch(B)", "MarkProviderNeedsReview",
             "MarkEnrichmentFailed", "ResetEnrichment(restore)", "ResetEnrichment(keep)", "ResetEnrichment(force)",
             "LockManualApproval", "UnlockManualApproval", "HealAlbumIdentity", "AddProviderAttempt", "SoftDelete",
             "MarkAsDuplicate", "ClearDuplicate", "ResetPostFingerprint", "ApplyLyricsResult(words)", "MarkBuildDone",

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Contracts;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Sharing;
@@ -135,22 +136,10 @@ public static class SharedSongProjection
         // Sort in memory rather than in PostgreSQL: matches GET /songs and GET /api/albums
         // (InvariantCulture + deterministic Id tie-break, plus DiscNumber ?? 1). Rows that tie on
         // all metadata keys still get a deterministic order so LibraryChangeStamp stays stable.
-        var names = StringComparer.InvariantCulture;
-        rows.Sort((a, b) =>
-        {
-            var cmp = names.Compare(a.Artist ?? string.Empty, b.Artist ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Album ?? string.Empty, b.Album ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = (a.DiscNumber ?? 1).CompareTo(b.DiscNumber ?? 1);
-            if (cmp != 0) return cmp;
-            cmp = (a.TrackNumber ?? 0).CompareTo(b.TrackNumber ?? 0);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.Title ?? string.Empty, b.Title ?? string.Empty);
-            if (cmp != 0) return cmp;
-            cmp = names.Compare(a.FileName, b.FileName);
-            return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
-        });
+        SongListOrdering.SortInPlace(
+            rows,
+            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber),
+            includeDisc: true);
     }
 
     private static SharedSongRowDto ToDto(

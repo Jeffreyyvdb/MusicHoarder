@@ -9,7 +9,7 @@
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
-  import { readPendingShare } from '#lib/chat/pending-share.ts';
+  import { readPendingShare, toSearchParams } from '#lib/chat/pending-share.ts';
   import { setAppBadge, syncPush } from '#lib/push/web-push.ts';
   import { initPlayer, playerStore } from '#lib/stores/player.svelte.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
@@ -333,8 +333,9 @@
   // stored share as it opens, so this never pulls anyone back to it.
   $effect(() => {
     untrack(() => {
-      if (readPendingShare() && !page.url.pathname.startsWith('/chats/share'))
-        void goto('/chats/share');
+      const pending = readPendingShare();
+      if (pending && !page.url.pathname.startsWith('/chats/share'))
+        void goto(`/chats/share?${toSearchParams(pending)}`);
     });
   });
 

@@ -99,6 +99,15 @@ export function wishlistFilterAnnouncement(
   return `${filterLabel} filter: ${count} ${count === 1 ? 'item' : 'items'}.`;
 }
 
+export function wishlistLoadMoreAnnouncement(added: number, shown: number, total: number): string {
+  const safeTotal = Math.max(shown, total);
+  if (added <= 0) {
+    return `No more tracks loaded. Showing ${shown.toLocaleString()} of ${safeTotal.toLocaleString()}.`;
+  }
+  const noun = added === 1 ? 'track' : 'tracks';
+  return `Loaded ${added.toLocaleString()} more ${noun}. Showing ${shown.toLocaleString()} of ${safeTotal.toLocaleString()}.`;
+}
+
 export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'desc'): string {
   return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
 }

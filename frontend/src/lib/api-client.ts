@@ -485,8 +485,30 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
     'Your account does not have access to that. Ask an administrator to enable it.',
   admin_required: 'Only an administrator can do that.',
   unauthenticated: 'Please sign in to continue.',
-  rate_limited: 'Too many requests. Please wait a moment and try again.'
+  rate_limited: 'Too many requests. Please wait a moment and try again.',
+  // People invites and capability management (FriendsEndpoints).
+  email_required: 'Enter a valid email address.',
+  email_is_owner_or_demo:
+    'That email belongs to the server owner or demo account and cannot be invited.',
+  frontend_base_url_not_configured:
+    'The server does not have a public web address configured for invite links.',
+  invite_state_changed:
+    'This invite was already accepted, revoked, or replaced. Refresh and try again.',
+  send_failed: 'Could not send the email. Check your email configuration and try again.',
+  last_admin: 'Someone has to stay an administrator.',
+  cannot_change_own_capabilities: 'You cannot change your own access.',
+  cannot_promote_disabled_account: 'A removed account cannot be made an administrator.',
+  unknown_capability: 'That permission is not recognized by this server.',
+  invalid_scope: 'Choose a valid share scope.',
+  artist_required: 'Enter the artist name.',
+  album_required: 'Enter the album title.'
 };
+
+/** Look up the plain-language user message for a known API error code, if one is cataloged. */
+export function knownErrorMessage(code: string | null | undefined): string | null {
+  if (!code || !Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) return null;
+  return KNOWN_ERROR_MESSAGES[code];
+}
 
 function statusFallbackMessage(status: number): string {
   switch (status) {
@@ -3689,6 +3711,7 @@ export interface FriendInviteView {
   expiresAtUtc: string;
   emailSent?: boolean;
   emailInLogs?: boolean;
+  emailSendFailed?: boolean;
 }
 
 export interface FriendGrantView {
@@ -4943,6 +4966,7 @@ export async function signOut(allSessions = false): Promise<SignOutResult> {
     method: 'POST',
     cache: 'no-store'
   });
+  await throwIfFailed('/api/auth/logout', response);
   const body = (await response.json().catch(() => ({}))) as { fallback?: AccountView | null };
   return { fallback: body.fallback ?? null };
 }

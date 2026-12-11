@@ -40,7 +40,7 @@
   import { toast } from 'svelte-sonner';
   import { runMutation } from '#lib/ui-feedback.ts';
   import SpotifyTrackRow from '#lib/components/spotify/SpotifyTrackRow.svelte';
-  import PlaylistCard from '#lib/components/spotify/PlaylistCard.svelte';
+  import PlaylistTileCard from '#lib/components/PlaylistTileCard.svelte';
   import PaginationControls from '#lib/components/spotify/PaginationControls.svelte';
   import TrackListSkeleton from '#lib/components/spotify/TrackListSkeleton.svelte';
   import PlaylistGridSkeleton from '#lib/components/spotify/PlaylistGridSkeleton.svelte';
@@ -752,12 +752,18 @@
             class="grid grid-cols-2 gap-x-4 gap-y-5 px-4 pt-2 pb-4 sm:grid-cols-3 md:grid-cols-4 md:px-7 md:pt-4 lg:grid-cols-5"
           >
             {#each filteredPlaylists as playlist (playlist.spotifyId)}
-              <PlaylistCard
-                {playlist}
+              <PlaylistTileCard
+                title={playlist.name}
+                subtitle="{playlist.trackCount} tracks{playlist.ownerName
+                  ? ` · ${playlist.ownerName}`
+                  : ''}"
+                coverUrl={playlist.imageUrl}
                 href="{PLAYLISTS_HREF}&playlist={encodeURIComponent(playlist.spotifyId)}"
                 onOpen={() => (gridScrollTop = scroller?.scrollTop ?? 0)}
-                onAddToWishlist={() => addPlaylistToWishlist(playlist)}
-                isAdding={addingPlaylistId === playlist.spotifyId}
+                onAction={() => addPlaylistToWishlist(playlist)}
+                actionAriaLabel="Add “{playlist.name}” to the wishlist"
+                actionTitle="Add to wishlist"
+                isBusy={addingPlaylistId === playlist.spotifyId}
               />
             {/each}
           </div>

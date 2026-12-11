@@ -22,11 +22,23 @@ import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
 
-/** False when the user kept their downloads, and so stayed signed in. */
-export async function signOutAndReset(allSessions = false): Promise<boolean> {
+export interface SignOutResetOptions {
+  /**
+   * Runs only after the server confirms sign-out and local stores are reset, right before
+   * soft-navigating to `/login`. Callers use this to drop module-level caches without clearing
+   * them prematurely when `/api/auth/logout` fails.
+   */
+  onBeforeNavigate?: () => void;
+}
+
+/** Asks first when music is kept on this phone; keeping it leaves the account signed in. */
+export async function signOutAndReset(
+  allSessions = false,
+  options?: SignOutResetOptions
+): Promise<{ reloaded: boolean }> {
   // Hours of downloading, perhaps minutes before a flight: never gone on one stray tap.
   const kept = downloadsStore.library.songs.size;
-  if (kept > 0 && !(await signOutPrompt.ask(kept))) return false;
+  if (kept > 0 && !(await signOutPrompt.ask(kept))) return { reloaded: false };
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
@@ -38,7 +50,7 @@ export async function signOutAndReset(allSessions = false): Promise<boolean> {
     // The server promoted a parked account. A hard reload (not `goto`) resets every module
     // singleton for the new identity — same reasoning as `switch-account.ts`.
     location.assign(APP_HOME);
-    return true;
+    return { reloaded: true };
   }
   // Drop cached user data so it can't leak into the next session — including who shared what,
   // or the next account would briefly see the previous one's "Shared by …" attribution.
@@ -49,6 +61,7 @@ export async function signOutAndReset(allSessions = false): Promise<boolean> {
   resetGrantors();
   resetFolderCovers();
   resetTrackLyrics();
+  options?.onBeforeNavigate?.();
   await goto('/login', { refreshAll: true });
-  return true;
+  return { reloaded: false };
 }
