@@ -5,6 +5,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { prefersReducedMotion } from '#lib/motion.ts';
@@ -271,7 +272,7 @@
   <StatusLine tone="error" class="px-4">{loadError}</StatusLine>
 {:else if !data}
   <div class="flex justify-center py-12">
-    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-label="Loading" />
+    <Spinner class="text-muted-foreground size-6" />
   </div>
 {:else}
   <div

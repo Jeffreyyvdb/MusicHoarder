@@ -278,7 +278,8 @@
           title="The grader trial is off"
           description="Add your OpenRouter API key in Keys and integrations to run the decision-model trial. Answers recorded so far are still shown."
           nonAdminDescription="The grader trial is turned off on this server. Answers recorded so far are still shown."
-          serverNote="Also requires JevGrading:Enabled to be turned on in server configuration."
+          serverNote="Also requires AI grading to be turned on in server configuration."
+          technicalDetails="Enable JevGrading:Enabled in your server configuration."
           actionLabel="Configure AI grading in Settings"
           settingsHref={instanceGroupHref('ai-grading')}
           settingsLocation="Keys and integrations · AI grading"

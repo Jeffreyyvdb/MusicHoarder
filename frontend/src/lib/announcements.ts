@@ -43,6 +43,13 @@ export function incomingChatAnnouncement(
   return `${incomingPeerMessages.length} new messages from ${senderTitle}`;
 }
 
+export function quoteJumpAnnouncement(senderTitle: string, message: ChatMessage): string {
+  const summary = summarizeChatMessage(message);
+  if (message.mine) return `Jumped to your message: ${summary}`;
+  const sender = senderTitle.trim() || 'sender';
+  return `Jumped to message from ${sender}: ${summary}`;
+}
+
 export type PipelineCoarseState = 'idle' | 'running' | 'paused';
 
 export function pipelineStateAnnouncement(

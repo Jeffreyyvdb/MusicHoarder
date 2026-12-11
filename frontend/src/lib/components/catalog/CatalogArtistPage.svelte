@@ -149,7 +149,8 @@
   />
 
   {#if load.state.status === 'loading'}
-    <div class="flex flex-col gap-7 pb-6 md:px-7" aria-busy="true" aria-label="Loading artist">
+    <div class="flex flex-col gap-7 pb-6 md:px-7" role="status" aria-busy="true">
+      <span class="sr-only">Loading artist</span>
       <div
         class="flex flex-col items-center gap-4 pt-2 md:flex-row md:items-end md:gap-7 md:pt-4"
         aria-hidden="true"

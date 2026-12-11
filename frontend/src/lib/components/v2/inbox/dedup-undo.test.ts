@@ -99,6 +99,9 @@ describe('toastWithUndo', () => {
   it('offers no Undo when the log could not be read before the decision', async () => {
     await toastWithUndo('Merged', 'artist-merge', null, () => {});
     expect(success.mock.calls[0][1]).not.toHaveProperty('action');
+    expect(success.mock.calls[0][1]).toEqual({
+      description: 'To undo it, use Revert in Recent cleanup actions.'
+    });
     expect(fetchLog).not.toHaveBeenCalled();
   });
 });

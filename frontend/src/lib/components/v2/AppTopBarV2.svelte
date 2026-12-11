@@ -8,6 +8,7 @@
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
@@ -43,6 +44,11 @@
 
   // Adding music is admin work: Demo and members keep search and their account only.
   const canRequest = $derived(canRequestMusic(page.data.user));
+
+  function warmSearchStores() {
+    songsStore.ensureLoaded();
+    playlistsStore.revalidate();
+  }
 </script>
 
 <!--
@@ -77,8 +83,8 @@
       size="sm"
       class="h-8 gap-1.5 rounded-full px-3"
       onclick={() => commandPalette.setOpen(true)}
-      onpointerenter={() => songsStore.ensureLoaded()}
-      onfocus={() => songsStore.ensureLoaded()}
+      onpointerenter={warmSearchStores}
+      onfocus={warmSearchStores}
       aria-label="Search everywhere"
       title="Search everywhere ({shortcutHint})"
     >
