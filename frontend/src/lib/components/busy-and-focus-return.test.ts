@@ -216,12 +216,12 @@ describe('shared busy primitives', () => {
 });
 
 describe('caller busy migrations and focus return contracts', () => {
-  it('SettingsV2 actionRow forwards disabled and busy separately', () => {
-    const source = readSrc('lib/components/v2/SettingsV2.svelte');
+  it('Settings ActionRow forwards disabled and busy separately', () => {
+    const source = readSrc('lib/components/settings/ActionRow.svelte');
 
-    expect(source).toContain('disabled={opts.disabled}');
-    expect(source).toContain('busy={opts.busy}');
-    expect(source).not.toContain('disabled={opts.disabled || opts.busy}');
+    expect(source).toContain('{disabled}');
+    expect(source).toContain('{busy}');
+    expect(source).not.toContain('disabled={disabled || busy}');
   });
 
   it('login page uses busy on async buttons and guards in-flight form submission', () => {
@@ -291,8 +291,8 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(instanceSettings).not.toContain('disabled={!changed || saving !== null}');
   });
 
-  it('SettingsV2 restores focus to the Name row when the inline editor closes', () => {
-    const source = readSrc('lib/components/v2/SettingsV2.svelte');
+  it('AccountSection restores focus to the Name row when the inline editor closes', () => {
+    const source = readSrc('lib/components/settings/AccountSection.svelte');
 
     expect(source).toContain('let nameRowRef = $state<HTMLElement | null>(null);');
     expect(source).toContain('bind:ref={nameRowRef}');
@@ -310,8 +310,8 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(source).toContain('{@render card(release, artist.name, section.title)}');
   });
 
-  it('SettingsV2 push notifications SwitchRow uses busy={pushWorking} without redundant disabled', () => {
-    const source = readSrc('lib/components/v2/SettingsV2.svelte');
+  it('AccountSection push notifications SwitchRow uses busy={pushWorking} without redundant disabled', () => {
+    const source = readSrc('lib/components/settings/AccountSection.svelte');
 
     expect(source).toContain('busy={pushWorking}');
     expect(source).not.toContain('disabled={pushWorking}');
@@ -324,22 +324,22 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(source).not.toContain('disabled={regradeBusy}');
   });
 
-  it('AccountButton uses busy={serverSubmitting} on server URL Input and Cancel Button', () => {
-    const source = readSrc('lib/components/v2/AccountButton.svelte');
+  it('ChangeServerDialogs uses busy={serverSubmitting} on server URL Input and Cancel Button', () => {
+    const source = readSrc('lib/components/v2/ChangeServerDialogs.svelte');
 
     expect(source.match(/busy=\{serverSubmitting\}/g)?.length).toBe(3);
     expect(source).not.toContain('disabled={serverSubmitting}');
     expect(source).toContain('if (serverSubmitting) return;');
   });
 
-  it('ShareWithFriendDialog uses SwitchRow for friend toggles and role="status" for loading', () => {
+  it('ShareWithFriendDialog uses SwitchRow for friend toggles and SheetStatusNotice for loading', () => {
     const source = readSrc('lib/components/file-browser/ShareWithFriendDialog.svelte');
 
     expect(source).toContain('<SwitchRow');
     expect(source).toContain('busy={busyId === friend.id}');
     expect(source).toContain('disabled={covered || viaArtist}');
-    expect(source).toContain('<div role="status"');
-    expect(source).toContain('<span class="sr-only">Loading</span>');
+    expect(source).toContain('<SheetStatusNotice');
+    expect(source).toContain('srOnlyMessage');
     expect(source).not.toContain('aria-label="Loading"');
     expect(source).not.toContain('aria-label="Saving"');
   });
