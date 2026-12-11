@@ -12,18 +12,24 @@
   import { page } from '$app/state';
   import {
     ArrowUpDown,
+    Ellipsis,
+    ExternalLink,
     FolderOpen,
     Heart,
     LayoutGrid,
     Link,
     List,
     ListPlus,
+    Mic2,
     Music2,
     Pin,
+    Play,
     Plus,
     Search,
+    Shuffle,
     X
   } from '@lucide/svelte';
+  import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
@@ -58,7 +64,13 @@
     type LibrarySort,
     type LibraryViewMode
   } from '#lib/library-feed.ts';
+  import {
+    hasPlayableLibraryTracks,
+    resolveLibraryPlayback,
+    type LibraryFeedItem
+  } from '#lib/library-playback.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -227,6 +239,83 @@
   async function createPlaylist(name: string) {
     const playlist = await playlistsStore.create(name);
     void goto(`/playlists/${playlist.id}`);
+  }
+
+  // ── quick-play & shared context menu ───────────────────────────────────────
+  function isPlayable(item: LibraryFeedItem): boolean {
+    return hasPlayableLibraryTracks(item, {
+      trackListSongs: songsStore.trackListSongs,
+      songsById: songsStore.songsById,
+      builtSongs: songsStore.builtSongs
+    });
+  }
+
+  // Play and Shuffle never pause. Play follows the collection's remembered Shuffle;
+  // Shuffle plays it shuffled (which turns that scope's shuffle on).
+  function playItem(item: LibraryFeedItem, shuffled?: boolean) {
+    const resolved = resolveLibraryPlayback(item, {
+      trackListSongs: songsStore.trackListSongs,
+      songsById: songsStore.songsById,
+      builtSongs: songsStore.builtSongs,
+      likedAtOf: (song) => songsStore.likedAtOf(song)
+    });
+    if (resolved.songs.length === 0) return;
+    void playerStore.startQueue(resolved.songs, 0, {
+      shuffle: shuffled ?? playerStore.shuffleFor(resolved.shuffleScope),
+      source: resolved.source
+    });
+  }
+
+  let menuItem = $state<LibraryFeedItem | null>(null);
+  let menuOpen = $state(false);
+  let menuPoint = $state<LongPressPoint>({ x: 0, y: 0 });
+  const menuAnchor = $derived.by(() => {
+    const { x, y } = menuPoint;
+    return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+  });
+  const menuPlayable = $derived(menuItem ? isPlayable(menuItem) : false);
+
+  // The originating row or card link so focus returns there when the menu closes.
+  let menuReturnTarget: HTMLElement | null = null;
+
+  function openMenu(item: LibraryFeedItem, point: LongPressPoint, target: HTMLElement | null) {
+    menuItem = item;
+    menuPoint = point;
+    menuReturnTarget = target;
+    menuOpen = true;
+  }
+
+  /** The row or card link under a long-press point (the hold is on its inner box). */
+  function itemLinkOf(point: LongPressPoint): HTMLElement | null {
+    const el = document.elementFromPoint(point.x, point.y);
+    return (
+      el?.closest<HTMLElement>('a[href]') ??
+      el?.closest<HTMLElement>('[data-library-item]')?.querySelector<HTMLElement>('a[href]') ??
+      null
+    );
+  }
+
+  function onItemContextMenu(e: MouseEvent, item: LibraryFeedItem) {
+    e.preventDefault();
+    const wrapper = e.currentTarget as HTMLElement;
+    const link = wrapper.querySelector<HTMLElement>('a[href]') ?? wrapper;
+    // The keyboard's Menu key (or Shift+F10) sends a contextmenu with no pointer position: open it
+    // under the originating row or card link instead of at the corner of the window.
+    if (e.clientX === 0 && e.clientY === 0) {
+      const r = link.getBoundingClientRect();
+      openMenu(item, { x: r.left + 8, y: r.top + Math.min(r.height, r.width) }, link);
+      return;
+    }
+    openMenu(item, { x: e.clientX, y: e.clientY }, link);
+  }
+
+  function openMenuFromButton(e: MouseEvent, item: LibraryFeedItem) {
+    const button = e.currentTarget as HTMLElement;
+    const rect = button.getBoundingClientRect();
+    const link =
+      button.closest<HTMLElement>('[data-library-item]')?.querySelector<HTMLElement>('a[href]') ??
+      button;
+    openMenu(item, { x: rect.left, y: rect.bottom }, link);
   }
 </script>
 
@@ -533,46 +622,119 @@
     {:else if viewMode === 'list'}
       <ul class="-mx-2 flex flex-col">
         {#each queriedPinned as item (item.id)}
-          <li>
+          {@const playable = isPlayable(item)}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <li
+            data-library-item=""
+            oncontextmenu={(e) => onItemContextMenu(e, item)}
+            class="group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors"
+          >
             <a
               href={item.href}
-              class="hover:bg-accent active:bg-accent focus-visible:ring-ring flex items-center gap-3.5 rounded-xl px-2 py-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+              class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-xl py-2 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
-              <div class="min-w-0 flex-1">
-                <p class="text-body truncate font-semibold md:text-[15px]">{item.title}</p>
-                <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-                  <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
-                    {item.subtitle}
-                  </span>
-                  {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
-                    <span
-                      class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
-                    >
-                      {item.needsReviewCount} review
+              <div
+                class="flex min-w-0 flex-1 items-center gap-3.5"
+                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+              >
+                {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
+                <div class="min-w-0 flex-1">
+                  <p class="text-body truncate font-semibold md:text-[15px]">{item.title}</p>
+                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                    <span class="text-footnote text-muted-foreground truncate md:text-[13px]">
+                      {item.subtitle}
                     </span>
-                  {/if}
+                    {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                      <span
+                        class="bg-warning/15 text-warning-text text-caption-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold tabular-nums"
+                      >
+                        {item.needsReviewCount} review
+                      </span>
+                    {/if}
+                  </div>
                 </div>
               </div>
             </a>
+            {#if playable}
+              <button
+                type="button"
+                aria-label={`Play ${item.title}`}
+                onclick={() => playItem(item)}
+                class="focus-visible:ring-ring absolute top-2 left-2 z-10 grid size-14 place-items-center rounded-[6px] bg-black/55 text-white opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:hidden"
+              >
+                <span
+                  class="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full shadow-md"
+                >
+                  <Play class="size-3.5 translate-x-px" fill="currentColor" aria-hidden="true" />
+                </span>
+              </button>
+            {/if}
+            <button
+              type="button"
+              aria-label={`More actions for ${item.title}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen && menuItem?.id === item.id}
+              onclick={(e) => openMenuFromButton(e, item)}
+              class="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring relative z-10 mr-1 grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              <Ellipsis class="size-4" aria-hidden="true" />
+            </button>
           </li>
         {/each}
 
         {#each queriedItems as item (item.id)}
-          <li>
+          {@const playable = isPlayable(item)}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <li
+            data-library-item=""
+            oncontextmenu={(e) => onItemContextMenu(e, item)}
+            class="group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors"
+          >
             <a
               href={item.href}
-              class="hover:bg-accent active:bg-accent focus-visible:ring-ring flex items-center gap-3.5 rounded-xl px-2 py-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+              class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-xl py-2 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              {@render collectionArt(item, 'list')}
-              <div class="min-w-0 flex-1">
-                <p class="text-body truncate font-medium md:text-[15px]">{item.title}</p>
-                <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
-                  {item.subtitle}
-                </p>
+              <div
+                class="flex min-w-0 flex-1 items-center gap-3.5"
+                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+              >
+                {@render collectionArt(item, 'list')}
+                <div class="min-w-0 flex-1">
+                  <p class="text-body truncate font-medium md:text-[15px]">{item.title}</p>
+                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[13px]">
+                    {item.subtitle}
+                  </p>
+                </div>
               </div>
             </a>
+            {#if playable}
+              <button
+                type="button"
+                aria-label={`Play ${item.title}`}
+                onclick={() => playItem(item)}
+                class={cn(
+                  'focus-visible:ring-ring absolute top-2 left-2 z-10 grid size-14 place-items-center bg-black/55 text-white opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:hidden',
+                  item.kind === 'artist' ? 'rounded-full' : 'rounded-[6px]'
+                )}
+              >
+                <span
+                  class="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full shadow-md"
+                >
+                  <Play class="size-3.5 translate-x-px" fill="currentColor" aria-hidden="true" />
+                </span>
+              </button>
+            {/if}
+            <button
+              type="button"
+              aria-label={`More actions for ${item.title}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen && menuItem?.id === item.id}
+              onclick={(e) => openMenuFromButton(e, item)}
+              class="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring relative z-10 mr-1 grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              <Ellipsis class="size-4" aria-hidden="true" />
+            </button>
           </li>
         {/each}
       </ul>
@@ -581,50 +743,145 @@
         class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
       >
         {#each queriedPinned as item (item.id)}
-          <a
-            href={item.href}
-            class="group focus-visible:ring-ring flex flex-col gap-2 rounded-xl p-1 transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
+          {@const playable = isPlayable(item)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div
+            data-library-item=""
+            oncontextmenu={(e) => onItemContextMenu(e, item)}
+            class="group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5"
           >
-            <div class="relative">
-              {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
-              {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
-                <span
-                  class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
-                >
-                  {item.needsReviewCount} review
-                </span>
-              {/if}
-            </div>
-            <div class="min-w-0 px-0.5">
-              <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
-              <p
-                class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
+            <a
+              href={item.href}
+              class="focus-visible:ring-ring flex flex-col rounded-xl after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            >
+              <div
+                class="flex flex-col gap-2"
+                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
               >
-                <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
-                <span class="truncate">{item.subtitle}</span>
-              </p>
-            </div>
-          </a>
+                <div class="relative">
+                  {@render pinnedArt(item, 'aspect-square w-full', 'size-12', 'rounded-[8px]')}
+                  {#if item.kind === 'pinned-local' && item.needsReviewCount > 0}
+                    <span
+                      class="bg-warning text-caption-2 absolute right-2 bottom-2 inline-flex items-center rounded-full px-2 py-0.5 font-semibold text-black tabular-nums shadow-sm"
+                    >
+                      {item.needsReviewCount} review
+                    </span>
+                  {/if}
+                </div>
+                <div class="min-w-0 px-0.5">
+                  <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+                  <p
+                    class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[12px]"
+                  >
+                    <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                    <span class="truncate">{item.subtitle}</span>
+                  </p>
+                </div>
+              </div>
+            </a>
+            {#if playable}
+              <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
+                <button
+                  type="button"
+                  aria-label={`Play ${item.title}`}
+                  onclick={() => playItem(item)}
+                  class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
+                >
+                  <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
+                </button>
+              </div>
+            {/if}
+          </div>
         {/each}
 
         {#each queriedItems as item (item.id)}
-          <a
-            href={item.href}
-            class="group focus-visible:ring-ring flex flex-col gap-2 rounded-xl p-1 transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]"
+          {@const playable = isPlayable(item)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div
+            data-library-item=""
+            oncontextmenu={(e) => onItemContextMenu(e, item)}
+            class="group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5"
           >
-            {@render collectionArt(item, 'grid')}
-            <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
-              <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
-              <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
-                {item.subtitle}
-              </p>
-            </div>
-          </a>
+            <a
+              href={item.href}
+              class="focus-visible:ring-ring flex flex-col rounded-xl after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            >
+              <div
+                class="flex flex-col gap-2"
+                use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+              >
+                {@render collectionArt(item, 'grid')}
+                <div class={cn('min-w-0 px-0.5', item.kind === 'artist' && 'text-center')}>
+                  <p class="text-subheadline truncate font-semibold md:text-[13px]">{item.title}</p>
+                  <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[12px]">
+                    {item.subtitle}
+                  </p>
+                </div>
+              </div>
+            </a>
+            {#if playable}
+              <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
+                <button
+                  type="button"
+                  aria-label={`Play ${item.title}`}
+                  onclick={() => playItem(item)}
+                  class="bg-primary text-primary-foreground focus-visible:ring-ring pointer-events-auto absolute right-2 bottom-2 z-10 grid size-9 translate-y-1 place-items-center rounded-full opacity-0 shadow-md transition-[opacity,transform] duration-150 ease-out group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden pointer-coarse:hidden"
+                >
+                  <Play class="size-4 translate-x-px" fill="currentColor" aria-hidden="true" />
+                </button>
+              </div>
+            {/if}
+          </div>
         {/each}
       </div>
     {/if}
   </div>
 </ScrollArea>
+
+<DropdownMenu.Root bind:open={menuOpen}>
+  <!-- Anchored to pointer, long-press, focus target, or overflow button; never a tap target. -->
+  <DropdownMenu.Trigger>
+    {#snippet child({ props })}
+      <span {...props} tabindex="-1" aria-hidden="true" class="sr-only"></span>
+    {/snippet}
+  </DropdownMenu.Trigger>
+  <DropdownMenu.Content
+    customAnchor={menuAnchor}
+    side="bottom"
+    align="start"
+    class="w-60 pointer-coarse:w-72"
+    onCloseAutoFocus={(e) => {
+      if (!menuReturnTarget?.isConnected) return;
+      e.preventDefault();
+      menuReturnTarget.focus({ preventScroll: true });
+    }}
+  >
+    {#if menuItem}
+      {@const item = menuItem}
+      <DropdownMenu.Label class="truncate">{item.title}</DropdownMenu.Label>
+      <DropdownMenu.Group>
+        <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item)}>
+          <Play /> Play
+        </DropdownMenu.Item>
+        <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item, true)}>
+          <Shuffle /> Shuffle
+        </DropdownMenu.Item>
+      </DropdownMenu.Group>
+      <DropdownMenu.Separator />
+      {#if item.kind === 'album'}
+        <DropdownMenu.Item
+          onSelect={() => void goto(`/library?artist=${encodeURIComponent(item.album.artist)}`)}
+        >
+          <Mic2 /> Go to artist
+        </DropdownMenu.Item>
+      {:else}
+        <DropdownMenu.Item onSelect={() => void goto(item.href)}>
+          <ExternalLink /> Open
+        </DropdownMenu.Item>
+      {/if}
+    {/if}
+  </DropdownMenu.Content>
+</DropdownMenu.Root>
 
 <PlaylistNameSheet
   bind:open={newPlaylistOpen}

@@ -17,6 +17,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { cn } from '#lib/utils.ts';
   import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { albumTileAccessibleName, badgeFor } from './album-tile-a11y.ts';
 
   // Safe to server-render: everything interactive is opt-in and browser-only — the menu is off
   // unless asked for, and the long-press action and the menu's DOM only exist in the browser.
@@ -57,31 +58,6 @@
   // Two columns on a phone (the Apple Music grid), three to six from md as the window widens.
   const GRID_CLASS =
     'grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-4 md:gap-x-5 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6';
-
-  /**
-   * Corner mark for an album whose link status needs attention, or null for none. Only the
-   * exceptions are marked — a disputed match, an album on no provider — so the normal state
-   * (linked, or still being checked) carries no dot: a dot on every cover said nothing. Kept as a
-   * `kind` rather than a colour class so the template can tell the two apart by shape too, not
-   * just hue — a `title` alone never reaches a touch tap, and colour alone doesn't survive
-   * Increase Contrast or colour-blindness. The album page's status row still shows the full
-   * link state, "Linked · Spotify, MusicBrainz" included.
-   */
-  type Badge = { kind: 'wrong' | 'localOnly'; label: string };
-  function badgeFor(album: AlbumSummary): Badge | null {
-    // Canonical link-status is keyed by album name (artist+title), not the folder-based album.key —
-    // cards split across releases share the same name-based status badge.
-    const info = statuses?.get(`${album.artist.toLowerCase()}::${album.title.toLowerCase()}`);
-    if (!info) return null;
-    // A confirmed mis-match dominates the badge regardless of link state.
-    if (info.verdict === 'Wrong') {
-      return { kind: 'wrong', label: 'Likely wrong album — AI flagged the match' };
-    }
-    if (info.status === 'localOnly') {
-      return { kind: 'localOnly', label: 'Local only — not on any provider' };
-    }
-    return null;
-  }
 
   // Play and Shuffle never pause — not even when the album's first track is the one playing. Play
   // follows the album's remembered Shuffle; the menu's Shuffle plays it shuffled, which turns that on.
@@ -265,7 +241,7 @@
 {/snippet}
 
 {#snippet tile(album: AlbumSummary, shelf: boolean, filled: boolean, deferred: boolean)}
-  {@const badge = filled ? badgeFor(album) : null}
+  {@const badge = badgeFor(album, statuses)}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     data-album-tile=""
@@ -281,7 +257,7 @@
   >
     <a
       href={hrefFor(album)}
-      aria-label={`Open album ${album.title} by ${album.artist}`}
+      aria-label={albumTileAccessibleName(album, badge)}
       class="focus-visible:ring-ring flex flex-col rounded-lg after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
     >
       {#if !filled}
@@ -318,8 +294,7 @@
             />
             {#if badge}
               <span
-                role="img"
-                aria-label={badge.label}
+                aria-hidden="true"
                 title={badge.label}
                 class={cn(
                   'absolute top-1.5 left-1.5 grid size-2.5 place-items-center rounded-full ring-2 ring-black/35',
