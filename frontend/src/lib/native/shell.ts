@@ -50,6 +50,23 @@ export function canChangeServer(): boolean {
 }
 
 /**
+ * Whether this build's `ShellServer` plugin supports `setServer`, which verifies a new server
+ * before switching to it instead of clearing the saved server first.
+ */
+export function canSetServer(): boolean {
+  return hasMethod('ShellServer', 'setServer');
+}
+
+/**
+ * Verify and switch to `url` through `ShellServer.setServer`. On success the app rebuilds its web
+ * view for the new server; on failure the native rejection (`invalid`, `unreachable`,
+ * `not_musichoarder`, `local_network`) propagates unchanged while playback and widgets stay intact.
+ */
+export async function setServer(url: string): Promise<void> {
+  await nativePlugin('ShellServer')?.call('setServer', { url });
+}
+
+/**
  * Forget the server this app loads and show its bundled page, which asks for another. The app
  * rebuilds its web view, so nothing after this call runs; the account stays signed in on the
  * server it leaves, for when the user comes back to it.

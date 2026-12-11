@@ -18,6 +18,7 @@
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Self from './DirectoryTreeRow.svelte';
   import SourceFileRow from './SourceFileRow.svelte';
 
@@ -245,9 +246,11 @@
     {#if hasMenu}
       <div class="flex shrink-0 items-center md:hidden">
         {#if isEnriching}
-          <Loader2 class="text-primary size-4 animate-spin" aria-label={enrichLabel} />
+          <Spinner class="text-primary" aria-label={enrichLabel} />
         {:else if enrichState === 'error'}
-          <AlertCircle class="text-destructive-text size-4" aria-label={enrichLabel} />
+          <AlertCircle class="text-destructive-text size-4" aria-hidden="true" /><span
+            class="sr-only">{enrichLabel}</span
+          >
         {/if}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>

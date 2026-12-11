@@ -243,21 +243,8 @@
       onended={() => (videoEnded = true)}
       onerror={onVideoError}
     ></video>
-    <!-- Gradient scrim (no backdrop blur — it would mush the video) for text legibility: heavier
-         at the top and bottom where the chrome/transport text lives, lighter mid-frame. -->
-    <div class="absolute inset-0 bg-linear-to-b from-black/75 via-black/45 to-black/85"></div>
+    <!-- Shared gradient scrim (no backdrop blur — it would mush the video) pinned to the
+         same contrast floor tokens as .np-dim in app.css. -->
+    <div class="mh-video-scrim pointer-events-none absolute inset-0" aria-hidden="true"></div>
   </div>
 {/if}
-
-<style>
-  .np-dim {
-    background: rgb(0 0 0 / var(--np-dim, 0.6));
-  }
-  /* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:
-     deepen the dim rather than blurring more. */
-  @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
-    .np-dim {
-      background: rgb(0 0 0 / max(var(--np-dim, 0.6), 0.8));
-    }
-  }
-</style>

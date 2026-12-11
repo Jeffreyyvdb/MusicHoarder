@@ -7,11 +7,13 @@ import {
 
 describe('commandPaletteLabel', () => {
   it('includes the catalog when the viewer can search it', () => {
-    expect(commandPaletteLabel(true)).toBe('Search tracks, albums, artists, pages, or catalog');
+    expect(commandPaletteLabel(true)).toBe(
+      'Search playlists, tracks, albums, artists, pages, or catalog'
+    );
   });
 
   it('omits the catalog when the viewer cannot search it', () => {
-    expect(commandPaletteLabel(false)).toBe('Search tracks, albums, artists, or pages');
+    expect(commandPaletteLabel(false)).toBe('Search playlists, tracks, albums, artists, or pages');
   });
 });
 

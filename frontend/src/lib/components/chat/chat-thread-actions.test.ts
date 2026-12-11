@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '#lib/api-client.ts';
-import { createChatThreadActions } from './chat-thread-actions.ts';
+import {
+  createChatThreadActions,
+  createShowMessage,
+  type ChatMessageTarget
+} from './chat-thread-actions.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -190,5 +194,225 @@ describe('createChatThreadActions', () => {
 
     expect(toastError).not.toHaveBeenCalled();
     expect(sending).toBe(true);
+  });
+});
+
+function makeTarget() {
+  return {
+    scrollIntoView: vi.fn<ChatMessageTarget['scrollIntoView']>(),
+    focus: vi.fn<ChatMessageTarget['focus']>()
+  };
+}
+
+describe('createShowMessage', () => {
+  it('scrolls into view, focuses with preventScroll, announces politely, and pulses highlight when target is present', async () => {
+    const target = makeTarget();
+    const announce = vi.fn();
+    const toastError = vi.fn();
+    let highlightId: number | null = null;
+    const clearCallbacks: (() => void)[] = [];
+
+    const showMessage = createShowMessage({
+      getConversationId: () => 'conv-a',
+      getMessages: () => [
+        { ...makeMessage(1, 'conv-a', 'Check out this album'), mine: false },
+        makeMessage(2, 'conv-a', 'Listening now!')
+      ],
+      getHasMore: () => false,
+      getTitle: () => 'Alex',
+      loadOlder: vi.fn(),
+      waitTick: async () => {},
+      getTargetElement: (id) => (id === 1 ? target : null),
+      prefersReducedMotion: () => false,
+      getHighlightId: () => highlightId,
+      setHighlightId: (next) => {
+        highlightId = next;
+      },
+      toastError,
+      announce,
+      scheduleClearHighlight: (cb) => {
+        clearCallbacks.push(cb);
+      }
+    });
+
+    await showMessage(1);
+
+    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(announce).toHaveBeenCalledWith('Jumped to message from Alex: Check out this album', {
+      politeness: 'polite',
+      channel: 'chat-quote-jump'
+    });
+    expect(toastError).not.toHaveBeenCalled();
+    expect(highlightId).toBe(1);
+
+    expect(clearCallbacks).toHaveLength(1);
+    clearCallbacks[0]();
+    expect(highlightId).toBeNull();
+  });
+
+  it('announces assertively alongside toast.error and does not move focus when target is missing', async () => {
+    const target = makeTarget();
+    const announce = vi.fn();
+    const toastError = vi.fn();
+    let highlightId: number | null = null;
+
+    const showMessage = createShowMessage({
+      getConversationId: () => 'conv-a',
+      getMessages: () => [makeMessage(2, 'conv-a', 'Latest message')],
+      getHasMore: () => false,
+      getTitle: () => 'Alex',
+      loadOlder: vi.fn(),
+      waitTick: async () => {},
+      getTargetElement: () => null,
+      prefersReducedMotion: () => true,
+      getHighlightId: () => highlightId,
+      setHighlightId: (next) => {
+        highlightId = next;
+      },
+      toastError,
+      announce
+    });
+
+    await showMessage(999);
+
+    expect(target.focus).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith('That message is no longer here.');
+    expect(announce).toHaveBeenCalledWith('That message is no longer here.', {
+      politeness: 'assertive',
+      channel: 'chat-quote-jump'
+    });
+    expect(highlightId).toBeNull();
+  });
+
+  it('cancels pagination, focus, and announcement when switching threads mid-jump', async () => {
+    let conversationId = 'conv-a';
+    let messages: ChatMessage[] = [makeMessage(10, 'conv-a', 'Latest')];
+    let hasMore = true;
+    const target = makeTarget();
+    const announce = vi.fn();
+    const toastError = vi.fn();
+    let highlightId: number | null = null;
+    const loadOlderReq = deferred<undefined>();
+
+    const showMessage = createShowMessage({
+      getConversationId: () => conversationId,
+      getMessages: () => messages,
+      getHasMore: () => hasMore,
+      getTitle: () => 'Alex',
+      loadOlder: async () => {
+        await loadOlderReq.promise;
+        messages = [makeMessage(5, 'conv-a', 'Older'), ...messages];
+        hasMore = false;
+      },
+      waitTick: async () => {},
+      getTargetElement: (id) => (messages.some((m) => m.id === id) ? target : null),
+      prefersReducedMotion: () => false,
+      getHighlightId: () => highlightId,
+      setHighlightId: (next) => {
+        highlightId = next;
+      },
+      toastError,
+      announce
+    });
+
+    const jumpPromise = showMessage(5);
+    conversationId = 'conv-b';
+    loadOlderReq.resolve(undefined);
+    await jumpPromise;
+
+    expect(target.scrollIntoView).not.toHaveBeenCalled();
+    expect(target.focus).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(highlightId).toBeNull();
+  });
+
+  it('cancels an older rapid jump so only the latest quote jump focuses and announces', async () => {
+    let messages: ChatMessage[] = [makeMessage(10, 'conv-a', 'Latest')];
+    let hasMore = true;
+    let loadingOlder = false;
+    const targets = new Map<number, ReturnType<typeof makeTarget>>([
+      [3, makeTarget()],
+      [5, makeTarget()]
+    ]);
+    const announce = vi.fn();
+    const toastError = vi.fn();
+    let highlightId: number | null = null;
+    const firstPage = deferred<{ messages: ChatMessage[]; hasMore: boolean }>();
+
+    const actions = createChatThreadActions({
+      getConversationId: () => 'conv-a',
+      getMessages: () => messages,
+      setMessages: (next) => {
+        messages = next;
+      },
+      setHasMore: (next) => {
+        hasMore = next;
+      },
+      isLoadingOlder: () => loadingOlder,
+      setLoadingOlder: (next) => {
+        loadingOlder = next;
+      },
+      isSending: () => false,
+      setSending: vi.fn(),
+      getText: () => '',
+      setText: vi.fn(),
+      getReplyTo: () => null,
+      setReplyTo: vi.fn(),
+      getScroller: () => null,
+      fetchMessages: () => firstPage.promise,
+      sendMessage: vi.fn(),
+      refreshConversations: vi.fn(),
+      scrollToBottom: vi.fn(),
+      toastError,
+      waitTick: async () => {}
+    });
+
+    const showMessage = createShowMessage({
+      getConversationId: () => 'conv-a',
+      getMessages: () => messages,
+      getHasMore: () => hasMore,
+      getTitle: () => 'Alex',
+      loadOlder: () => actions.loadOlder(),
+      waitTick: async () => {},
+      getTargetElement: (id) =>
+        messages.some((m) => m.id === id) ? (targets.get(id) ?? null) : null,
+      prefersReducedMotion: () => true,
+      getHighlightId: () => highlightId,
+      setHighlightId: (next) => {
+        highlightId = next;
+      },
+      toastError,
+      announce
+    });
+
+    const firstJump = showMessage(3);
+    const secondJump = showMessage(5);
+
+    firstPage.resolve({
+      messages: [
+        { ...makeMessage(3, 'conv-a', 'First quoted'), mine: false },
+        { ...makeMessage(5, 'conv-a', 'Second quoted'), mine: true }
+      ],
+      hasMore: false
+    });
+
+    await Promise.all([firstJump, secondJump]);
+
+    expect(targets.get(3)?.focus).not.toHaveBeenCalled();
+    expect(targets.get(3)?.scrollIntoView).not.toHaveBeenCalled();
+    expect(targets.get(5)?.scrollIntoView).toHaveBeenCalledWith({
+      block: 'center',
+      behavior: 'auto'
+    });
+    expect(targets.get(5)?.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('Jumped to your message: Second quoted', {
+      politeness: 'polite',
+      channel: 'chat-quote-jump'
+    });
+    expect(toastError).not.toHaveBeenCalled();
+    expect(highlightId).toBe(5);
   });
 });
