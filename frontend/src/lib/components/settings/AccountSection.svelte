@@ -21,7 +21,7 @@
     passkeyUnlockPhrase,
     type PasskeyPlatform
   } from '#lib/components/settings/passkey-copy.ts';
-  import { avatar } from '#lib/components/v2/AccountPanel.svelte';
+  import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
