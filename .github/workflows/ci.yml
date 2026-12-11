@@ -315,6 +315,9 @@ jobs:
         with:
           working-directory: perf
 
+      - name: Lint and format check
+        run: bun run lint
+
       - name: Type check
         run: bun run check
 

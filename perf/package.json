@@ -5,11 +5,15 @@
   "scripts": {
     "perf": "bun src/cli.ts",
     "check": "tsc --noEmit",
+    "lint": "oxfmt --check && oxlint",
+    "format": "oxfmt",
     "test": "bun test src",
     "prepare": "bash ../scripts/install-git-hooks.sh || true"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "playwright-core": "^1.65.2",
     "typescript": "^7.0.2"
   }
