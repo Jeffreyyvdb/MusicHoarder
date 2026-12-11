@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
   import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import { Loader2 } from '@lucide/svelte';
@@ -19,15 +21,26 @@
   import {
     canRemove,
     changesFor,
+    dirtyGroupsFor,
     groupSettings,
     initialDrafts,
     isEditable,
     labelOf,
     problemsFor,
     splitErrors,
+    unsavedChangesLabel,
     type Draft,
     type SettingsGroup
   } from '#lib/components/settings/instance-settings.ts';
+
+  type Props = {
+    /** Whether the Keys and integrations pane is currently visible. */
+    active?: boolean;
+    /** Bound by the parent to show an unsaved indicator and guard leaving /settings. */
+    dirty?: boolean;
+  };
+
+  let { active = true, dirty = $bindable(false) }: Props = $props();
 
   /**
    * Keys and integrations an admin can set here instead of in the server's environment. The
@@ -46,6 +59,7 @@
   let loadError = $state<string | null>(null);
   let drafts = $state<Record<string, Draft>>({});
   let saving = $state<string | null>(null);
+  let savingAll = $state(false);
   let outcomes = $state<Record<string, Outcome>>({});
   let highlightedGroup = $state<string | null>(null);
   let lastScrolledGroup: string | null = null;
@@ -54,6 +68,11 @@
   const targetGroup = $derived(page.url.searchParams.get('group'));
 
   $effect(() => {
+    if (!active) {
+      lastScrolledGroup = null;
+      highlightedGroup = null;
+      return;
+    }
     const target = targetGroup;
     if (!target || groups.length === 0) return;
     if (lastScrolledGroup === target) return;
@@ -83,6 +102,16 @@
   });
 
   const problemKeys = $derived(new Set(data?.problems.flatMap((p) => p.keys)));
+  const isSaving = $derived(saving !== null || savingAll);
+  const allChanges = $derived(data ? changesFor(data.settings, drafts, problemKeys) : {});
+  const dirtyGroups = $derived(dirtyGroupsFor(groups, drafts, problemKeys));
+  const changeCount = $derived(Object.keys(allChanges).length);
+  const hasChanges = $derived(changeCount > 0);
+  const unsavedSummary = $derived(unsavedChangesLabel(changeCount, dirtyGroups.length));
+
+  $effect(() => {
+    dirty = hasChanges;
+  });
 
   /** After a save only that group's fields start over: another group's unsaved edits stay. */
   function take(next: InstanceSettings, saved?: SettingsGroup) {
@@ -126,9 +155,9 @@
     if (outcomes[group.id]) delete outcomes[group.id];
   }
 
-  async function save(group: SettingsGroup) {
+  async function saveGroup(group: SettingsGroup) {
     const values = changesFor(group.settings, drafts, problemKeys);
-    if (saving || Object.keys(values).length === 0) return;
+    if (Object.keys(values).length === 0) return;
     saving = group.id;
     try {
       const result = await saveInstanceSettings(values);
@@ -146,9 +175,41 @@
         general: [err instanceof Error ? err.message : 'Could not save.'],
         byKey: {}
       };
+    }
+  }
+
+  async function save(group: SettingsGroup) {
+    const values = changesFor(group.settings, drafts, problemKeys);
+    if (isSaving || Object.keys(values).length === 0) return;
+    try {
+      await saveGroup(group);
     } finally {
       saving = null;
     }
+  }
+
+  async function saveAll() {
+    if (isSaving || !data) return;
+    const pendingIds = dirtyGroups.map((g) => g.id);
+    if (pendingIds.length === 0) return;
+    savingAll = true;
+    try {
+      for (const groupId of pendingIds) {
+        const currentGroup = groups.find((g) => g.id === groupId);
+        if (!currentGroup) continue;
+        await saveGroup(currentGroup);
+      }
+    } finally {
+      saving = null;
+      savingAll = false;
+    }
+  }
+
+  /** Reverts all unsaved edits and staged removals back to the last loaded server state. */
+  export function discardAll() {
+    if (!data || isSaving) return;
+    drafts = initialDrafts(data.settings);
+    outcomes = {};
   }
 
   const fieldId = (key: string) => `instance-${key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
@@ -188,7 +249,7 @@
   {#snippet remove()}
     <Button
       type="button"
-      disabled={saving === group.id}
+      disabled={isSaving}
       variant="gray"
       class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
       aria-label={draft.clear
@@ -221,7 +282,7 @@
           <div class="flex items-center gap-2">
             <Input
               {id}
-              disabled={saving === group.id || draft.clear}
+              disabled={isSaving || draft.clear}
               type="password"
               autocomplete="off"
               autocapitalize="off"
@@ -256,7 +317,7 @@
           <div class="flex items-center gap-2">
             <Input
               {id}
-              disabled={saving === group.id || draft.clear}
+              disabled={isSaving || draft.clear}
               type="text"
               inputmode={inputMode(s)}
               autocomplete="off"
@@ -350,7 +411,7 @@
           aria-label="Save {group.title}"
         >
           <span
-            class="text-body md:text-sm {changed && saving === null
+            class="text-body md:text-sm {changed && !isSaving
               ? 'text-primary'
               : 'text-muted-foreground-dim'}">Save</span
           >
@@ -363,4 +424,37 @@
       {/if}
     </GroupedList.Section>
   {/each}
+
+  {#if hasChanges}
+    <div
+      role="region"
+      aria-label="Unsaved changes"
+      data-slot="instance-sticky-save-bar"
+      class="border-separator bg-card/95 sticky bottom-[calc(var(--mh-content-pad,0px)+0.75rem)] z-20 mx-4 rounded-xl border px-4 py-3 shadow-sm backdrop-blur-md motion-reduce:transition-none md:mx-0"
+      {@attach glassSurface(barGlass)}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-subheadline text-foreground md:text-sm" aria-live="polite">
+          {unsavedSummary}
+        </p>
+        <div class="flex items-center gap-2">
+          <Button type="button" variant="gray" disabled={isSaving} onclick={discardAll}>
+            Discard
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            busy={savingAll}
+            disabled={isSaving && !savingAll}
+            onclick={() => void saveAll()}
+          >
+            {#if savingAll}
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+            {/if}
+            Save all
+          </Button>
+        </div>
+      </div>
+    </div>
+  {/if}
 {/if}

@@ -75,6 +75,7 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import { poll } from '#lib/poll.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -140,7 +141,7 @@
   } from '#lib/api-client.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
-  import { wishlistFilterAnnouncement } from '#lib/announcements.ts';
+  import { wishlistFilterAnnouncement, wishlistLoadMoreAnnouncement } from '#lib/announcements.ts';
   import {
     isWishlistDownloadDisabled,
     retryFailedSummary,
@@ -194,6 +195,37 @@
   let loadingMoreAlbumFill = $state(false);
   let loadMoreUserError = $state<string | null>(null);
   let loadMoreAlbumFillError = $state<string | null>(null);
+  let userLoadMoreRef = $state<HTMLElement | null>(null);
+  let albumFillLoadMoreRef = $state<HTMLElement | null>(null);
+  let requestedHeadingRef = $state<HTMLHeadingElement | null>(null);
+  let albumFillToggleRef = $state<HTMLElement | null>(null);
+  let requestedListRef = $state<HTMLUListElement | null>(null);
+  let albumFillListRef = $state<HTMLUListElement | null>(null);
+
+  function isFocusedInside(el: HTMLElement | null): boolean {
+    if (typeof document === 'undefined' || !el) return false;
+    const active = document.activeElement;
+    return active instanceof Node && (active === el || el.contains(active));
+  }
+
+  async function focusAfterFinalPageUnmount(
+    source: WishlistPageSource,
+    firstNewItemId: number | null
+  ): Promise<void> {
+    await tick();
+    if (firstNewItemId != null) {
+      const listEl = source === 'user' ? requestedListRef : albumFillListRef;
+      const itemEl = listEl?.querySelector<HTMLElement>(
+        `li[data-wishlist-item-id="${firstNewItemId}"]`
+      );
+      if (itemEl) {
+        itemEl.focus();
+        return;
+      }
+    }
+    const fallback = source === 'user' ? requestedHeadingRef : albumFillToggleRef;
+    fallback?.focus();
+  }
   let statusFilter = $state<Filter>('All');
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -395,6 +427,16 @@
       }
     },
     onAppendPage: (source, nextItems, nextTotal, nextFailedCount) => {
+      const previousItems = source === 'user' ? items : albumFillItems;
+      const previousIds = new Set(previousItems.map((i) => i.id));
+      const appendedVisible = nextItems.filter(
+        (i) => !previousIds.has(i.id) && !pendingRemoval.has(i.id)
+      );
+      const nextVisibleCount = nextItems.filter((i) => !pendingRemoval.has(i.id)).length;
+      const nextVisibleTotal = Math.max(0, nextTotal - (nextItems.length - nextVisibleCount));
+      const loadMoreButton = source === 'user' ? userLoadMoreRef : albumFillLoadMoreRef;
+      const shouldMoveFocus = nextItems.length >= nextTotal && isFocusedInside(loadMoreButton);
+
       if (source === 'user') {
         items = nextItems;
         total = nextTotal;
@@ -403,12 +445,29 @@
         albumFillItems = nextItems;
         albumFillTotal = nextTotal;
       }
+
+      liveAnnouncer.announce(
+        wishlistLoadMoreAnnouncement(appendedVisible.length, nextVisibleCount, nextVisibleTotal),
+        {
+          politeness: 'polite',
+          channel: source === 'user' ? 'wishlist-load-more-user' : 'wishlist-load-more-albumfill'
+        }
+      );
+
+      if (shouldMoveFocus) {
+        void focusAfterFinalPageUnmount(source, appendedVisible[0]?.id ?? null);
+      }
     },
-    onErrorAnnounce: (message) => {
-      if (errorIsPermission) {
+    onErrorAnnounce: (message, source) => {
+      if (source != null || errorIsPermission) {
         liveAnnouncer.announce(message, {
           politeness: 'assertive',
-          channel: 'wishlist-error'
+          channel:
+            source === 'user'
+              ? 'wishlist-load-more-error-user'
+              : source === 'albumfill'
+                ? 'wishlist-load-more-error-albumfill'
+                : 'wishlist-error'
         });
       }
     }
@@ -747,6 +806,13 @@
   rowError: string | null
 )}
   <GroupedList.Row
+    bind:ref={
+      () => (source === 'user' ? userLoadMoreRef : albumFillLoadMoreRef),
+      (el) => {
+        if (source === 'user') userLoadMoreRef = el;
+        else albumFillLoadMoreRef = el;
+      }
+    }
     class="md:px-7"
     onclick={() => wishlistLoader.loadMore(source)}
     {busy}
@@ -766,7 +832,7 @@
       {/if}
     </span>
     {#if rowError}
-      <span role="alert" class="text-footnote text-destructive-text mt-0.5 md:text-xs">
+      <span class="text-footnote text-destructive-text mt-0.5 md:text-xs">
         {rowError} — Try again
       </span>
     {/if}
@@ -984,8 +1050,17 @@
       {#if visibleItems.length > 0}
         <!-- No count: the subtitle already says how many. On a phone it is the first thing
              under the chips, so it sits close under them. -->
-        {@render sectionHeader('Requested', undefined, compact)}
-        <ul aria-label="Requested tracks">
+        <h2
+          bind:this={requestedHeadingRef}
+          tabindex="-1"
+          class={cn(
+            'text-headline focus-visible:ring-ring flex items-baseline gap-2 px-4 pb-1 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:px-7 md:pt-5 md:text-sm md:font-semibold',
+            compact ? 'pt-3' : 'pt-6'
+          )}
+        >
+          Requested
+        </h2>
+        <ul bind:this={requestedListRef} aria-label="Requested tracks">
           {#each visibleItems as item (item.id)}
             {@render itemRow(item)}
           {/each}
@@ -1009,6 +1084,7 @@
              dwarf the list you curated, and it pages separately for the same reason. -->
         <div class="mt-4">
           <GroupedList.Row
+            bind:ref={albumFillToggleRef}
             class="md:px-7"
             onclick={() => (albumFillOpen = !albumFillOpen)}
             aria-expanded={albumFillOpen}
@@ -1026,7 +1102,7 @@
             {/snippet}
           </GroupedList.Row>
           {#if albumFillOpen}
-            <ul aria-label="Album fill">
+            <ul bind:this={albumFillListRef} aria-label="Album fill">
               {#each visibleAlbumFill as item (item.id)}
                 {@render itemRow(item)}
               {/each}
@@ -1252,7 +1328,11 @@
   {@const failed = item.status === 'Failed' || item.status === 'NotFound'}
   {@const songId = item.downloadedSongId}
   {@const busy = busyItems.has(item.id)}
-  <li class="group/item md:hover:bg-accent relative flex items-center gap-3 pl-4 md:px-7">
+  <li
+    data-wishlist-item-id={item.id}
+    tabindex="-1"
+    class="group/item md:hover:bg-accent focus-visible:ring-ring relative flex items-center gap-3 pl-4 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:px-7"
+  >
     <div
       class="bg-muted mt-2.5 size-11 shrink-0 self-start overflow-hidden rounded-sm md:mt-0 md:size-10 md:self-center"
     >

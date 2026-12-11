@@ -188,14 +188,27 @@ const SCENARIOS = [
     surfaces: [{ name: 'mini-player-compact', selector: '[aria-label="Now playing"]' }]
   },
   {
+    name: 'desktop-restore-pill',
+    path: '/tracks',
+    size: DESKTOP,
+    steps: async (page) => {
+      await play(page);
+      await page
+        .locator('[data-mh-mini="wide"]')
+        .getByRole('button', { name: 'Hide player' })
+        .click();
+      await page.waitForTimeout(1200);
+    },
+    surfaces: [{ name: 'restore-pill-wide', selector: '[data-mh-mini-restore="wide"]' }]
+  },
+  {
     name: 'fixture',
     path: '/glass-surfaces-fixture',
     size: PHONE,
     signedIn: false,
     surfaces: [
       { name: 'badge', selector: '[data-fixture="badges"] [data-slot="badge"]', count: 3 },
-      { name: 'discover-card-action', selector: '[data-fixture="discover-card"] button' },
-      { name: 'spotify-card-action', selector: '[data-fixture="spotify-card"] button' },
+      { name: 'tile-card-action', selector: '[data-fixture="tile-card"] button' },
       { name: 'lyrics-retry', selector: '[data-fixture="lyrics-overlay"] button' },
       { name: 'decision-bar', selector: '[role="toolbar"][aria-label="Review decision"]' }
     ]

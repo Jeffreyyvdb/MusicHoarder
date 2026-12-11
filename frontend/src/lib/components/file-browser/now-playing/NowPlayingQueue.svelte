@@ -3,6 +3,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
+  import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { REMOVE_FROM_QUEUE_ICON } from '#lib/queue/queue-actions.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
@@ -113,113 +114,11 @@
 
   // ── Reorder by dragging the handle ─────────────────────────────────────────
   let scroller = $state<HTMLElement | null>(null);
-  let drag = $state<{
-    pos: number;
-    start: number;
-    end: number;
-    pointerId: number;
-    y0: number;
-    scroll0: number;
-    clientY: number;
-    rowH: number;
-  } | null>(null);
-
-  /** Bumped when an edge scroll moves the list under a still finger (scrollTop is not reactive). */
-  let scrollTick = $state(0);
-  /** How far the dragged row has travelled: the finger, plus what the list scrolled under it. */
-  const dragDy = $derived.by(() => {
-    void scrollTick;
-    return drag ? drag.clientY - drag.y0 + ((scroller?.scrollTop ?? 0) - drag.scroll0) : 0;
+  const reorder = createDragReorder({
+    getScroller: () => scroller,
+    onCommit: (from, to) => playerStore.moveInQueue(from, to)
   });
-  const target = $derived.by(() => {
-    if (!drag) return -1;
-    const raw = drag.pos + Math.round(dragDy / drag.rowH);
-    return Math.min(drag.end - 1, Math.max(drag.start, raw));
-  });
-
-  /** How far a row is moved while a drag is on: the dragged one follows the finger. */
-  function offsetFor(pos: number): number {
-    if (!drag) return 0;
-    const { rowH } = drag;
-    if (pos === drag.pos) {
-      const min = (drag.start - drag.pos) * rowH;
-      const max = (drag.end - 1 - drag.pos) * rowH;
-      return Math.min(max, Math.max(min, dragDy));
-    }
-    if (target > drag.pos && pos > drag.pos && pos <= target) return -rowH;
-    if (target < drag.pos && pos < drag.pos && pos >= target) return rowH;
-    return 0;
-  }
-
-  function startDrag(e: PointerEvent, pos: number, section: Section) {
-    if (!editable || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const handle = e.currentTarget as HTMLElement;
-    const row = handle.closest('li');
-    if (!row) return;
-    e.preventDefault();
-    // The row's swipe-to-remove listens on the row; a drag by the handle is not a swipe.
-    e.stopPropagation();
-    try {
-      handle.setPointerCapture(e.pointerId);
-    } catch {
-      return;
-    }
-    drag = {
-      pos,
-      start: section.start,
-      end: section.end,
-      pointerId: e.pointerId,
-      y0: e.clientY,
-      scroll0: scroller?.scrollTop ?? 0,
-      clientY: e.clientY,
-      rowH: row.offsetHeight
-    };
-  }
-
-  function moveDrag(e: PointerEvent) {
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    drag.clientY = e.clientY;
-    edgeScroll();
-  }
-
-  function endDrag(e: PointerEvent) {
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    const from = drag.pos;
-    const to = target;
-    drag = null;
-    stopEdgeScroll();
-    if (e.type === 'pointerup' && to >= 0 && to !== from) playerStore.moveInQueue(from, to);
-  }
-
-  // Near the scroller's top or bottom edge a drag scrolls the list, so a row can travel further
-  // than the screen. Frames are asked for only while that is happening.
-  const EDGE_ZONE = 56;
-  const EDGE_SPEED = 10;
-  let edgeFrame: number | null = null;
-  function edgeScroll() {
-    if (edgeFrame !== null || !drag || !scroller) return;
-    const step = () => {
-      edgeFrame = null;
-      if (!drag || !scroller) return;
-      const rect = scroller.getBoundingClientRect();
-      const y = drag.clientY;
-      let delta = 0;
-      if (y < rect.top + EDGE_ZONE) delta = -EDGE_SPEED;
-      else if (y > rect.bottom - EDGE_ZONE) delta = EDGE_SPEED;
-      if (delta === 0) return;
-      const before = scroller.scrollTop;
-      scroller.scrollTop = before + delta;
-      if (scroller.scrollTop === before) return;
-      scrollTick += 1;
-      edgeFrame = requestAnimationFrame(step);
-    };
-    edgeFrame = requestAnimationFrame(step);
-  }
-  function stopEdgeScroll() {
-    if (edgeFrame !== null) cancelAnimationFrame(edgeFrame);
-    edgeFrame = null;
-  }
-  $effect(() => () => stopEdgeScroll());
+  $effect(() => () => reorder.destroy());
 
   // ── Keyboard & menu reorder, announced ─────────────────────────────────────
   let announcement = $state('');
@@ -339,8 +238,8 @@
       <ol class="relative" aria-label={section.kind === 'added' ? 'Next in queue' : 'Up next'}>
         {#each upNext.slice(section.start, section.end) as song, i (keys[section.start + i])}
           {@const pos = section.start + i}
-          {@const dragging = drag?.pos === pos}
-          {@const offset = offsetFor(pos)}
+          {@const dragging = reorder.activePos === pos}
+          {@const offset = reorder.offsetFor(pos)}
           {@const key = keys[pos]}
           {#if !builtKeys.has(key)}
             <li
@@ -358,13 +257,13 @@
                 tone: 'destructive',
                 icon: REMOVE_FROM_QUEUE_ICON,
                 onswipe: () => remove(pos, song),
-                disabled: !editable || drag !== null
+                disabled: !editable || reorder.isDragging
               }}
               class={cn(
                 'group relative flex h-16 items-center pr-1 md:h-14',
                 dragging
                   ? 'z-10 rounded-lg bg-[var(--np-fill)] shadow-lg backdrop-blur-xl'
-                  : drag && 'transition-transform duration-200 ease-out'
+                  : reorder.isDragging && 'transition-transform duration-200 ease-out'
               )}
               style:transform={offset ? `translateY(${offset}px)` : undefined}
               {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
@@ -406,10 +305,12 @@
                   )}
                   aria-label={`Reorder ${song.title}`}
                   aria-describedby="mh-queue-reorder-hint"
-                  onpointerdown={(e) => startDrag(e, pos, section)}
-                  onpointermove={moveDrag}
-                  onpointerup={endDrag}
-                  onpointercancel={endDrag}
+                  onpointerdown={(e) => {
+                    if (editable) reorder.start(e, pos, section);
+                  }}
+                  onpointermove={reorder.move}
+                  onpointerup={reorder.end}
+                  onpointercancel={reorder.end}
                   onkeydown={(e) => onHandleKeydown(e, pos, section, song)}
                 >
                   <Menu class="size-5" />

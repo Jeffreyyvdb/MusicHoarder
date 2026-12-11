@@ -1,3 +1,32 @@
+<script module lang="ts">
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+
+  // Matches the native ShellServer rejection codes in mobile/www/index.html.
+  export const SERVER_ERROR_MESSAGES: Record<string, string> = {
+    invalid: 'Enter an address like music.example.com. It has to use https.',
+    unreachable: 'Could not reach that address. Check it, and your connection.',
+    not_musichoarder: 'That address does not answer as a MusicHoarder server.',
+    local_network:
+      'That server is on this network, and MusicHoarder was not allowed to reach devices on it. Allow Nearby devices for MusicHoarder in Settings, then try again.'
+  };
+
+  export function resolveServerErrorMessage(failure: unknown): string {
+    const code =
+      failure && typeof failure === 'object' && 'code' in failure
+        ? String((failure as { code?: unknown }).code ?? '')
+        : '';
+    return SERVER_ERROR_MESSAGES[code] ?? SERVER_ERROR_MESSAGES.unreachable;
+  }
+
+  export function announceServerError(message: string): string {
+    liveAnnouncer.announce(message, {
+      politeness: 'assertive',
+      channel: 'server-switcher-error'
+    });
+    return message;
+  }
+</script>
+
 <script lang="ts">
   import { page } from '$app/state';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -33,6 +62,7 @@
   const isMobile = new IsMobile();
 
   let open = $state(false);
+  let triggerEl = $state<HTMLElement | null>(null);
   let serverDialogOpen = $state(false);
   let serverConfirmOpen = $state(false);
   let serverAddress = $state('');
@@ -41,15 +71,6 @@
   let serverAttempt = 0;
 
   const serverAddressId = $props.id();
-
-  // Matches the native ShellServer rejection codes in mobile/www/index.html.
-  const SERVER_ERROR_MESSAGES: Record<string, string> = {
-    invalid: 'Enter an address like music.example.com. It has to use https.',
-    unreachable: 'Could not reach that address. Check it, and your connection.',
-    not_musichoarder: 'That address does not answer as a MusicHoarder server.',
-    local_network:
-      'That server is on this network, and MusicHoarder was not allowed to reach devices on it. Allow Nearby devices for MusicHoarder in Settings, then try again.'
-  };
 
   function isCurrentServer(raw: string): boolean {
     if (typeof location === 'undefined') return false;
@@ -91,6 +112,11 @@
     handingOff = false;
     event.preventDefault();
   }
+  function restoreTriggerFocus(event: Event) {
+    if (!triggerEl?.isConnected) return;
+    event.preventDefault();
+    triggerEl.focus({ preventScroll: true });
+  }
 
   function handleServerDialogOpenChange(next: boolean) {
     serverDialogOpen = next;
@@ -106,7 +132,7 @@
     if (serverSubmitting) return;
     const trimmed = serverAddress.trim();
     if (!trimmed) {
-      serverError = SERVER_ERROR_MESSAGES.invalid;
+      serverError = announceServerError(SERVER_ERROR_MESSAGES.invalid);
       return;
     }
     if (isCurrentServer(trimmed)) {
@@ -120,11 +146,7 @@
       await setServer(trimmed);
     } catch (failure) {
       if (attempt !== serverAttempt || !serverDialogOpen) return;
-      const code =
-        failure && typeof failure === 'object' && 'code' in failure
-          ? String((failure as { code?: unknown }).code ?? '')
-          : '';
-      serverError = SERVER_ERROR_MESSAGES[code] ?? SERVER_ERROR_MESSAGES.unreachable;
+      serverError = announceServerError(resolveServerErrorMessage(failure));
       serverSubmitting = false;
     }
   }
@@ -149,6 +171,7 @@
 {#if user}
   {#if isMobile.current}
     <button
+      bind:this={triggerEl}
       type="button"
       aria-label={label}
       aria-haspopup="dialog"
@@ -190,6 +213,7 @@
   {:else}
     <DropdownMenu.Root bind:open>
       <DropdownMenu.Trigger
+        bind:ref={triggerEl}
         aria-label={label}
         class={cn(
           'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
@@ -211,7 +235,7 @@
   {/if}
 
   <Dialog.Root open={serverDialogOpen} onOpenChange={handleServerDialogOpenChange}>
-    <Dialog.Content class="rounded-2xl p-6">
+    <Dialog.Content class="rounded-2xl p-6" onCloseAutoFocus={restoreTriggerFocus}>
       <Dialog.Header>
         <Dialog.Title class="text-title-3 pr-8">Change server</Dialog.Title>
         <Dialog.Description>
@@ -236,15 +260,10 @@
             oninput={() => (serverError = null)}
             aria-invalid={serverError ? 'true' : undefined}
             aria-describedby={serverError ? `${serverAddressId}-error` : undefined}
-            disabled={serverSubmitting}
+            busy={serverSubmitting}
           />
           {#if serverError}
-            <p
-              id="{serverAddressId}-error"
-              role="alert"
-              aria-live="polite"
-              class="text-destructive-text text-sm"
-            >
+            <p id="{serverAddressId}-error" class="text-destructive-text text-sm">
               {serverError}
             </p>
           {/if}
@@ -256,7 +275,7 @@
             size="pill"
             class="md:h-9 md:rounded-lg md:px-4 md:text-sm md:font-medium"
             onclick={() => handleServerDialogOpenChange(false)}
-            disabled={serverSubmitting}
+            busy={serverSubmitting}
           >
             Cancel
           </Button>
@@ -274,7 +293,7 @@
   </Dialog.Root>
 
   <AlertDialog.Root bind:open={serverConfirmOpen}>
-    <AlertDialog.Content>
+    <AlertDialog.Content onCloseAutoFocus={restoreTriggerFocus}>
       <AlertDialog.Header>
         <AlertDialog.Title>Change server?</AlertDialog.Title>
         <AlertDialog.Description>

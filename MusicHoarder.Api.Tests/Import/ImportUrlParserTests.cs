@@ -48,6 +48,5 @@ public class ImportUrlParserTests
     public void CanonicalUrls_AreCleanWatchAndTrackForms()
     {
         Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", ImportUrlParser.YouTubeWatchUrl("dQw4w9WgXcQ"));
-        Assert.Equal("https://open.spotify.com/track/abc", ImportUrlParser.SpotifyTrackUrl("abc"));
     }
 }

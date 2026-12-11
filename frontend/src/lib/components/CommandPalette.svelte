@@ -87,6 +87,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    AudioLines,
     Bug,
     CircleUser,
     Cpu,
@@ -106,7 +107,7 @@
   import CatalogPaletteResults from '#lib/components/CatalogPaletteResults.svelte';
   import CatalogPreviewBar from '#lib/components/CatalogPreviewBar.svelte';
   import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
-  import { localPlayback } from '#lib/stores/player.svelte.ts';
+  import { localPlayback, playerStore } from '#lib/stores/player.svelte.ts';
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
@@ -350,6 +351,16 @@
     ],
     (a) => [a.label, a.keywords]
   );
+  const showPlayerActionIndex = indexForSearch(
+    [
+      {
+        id: 'show-player',
+        label: 'Show player',
+        keywords: 'show player restore mini player now playing audio music playback'
+      }
+    ],
+    (a) => [a.label, a.keywords]
+  );
 
   // A query is its terms: every term has to be found, in any field and in any order, over text
   // folded to letters and digits. That is what makes "best friend with fall out" find
@@ -357,6 +368,12 @@
   // bracket — and what lets "juice best friend" match a title plus its artist.
   const terms = $derived(searchTerms(query));
   const hasQuery = $derived(terms.length > 0);
+  const canRestorePlayer = $derived(
+    Boolean(playerStore.currentSong && playerStore.isMiniPlayerDismissed)
+  );
+  const matchesShowPlayer = $derived(
+    canRestorePlayer && (!hasQuery || rankBySearch(showPlayerActionIndex, terms, 1).length > 0)
+  );
   const detectedLink = $derived(canSearchCatalog ? parseMusicLink(query) : null);
   const matchesAddLink = $derived(
     canSearchCatalog && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
@@ -418,6 +435,7 @@
       catalogStatus,
       loading,
       hasResults:
+        matchesShowPlayer ||
         Boolean(detectedLink) ||
         matchesAddLink ||
         secret ||
@@ -511,6 +529,11 @@
     addLinkDialog.open(initialUrl ? { initialUrl } : undefined);
   }
 
+  function restorePlayer() {
+    dismiss();
+    playerStore.restoreMiniPlayer();
+  }
+
   function navigate(href: string) {
     rememberSearch();
     dismiss();
@@ -596,6 +619,20 @@
       >
         <!-- The page commands are local, so they stay usable while the library
              dataset is still in flight — only the library groups wait. -->
+        {#if matchesShowPlayer && playerStore.currentSong}
+          <Command.Group heading="Player">
+            <Command.Item value="action-show-player" onSelect={restorePlayer}>
+              <AudioLines class="text-muted-foreground" />
+              <span class={twoLine}>
+                <span class="truncate">Show player</span>
+                <span class={secondLine}>
+                  {playerStore.currentSong.title} · {playerStore.currentSong.artist}
+                </span>
+              </span>
+            </Command.Item>
+          </Command.Group>
+        {/if}
+
         {#if secret}
           <Command.Group heading="Easter egg">
             <Command.Item value="easter-egg-hardware" onSelect={toggleHardware}>
@@ -652,7 +689,7 @@
           />
         {/if}
 
-        {#if hasQuery && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
+        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
           <Command.Empty class="max-md:text-body text-muted-foreground"
             >No results for “{query}”.</Command.Empty
           >

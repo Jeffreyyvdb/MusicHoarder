@@ -1,6 +1,5 @@
 <script lang="ts">
-  import DiscoverPlaylistCard from '#lib/components/discover/DiscoverPlaylistCard.svelte';
-  import PlaylistCard from '#lib/components/spotify/PlaylistCard.svelte';
+  import PlaylistTileCard from '#lib/components/PlaylistTileCard.svelte';
   import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
   import InboxDecisionBar from '#lib/components/v2/inbox/InboxDecisionBar.svelte';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
@@ -13,40 +12,20 @@
   // src/routes/glass-surfaces-fixture/+page.svelte for the run and removes it afterwards.
   const art =
     'linear-gradient(135deg, #ff6a3d 0%, #ffd23f 30%, #3ddc97 60%, #3d8bff 100%), repeating-linear-gradient(90deg, #0000 0 12px, #0003 12px 24px)';
-  const discover = {
-    id: 'fx-1',
-    title: 'Fixture playlist',
-    description: null,
-    coverUrl: null,
-    trackCount: 12,
-    followers: 1200,
-    creatorName: 'Fixture',
-    subscribed: false,
-    sourceId: null,
-    autoSync: null
-  };
-  const spotify = {
-    spotifyId: 'fx-2',
-    name: 'Fixture mix',
-    imageUrl: null,
-    trackCount: 30,
-    ownerName: 'Fixture'
-  };
   const doc = { loadState: 'done', synced: '', plain: '', retry() {} } as unknown as LyricsDoc;
 </script>
 
 <div class="min-h-screen p-6" style:background={art}>
   <span hidden data-fixture-stamp="__STAMP__"></span>
   <div class="grid max-w-md grid-cols-2 gap-4">
-    <div data-fixture="discover-card">
-      <DiscoverPlaylistCard
-        playlist={discover}
-        href="#discover"
-        onQuickSubscribe={() => undefined}
+    <div data-fixture="tile-card">
+      <PlaylistTileCard
+        title="Fixture playlist"
+        subtitle="12 tracks"
+        href="#tile"
+        onAction={() => undefined}
+        actionAriaLabel="Subscribe to Fixture playlist"
       />
-    </div>
-    <div data-fixture="spotify-card">
-      <PlaylistCard playlist={spotify} href="#spotify" onAddToWishlist={() => undefined} />
     </div>
   </div>
 

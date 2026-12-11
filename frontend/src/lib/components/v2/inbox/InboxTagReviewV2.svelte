@@ -58,6 +58,7 @@
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
   import { QueueSelection } from './queue-selection.svelte';
+  import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
   import { copySongDossierWithToast } from './track-detail-actions';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
@@ -124,15 +125,11 @@
           (skippedCount > 0 ? ` · ${skippedCount} skipped` : '')
   );
 
-  // Report the live count to whoever passes `oncount`. The callback is invoked
-  // via untrack() so the effect depends only on `loading`/`tracks` — not on the
-  // `oncount` prop's identity. A parent passing a fresh inline arrow on every
-  // render would otherwise re-run this effect each time it re-renders, and a
-  // parent that writes the count into its own state on every call turns that
-  // into a self-sustaining loop → effect_update_depth_exceeded.
-  $effect(() => {
-    const n = loading ? null : tracks.length;
-    untrack(() => oncount?.(n));
+  publishQueueCount({
+    loading: () => loading,
+    error: () => error,
+    count: () => tracks.length,
+    oncount: () => oncount
   });
 
   // Render-only grouping of the flat queue by album (artist + album), biggest group
@@ -939,11 +936,18 @@
       >
         <div class="flex items-center">
           <Popover.Root>
-            <Popover.Trigger
-              class="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 place-items-center rounded-full border text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-              aria-label="Keyboard shortcuts"
-            >
-              ?
+            <Popover.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  variant="bordered"
+                  size="icon-sm"
+                  class="text-muted-foreground hover:bg-accent hover:text-foreground rounded-full text-[12px]"
+                  aria-label="Keyboard shortcuts"
+                >
+                  ?
+                </Button>
+              {/snippet}
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content

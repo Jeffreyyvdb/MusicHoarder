@@ -1,10 +1,11 @@
 name: Dependabot auto-merge
 
-# `pull_request_target` is required so Dependabot PRs receive write permissions on
-# `GITHUB_TOKEN` (GitHub downgrades `GITHUB_TOKEN` to read-only on `pull_request`
-# events from Dependabot). This stays safe because the job never checks out
-# untrusted PR code and passes `PR_URL` via `env:`.
-on: pull_request_target
+# Use `pull_request` rather than `pull_request_target`: GitHub blocks
+# `pull_request_target` on public repositories by default without an explicit
+# Actions policy, causing startup failures on every PR. Keeping `pull_request`
+# lets same-repo Dependabot PRs auto-merge and non-Dependabot PRs skip cleanly;
+# the job never checks out PR code and passes `PR_URL` via `env:`.
+on: pull_request
 
 permissions: {}
 
