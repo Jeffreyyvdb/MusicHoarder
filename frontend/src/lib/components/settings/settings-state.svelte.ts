@@ -31,7 +31,6 @@ export type SourcesSectionCache = {
   loaded: boolean;
   savedCredentials: SpotifyCredentialsResponse | null;
   spotifyStatus: SpotifyStatusResponse | null;
-  clientId: string;
   stagedSnapshot: StagedSourceReleaseSnapshot | null;
   stagedPreview: StagedSourceReleasePreview | null;
   stagedSeen: string | null;
@@ -44,6 +43,14 @@ export type OutputSectionCache = {
   loaded: boolean;
   purgeSnapshot: PurgeSnapshot | null;
   purgeSeen: string | null;
+};
+
+/** Text typed but not saved yet. `accountName` is null while the name is not being edited. */
+export type SettingsDrafts = {
+  clientId: string;
+  clientSecret: string;
+  passkeyName: string;
+  accountName: string | null;
 };
 
 /**
@@ -65,6 +72,15 @@ export class SettingsState {
   providersFailed = $state(false);
   providersLoaded = $state(false);
 
+  // A panel unmounts when another section opens, so what is typed in it lives here: in memory
+  // only (one of these is a secret), and gone when `/settings` closes.
+  drafts = $state<SettingsDrafts>({
+    clientId: '',
+    clientSecret: '',
+    passkeyName: '',
+    accountName: null
+  });
+
   // Per-section in-session caches. Populated and mutated only by each lazy section panel so
   // section-specific API modules stay out of the `/settings` shell bundle.
   account: AccountSectionCache = {
@@ -80,7 +96,6 @@ export class SettingsState {
     loaded: false,
     savedCredentials: null,
     spotifyStatus: null,
-    clientId: '',
     stagedSnapshot: null,
     stagedPreview: null,
     stagedSeen: null,

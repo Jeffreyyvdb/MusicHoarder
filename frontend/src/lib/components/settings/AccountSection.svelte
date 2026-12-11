@@ -105,20 +105,19 @@
   }
 
   // ── account name (admin-only; demo/member writes are rejected server-side) ─────
-  let isEditingName = $state(false);
-  let nameDraft = $state('');
+  const drafts = untrack(() => settingsState.drafts);
+  const isEditingName = $derived(drafts.accountName !== null);
   let isSavingName = $state(false);
   let nameError = $state<string | null>(null);
   let nameRowRef = $state<HTMLElement | null>(null);
 
   function startEditName() {
-    nameDraft = user?.displayName ?? '';
+    drafts.accountName = user?.displayName ?? '';
     nameError = null;
-    isEditingName = true;
   }
 
   function closeEditName() {
-    isEditingName = false;
+    drafts.accountName = null;
     void tick().then(() => nameRowRef?.focus());
   }
 
@@ -127,7 +126,7 @@
     isSavingName = true;
     nameError = null;
     try {
-      await updateDisplayName(nameDraft.trim() || null);
+      await updateDisplayName(drafts.accountName?.trim() || null);
       closeEditName();
       // Passkeys carry the account's display name; let the password manager show the new one.
       void syncPasskeysWithPasswordManager();
@@ -233,7 +232,6 @@
   let platform = $state<PasskeyPlatform>('other');
   let passkeys = $state<PasskeyView[]>(untrack(() => settingsState.account.passkeys));
   let passkeysLoading = $state(false);
-  let newPasskeyName = $state('');
   let isAddingPasskey = $state(false);
   let passkeyError = $state<string | null>(null);
   // The passkey whose Remove confirm is open: one confirm per row, so the rows share this id.
@@ -278,10 +276,12 @@
     try {
       // Left empty, the passkey is named after the device it was made on ("iPhone"), which is
       // what the list needs to tell two of them apart later.
-      const created = await registerPasskey(newPasskeyName.trim() || defaultPasskeyName(platform));
+      const created = await registerPasskey(
+        drafts.passkeyName.trim() || defaultPasskeyName(platform)
+      );
       passkeys = [created, ...passkeys];
       settingsState.account.passkeys = passkeys;
-      newPasskeyName = '';
+      drafts.passkeyName = '';
       void syncPasskeysWithPasswordManager();
     } catch (err) {
       passkeyError = err instanceof Error ? err.message : 'Could not add passkey.';
@@ -346,7 +346,7 @@
         {#snippet control({ describedBy })}
           <Input
             id="account-name"
-            bind:value={nameDraft}
+            bind:value={drafts.accountName}
             placeholder="Account name"
             maxlength={100}
             autocomplete="name"
@@ -426,7 +426,6 @@
           sublabel="Messages, shared songs, and new releases"
           checked={pushStatus === 'on'}
           busy={pushWorking}
-          disabled={pushWorking}
           onCheckedChange={handlePushToggle}
         />
         {#if pushStatus === 'on'}
@@ -605,7 +604,7 @@
               placeholder={defaultPasskeyName(platform)}
               autocapitalize="words"
               enterkeyhint="done"
-              bind:value={newPasskeyName}
+              bind:value={drafts.passkeyName}
               oninput={() => (passkeyError = null)}
               aria-invalid={passkeyError ? true : undefined}
               aria-describedby={joinDescribedBy(

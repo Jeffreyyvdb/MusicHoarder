@@ -82,8 +82,7 @@
   });
 
   // ── spotify credential form state ─────────────────────────────────────────────
-  let clientId = $state(untrack(() => settingsState.sources.clientId));
-  let clientSecret = $state('');
+  const drafts = untrack(() => settingsState.drafts);
   let isSaving = $state(false);
   let showSecret = $state(false);
   let savedCredentials = $state<SpotifyCredentialsResponse | null>(
@@ -113,11 +112,10 @@
   let releaseDialogOpen = $state(false);
   let releaseStarting = $state(false);
   const stagedRunning = $derived(stagedSnapshot?.status === 'running');
-  const purgeRunning = $derived(settingsState.output.purgeSnapshot?.status === 'running');
+  // A purge in progress blocks a release too; the server refuses with a message saying so.
   const releaseDisabled = $derived(
     stagedRunning ||
       releaseStarting ||
-      purgeRunning ||
       !stagedPreview ||
       !!stagedPreview.unavailableReason ||
       stagedPreview.eligible === 0
@@ -146,8 +144,8 @@
     void (async () => {
       isLoading = true;
       try {
-        const [settingsResp, creds, status, staged, slsk, syncResp] = await Promise.all([
-          settingsState.ensureSettings(admin),
+        const [, creds, status, staged, slsk, syncResp] = await Promise.all([
+          untrack(() => settingsState.ensureSettings(admin)),
           fetchSpotifyCredentials().catch(
             () => ({ clientId: null, hasClientSecret: false }) as SpotifyCredentialsResponse
           ),
@@ -169,10 +167,7 @@
         spotifyStatus = status;
         settingsState.sources.savedCredentials = creds;
         settingsState.sources.spotifyStatus = status;
-        if (creds.clientId) {
-          clientId = creds.clientId;
-          settingsState.sources.clientId = creds.clientId;
-        }
+        if (creds.clientId && !drafts.clientId) drafts.clientId = creds.clientId;
         if (staged) {
           stagedSnapshot = staged;
           settingsState.sources.stagedSnapshot = staged;
@@ -184,7 +179,6 @@
         settingsState.sources.syncStatus = syncResp;
         settingsState.sources.soulseekSyncLoaded = true;
         settingsState.sources.loaded = true;
-        if (settingsResp?.downloads.enabled) void refreshStagedPreview();
       } finally {
         if (!cancelled) isLoading = false;
       }
@@ -192,6 +186,13 @@
     return () => {
       cancelled = true;
     };
+  });
+
+  // Its own effect, not part of the load above: the settings document can arrive later, from the
+  // failed-load banner's "Try again".
+  const downloadsEnabled = $derived(admin && (settingsState.settings?.downloads.enabled ?? false));
+  $effect(() => {
+    if (downloadsEnabled && !untrack(() => stagedPreview)) void refreshStagedPreview();
   });
 
   // Poll the staged-source release while running; refresh the preview once it settles.
@@ -293,19 +294,18 @@
   }
 
   async function handleSaveCredentials() {
-    if (!clientId.trim() || !clientSecret.trim()) {
+    if (!drafts.clientId.trim() || !drafts.clientSecret.trim()) {
       saveResult = { success: false, message: 'Both Client ID and Client Secret are required.' };
       return;
     }
     isSaving = true;
     saveResult = null;
     try {
-      await saveSpotifyCredentials(clientId.trim(), clientSecret.trim());
+      await saveSpotifyCredentials(drafts.clientId.trim(), drafts.clientSecret.trim());
       saveResult = { success: true, message: 'Spotify credentials saved.' };
-      savedCredentials = { clientId: clientId.trim(), hasClientSecret: true };
+      savedCredentials = { clientId: drafts.clientId.trim(), hasClientSecret: true };
       settingsState.sources.savedCredentials = savedCredentials;
-      settingsState.sources.clientId = clientId.trim();
-      clientSecret = '';
+      drafts.clientSecret = '';
       void settingsState.refreshProviderModules();
     } catch (err) {
       saveResult = {
@@ -497,11 +497,10 @@
           spellcheck={false}
           enterkeyhint="next"
           placeholder="Your Spotify Client ID"
-          bind:value={clientId}
+          bind:value={drafts.clientId}
           oninput={() => {
             saveResult = null;
             spotifyError = null;
-            settingsState.sources.clientId = clientId;
           }}
           aria-invalid={spotifyInvalid}
           aria-describedby={joinDescribedBy(spotifySaveErrorId, spotifyErrorId, describedBy)}
@@ -513,7 +512,7 @@
     <FieldRow
       label="Client secret"
       for="client-secret"
-      hint={savedCredentials?.hasClientSecret && !clientSecret
+      hint={savedCredentials?.hasClientSecret && !drafts.clientSecret
         ? 'Already saved — enter a new value to replace it.'
         : undefined}
     >
@@ -529,7 +528,7 @@
             placeholder={savedCredentials?.hasClientSecret
               ? '••••••••••••••••'
               : 'Your Spotify Client Secret'}
-            bind:value={clientSecret}
+            bind:value={drafts.clientSecret}
             oninput={() => {
               saveResult = null;
               spotifyError = null;
@@ -591,7 +590,7 @@
     <ActionRow
       label="Save credentials"
       onclick={handleSaveCredentials}
-      disabled={!admin || !clientId.trim() || !clientSecret.trim()}
+      disabled={!admin || !drafts.clientId.trim() || !drafts.clientSecret.trim()}
       busy={isSaving}
     />
     {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}

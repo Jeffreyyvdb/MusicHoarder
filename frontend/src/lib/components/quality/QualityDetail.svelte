@@ -4,8 +4,6 @@
     fetchSongQualityGrade,
     gradeSong,
     copyQualitySongDossier,
-    type EnrichmentDetail,
-    type SongQualityGradeView,
     type QualitySongRow
   } from '#lib/api-client.ts';
   import {
@@ -29,6 +27,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import CandidateGrid from '#lib/components/review/CandidateGrid.svelte';
@@ -38,26 +37,30 @@
   import type { NavBack } from '#lib/nav.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
   import { coverUrlForSongId } from '#lib/components/v2/inbox/song-cover.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import {
     Check,
     CircleHelp,
     Copy,
-    ExternalLink,
+    History,
     Loader2,
     Sparkles,
     TriangleAlert,
     X
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import { SvelteSet } from 'svelte/reactivity';
+  import {
+    createQualityDetailLoader,
+    type QualityDetailLoader
+  } from './quality-detail-loader.svelte.ts';
 
   // One graded song: the algorithm's verdict against the AI's, the grader's reasoning, and the
   // provenance dossier. Two presentations:
   //  - `pane` (the desktop split view): a card column with its own scroll and an action bar.
   //  - `page` (the phone and tablet drill-down, pushed as /quality?detail=<id>): it renders the
   //    page's nav bar itself — so the bar is the first child of the page scroller — with Re-grade
-  //    as the one prominent action and Copy dossier / Open in review in More; the content flows
+  //    as the one prominent action and Copy dossier / View timeline in More; the content flows
   //    in the page's single scroller.
   type Props = {
     row: QualitySongRow | null;
@@ -67,40 +70,64 @@
     back?: NavBack | null;
     /** `page`: the subtitle under the inline title, e.g. "3 of 57". */
     position?: string;
+    /** Optional dossier loader override (defaults to the API-backed per-song cache). */
+    loader?: QualityDetailLoader;
   };
 
-  const { row, onRegraded, layout = 'pane', back, position }: Props = $props();
+  const {
+    row,
+    onRegraded,
+    layout = 'pane',
+    back,
+    position,
+    loader: providedLoader
+  }: Props = $props();
 
-  let details = $state<Record<number, EnrichmentDetail>>({});
-  let grades = $state<Record<number, SongQualityGradeView>>({});
-  const loadingIds = new SvelteSet<number>();
+  const defaultLoader = createQualityDetailLoader({
+    fetchEnrichmentDetail,
+    fetchSongQualityGrade
+  });
+  const loader = $derived(providedLoader ?? defaultLoader);
   let regradeBusy = $state(false);
   let view = $state<'before' | 'matrix'>('before');
 
   // Lazily load the provenance dossier + latest grade for the selected song (cached per id).
   $effect(() => {
-    const id = row?.songId;
-    if (id == null || details[id] || loadingIds.has(id)) return;
-    void loadDetail(id);
+    loader.ensureLoaded(row?.songId);
   });
 
-  async function loadDetail(id: number) {
-    loadingIds.add(id);
-    try {
-      const [d, g] = await Promise.allSettled([
-        fetchEnrichmentDetail(id),
-        fetchSongQualityGrade(id)
-      ]);
-      if (d.status === 'fulfilled') details = { ...details, [id]: d.value };
-      if (g.status === 'fulfilled') grades = { ...grades, [id]: g.value };
-    } finally {
-      loadingIds.delete(id);
-    }
-  }
+  const detail = $derived(loader.detailOf(row?.songId));
+  const grade = $derived(loader.gradeOf(row?.songId));
+  const detailError = $derived(loader.errorOf(row?.songId));
+  const loading = $derived(loader.isLoading(row?.songId));
 
-  const detail = $derived(row ? (details[row.songId] ?? null) : null);
-  const grade = $derived(row ? (grades[row.songId] ?? null) : null);
-  const loading = $derived(row ? loadingIds.has(row.songId) && !details[row.songId] : false);
+  let announcedDossierLoadingFor: number | null = null;
+  $effect(() => {
+    const id = row?.songId ?? null;
+    if (loading && !detail && !detailError && id !== null) {
+      if (announcedDossierLoadingFor !== id) {
+        announcedDossierLoadingFor = id;
+        liveAnnouncer.announce('Loading provenance dossier…', {
+          politeness: 'polite',
+          channel: 'quality-detail-dossier-loading'
+        });
+      }
+    } else {
+      announcedDossierLoadingFor = null;
+    }
+  });
+
+  let wasPageTrackLoading = false;
+  $effect(() => {
+    const isPageTrackLoading = layout === 'page' && !row;
+    if (isPageTrackLoading && !wasPageTrackLoading) {
+      liveAnnouncer.announce('Loading track…', {
+        politeness: 'polite',
+        channel: 'quality-detail-track-loading'
+      });
+    }
+    wasPageTrackLoading = isPageTrackLoading;
+  });
 
   // Prefer the freshly-fetched grade; fall back to the list row so the header paints instantly.
   const verdict = $derived(grade?.verdict ?? row?.verdict);
@@ -190,7 +217,7 @@
         : 'text-muted-foreground'
   );
 
-  const reviewHref = $derived(row ? `/track/${row.songId}` : '#');
+  const timelineHref = $derived(row ? `/track/${row.songId}` : '#');
   const writeLabel = $derived(bucket === 'flagged' ? 'Will write to' : 'Current write');
 
   const canRegrade = $derived(isAdmin(page.data.user));
@@ -200,7 +227,7 @@
     regradeBusy = true;
     try {
       const r = await gradeSong(row.songId);
-      grades = { ...grades, [row.songId]: await fetchSongQualityGrade(row.songId) };
+      loader.setGrade(row.songId, await fetchSongQualityGrade(row.songId));
       toast.success(
         `Re-graded: ${r.verdict ?? r.outcome}${r.score != null ? ` (${r.score})` : ''}`
       );
@@ -363,13 +390,7 @@
 {/snippet}
 
 {#snippet dossier()}
-  {#if loading && !detail}
-    <div
-      class="text-muted-foreground text-subheadline flex items-center gap-2 py-8 md:text-[12.5px]"
-    >
-      <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading provenance dossier…
-    </div>
-  {:else if detail}
+  {#if detail}
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-footnote text-muted-foreground font-semibold md:text-[12px]">
@@ -410,11 +431,29 @@
         {/if}
       </div>
     </div>
+  {:else if detailError}
+    <LoadErrorState
+      variant="banner"
+      class="mx-0"
+      title="Couldn't load provenance dossier"
+      detail={detailError}
+      retrying={loading}
+      announceChannel="quality-dossier-error"
+      onRetry={() => (row ? loader.retry(row.songId) : undefined)}
+    />
+  {:else if loading}
+    <div
+      role="status"
+      aria-live="off"
+      class="text-muted-foreground text-subheadline flex items-center gap-2 py-8 md:text-[12.5px]"
+    >
+      <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading provenance dossier…
+    </div>
   {/if}
 {/snippet}
 
 {#snippet regradeAction()}
-  <Button onclick={onRegrade} disabled={regradeBusy} class="rounded-full">
+  <Button onclick={onRegrade} busy={regradeBusy} class="rounded-full">
     {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
         aria-hidden="true"
       />{/if}
@@ -437,16 +476,18 @@
           <Copy />
           Copy dossier
         </DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={() => void goto(reviewHref)}>
-          <ExternalLink />
-          Open in review
+        <DropdownMenu.Item onSelect={() => void goto(timelineHref)}>
+          <History />
+          View timeline
         </DropdownMenu.Item>
       {/if}
     {/snippet}
   </PageToolbarV2>
 
   {#if !row}
-    <p class="text-body text-muted-foreground px-8 py-14 text-center">Loading track…</p>
+    <p role="status" aria-live="off" class="text-body text-muted-foreground px-8 py-14 text-center">
+      Loading track…
+    </p>
   {:else}
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 pt-3 pb-8 md:px-7">
       {@render head(64)}
@@ -505,15 +546,15 @@
           variant="gray"
           size="sm"
           class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
-          href={reviewHref}
+          href={timelineHref}
         >
-          <ExternalLink aria-hidden="true" /> Open in review
+          <History aria-hidden="true" /> View timeline
         </Button>
         {#if canRegrade}
           <Button
             size="sm"
             class="relative shrink-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2"
-            disabled={regradeBusy}
+            busy={regradeBusy}
             onclick={onRegrade}
           >
             {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles

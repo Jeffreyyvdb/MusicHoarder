@@ -359,19 +359,7 @@ public static class SharesEndpoints
             Tracks = songs.Select(s =>
             {
                 videos.TryGetValue(s.Id, out var video);
-                var hasOfficialWords = s.HasNonBlankSyncedLyrics || s.HasNonBlankPlainLyrics;
-                var hasTranscribedWords = s.HasNonBlankTranscribedSyncedLyrics || s.HasNonBlankTranscribedPlainLyrics;
-                var useTranscribed = SongMetadata.ComputeUseTranscribedForDisplay(
-                    s.LyricsStatus,
-                    hasTranscribedWords,
-                    s.PreferredLyricsSource,
-                    hasOfficialWords);
-                var hasSyncedLyrics = useTranscribed ? s.HasNonBlankTranscribedSyncedLyrics : s.HasNonBlankSyncedLyrics;
-                var hasPlainLyrics = useTranscribed ? s.HasNonBlankTranscribedPlainLyrics : s.HasNonBlankPlainLyrics;
-                var isInstrumental = SongMetadata.ComputeShowsAsInstrumental(
-                    s.LyricsStatus,
-                    s.IsInstrumental,
-                    hasDisplayWords: hasSyncedLyrics || hasPlainLyrics);
+                var lyrics = s.Lyrics.ResolveDisplayFlags();
 
                 return new
                 {
@@ -384,9 +372,9 @@ public static class SharesEndpoints
                     s.Extension,
                     BitRate = s.Bitrate,
                     s.HasCoverArt,
-                    HasSyncedLyrics = hasSyncedLyrics,
-                    HasPlainLyrics = hasPlainLyrics,
-                    IsInstrumental = isInstrumental,
+                    HasSyncedLyrics = lyrics.HasSyncedLyrics,
+                    HasPlainLyrics = lyrics.HasPlainLyrics,
+                    IsInstrumental = lyrics.IsInstrumental,
                     HasVideo = video is not null,
                     VideoOffsetMs = video?.SyncOffsetMs,
                     VideoDurationSeconds = video?.DurationSeconds,
@@ -721,7 +709,7 @@ public static class SharesEndpoints
     }
 
     internal static IQueryable<ProjectedShareTrack> ProjectTracklist(IQueryable<SongMetadata> query) =>
-        query.Select(s => new ProjectedShareTrack
+        SharedLyricsProjection.ProjectWithLyrics(query, (s, lyrics) => new ProjectedShareTrack
         {
             Id = s.Id,
             Title = s.Title,
@@ -737,22 +725,7 @@ public static class SharesEndpoints
             Extension = s.Extension,
             Bitrate = s.Bitrate,
             HasCoverArt = s.HasCoverArt,
-            LyricsStatus = s.LyricsStatus,
-            IsInstrumental = s.IsInstrumental,
-            PreferredLyricsSource = s.PreferredLyricsSource,
-            HasNonBlankSyncedLyrics = s.HasNonBlankSyncedLyrics,
-            HasNonBlankPlainLyrics = s.HasNonBlankPlainLyrics,
-            // Guarded with HasTranscribedLyrics so PostgreSQL short-circuits and never detoasts
-            // Transcribed* text columns for rows without a stored transcription.
-            // Keep the ternary form so EF Core translates it to SQL CASE WHEN rather than AND.
-#pragma warning disable IDE0075
-            HasNonBlankTranscribedSyncedLyrics = s.HasTranscribedLyrics
-                ? !string.IsNullOrWhiteSpace(s.TranscribedSyncedLyrics)
-                : false,
-            HasNonBlankTranscribedPlainLyrics = s.HasTranscribedLyrics
-                ? !string.IsNullOrWhiteSpace(s.TranscribedPlainLyrics)
-                : false,
-#pragma warning restore IDE0075
+            Lyrics = lyrics,
         });
 
     internal static IQueryable<ProjectedShareStreamPaths> ProjectStreamPaths(IQueryable<SongMetadata> query) =>
@@ -798,13 +771,7 @@ public static class SharesEndpoints
         public required string Extension { get; init; }
         public int? Bitrate { get; init; }
         public bool HasCoverArt { get; init; }
-        public LyricsStatus LyricsStatus { get; init; }
-        public bool? IsInstrumental { get; init; }
-        public PreferredLyricsSource PreferredLyricsSource { get; init; }
-        public bool HasNonBlankSyncedLyrics { get; init; }
-        public bool HasNonBlankPlainLyrics { get; init; }
-        public bool HasNonBlankTranscribedSyncedLyrics { get; init; }
-        public bool HasNonBlankTranscribedPlainLyrics { get; init; }
+        public required ProjectedLyricsPresence Lyrics { get; init; }
     }
 
     internal sealed record ProjectedShareStreamPaths(string? DestinationPath, string? SourcePath);

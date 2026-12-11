@@ -4,6 +4,8 @@ import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { Button } from '#lib/components/ui/button/index.ts';
+import { Input } from '#lib/components/ui/input/index.ts';
+import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
 import PublicButton from '#lib/components/landing/PublicButton.svelte';
 import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
 import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
@@ -133,27 +135,83 @@ describe('shared busy primitives', () => {
     expect(body).toContain('aria-busy="true"');
   });
 
-  it('SwitchRow keeps busy switches focusable with aria-disabled and aria-busy while blocking toggles', () => {
-    const { body } = render(SwitchRow, {
-      props: {
-        label: 'Download',
-        checked: false,
-        busy: true,
-        disabled: false,
-        onCheckedChange: () => {}
-      }
-    });
+  it('SwitchRow keeps busy switches focusable with aria-disabled, aria-busy, and role="status" even when disabled is also true', () => {
+    for (const disabled of [false, true]) {
+      const { body } = render(SwitchRow, {
+        props: {
+          label: 'Download',
+          checked: false,
+          busy: true,
+          disabled,
+          onCheckedChange: () => {}
+        }
+      });
 
-    expect(body).toContain('role="switch"');
-    expect(body).not.toContain(' disabled=""');
-    expect(body).not.toContain(' disabled ');
-    expect(body).toContain('aria-disabled="true"');
-    expect(body).toContain('aria-busy="true"');
+      expect(body).toContain('role="switch"');
+      expect(body).not.toMatch(/\sdisabled(?:=|\s|>)/);
+      expect(body).toContain('aria-disabled="true"');
+      expect(body).toContain('aria-busy="true"');
+      expect(body).toContain('role="status"');
+      expect(body).toContain('aria-hidden="true"');
+      expect(body).toContain('<span class="sr-only">Saving</span>');
+    }
 
     const source = readSrc('lib/components/settings/SwitchRow.svelte');
     expect(source).toContain('if (busy || disabled) return;');
-    expect(source).toContain("aria-disabled={busy && !disabled ? 'true' : undefined}");
+    expect(source).toContain('disabled={busy ? undefined : disabled}');
+    expect(source).toContain("aria-disabled={busy ? 'true' : undefined}");
     expect(source).toContain("aria-busy={busy ? 'true' : undefined}");
+  });
+
+  it('LoadErrorState keeps Retry focusable with busy across row, banner, and empty variants', () => {
+    for (const variant of ['row', 'banner', 'empty'] as const) {
+      const { body } = render(LoadErrorState, {
+        props: {
+          variant,
+          title: 'Failed to load',
+          detail: 'Timeout',
+          retrying: true,
+          onRetry: () => {}
+        }
+      });
+
+      expect(body).toContain('<button ');
+      expect(body).not.toMatch(/\sdisabled(?:=|\s|>)/);
+      expect(body).toContain('aria-disabled="true"');
+      expect(body).toContain('aria-busy="true"');
+    }
+
+    const source = readSrc('lib/components/ui/load-error-state/load-error-state.svelte');
+    expect(source.match(/\{busy\}/g)?.length).toBe(3);
+    expect(source).not.toContain('disabled={busy}');
+  });
+
+  it('Input keeps busy fields focusable with readonly and aria-busy without native disabled', () => {
+    for (const disabled of [false, true]) {
+      const { body } = render(Input, {
+        props: {
+          type: 'url',
+          busy: true,
+          disabled
+        }
+      });
+
+      expect(body).toContain('<input ');
+      expect(body).not.toMatch(/\sdisabled(?:=|\s|>)/);
+      expect(body).toContain('readonly');
+      expect(body).toContain('aria-busy="true"');
+      expect(body).toContain('aria-busy:cursor-not-allowed');
+      expect(body).toContain('aria-busy:opacity-50');
+    }
+
+    const disabledOnly = render(Input, {
+      props: {
+        type: 'url',
+        disabled: true
+      }
+    });
+    expect(disabledOnly.body).toMatch(/\sdisabled(?:=|\s|>)/);
+    expect(disabledOnly.body).not.toContain('aria-busy="true"');
   });
 });
 
@@ -250,5 +308,58 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(source).toContain('await tick();');
     expect(source).toContain('?.focus();');
     expect(source).toContain('{@render card(release, artist.name, section.title)}');
+  });
+
+  it('AccountSection push notifications SwitchRow uses busy={pushWorking} without redundant disabled', () => {
+    const source = readSrc('lib/components/settings/AccountSection.svelte');
+
+    expect(source).toContain('busy={pushWorking}');
+    expect(source).not.toContain('disabled={pushWorking}');
+  });
+
+  it('QualityDetail uses busy={regradeBusy} on both page and desktop Re-grade buttons', () => {
+    const source = readSrc('lib/components/quality/QualityDetail.svelte');
+
+    expect(source.match(/busy=\{regradeBusy\}/g)?.length).toBe(2);
+    expect(source).not.toContain('disabled={regradeBusy}');
+  });
+
+  it('AccountButton uses busy={serverSubmitting} on server URL Input and Cancel Button', () => {
+    const source = readSrc('lib/components/v2/AccountButton.svelte');
+
+    expect(source.match(/busy=\{serverSubmitting\}/g)?.length).toBe(3);
+    expect(source).not.toContain('disabled={serverSubmitting}');
+    expect(source).toContain('if (serverSubmitting) return;');
+  });
+
+  it('ShareWithFriendDialog uses SwitchRow for friend toggles and SheetStatusNotice for loading', () => {
+    const source = readSrc('lib/components/file-browser/ShareWithFriendDialog.svelte');
+
+    expect(source).toContain('<SwitchRow');
+    expect(source).toContain('busy={busyId === friend.id}');
+    expect(source).toContain('disabled={covered || viaArtist}');
+    expect(source).toContain('<SheetStatusNotice');
+    expect(source).toContain('srOnlyMessage');
+    expect(source).not.toContain('aria-label="Loading"');
+    expect(source).not.toContain('aria-label="Saving"');
+  });
+
+  it('NotificationsRow uses busy={working} and hands focus off to ChatsV2 only when focus was inside', () => {
+    const rowSource = readSrc('lib/components/chat/NotificationsRow.svelte');
+
+    expect(rowSource).toContain('busy={working}');
+    expect(rowSource).not.toContain('disabled={working}');
+    expect(rowSource).toContain('onFocusLeave?: () => void;');
+    expect(rowSource).toContain('sectionRef.contains(document.activeElement)');
+    expect(rowSource).toContain('onFocusLeave?.()');
+
+    const chatsSource = readSrc('lib/components/chat/ChatsV2.svelte');
+
+    expect(chatsSource).toContain("import { tick } from 'svelte';");
+    expect(chatsSource).toContain('onFocusLeave={handleNotificationsFocusLeave}');
+    expect(chatsSource).toContain('await tick();');
+    expect(chatsSource).toContain('ul[aria-label="Conversations"] a[href]');
+    expect(chatsSource).toContain('newMessageButtonRef');
+    expect(chatsSource).toContain('target?.focus();');
   });
 });

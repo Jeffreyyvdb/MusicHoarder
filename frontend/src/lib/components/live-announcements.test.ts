@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LiveAnnouncer from './LiveAnnouncer.svelte';
 import VideoOsd from './file-browser/VideoOsd.svelte';
 import { Root as AlertRoot } from './ui/alert/index.ts';
+import { SheetStatusNotice } from './ui/sheet-status-notice/index.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   discoverSearchAnnouncement,
@@ -552,6 +553,111 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(chatThread).toContain('focus-visible:outline-hidden');
     expect(chatThread).toContain('createShowMessage(');
     expect(chatThread).toContain('liveAnnouncer.announce(message, options)');
+  });
+
+  it('renders SheetStatusNotice with role="status", aria-live="off", and decorative aria-hidden spinners', () => {
+    const loading = render(SheetStatusNotice, {
+      props: {
+        kind: 'loading',
+        message: 'Loading timeline…',
+        announceChannel: 'album-timeline-loading'
+      }
+    });
+    expect(loading.body).toContain('role="status"');
+    expect(loading.body).toContain('aria-live="off"');
+    expect(loading.body).toContain('aria-hidden="true"');
+    expect(loading.body).toContain('Loading timeline…');
+
+    const srOnlyLoading = render(SheetStatusNotice, {
+      props: {
+        kind: 'loading',
+        message: 'Loading friends…',
+        srOnlyMessage: true,
+        announceChannel: 'share-friends-loading'
+      }
+    });
+    expect(srOnlyLoading.body).toContain('role="status"');
+    expect(srOnlyLoading.body).toContain('aria-live="off"');
+    expect(srOnlyLoading.body).toContain('<span class="sr-only">Loading friends…</span>');
+
+    const empty = render(SheetStatusNotice, {
+      props: {
+        kind: 'empty',
+        message: 'No events recorded for this album yet.',
+        announce: false
+      }
+    });
+    expect(empty.body).toContain('role="status"');
+    expect(empty.body).not.toContain('aria-live="off"');
+    expect(empty.body).toContain('No events recorded for this album yet.');
+
+    const noticeSrc = readSrc('lib/components/ui/sheet-status-notice/sheet-status-notice.svelte');
+    expect(noticeSrc).toContain('liveAnnouncer.announce(message');
+  });
+
+  it('wires ManageVideoSheet, AlbumTimelineDialog, ProvenanceSheet, QualityDetail, and ShareWithFriendDialog to liveAnnouncer and shared status primitives', () => {
+    const manageVideo = readSrc('lib/components/file-browser/now-playing/ManageVideoSheet.svelte');
+    expect(manageVideo).toContain(
+      "footerRole={info?.status === 'Failed' && info.lastError ? 'alert' : undefined}"
+    );
+    expect(manageVideo).toContain("channel: 'manage-video-search'");
+    expect(manageVideo).toContain("channel: 'manage-video-search-error'");
+    expect(manageVideo).toContain("politeness: 'polite'");
+    expect(manageVideo).toContain("politeness: 'assertive'");
+    expect(manageVideo).toContain('role="status"');
+    expect(manageVideo).toContain('aria-live="off"');
+    for (const spinner of manageVideo.match(/<Loader2[\s\S]*?\/>/g) ?? []) {
+      expect(spinner).toContain('aria-hidden="true"');
+    }
+
+    const timeline = readSrc('lib/components/file-browser/AlbumTimelineDialog.svelte');
+    expect(timeline).toContain('<SheetStatusNotice');
+    expect(timeline).toContain('announceChannel="album-timeline-loading"');
+    expect(timeline).toContain('announceChannel="album-timeline-empty"');
+    expect(timeline).toContain('<LoadErrorState');
+    expect(timeline).toContain('announceChannel="album-timeline-error"');
+    expect(timeline).toContain('onRetry={retry}');
+
+    const provenance = readSrc('lib/components/file-browser/ProvenanceSheet.svelte');
+    expect(provenance).toContain('<SheetStatusNotice');
+    expect(provenance).toContain('announceChannel="provenance-loading"');
+    expect(provenance).toContain('announceChannel="provenance-empty"');
+    expect(provenance).toContain('<LoadErrorState');
+    expect(provenance).toContain('announceChannel="provenance-error"');
+    expect(provenance).toContain('onRetry={() => onRetry?.()}');
+
+    const albumPage = readSrc('lib/components/file-browser/AlbumPage.svelte');
+    expect(albumPage).toContain('onRetry={retryProvenance}');
+
+    const qualityDetail = readSrc('lib/components/quality/QualityDetail.svelte');
+    expect(qualityDetail).toContain("channel: 'quality-detail-dossier-loading'");
+    expect(qualityDetail).toContain("channel: 'quality-detail-track-loading'");
+    expect(qualityDetail).toContain('<LoadErrorState');
+    expect(qualityDetail).toContain('announceChannel="quality-dossier-error"');
+    expect(qualityDetail).toContain("politeness: 'polite'");
+    expect(
+      qualityDetail.match(/role="status"[\s\S]*?aria-live="off"/g)?.length
+    ).toBeGreaterThanOrEqual(2);
+    for (const spinner of qualityDetail.match(/<Loader2[\s\S]*?\/>/g) ?? []) {
+      expect(spinner).toContain('aria-hidden="true"');
+    }
+
+    const shareDialog = readSrc('lib/components/file-browser/ShareWithFriendDialog.svelte');
+    expect(shareDialog).toContain('announceChannel="share-friends-error"');
+    expect(shareDialog).toContain('announceChannel="share-friends-loading"');
+    expect(shareDialog).toContain("channel: 'share-friends-empty'");
+    expect(shareDialog).toContain("channel: 'share-friends-save'");
+    expect(shareDialog).toContain("channel: 'share-friends-save-error'");
+    expect(shareDialog).toContain("politeness: 'assertive'");
+    expect(shareDialog).toContain('<SwitchRow');
+    expect(shareDialog).toContain('busy={busyId === friend.id}');
+
+    const switchRow = readSrc('lib/components/settings/SwitchRow.svelte');
+    expect(switchRow).toContain("aria-busy={busy ? 'true' : undefined}");
+    expect(switchRow).toContain("aria-disabled={busy ? 'true' : undefined}");
+    for (const spinner of switchRow.match(/<Loader2[\s\S]*?\/>/g) ?? []) {
+      expect(spinner).toContain('aria-hidden="true"');
+    }
   });
 
   it('wires WishlistV2 pagination live announcements, removes nested role="alert" from loadMoreRow, and adds tabindex="-1" focus targets', () => {

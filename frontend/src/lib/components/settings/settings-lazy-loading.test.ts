@@ -57,6 +57,7 @@ const lazyCalls = vi.hoisted(
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({
+  beforeNavigate: vi.fn(),
   goto: vi.fn(),
   replaceState: vi.fn(),
   refreshAll: vi.fn()
@@ -302,6 +303,35 @@ describe('SettingsState shared loaders and synchronization', () => {
   });
 });
 
+describe('unsaved text survives leaving a section', () => {
+  beforeEach(resetAllMocks);
+
+  // Each render is a fresh mount, which is what coming back to a section does.
+  it('keeps the typed Spotify credentials', async () => {
+    const { default: SourcesSection } = await import('./SourcesSection.svelte');
+    const settingsState = createSettingsState();
+    settingsState.sources.loaded = true;
+    settingsState.drafts.clientId = 'typed-client-id';
+    settingsState.drafts.clientSecret = 'typed-secret';
+
+    const { body } = render(SourcesSection, { props: { admin: true, demo: false, settingsState } });
+    expect(body).toContain('typed-client-id');
+    expect(body).toContain('typed-secret');
+  });
+
+  it('keeps the account name being edited ', async () => {
+    const { default: AccountSection } = await import('./AccountSection.svelte');
+    const settingsState = createSettingsState();
+    const props = { admin: true, demo: false, settingsState };
+    expect(render(AccountSection, { props }).body).not.toContain('id="account-name"');
+
+    settingsState.drafts.accountName = 'Typed name';
+    const { body } = render(AccountSection, { props });
+    expect(body).toContain('id="account-name"');
+    expect(body).toContain('Typed name');
+  });
+});
+
 describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
   beforeEach(resetAllMocks);
 
@@ -347,7 +377,7 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
     ['providers', 'ProvidersSection.svelte', true],
     ['output', 'OutputSection.svelte', false],
     ['people', 'PeopleCard.svelte', false],
-    ['instance', 'InstanceSettingsCard.svelte', false]
+    ['instance', 'InstanceSettingsCard.svelte', true]
   ] as const)(
     'admin opening ?tab=%s activates only %s with keepMounted=%s',
     (tab, expectedFile, expectedKeepMounted) => {

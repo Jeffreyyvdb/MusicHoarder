@@ -73,7 +73,7 @@
       isLoading = true;
       try {
         const [, purge] = await Promise.all([
-          settingsState.ensureSettings(admin),
+          untrack(() => settingsState.ensureSettings(admin)),
           fetchPurgeStatus().catch(() => null)
         ]);
         if (cancelled) return;
