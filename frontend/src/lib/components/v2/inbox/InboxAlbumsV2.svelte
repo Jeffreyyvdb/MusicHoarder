@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { Check, Loader2, RefreshCw, Disc3, Wand2 } from '@lucide/svelte';
@@ -22,6 +21,7 @@
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import { snapshotDedupKeys, toastWithUndo } from './dedup-undo';
+  import { publishQueueCount } from './queue-count.svelte';
 
   type Props = { oncount?: (n: number | null) => void };
   const { oncount }: Props = $props();
@@ -43,10 +43,11 @@
   const total = $derived(splits.length + pairs.length);
   const HEAL_KEY = 'heal';
 
-  // untrack the callback identity — see InboxTagReviewV2 for the loop this avoids.
-  $effect(() => {
-    const n = loading ? null : total;
-    untrack(() => oncount?.(n));
+  publishQueueCount({
+    loading: () => loading,
+    error: () => error,
+    count: () => total,
+    oncount: () => oncount
   });
 
   async function load(quiet = false) {

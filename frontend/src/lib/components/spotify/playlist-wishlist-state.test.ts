@@ -20,7 +20,7 @@ vi.mock('$app/state', () => ({
   }
 }));
 
-import PlaylistCard from './PlaylistCard.svelte';
+import PlaylistTileCard from '#lib/components/PlaylistTileCard.svelte';
 import PlaylistDetailView from './PlaylistDetailView.svelte';
 
 const samplePlaylist: SpotifyApiPlaylist = {
@@ -44,14 +44,19 @@ const trackedSource: WishlistSource = {
   itemCount: 64
 };
 
-describe('PlaylistCard wishlist badge', () => {
+describe('PlaylistTileCard Spotify wishlist badge', () => {
   it('renders the Add to wishlist button when not tracked', () => {
-    const { body } = render(PlaylistCard, {
+    const { body } = render(PlaylistTileCard, {
       props: {
-        playlist: samplePlaylist,
+        title: samplePlaylist.name,
+        subtitle: `${samplePlaylist.trackCount} tracks · ${samplePlaylist.ownerName}`,
+        coverUrl: samplePlaylist.imageUrl,
         href: '/spotify?tab=playlists&playlist=pl-1',
-        onAddToWishlist: vi.fn(),
-        isInWishlist: false
+        completed: false,
+        completedLabel: 'In wishlist',
+        onAction: vi.fn(),
+        actionAriaLabel: `Add “${samplePlaylist.name}” to the wishlist`,
+        actionTitle: 'Add to wishlist'
       }
     });
 
@@ -60,12 +65,17 @@ describe('PlaylistCard wishlist badge', () => {
   });
 
   it('renders a primary check badge instead of the plus button when tracked', () => {
-    const { body } = render(PlaylistCard, {
+    const { body } = render(PlaylistTileCard, {
       props: {
-        playlist: samplePlaylist,
+        title: samplePlaylist.name,
+        subtitle: `${samplePlaylist.trackCount} tracks · ${samplePlaylist.ownerName}`,
+        coverUrl: samplePlaylist.imageUrl,
         href: '/spotify?tab=playlists&playlist=pl-1',
-        onAddToWishlist: vi.fn(),
-        isInWishlist: true
+        completed: true,
+        completedLabel: 'In wishlist',
+        onAction: vi.fn(),
+        actionAriaLabel: `Add “${samplePlaylist.name}” to the wishlist`,
+        actionTitle: 'Add to wishlist'
       }
     });
 
@@ -141,9 +151,8 @@ describe('Spotify playlist deep-link recovery and empty state wiring', () => {
     expect(spotifyPage).toContain('onRetry={loadPlaylists}');
     expect(spotifyPage).toContain('fetchWishlistSources');
     expect(spotifyPage).toContain("source.sourceType === 'Playlist' && source.spotifyPlaylistId");
-    expect(spotifyPage).toContain(
-      'isInWishlist={playlistSourcesBySpotifyId.has(playlist.spotifyId)}'
-    );
+    expect(spotifyPage).toContain('completed={playlistSourcesBySpotifyId.has(playlist.spotifyId)}');
+    expect(spotifyPage).toContain('completedLabel="In wishlist"');
   });
 
   it('uses EmptyState with page-scope hint and Clear search action in PlaylistDetailView', () => {
