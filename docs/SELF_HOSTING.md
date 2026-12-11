@@ -243,6 +243,9 @@ prefer declarative management.
   lyrics at all optionally use a fast cleanup LLM (`LYRICS_TRANSCRIPTION_LLM_MODEL`) via the AI
   grading credentials. On-demand lyrics translation and romanization also reuse the AI grading
   credentials with `LYRICS_TRANSLATION_MODEL` (default `google/gemini-2.5-flash`).
+  The background transcription defaults are sized for Groq's free tier (10 requests a minute, 100 a
+  day, 30 minutes of audio an hour, 2 hours a day) and leave a share of each limit for runs you start
+  by hand.
 - **Navidrome** — two-way song like/star sync over Navidrome's Subsonic API. Enter your server
   URL, username, and password in **Settings → Server → Keys and integrations** (or pin
   `NAVIDROME_URL`, `NAVIDROME_USERNAME`, and `NAVIDROME_PASSWORD`).

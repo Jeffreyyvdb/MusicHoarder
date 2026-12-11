@@ -118,8 +118,9 @@ When invoked by `.github/workflows/looping.yml` (`triage` job):
 
 3. **Optional scoped fix.** If you found the root cause and a small, clearly-scoped fix is warranted:
    - Edit source and test files directly in the `.git`-free working copy using `Edit`/`Write`.
-   - **Never modify protected paths**: `.github/`, `.githooks/`, `scripts/check-*.sh`, `scripts/looping-*.sh`,
-     or `scripts/lint-shell-and-workflows.sh`. The downstream validator rejects any patch touching them.
+   - **Never modify protected paths**: `.github/`, `.githooks/`, `.claude/`, `Dockerfile` / `Dockerfile.*`
+     (at any path), `docker/`, `scripts/`, `frontend/scripts/`, or `MusicHoarder.AppHost/`. The downstream
+     validator rejects any patch touching them.
    - **Do not run shell, build, lint, or test commands** (`Bash` tools are intentionally disabled in `triage`
      to isolate `CLAUDE_CODE_OAUTH_TOKEN`). Review your edits carefully for types, formatting, and test
      correctness before finishing.

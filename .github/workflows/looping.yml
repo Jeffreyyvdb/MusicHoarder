@@ -244,7 +244,7 @@ jobs:
             If you find a scoped root-cause fix, edit the repository files directly using Edit/Write; do not
             attempt to run build, lint, or test commands (a downstream secret-free verify job runs the Bun
             and .NET checks on your patch).
-            Never modify `.github/`, `.githooks/`, or `scripts/check-*.sh`.
+            Never modify `.github/`, `.githooks/`, `.claude/`, `Dockerfile` / `Dockerfile.*` (at any path), `docker/`, `scripts/`, `frontend/scripts/`, or `MusicHoarder.AppHost/`.
             Write the final structured JSON result to ${{ runner.temp }}/triage-output/triage-result.json.
             PR titles and commit messages must follow Conventional Commits.
           claude_args: >-
