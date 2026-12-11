@@ -5,7 +5,8 @@
   "scripts": {
     "perf": "bun src/cli.ts",
     "check": "tsc --noEmit",
-    "test": "bun test src"
+    "test": "bun test src",
+    "prepare": "bash ../scripts/install-git-hooks.sh || true"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

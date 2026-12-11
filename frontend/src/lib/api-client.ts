@@ -6011,8 +6011,8 @@ export interface QualityProgress {
   completedAt?: string | null;
 }
 
-export async function fetchQualityOverview(): Promise<QualityOverview> {
-  return requestJson<QualityOverview>('/api/quality/overview');
+export async function fetchQualityOverview(signal?: AbortSignal): Promise<QualityOverview> {
+  return requestJson<QualityOverview>('/api/quality/overview', { signal });
 }
 
 export async function fetchSongQualityGrade(songId: number): Promise<SongQualityGradeView> {
@@ -6051,8 +6051,8 @@ export async function gradeAllSongs(): Promise<{ enqueued: number }> {
   return requestJson<{ enqueued: number }>('/api/quality/grade-all', { method: 'POST' });
 }
 
-export async function fetchQualityProgress(): Promise<QualityProgress> {
-  return requestJson<QualityProgress>('/api/quality/progress');
+export async function fetchQualityProgress(signal?: AbortSignal): Promise<QualityProgress> {
+  return requestJson<QualityProgress>('/api/quality/progress', { signal });
 }
 
 export async function getBackgroundWork(signal?: AbortSignal): Promise<BackgroundWorkSummary> {

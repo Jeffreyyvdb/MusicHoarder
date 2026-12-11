@@ -3,6 +3,7 @@
   import { swipeReply } from '#lib/actions/swipe-reply.ts';
   import type { ChatMessage } from '#lib/api-client.ts';
   import { linkSegments, quoteText, replyCaption, timeLabel } from '#lib/chat/chat-text.ts';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { cn } from '#lib/utils.ts';
   import ChatLinkCard from './ChatLinkCard.svelte';
   import ChatShareCard from './ChatShareCard.svelte';
@@ -12,9 +13,10 @@
   // share-link open is not something anyone wrote: it is centred under the server's line saying why
   // it is in your chats, the way Spotify and TikTok file a link you opened under whoever sent it.
   //
-  // Swipe a message right to reply, as in WhatsApp; with a mouse, a reply button shows beside the
-  // bubble on hover. A reply carries the message it answers above it, as a quieter outlined bubble
-  // under a "You replied" line (Instagram's arrangement), which jumps back to it.
+  // Swipe a message right to reply, as in WhatsApp, or tap the reply button beside the bubble on
+  // touch devices; with a mouse, the reply button reveals on hover. A reply carries the message it
+  // answers above it, as a quieter outlined bubble under a "You replied" line (Instagram's
+  // arrangement), which jumps back to it.
   type Props = {
     message: ChatMessage;
     /** Display name of the peer for screen-reader sender labels on received messages. */
@@ -128,27 +130,36 @@
         {#if message.share}
           <ChatShareCard
             share={message.share}
-            class={cn('w-[min(100cqw,24rem)] max-w-full', text && 'mt-1')}
+            class={cn(
+              onreply ? 'w-[min(calc(100cqw-3.25rem),24rem)]' : 'w-[min(100cqw,24rem)]',
+              'max-w-full',
+              text && 'mt-1'
+            )}
           />
         {/if}
         {#if message.link}
           <ChatLinkCard
             link={message.link}
             {onadd}
-            class={cn('w-[min(100cqw,24rem)] max-w-full', text && 'mt-1')}
+            class={cn(
+              onreply ? 'w-[min(calc(100cqw-3.25rem),24rem)]' : 'w-[min(100cqw,24rem)]',
+              'max-w-full',
+              text && 'mt-1'
+            )}
           />
         {/if}
       </div>
       {#if onreply}
-        <!-- The swipe's twin: a mouse cannot swipe, and a screen reader cannot perform a gesture. -->
-        <button
-          type="button"
-          class="text-muted-foreground focus-visible:ring-ring hover:bg-secondary hover:text-foreground grid size-8 shrink-0 scale-90 place-items-center rounded-full opacity-0 transition-[opacity,transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/message:scale-100 group-hover/message:opacity-100 focus-visible:scale-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden active:scale-90 pointer-coarse:sr-only"
+        <!-- Single-tap reply control: always visible at 44px on coarse pointers, hover-revealed on fine pointers. -->
+        <Button
+          variant="ghost"
+          size="icon"
+          class="text-muted-foreground hover:bg-secondary hover:text-foreground pointer-coarse:bg-secondary rounded-full pointer-coarse:size-11 pointer-fine:scale-90 pointer-fine:opacity-0 pointer-fine:group-hover/message:scale-100 pointer-fine:group-hover/message:opacity-100 pointer-fine:focus-visible:scale-100 pointer-fine:focus-visible:opacity-100"
           aria-label={`Reply to ${senderLabel === 'You' ? 'your message' : senderLabel}`}
           onclick={onreply}
         >
           <Reply class="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
     {#if lastOfRun}
