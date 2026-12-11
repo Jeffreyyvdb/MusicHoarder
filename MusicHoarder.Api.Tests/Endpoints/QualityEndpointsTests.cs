@@ -794,11 +794,15 @@ public class QualityEndpointsTests
     private static MusicHoarderDbContext NewLoggedContext(string dbName, InMemoryDatabaseRoot root, Action onQuery) =>
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(dbName, root)
-            .UseMemoryCache(new NoCompiledQueryCache())
+            .UseMemoryCache(QueryCacheBypass)
             .LogTo(
                 (eventId, _) => eventId == CoreEventId.QueryExecutionPlanned,
                 _ => onQuery())
             .Options);
+
+    // One instance for the class: EF builds an internal service provider per distinct cache, and the
+    // whole test process throws ManyServiceProvidersCreatedWarning once there are more than twenty.
+    private static readonly NoCompiledQueryCache QueryCacheBypass = new();
 
     // Bypass EF Core's compiled-query cache (while still caching the model) so InMemory LogTo
     // emits CoreEventId.QueryExecutionPlanned on every query execution, not only on first compile.
