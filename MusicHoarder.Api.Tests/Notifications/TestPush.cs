@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.WebUtilities;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Persistence;
 
@@ -8,6 +9,18 @@ internal static class TestPush
 {
     /// <summary>A device token of the shape APNs hands out: 32 bytes as hex.</summary>
     public static string Token(char fill = 'a') => new(fill, 64);
+
+    /// <summary>A valid base64url-encoded 65-byte uncompressed P-256 public key (starts with 0x04).</summary>
+    public static string ValidP256dh()
+    {
+        var point = new byte[65];
+        point[0] = 0x04;
+        point[1] = 0x01;
+        return WebEncoders.Base64UrlEncode(point);
+    }
+
+    /// <summary>A valid base64url-encoded 16-byte Web Push authentication secret.</summary>
+    public static string ValidAuth() => WebEncoders.Base64UrlEncode(new byte[16]);
 
     /// <summary>A fresh APNs auth key, as the PEM a .p8 file holds.</summary>
     public static string NewKeyPem()
