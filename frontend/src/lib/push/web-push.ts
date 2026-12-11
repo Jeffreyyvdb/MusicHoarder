@@ -24,6 +24,43 @@ export type { PushState } from './channel.ts';
  */
 
 const PREF_PREFIX = 'mh:push:';
+const DISMISS_KEY = 'mh:push-ask-dismissed';
+
+/** Whether this account dismissed the chat notifications prompt on this device. */
+export function isPushAskDismissed(userId: string): boolean {
+  try {
+    return localStorage.getItem(DISMISS_KEY) === userId;
+  } catch {
+    return false;
+  }
+}
+
+/** Remember that this account dismissed the chat notifications prompt on this device. */
+export function dismissPushAsk(userId: string): void {
+  try {
+    localStorage.setItem(DISMISS_KEY, userId);
+  } catch {
+    // asked again next time
+  }
+}
+
+/** Clear any remembered prompt dismissal for this account on this device. */
+export function clearPushAskDismissed(userId: string): void {
+  try {
+    if (localStorage.getItem(DISMISS_KEY) === userId) {
+      localStorage.removeItem(DISMISS_KEY);
+    }
+  } catch {
+    // storage unavailable
+  }
+}
+
+/** Where to unblock notifications when the browser or phone has denied permission. */
+export function pushUnblockHint(inApp: boolean): string {
+  return inApp
+    ? 'Allow them in Settings → MusicHoarder → Notifications to hear about new messages.'
+    : 'Allow notifications for this site in your browser’s settings to hear about new messages.';
+}
 
 function pref(userId: string): 'on' | 'off' | null {
   try {
@@ -161,7 +198,10 @@ export async function pushState(userId: string | null | undefined): Promise<Push
 /** Turn notifications on for this account on this device. Call it from a tap. */
 export async function enablePush(userId: string): Promise<PushState> {
   const state = await channel().enable(userId);
-  if (state === 'on') setPref(userId, 'on');
+  if (state === 'on') {
+    setPref(userId, 'on');
+    clearPushAskDismissed(userId);
+  }
   return state;
 }
 

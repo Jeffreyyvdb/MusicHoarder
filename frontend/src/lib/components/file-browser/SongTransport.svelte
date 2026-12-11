@@ -127,7 +127,7 @@
           {...props}
           type="button"
           class={cn(
-            "text-caption-1 focus-visible:ring-ring relative inline-flex h-5 items-center rounded-full px-2 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
+            "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
             playerStore.playbackRate === 1
               ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
               : 'bg-primary/15 text-primary'
@@ -165,14 +165,17 @@
 
 {#snippet times()}
   <div
-    class="text-caption-1 text-muted-foreground mt-1.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 font-medium tabular-nums"
+    class="text-caption-1 text-muted-foreground mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-medium tabular-nums"
   >
-    <span>{formatTime(elapsed)}</span>
-    <span data-mh-capsules class="flex items-center justify-center gap-1.5">
+    <span class="min-w-0 shrink-0">{formatTime(elapsed)}</span>
+    <span
+      data-mh-capsules
+      class="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-1.5"
+    >
       {#if statusLabel}
         <span
           class={cn(
-            'inline-flex h-5 items-center rounded-full px-2 font-semibold',
+            'inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold',
             effectiveStatus === 'failed'
               ? 'bg-destructive/15 text-destructive-text'
               : cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
@@ -185,7 +188,7 @@
            tone on a 14% white fill lands near 4:1, short of what 12px text needs. -->
         <span
           class={cn(
-            'bg-secondary inline-flex h-5 items-center rounded-full px-2 font-semibold tracking-wide',
+            'bg-secondary inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold tracking-wide',
             media ? 'text-foreground' : 'text-muted-foreground'
           )}
         >
@@ -196,7 +199,7 @@
         {@render speedMenu()}
       {/if}
     </span>
-    <span class="text-right">
+    <span class="min-w-0 shrink-0 text-right">
       <span aria-hidden="true">−{formatTime(remaining)}</span>
       <span class="sr-only">{formatTime(remaining)} remaining</span>
     </span>
@@ -229,8 +232,9 @@
     </div>
   {:else}
     <!-- Naked solid glyphs, no disc and no hover wash (a translucent circle reads as a smudge on
-       artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. -->
-    <div class="mt-2 flex items-center justify-evenly" data-mh-rocker>
+       artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. Below 300px
+       inline width, hide the balancing spacer and scale controls to 44px/56px (188px total). -->
+    <div class="@container mt-2 flex items-center justify-evenly" data-mh-rocker>
       {#if shuffle}
         <!-- On: a dot under the glyph (Spotify's), so the state is not colour alone, and the green
            Now Playing keeps for live state (the liked heart's): its --primary is white there, since
@@ -240,7 +244,7 @@
           size="icon"
           class={cn(
             transportGlyphClass,
-            'relative size-11 disabled:opacity-30',
+            'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
             shuffleOn &&
               'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
           )}
@@ -254,7 +258,7 @@
           aria-pressed={shuffleOn}
           title={shuffleOn ? 'Shuffle on' : 'Shuffle off'}
         >
-          <Shuffle class="size-6" />
+          <Shuffle class="size-6 @max-[300px]:size-[24px]" />
           {#if shuffleOn}
             <span
               aria-hidden="true"
@@ -266,7 +270,7 @@
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30')}
+        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
         onclick={(e) => {
           blurAfterPointerClick(e);
           if (isActive) playerStore.playPrevious();
@@ -275,12 +279,12 @@
         disabled={!canGoPrevious}
         aria-label="Previous track"
       >
-        <Rewind class="size-8" fill="currentColor" />
+        <Rewind class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
       </Button>
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-[72px]')}
+        class={cn(transportGlyphClass, 'size-[72px] @max-[300px]:size-[56px]')}
         onclick={(e) => {
           blurAfterPointerClick(e);
           onPlayToggle();
@@ -288,19 +292,19 @@
         aria-label={transportPlayAriaLabel(effectiveStatus)}
       >
         {#if isBusy}
-          <PlaybackSpinner class="size-11" />
+          <PlaybackSpinner class="size-11 @max-[300px]:size-[36px]" />
         {:else if effectiveStatus === 'failed'}
-          <RotateCw class="size-11" strokeWidth={2} />
+          <RotateCw class="size-11 @max-[300px]:size-[36px]" strokeWidth={2} />
         {:else if effectiveStatus === 'playing'}
-          <Pause class="size-11" fill="currentColor" />
+          <Pause class="size-11 @max-[300px]:size-[36px]" fill="currentColor" />
         {:else}
-          <Play class="size-11 translate-x-0.5" fill="currentColor" />
+          <Play class="size-11 translate-x-0.5 @max-[300px]:size-[36px]" fill="currentColor" />
         {/if}
       </Button>
       <Button
         variant="ghost"
         size="icon"
-        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30')}
+        class={cn(transportGlyphClass, 'size-14 disabled:opacity-30 @max-[300px]:size-[44px]')}
         onclick={(e) => {
           blurAfterPointerClick(e);
           if (isActive) playerStore.playNext();
@@ -309,10 +313,14 @@
         disabled={!canGoNext}
         aria-label="Next track"
       >
-        <FastForward class="size-8" fill="currentColor" />
+        <FastForward class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
       </Button>
       {#if shuffle}
-        <span class="size-11" aria-hidden="true" data-mh-decor="transport-spacer"></span>
+        <span
+          class="size-11 @max-[300px]:hidden"
+          aria-hidden="true"
+          data-mh-decor="transport-spacer"
+        ></span>
       {/if}
     </div>
   {/if}

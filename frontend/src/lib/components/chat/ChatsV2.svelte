@@ -29,7 +29,15 @@
   import { switchAccountAndReload } from '#lib/auth/switch-account.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { disablePush, pushState, type PushState } from '#lib/push/web-push.ts';
+  import { isNativeShell } from '#lib/native/shell.ts';
+  import {
+    clearPushAskDismissed,
+    disablePush,
+    enablePush,
+    pushState,
+    pushUnblockHint,
+    type PushState
+  } from '#lib/push/web-push.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import { cn } from '#lib/utils.ts';
@@ -75,10 +83,45 @@
   });
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────
+  const unblockHint = pushUnblockHint(isNativeShell());
   let push = $state<PushState | null>(null);
+  let pushWorking = $state(false);
   $effect(() => {
-    if (user && !demo) void pushState(user.id).then((s) => (push = s));
+    if (!user || demo) {
+      push = null;
+      return;
+    }
+    let cancelled = false;
+    void pushState(user.id).then((s) => {
+      if (!cancelled) push = s;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
+
+  async function turnOnNotifications() {
+    if (!user || pushWorking) return;
+    const userId = user.id;
+    pushWorking = true;
+    try {
+      // Called directly inside the menu click handler so iOS Safari accepts the user gesture.
+      const next = await enablePush(userId);
+      push = next;
+      if (next === 'on') {
+        clearPushAskDismissed(userId);
+        toast.success('Notifications are on');
+      } else if (next === 'denied') {
+        toast.error(`Notifications are blocked. ${unblockHint}`);
+      } else if (next === 'unavailable') {
+        toast.error('Notifications are turned off.');
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not turn on notifications.');
+    } finally {
+      pushWorking = false;
+    }
+  }
 
   async function turnOffNotifications() {
     if (!user) return;
@@ -132,24 +175,33 @@
   const showThread = $derived(conversationId != null);
 </script>
 
+{#snippet moreMenu()}
+  {#if push === 'on'}
+    <DropdownMenu.Item onSelect={testNotification}>
+      <Bell /> Send a test notification
+    </DropdownMenu.Item>
+    <DropdownMenu.Item onSelect={turnOffNotifications}>
+      <BellOff /> Turn off notifications here
+    </DropdownMenu.Item>
+  {:else if push === 'off'}
+    <DropdownMenu.Item onSelect={turnOnNotifications} disabled={pushWorking}>
+      <Bell /> Turn on notifications here
+    </DropdownMenu.Item>
+  {/if}
+{/snippet}
+
 {#snippet list()}
   <div class="min-h-0 flex-1 overflow-y-auto pb-(--mh-content-pad)">
-    <PageToolbarV2 title="Chats" meta={headerMeta}>
+    <PageToolbarV2
+      title="Chats"
+      meta={headerMeta}
+      more={!demo && (push === 'on' || push === 'off') ? moreMenu : undefined}
+    >
       {#snippet actions()}
         {#if !demo}
           <Button variant="ghost" size="icon" aria-label="New message" onclick={newMessage}>
             <SquarePen aria-hidden="true" />
           </Button>
-        {/if}
-      {/snippet}
-      {#snippet more()}
-        {#if !demo && push === 'on'}
-          <DropdownMenu.Item onSelect={testNotification}>
-            <Bell /> Send a test notification
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={turnOffNotifications}>
-            <BellOff /> Turn off notifications here
-          </DropdownMenu.Item>
         {/if}
       {/snippet}
     </PageToolbarV2>
@@ -180,7 +232,7 @@
         {/if}
 
         {#if user}
-          <NotificationsRow userId={user.id} onchange={(s) => (push = s)} />
+          <NotificationsRow userId={user.id} status={push} onchange={(s) => (push = s)} />
         {/if}
 
         {#if !chatStore.loaded}
