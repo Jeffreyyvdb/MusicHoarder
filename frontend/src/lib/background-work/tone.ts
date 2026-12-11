@@ -14,6 +14,8 @@ export function toneColor(tone: BackgroundTone): string {
   return `var(${TONE_VARIABLE[tone]})`;
 }
 
+const REPEAT_KEEP = [78, 58, 42] as const;
+
 export function toneFills(tones: readonly BackgroundTone[]): string[] {
   const seen = new Map<BackgroundTone, number>();
   return tones.map((tone) => {
@@ -21,8 +23,8 @@ export function toneFills(tones: readonly BackgroundTone[]): string[] {
     seen.set(tone, repeat + 1);
     const base = toneColor(tone);
     if (repeat === 0) return base;
-    const keep = Math.max(30, 64 - (repeat - 1) * 22);
-    return `color-mix(in oklab, ${base} ${keep}%, var(--card))`;
+    const keep = REPEAT_KEEP[Math.min(repeat - 1, REPEAT_KEEP.length - 1)];
+    return `color-mix(in oklab, ${base} ${keep}%, var(--foreground))`;
   });
 }
 

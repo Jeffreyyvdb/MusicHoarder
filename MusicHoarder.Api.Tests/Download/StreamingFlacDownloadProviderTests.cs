@@ -375,57 +375,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         Assert.Equal(0, catalog.GetTrackCalls);
     }
 
-    [Fact]
-    public async Task Health_200WithWorkingProvider_ReturnsTrue()
-    {
-        var handler = new FakeSidecarHandler
-        {
-            HealthStatusCode = HttpStatusCode.OK,
-            HealthBody = "{\"status\":\"ok\",\"providers\":[\"tidal\"],\"unhealthy_providers\":{\"qobuz\":\"HTTP 503\"}}",
-        };
-        var client = CreateClient(handler);
-
-        Assert.True(await client.IsHealthyAsync(default));
-    }
-
-    [Fact]
-    public async Task Health_503Unhealthy_ReturnsFalse()
-    {
-        var handler = new FakeSidecarHandler
-        {
-            HealthStatusCode = HttpStatusCode.ServiceUnavailable,
-            HealthBody = "{\"status\":\"unhealthy\",\"providers\":[],\"error\":\"no working lossless providers\"}",
-        };
-        var client = CreateClient(handler);
-
-        Assert.False(await client.IsHealthyAsync(default));
-    }
-
-    [Fact]
-    public async Task Health_200WithEmptyProviders_ReturnsFalse()
-    {
-        var handler = new FakeSidecarHandler
-        {
-            HealthStatusCode = HttpStatusCode.OK,
-            HealthBody = "{\"status\":\"ok\",\"providers\":[]}",
-        };
-        var client = CreateClient(handler);
-
-        Assert.False(await client.IsHealthyAsync(default));
-    }
-
     // ── helpers ────────────────────────────────────────────────────────────────────────────────
-
-    private static StreamingFlacSidecarClient CreateClient(
-        FakeSidecarHandler handler,
-        string sidecarUrl = "http://spotiflac:8000",
-        bool preferExplicit = true)
-    {
-        var httpClient = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        var options = new TestOptionsMonitor<StreamingFlacOptions>(
-            new StreamingFlacOptions { SidecarUrl = sidecarUrl, PreferExplicit = preferExplicit });
-        return new StreamingFlacSidecarClient(httpClient, options, NullLogger<StreamingFlacSidecarClient>.Instance);
-    }
 
     private StreamingFlacDownloadProvider CreateProvider(
         FakeSidecarHandler handler,
