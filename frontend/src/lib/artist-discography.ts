@@ -52,6 +52,16 @@ export function catalogAlbumHref(release: Pick<ArtistRelease, 'editionIds'>): st
   return isCatalogId(id) ? `/catalog/album/${id}` : null;
 }
 
+/** Where a release card opens: your library album when you own it, else its catalog page. */
+export function releasePageHref(
+  release: ArtistRelease,
+  libraryHref: (release: ArtistRelease) => string | null
+): string | null {
+  const state = releaseState(release);
+  const owned = state === 'complete' || state === 'partial' ? libraryHref(release) : null;
+  return owned ?? catalogAlbumHref(release);
+}
+
 /** A card's second line, the way Spotify writes it: "2024 · Album". */
 export function releaseCaption(r: Pick<ArtistRelease, 'releaseDate' | 'kind'>): string {
   const year = releaseYear(r);

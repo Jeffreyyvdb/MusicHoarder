@@ -225,9 +225,11 @@ public partial class SpotifyLibraryComparisonService(
             }
 
             await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
 
             if (pageAutoLikes.Count > 0 && accountId is not null)
                 autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, accountId, pageAutoLikes, pageReadAtUtc, now, ct);
+            db.ChangeTracker.Clear();
 
             // By position, not by tracks parsed: an unavailable track takes a place in the feed
             // but is left out of the page.
