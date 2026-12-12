@@ -239,7 +239,7 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     expect(ariaLabelMatch![1]).toContain('Open now playing');
   });
 
-  it('desktop seek and volume sliders apply mediaFocusRingClass and volume reveals fill/thumb on focus-visible', () => {
+  it('desktop seek and volume sliders apply mediaFocusRingClass and volume highlights fill and scales resting thumb on focus-visible', () => {
     mockState.isMobile = false;
     const { body } = render(MiniPlayer);
 
@@ -260,7 +260,8 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
       expect(volumeRoot).toContain(token);
     }
     expect(volumeInner).toContain('group-focus-visible:bg-primary');
-    expect(volumeInner).toContain('group-focus-visible:opacity-100');
+    expect(volumeInner).toContain('group-focus-visible:scale-125');
+    expect(volumeInner).not.toContain('opacity-0');
   });
 
   it('seek slider announces 0:00 at track start and exposes aria-disabled when seeking is unavailable', () => {
