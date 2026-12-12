@@ -18,7 +18,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "keep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeCollection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise)
     ]
 
     /// How long the first page gets to answer before the downloads are offered instead. With no
@@ -129,6 +130,22 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         DownloadCenter.shared.removeAll { [weak self] snapshot in
             guard let self else { return }
             call.resolve(self.library(from: snapshot))
+        }
+    }
+
+    /// Load the bundled offline page directly so a loaded web session can switch to downloaded
+    /// collections when connectivity drops, without stopping NativeAudio or clearing the server.
+    @objc func openOffline(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let webView = self.bridge?.webView,
+                  let url = self.bridge?.config.errorPathURL
+                      ?? self.bridge?.config.localURL.appendingPathComponent("index.html")
+            else {
+                call.reject("Offline view is not available.")
+                return
+            }
+            call.resolve()
+            webView.load(URLRequest(url: url))
         }
     }
 
