@@ -29,12 +29,14 @@ export function commandPaletteStatus(state: {
   catalogShown: boolean;
   catalogStatus: string;
   loading: boolean;
+  libraryError?: string | null;
   hasResults: boolean;
   offersCatalog: boolean;
 }): string {
   if (!state.open || !state.hasQuery) return '';
   if (state.catalogShown) return state.catalogStatus;
   if (state.loading) return 'Loading library…';
+  if (state.libraryError) return state.libraryError;
   if (!state.hasResults && !state.offersCatalog) return `No results for “${state.query}”.`;
   return '';
 }

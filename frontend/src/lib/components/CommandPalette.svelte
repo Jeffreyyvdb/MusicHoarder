@@ -97,6 +97,7 @@
     Loader2,
     Settings,
     TrendingUp,
+    TriangleAlert,
     type LucideIcon
   } from '@lucide/svelte';
   import * as Command from '#lib/components/ui/command/index.ts';
@@ -300,6 +301,23 @@
   const songsLoading = $derived(songsStore.isLoading && songCount === 0);
   const playlistsLoading = $derived(playlistsStore.isLoading && !playlistsStore.hasLoaded);
   const loading = $derived(songsLoading || playlistsLoading);
+  const songsFailed = $derived(
+    Boolean(songsStore.error) && songCount === 0 && !songsStore.isLoading
+  );
+  const playlistsFailed = $derived(
+    Boolean(playlistsStore.error) && !playlistsStore.hasLoaded && !playlistsStore.isLoading
+  );
+  const libraryLoadError = $derived.by(() => {
+    if (songsFailed && playlistsFailed) return 'Couldn’t load your library or playlists.';
+    if (songsFailed) return 'Couldn’t load your library.';
+    if (playlistsFailed) return 'Couldn’t load your playlists.';
+    return null;
+  });
+
+  function retryLibraryLoad() {
+    if (songsFailed) void songsStore.loadSongs();
+    if (playlistsFailed) void playlistsStore.load();
+  }
 
   // Warm the stores and pre-fold playlist/track/album entries in idle slices when the palette opens.
   // untrack: ensureLoaded and revalidate read the same loading flags the fetches write, and a
@@ -433,6 +451,7 @@
       catalogShown,
       catalogStatus,
       loading,
+      libraryError: libraryLoadError,
       hasResults:
         matchesShowPlayer ||
         Boolean(detectedLink) ||
@@ -683,7 +702,7 @@
           />
         {/if}
 
-        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !offersCatalog}
+        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
           <Command.Empty class="max-md:text-body text-muted-foreground"
             >No results for “{query}”.</Command.Empty
           >
@@ -820,6 +839,18 @@
             <Loader2 class="size-4 animate-spin" />
             Loading library…
           </div>
+        {/if}
+
+        {#if libraryLoadError && hasQuery}
+          <Command.Group heading="Library">
+            <Command.Item value="library-retry" onSelect={retryLibraryLoad}>
+              <TriangleAlert class="text-warning-text" />
+              <span class="min-w-0 flex-1 truncate">{libraryLoadError}</span>
+              <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs"
+                >Try again</span
+              >
+            </Command.Item>
+          </Command.Group>
         {/if}
 
         {#if offersCatalog && !catalogShown}
