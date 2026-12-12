@@ -3,7 +3,7 @@
 #
 # Two kinds of run, which is how deploying is kept apart from releasing:
 #
-#   • Edge (every push to main, or a manual run with no version): tags the images :edge and
+#   • Edge (after CI succeeds on main, or a manual run with no version): tags the images :edge and
 #     :sha-<commit>, bakes `<last release>-edge.g<sha>` into the API, and redeploys our own Dokploy
 #     instance — whose compose must point API_IMAGE / FRONTEND_IMAGE at the :edge tags. :latest and
 #     the semver tags are never touched, so self-hosters see nothing.
@@ -20,14 +20,10 @@
 name: Build & push (Aspire) → Dokploy
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    # Nothing the images contain: docs, the app shell (its own workflows), the perf suite.
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'mobile/**'
-      - 'perf/**'
   workflow_dispatch:
     inputs:
       version:
@@ -45,8 +41,81 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    name: Check CI & changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    outputs:
+      should_deploy: ${{ steps.gate.outputs.should_deploy }}
+      target_sha: ${{ steps.gate.outputs.target_sha }}
+    steps:
+      - name: Check out verified commit
+        if: github.event_name == 'workflow_run'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Evaluate deploy eligibility
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "target_sha=${GITHUB_SHA}"
+              echo "should_deploy=true"
+            } >> "$GITHUB_OUTPUT"
+            echo "Manual/release dispatch for ${GITHUB_SHA} — proceeding."
+            exit 0
+          fi
+
+          if ! [[ "${WORKFLOW_RUN_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid or missing workflow_run head_sha '${WORKFLOW_RUN_SHA:-}'"
+            exit 1
+          fi
+
+          changed_files="${RUNNER_TEMP}/deploy-changed-files.bin"
+          git -c core.quotepath=false diff-tree --no-commit-id --name-only -r -z --root -m --first-parent "$WORKFLOW_RUN_SHA" > "$changed_files"
+
+          should_deploy=false
+          while IFS= read -r -d '' file; do
+            [ -n "$file" ] || continue
+            # Ignore paths nothing the images contain: docs, the app shell (its own workflows), the perf suite.
+            case "$file" in
+              *.md|docs/*|mobile/*|perf/*)
+                ;;
+              *)
+                should_deploy=true
+                break
+                ;;
+            esac
+          done < "$changed_files"
+
+          {
+            echo "target_sha=${WORKFLOW_RUN_SHA}"
+            echo "should_deploy=${should_deploy}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$should_deploy" = "true" ]; then
+            echo "Verified commit ${WORKFLOW_RUN_SHA} changed deployable paths — proceeding."
+          else
+            echo "Verified commit ${WORKFLOW_RUN_SHA} only changed ignored paths (*.md, docs/**, mobile/**, perf/**) — skipping deploy."
+          fi
+
   push:
     name: aspire do push → GHCR
+    needs: [gate]
+    if: needs.gate.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -61,8 +130,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A release builds its own tag, not whatever main has moved on to since it was cut.
-          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
+          # A release builds its own tag; an edge run builds the exact CI-verified commit.
+          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || needs.gate.outputs.target_sha }}
           # Tags, so an edge build can name the release it follows (git describe).
           fetch-depth: 0
           persist-credentials: false
@@ -71,6 +140,7 @@ jobs:
         id: tag
         env:
           VERSION: ${{ inputs.version }}
+          TARGET_SHA: ${{ needs.gate.outputs.target_sha }}
         run: |
           set -euo pipefail
           if [ -n "${VERSION:-}" ]; then
@@ -81,6 +151,10 @@ jobs:
               echo "mh_version=${version}"
             } >> "$GITHUB_OUTPUT"
           else
+            if ! [[ "${TARGET_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Invalid or missing target_sha '${TARGET_SHA:-}'"
+              exit 1
+            fi
             # A pre-release of the last release: /api/version shows what is running. A release is often
             # tagged on a commit already running here as `<previous>-edge`, so the update check asks
             # GitHub whether this commit holds the latest release rather than trusting the number.
@@ -90,7 +164,7 @@ jobs:
               echo "image_tag=edge"
               # The `g` keeps the identifier alphanumeric: a short SHA that is all digits with a
               # leading zero (about 1 commit in 270) is not valid SemVer, and restore then fails.
-              echo "mh_version=${last#v}-edge.g${GITHUB_SHA::7}"
+              echo "mh_version=${last#v}-edge.g${TARGET_SHA::7}"
             } >> "$GITHUB_OUTPUT"
           fi
 
@@ -194,6 +268,7 @@ jobs:
         env:
           KIND: ${{ steps.tag.outputs.kind }}
           IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          TARGET_SHA: ${{ needs.gate.outputs.target_sha }}
           API_BASE_NAME: ${{ steps.api_base.outputs.name }}
           API_BASE_DIGEST: ${{ steps.api_base.outputs.digest }}
         run: |
@@ -211,7 +286,7 @@ jobs:
               minor="${version%.*}"        # 1.4
               tags=(-t "${img}:${minor}" -t "${img}:${major}" -t "${img}:latest")
             else
-              tags=(-t "${img}:sha-${GITHUB_SHA}")
+              tags=(-t "${img}:sha-${TARGET_SHA}")
             fi
             docker buildx imagetools create "${tags[@]}" "${img}@${digest}"
             echo "Tagged ${img}@${digest} -> ${tags[*]}"
@@ -258,6 +333,8 @@ jobs:
   # run", an edge run that queueing dropped cannot lose a change.
   sidecar:
     name: spotiflac sidecar → GHCR
+    needs: [gate]
+    if: needs.gate.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -268,7 +345,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
+          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || needs.gate.outputs.target_sha }}
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
