@@ -109,4 +109,43 @@ describe('PlaylistTileCard', () => {
     expect(body).toContain('animate-spin');
     expect(body).not.toContain('lucide-plus');
   });
+
+  it('defaults the playlist title heading to h2 and preserves typography classes', () => {
+    const { body } = render(PlaylistTileCard, {
+      props: {
+        title: 'Discover Mix',
+        subtitle: '40 tracks',
+        href: '/discover?playlist=mix'
+      }
+    });
+
+    const h2 = body.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/)?.[0] ?? '';
+    expect(h2).toContain('text-subheadline truncate font-medium md:text-sm');
+    expect(h2).toContain('Discover Mix');
+    expect(body).not.toContain('<h3');
+  });
+
+  it('supports explicit headingTag values (h3 and h4)', () => {
+    const h3Body = render(PlaylistTileCard, {
+      props: {
+        title: 'Nested Playlist',
+        subtitle: '12 tracks',
+        href: '/spotify?playlist=nested',
+        headingTag: 'h3'
+      }
+    }).body;
+    expect(h3Body.match(/<h3\b[^>]*>[\s\S]*?<\/h3>/)?.[0] ?? '').toContain('Nested Playlist');
+    expect(h3Body).not.toContain('<h2');
+
+    const h4Body = render(PlaylistTileCard, {
+      props: {
+        title: 'Deep Playlist',
+        subtitle: '8 tracks',
+        href: '/spotify?playlist=deep',
+        headingTag: 'h4'
+      }
+    }).body;
+    expect(h4Body.match(/<h4\b[^>]*>[\s\S]*?<\/h4>/)?.[0] ?? '').toContain('Deep Playlist');
+    expect(h4Body).not.toContain('<h2');
+  });
 });

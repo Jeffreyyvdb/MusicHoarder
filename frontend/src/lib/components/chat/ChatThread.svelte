@@ -423,7 +423,7 @@
       atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
     }}
   >
-    <PageToolbarV2 {title} {meta} largeTitle={false} />
+    <PageToolbarV2 {title} {meta} largeTitle={false} headingTag={compact ? 'h1' : 'h2'} />
 
     {#if loading}
       <div class="flex flex-col gap-3 px-4 py-6 md:px-7" aria-busy="true">

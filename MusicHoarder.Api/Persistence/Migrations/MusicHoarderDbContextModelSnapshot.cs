@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211215944_AddProvenanceLookupIndexes";
+    public override string LastMigrationId => "20261212184356_AddDashboardActivityIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2577,6 +2577,24 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedAlbumKey", "NormalizedArtistKey", "EnrichmentStatus");
+
+                b.HasIndex(new[] { "OwnerUserId", "LibraryBuildLastAttemptedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_BuildFailed")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND \"LibraryBuildStatus\" = 4");
+
+                b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_EnrichmentFailed")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 3");
+
+                b.HasIndex(new[] { "OwnerUserId", "AcquiredAtUtc" }, "IX_Songs_Activity_InLibrary")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND \"DestinationPath\" IS NOT NULL AND \"AcquiredAtUtc\" IS NOT NULL");
+
+                b.HasIndex(new[] { "OwnerUserId", "IndexedAtUtc" }, "IX_Songs_Activity_InLibraryLegacy")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND \"DestinationPath\" IS NOT NULL AND \"AcquiredAtUtc\" IS NULL");
+
+                b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc" }, "IX_Songs_Activity_MatchedUnbuilt")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 1 AND \"DestinationPath\" IS NULL AND \"PreviousDestinationPath\" IS NULL AND \"EnrichedAtUtc\" IS NOT NULL");
+
+                b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_NeedsReview")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 2");
 
                 b.ToTable("Songs");
             });
