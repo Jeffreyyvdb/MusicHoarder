@@ -12,6 +12,7 @@
 <div
   bind:this={ref}
   data-slot="skeleton"
+  aria-hidden="true"
   class={cn('bg-muted animate-pulse rounded-md motion-reduce:animate-none', className)}
   {...restProps}
 ></div>

@@ -4,7 +4,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
@@ -65,14 +65,16 @@
       onRetry={() => onretry?.()}
     />
   {:else if loading}
-    <GroupedList.Section>
-      {#each Array(3) as _, i (i)}
-        <div class="flex items-center gap-3 px-4 py-2.5">
-          <Skeleton class="size-10 shrink-0 rounded-full" />
-          <Skeleton class="h-4 w-1/2" />
-        </div>
-      {/each}
-    </GroupedList.Section>
+    <SkeletonRegion label="Loading people…" announceChannel="people-picker-loading">
+      <GroupedList.Section>
+        {#each Array(3) as _, i (i)}
+          <div class="flex items-center gap-3 px-4 py-2.5">
+            <Skeleton class="size-10 shrink-0 rounded-full" />
+            <Skeleton class="h-4 w-1/2" />
+          </div>
+        {/each}
+      </GroupedList.Section>
+    </SkeletonRegion>
   {:else if people.length === 0}
     <EmptyState
       icon={Users}

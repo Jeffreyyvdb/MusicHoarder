@@ -12,7 +12,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
@@ -199,18 +199,20 @@
           retrying={loading}
         />
       {:else if loading && !data}
-        <GroupedList.Section>
-          {#each Array(4) as _, i (i)}
-            <div class="flex items-center gap-3 px-4 py-3">
-              <Skeleton class="size-[29px] shrink-0 rounded-[7px]" />
-              <div class="min-w-0 flex-1 space-y-1.5">
-                <Skeleton class="h-4 w-1/2" />
-                <Skeleton class="h-3 w-2/3" />
+        <SkeletonRegion label="Loading library stats…" announceChannel="stats-loading">
+          <GroupedList.Section>
+            {#each Array(4) as _, i (i)}
+              <div class="flex items-center gap-3 px-4 py-3">
+                <Skeleton class="size-[29px] shrink-0 rounded-[7px]" />
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton class="h-4 w-1/2" />
+                  <Skeleton class="h-3 w-2/3" />
+                </div>
+                <Skeleton class="h-6 w-12 shrink-0" />
               </div>
-              <Skeleton class="h-6 w-12 shrink-0" />
-            </div>
-          {/each}
-        </GroupedList.Section>
+            {/each}
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if empty}
         <div class="mx-auto max-w-md px-6 py-14 text-center">
           <p class="text-headline md:text-sm md:font-medium">Nothing indexed yet</p>
