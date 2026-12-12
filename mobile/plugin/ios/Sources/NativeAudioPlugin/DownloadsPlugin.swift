@@ -86,8 +86,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func library(_ call: CAPPluginCall) {
-        let snapshot = DownloadCenter.shared.snapshot
-        DispatchQueue.main.async {
+        DownloadCenter.shared.library { [weak self] snapshot in
+            guard let self else { return }
             call.resolve(self.library(from: snapshot))
         }
     }

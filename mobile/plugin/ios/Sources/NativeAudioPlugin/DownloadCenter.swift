@@ -64,7 +64,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     /// The transfer each job is waiting for. An answer from any other one is an old one's.
     private var active: [DownloadJob: URLSessionTask] = [:]
-    private var scheduler = DownloadScheduler()
+    /// Every transfer is handed to iOS at once: the session wakes nobody (`sessionSendsLaunchEvents`),
+    /// so one held back here would wait until the app is opened again. The session itself runs
+    /// `httpMaximumConnectionsPerHost` of them at a time.
+    private var scheduler = DownloadScheduler(maxConcurrent: .max)
     private var retries: [DownloadJob: Int] = [:]
     private let network = NWPathMonitor()
     /// Only mobile data is there to fetch with, and that is never used.
@@ -135,6 +138,16 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
+            DispatchQueue.main.async { completion(snap) }
+        }
+    }
+
+    /// What is on the device. Asked on `queue`, so a page that loads before the store has been read
+    /// from disk gets the answer after it, not an empty library.
+    func library(completion: @escaping (DownloadSnapshot) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let snap = self.snapshot
             DispatchQueue.main.async { completion(snap) }
         }
     }
