@@ -195,6 +195,7 @@ jobs:
           path: ${{ runner.temp }}/looping-report
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   triage:
     needs: fetch-report
@@ -289,6 +290,7 @@ jobs:
           path: ${{ runner.temp }}/triage-output
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   verify:
     needs: triage
@@ -381,6 +383,7 @@ jobs:
           path: ${{ runner.temp }}/triage-output
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   publish:
     needs: verify

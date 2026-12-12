@@ -523,7 +523,7 @@ for (const forcedColors of ['none', 'active'] as const) {
     .first()
     .evaluate((el) => (el as HTMLElement).click());
   await page.waitForURL('**/library?album=*');
-  await page.locator('[data-mh-content] h1').first().waitFor();
+  await page.getByRole('heading', { level: 1 }).first().waitFor();
   const outgoingTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
