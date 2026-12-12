@@ -547,13 +547,7 @@ for (const forcedColors of ['none', 'active'] as const) {
     .evaluate((el) => (el as HTMLElement).click());
   await page.waitForURL(`**${swipeTarget.path}`);
   await page.getByRole('heading', { name: swipeTarget.heading, exact: true }).first().waitFor();
-  const outgoingTop = await page
-    .locator('[data-mh-content] [data-scroll-area-viewport]')
-    .first()
-    .evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-      return el.scrollTop;
-    });
+  await page.waitForLoadState('networkidle');
   const touch = (eventType: string, clientX: number) =>
     page.evaluate(
       ({ type, x }) => {
@@ -594,6 +588,15 @@ for (const forcedColors of ['none', 'active'] as const) {
   await touch('touchcancel', 180);
   await page.waitForFunction(() => !document.querySelector('[data-mh-back-preview]'));
   check('cancelled swipe Back keeps the page', new URL(page.url()).pathname === swipeTarget.path);
+  // Scroll and sample right before committing so async data loads (e.g. skeleton -> empty state)
+  // cannot shrink the viewport between measurement and the outgoing copy snapshot.
+  const outgoingTop = await page
+    .locator('[data-mh-content] [data-scroll-area-viewport]')
+    .first()
+    .evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    });
   await touch('touchstart', 5);
   await touch('touchmove', 220);
   const leavingTop = await touch('touchend', 220);
