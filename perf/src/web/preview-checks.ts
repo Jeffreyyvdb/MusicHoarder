@@ -383,6 +383,9 @@ for (const forcedColors of ['none', 'active'] as const) {
       if (on && (await page.locator('[data-mh-np="keys"]').isVisible())) {
         await page.getByRole('region', { name: 'MH-1 Player' }).waitFor({ timeout: 5000 });
       }
+      // The sidebar's shelves and version line arrive after the track list. A playing stream may
+      // keep the network busy, so this wait is bounded.
+      await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(500);
       const snapshot = await reachable();
       if (await pause.isVisible()) await pause.click();
