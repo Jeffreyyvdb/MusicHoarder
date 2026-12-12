@@ -18,7 +18,7 @@
       height={1376}
       alt="The Pipeline dashboard: 20,192 source files, 18,530 in the library, 3,784 awaiting a decision and an average AI quality of 82.4, above the stage-by-stage conveyor and the queue of what needs you"
     />
-    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center leading-[20px]">
+    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center">
       The Pipeline shows the whole flow live: Scan, Fingerprint, Match, Decide, AI grade, Dedupe,
       Library.
     </figcaption>
