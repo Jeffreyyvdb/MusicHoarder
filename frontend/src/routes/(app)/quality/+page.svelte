@@ -4,7 +4,6 @@
   import { page } from '$app/state';
   import {
     fetchQualityOverview,
-    fetchQualityProgress,
     fetchQualitySongs,
     gradeAllSongs,
     gradeOutdatedSongs,
@@ -28,6 +27,7 @@
   import { prefersReducedMotion } from '#lib/motion.ts';
   import { isAbortError } from '#lib/quality-poll.ts';
   import { createGradingRunController } from '#lib/quality/grading-run.svelte.ts';
+  import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
   import {
     QUALITY_BUCKETS,
     VERDICT_TABS,
@@ -57,7 +57,7 @@
   const admin = $derived(isAdmin(page.data.user));
   const gradingRun = createGradingRunController({
     user: () => page.data.user,
-    fetchProgress: fetchQualityProgress,
+    progressStore: qualityProgressStore,
     gradeAll: gradeAllSongs,
     gradeOutdated: gradeOutdatedSongs,
     onComplete: () => loadOverview()

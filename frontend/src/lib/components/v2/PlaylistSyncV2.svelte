@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { formatRelativeTime } from '#lib/formatters.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -15,6 +14,7 @@
     Music2,
     AlertCircle,
     CircleCheck,
+    RefreshCw,
     X
   } from '@lucide/svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -27,6 +27,15 @@
   } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { cn } from '#lib/utils.ts';
+  import {
+    collectionKey,
+    collectionSubtitle,
+    createPlaylistExportPoller,
+    dedupeCollections,
+    upsertCollectionSorted,
+    type PlaylistSyncBanner
+  } from '#lib/components/v2/playlist-sync-state.ts';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -35,14 +44,11 @@
   let spotifyConnected = $state(true);
   let spotifyError = $state<string | null>(null);
   let loading = $state(true);
+  let refreshing = $state(false);
   let error = $state<string | null>(null);
   let regenerating = $state(false);
-  let banner = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let banner = $state<PlaylistSyncBanner | null>(null);
   let busyKeys = $state(new Set<string>());
-
-  function keyOf(c: PlaylistCollection): string {
-    return `${c.kind}\u0000${c.spotifyPlaylistId ?? ''}`;
-  }
 
   function setBusy(key: string, on: boolean) {
     const next = new Set(busyKeys);
@@ -51,7 +57,7 @@
     busyKeys = next;
   }
 
-  function setBanner(next: { type: 'success' | 'error'; message: string } | null) {
+  function setBanner(next: PlaylistSyncBanner | null) {
     banner = next;
     if (!next) return;
     liveAnnouncer.announce(next.message, {
@@ -60,20 +66,43 @@
     });
   }
 
-  async function load(quiet = false) {
+  const exportPoller = createPlaylistExportPoller({
+    tick: () => load(true),
+    getCollections: () => collections,
+    isSpotifyConnected: () => spotifyConnected,
+    onComplete: (mode) => {
+      setBanner({
+        type: 'success',
+        message:
+          mode === 'regenerate'
+            ? 'Synced playlist files finished regenerating.'
+            : 'Playlist file finished generating.'
+      });
+    },
+    onTimeout: () => {
+      setBanner({
+        type: 'success',
+        message:
+          'Playlist export is still running in the background — click Refresh later to check status.',
+        retryable: true
+      });
+    },
+    onDisconnected: () => {
+      setBanner({
+        type: 'success',
+        message: 'Spotify is disconnected — synced playlists will export once it is reconnected.'
+      });
+    }
+  });
+
+  async function load(quiet = false): Promise<boolean> {
     if (!quiet) loading = true;
     error = null;
     try {
       const result = await fetchPlaylistCollections();
       // Dedupe by key as a safety net — the keyed {#each} below throws on a duplicate key, so never
       // let two collections with the same (kind, playlistId) reach the render.
-      const seen = new Set<string>();
-      collections = result.collections.filter((c) => {
-        const k = keyOf(c);
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      });
+      collections = dedupeCollections(result.collections);
       spotifyConnected = result.spotifyConnected;
       const prevSpotifyError = spotifyError;
       spotifyError = result.spotifyError ?? null;
@@ -83,38 +112,90 @@
           channel: 'playlist-sync-spotify-error'
         });
       }
+      return true;
     } catch (err) {
-      if (!quiet) error = err instanceof Error ? err.message : 'Failed to load playlists';
+      const message = err instanceof Error ? err.message : 'Failed to load playlists';
+      if (!quiet) {
+        error = message;
+      } else {
+        exportPoller.stop();
+        setBanner({
+          type: 'error',
+          message: `Couldn’t refresh playlist status: ${message}. Click Refresh to try again.`,
+          retryable: true
+        });
+      }
+      return false;
     } finally {
       if (!quiet) loading = false;
     }
   }
 
+  async function onRefresh() {
+    if (loading || refreshing) return;
+    if (error && collections.length === 0) {
+      await load(false);
+      return;
+    }
+    refreshing = true;
+    try {
+      const ok = await load(true);
+      if (ok) {
+        if (exportPoller.isPolling()) {
+          exportPoller.evaluate(collections, spotifyConnected);
+        } else if (banner?.type === 'error') {
+          setBanner(null);
+        }
+      }
+    } finally {
+      refreshing = false;
+    }
+  }
+
   $effect(() => {
     void load();
+    return () => {
+      exportPoller.destroy();
+    };
   });
 
   async function onSubscribe(c: PlaylistCollection) {
-    const key = keyOf(c);
+    const key = collectionKey(c);
     setBusy(key, true);
     setBanner(null);
+    const baselineMs = Date.now();
     try {
       const res = await subscribePlaylist({
         kind: c.kind,
         spotifyPlaylistId: c.spotifyPlaylistId,
         name: c.name
       });
-      // Optimistic: flip to subscribed (with the new row id so Remove works at once) and show
-      // "generating" until the background export lands.
-      c.subscribed = true;
-      c.id = res.id;
-      c.lastGeneratedAtUtc = null;
-      setBanner({
-        type: 'success',
-        message: `Syncing “${c.name}” — generating its playlist file in the background. Refreshing…`
-      });
-      setTimeout(() => void load(true), 4000);
-      setTimeout(() => void load(true), 12000);
+      // Optimistic: flip to subscribed (with the new row id so Remove works at once) and ensure
+      // the row is present in sorted order (Undo after a disconnected unsubscribe re-inserts it).
+      const restored: PlaylistCollection = {
+        ...c,
+        subscribed: true,
+        id: res.id,
+        lastGeneratedAtUtc: null
+      };
+      collections = upsertCollectionSorted(collections, restored);
+      if (!spotifyConnected) {
+        setBanner({
+          type: 'success',
+          message: `Syncing “${c.name}” — it will export once Spotify is reconnected.`
+        });
+      } else {
+        setBanner({
+          type: 'success',
+          message: `Syncing “${c.name}” — generating its playlist file in the background. Refreshing…`
+        });
+        exportPoller.start({
+          targetKeys: [key],
+          baselineMs,
+          mode: 'subscribe',
+          existingCollections: collections
+        });
+      }
     } catch (err) {
       setBanner({
         type: 'error',
@@ -127,19 +208,25 @@
 
   async function onUnsubscribe(c: PlaylistCollection) {
     if (c.id == null) return;
-    const key = keyOf(c);
+    const key = collectionKey(c);
     setBusy(key, true);
     setBanner(null);
     try {
       await unsubscribePlaylist(c.id);
-      c.subscribed = false;
-      c.id = null;
-      c.matchedTrackCount = 0;
-      c.filePath = null;
-      c.lastGeneratedAtUtc = null;
+      exportPoller.removeTarget(key);
+      const unsubscribed: PlaylistCollection = {
+        ...c,
+        subscribed: false,
+        id: null,
+        matchedTrackCount: 0,
+        filePath: null,
+        lastGeneratedAtUtc: null
+      };
       // When Spotify is disconnected the list only contains subscribed rows, so drop it from view.
       if (!spotifyConnected) {
-        collections = collections.filter((x) => keyOf(x) !== key);
+        collections = collections.filter((x) => collectionKey(x) !== key);
+      } else {
+        collections = upsertCollectionSorted(collections, unsubscribed);
       }
       // Turning sync off deletes the playlist file at once. Subscribing again writes it back, so
       // this is an Undo rather than a confirmation in front of every switch — held for ten
@@ -147,7 +234,7 @@
       toast(`Stopped syncing “${c.name}”`, {
         description: 'Its playlist file was removed from your library.',
         duration: 10_000,
-        action: { label: 'Undo', onClick: () => void onSubscribe(c) }
+        action: { label: 'Undo', onClick: () => void onSubscribe(unsubscribed) }
       });
     } catch (err) {
       setBanner({
@@ -162,15 +249,28 @@
   async function onRegenerate() {
     regenerating = true;
     setBanner(null);
+    const baselineMs = Date.now();
+    const subscribedKeys = collections.filter((c) => c.subscribed).map(collectionKey);
     try {
       await regenerateExportedPlaylists();
-      setBanner({
-        type: 'success',
-        message:
-          'Regenerating synced playlists in the background — this can take a minute. Refreshing…'
-      });
-      setTimeout(() => void load(true), 4000);
-      setTimeout(() => void load(true), 12000);
+      if (!spotifyConnected) {
+        setBanner({
+          type: 'success',
+          message: 'Spotify is disconnected — synced playlists will export once it is reconnected.'
+        });
+      } else {
+        setBanner({
+          type: 'success',
+          message:
+            'Regenerating synced playlists in the background — this can take a minute. Refreshing…'
+        });
+        exportPoller.start({
+          targetKeys: subscribedKeys,
+          baselineMs,
+          mode: 'regenerate',
+          existingCollections: collections
+        });
+      }
     } catch (err) {
       setBanner({
         type: 'error',
@@ -186,9 +286,6 @@
     return Math.min(100, Math.round((c.matchedTrackCount / c.spotifyTrackTotal) * 100));
   }
 
-  const relativeTime = (iso: string | null | undefined) =>
-    iso ? formatRelativeTime(iso) : 'never';
-
   const subscribedCount = $derived(collections.filter((c) => c.subscribed).length);
 
   // Sync is a list-row switch now (it was a Sync / Remove button pair): on subscribes, off removes.
@@ -197,11 +294,11 @@
   // leaves the thumb flipped over data that did not change.)
   let pendingOn = $state<Record<string, boolean>>({});
   function syncShown(c: PlaylistCollection): boolean {
-    const key = keyOf(c);
+    const key = collectionKey(c);
     return key in pendingOn ? pendingOn[key] : c.subscribed;
   }
   async function onToggle(c: PlaylistCollection, on: boolean) {
-    const key = keyOf(c);
+    const key = collectionKey(c);
     pendingOn = { ...pendingOn, [key]: on };
     try {
       if (on) await onSubscribe(c);
@@ -214,16 +311,21 @@
   }
 
   function subtitleOf(c: PlaylistCollection): string {
-    if (!c.subscribed)
-      return `${c.spotifyTrackTotal.toLocaleString()} track${c.spotifyTrackTotal === 1 ? '' : 's'}${
-        c.ownerName ? ` · ${c.ownerName}` : ''
-      }`;
-    if (!c.lastGeneratedAtUtc) return 'Generating…';
-    return `${c.matchedTrackCount.toLocaleString()} of ${c.spotifyTrackTotal.toLocaleString()} matched · ${relativeTime(c.lastGeneratedAtUtc)}`;
+    return collectionSubtitle(c, spotifyConnected);
   }
 </script>
 
-{#snippet regenerateAction()}
+{#snippet toolbarActions()}
+  <Button
+    variant="outline"
+    size="sm"
+    class="h-8 gap-1.5 px-2.5"
+    onclick={() => void onRefresh()}
+    disabled={loading || refreshing}
+  >
+    <RefreshCw class={cn('size-4', refreshing && 'animate-spin')} aria-hidden="true" />
+    <span class="text-nav-sm">Refresh</span>
+  </Button>
   <Button
     variant="outline"
     size="sm"
@@ -238,7 +340,10 @@
   </Button>
 {/snippet}
 
-{#snippet regenerateItem()}
+{#snippet moreMenuItems()}
+  <DropdownMenu.Item disabled={loading || refreshing} onSelect={() => void onRefresh()}>
+    <RefreshCw class={cn(refreshing && 'animate-spin')} /> Refresh status
+  </DropdownMenu.Item>
   <DropdownMenu.Item disabled={regenerating || subscribedCount === 0} onSelect={onRegenerate}>
     <FileAudio /> Regenerate playlist files
   </DropdownMenu.Item>
@@ -251,8 +356,8 @@
     <PageToolbarV2
       title="Playlist sync"
       meta="{subscribedCount.toLocaleString()} of {collections.length.toLocaleString()} synced as playlist files"
-      actions={compact ? undefined : regenerateAction}
-      more={compact ? regenerateItem : undefined}
+      actions={compact ? undefined : toolbarActions}
+      more={compact ? moreMenuItems : undefined}
     />
 
     {#if banner}
@@ -271,6 +376,18 @@
             <AlertCircle class="mt-2.5 size-4 shrink-0" aria-hidden="true" />
           {/if}
           <p class="flex-1 py-2">{banner.message}</p>
+          {#if banner.retryable}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="mt-1 h-8 shrink-0 gap-1.5 px-2.5"
+              disabled={loading || refreshing}
+              onclick={() => void onRefresh()}
+            >
+              <RefreshCw class={cn('size-3.5', refreshing && 'animate-spin')} aria-hidden="true" />
+              Refresh
+            </Button>
+          {/if}
           <Button
             variant="ghost"
             size="icon"
@@ -299,7 +416,7 @@
           title="Couldn't load playlists"
           detail={error}
           announceChannel="playlist-sync-error"
-          onRetry={() => load()}
+          onRetry={() => void load()}
           retrying={loading}
         />
       </div>
@@ -308,8 +425,8 @@
         <div class="text-body px-4 py-6 md:px-7 md:text-sm">
           <p class="font-medium">Spotify isn’t connected.</p>
           <p class="text-muted-foreground mt-1">
-            Connect it on the <a href="/spotify" class="text-primary hover:underline">Spotify</a> page
-            to browse your Liked Songs and playlists and choose which to sync.
+            Connect it on the <a href="/spotify" class="mh-inline-link">Spotify</a> page to browse your
+            Liked Songs and playlists and choose which to sync.
           </p>
         </div>
       {:else if spotifyError}
@@ -340,9 +457,9 @@
         <!-- One row per collection with a Sync switch; a synced row shows its coverage as a thin bar
              and the file it writes. -->
         <ul class="pt-2 md:max-w-3xl" aria-label="Collections">
-          {#each collections as c (keyOf(c))}
+          {#each collections as c (collectionKey(c))}
             {@const pct = coveragePct(c)}
-            {@const busy = busyKeys.has(keyOf(c))}
+            {@const busy = busyKeys.has(collectionKey(c))}
             <li class="group/row md:hover:bg-accent flex items-center gap-3 pl-4 md:px-7">
               {#if c.imageUrl}
                 <img

@@ -60,6 +60,12 @@
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
   import { copySongDossierWithToast } from './track-detail-actions';
+  import {
+    createTagReviewDetailLoader,
+    mergeSeededMetadata,
+    type DirtyFields,
+    type MetadataEdits
+  } from './tag-review-detail-loader.svelte.ts';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
 
   // Reports its live remaining count up to the Inbox header (for the subtab pill).
@@ -74,7 +80,6 @@
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
 
-  type MetadataEdits = Partial<Record<EditableFieldKey, string>>;
   type Decision = 'accept' | 'reject' | 'skip';
 
   // One status signal per row/header: a small coloured dot + sentence-case label — the word is
@@ -89,10 +94,35 @@
 
   let tracks = $state<ReviewQueueSong[]>([]);
   let editedMetadata = $state<Record<number, MetadataEdits>>({});
+  let dirtyFields = $state<Record<number, DirtyFields>>({});
   let pickedKey = $state<Record<number, string>>({});
   let decisions = $state<Record<number, Decision>>({});
-  let details = $state<Record<number, EnrichmentDetail>>({});
-  let detailLoading = $state<Record<number, boolean>>({});
+
+  const detailLoader = createTagReviewDetailLoader({
+    fetchEnrichmentDetail,
+    onSuccess(id, detail) {
+      const cands = candidatesFromDetail(detail);
+      const track = tracks.find((t) => t.id === id);
+      if (track) {
+        const seeded = seedFields(track, cands[0], detail);
+        editedMetadata = {
+          ...editedMetadata,
+          [id]: mergeSeededMetadata(editedMetadata[id], dirtyFields[id], seeded)
+        };
+      }
+      if (cands[0] && !pickedKey[id]) {
+        pickedKey = { ...pickedKey, [id]: cands[0].key };
+      }
+    },
+    onError(id) {
+      if (!editedMetadata[id]) {
+        const track = tracks.find((t) => t.id === id);
+        if (track) {
+          editedMetadata = { ...editedMetadata, [id]: seedFields(track, undefined, null) };
+        }
+      }
+    }
+  });
 
   let loading = $state(true);
   let actionLoading = $state(false);
@@ -167,7 +197,16 @@
   const selectedId = $derived(selection.selectedId);
   const position = $derived(selection.position);
   const selectedTrack = $derived(tracks.find((t) => t.id === selectedId) ?? null);
-  const selectedDetail = $derived(selectedTrack ? (details[selectedTrack.id] ?? null) : null);
+  const selectedDetail = $derived(selectedTrack ? detailLoader.detailOf(selectedTrack.id) : null);
+  const selectedDetailError = $derived(
+    selectedTrack ? detailLoader.errorOf(selectedTrack.id) : null
+  );
+  const selectedDetailLoading = $derived(
+    selectedTrack ? detailLoader.isLoading(selectedTrack.id) : false
+  );
+  const acceptBlocked = $derived(
+    selectedTrack != null && selectedDetailLoading && !editedMetadata[selectedTrack.id]
+  );
   const candidates = $derived(candidatesFromDetail(selectedDetail));
 
   async function loadQueue() {
@@ -176,14 +215,14 @@
       error = null;
       tracks = await fetchReviewQueue('needsreview');
       editedMetadata = {};
+      dirtyFields = {};
       pickedKey = {};
       decisions = {};
-      details = {};
-      detailLoading = {};
+      detailLoader.reset();
       // Prefetch just the first few rows so the detail pane feels instant; the rest
       // load lazily on selection (see the selectedId effect). Eagerly fetching every
       // row would fire one request per queue item — a fetch storm at scale.
-      for (const id of orderedIds.slice(0, 5)) void loadDetail(id);
+      for (const id of orderedIds.slice(0, 5)) detailLoader.ensureLoaded(id);
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load review queue';
     } finally {
@@ -231,35 +270,15 @@
     };
   }
 
-  async function loadDetail(id: number) {
-    if (details[id] || detailLoading[id]) return;
-    detailLoading = { ...detailLoading, [id]: true };
-    try {
-      const detail = await fetchEnrichmentDetail(id);
-      details = { ...details, [id]: detail };
-      if (!editedMetadata[id]) {
-        const cands = candidatesFromDetail(detail);
-        const track = tracks.find((t) => t.id === id);
-        if (track)
-          editedMetadata = { ...editedMetadata, [id]: seedFields(track, cands[0], detail) };
-        if (cands[0]) pickedKey = { ...pickedKey, [id]: cands[0].key };
-      }
-    } catch {
-      // detail is optional — the form still works from embedded tags
-    } finally {
-      detailLoading = { ...detailLoading, [id]: false };
-    }
-  }
-
   $effect(() => {
     const id = selectedId;
     if (id == null) return;
-    void loadDetail(id);
+    detailLoader.ensureLoaded(id);
     // Prefetch the next track so advancing feels instant. Read the order via untrack
     // so this effect tracks only `selectedId` (not every queue mutation).
     untrack(() => {
       const next = position.next;
-      if (next != null) void loadDetail(next);
+      if (next != null) detailLoader.ensureLoaded(next);
     });
   });
 
@@ -280,9 +299,12 @@
   }
 
   function setField(key: EditableFieldKey, value: string) {
-    const id = selectedTrack?.id;
-    if (id == null) return;
-    editedMetadata = { ...editedMetadata, [id]: { ...editedMetadata[id], [key]: value } };
+    const track = selectedTrack;
+    if (!track) return;
+    const id = track.id;
+    const base = editedMetadata[id] ?? seedFields(track, undefined, null);
+    editedMetadata = { ...editedMetadata, [id]: { ...base, [key]: value } };
+    dirtyFields = { ...dirtyFields, [id]: { ...dirtyFields[id], [key]: true } };
   }
 
   function copyEmbedded(key: EditableFieldKey, embedded: string) {
@@ -292,7 +314,7 @@
   const finalValues = $derived<Record<string, string>>(
     selectedTrack ? { ...(editedMetadata[selectedTrack.id] ?? {}) } : {}
   );
-  const beforeRows = $derived(beforeAfterRows(selectedDetail));
+  const beforeRows = $derived(beforeAfterRows(selectedDetail, selectedTrack));
   const banner = $derived(selectedTrack ? bannerFor(selectedTrack, selectedDetail) : null);
   const original = $derived(selectedTrack ? originalInfo(selectedTrack, selectedDetail) : null);
   const guess = $derived(
@@ -325,7 +347,7 @@
     subtitle: string;
     titleFromFilename: boolean;
   } {
-    const o = originalInfo(track, details[track.id]);
+    const o = originalInfo(track, detailLoader.detailOf(track.id));
     const subtitle = o.subtitle || (o.titleFromFilename ? '' : o.fileName);
     return { title: o.title, subtitle, titleFromFilename: o.titleFromFilename };
   }
@@ -358,6 +380,7 @@
   async function handleAccept() {
     const track = selectedTrack;
     if (!track || actionLoading) return;
+    if (detailLoader.isLoading(track.id) && !editedMetadata[track.id]) return;
     queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
@@ -755,7 +778,9 @@
           layout="rows"
           {candidates}
           pickedKey={pickedKey[selectedTrack.id] ?? null}
-          loading={detailLoading[selectedTrack.id]}
+          loading={selectedDetailLoading}
+          error={selectedDetailError}
+          onretry={() => detailLoader.retry(selectedTrack.id)}
           onpick={pickCandidate}
         />
       </GroupedList.Section>
@@ -801,6 +826,7 @@
       <Button
         class="text-headline ml-auto h-11 gap-1.5 rounded-full px-5 in-data-tight:min-w-0 in-data-tight:shrink"
         onclick={handleAccept}
+        disabled={acceptBlocked}
         busy={actionLoading}
         data-queue-focus="accept"
       >
@@ -899,7 +925,9 @@
           <CandidateGrid
             {candidates}
             pickedKey={pickedKey[selectedTrack.id] ?? null}
-            loading={detailLoading[selectedTrack.id]}
+            loading={selectedDetailLoading}
+            error={selectedDetailError}
+            onretry={() => detailLoader.retry(selectedTrack.id)}
             onpick={pickCandidate}
           />
 
@@ -1027,6 +1055,7 @@
           >
           <Button
             onclick={handleAccept}
+            disabled={acceptBlocked}
             busy={actionLoading}
             data-queue-focus="accept"
             class="gap-1.5"

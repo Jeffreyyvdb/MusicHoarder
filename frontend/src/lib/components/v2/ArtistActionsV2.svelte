@@ -59,7 +59,6 @@
     <Button
       variant="bordered"
       class="hover:border-foreground text-subheadline relative rounded-full px-4 font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] md:text-sm"
-      aria-pressed={follow ? 'true' : 'false'}
       disabled={!canFollow || page.followBusy}
       title={canFollow ? undefined : 'Waiting for the catalog to confirm who this is'}
       onclick={() => void page.toggleFollow()}

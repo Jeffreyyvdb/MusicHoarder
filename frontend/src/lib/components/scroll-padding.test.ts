@@ -58,7 +58,7 @@ describe('scroll-padding tokens (WCAG 2.4.11 / Technique C43)', () => {
     const card = readSrc('lib/components/settings/InstanceSettingsCard.svelte');
     expect(card).toContain('data-slot="instance-sticky-save-bar"');
     expect(card).toContain('stickyBarHeight = $bindable(0)');
-    expect(card).toContain('bind:this={stickyBarEl}');
+    expect(card).toContain('bind:this={stickySaveBarEl}');
 
     const settings = readSrc('lib/components/v2/SettingsV2.svelte');
     expect(settings).toContain('bind:stickyBarHeight={instanceStickyBarHeight}');

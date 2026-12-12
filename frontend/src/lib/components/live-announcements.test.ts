@@ -751,6 +751,74 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(wishlist).toMatch(/<h2[\s\S]*?bind:this=\{requestedHeadingRef\}[\s\S]*?tabindex="-1"/);
   });
 
+  it('adopts SkeletonRegion with view-specific labels and no duplicate aria-busy wrappers across all nine views', () => {
+    const skeletonRegionSrc = readSrc('lib/components/ui/skeleton/skeleton-region.svelte');
+    expect(skeletonRegionSrc).toContain('role="status"');
+    expect(skeletonRegionSrc).toContain('aria-busy="true"');
+    expect(skeletonRegionSrc).toContain("aria-live={announce ? 'off' : undefined}");
+    expect(skeletonRegionSrc).toContain('<span class="sr-only">{label}</span>');
+    expect(skeletonRegionSrc).toContain('aria-hidden="true"');
+
+    const skeletonSrc = readSrc('lib/components/ui/skeleton/skeleton.svelte');
+    expect(skeletonSrc).toContain('aria-hidden="true"');
+
+    const migratedViews = [
+      {
+        path: 'lib/components/chat/PeoplePicker.svelte',
+        label: 'Loading people…',
+        channel: 'people-picker-loading'
+      },
+      {
+        path: 'lib/components/chat/ChatsV2.svelte',
+        label: 'Loading conversations…',
+        channel: 'chats-loading'
+      },
+      {
+        path: 'lib/components/v2/ShareLinksV2.svelte',
+        label: 'Loading share links…',
+        channel: 'share-links-loading'
+      },
+      {
+        path: 'lib/components/shares/ShareLinkDetail.svelte',
+        label: 'Loading share link…',
+        channel: 'share-link-detail-loading'
+      },
+      {
+        path: 'lib/components/v2/SongReportsV2.svelte',
+        label: 'Loading reported downloads…',
+        channel: 'song-reports-loading'
+      },
+      {
+        path: 'routes/(app)/album-quality/+page.svelte',
+        label: 'Loading album grades…',
+        channel: 'album-quality-loading'
+      },
+      {
+        path: 'routes/(app)/performance/+page.svelte',
+        label: 'Loading performance snapshots…',
+        channel: 'performance-loading'
+      },
+      {
+        path: 'routes/(app)/stats/+page.svelte',
+        label: 'Loading library stats…',
+        channel: 'stats-loading'
+      },
+      {
+        path: 'routes/(app)/clean-edits/+page.svelte',
+        label: 'Loading clean edit check…',
+        channel: 'clean-edits-loading'
+      }
+    ];
+
+    for (const view of migratedViews) {
+      const src = readSrc(view.path);
+      expect(src, view.path).toContain('<SkeletonRegion');
+      expect(src, view.path).toContain(`label="${view.label}"`);
+      expect(src, view.path).toContain(`announceChannel="${view.channel}"`);
+      expect(src, view.path).not.toContain('aria-busy="true"');
+    }
+  });
+
   it('formats album provider match, album grade, and people picker announcements concisely', () => {
     expect(albumProviderMatchAnnouncement('linked')).toBe('Album linked to providers.');
     expect(albumProviderMatchAnnouncement('localOnly')).toBe(

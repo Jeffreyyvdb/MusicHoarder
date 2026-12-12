@@ -389,10 +389,7 @@ for (const forcedColors of ['none', 'active'] as const) {
       return snapshot;
     };
     const tracksList = async () => {
-      await page
-        .locator('[data-mh-tracks] :is([role="button"], [role="listitem"])')
-        .first()
-        .waitFor();
+      await page.locator('[data-mh-tracks] > [role="listitem"]').first().waitFor();
     };
     // Preview databases have demo rows without their audio files. Serve a minute of silent
     // PCM so the browser can play a real stream and exercise the loaded player's controls.
@@ -429,9 +426,14 @@ for (const forcedColors of ['none', 'active'] as const) {
         await row.hover();
         await row.getByRole('button', { name: 'Play track', exact: true }).click();
         await row.getByRole('button', { name: 'Pause track', exact: true }).waitFor();
-        await page.getByRole('button', { name: /Open now playing/ }).click();
+        await page
+          .getByRole('button', { name: /Open now playing/ })
+          .first()
+          .click();
       } else {
-        await row.locator('[data-row-main]').press('Enter');
+        const main = row.locator('button[data-row-main]');
+        await main.focus();
+        await main.press('Enter');
       }
       await page.locator('[data-mh-np="keys"]').first().waitFor();
       await page.setViewportSize({ width, height });
@@ -510,6 +512,27 @@ for (const forcedColors of ['none', 'active'] as const) {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto(base + '/overview', { waitUntil: 'networkidle' });
+  const swipeTargets = [
+    { path: '/playlists', heading: 'Playlists' },
+    { path: '/listening', heading: 'Listening' },
+    { path: '/tracks', heading: 'Tracks' }
+  ] as const;
+  await page
+    .locator(swipeTargets.map((t) => `[data-mh-content] a[href="${t.path}"]`).join(', '))
+    .first()
+    .waitFor();
+  let swipeTarget: (typeof swipeTargets)[number] | null = null;
+  for (const candidate of swipeTargets) {
+    if ((await page.locator(`[data-mh-content] a[href="${candidate.path}"]`).count()) > 0) {
+      swipeTarget = candidate;
+      break;
+    }
+  }
+  if (!swipeTarget) {
+    throw new Error(
+      `No swipe-back target link found on /overview (tried ${swipeTargets.map((t) => t.path).join(', ')})`
+    );
+  }
   const scrollTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
@@ -519,11 +542,11 @@ for (const forcedColors of ['none', 'active'] as const) {
     });
   // Playwright's click would scroll this link back into view, changing the saved offset.
   await page
-    .locator('[data-mh-content] a[href^="/library?album="]')
+    .locator(`[data-mh-content] a[href="${swipeTarget.path}"]`)
     .first()
     .evaluate((el) => (el as HTMLElement).click());
-  await page.waitForURL('**/library?album=*');
-  await page.getByRole('heading', { level: 1 }).first().waitFor();
+  await page.waitForURL(`**${swipeTarget.path}`);
+  await page.getByRole('heading', { name: swipeTarget.heading, exact: true }).first().waitFor();
   const outgoingTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
@@ -570,10 +593,7 @@ for (const forcedColors of ['none', 'active'] as const) {
   );
   await touch('touchcancel', 180);
   await page.waitForFunction(() => !document.querySelector('[data-mh-back-preview]'));
-  check(
-    'cancelled swipe Back keeps the page',
-    new URL(page.url()).pathname === '/library' && new URL(page.url()).searchParams.has('album')
-  );
+  check('cancelled swipe Back keeps the page', new URL(page.url()).pathname === swipeTarget.path);
   await touch('touchstart', 5);
   await touch('touchmove', 220);
   const leavingTop = await touch('touchend', 220);

@@ -8,7 +8,8 @@
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
-  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
   import { untrack } from 'svelte';
   import QueueRowMenu from './QueueRowMenu.svelte';
   import {
@@ -87,25 +88,21 @@
   // up to a hundred rows in one frame before anything moved.
   const FIRST_FILL = 16;
   let listEl = $state<HTMLElement | null>(null);
-  let builtKeys = $state.raw<ReadonlySet<string>>(
-    carryBuiltTiles(
-      new Set(),
-      untrack(() => keys.map((key) => ({ key }))),
-      FIRST_FILL
-    )
+  const buildState = createViewportBuildState();
+  buildState.sync(
+    untrack(() => keys),
+    FIRST_FILL,
+    (key) => key
   );
   $effect(() => {
     const list = listEl;
-    const rows = keys.map((key) => ({ key }));
-    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, rows, FIRST_FILL)));
+    const rowKeys = keys;
+    untrack(() => buildState.sync(rowKeys, FIRST_FILL, (key) => key));
     if (!list) return;
     const watcher = watchNearViewport(list, {
       attribute: 'data-queue-key',
-      onnear: (near) =>
-        untrack(() => {
-          const fresh = near.filter((key) => !builtKeys.has(key));
-          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
-        })
+      isBuilt: (key) => buildState.peekBuilt(key),
+      onnear: (near) => buildState.markBuilt(near)
     });
     return () => watcher.destroy();
   });
@@ -238,7 +235,7 @@
           {@const dragging = reorder.activePos === pos}
           {@const offset = reorder.offsetFor(pos)}
           {@const key = keys[pos]}
-          {#if !builtKeys.has(key)}
+          {#if !buildState.isBuilt(key)}
             <li
               class="h-16 md:h-14"
               data-queue-key={key}

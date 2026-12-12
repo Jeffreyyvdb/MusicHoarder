@@ -44,9 +44,11 @@
           href={githubUrl}
           target="_blank"
           rel="noopener noreferrer"
-          class="text-primary inline-flex items-center font-medium whitespace-nowrap hover:underline pointer-coarse:min-h-11"
+          class="group text-primary focus-ring inline-flex items-center font-medium whitespace-nowrap pointer-coarse:min-h-11"
         >
-          docker-compose.yml
+          <span class="mh-inline-link group-hover:decoration-2 group-focus-visible:decoration-2"
+            >docker-compose.yml</span
+          >
           <ChevronRight class="size-4" aria-hidden="true" />
         </a>
       </p>

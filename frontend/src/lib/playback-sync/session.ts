@@ -283,6 +283,29 @@ export function nowPlayingElsewhere(name: string | null, sameBrowser: boolean): 
 }
 
 /**
+ * The line shown while a transfer is in flight: "Switching to Safari on iPhone…",
+ * "Switching to another tab…", or "Switching to another device…".
+ */
+export function transferLine(name: string | null | undefined, sameBrowser: boolean): string {
+  if (sameBrowser) return 'Switching to another tab…';
+  const trimmed = name?.trim();
+  return trimmed ? `Switching to ${trimmed}…` : 'Switching to another device…';
+}
+
+/**
+ * Just the destination place while a transfer is in flight, for a slot too narrow for
+ * {@link transferLine} (the wide mini bar's): "iPhone" for "Safari on iPhone", "Another tab",
+ * "Another device", or a custom client name as it is. Every place is a substring of
+ * {@link transferLine} (WCAG Label in Name).
+ */
+export function transferPlace(name: string | null | undefined, sameBrowser: boolean): string {
+  if (sameBrowser) return 'Another tab';
+  const trimmed = name?.trim();
+  if (!trimmed) return 'Another device';
+  return devicePlatform(trimmed) ?? trimmed;
+}
+
+/**
  * Picking a session up here: the queue resolved against this device's library — every row it
  * holds, built or not (the web's whole `/songs` list, Android's whole `/songs` dump), so the two
  * clients agree about what can be picked up — positioned at the session's song. Ids the library
