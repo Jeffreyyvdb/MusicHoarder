@@ -1,6 +1,49 @@
 import CryptoKit
 import Foundation
 
+/// An immutable point-in-time view of an account's downloads for lock-free/O(1) main-thread reads.
+public struct DownloadSnapshot: Equatable, Sendable {
+    public let owner: String?
+    public let songs: [DownloadSong]
+    public let collections: [DownloadCollection]
+    public let readyBytes: Int64
+    public let waitsForWifi: Bool
+    public let readyAudioByURL: [String: URL]
+    public let artByCoverURL: [String: URL]
+    public let hasReadySongs: Bool
+
+    public static let empty = DownloadSnapshot(
+        owner: nil,
+        songs: [],
+        collections: [],
+        readyBytes: 0,
+        waitsForWifi: false,
+        readyAudioByURL: [:],
+        artByCoverURL: [:],
+        hasReadySongs: false
+    )
+
+    public init(
+        owner: String?,
+        songs: [DownloadSong],
+        collections: [DownloadCollection],
+        readyBytes: Int64,
+        waitsForWifi: Bool,
+        readyAudioByURL: [String: URL],
+        artByCoverURL: [String: URL],
+        hasReadySongs: Bool
+    ) {
+        self.owner = owner
+        self.songs = songs
+        self.collections = collections
+        self.readyBytes = readyBytes
+        self.waitsForWifi = waitsForWifi
+        self.readyAudioByURL = readyAudioByURL
+        self.artByCoverURL = artByCoverURL
+        self.hasReadySongs = hasReadySongs
+    }
+}
+
 /// Where one account's downloads are kept. The only type that knows a path or a file name.
 ///
 ///     <Application Support>/downloads/<owner>/manifest.json
@@ -15,12 +58,20 @@ public final class DownloadStore {
     public let root: URL
     public private(set) var manifest: DownloadManifest
 
+    /// Filenames currently present under `root/art/`, populated once at init and kept in sync on
+    /// `takeArt`, `discard`, and `removeAll` so cover lookups never stat disk.
+    private var presentArtFiles: Set<String>
+    /// Cached SHA-256 filenames (`<hash>.jpg`) keyed by cover URL so repeated lookups avoid hashing.
+    private var artNameCache: [String: String] = [:]
+
     public init(parent: URL, owner: String) {
         self.owner = owner
         root = parent.appendingPathComponent(Self.hash(owner), isDirectory: true)
         let stored = try? Data(contentsOf: root.appendingPathComponent("manifest.json"))
         manifest = stored.flatMap { try? JSONDecoder().decode(DownloadManifest.self, from: $0) }
             ?? DownloadManifest()
+        let artDir = root.appendingPathComponent("art", isDirectory: true)
+        presentArtFiles = Set((try? FileManager.default.contentsOfDirectory(atPath: artDir.path)) ?? [])
         // Believe the disk: a song whose file is gone is fetched again, not shown as playable.
         for song in manifest.songs.values where song.state == .ready && !exists(audioFile(song)) {
             manifest.lost(song: song.id)
@@ -43,25 +94,69 @@ public final class DownloadStore {
     }
 
     public func artFile(_ cover: String) -> URL {
-        root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(Self.artName(cover))
+        root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(cachedArtName(for: cover))
     }
 
     /// The downloaded file behind a track's stream address, or nil when it has to be streamed.
     public func localAudio(for url: String) -> URL? {
         guard let song = manifest.songs.values.first(where: { $0.url == url && $0.state == .ready })
         else { return nil }
-        let file = audioFile(song)
-        return exists(file) ? file : nil
+        return audioFile(song)
     }
 
     public func localArt(for cover: String) -> URL? {
-        let file = artFile(cover)
-        return exists(file) ? file : nil
+        let name = cachedArtName(for: cover)
+        guard presentArtFiles.contains(name) else { return nil }
+        return root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(name)
     }
 
     /// The covers the manifest names that are not here yet.
     public func missingArt() -> Set<String> {
-        namedArt().filter { !exists(artFile($0)) }
+        namedArt().filter { !presentArtFiles.contains(cachedArtName(for: $0)) }
+    }
+
+    /// Builds an immutable snapshot for O(1) main-thread reads without touching disk or recomputing hashes.
+    public func snapshot(waitsForWifi: Bool = false) -> DownloadSnapshot {
+        let allSongs = Array(manifest.songs.values)
+        var readyAudioByURL: [String: URL] = [:]
+        var artByCoverURL: [String: URL] = [:]
+        var readyBytes: Int64 = 0
+        let audioDir = root.appendingPathComponent("audio", isDirectory: true)
+        let artDir = root.appendingPathComponent("art", isDirectory: true)
+
+        for song in allSongs {
+            if song.state == .ready {
+                readyBytes += song.bytes
+                if readyAudioByURL[song.url] == nil {
+                    readyAudioByURL[song.url] = audioDir.appendingPathComponent(song.fileName)
+                }
+            }
+            if let cover = song.artwork, artByCoverURL[cover] == nil {
+                let name = cachedArtName(for: cover)
+                if presentArtFiles.contains(name) {
+                    artByCoverURL[cover] = artDir.appendingPathComponent(name)
+                }
+            }
+        }
+        for collection in manifest.collections {
+            if let cover = collection.artwork, artByCoverURL[cover] == nil {
+                let name = cachedArtName(for: cover)
+                if presentArtFiles.contains(name) {
+                    artByCoverURL[cover] = artDir.appendingPathComponent(name)
+                }
+            }
+        }
+
+        return DownloadSnapshot(
+            owner: owner,
+            songs: allSongs,
+            collections: manifest.collections,
+            readyBytes: readyBytes,
+            waitsForWifi: waitsForWifi,
+            readyAudioByURL: readyAudioByURL,
+            artByCoverURL: artByCoverURL,
+            hasReadySongs: !readyAudioByURL.isEmpty
+        )
     }
 
     // MARK: - Writing
@@ -90,7 +185,10 @@ public final class DownloadStore {
 
     public func takeArt(_ temporary: URL, cover: String) throws {
         guard namedArt().contains(cover) else { return }
-        try move(temporary, to: artFile(cover))
+        let name = cachedArtName(for: cover)
+        let destination = root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(name)
+        try move(temporary, to: destination)
+        presentArtFiles.insert(name)
     }
 
     public func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) {
@@ -100,10 +198,21 @@ public final class DownloadStore {
 
     public func removeAll() {
         manifest = DownloadManifest()
+        presentArtFiles.removeAll()
+        artNameCache.removeAll()
         try? FileManager.default.removeItem(at: root)
     }
 
     // MARK: - Helpers
+
+    private func cachedArtName(for cover: String) -> String {
+        if let cached = artNameCache[cover] {
+            return cached
+        }
+        let name = Self.artName(cover)
+        artNameCache[cover] = name
+        return name
+    }
 
     private func namedArt() -> Set<String> {
         Set(manifest.songs.values.compactMap(\.artwork) + manifest.collections.compactMap(\.artwork))
@@ -118,11 +227,12 @@ public final class DownloadStore {
         for file in files where !kept.contains(file) {
             try? FileManager.default.removeItem(at: audio.appendingPathComponent(file))
         }
-        let named = Set(namedArt().map(Self.artName))
+        let named = Set(namedArt().map(cachedArtName(for:)))
         let art = root.appendingPathComponent("art", isDirectory: true)
-        for file in (try? FileManager.default.contentsOfDirectory(atPath: art.path)) ?? []
-        where !named.contains(file) {
+        let obsoleteArt = presentArtFiles.subtracting(named)
+        for file in obsoleteArt {
             try? FileManager.default.removeItem(at: art.appendingPathComponent(file))
+            presentArtFiles.remove(file)
         }
     }
 

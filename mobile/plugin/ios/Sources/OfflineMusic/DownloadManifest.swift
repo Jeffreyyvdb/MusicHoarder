@@ -1,8 +1,8 @@
 import Foundation
 
 /// A song kept, or about to be kept, on the device.
-public struct DownloadSong: Codable, Equatable {
-    public enum State: String, Codable {
+public struct DownloadSong: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable {
         /// Asked for, and not here yet. Also what a stopped transfer goes back to.
         case waiting
         case ready
@@ -10,7 +10,7 @@ public struct DownloadSong: Codable, Equatable {
         case failed
     }
 
-    public enum Failure: String, Codable {
+    public enum Failure: String, Codable, Sendable {
         /// The phone has no room for it.
         case space
         /// The server no longer has it, or this account may no longer play it.
@@ -63,7 +63,7 @@ public struct DownloadSong: Codable, Equatable {
 }
 
 /// What the user asked to keep: an album, a playlist, the favourites, or songs picked one by one.
-public struct DownloadCollection: Codable, Equatable {
+public struct DownloadCollection: Codable, Equatable, Sendable {
     public let id: String
     public var title: String
     public var subtitle: String
@@ -81,7 +81,7 @@ public struct DownloadCollection: Codable, Equatable {
 
 /// One account's downloads. A song is here for as long as a collection names it, so an album and a
 /// playlist that share one share its file too.
-public struct DownloadManifest: Codable, Equatable {
+public struct DownloadManifest: Codable, Equatable, Sendable {
     public private(set) var songs: [Int: DownloadSong]
     public private(set) var collections: [DownloadCollection]
 
