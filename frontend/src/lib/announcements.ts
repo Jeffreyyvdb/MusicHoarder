@@ -1,4 +1,5 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
 
 /**
@@ -165,15 +166,16 @@ export function historySummaryAnnouncement(opts: {
   problemCount: number;
   problemsOnly: boolean;
   anythingInWindow: boolean;
+  hasSelectedCategories?: boolean;
+  range?: HistoryRangeKey;
 }): string {
   if (opts.count === 0) {
-    if (opts.problemsOnly && !opts.anythingInWindow) {
-      return 'Nothing went wrong in this range.';
-    }
-    if (opts.anythingInWindow) {
-      return 'Nothing in the categories you picked.';
-    }
-    return 'Nothing happened in this range.';
+    return resolveHistoryEmptyState({
+      problemsOnly: opts.problemsOnly,
+      hasSelectedCategories: opts.hasSelectedCategories ?? opts.anythingInWindow,
+      anythingInWindow: opts.anythingInWindow,
+      range: opts.range ?? '7'
+    }).announcement;
   }
   const eventLabel = `${opts.totalEvents.toLocaleString()} ${opts.totalEvents === 1 ? 'event' : 'events'}`;
   if (opts.problemCount > 0 && !opts.problemsOnly) {
