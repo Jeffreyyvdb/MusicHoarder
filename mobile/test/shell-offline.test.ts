@@ -64,7 +64,7 @@ async function mountShell(options: HarnessOptions = {}) {
     fetchResult = 'resolve'
   } = options;
 
-  const elements: Record<string, FakeElement> = {
+  const elements = {
     main: makeElement('main', false),
     downloads: makeElement('downloads', true),
     offline: makeElement('offline', true),
@@ -128,7 +128,7 @@ async function mountShell(options: HarnessOptions = {}) {
       return selector === 'main' ? elements.main : null;
     },
     getElementById(id: string) {
-      return elements[id] ?? null;
+      return (elements as Record<string, FakeElement>)[id] ?? null;
     }
   };
 
