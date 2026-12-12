@@ -1,25 +1,58 @@
 <script lang="ts">
-  import { ArrowDownToLine, CircleCheck, Loader2, RotateCw } from '@lucide/svelte';
+  import { goto } from '$app/navigation';
+  import {
+    ArrowDownToLine,
+    CircleAlert,
+    CircleCheck,
+    RotateCw,
+    TriangleAlert,
+    Wifi,
+    WifiOff
+  } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
+  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
+  import {
+    DOWNLOAD_RING_CIRCUMFERENCE,
+    DOWNLOAD_RING_RADIUS,
+    downloadRingMetrics,
+    formatSongCount,
+    summarizeCollectionFailures
+  } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import type { DownloadCollection } from '#lib/native/downloads.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
   // Keeps an album, a playlist or the favourites on the phone. One button for the whole life of a
-  // download: ask, watch, retry or bring up to date, remove. Draws nothing where there is no
-  // device to keep music on (a browser, Android).
+  // download: ask, watch, inspect status/failures, retry or bring up to date, remove. Draws
+  // nothing where there is no device to keep music on (a browser, Android).
   type Props = { collection: DownloadCollection; songs: readonly ApiSong[] };
   const { collection, songs }: Props = $props();
 
   const status = $derived(downloadsStore.statusOf(collection.id, songs));
   const waitsForWifi = $derived(status.kind === 'working' && downloadsStore.library.waitsForWifi);
-  const noSpace = $derived(
-    status.kind === 'partial' &&
-      songs.some((song) => downloadsStore.library.songs.get(song.id)?.failure === 'space')
+  const failureSummary = $derived(
+    status.kind === 'partial'
+      ? summarizeCollectionFailures(collection.id, songs, downloadsStore.library)
+      : null
   );
+  const hasFailures = $derived((failureSummary?.failedCount ?? 0) > 0);
+  const topSeverity = $derived(failureSummary?.groups[0]?.severity ?? 'error');
+  const ring = $derived(
+    status.kind === 'working' || status.kind === 'partial'
+      ? downloadRingMetrics(status.ready, status.total)
+      : null
+  );
+  const estimatedBytes = $derived(downloadsStore.sizeOf(songs));
+
+  const downloadState = $derived.by(() => {
+    if (status.kind === 'ready') return 'ready';
+    if (status.kind === 'working') return waitsForWifi ? 'waiting-wifi' : 'downloading';
+    if (status.kind === 'partial') return hasFailures ? 'partial-error' : 'partial-update';
+    return 'none';
+  });
 
   const label = $derived.by(() => {
     switch (status.kind) {
@@ -28,6 +61,10 @@
       case 'working':
         return `${waitsForWifi ? 'Waiting for Wi-Fi' : 'Downloading'}, ${status.ready} of ${status.total} songs`;
       case 'partial': {
+        if (hasFailures) {
+          const reason = failureSummary?.groups[0]?.title ?? 'Download issue';
+          return `${reason}, ${status.ready} of ${status.total} songs downloaded`;
+        }
         const missing = status.total - status.ready;
         return missing === 1
           ? 'Download the missing song'
@@ -38,7 +75,22 @@
     }
   });
 
+  const sheetDescription = $derived.by(() => {
+    if (status.kind !== 'working' && status.kind !== 'partial') return undefined;
+    const progressText = `${status.ready} of ${formatSongCount(status.total)} downloaded`;
+    return estimatedBytes > 0
+      ? `${progressText} · ${formatBytesShort(estimatedBytes)}`
+      : progressText;
+  });
+
+  let statusOpen = $state(false);
   let removeOpen = $state(false);
+
+  $effect(() => {
+    if (statusOpen && (status.kind === 'none' || status.kind === 'ready')) {
+      statusOpen = false;
+    }
+  });
 
   async function run(action: Promise<void>) {
     try {
@@ -49,17 +101,38 @@
   }
 
   function press() {
-    if (status.kind === 'working' || status.kind === 'ready') {
+    if (status.kind === 'ready') {
       removeOpen = true;
       return;
     }
-    if (noSpace) toast.error('Your iPhone ran out of space', { description: 'Trying again.' });
-    else {
-      toast(`Downloading ${collection.title}`, {
-        description: `${formatBytesShort(downloadsStore.sizeOf(songs))}, over Wi-Fi only.`
-      });
+    if (status.kind === 'working' || status.kind === 'partial') {
+      statusOpen = true;
+      return;
     }
+    toast(`Downloading ${collection.title}`, {
+      description: `${formatBytesShort(estimatedBytes)}, over Wi-Fi only.`
+    });
     void run(downloadsStore.keep(collection, songs));
+  }
+
+  function retryCollection() {
+    statusOpen = false;
+    toast(hasFailures ? `Retrying ${collection.title}` : `Downloading ${collection.title}`, {
+      description: downloadsStore.library.waitsForWifi
+        ? 'Waiting for Wi-Fi to download.'
+        : 'Downloads run over Wi-Fi only.'
+    });
+    void run(downloadsStore.keep(collection, songs));
+  }
+
+  function removeCollection() {
+    statusOpen = false;
+    void run(downloadsStore.remove(collection.id));
+  }
+
+  function signInAgain() {
+    statusOpen = false;
+    void goto('/login');
   }
 </script>
 
@@ -67,15 +140,78 @@
   <Button
     variant={status.kind === 'ready' ? 'tinted' : 'gray'}
     size="icon-lg"
-    class="size-11 shrink-0 rounded-full"
+    class="relative size-11 shrink-0 rounded-full"
+    data-download-state={downloadState}
     aria-label={label}
     title={label}
     onclick={press}
   >
     {#if status.kind === 'ready'}
       <CircleCheck class="size-5" />
-    {:else if status.kind === 'working' && !waitsForWifi}
-      <Loader2 class="size-5 animate-spin" />
+    {:else if status.kind === 'working' && waitsForWifi}
+      <WifiOff class="text-warning-text size-5" />
+    {:else if status.kind === 'working' && ring}
+      <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+        <circle
+          class="text-separator"
+          cx="22"
+          cy="22"
+          r={DOWNLOAD_RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+        />
+        <circle
+          class="text-primary transition-[stroke-dashoffset] duration-300"
+          cx="22"
+          cy="22"
+          r={DOWNLOAD_RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
+          stroke-dashoffset={ring.dashOffset}
+        />
+      </svg>
+      <ArrowDownToLine class="text-primary absolute size-[18px]" />
+    {:else if status.kind === 'partial' && hasFailures && ring}
+      <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+        <circle
+          class="text-separator"
+          cx="22"
+          cy="22"
+          r={DOWNLOAD_RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+        />
+        <circle
+          class={topSeverity === 'warning' ? 'text-warning' : 'text-destructive'}
+          cx="22"
+          cy="22"
+          r={DOWNLOAD_RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
+          stroke-dashoffset={ring.dashOffset}
+        />
+      </svg>
+      <ArrowDownToLine
+        class={topSeverity === 'warning'
+          ? 'text-warning-text absolute size-[18px]'
+          : 'text-destructive-text absolute size-[18px]'}
+      />
+      <span
+        aria-hidden="true"
+        class={topSeverity === 'warning'
+          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-white shadow-xs'
+          : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
+      >
+        <TriangleAlert class="size-2.5" />
+      </span>
     {:else if status.kind === 'partial'}
       <RotateCw class="size-5" />
     {:else}
@@ -83,16 +219,152 @@
     {/if}
   </Button>
 
+  <BottomSheet.Root
+    bind:open={statusOpen}
+    title={collection.title}
+    description={sheetDescription}
+    showClose={false}
+  >
+    <div class="flex flex-col gap-4 px-4 pt-1 pb-2">
+      <div class="bg-card rounded-xl p-4">
+        {#if status.kind === 'working' && waitsForWifi}
+          <div class="flex items-start gap-3">
+            <div
+              class="bg-warning/15 text-warning-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full"
+            >
+              <WifiOff class="size-[18px]" />
+            </div>
+            <div class="min-w-0">
+              <h3 class="text-headline text-foreground">Waiting for Wi-Fi</h3>
+              <p class="text-footnote text-muted-foreground mt-1 leading-relaxed">
+                Your iPhone is on cellular data. This download will start automatically as soon as
+                Wi-Fi is available.
+              </p>
+            </div>
+          </div>
+        {:else if status.kind === 'working' && ring}
+          <div class="flex items-start gap-3">
+            <div
+              class="bg-primary/12 text-primary mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full"
+            >
+              <ArrowDownToLine class="size-[18px]" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <h3 class="text-headline text-foreground">Downloading</h3>
+              <p class="text-footnote text-muted-foreground mt-1 leading-relaxed tabular-nums">
+                {status.ready} of {formatSongCount(status.total)} downloaded. Downloads continue in the
+                background.
+              </p>
+              <div class="bg-muted mt-3 h-1.5 w-full overflow-hidden rounded-full">
+                <div
+                  class="bg-primary h-full rounded-full transition-[width] duration-300"
+                  style="width: {Math.round(ring.progress * 100)}%"
+                ></div>
+              </div>
+            </div>
+          </div>
+        {:else if status.kind === 'partial' && failureSummary}
+          <div class="flex flex-col gap-3">
+            {#each failureSummary.groups as group (group.reason)}
+              <div class="flex items-start gap-3">
+                <div
+                  class={group.severity === 'warning'
+                    ? 'bg-warning/15 text-warning-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
+                    : 'bg-destructive/12 text-destructive-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'}
+                >
+                  {#if group.severity === 'warning'}
+                    <TriangleAlert class="size-[18px]" />
+                  {:else}
+                    <CircleAlert class="size-[18px]" />
+                  {/if}
+                </div>
+                <div class="min-w-0">
+                  <h3 class="text-headline text-foreground">{group.title}</h3>
+                  <p class="text-footnote text-muted-foreground mt-1 leading-relaxed">
+                    {group.detail}
+                  </p>
+                </div>
+              </div>
+            {/each}
+
+            {#if failureSummary.unfetchedCount > 0}
+              <div class="flex items-start gap-3">
+                <div
+                  class="bg-primary/12 text-primary mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full"
+                >
+                  <RotateCw class="size-[18px]" />
+                </div>
+                <div class="min-w-0">
+                  <h3 class="text-headline text-foreground">New songs available</h3>
+                  <p class="text-footnote text-muted-foreground mt-1 leading-relaxed">
+                    {formatSongCount(failureSummary.unfetchedCount)} added since you downloaded this.
+                  </p>
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <div
+          class="border-separator text-footnote text-muted-foreground mt-3.5 flex items-center gap-2 border-t pt-3"
+        >
+          <Wifi class="size-4 shrink-0" />
+          <span>Downloads run over Wi-Fi only</span>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        {#if status.kind === 'working'}
+          <Button
+            variant="gray"
+            size="pill"
+            class="text-primary w-full"
+            onclick={() => (statusOpen = false)}
+          >
+            {waitsForWifi ? 'Keep waiting' : 'Keep downloading'}
+          </Button>
+          <Button variant="destructive" size="pill" class="w-full" onclick={removeCollection}>
+            Stop download
+          </Button>
+        {:else if status.kind === 'partial' && failureSummary}
+          {#if failureSummary.hasAuthFailure}
+            <Button variant="default" size="pill" class="w-full" onclick={signInAgain}>
+              Sign in again
+            </Button>
+          {:else if failureSummary.failedCount > 0}
+            <Button variant="default" size="pill" class="w-full" onclick={retryCollection}>
+              Retry {failureSummary.failedCount} failed {failureSummary.failedCount === 1
+                ? 'song'
+                : 'songs'}
+            </Button>
+          {:else if failureSummary.unfetchedCount > 0}
+            <Button variant="default" size="pill" class="w-full" onclick={retryCollection}>
+              Download {failureSummary.unfetchedCount} missing {failureSummary.unfetchedCount === 1
+                ? 'song'
+                : 'songs'}
+            </Button>
+          {/if}
+          <Button variant="destructive" size="pill" class="w-full" onclick={removeCollection}>
+            Remove download
+          </Button>
+          <Button
+            variant="ghost"
+            size="pill"
+            class="text-muted-foreground w-full font-medium"
+            onclick={() => (statusOpen = false)}
+          >
+            Done
+          </Button>
+        {/if}
+      </div>
+    </div>
+  </BottomSheet.Root>
+
   <AlertDialog.Root bind:open={removeOpen}>
     <AlertDialog.Content>
       <AlertDialog.Header>
-        <AlertDialog.Title>
-          {status.kind === 'working' ? 'Stop this download?' : 'Remove this download?'}
-        </AlertDialog.Title>
+        <AlertDialog.Title>Remove this download?</AlertDialog.Title>
         <AlertDialog.Description>
-          {#if status.kind === 'working'}
-            {label}.
-          {/if}
           “{collection.title}” stays in your library and plays with a connection.
         </AlertDialog.Description>
       </AlertDialog.Header>

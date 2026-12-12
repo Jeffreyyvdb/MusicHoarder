@@ -136,6 +136,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
                 self.postFilesChanged()
             }
+            // Signed in again: what stopped at the sign-in page can go on.
+            if (self.store?.retryFailed(only: .auth) ?? 0) > 0 { self.notifyChange() }
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             DispatchQueue.main.async { completion(snap) }
@@ -162,6 +164,18 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             guard let self else { return }
             self.retries = [:] // asked for again, by hand
             self.store?.keep(collection, songs: songs, appending: appending)
+            let snap = self.publishSnapshot()
+            self.resumeOnQueue()
+            self.notifyChange()
+            DispatchQueue.main.async { completion(snap) }
+        }
+    }
+
+    func retryFailed(completion: @escaping (DownloadSnapshot) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.retries = [:]
+            self.store?.retryFailed()
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
@@ -373,7 +387,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                     postFilesChanged()
                 } else if (status >= 500 || status == 429), retries[job, default: 0] < Self.serverRetries {
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
-                } else if status != 401 { // signed out: it stays waiting until the account is back
+                } else if status == 401 {
+                    store.failed(song: id, from: url, because: .auth)
+                    publishSnapshot()
+                } else {
                     store.failed(song: id, from: url, because: status == 403 || status == 404 ? .gone : .server)
                     publishSnapshot()
                 }

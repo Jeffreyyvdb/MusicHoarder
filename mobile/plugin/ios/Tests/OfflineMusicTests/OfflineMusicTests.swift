@@ -322,7 +322,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(scheduler.pending.allSatisfy { kept.contains($0) })
     }
 
-    func testSnapshotAndCachedArtworkPerformanceOn500SongLibrary() throws {
+    func testSnapshotOf500SongsFindsItsArtworkWithoutReadingTheDisk() throws {
         let store = store()
         let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
         let songs = (1...500).map { id in
@@ -334,21 +334,46 @@ final class OfflineMusicTests: XCTestCase {
         )
         store.keep(playlist, songs: songs, appending: false)
         for (index, cover) in covers.enumerated() {
-            let tmp = parent.appendingPathComponent("bench-cover-\(index)")
+            let tmp = parent.appendingPathComponent("cover-\(index)")
             try Data("img".utf8).write(to: tmp)
             try store.takeArt(tmp, cover: cover)
         }
 
-        let start = ProcessInfo.processInfo.systemUptime
-        var lastSnapshot = DownloadSnapshot.empty
-        for _ in 0..<20 {
-            lastSnapshot = store.snapshot()
-        }
-        let elapsedPerSnapshotMs = ((ProcessInfo.processInfo.systemUptime - start) / 20.0) * 1000.0
+        // With the files gone, only the store's own index can still name them. A time limit would
+        // measure the CI machine instead.
+        try FileManager.default.removeItem(at: store.artFile(covers[0]).deletingLastPathComponent())
+        let snapshot = store.snapshot()
 
-        XCTAssertEqual(lastSnapshot.songs.count, 500)
-        XCTAssertEqual(lastSnapshot.artByCoverURL.count, 25)
+        XCTAssertEqual(snapshot.songs.count, 500)
+        XCTAssertEqual(snapshot.artByCoverURL.count, 25)
         XCTAssertTrue(store.missingArt().isEmpty)
-        XCTAssertLessThan(elapsedPerSnapshotMs, 50.0)
+    }
+
+    func testAuthFailuresResetSelectivelyAndRetryFailedResetsAllFailures() throws {
+        let first = store()
+        first.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)
+        try deliver(1, to: first)
+        first.failed(song: 2, from: url(2), because: .auth)
+        first.failed(song: 3, from: url(3), because: .space)
+
+        XCTAssertEqual(first.manifest.songs[2]?.state, .failed)
+        XCTAssertEqual(first.manifest.songs[2]?.failure, .auth)
+        XCTAssertEqual(first.manifest.songs[3]?.failure, .space)
+
+        // Selective retry (used on open(owner:)) resets only .auth failures.
+        XCTAssertEqual(first.retryFailed(only: .auth), 1)
+        let afterAuthRetry = store()
+        XCTAssertEqual(afterAuthRetry.manifest.songs[1]?.state, .ready)
+        XCTAssertEqual(afterAuthRetry.manifest.songs[2]?.state, .waiting)
+        XCTAssertNil(afterAuthRetry.manifest.songs[2]?.failure)
+        XCTAssertEqual(afterAuthRetry.manifest.songs[3]?.state, .failed)
+        XCTAssertEqual(afterAuthRetry.manifest.songs[3]?.failure, .space)
+
+        // Full retryFailed resets remaining failed songs without touching ready ones.
+        XCTAssertEqual(afterAuthRetry.retryFailed(), 1)
+        let afterFullRetry = store()
+        XCTAssertEqual(afterFullRetry.manifest.songs[1]?.state, .ready)
+        XCTAssertEqual(afterFullRetry.manifest.songs[3]?.state, .waiting)
+        XCTAssertNil(afterFullRetry.manifest.songs[3]?.failure)
     }
 }

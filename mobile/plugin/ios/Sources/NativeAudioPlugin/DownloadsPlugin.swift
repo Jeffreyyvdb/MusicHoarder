@@ -19,7 +19,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "removeCollection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise)
     ]
 
     /// How long the first page gets to answer before the downloads are offered instead. With no
@@ -146,6 +147,13 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             call.resolve()
             webView.load(URLRequest(url: url))
+        }
+    }
+
+    @objc func retryFailed(_ call: CAPPluginCall) {
+        DownloadCenter.shared.retryFailed { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
         }
     }
 

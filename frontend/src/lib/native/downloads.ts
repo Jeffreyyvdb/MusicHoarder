@@ -33,7 +33,7 @@ export interface DownloadCollection {
 }
 
 export type DownloadState = 'waiting' | 'ready' | 'failed';
-const FAILURES = ['space', 'gone', 'server', 'network'] as const;
+const FAILURES = ['space', 'auth', 'gone', 'server', 'network'] as const;
 export type DownloadFailure = (typeof FAILURES)[number];
 
 export interface DownloadLibrary {
@@ -61,6 +61,11 @@ export function downloadsPlugin(): NativePlugin | null {
  */
 export function canOpenOfflineDownloads(): boolean {
   return hasMethod('Downloads', 'openOffline');
+}
+
+/** Whether this build's `Downloads` plugin supports `retryFailed`; an older one never answers it. */
+export function canRetryFailedDownloads(): boolean {
+  return hasMethod('Downloads', 'retryFailed');
 }
 
 /**
