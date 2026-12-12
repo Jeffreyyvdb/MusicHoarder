@@ -26,8 +26,8 @@
             {i + 1}
           </span>
           <div class="min-w-0 pt-2">
-            <h3 class="text-[1.1875rem] leading-[24px] font-semibold">{step.title}</h3>
-            <p class="text-muted-foreground text-subheadline mt-2 leading-[21px] text-pretty">
+            <h3 class="text-[1.1875rem] leading-[1.26] font-semibold">{step.title}</h3>
+            <p class="text-muted-foreground text-subheadline mt-2 leading-[1.4] text-pretty">
               {step.body}
             </p>
           </div>
@@ -37,7 +37,7 @@
 
     <div class="min-w-0">
       <CommandBlock text={composeSnippet} label="docker-compose.yml" />
-      <p class="text-muted-foreground text-subheadline mt-4 leading-[21px]">
+      <p class="text-muted-foreground text-subheadline mt-4 leading-[1.4]">
         Abridged — the full compose file, with Postgres, the environment and health checks, lives in
         the repository.
         <a

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -813,6 +814,117 @@ public class DuplicateDetectionServiceTests
         Assert.Equal(DuplicateConfidence.Suspected, link.Confidence);
     }
 
+    [Fact]
+    public async Task DetectDuplicates_SteadyStateRun_TracksNoSongsAndSkipsSave()
+    {
+        await using var db = CreateDbContext();
+        db.Songs.AddRange(
+            CreateSong(1, "/a/track.flac", ".flac", "FP_STEADY", bitrate: null, size: 50_000_000),
+            CreateSong(2, "/b/track.mp3", ".mp3", "FP_STEADY", bitrate: 320, size: 10_000_000),
+            CreateSong(3, "/c/unique1.flac", ".flac", "FP_UNIQUE_1", bitrate: null, size: 40_000_000),
+            CreateSong(4, "/d/unique2.flac", ".flac", "FP_UNIQUE_2", bitrate: null, size: 45_000_000));
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var first = await service.DetectDuplicatesAsync();
+        Assert.Equal(1, first.GroupsFound);
+        Assert.Equal(1, first.DuplicatesFlagged);
+
+        // Simulate a fresh scoped DbContext on the subsequent steady-state sweep.
+        db.ChangeTracker.Clear();
+        var saveCalls = 0;
+        db.SavingChanges += (_, _) => saveCalls++;
+
+        var second = await service.DetectDuplicatesAsync();
+
+        Assert.Equal(1, second.GroupsFound);
+        Assert.Equal(0, second.DuplicatesFlagged);
+        Assert.Equal(0, second.DuplicatesCleared);
+        Assert.Equal(0, second.SuspectedPairs);
+        Assert.Empty(db.ChangeTracker.Entries<SongMetadata>());
+        Assert.Equal(0, saveCalls);
+    }
+
+    [Fact]
+    public async Task DetectDuplicates_PartialChanges_TracksOnlyChangedSongs_AndProjectsNarrowColumnSet()
+    {
+        await using var db = CreateDbContext();
+        var mappedColumnCount = db.Model.FindEntityType(typeof(SongMetadata))!.GetProperties().Count();
+        Assert.Equal(19, DuplicateDetectionService.DetectColumns.Names.Count);
+        Assert.True(DuplicateDetectionService.DetectColumns.Names.Count < mappedColumnCount);
+
+        db.Songs.AddRange(
+            CreateSong(1, "/a/track.flac", ".flac", "FP_PARTIAL", bitrate: null, size: 50_000_000),
+            CreateSong(2, "/b/track.mp3", ".mp3", "FP_PARTIAL", bitrate: 320, size: 10_000_000),
+            CreateSong(3, "/c/unique1.flac", ".flac", "FP_U1", bitrate: null, size: 40_000_000),
+            CreateSong(4, "/d/unique2.flac", ".flac", "FP_U2", bitrate: null, size: 41_000_000),
+            CreateSong(5, "/e/unique3.flac", ".flac", "FP_U3", bitrate: null, size: 42_000_000));
+        await db.SaveChangesAsync();
+
+        db.ChangeTracker.Clear();
+
+        var service = CreateService(db);
+        var result = await service.DetectDuplicatesAsync();
+
+        Assert.Equal(1, result.GroupsFound);
+        Assert.Equal(1, result.DuplicatesFlagged);
+        Assert.Equal(0, result.DuplicatesCleared);
+
+        var trackedSong = Assert.Single(db.ChangeTracker.Entries<SongMetadata>());
+        Assert.Equal(2, trackedSong.Entity.Id);
+        Assert.True(trackedSong.Entity.IsDuplicate);
+        Assert.Equal(1, trackedSong.Entity.DuplicateOfId);
+    }
+
+    [Fact]
+    public async Task DetectDuplicates_ConcurrentHardDeleteOfReferencedSong_ClearsTrackerAndReturnsZeroedResult()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        await using (var seedDb = CreateDbContext(dbName))
+        {
+            seedDb.Songs.AddRange(
+                CreateSong(1, "/a/track.flac", ".flac", "FP_RACE", bitrate: null, size: 50_000_000),
+                CreateSong(2, "/b/track.mp3", ".mp3", "FP_RACE", bitrate: 320, size: 10_000_000));
+            await seedDb.SaveChangesAsync();
+        }
+
+        // Simulate another worker hard-deleting song 2 right as detection attempts to save.
+        var interceptor = new DeleteSongAndFailSaveInterceptor(dbName, songIdToDelete: 2);
+        await using var db = CreateDbContext(dbName, interceptor);
+
+        var service = CreateService(db);
+        var result = await service.DetectDuplicatesAsync();
+
+        Assert.Equal(0, result.GroupsFound);
+        Assert.Equal(0, result.DuplicatesFlagged);
+        Assert.Equal(0, result.DuplicatesCleared);
+        Assert.Equal(0, result.SuspectedPairs);
+        Assert.Empty(db.ChangeTracker.Entries());
+        Assert.Empty(await db.SongDuplicateLinks.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task DetectDuplicates_SaveFailureWithOnlyUnrelatedSongDeleted_PropagatesException()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        await using (var seedDb = CreateDbContext(dbName))
+        {
+            seedDb.Songs.AddRange(
+                CreateSong(1, "/a/track.flac", ".flac", "FP_REF", bitrate: null, size: 50_000_000),
+                CreateSong(2, "/b/track.mp3", ".mp3", "FP_REF", bitrate: 320, size: 10_000_000),
+                CreateSong(3, "/c/unrelated.flac", ".flac", "FP_UNRELATED", bitrate: null, size: 40_000_000));
+            await seedDb.SaveChangesAsync();
+        }
+
+        // Deleting song 3 (unreferenced by any staged link or flag change) must not mask a real
+        // DbUpdateException on the save for songs 1 and 2.
+        var interceptor = new DeleteSongAndFailSaveInterceptor(dbName, songIdToDelete: 3);
+        await using var db = CreateDbContext(dbName, interceptor);
+
+        var service = CreateService(db);
+        await Assert.ThrowsAsync<DbUpdateException>(() => service.DetectDuplicatesAsync());
+    }
+
     private static SongMetadata CreateSong(
         int id,
         string sourcePath,
@@ -860,12 +972,38 @@ public class DuplicateDetectionServiceTests
             NullLogger<DuplicateDetectionService>.Instance);
     }
 
-    private static MusicHoarderDbContext CreateDbContext()
+    private static MusicHoarderDbContext CreateDbContext(string? dbName = null, params IInterceptor[] interceptors)
     {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
+        var builder = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName ?? Guid.NewGuid().ToString("N"));
+        if (interceptors.Length > 0)
+            builder.AddInterceptors(interceptors);
+        return new MusicHoarderDbContext(builder.Options);
+    }
+
+    /// <summary>Hard-deletes <paramref name="songIdToDelete"/> on a separate context and aborts the
+    /// intercepted save with <see cref="DbUpdateException"/> to simulate a concurrent upgrade merge.</summary>
+    private sealed class DeleteSongAndFailSaveInterceptor(string dbName, int songIdToDelete) : SaveChangesInterceptor
+    {
+        private bool _triggered;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_triggered)
+            {
+                _triggered = true;
+                await using var otherDb = CreateDbContext(dbName);
+                var song = await otherDb.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == songIdToDelete, cancellationToken);
+                otherDb.Songs.Remove(song);
+                await otherDb.SaveChangesAsync(cancellationToken);
+                throw new DbUpdateException("Simulated FK failure from concurrent hard delete.");
+            }
+
+            return result;
+        }
     }
 
     /// <summary>Decodes only the listed fingerprint strings; every comparison returns the fixed

@@ -114,6 +114,7 @@ async function send(batch: readonly SkipEntry[]): Promise<boolean> {
 async function drain(userId: string): Promise<void> {
   if (!cachedSkipApi) await loadSkipApi();
   for (;;) {
+    if (account !== userId) return;
     const stored = read(userId);
     if (stored === null) return;
     const live = prune(stored, Date.now());

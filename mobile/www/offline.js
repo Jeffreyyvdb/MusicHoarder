@@ -4,9 +4,37 @@
 // playing is offline-player.js.
 import { OfflinePlayer, playable, shuffled } from './offline-player.js';
 
-const cap = window.Capacitor;
-const byId = (id) => document.getElementById(id);
+/**
+ * @typedef {import('./offline-player.js').Plugin} Plugin
+ * @typedef {{
+ *   PluginHeaders?: { name: string }[],
+ *   nativePromise(pluginName: string, methodName: string, options: object): Promise<any>,
+ *   addListener(pluginName: string, eventName: string, handler: (data: any) => void): void
+ * }} CapacitorBridge
+ */
 
+const cap = /** @type {Window & { Capacitor?: CapacitorBridge }} */ (window).Capacitor;
+
+/** @param {string} id @returns {HTMLElement} */
+function byId(id) {
+  const element = document.getElementById(id);
+  if (!element) throw new Error(`Missing element #${id}`);
+  return element;
+}
+
+/**
+ * @template {typeof HTMLElement} T
+ * @param {string} id
+ * @param {T} ctor
+ * @returns {InstanceType<T>}
+ */
+function byIdAs(id, ctor) {
+  const element = byId(id);
+  if (!(element instanceof ctor)) throw new Error(`Element #${id} is not a ${ctor.name}`);
+  return /** @type {InstanceType<T>} */ (element);
+}
+
+/** @param {string} name @returns {Plugin | null} */
 function plugin(name) {
   if (!cap?.PluginHeaders?.some((header) => header.name === name)) return null;
   return {
@@ -19,6 +47,7 @@ function plugin(name) {
 let player = null;
 /** @type {ReturnType<typeof playable>} */
 let collections = [];
+/** @type {string | null} */
 let openId = null;
 let scrubbing = false;
 
@@ -70,7 +99,7 @@ function draw() {
     .join(' · ');
   byId('songs').replaceChildren(
     ...open.songs.map((song, index) => {
-      const item = row(song.cover, song.title, song.artist, () => player.start(open.songs, index));
+      const item = row(song.cover, song.title, song.artist, () => player?.start(open.songs, index));
       item.dataset.song = String(song.id);
       return item;
     })
@@ -78,6 +107,12 @@ function draw() {
   markPlaying();
 }
 
+/**
+ * @param {string | undefined} cover
+ * @param {string} title
+ * @param {string} subtitle
+ * @param {() => void} onclick
+ */
 function row(cover, title, subtitle, onclick) {
   const item = document.createElement('li');
   const button = document.createElement('button');
@@ -98,6 +133,7 @@ function row(cover, title, subtitle, onclick) {
   return item;
 }
 
+/** @param {string | undefined} cover */
 function picture(cover) {
   const image = document.createElement('img');
   image.alt = '';
@@ -109,31 +145,37 @@ function picture(cover) {
 /** One transparent pixel: an image with no source is drawn with a border. */
 const NO_COVER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 
+/**
+ * @param {HTMLImageElement} image
+ * @param {string | undefined} cover
+ */
 function setCover(image, cover) {
   const src = cover ?? NO_COVER;
   if (image.getAttribute('src') !== src) image.src = src;
 }
 
+/** @param {number} songs */
 const count = (songs) => (songs === 1 ? '1 song' : `${songs} songs`);
+
+const openSongs = () => collections.find((collection) => collection.id === openId)?.songs ?? [];
 
 function wirePlayer() {
   byId('back').addEventListener('click', () => {
     openId = null;
     draw();
   });
-  const songs = () => collections.find((collection) => collection.id === openId)?.songs ?? [];
-  byId('play-all').addEventListener('click', () => player.start(songs()));
-  byId('shuffle-all').addEventListener('click', () => player.start(shuffled(songs())));
-  byId('previous').addEventListener('click', () => player.previous());
-  byId('toggle').addEventListener('click', () => player.toggle());
-  byId('next').addEventListener('click', () => player.next());
-  const scrubber = byId('scrubber');
+  byId('play-all').addEventListener('click', () => player?.start(openSongs()));
+  byId('shuffle-all').addEventListener('click', () => player?.start(shuffled(openSongs())));
+  byId('previous').addEventListener('click', () => player?.previous());
+  byId('toggle').addEventListener('click', () => player?.toggle());
+  byId('next').addEventListener('click', () => player?.next());
+  const scrubber = byIdAs('scrubber', HTMLInputElement);
   scrubber.addEventListener('input', () => {
     scrubbing = true;
   });
   scrubber.addEventListener('change', () => {
     scrubbing = false;
-    player.seek(Number(scrubber.value));
+    player?.seek(Number(scrubber.value));
   });
 }
 
@@ -141,19 +183,22 @@ function drawPlayer() {
   const song = player?.current;
   byId('player').hidden = !song;
   document.body.classList.toggle('has-player', Boolean(song));
-  if (!song) return;
+  if (!player || !song) return;
   byId('now-title').textContent = song.title;
   byId('now-artist').textContent = song.artist;
-  setCover(byId('now-cover'), song.cover);
+  setCover(byIdAs('now-cover', HTMLImageElement), song.cover);
   byId('toggle').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
   byId('icon-play').toggleAttribute('hidden', player.playing);
   byId('icon-pause').toggleAttribute('hidden', !player.playing);
-  byId('next').disabled = !player.hasNext;
+  byIdAs('next', HTMLButtonElement).disabled = !player.hasNext;
   if (!scrubbing) {
-    const scrubber = byId('scrubber');
+    const scrubber = byIdAs('scrubber', HTMLInputElement);
     scrubber.max = String(Math.max(1, Math.round(player.duration)));
     scrubber.value = String(Math.round(player.position));
-    scrubber.setAttribute('aria-valuetext', `${clock(player.position)} of ${clock(player.duration)}`);
+    scrubber.setAttribute(
+      'aria-valuetext',
+      `${clock(player.position)} of ${clock(player.duration)}`
+    );
   }
   markPlaying();
 }
@@ -162,11 +207,13 @@ function markPlaying() {
   const id = String(player?.current?.id ?? '');
   for (const item of byId('songs').children) {
     const button = item.firstElementChild;
+    if (!(item instanceof HTMLElement) || !button) continue;
     if (item.dataset.song === id) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
 }
 
+/** @param {number} seconds */
 function clock(seconds) {
   const whole = Math.max(0, Math.round(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
