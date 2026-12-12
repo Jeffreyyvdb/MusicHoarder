@@ -23,6 +23,7 @@ export type AccountSectionCache = {
   accountsFailed: boolean;
   passkeys: PasskeyView[];
   passkeysLoaded: boolean;
+  passkeysFailed: boolean;
   pushStatus: PushState | null;
   pushLoadedForUserId: string | null;
 };
@@ -30,13 +31,24 @@ export type AccountSectionCache = {
 export type SourcesSectionCache = {
   loaded: boolean;
   savedCredentials: SpotifyCredentialsResponse | null;
+  spotifyCredentialsLoaded: boolean;
+  spotifyCredentialsFailed: boolean;
   spotifyStatus: SpotifyStatusResponse | null;
+  spotifyStatusLoaded: boolean;
+  spotifyStatusFailed: boolean;
   stagedSnapshot: StagedSourceReleaseSnapshot | null;
+  stagedStatusLoaded: boolean;
+  stagedStatusFailed: boolean;
   stagedPreview: StagedSourceReleasePreview | null;
+  stagedPreviewLoaded: boolean;
+  stagedPreviewFailed: boolean;
   stagedSeen: string | null;
   soulseekStatus: SoulseekStatus | null;
+  soulseekLoaded: boolean;
+  soulseekFailed: boolean;
   syncStatus: SyncStatus | null;
-  soulseekSyncLoaded: boolean;
+  syncLoaded: boolean;
+  syncFailed: boolean;
 };
 
 export type OutputSectionCache = {
@@ -88,6 +100,7 @@ export class SettingsState {
     accountsFailed: false,
     passkeys: [],
     passkeysLoaded: false,
+    passkeysFailed: false,
     pushStatus: null,
     pushLoadedForUserId: null
   };
@@ -95,13 +108,24 @@ export class SettingsState {
   sources: SourcesSectionCache = {
     loaded: false,
     savedCredentials: null,
+    spotifyCredentialsLoaded: false,
+    spotifyCredentialsFailed: false,
     spotifyStatus: null,
+    spotifyStatusLoaded: false,
+    spotifyStatusFailed: false,
     stagedSnapshot: null,
+    stagedStatusLoaded: false,
+    stagedStatusFailed: false,
     stagedPreview: null,
+    stagedPreviewLoaded: false,
+    stagedPreviewFailed: false,
     stagedSeen: null,
     soulseekStatus: null,
+    soulseekLoaded: false,
+    soulseekFailed: false,
     syncStatus: null,
-    soulseekSyncLoaded: false
+    syncLoaded: false,
+    syncFailed: false
   };
 
   output: OutputSectionCache = {
