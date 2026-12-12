@@ -17,6 +17,7 @@ import {
 import { createOptimisticCommitter } from '#lib/components/settings/optimistic.ts';
 import type { PushState } from '#lib/push/web-push.ts';
 import { featuresStore } from '#lib/stores/features.svelte.ts';
+import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
 
 export type AccountSectionCache = {
   browserAccounts: AccountView[] | null;
@@ -244,6 +245,7 @@ export class SettingsState {
         ...this.settings,
         qualityGrading: { ...this.settings.qualityGrading, enabled: mod.enabled }
       };
+      if (typeof document !== 'undefined') void qualityProgressStore.refresh();
     }
   };
 }

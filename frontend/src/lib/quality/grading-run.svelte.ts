@@ -2,6 +2,7 @@ import type { QualityProgress } from '#lib/api-client.ts';
 import { isAdmin } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { poll } from '#lib/poll.ts';
+import type { QualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
 
 export type GradingStartMode = 'all' | 'outdated';
 
@@ -24,7 +25,16 @@ export type GradingUser = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefin
 export interface GradingRunOptions {
   /** Getter for the current session user; keeps capability checks reactive. */
   user: () => GradingUser;
-  fetchProgress: () => Promise<QualityProgress>;
+  /**
+   * Direct progress fetcher (used by `/album-quality`, which polls `/api/albums/quality/progress`).
+   * Optional when `progressStore` is provided.
+   */
+  fetchProgress?: () => Promise<QualityProgress>;
+  /**
+   * Shared quality progress store (used by `/quality` so active 2s polling shares one timer with
+   * the shell error banner instead of starting a duplicate `/api/quality/progress` loop).
+   */
+  progressStore?: QualityProgressStore;
   gradeAll: () => Promise<{ enqueued: number }>;
   gradeOutdated: () => Promise<{ enqueued: number }>;
   /** Called once when a polled grading run transitions from active to inactive. */
@@ -106,20 +116,24 @@ export function createGradingRunController(options: GradingRunOptions): GradingR
     total = 0;
   }
 
-  async function pollTick() {
+  function handlePolledProgress(p: QualityProgress) {
     if (destroyed) return;
+    applyCommonFields(p);
+    if (p.active) {
+      active = true;
+      processed = p.processed ?? 0;
+      total = p.total ?? total;
+    } else {
+      clearActiveRun();
+      void options.onComplete();
+    }
+  }
+
+  async function pollTick() {
+    if (destroyed || !options.fetchProgress) return;
     try {
       const p = await options.fetchProgress();
-      if (destroyed) return;
-      applyCommonFields(p);
-      if (p.active) {
-        active = true;
-        processed = p.processed ?? 0;
-        total = p.total ?? total;
-      } else {
-        clearActiveRun();
-        await options.onComplete();
-      }
+      handlePolledProgress(p);
     } catch {
       if (destroyed) return;
       clearActiveRun();
@@ -128,6 +142,18 @@ export function createGradingRunController(options: GradingRunOptions): GradingR
 
   function ensurePolling() {
     if (destroyed || stopPoll !== null) return;
+    if (options.progressStore) {
+      stopPoll = options.progressStore.subscribe({
+        intervalMs: pollIntervalMs,
+        immediate: false,
+        onUpdate: handlePolledProgress,
+        onError: () => {
+          if (destroyed) return;
+          clearActiveRun();
+        }
+      });
+      return;
+    }
     stopPoll = poll(pollTick, pollIntervalMs);
   }
 
@@ -147,8 +173,12 @@ export function createGradingRunController(options: GradingRunOptions): GradingR
   async function loadProgress(): Promise<QualityProgress | null> {
     if (destroyed || !isAdmin(options.user())) return null;
     try {
-      const p = await options.fetchProgress();
-      if (destroyed) return null;
+      const p = options.progressStore
+        ? await options.progressStore.refresh()
+        : options.fetchProgress
+          ? await options.fetchProgress()
+          : null;
+      if (destroyed || !p) return null;
       hydrate(p);
       return p;
     } catch {
