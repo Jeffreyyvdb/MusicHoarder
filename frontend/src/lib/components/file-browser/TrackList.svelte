@@ -1,12 +1,13 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Clock, Heart, ListMusic, Pause, Play } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { page } from '$app/state';
   import { hasReviewQueue } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
@@ -581,27 +582,21 @@
                 <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>
               {/if}
               <!-- like -->
-              <button
-                type="button"
+              <FavouriteButton
+                liked={isLiked}
+                size="icon-sm"
                 onclick={() => void toggleLike(song)}
-                aria-label="Favourite"
-                aria-pressed={isLiked}
-                title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
                 class={cn(
-                  'focus-visible:ring-ring relative z-10 grid h-7 place-items-center rounded transition-[color,opacity,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden active:scale-90',
+                  'focus-visible:ring-ring relative z-10 grid h-7 place-items-center rounded transition-[color,opacity,transform] duration-150 ease-out hover:bg-transparent focus-visible:ring-2 focus-visible:outline-hidden active:scale-90',
                   // The column is only 28px wide and the icon 14px; on touch (an iPad) grow the hit
                   // region with an invisible pseudo-element rather than the visible column.
                   "pointer-coarse:after:absolute pointer-coarse:after:-inset-3 pointer-coarse:after:content-['']",
                   isLiked
-                    ? 'text-primary'
+                    ? 'text-primary hover:text-primary'
                     : 'text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'
                 )}
-              >
-                <Heart
-                  class="size-3.5 pointer-coarse:size-5"
-                  fill={isLiked ? 'currentColor' : 'none'}
-                />
-              </button>
+                iconClass="size-3.5 pointer-coarse:size-5"
+              />
               <!-- duration -->
               <span class="text-muted-foreground text-nav text-right tabular-nums">
                 {formatDuration(song.durationSeconds)}

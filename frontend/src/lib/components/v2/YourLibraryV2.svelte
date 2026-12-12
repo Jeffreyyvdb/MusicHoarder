@@ -718,8 +718,8 @@
         <Button
           variant="ghost"
           size="icon"
-          aria-label={searchOpen ? 'Close search' : 'Search library'}
-          aria-pressed={searchOpen}
+          aria-label="Search library"
+          aria-expanded={searchOpen}
           onclick={toggleSearch}
         >
           {#if searchOpen}

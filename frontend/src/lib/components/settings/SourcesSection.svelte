@@ -542,8 +542,8 @@
             type="button"
             variant="gray"
             class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+            aria-label={showSecret ? 'Hide Spotify Client Secret' : 'Show Spotify Client Secret'}
             onclick={() => (showSecret = !showSecret)}
-            aria-pressed={showSecret}
           >
             {showSecret ? 'Hide' : 'Show'}
           </Button>

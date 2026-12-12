@@ -1,7 +1,6 @@
 <script lang="ts">
   import {
     ChevronRight,
-    Heart,
     Info,
     ListMusic,
     MessageSquareQuote,
@@ -13,7 +12,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
   import VideoWatchTab, {
     type VideoHousing
@@ -510,23 +509,15 @@
 <!-- `relative z-10` on the top bar's controls: the grabber's 44pt hit strip reaches down into the
      bar, and must only take the taps that land where nothing else is. -->
 {#snippet heart(size: 'lg' | 'md')}
-  <Button
-    variant="ghost"
-    size="icon"
+  <FavouriteButton
+    liked={isLiked}
     onclick={toggleLike}
     class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 active:scale-90"
-    aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-    aria-pressed={isLiked}
-    title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-  >
-    <Heart
-      class={cn(
-        size === 'lg' ? 'size-6' : 'size-5',
-        isLiked ? 'text-[var(--np-liked,var(--primary))]' : 'text-foreground'
-      )}
-      fill={isLiked ? 'currentColor' : 'none'}
-    />
-  </Button>
+    iconClass={cn(
+      size === 'lg' ? 'size-6' : 'size-5',
+      isLiked ? 'text-[var(--np-liked,var(--primary))]' : 'text-foreground'
+    )}
+  />
 {/snippet}
 
 {#snippet moreMenu()}
