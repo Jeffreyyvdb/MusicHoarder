@@ -22,7 +22,7 @@
           outline:
             'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
           ghost: 'hover:bg-muted hover:text-muted-foreground',
-          link: 'text-primary underline-offset-4 hover:underline'
+          link: 'text-primary underline underline-offset-4 decoration-1 hover:decoration-2 focus-visible:decoration-2'
         }
       },
       defaultVariants: {

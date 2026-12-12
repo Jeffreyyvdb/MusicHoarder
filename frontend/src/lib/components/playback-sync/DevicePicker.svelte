@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check } from '@lucide/svelte';
+  import { Check, Loader2 } from '@lucide/svelte';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import type { Snippet } from 'svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -37,12 +37,14 @@
   const FOOTNOTE = 'Other devices appear here while MusicHoarder is open on them.';
 
   function choose(entry: DeviceEntry) {
+    if (entry.status === 'transferring') return;
     open = false;
     playbackSync.choose(entry);
   }
 
   function statusLabel(entry: DeviceEntry): string | null {
     if (entry.isThis) return entry.detail;
+    if (entry.status === 'transferring') return 'Switching…';
     if (entry.status === 'playing') return 'Playing';
     if (entry.status === 'paused') return 'Paused';
     return null;
@@ -69,9 +71,11 @@
       {#each entries as entry (entry.deviceId)}
         {@const Icon = DEVICE_ICONS[entry.kind]}
         {@const status = statusLabel(entry)}
+        {@const switching = entry.status === 'transferring'}
         <GroupedList.Row
           onclick={() => choose(entry)}
           label={entry.label}
+          busy={switching}
           aria-current={entry.current ? 'true' : undefined}
         >
           {#snippet leading()}
@@ -83,11 +87,11 @@
             </span>
           {/snippet}
           {#if status}
-            <!-- Live state is tinted (the one playing); everything else is secondary text. -->
+            <!-- Live or switching state is tinted; everything else is secondary text. -->
             <span
               class={cn(
                 'text-subheadline truncate',
-                entry.status === 'playing' && !entry.isThis
+                (entry.status === 'playing' || switching) && !entry.isThis
                   ? 'text-primary'
                   : 'text-muted-foreground'
               )}
@@ -96,7 +100,12 @@
             </span>
           {/if}
           {#snippet trailing()}
-            {#if entry.current}
+            {#if switching}
+              <Loader2
+                class="text-primary size-5 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            {:else if entry.current}
               <Check class="text-primary size-5" strokeWidth={2.5} />
             {/if}
           {/snippet}
@@ -122,15 +131,28 @@
       {#each entries as entry (entry.deviceId)}
         {@const Icon = DEVICE_ICONS[entry.kind]}
         {@const status = statusLabel(entry)}
+        {@const switching = entry.status === 'transferring'}
         <DropdownMenu.Item
-          onSelect={() => choose(entry)}
+          onSelect={(event) => {
+            if (switching) {
+              event.preventDefault();
+              return;
+            }
+            choose(entry);
+          }}
+          aria-busy={switching ? 'true' : undefined}
+          aria-disabled={switching ? 'true' : undefined}
           aria-current={entry.current ? 'true' : undefined}
-          class="gap-2.5 py-1.5"
+          class={cn('gap-2.5 py-1.5', switching && 'cursor-default opacity-75')}
         >
-          <!-- The check leads (as in a macOS menu); a span, so a touch pointer's trailing-icon
-               rule leaves it where it is. -->
+          <!-- The check or spinner leads (as in a macOS menu); a span, so a touch pointer's
+               trailing-icon rule leaves it where it is. -->
           <span aria-hidden="true" class="flex size-4 shrink-0 items-center justify-center">
-            {#if entry.current}<Check class="text-primary size-4" strokeWidth={2.5} />{/if}
+            {#if switching}
+              <Loader2 class="text-primary size-4 animate-spin motion-reduce:animate-none" />
+            {:else if entry.current}
+              <Check class="text-primary size-4" strokeWidth={2.5} />
+            {/if}
           </span>
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="truncate">{entry.label}</span>
@@ -138,7 +160,7 @@
               <span
                 class={cn(
                   'truncate text-xs',
-                  entry.status === 'playing' && !entry.isThis
+                  (entry.status === 'playing' || switching) && !entry.isThis
                     ? 'text-primary'
                     : 'text-muted-foreground'
                 )}

@@ -10,6 +10,9 @@
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { captureFocusHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';
+  import { blurAfterPointerClick } from '#lib/utils.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     fetchInstanceSettings,
     saveInstanceSettings,
@@ -61,6 +64,7 @@
   let outcomes = $state<Record<string, Outcome>>({});
   let highlightedGroup = $state<string | null>(null);
   let lastScrolledGroup: string | null = null;
+  let stickySaveBarEl = $state<HTMLDivElement | null>(null);
 
   const groups = $derived(data ? groupSettings(data.settings) : []);
   const targetGroup = $derived(page.url.searchParams.get('group'));
@@ -107,8 +111,23 @@
   const hasChanges = $derived(changeCount > 0);
   const unsavedSummary = $derived(unsavedChangesLabel(changeCount, dirtyGroups.length));
 
+  let lastUnsavedSummary = '';
+
   $effect(() => {
     dirty = hasChanges;
+  });
+
+  $effect(() => {
+    const summary = unsavedSummary;
+    if (summary === lastUnsavedSummary) return;
+    lastUnsavedSummary = summary;
+    if (summary) {
+      liveAnnouncer.announce(summary, {
+        politeness: 'polite',
+        channel: 'instance-settings-unsaved',
+        throttleMs: 1000
+      });
+    }
   });
 
   /** After a save only that group's fields start over: another group's unsaved edits stay. */
@@ -134,12 +153,22 @@
 
   async function loadSettings() {
     loading = true;
+    const previousError = loadError;
     try {
       take(await fetchInstanceSettings());
       loadError = null;
     } catch (err) {
-      loadError =
+      const nextError =
         err instanceof Error && err.message ? err.message : 'Could not read the instance settings.';
+      loadError = nextError;
+      // LoadErrorState announces on mount and when detail changes; re-announce explicitly only
+      // when a retry fails with the exact same error string while LoadErrorState stays mounted.
+      if (previousError === nextError) {
+        liveAnnouncer.announce(`Couldn't load instance settings. ${nextError}`, {
+          politeness: 'assertive',
+          channel: 'instance-settings-load-error'
+        });
+      }
     } finally {
       loading = false;
     }
@@ -153,26 +182,51 @@
     if (outcomes[group.id]) delete outcomes[group.id];
   }
 
-  async function saveGroup(group: SettingsGroup) {
+  async function saveGroup(
+    group: SettingsGroup,
+    options: { announce?: boolean } = {}
+  ): Promise<'saved' | 'error' | 'skipped'> {
+    const { announce = true } = options;
     const values = changesFor(group.settings, drafts, problemKeys);
-    if (Object.keys(values).length === 0) return;
+    if (Object.keys(values).length === 0) return 'skipped';
     saving = group.id;
     try {
       const result = await saveInstanceSettings(values);
       if (result.ok) {
         take(result.settings, group);
         outcomes[group.id] = { saved: true, general: [], byKey: {} };
-      } else {
-        const split = splitErrors(result.errors, group.settings);
-        const general = split.general.length > 0 ? split.general : [result.message];
-        outcomes[group.id] = { saved: false, general, byKey: split.byKey };
+        if (announce) {
+          liveAnnouncer.announce(`Saved ${group.title}.`, {
+            politeness: 'polite',
+            channel: 'instance-settings-save'
+          });
+        }
+        return 'saved';
       }
+      const split = splitErrors(result.errors, group.settings);
+      const general = split.general.length > 0 ? split.general : [result.message];
+      outcomes[group.id] = { saved: false, general, byKey: split.byKey };
+      if (announce) {
+        liveAnnouncer.announce(`${group.title}: ${general.join(' ')}`, {
+          politeness: 'assertive',
+          channel: 'instance-settings-error'
+        });
+      }
+      return 'error';
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not save.';
       outcomes[group.id] = {
         saved: false,
-        general: [err instanceof Error ? err.message : 'Could not save.'],
+        general: [message],
         byKey: {}
       };
+      if (announce) {
+        liveAnnouncer.announce(`${group.title}: ${message}`, {
+          politeness: 'assertive',
+          channel: 'instance-settings-error'
+        });
+      }
+      return 'error';
     }
   }
 
@@ -186,28 +240,93 @@
     }
   }
 
+  function settingsAnchorCandidates(affectedGroupIds: readonly string[]): FocusTargetCandidate[] {
+    if (typeof document === 'undefined') return [];
+    const candidates: FocusTargetCandidate[] = [];
+    for (const groupId of affectedGroupIds) {
+      candidates.push(
+        () =>
+          document
+            .getElementById(`instance-group-${groupId}`)
+            ?.querySelector<HTMLElement>('input:not(:disabled)') ?? null
+      );
+    }
+    candidates.push(
+      () =>
+        document.querySelector<HTMLElement>('[data-instance-group] input:not(:disabled)') ?? null
+    );
+    for (const groupId of affectedGroupIds) {
+      candidates.push(
+        () =>
+          document
+            .getElementById(`instance-group-${groupId}`)
+            ?.querySelector<HTMLElement>('h2[tabindex="-1"]') ?? null
+      );
+    }
+    candidates.push(
+      () => document.querySelector<HTMLElement>('[data-instance-group] h2[tabindex="-1"]') ?? null
+    );
+    return candidates;
+  }
+
   async function saveAll() {
     if (isSaving || !data) return;
     const pendingIds = dirtyGroups.map((g) => g.id);
     if (pendingIds.length === 0) return;
+    const handoff = captureFocusHandoff(stickySaveBarEl);
     savingAll = true;
+    let savedCount = 0;
+    const failedGroups: string[] = [];
     try {
       for (const groupId of pendingIds) {
         const currentGroup = groups.find((g) => g.id === groupId);
         if (!currentGroup) continue;
-        await saveGroup(currentGroup);
+        const result = await saveGroup(currentGroup, { announce: false });
+        if (result === 'saved') savedCount += 1;
+        else if (result === 'error') failedGroups.push(currentGroup.title);
       }
     } finally {
       saving = null;
       savingAll = false;
+    }
+    if (failedGroups.length > 0) {
+      const prefix =
+        savedCount > 0 ? `Saved ${savedCount} ${savedCount === 1 ? 'group' : 'groups'}, ` : '';
+      liveAnnouncer.announce(`${prefix}Could not save ${failedGroups.join(', ')}.`, {
+        politeness: 'assertive',
+        channel: 'instance-settings-error'
+      });
+    } else if (savedCount > 0) {
+      liveAnnouncer.announce(
+        savedCount === 1
+          ? 'Saved instance settings.'
+          : `Saved instance settings across ${savedCount} groups.`,
+        {
+          politeness: 'polite',
+          channel: 'instance-settings-save'
+        }
+      );
+    }
+    if (!hasChanges) {
+      await handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));
     }
   }
 
   /** Reverts all unsaved edits and staged removals back to the last loaded server state. */
   export function discardAll() {
     if (!data || isSaving) return;
+    const hadChanges = hasChanges;
+    const pendingIds = dirtyGroups.map((g) => g.id);
+    const handoff = captureFocusHandoff(stickySaveBarEl);
     drafts = initialDrafts(data.settings);
     outcomes = {};
+    if (hadChanges) {
+      liveAnnouncer.announce('Discarded unsaved changes.', {
+        politeness: 'polite',
+        channel: 'instance-settings-save'
+      });
+    }
+    void handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));
   }
 
   const fieldId = (key: string) => `instance-${key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
@@ -347,6 +466,7 @@
     detail={loadError}
     onRetry={loadSettings}
     retrying={loading}
+    announceChannel="instance-settings-load-error"
   />
 {:else if !data}
   <div class="flex justify-center py-12">
@@ -367,15 +487,15 @@
     {#snippet footer()}
       <div class="flex flex-col gap-2">
         {#each problems as problem (problem.reason + problem.keys.join())}
-          <StatusLine tone="error">
+          <StatusLine tone="error" role={null}>
             {problem.keys.map(labelOf).join(', ')}: {problem.reason}
           </StatusLine>
         {/each}
         {#if outcome?.saved}
-          <StatusLine tone="success">Saved.</StatusLine>
+          <StatusLine tone="success" role={null}>Saved.</StatusLine>
         {/if}
         {#each outcome?.general ?? [] as message (message)}
-          <StatusLine tone="error">{message}</StatusLine>
+          <StatusLine tone="error" role={null}>{message}</StatusLine>
         {/each}
         {#if group.about}
           <p>{group.about}</p>
@@ -387,6 +507,7 @@
       id={`instance-group-${group.id}`}
       data-instance-group={group.id}
       headingLevel={2}
+      headerTabIndex={-1}
       header={group.title}
       {footer}
       class="scroll-mt-20"
@@ -425,17 +546,26 @@
 
   {#if hasChanges}
     <div
+      bind:this={stickySaveBarEl}
       role="region"
       aria-label="Unsaved changes"
       data-slot="instance-sticky-save-bar"
       class="border-separator bg-card/95 sticky bottom-[calc(var(--mh-content-pad,0px)+0.75rem)] z-20 mx-4 rounded-xl border px-4 py-3 shadow-sm backdrop-blur-md motion-reduce:transition-none md:mx-0"
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-subheadline text-foreground md:text-sm" aria-live="polite">
+        <p class="text-subheadline text-foreground md:text-sm">
           {unsavedSummary}
         </p>
         <div class="flex items-center gap-2">
-          <Button type="button" variant="gray" disabled={isSaving} onclick={discardAll}>
+          <Button
+            type="button"
+            variant="gray"
+            disabled={isSaving}
+            onclick={(e) => {
+              blurAfterPointerClick(e);
+              discardAll();
+            }}
+          >
             Discard
           </Button>
           <Button
@@ -443,7 +573,10 @@
             variant="default"
             busy={savingAll}
             disabled={isSaving && !savingAll}
-            onclick={() => void saveAll()}
+            onclick={(e) => {
+              blurAfterPointerClick(e);
+              void saveAll();
+            }}
           >
             {#if savingAll}
               <Loader2 class="size-4 animate-spin" aria-hidden="true" />

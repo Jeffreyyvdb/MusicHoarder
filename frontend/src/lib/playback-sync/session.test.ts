@@ -17,6 +17,8 @@ import {
   shouldApplySession,
   showsSession,
   snapshotReportFor,
+  transferLine,
+  transferPlace,
   trimQueue,
   withLocalClaim,
   type PlaybackMode
@@ -365,6 +367,27 @@ describe('labels', () => {
     expect(nowPlayingElsewhere('Safari on iPhone', false)).toBe('Now playing on Safari on iPhone');
     expect(nowPlayingElsewhere('Safari on Mac', true)).toBe('Now playing in another tab');
     expect(nowPlayingElsewhere(null, false)).toBe('Now playing on another device');
+  });
+
+  it('formats switching lines and short places with label-in-name', () => {
+    const cases: [string | null | undefined, boolean, string, string][] = [
+      ['Safari on iPhone', false, 'Switching to Safari on iPhone…', 'iPhone'],
+      [
+        'MusicHoarder on Android tablet',
+        false,
+        'Switching to MusicHoarder on Android tablet…',
+        'Android tablet'
+      ],
+      ['Speaker on desk', false, 'Switching to Speaker on desk…', 'Speaker on desk'],
+      ['Safari on Mac', true, 'Switching to another tab…', 'Another tab'],
+      [null, false, 'Switching to another device…', 'Another device'],
+      ['   ', false, 'Switching to another device…', 'Another device']
+    ];
+    for (const [name, sameBrowser, line, place] of cases) {
+      expect(transferLine(name, sameBrowser)).toBe(line);
+      expect(transferPlace(name, sameBrowser)).toBe(place);
+      expect(line.toLowerCase()).toContain(place.toLowerCase());
+    }
   });
 });
 

@@ -270,9 +270,12 @@
     />
     <div class="min-w-0 flex-1">
       <div class={cn('text-footnote font-semibold md:text-xs', eyebrowTone)}>{eyebrow}</div>
-      <div class="text-title-3 md:text-headline mt-0.5 line-clamp-2 md:truncate md:font-semibold">
+      <svelte:element
+        this={layout === 'pane' ? 'h2' : 'div'}
+        class="text-title-3 md:text-headline mt-0.5 line-clamp-2 md:truncate md:font-semibold"
+      >
         {cleanDisplayName(title)}
-      </div>
+      </svelte:element>
       <div class="text-subheadline text-muted-foreground truncate md:text-xs">
         {artist || 'Unknown artist'}{#if album}<span aria-hidden="true" class="mx-1">·</span><span
             class="sr-only"
@@ -391,9 +394,12 @@
   {#if detail}
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
+        <svelte:element
+          this={layout === 'page' ? 'h2' : 'h3'}
+          class="text-footnote text-muted-foreground font-semibold md:text-xs"
+        >
           Provenance dossier
-        </h3>
+        </svelte:element>
         <SegmentedControl
           items={views}
           bind:value={view}

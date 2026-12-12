@@ -116,6 +116,17 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
 }));
 
 const { createSettingsState } = await import('./settings-state.svelte.ts');
+const {
+  fetchAndCachePasskeys,
+  fetchAndCacheSoulseekStatus,
+  fetchAndCacheSpotifyCredentials,
+  fetchAndCacheSpotifyStatus,
+  fetchAndCacheStagedPreview,
+  fetchAndCacheStagedStatus,
+  fetchAndCacheSyncStatus,
+  hasUnsettledSourcesEndpoints,
+  syncSourcesLoadedFlag
+} = await import('./section-cache-loaders.ts');
 const { default: SettingsV2 } = await import('#lib/components/v2/SettingsV2.svelte');
 
 const SAMPLE_SETTINGS: SettingsResponse = {
@@ -478,5 +489,211 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
     expect(output).not.toContain('fetchSpotifyCredentials');
     expect(output).not.toContain('fetchProviderModules');
     expect(output).not.toContain('listPasskeys');
+
+    const loaders = readSrc('lib/components/settings/section-cache-loaders.ts');
+    const stateSrc = readSrc('lib/components/settings/settings-state.svelte.ts');
+    for (const src of [loaders, stateSrc]) {
+      expect(src).not.toContain('fetchSpotifyCredentials');
+      expect(src).not.toContain('fetchSpotifyStatus');
+      expect(src).not.toContain('fetchStagedSourceStatus');
+      expect(src).not.toContain('fetchStagedSourcePreview');
+      expect(src).not.toContain('soulseek.getStatus');
+      expect(src).not.toContain('sync.getStatus');
+      expect(src).not.toContain('listPasskeys');
+    }
+  });
+});
+
+describe('Settings per-endpoint failure tracking and retry recovery', () => {
+  beforeEach(resetAllMocks);
+
+  it('tracks Spotify credentials and status failures without caching synthetic defaults and recovers on retry', async () => {
+    const state = createSettingsState();
+    apiMocks.fetchSpotifyCredentials
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ clientId: 'cid-123', hasClientSecret: true });
+    apiMocks.fetchSpotifyStatus.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({
+      connected: true,
+      hasCredentials: true,
+      tokenExpired: false,
+      canSaveLikes: true,
+      connectedAt: '2026-01-10T00:00:00Z'
+    });
+
+    expect(
+      await fetchAndCacheSpotifyCredentials(state.sources, apiMocks.fetchSpotifyCredentials)
+    ).toBe(false);
+    expect(await fetchAndCacheSpotifyStatus(state.sources, apiMocks.fetchSpotifyStatus)).toBe(
+      false
+    );
+    expect(state.sources.savedCredentials).toBeNull();
+    expect(state.sources.spotifyStatus).toBeNull();
+    expect(state.sources.spotifyCredentialsLoaded).toBe(false);
+    expect(state.sources.spotifyCredentialsFailed).toBe(true);
+    expect(state.sources.spotifyStatusLoaded).toBe(false);
+    expect(state.sources.spotifyStatusFailed).toBe(true);
+    expect(syncSourcesLoadedFlag(state.sources)).toBe(false);
+
+    // Retry succeeds and populates real data.
+    expect(
+      await fetchAndCacheSpotifyCredentials(state.sources, apiMocks.fetchSpotifyCredentials)
+    ).toBe(true);
+    expect(await fetchAndCacheSpotifyStatus(state.sources, apiMocks.fetchSpotifyStatus)).toBe(true);
+    expect(state.sources.savedCredentials).toEqual({
+      clientId: 'cid-123',
+      hasClientSecret: true
+    });
+    expect(state.sources.spotifyStatus?.connected).toBe(true);
+    expect(state.sources.spotifyCredentialsLoaded).toBe(true);
+    expect(state.sources.spotifyCredentialsFailed).toBe(false);
+    expect(state.sources.spotifyStatusLoaded).toBe(true);
+    expect(state.sources.spotifyStatusFailed).toBe(false);
+  });
+
+  it('isolates Soulseek and sync failures so healthy endpoints stay cached across revisits', async () => {
+    const state = createSettingsState();
+    apiMocks.fetchSpotifyCredentials.mockResolvedValueOnce({
+      clientId: 'cid',
+      hasClientSecret: true
+    });
+    apiMocks.fetchSpotifyStatus.mockResolvedValueOnce({
+      connected: true,
+      hasCredentials: true,
+      tokenExpired: false,
+      canSaveLikes: true
+    });
+    apiMocks.fetchStagedSourceStatus.mockResolvedValueOnce({ status: 'idle' });
+    apiMocks.soulseekGetStatus
+      .mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValueOnce({ configured: true, connected: true, version: '0.22' });
+    apiMocks.syncGetStatus.mockResolvedValueOnce({
+      mode: 'Push',
+      outbox: { synced: 12, pending: 1, uploading: 0, failed: 0, skippedRemoteBetter: 2 }
+    });
+
+    await Promise.all([
+      fetchAndCacheSpotifyCredentials(state.sources, apiMocks.fetchSpotifyCredentials),
+      fetchAndCacheSpotifyStatus(state.sources, apiMocks.fetchSpotifyStatus),
+      fetchAndCacheStagedStatus(state.sources, apiMocks.fetchStagedSourceStatus),
+      fetchAndCacheSoulseekStatus(state.sources, apiMocks.soulseekGetStatus),
+      fetchAndCacheSyncStatus(state.sources, apiMocks.syncGetStatus)
+    ]);
+    syncSourcesLoadedFlag(state.sources);
+
+    // Partial failure: healthy endpoints stay cached, failed endpoint is marked failed,
+    // and revisiting does not treat settled endpoints as unsettled.
+    expect(state.sources.loaded).toBe(false);
+    expect(hasUnsettledSourcesEndpoints(state.sources)).toBe(false);
+    expect(state.sources.soulseekFailed).toBe(true);
+    expect(state.sources.soulseekLoaded).toBe(false);
+    expect(state.sources.soulseekStatus).toBeNull();
+    expect(state.sources.syncLoaded).toBe(true);
+    expect(state.sources.syncFailed).toBe(false);
+    expect(state.sources.syncStatus?.mode).toBe('Push');
+
+    // Retrying only Soulseek recovers and completes sources.loaded without touching syncStatus.
+    expect(await fetchAndCacheSoulseekStatus(state.sources, apiMocks.soulseekGetStatus)).toBe(true);
+    expect(syncSourcesLoadedFlag(state.sources)).toBe(true);
+    expect(state.sources.soulseekStatus).toEqual({
+      configured: true,
+      connected: true,
+      version: '0.22'
+    });
+    expect(state.sources.syncStatus?.mode).toBe('Push');
+  });
+
+  it('tracks initial staged preview failure and preserves healthy preview if a later refresh fails', async () => {
+    const state = createSettingsState();
+    const preview = {
+      eligible: 4,
+      eligibleBytes: 4096,
+      released: 2,
+      releasedBytes: 2048,
+      graceMinutes: 15,
+      unavailableReason: null
+    };
+    apiMocks.fetchStagedSourcePreview
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce(preview)
+      .mockRejectedValueOnce(new Error('transient background failure'));
+
+    // Initial failure sets stagedPreviewFailed so UI renders inline retry instead of Loading…
+    expect(await fetchAndCacheStagedPreview(state.sources, apiMocks.fetchStagedSourcePreview)).toBe(
+      false
+    );
+    expect(state.sources.stagedPreview).toBeNull();
+    expect(state.sources.stagedPreviewLoaded).toBe(false);
+    expect(state.sources.stagedPreviewFailed).toBe(true);
+
+    // Retry recovers.
+    expect(await fetchAndCacheStagedPreview(state.sources, apiMocks.fetchStagedSourcePreview)).toBe(
+      true
+    );
+    expect(state.sources.stagedPreview).toEqual(preview);
+    expect(state.sources.stagedPreviewLoaded).toBe(true);
+    expect(state.sources.stagedPreviewFailed).toBe(false);
+
+    // A later background refresh failure keeps the healthy cached preview intact.
+    expect(await fetchAndCacheStagedPreview(state.sources, apiMocks.fetchStagedSourcePreview)).toBe(
+      false
+    );
+    expect(state.sources.stagedPreview).toEqual(preview);
+    expect(state.sources.stagedPreviewLoaded).toBe(true);
+    expect(state.sources.stagedPreviewFailed).toBe(false);
+  });
+
+  it('tracks passkey load failure and recovers on retry', async () => {
+    const state = createSettingsState();
+    const passkey = {
+      id: 'pk-1',
+      displayName: 'MacBook Pro',
+      createdAtUtc: '2026-01-01T00:00:00Z',
+      lastUsedAtUtc: null
+    };
+    apiMocks.listPasskeys
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([passkey]);
+
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(false);
+    expect(state.account.passkeysLoaded).toBe(false);
+    expect(state.account.passkeysFailed).toBe(true);
+    expect(state.account.passkeys).toEqual([]);
+
+    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(true);
+    expect(state.account.passkeysLoaded).toBe(true);
+    expect(state.account.passkeysFailed).toBe(false);
+    expect(state.account.passkeys).toEqual([passkey]);
+  });
+
+  it('renders inline LoadErrorState rows in SourcesSection instead of false defaults', async () => {
+    const { default: SourcesSection } = await import('./SourcesSection.svelte');
+    const settingsState = createSettingsState();
+    settingsState.settings = structuredClone(SAMPLE_SETTINGS);
+    settingsState.settingsLoaded = true;
+    settingsState.sources.spotifyCredentialsFailed = true;
+    settingsState.sources.spotifyStatusFailed = true;
+    settingsState.sources.soulseekFailed = true;
+    settingsState.sources.syncLoaded = true;
+    settingsState.sources.syncStatus = {
+      mode: 'Push',
+      outbox: { synced: 5, pending: 0, uploading: 0, failed: 0, skippedRemoteBetter: 0 }
+    } as never;
+    settingsState.sources.stagedStatusFailed = true;
+    settingsState.sources.stagedPreviewFailed = true;
+
+    const { body } = render(SourcesSection, { props: { admin: true, demo: false, settingsState } });
+
+    expect(body).toContain('Couldn’t load Spotify status');
+    expect(body).toContain('Couldn’t load Soulseek status');
+    expect(body).toContain('Couldn’t load staged copies waiting');
+    expect(body).toContain('Couldn’t load release status');
+    expect(body).toContain('Try again');
+    // Healthy sync card still renders its real status.
+    expect(body).toContain('Push');
+    // Failed Spotify and Soulseek cards must not render synthetic defaults.
+    expect(body).not.toContain('Not configured');
+    expect(body).not.toContain('Unavailable');
+    // Failed staged preview must not stay on Loading…
+    expect(body).not.toContain('Loading…');
   });
 });

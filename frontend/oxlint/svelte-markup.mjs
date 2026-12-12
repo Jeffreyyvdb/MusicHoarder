@@ -1,15 +1,17 @@
-// local/sideways-scroller, local/no-class-opacity, local/no-tailwind-v3-utilities,
-// local/no-substring-search, local/no-match-in-filter and local/no-empty-state-load-error for the
-// markup of .svelte files, which oxlint's JS plugins never see (they get the <script> blocks only,
-// and cannot report outside them). The class rules check the same strings the rule does there:
-// class attribute text, and string and template literals in markup expressions. The search rules
-// check the expressions in markup, such as an {#each}.
+// local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
+// local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
+// local/no-empty-state-load-error and local/no-color-only-inline-link for the markup of .svelte
+// files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
+// outside them). The class rules check the same strings the rule does there: class attribute text,
+// and string and template literals in markup expressions. The search rules check the expressions in
+// markup, such as an {#each}.
 // Usage: bun oxlint/svelte-markup.mjs [dir | file.svelte...]   (default: src)
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
   hasPxFontSize,
+  hasPxLineHeight,
   hasTailwindV3Utility,
   hasTokenOpacity,
   isSidewaysWithoutY,
@@ -17,6 +19,7 @@ import {
   OPACITY_EXEMPT_FILE,
   opacityMessage,
   pxFontSizeMessage,
+  pxLineHeightMessage,
   sidewaysMessage,
   substringSearchMessage,
   TAILWIND_V3_EXEMPT_PREFIX,
@@ -103,6 +106,54 @@ function collectEmptyStateLoadErrors(node, found) {
   return found;
 }
 
+const PROSE_CONTAINERS = new Set(['p', 'li']);
+const HOVER_UNDERLINE_TOKEN = /(?:^|:)hover:underline$/;
+export const colorOnlyInlineLinkMessage =
+  'Inline <a> links must not rely on color alone with `text-primary` and `hover:underline` (WCAG 2.2 SC 1.4.1 / Failure F73). Use `mh-inline-link` (plus `mh-inline-link-touch` for footnote links) or include a resting `underline`.';
+
+function hasColorOnlyHoverUnderline(elementNode) {
+  const classAttr = (elementNode.attributes ?? []).find(
+    (attr) => attr.type === 'Attribute' && attr.name === 'class'
+  );
+  if (!classAttr) return false;
+  const strings = collectStrings(classAttr.value, true, false, []);
+  const tokens = strings.flatMap(([, text]) => text.split(/\s+/).filter(Boolean));
+  const hasPrimary = tokens.includes('text-primary');
+  const hasHoverUnderline = tokens.some((token) => HOVER_UNDERLINE_TOKEN.test(token));
+  const hasRestingUnderline = tokens.includes('underline') || tokens.includes('mh-inline-link');
+  return hasPrimary && hasHoverUnderline && !hasRestingUnderline;
+}
+
+/**
+ * Adds [start offset, message] for each inline prose <a> combining `text-primary` and
+ * `hover:underline` without a resting `underline` or `mh-inline-link`.
+ */
+function collectColorOnlyInlineLinks(node, inProse, hasProseSibling, found) {
+  if (Array.isArray(node)) {
+    const arrayHasProseText = node.some(
+      (child) => child?.type === 'Text' && /\S/.test(child.data ?? '')
+    );
+    for (const child of node) collectColorOnlyInlineLinks(child, inProse, arrayHasProseText, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (
+    node.type === 'RegularElement' &&
+    node.name === 'a' &&
+    (inProse || hasProseSibling) &&
+    hasColorOnlyHoverUnderline(node)
+  ) {
+    found.push([node.start, `local(no-color-only-inline-link): ${colorOnlyInlineLinkMessage}`]);
+  }
+  const childInProse =
+    inProse || (node.type === 'RegularElement' && PROSE_CONTAINERS.has(node.name));
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectColorOnlyInlineLinks(child, childInProse, false, found);
+  }
+  return found;
+}
+
 /** Whether `node` holds a call to matchesQuery anywhere below it. */
 function callsMatchesQuery(node) {
   if (Array.isArray(node)) return node.some(callsMatchesQuery);
@@ -151,17 +202,22 @@ export function checkSvelteMarkup(path, source) {
   const relPath = relative('.', path);
   const opacity = relPath !== OPACITY_EXEMPT_FILE && /\/[\d[]/.test(source);
   const pxFontSize = /text-\[[^\]]*px/.test(source);
+  const pxLineHeight = /(?:leading-|\/)\[[^\]]*px/.test(source);
   const tailwindV3 =
     !relPath.startsWith(TAILWIND_V3_EXEMPT_PREFIX) &&
     (/bg-gradient-to-/.test(source) || /![a-z-]/.test(source));
   const search = /matchesQuery|LowerCase/.test(source);
   const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
+  const inlineLink =
+    /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);
   if (
     !opacity &&
     !pxFontSize &&
+    !pxLineHeight &&
     !tailwindV3 &&
     !search &&
     !emptyStateError &&
+    !inlineLink &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -169,6 +225,11 @@ export function checkSvelteMarkup(path, source) {
   const problems = [];
   if (emptyStateError)
     for (const [start, message] of collectEmptyStateLoadErrors(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (inlineLink)
+    for (const [start, message] of collectColorOnlyInlineLinks(fragment, false, false, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
@@ -185,6 +246,8 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: local(no-class-opacity): ${opacityMessage}`);
     if (pxFontSize && inClassContext && hasPxFontSize(text))
       problems.push(`${path}:${line}:${column}: local(no-px-font-size): ${pxFontSizeMessage}`);
+    if (pxLineHeight && inClassContext && hasPxLineHeight(text))
+      problems.push(`${path}:${line}:${column}: local(no-px-line-height): ${pxLineHeightMessage}`);
     if (tailwindV3 && inClassContext && hasTailwindV3Utility(text))
       problems.push(
         `${path}:${line}:${column}: local(no-tailwind-v3-utilities): ${tailwindV3Message}`

@@ -6,6 +6,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import StagedSourceReleaseBanner, {
     releaseAnnouncement
   } from '#lib/components/settings/StagedSourceReleaseBanner.svelte';
@@ -17,6 +18,16 @@
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
+  import {
+    fetchAndCacheSoulseekStatus,
+    fetchAndCacheSpotifyCredentials,
+    fetchAndCacheSpotifyStatus,
+    fetchAndCacheStagedPreview,
+    fetchAndCacheStagedStatus,
+    fetchAndCacheSyncStatus,
+    hasUnsettledSourcesEndpoints,
+    syncSourcesLoadedFlag
+  } from '#lib/components/settings/section-cache-loaders.ts';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
@@ -56,28 +67,37 @@
   // so a pseudo-element grows the hit area to 44pt without spacing the footer out.
   const SUMMARY =
     'text-primary relative w-fit cursor-pointer py-2 select-none after:absolute after:inset-x-0 after:-inset-y-[5px]';
-  // A link inside running footer text: the type stays put and the hit area grows to 44pt.
-  const INLINE_LINK =
-    'text-primary relative underline-offset-2 hover:underline after:absolute after:-inset-x-1 after:-inset-y-3.5';
 
   // ── section loading state ──────────────────────────────────────────────────────
-  let isLoading = $state(untrack(() => admin && !settingsState.sources.loaded));
+  let isLoading = $state(
+    untrack(() => admin && hasUnsettledSourcesEndpoints(settingsState.sources))
+  );
 
   // ── soulseek & sync status (admin-only, read-only) ────────────────────────────
   let soulseekStatus = $state<SoulseekStatus | null>(
     untrack(() => settingsState.sources.soulseekStatus)
   );
+  let soulseekLoaded = $state(
+    untrack(() => settingsState.sources.loaded || settingsState.sources.soulseekLoaded)
+  );
+  let soulseekFailed = $state(untrack(() => settingsState.sources.soulseekFailed));
+  let soulseekRetrying = $state(false);
+
   let syncStatus = $state<SyncStatus | null>(untrack(() => settingsState.sources.syncStatus));
-  let soulseekSyncLoaded = $state(untrack(() => settingsState.sources.soulseekSyncLoaded));
+  let syncLoaded = $state(
+    untrack(() => settingsState.sources.loaded || settingsState.sources.syncLoaded)
+  );
+  let syncFailed = $state(untrack(() => settingsState.sources.syncFailed));
+  let syncRetrying = $state(false);
 
   const soulseekValue = $derived.by(() => {
-    if (!soulseekSyncLoaded) return 'Loading…';
+    if (!soulseekLoaded) return 'Loading…';
     if (!soulseekStatus) return 'Unavailable';
     if (!soulseekStatus.configured) return 'Not configured';
     return soulseekStatus.connected ? 'Connected' : 'Disconnected';
   });
   const syncValue = $derived.by(() => {
-    if (!soulseekSyncLoaded) return 'Loading…';
+    if (!syncLoaded) return 'Loading…';
     return syncStatus ? syncStatus.mode : 'Unavailable';
   });
 
@@ -88,9 +108,22 @@
   let savedCredentials = $state<SpotifyCredentialsResponse | null>(
     untrack(() => settingsState.sources.savedCredentials)
   );
+  let spotifyCredentialsLoaded = $state(
+    untrack(() => settingsState.sources.loaded || settingsState.sources.spotifyCredentialsLoaded)
+  );
+  let spotifyCredentialsFailed = $state(
+    untrack(() => settingsState.sources.spotifyCredentialsFailed)
+  );
   let spotifyStatus = $state<SpotifyStatusResponse | null>(
     untrack(() => settingsState.sources.spotifyStatus)
   );
+  let spotifyStatusLoaded = $state(
+    untrack(() => settingsState.sources.loaded || settingsState.sources.spotifyStatusLoaded)
+  );
+  let spotifyStatusFailed = $state(untrack(() => settingsState.sources.spotifyStatusFailed));
+  let spotifyRetrying = $state(false);
+  const spotifyFailed = $derived(spotifyCredentialsFailed || spotifyStatusFailed);
+  const spotifyLoaded = $derived(spotifyCredentialsLoaded && spotifyStatusLoaded);
   let saveResult = $state<{ success: boolean; message: string } | null>(null);
   let isConnecting = $state(false);
   let spotifyError = $state<string | null>(null);
@@ -103,9 +136,14 @@
   let stagedPreview = $state<StagedSourceReleasePreview | null>(
     untrack(() => settingsState.sources.stagedPreview)
   );
+  let stagedPreviewLoaded = $state(untrack(() => settingsState.sources.stagedPreviewLoaded));
+  let stagedPreviewFailed = $state(untrack(() => settingsState.sources.stagedPreviewFailed));
+  let stagedPreviewLoading = $state(false);
   let stagedSnapshot = $state<StagedSourceReleaseSnapshot | null>(
     untrack(() => settingsState.sources.stagedSnapshot)
   );
+  let stagedStatusFailed = $state(untrack(() => settingsState.sources.stagedStatusFailed));
+  let stagedStatusRetrying = $state(false);
   let stagedToggleBusy = $state(false);
   let stagedToggleError = $state<string | null>(null);
   let stagedStartError = $state<string | null>(null);
@@ -121,13 +159,153 @@
       stagedPreview.eligible === 0
   );
 
-  async function refreshStagedPreview() {
+  async function loadSpotifyCredentials(isCancelled?: () => boolean): Promise<void> {
+    const ok = await fetchAndCacheSpotifyCredentials(
+      settingsState.sources,
+      fetchSpotifyCredentials,
+      isCancelled
+    );
+    if (isCancelled?.()) return;
+    if (ok) {
+      savedCredentials = settingsState.sources.savedCredentials;
+      spotifyCredentialsLoaded = true;
+      spotifyCredentialsFailed = false;
+      if (savedCredentials?.clientId && !drafts.clientId) {
+        drafts.clientId = savedCredentials.clientId;
+      }
+    } else {
+      spotifyCredentialsFailed = settingsState.sources.spotifyCredentialsFailed;
+    }
+  }
+
+  async function loadSpotifyStatus(isCancelled?: () => boolean): Promise<void> {
+    const ok = await fetchAndCacheSpotifyStatus(
+      settingsState.sources,
+      fetchSpotifyStatus,
+      isCancelled
+    );
+    if (isCancelled?.()) return;
+    if (ok) {
+      spotifyStatus = settingsState.sources.spotifyStatus;
+      spotifyStatusLoaded = true;
+      spotifyStatusFailed = false;
+    } else {
+      spotifyStatusFailed = settingsState.sources.spotifyStatusFailed;
+    }
+  }
+
+  async function retrySpotify() {
+    if (spotifyRetrying) return;
+    spotifyRetrying = true;
     try {
-      const preview = await fetchStagedSourcePreview();
-      stagedPreview = preview;
-      settingsState.sources.stagedPreview = preview;
-    } catch {
-      // leave the last preview in place
+      const tasks: Promise<void>[] = [];
+      if (!spotifyCredentialsLoaded || spotifyCredentialsFailed) {
+        tasks.push(loadSpotifyCredentials());
+      }
+      if (!spotifyStatusLoaded || spotifyStatusFailed) {
+        tasks.push(loadSpotifyStatus());
+      }
+      await Promise.all(tasks);
+      syncSourcesLoadedFlag(settingsState.sources);
+    } finally {
+      spotifyRetrying = false;
+    }
+  }
+
+  async function loadStagedStatus(isCancelled?: () => boolean): Promise<void> {
+    const ok = await fetchAndCacheStagedStatus(
+      settingsState.sources,
+      fetchStagedSourceStatus,
+      isCancelled
+    );
+    if (isCancelled?.()) return;
+    if (ok) {
+      stagedSnapshot = settingsState.sources.stagedSnapshot;
+      stagedStatusFailed = false;
+    } else {
+      stagedStatusFailed = settingsState.sources.stagedStatusFailed;
+    }
+  }
+
+  async function retryStagedStatus() {
+    if (stagedStatusRetrying) return;
+    stagedStatusRetrying = true;
+    try {
+      await loadStagedStatus();
+      syncSourcesLoadedFlag(settingsState.sources);
+    } finally {
+      stagedStatusRetrying = false;
+    }
+  }
+
+  async function loadSoulseekStatus(isCancelled?: () => boolean): Promise<void> {
+    const ok = await fetchAndCacheSoulseekStatus(
+      settingsState.sources,
+      () => soulseek.getStatus(),
+      isCancelled
+    );
+    if (isCancelled?.()) return;
+    if (ok) {
+      soulseekStatus = settingsState.sources.soulseekStatus;
+      soulseekLoaded = true;
+      soulseekFailed = false;
+    } else {
+      soulseekFailed = settingsState.sources.soulseekFailed;
+    }
+  }
+
+  async function retrySoulseek() {
+    if (soulseekRetrying) return;
+    soulseekRetrying = true;
+    try {
+      await loadSoulseekStatus();
+      syncSourcesLoadedFlag(settingsState.sources);
+    } finally {
+      soulseekRetrying = false;
+    }
+  }
+
+  async function loadSyncStatus(isCancelled?: () => boolean): Promise<void> {
+    const ok = await fetchAndCacheSyncStatus(
+      settingsState.sources,
+      () => sync.getStatus(),
+      isCancelled
+    );
+    if (isCancelled?.()) return;
+    if (ok) {
+      syncStatus = settingsState.sources.syncStatus;
+      syncLoaded = true;
+      syncFailed = false;
+    } else {
+      syncFailed = settingsState.sources.syncFailed;
+    }
+  }
+
+  async function retrySync() {
+    if (syncRetrying) return;
+    syncRetrying = true;
+    try {
+      await loadSyncStatus();
+      syncSourcesLoadedFlag(settingsState.sources);
+    } finally {
+      syncRetrying = false;
+    }
+  }
+
+  async function refreshStagedPreview() {
+    if (stagedPreviewLoading) return;
+    stagedPreviewLoading = true;
+    try {
+      const ok = await fetchAndCacheStagedPreview(settingsState.sources, fetchStagedSourcePreview);
+      if (ok) {
+        stagedPreview = settingsState.sources.stagedPreview;
+        stagedPreviewLoaded = true;
+        stagedPreviewFailed = false;
+      } else {
+        stagedPreviewFailed = settingsState.sources.stagedPreviewFailed;
+      }
+    } finally {
+      stagedPreviewLoading = false;
     }
   }
 
@@ -136,49 +314,34 @@
       isLoading = false;
       return;
     }
-    if (settingsState.sources.loaded) {
+    if (!hasUnsettledSourcesEndpoints(settingsState.sources)) {
       isLoading = false;
       return;
     }
     let cancelled = false;
+    const isCancelled = () => cancelled;
     void (async () => {
       isLoading = true;
       try {
-        const [, creds, status, staged, slsk, syncResp] = await Promise.all([
-          untrack(() => settingsState.ensureSettings(admin)),
-          fetchSpotifyCredentials().catch(
-            () => ({ clientId: null, hasClientSecret: false }) as SpotifyCredentialsResponse
-          ),
-          fetchSpotifyStatus().catch(
-            () =>
-              ({
-                connected: false,
-                hasCredentials: false,
-                tokenExpired: false,
-                canSaveLikes: false
-              }) as SpotifyStatusResponse
-          ),
-          fetchStagedSourceStatus().catch(() => null),
-          soulseek.getStatus().catch(() => null),
-          sync.getStatus().catch(() => null)
-        ]);
-        if (cancelled) return;
-        savedCredentials = creds;
-        spotifyStatus = status;
-        settingsState.sources.savedCredentials = creds;
-        settingsState.sources.spotifyStatus = status;
-        if (creds.clientId && !drafts.clientId) drafts.clientId = creds.clientId;
-        if (staged) {
-          stagedSnapshot = staged;
-          settingsState.sources.stagedSnapshot = staged;
+        const s = settingsState.sources;
+        const tasks: Promise<unknown>[] = [untrack(() => settingsState.ensureSettings(admin))];
+        if (!s.spotifyCredentialsLoaded && !s.spotifyCredentialsFailed) {
+          tasks.push(loadSpotifyCredentials(isCancelled));
         }
-        soulseekStatus = slsk;
-        syncStatus = syncResp;
-        soulseekSyncLoaded = true;
-        settingsState.sources.soulseekStatus = slsk;
-        settingsState.sources.syncStatus = syncResp;
-        settingsState.sources.soulseekSyncLoaded = true;
-        settingsState.sources.loaded = true;
+        if (!s.spotifyStatusLoaded && !s.spotifyStatusFailed) {
+          tasks.push(loadSpotifyStatus(isCancelled));
+        }
+        if (!s.stagedStatusLoaded && !s.stagedStatusFailed) {
+          tasks.push(loadStagedStatus(isCancelled));
+        }
+        if (!s.soulseekLoaded && !s.soulseekFailed) {
+          tasks.push(loadSoulseekStatus(isCancelled));
+        }
+        if (!s.syncLoaded && !s.syncFailed) {
+          tasks.push(loadSyncStatus(isCancelled));
+        }
+        await Promise.all(tasks);
+        if (!cancelled) syncSourcesLoadedFlag(settingsState.sources);
       } finally {
         if (!cancelled) isLoading = false;
       }
@@ -192,7 +355,12 @@
   // failed-load banner's "Try again".
   const downloadsEnabled = $derived(admin && (settingsState.settings?.downloads.enabled ?? false));
   $effect(() => {
-    if (downloadsEnabled && !untrack(() => stagedPreview)) void refreshStagedPreview();
+    if (
+      downloadsEnabled &&
+      !untrack(() => stagedPreviewLoaded || stagedPreviewFailed || stagedPreviewLoading)
+    ) {
+      void refreshStagedPreview();
+    }
   });
 
   // Poll the staged-source release while running; refresh the preview once it settles.
@@ -290,7 +458,11 @@
       error: null
     };
     stagedSnapshot = runningSnapshot;
+    stagedStatusFailed = false;
     settingsState.sources.stagedSnapshot = runningSnapshot;
+    settingsState.sources.stagedStatusLoaded = true;
+    settingsState.sources.stagedStatusFailed = false;
+    syncSourcesLoadedFlag(settingsState.sources);
   }
 
   async function handleSaveCredentials() {
@@ -304,7 +476,12 @@
       await saveSpotifyCredentials(drafts.clientId.trim(), drafts.clientSecret.trim());
       saveResult = { success: true, message: 'Spotify credentials saved.' };
       savedCredentials = { clientId: drafts.clientId.trim(), hasClientSecret: true };
+      spotifyCredentialsLoaded = true;
+      spotifyCredentialsFailed = false;
       settingsState.sources.savedCredentials = savedCredentials;
+      settingsState.sources.spotifyCredentialsLoaded = true;
+      settingsState.sources.spotifyCredentialsFailed = false;
+      syncSourcesLoadedFlag(settingsState.sources);
       drafts.clientSecret = '';
       void settingsState.refreshProviderModules();
     } catch (err) {
@@ -355,7 +532,9 @@
         ? 'Credentials set'
         : demo
           ? 'Hidden in the demo'
-          : 'Not configured'
+          : admin && !spotifyLoaded
+            ? 'Loading…'
+            : 'Not configured'
   );
 
   // A failed copy says so (plain-http LAN hosts have no async clipboard); the text is selectable.
@@ -387,8 +566,14 @@
 
   async function handleRetrySettings() {
     if (settingsState.settingsLoading) return;
-    const resp = await settingsState.retrySettings(admin);
-    if (resp?.downloads.enabled && !stagedPreview) {
+    const settingsTask = settingsState.retrySettings(admin);
+    const endpointTasks: Promise<unknown>[] = [];
+    if (spotifyCredentialsFailed || spotifyStatusFailed) endpointTasks.push(retrySpotify());
+    if (soulseekFailed) endpointTasks.push(retrySoulseek());
+    if (syncFailed) endpointTasks.push(retrySync());
+    if (stagedStatusFailed) endpointTasks.push(retryStagedStatus());
+    const [resp] = await Promise.all([settingsTask, ...endpointTasks]);
+    if (resp?.downloads.enabled && (!stagedPreviewLoaded || stagedPreviewFailed)) {
       void refreshStagedPreview();
     }
   }
@@ -457,7 +642,7 @@
               href="https://developer.spotify.com/dashboard"
               target="_blank"
               rel="noopener noreferrer"
-              class={INLINE_LINK}>Spotify Developer Dashboard</a
+              class="mh-inline-link mh-inline-link-touch">Spotify Developer Dashboard</a
             >.
           </li>
           <li>Create a new app (or use an existing one).</li>
@@ -474,19 +659,30 @@
 
   <GroupedList.Section headingLevel={2} header="Spotify sync source" footer={spotifyFooter}>
     <!-- When the connection was made is said here, not in the Spotify page's header. -->
-    <GroupedList.Row
-      label="Status"
-      value={spotifyValue}
-      sublabel={spotifyStatus?.connected && spotifyStatus.connectedAt
-        ? `Since ${formatDate(spotifyStatus.connectedAt)}`
-        : undefined}
-    >
-      {#snippet trailing()}
-        {#if spotifyStatus?.connected}
-          <CircleCheck class="text-primary size-5" aria-hidden="true" />
-        {/if}
-      {/snippet}
-    </GroupedList.Row>
+    {#if spotifyFailed}
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load Spotify status"
+        retryLabel="Try again"
+        retrying={spotifyRetrying}
+        onRetry={retrySpotify}
+      />
+    {:else}
+      <GroupedList.Row
+        label="Status"
+        value={spotifyValue}
+        sublabel={spotifyStatus?.connected && spotifyStatus.connectedAt
+          ? `Since ${formatDate(spotifyStatus.connectedAt)}`
+          : undefined}
+      >
+        {#snippet trailing()}
+          {#if spotifyStatus?.connected}
+            <CircleCheck class="text-primary size-5" aria-hidden="true" />
+          {/if}
+        {/snippet}
+      </GroupedList.Row>
+    {/if}
     <FieldRow label="Client ID" for="client-id">
       {#snippet control({ describedBy })}
         <Input
@@ -542,8 +738,8 @@
             type="button"
             variant="gray"
             class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+            aria-label={showSecret ? 'Hide Spotify Client Secret' : 'Show Spotify Client Secret'}
             onclick={() => (showSecret = !showSecret)}
-            aria-pressed={showSecret}
           >
             {showSecret ? 'Hide' : 'Show'}
           </Button>
@@ -602,7 +798,7 @@
       <ActionRow
         label="Connect Spotify"
         onclick={handleConnectSpotify}
-        disabled={!savedCredentials?.hasClientSecret}
+        disabled={!savedCredentials?.hasClientSecret || spotifyFailed}
         busy={isConnecting}
       />
     {/if}
@@ -641,45 +837,67 @@
       header="Soulseek and sync"
       footer="Read-only: both are configured with server environment variables."
     >
-      <GroupedList.Row
-        label="Soulseek"
-        sublabel={soulseekStatus?.configured
-          ? soulseekStatus.version
-            ? `Version ${soulseekStatus.version}`
-            : undefined
-          : soulseekSyncLoaded && soulseekStatus
-            ? 'Searches the Soulseek network for better-quality copies of your tracks.'
-            : undefined}
-        value={soulseekValue}
-      >
-        {#snippet trailing()}
-          {#if soulseekStatus?.configured && soulseekStatus.connected}
-            <CircleCheck class="text-primary size-5" aria-hidden="true" />
-          {/if}
-        {/snippet}
-      </GroupedList.Row>
-      <GroupedList.Row
-        label="Library sync"
-        sublabel={!soulseekSyncLoaded || !syncStatus
-          ? undefined
-          : syncStatus.mode === 'Push'
-            ? 'Pushing built tracks to the receiving deployment.'
-            : syncStatus.mode === 'Receive'
-              ? 'Receiving tracks pushed from another deployment.'
-              : 'This deployment neither pushes nor receives.'}
-        value={syncValue}
-      />
-      {#if soulseekSyncLoaded && syncStatus?.mode === 'Push'}
-        <GroupedList.Row label="Synced" value={syncStatus.outbox.synced.toLocaleString()} />
-        <GroupedList.Row
-          label="Pending"
-          value={(syncStatus.outbox.pending + syncStatus.outbox.uploading).toLocaleString()}
+      {#if soulseekFailed}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load Soulseek status"
+          retryLabel="Try again"
+          retrying={soulseekRetrying}
+          onRetry={retrySoulseek}
         />
-        <GroupedList.Row label="Failed" value={syncStatus.outbox.failed.toLocaleString()} />
+      {:else}
         <GroupedList.Row
-          label="Remote better"
-          value={syncStatus.outbox.skippedRemoteBetter.toLocaleString()}
+          label="Soulseek"
+          sublabel={soulseekStatus?.configured
+            ? soulseekStatus.version
+              ? `Version ${soulseekStatus.version}`
+              : undefined
+            : soulseekLoaded && soulseekStatus
+              ? 'Searches the Soulseek network for better-quality copies of your tracks.'
+              : undefined}
+          value={soulseekValue}
+        >
+          {#snippet trailing()}
+            {#if soulseekStatus?.configured && soulseekStatus.connected}
+              <CircleCheck class="text-primary size-5" aria-hidden="true" />
+            {/if}
+          {/snippet}
+        </GroupedList.Row>
+      {/if}
+      {#if syncFailed}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load library sync status"
+          retryLabel="Try again"
+          retrying={syncRetrying}
+          onRetry={retrySync}
         />
+      {:else}
+        <GroupedList.Row
+          label="Library sync"
+          sublabel={!syncLoaded || !syncStatus
+            ? undefined
+            : syncStatus.mode === 'Push'
+              ? 'Pushing built tracks to the receiving deployment.'
+              : syncStatus.mode === 'Receive'
+                ? 'Receiving tracks pushed from another deployment.'
+                : 'This deployment neither pushes nor receives.'}
+          value={syncValue}
+        />
+        {#if syncLoaded && syncStatus?.mode === 'Push'}
+          <GroupedList.Row label="Synced" value={syncStatus.outbox.synced.toLocaleString()} />
+          <GroupedList.Row
+            label="Pending"
+            value={(syncStatus.outbox.pending + syncStatus.outbox.uploading).toLocaleString()}
+          />
+          <GroupedList.Row label="Failed" value={syncStatus.outbox.failed.toLocaleString()} />
+          <GroupedList.Row
+            label="Remote better"
+            value={syncStatus.outbox.skippedRemoteBetter.toLocaleString()}
+          />
+        {/if}
       {/if}
     </GroupedList.Section>
   {/if}
@@ -718,20 +936,31 @@
         busy={stagedToggleBusy}
         onCheckedChange={(v) => void onToggleReleaseStagedSources(v)}
       />
-      <GroupedList.Row label="Staged copies waiting">
-        <span class="text-subheadline text-muted-foreground md:text-xs">
-          {#if !stagedPreview}
-            Loading…
-          {:else if stagedPreview.unavailableReason}
-            Not available on this deployment ({stagedPreview.unavailableReason}).
-          {:else}
-            <span class="tabular-nums">{stagedPreview.eligible.toLocaleString()}</span> files ·
-            {formatBytes(stagedPreview.eligibleBytes)} reclaimable ·
-            <span class="tabular-nums">{stagedPreview.released.toLocaleString()}</span> already
-            released ({formatBytes(stagedPreview.releasedBytes)})
-          {/if}
-        </span>
-      </GroupedList.Row>
+      {#if stagedPreviewFailed}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load staged copies waiting"
+          retryLabel="Try again"
+          retrying={stagedPreviewLoading}
+          onRetry={refreshStagedPreview}
+        />
+      {:else}
+        <GroupedList.Row label="Staged copies waiting">
+          <span class="text-subheadline text-muted-foreground md:text-xs">
+            {#if !stagedPreview}
+              Loading…
+            {:else if stagedPreview.unavailableReason}
+              Not available on this deployment ({stagedPreview.unavailableReason}).
+            {:else}
+              <span class="tabular-nums">{stagedPreview.eligible.toLocaleString()}</span> files ·
+              {formatBytes(stagedPreview.eligibleBytes)} reclaimable ·
+              <span class="tabular-nums">{stagedPreview.released.toLocaleString()}</span> already
+              released ({formatBytes(stagedPreview.releasedBytes)})
+            {/if}
+          </span>
+        </GroupedList.Row>
+      {/if}
       <!-- Red: it deletes the staged copies for good, leaving the library copy the only one. -->
       <ActionRow
         label="Release now…"
@@ -740,7 +969,16 @@
         disabled={releaseDisabled}
         busy={stagedRunning}
       />
-      {#if stagedSnapshot && stagedSnapshot.status !== 'idle'}
+      {#if stagedStatusFailed}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load release status"
+          retryLabel="Try again"
+          retrying={stagedStatusRetrying}
+          onRetry={retryStagedStatus}
+        />
+      {:else if stagedSnapshot && stagedSnapshot.status !== 'idle'}
         <StagedSourceReleaseBanner snapshot={stagedSnapshot} />
       {/if}
     </GroupedList.Section>

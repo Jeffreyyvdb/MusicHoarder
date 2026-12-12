@@ -464,6 +464,52 @@ describe('no-px-font-size in .svelte markup', () => {
   });
 });
 
+tester.run('no-px-line-height', rules['no-px-line-height'], {
+  valid: [
+    "const c = 'leading-tight leading-snug leading-normal leading-relaxed leading-6';",
+    "const c = 'leading-[1.4] sm:leading-[1.26] md:leading-[1.38]';",
+    "const c = 'leading-[1.375rem] leading-[1.4em] leading-[var(--line-height)]';",
+    "const c = 'text-body/[1.4] text-body/[1.375rem] text-body/5 text-body/snug';",
+    "const c = 'text-primary/50 text-foreground/[0.8]';",
+    'const c = `leading-[1.5] ${extra}`;'
+  ],
+  invalid: [
+    { code: "const c = 'leading-[22px]';", errors: 1 },
+    { code: "const c = 'sm:leading-[24px] font-semibold';", errors: 1 },
+    { code: "const c = 'md:leading-[22px]!';", errors: 1 },
+    { code: "const c = 'leading-[length:20px]';", errors: 1 },
+    { code: "const c = 'text-body/[22px]';", errors: 1 },
+    { code: "const c = 'sm:text-[1.1875rem]/[24px]';", errors: 1 },
+    { code: 'const c = `flex leading-[18.5px] ${extra}`;', errors: 1 }
+  ]
+});
+
+describe('no-px-line-height in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  const ok = 'leading-[1.4]';",
+    '</script>',
+    '',
+    '<div class="text-body leading-[22px] font-semibold">leading-[22px] as prose is fine</div>',
+    '<div class="text-subheadline sm:leading-[24px] md:leading-[22px]!"></div>',
+    '<div class="text-body leading-[1.4] sm:leading-[1.375rem] leading-snug"></div>',
+    "<div class={cn('flex', 'text-body/[22px]')}></div>",
+    '<button aria-label="Use leading-[22px]">a</button>',
+    '<div class={`sm:text-[1.1875rem]/[24px] ${ok}`}></div>'
+  ].join('\n');
+
+  it('reports pixel line-height utilities in class attributes and cn() calls without false positives', () => {
+    expect(
+      checkSvelteMarkup('Card.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Card.svelte:5:13: local(no-px-line-height)',
+      'Card.svelte:6:13: local(no-px-line-height)',
+      'Card.svelte:8:24: local(no-px-line-height)',
+      'Card.svelte:10:14: local(no-px-line-height)'
+    ]);
+  });
+});
+
 describe('no-empty-state-load-error in .svelte markup', () => {
   const source = [
     '<script>',
@@ -496,5 +542,31 @@ describe('no-empty-state-load-error in .svelte markup', () => {
       '<TriangleAlert class="size-4" />'
     ].join('\n');
     expect(checkSvelteMarkup('View.svelte', benign)).toEqual([]);
+  });
+});
+
+describe('no-color-only-inline-link in .svelte markup', () => {
+  const source = [
+    '<p>Connect on <a href="/spotify" class="text-primary hover:underline">Spotify</a>.</p>',
+    '<ul><li><a href="/docs" class="text-primary font-medium hover:underline">Docs</a></li></ul>',
+    '<Card>Open <a href="/settings" class={cn("text-primary", "underline-offset-2 hover:underline")}>Settings</a>.</Card>',
+    '<p>Read <a href="/guide" class="mh-inline-link">the guide</a>.</p>',
+    '<p>Read <a href="/faq" class="text-primary underline hover:decoration-2">the FAQ</a>.</p>',
+    '<div class="flex"><a href="/all" class="text-primary inline-flex items-center hover:underline">See all</a></div>'
+  ].join('\n');
+
+  it('reports inline prose <a> links combining text-primary and hover:underline without resting underline', () => {
+    expect(
+      checkSvelteMarkup('Copy.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Copy.svelte:1:15: local(no-color-only-inline-link)',
+      'Copy.svelte:2:9: local(no-color-only-inline-link)',
+      'Copy.svelte:3:12: local(no-color-only-inline-link)'
+    ]);
+  });
+
+  it('mentions mh-inline-link in the diagnostic message', () => {
+    const problems = checkSvelteMarkup('Copy.svelte', source);
+    expect(problems.every((p) => p.includes('mh-inline-link'))).toBe(true);
   });
 });

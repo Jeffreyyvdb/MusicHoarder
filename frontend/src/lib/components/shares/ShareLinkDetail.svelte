@@ -8,7 +8,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import {
     ApiError,
@@ -195,16 +195,22 @@
       retrying={loading}
     />
   {:else if !detail || !share}
-    <div class="flex items-center gap-4 px-4 md:px-0">
-      <Skeleton class="size-20 shrink-0 rounded-[10px]" />
-      <div class="min-w-0 flex-1 space-y-2">
-        <Skeleton class="h-5 w-2/3" />
-        <Skeleton class="h-4 w-1/3" />
+    <SkeletonRegion
+      label="Loading share link…"
+      announceChannel="share-link-detail-loading"
+      contentClass="flex flex-col gap-7 md:gap-6"
+    >
+      <div class="flex items-center gap-4 px-4 md:px-0">
+        <Skeleton class="size-20 shrink-0 rounded-[10px]" />
+        <div class="min-w-0 flex-1 space-y-2">
+          <Skeleton class="h-5 w-2/3" />
+          <Skeleton class="h-4 w-1/3" />
+        </div>
       </div>
-    </div>
-    <GroupedList.Section>
-      <div class="p-4"><Skeleton class="h-32 w-full" /></div>
-    </GroupedList.Section>
+      <GroupedList.Section>
+        <div class="p-4"><Skeleton class="h-32 w-full" /></div>
+      </GroupedList.Section>
+    </SkeletonRegion>
   {:else}
     {#if error && detail}
       <LoadErrorState

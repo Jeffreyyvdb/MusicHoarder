@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Listening;
@@ -22,8 +23,12 @@ public static class ListeningEndpoints
         return app;
     }
 
-    internal static async Task<IResult> GetStats(
-        MusicHoarderDbContext db, CancellationToken ct, string? range = "4w", int utcOffsetMinutes = 0)
+    internal static Task<IResult> GetStats(
+        MusicHoarderDbContext db, CancellationToken ct, string? range = "4w", int utcOffsetMinutes = 0) =>
+        GetStatsAt(db, DateTime.UtcNow, ct, range, utcOffsetMinutes);
+
+    internal static async Task<IResult> GetStatsAt(
+        MusicHoarderDbContext db, DateTime now, CancellationToken ct, string? range = "4w", int utcOffsetMinutes = 0)
     {
         if (!ListeningRanges.TryParse(range, out var parsed))
             return Results.BadRequest(new { error = "range must be one of 4w, 6m, 1y, all" });
@@ -32,32 +37,190 @@ public static class ListeningEndpoints
         if (offset > MaxOffset) offset = MaxOffset;
         if (offset < -MaxOffset) offset = -MaxOffset;
 
-        var now = DateTime.UtcNow;
         var from = parsed.FromUtc(now);
-
-        var inRange = db.ListeningEvents.AsNoTracking();
-        if (from is { } start)
-            inRange = inRange.Where(e => e.PlayedAtUtc >= start);
-
-        var events = await Project(inRange).ToListAsync(ct);
-
-        var recent = await Project(db.ListeningEvents.AsNoTracking()
-                .OrderByDescending(e => e.PlayedAtUtc).ThenByDescending(e => e.Id)
-                .Take(ListeningStatsCalculator.RecentLimit))
-            .ToListAsync(ct);
+        var artistCache = new ArtistCreditCache();
 
         var first = await db.ListeningEvents.AsNoTracking()
             .MinAsync(e => (DateTime?)e.PlayedAtUtc, ct);
 
+        ListeningStatsCalculator.RollupComputationResult computed;
+        if (first is null)
+        {
+            computed = ListeningStatsCalculator.ComputeFromRollups(
+                [],
+                [],
+                null,
+                new Dictionary<int, TrackMetadataSnapshot>(),
+                null,
+                [],
+                parsed,
+                now,
+                offset,
+                null,
+                artistCache);
+        }
+        else
+        {
+            var recent = await db.ListeningEvents.AsNoTracking()
+                .OrderByDescending(e => e.PlayedAtUtc).ThenByDescending(e => e.Id)
+                .Take(ListeningStatsCalculator.RecentLimit)
+                .Select(e => new RecentStream(e.SongId, e.Title, e.Artist, e.Album, e.PlayedAtUtc))
+                .ToListAsync(ct);
+
+            var inRange = db.ListeningEvents.AsNoTracking();
+            if (from is { } start)
+                inRange = inRange.Where(e => e.PlayedAtUtc >= start);
+
+            var playRollups = await inRange
+                .GroupBy(e => new { e.SongId, e.Artist, e.AlbumArtist, e.Album, e.Genre })
+                .Select(g => new PlayMetadataRollup(
+                    g.Key.SongId,
+                    g.Key.Artist,
+                    g.Key.AlbumArtist,
+                    g.Key.Album,
+                    g.Key.Genre,
+                    g.Count(),
+                    g.Sum(e => (long?)e.DurationSeconds) ?? 0L,
+                    g.Max(e => e.PlayedAtUtc)))
+                .ToListAsync(ct);
+
+            if (playRollups.Count == 0)
+            {
+                computed = ListeningStatsCalculator.ComputeFromRollups(
+                    [],
+                    [],
+                    null,
+                    new Dictionary<int, TrackMetadataSnapshot>(),
+                    null,
+                    recent,
+                    parsed,
+                    now,
+                    offset,
+                    first,
+                    artistCache);
+            }
+            else
+            {
+                var localHourBuckets = await inRange
+                    .GroupBy(e => new
+                    {
+                        LocalDate = (e.PlayedAtUtc + offset).Date,
+                        LocalHour = (e.PlayedAtUtc + offset).Hour,
+                    })
+                    .Select(g => new LocalHourBucket(
+                        g.Key.LocalDate,
+                        g.Key.LocalHour,
+                        g.Count(),
+                        g.Sum(e => (long?)e.DurationSeconds) ?? 0L))
+                    .ToListAsync(ct);
+
+                var mostRepeated = await inRange
+                    .GroupBy(e => new
+                    {
+                        e.SongId,
+                        LocalDate = (e.PlayedAtUtc + offset).Date,
+                    })
+                    .Where(g => g.Count() >= 2)
+                    .OrderByDescending(g => g.Count())
+                    .ThenByDescending(g => g.Key.LocalDate)
+                    .Select(g => new RepeatedDayRollup(
+                        g.Key.SongId,
+                        g.Key.LocalDate,
+                        g.Count(),
+                        g.Max(e => e.PlayedAtUtc)))
+                    .FirstOrDefaultAsync(ct);
+
+                var topTrackKeys = ListeningStatsCalculator.SelectTopTrackKeys(playRollups);
+                var metadataPairs = new List<(int SongId, DateTime Timestamp)>(topTrackKeys.Count + 1);
+                metadataPairs.AddRange(topTrackKeys);
+                if (mostRepeated is not null && !metadataPairs.Contains((mostRepeated.SongId, mostRepeated.LatestPlayedAtUtc)))
+                    metadataPairs.Add((mostRepeated.SongId, mostRepeated.LatestPlayedAtUtc));
+
+                var metadataByPair = await FetchPlayMetadataAsync(inRange, metadataPairs, ct);
+
+                var topTrackMeta = new Dictionary<int, TrackMetadataSnapshot>(topTrackKeys.Count);
+                foreach (var key in topTrackKeys)
+                {
+                    if (metadataByPair.TryGetValue(key, out var snap))
+                        topTrackMeta[key.SongId] = snap;
+                }
+
+                TrackMetadataSnapshot? mostRepeatedMeta = null;
+                if (mostRepeated is not null)
+                    metadataByPair.TryGetValue((mostRepeated.SongId, mostRepeated.LatestPlayedAtUtc), out mostRepeatedMeta);
+
+                computed = ListeningStatsCalculator.ComputeFromRollups(
+                    playRollups,
+                    localHourBuckets,
+                    mostRepeated,
+                    topTrackMeta,
+                    mostRepeatedMeta,
+                    recent,
+                    parsed,
+                    now,
+                    offset,
+                    first,
+                    artistCache);
+            }
+        }
+
         var skipQuery = db.SongSkips.AsNoTracking();
         if (from is { } since)
             skipQuery = skipQuery.Where(s => s.SkippedAtUtc >= since);
-        var skips = await skipQuery
-            .Select(s => new SkipRow(s.SongId, s.SkippedAtUtc, s.PositionSeconds, s.Title, s.Artist, s.Album))
+
+        var totalSkips = await skipQuery.CountAsync(ct);
+        if (totalSkips == 0)
+            return Results.Ok(computed.Stats);
+
+        var topSkippedSongs = await skipQuery
+            .GroupBy(s => s.SongId)
+            .OrderByDescending(g => g.Count())
+            .ThenByDescending(g => g.Max(s => s.SkippedAtUtc))
+            .ThenBy(g => g.Key)
+            .Take(SkipStatsCalculator.TopTracksLimit)
+            .Select(g => new TopSkippedSongRollup(
+                g.Key,
+                g.Count(),
+                g.Max(s => s.SkippedAtUtc)))
             .ToListAsync(ct);
 
-        var stats = ListeningStatsCalculator.Compute(events, recent, parsed, now, offset, first);
-        return Results.Ok(stats with { Skips = SkipStatsCalculator.Compute(skips, events) });
+        var topSkipSongIds = topSkippedSongs.Select(s => s.SongId).ToArray();
+        var topSkipPositions = await skipQuery
+            .Where(s => topSkipSongIds.Contains(s.SongId) && s.PositionSeconds != null)
+            .Select(s => new SkipPositionRow(s.SongId, s.PositionSeconds!.Value))
+            .ToListAsync(ct);
+
+        var skipMetadataPairs = topSkippedSongs
+            .Select(s => (s.SongId, s.LatestSkippedAtUtc))
+            .ToList();
+        var skipMetaByPair = await FetchSkipMetadataAsync(skipQuery, skipMetadataPairs, ct);
+        var topSkipMeta = new Dictionary<int, TrackMetadataSnapshot>(topSkippedSongs.Count);
+        foreach (var song in topSkippedSongs)
+        {
+            if (skipMetaByPair.TryGetValue((song.SongId, song.LatestSkippedAtUtc), out var snap))
+                topSkipMeta[song.SongId] = snap;
+        }
+
+        var skipArtistRollups = await skipQuery
+            .Where(s => s.Artist != null)
+            .GroupBy(s => s.Artist!)
+            .Select(g => new SkipArtistRollup(
+                g.Key,
+                g.Count(),
+                g.Max(s => s.SkippedAtUtc)))
+            .ToListAsync(ct);
+
+        var skipStats = SkipStatsCalculator.ComputeFromRollups(
+            totalSkips,
+            topSkippedSongs,
+            topSkipPositions,
+            topSkipMeta,
+            skipArtistRollups,
+            computed.PlaysBySong,
+            computed.PlaysByArtist,
+            artistCache);
+
+        return Results.Ok(computed.Stats with { Skips = skipStats });
     }
 
     internal static async Task<IResult> ReportSkips(
@@ -73,7 +236,77 @@ public static class ListeningEndpoints
         return Results.Ok(new SkipsRecorded(recorded));
     }
 
-    private static IQueryable<ListeningEventRow> Project(IQueryable<ListeningEvent> source) =>
-        source.Select(e => new ListeningEventRow(
-            e.SongId, e.PlayedAtUtc, e.Title, e.Artist, e.AlbumArtist, e.Album, e.Genre, e.DurationSeconds));
+    private static async Task<Dictionary<(int SongId, DateTime Timestamp), TrackMetadataSnapshot>> FetchPlayMetadataAsync(
+        IQueryable<ListeningEvent> inRange,
+        List<(int SongId, DateTime Timestamp)> pairs,
+        CancellationToken ct)
+    {
+        if (pairs.Count == 0)
+            return [];
+
+        var predicate = BuildSongTimestampPredicate<ListeningEvent>(
+            nameof(ListeningEvent.SongId), nameof(ListeningEvent.PlayedAtUtc), pairs);
+
+        var rows = await inRange
+            .Where(predicate)
+            .OrderByDescending(e => e.Id)
+            .Select(e => new { e.SongId, e.PlayedAtUtc, e.Title, e.Artist, e.Album })
+            .ToListAsync(ct);
+
+        var result = new Dictionary<(int SongId, DateTime Timestamp), TrackMetadataSnapshot>(pairs.Count);
+        foreach (var row in rows)
+            result.TryAdd((row.SongId, row.PlayedAtUtc), new TrackMetadataSnapshot(row.SongId, row.Title, row.Artist, row.Album));
+        return result;
+    }
+
+    private static async Task<Dictionary<(int SongId, DateTime Timestamp), TrackMetadataSnapshot>> FetchSkipMetadataAsync(
+        IQueryable<SongSkip> skipQuery,
+        List<(int SongId, DateTime Timestamp)> pairs,
+        CancellationToken ct)
+    {
+        if (pairs.Count == 0)
+            return [];
+
+        var predicate = BuildSongTimestampPredicate<SongSkip>(
+            nameof(SongSkip.SongId), nameof(SongSkip.SkippedAtUtc), pairs);
+
+        var rows = await skipQuery
+            .Where(predicate)
+            .OrderByDescending(s => s.Id)
+            .Select(s => new { s.SongId, s.SkippedAtUtc, s.Title, s.Artist, s.Album })
+            .ToListAsync(ct);
+
+        var result = new Dictionary<(int SongId, DateTime Timestamp), TrackMetadataSnapshot>(pairs.Count);
+        foreach (var row in rows)
+            result.TryAdd((row.SongId, row.SkippedAtUtc), new TrackMetadataSnapshot(row.SongId, row.Title, row.Artist, row.Album));
+        return result;
+    }
+
+    private sealed class SongTimestampParam(int songId, DateTime timestamp)
+    {
+        public int SongId { get; } = songId;
+        public DateTime Timestamp { get; } = timestamp;
+    }
+
+    private static Expression<Func<T, bool>> BuildSongTimestampPredicate<T>(
+        string songIdProperty,
+        string timestampProperty,
+        IReadOnlyList<(int SongId, DateTime Timestamp)> pairs)
+    {
+        var param = Expression.Parameter(typeof(T), "x");
+        var songIdMember = Expression.Property(param, songIdProperty);
+        var tsMember = Expression.Property(param, timestampProperty);
+
+        Expression? body = null;
+        foreach (var (songId, timestamp) in pairs)
+        {
+            var box = Expression.Constant(new SongTimestampParam(songId, timestamp));
+            var match = Expression.AndAlso(
+                Expression.Equal(songIdMember, Expression.Property(box, nameof(SongTimestampParam.SongId))),
+                Expression.Equal(tsMember, Expression.Property(box, nameof(SongTimestampParam.Timestamp))));
+            body = body is null ? match : Expression.OrElse(body, match);
+        }
+
+        return Expression.Lambda<Func<T, bool>>(body!, param);
+    }
 }

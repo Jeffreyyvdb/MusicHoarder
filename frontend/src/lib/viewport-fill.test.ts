@@ -262,6 +262,44 @@ describe('watchNearViewport', () => {
       vi.useRealTimers();
     }
   });
+
+  it('skips observing and focus-reporting elements whose keys are already built', () => {
+    const { grid, tiles } = page(6);
+    const built = new Set(['album-0', 'album-1', 'album-3']);
+    const onnear = vi.fn<(keys: string[]) => void>();
+    const watcher = watchNearViewport(grid as unknown as HTMLElement, {
+      attribute: KEY,
+      onnear,
+      isBuilt: (key) => built.has(key)
+    });
+    const observer = FakeObserver.made[FakeObserver.made.length - 1];
+
+    expect([...observer.watched]).toEqual([tiles[2], tiles[4], tiles[5]]);
+
+    // Focusing an already-built tile does not trigger onnear; focusing an unbuilt tile still does.
+    tiles[0].focus();
+    expect(onnear).not.toHaveBeenCalled();
+
+    tiles[4].focus();
+    expect(onnear).toHaveBeenCalledExactlyOnceWith(['album-4']);
+    expect(observer.watched.has(tiles[4])).toBe(false);
+    watcher.destroy();
+  });
+
+  it('skips already-built keys in the no-IntersectionObserver fallback', () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const { grid } = page(4);
+    const built = new Set(['album-0', 'album-2']);
+    const onnear = vi.fn<(keys: string[]) => void>();
+    const watcher = watchNearViewport(grid as unknown as HTMLElement, {
+      attribute: KEY,
+      onnear,
+      isBuilt: (key) => built.has(key)
+    });
+
+    expect(onnear).toHaveBeenCalledExactlyOnceWith(['album-1', 'album-3']);
+    watcher.destroy();
+  });
 });
 
 describe('carryBuiltTiles', () => {

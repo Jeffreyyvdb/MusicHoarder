@@ -4,9 +4,10 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { peoplePickerStatusAnnouncement } from '#lib/announcements.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
@@ -36,6 +37,8 @@
   }: Props = $props();
 
   let query = $state('');
+  let liveStatus = $state('');
+  let hasFiltered = false;
 
   const peopleIndex = $derived(indexForSearch(people, (p) => [p.name, p.email]));
   const ordered = $derived.by(() => {
@@ -48,6 +51,28 @@
         (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
           (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
     );
+  });
+
+  // Settle rapid keystrokes into a single polite count update, and announce immediately when
+  // the query clears so screen readers report restored results without moving focus.
+  $effect(() => {
+    const trimmed = query.trim();
+    const shown = ordered.length;
+    const total = people.length;
+
+    if (!trimmed) {
+      if (!hasFiltered) return;
+      hasFiltered = false;
+      liveStatus = peoplePickerStatusAnnouncement('', shown, total);
+      return;
+    }
+
+    hasFiltered = true;
+    const next = peoplePickerStatusAnnouncement(trimmed, shown, total);
+    const timer = setTimeout(() => {
+      liveStatus = next;
+    }, 250);
+    return () => clearTimeout(timer);
   });
 </script>
 
@@ -65,14 +90,16 @@
       onRetry={() => onretry?.()}
     />
   {:else if loading}
-    <GroupedList.Section>
-      {#each Array(3) as _, i (i)}
-        <div class="flex items-center gap-3 px-4 py-2.5">
-          <Skeleton class="size-10 shrink-0 rounded-full" />
-          <Skeleton class="h-4 w-1/2" />
-        </div>
-      {/each}
-    </GroupedList.Section>
+    <SkeletonRegion label="Loading people…" announceChannel="people-picker-loading">
+      <GroupedList.Section>
+        {#each Array(3) as _, i (i)}
+          <div class="flex items-center gap-3 px-4 py-2.5">
+            <Skeleton class="size-10 shrink-0 rounded-full" />
+            <Skeleton class="h-4 w-1/2" />
+          </div>
+        {/each}
+      </GroupedList.Section>
+    </SkeletonRegion>
   {:else if people.length === 0}
     <EmptyState
       icon={Users}
@@ -81,6 +108,7 @@
     />
   {:else if ordered.length === 0}
     <EmptyState
+      role={null}
       icon={Users}
       title="No one by that name"
       action={{ label: 'Clear search', onclick: () => (query = '') }}
@@ -117,4 +145,7 @@
       {/each}
     </GroupedList.Section>
   {/if}
+
+  <!-- Keep the status region mounted before typing so assistive technologies announce match counts reliably. -->
+  <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 </div>

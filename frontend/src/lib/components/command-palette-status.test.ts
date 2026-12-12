@@ -90,4 +90,60 @@ describe('commandPaletteStatus', () => {
       })
     ).toBe('Search is unavailable right now.');
   });
+
+  it('announces library load errors instead of empty results', () => {
+    expect(
+      commandPaletteStatus({
+        ...base,
+        libraryError: 'Couldn’t load your library.'
+      })
+    ).toBe('Couldn’t load your library.');
+
+    expect(
+      commandPaletteStatus({
+        ...base,
+        hasResults: true,
+        offersCatalog: true,
+        libraryError: 'Couldn’t load your playlists.'
+      })
+    ).toBe('Couldn’t load your playlists.');
+  });
+
+  it('prefers catalog status and loading over library load errors', () => {
+    expect(
+      commandPaletteStatus({
+        ...base,
+        catalogShown: true,
+        catalogStatus: 'Searching catalog for “daft”…',
+        libraryError: 'Couldn’t load your library.'
+      })
+    ).toBe('Searching catalog for “daft”…');
+
+    expect(
+      commandPaletteStatus({
+        ...base,
+        loading: true,
+        libraryError: 'Couldn’t load your library.'
+      })
+    ).toBe('Loading library…');
+  });
+
+  it('stays empty when closed or query is cleared even with a library error', () => {
+    expect(
+      commandPaletteStatus({
+        ...base,
+        open: false,
+        libraryError: 'Couldn’t load your library.'
+      })
+    ).toBe('');
+
+    expect(
+      commandPaletteStatus({
+        ...base,
+        hasQuery: false,
+        query: '',
+        libraryError: 'Couldn’t load your library.'
+      })
+    ).toBe('');
+  });
 });

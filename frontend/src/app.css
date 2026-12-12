@@ -68,6 +68,42 @@
   min-width: 24px;
 }
 
+/* Shared inline prose link styling per WCAG 2.2 SC 1.4.1 (Technique G182): resting underline
+ * ensures links remain distinguishable from surrounding copy without relying on color alone,
+ * survives forced-colors (Windows High Contrast), and adds focus-ring + thicker decoration on
+ * hover (fine pointers) and :focus-visible. */
+@utility mh-inline-link {
+  color: var(--primary);
+  text-decoration-line: underline;
+  text-underline-offset: 0.15em;
+  text-decoration-thickness: 1px;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* Companion 44pt touch hit target for inline links in footnotes/compact copy without shifting
+ * line height (replaces repeated relative + ::after inset expansions). */
+@utility mh-inline-link-touch {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: -0.25rem;
+    inset-block: -0.875rem;
+  }
+}
+
 /*
  * MusicHoarder design tokens — Apple's system palette under shadcn's names.
  *
@@ -137,6 +173,9 @@
      --separator, which is translucent like UIKit's. */
   --border: #e5e5ea;
   --control-border: #8a8a8e;
+  /* 4.52:1 on white, 4.30 on --chrome-solid, 4.05 on grouped, 3.20 worst-case light .mh-chrome
+     glass, and 4.64 against --foreground active fill. */
+  --slider-track: #76767a;
   --separator: rgb(60 60 67 / 0.2);
   --input: rgb(118 118 128 / 0.12);
   /* iOS's off track. It is 1.21:1 against white on purpose — state is carried by the thumb's
@@ -219,6 +258,9 @@
   --warning-text: #ff9f0a;
   --border: #2c2c2e;
   --control-border: #7c7c80;
+  /* 6.44:1 on black, 5.22 on --chrome-solid, 4.27 on #2C2C2E, 3.63 worst-case dark .mh-chrome
+     glass, and 3.26 against --foreground active fill. */
+  --slider-track: #8e8e93;
   --separator: rgb(84 84 88 / 0.45);
   --input: rgb(118 118 128 / 0.24);
   --switch-off: rgb(120 120 128 / 0.32);
@@ -284,6 +326,8 @@
     --border: #8a8a8e;
     /* 5.99:1 against white. */
     --control-border: #636366;
+    /* 6.35:1 on white, 6.03 on --chrome-solid. */
+    --slider-track: #5f5f64;
     --separator: #8a8a8e;
     /* 8.25:1 on white, 7.39 on grouped; white label 8.25. */
     --primary: #005c1a;
@@ -312,6 +356,8 @@
     --border: #7c7c80;
     /* 5.93:1 against #1C1C1E, 4.85 against #2C2C2E. */
     --control-border: #98989d;
+    /* 6.61:1 on #1C1C1E, 5.42 on #2C2C2E. */
+    --slider-track: #a1a1a6;
     --separator: #7c7c80;
     /* 12.20:1 on black, 9.89 on #1C1C1E; black label 12.20. */
     --primary: #4ce070;
@@ -465,6 +511,7 @@
   --color-tab-active: var(--tab-active);
   --color-border: var(--border);
   --color-control-border: var(--control-border);
+  --color-slider-track: var(--slider-track);
   --color-separator: var(--separator);
   --color-input: var(--input);
   --color-switch-off: var(--switch-off);
@@ -754,32 +801,17 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   }
 }
 
-/* Live "job running" pulse dot shared by the sidebar, pipeline sub-nav, bottom
-   nav and pipeline home. Under prefers-reduced-motion the animation stops and
-   the dot stays as a static status indicator. */
+/* Live "job running" status dot shared by the sidebar, pipeline sub-nav, bottom
+   nav and pipeline home. Kept static (matching the ringed active dot in
+   ImportPipelineDrawer) so ongoing background work never blinks past the 5s
+   WCAG 2.2 SC 2.2.2 ceiling. */
 .mh-v2-pulse {
-  box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 50%, transparent);
-  animation: mh-v2-pulse 2s infinite;
-}
-@keyframes mh-v2-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 50%, transparent);
-  }
-  70% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mh-v2-pulse {
-    animation: none;
-  }
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 25%, transparent);
 }
 
-/* Apple-style now-playing equalizer: three bars, animated only while playing.
-   Shared by TrackList, AlbumPage, LibraryV2, CatalogTrackRows and PlaylistDetailV2. */
+/* Apple-style now-playing equalizer: three bars, animated briefly when playback starts and
+   settling into a staggered static playing pose within 5s (WCAG 2.2 SC 2.2.2 / G11).
+   Shared by TrackList, AlbumPage, LibraryV2, CatalogTrackRows, PlaylistDetailV2 and MiniPlayer. */
 .mh-eq {
   display: inline-flex;
   align-items: flex-end;
@@ -794,21 +826,25 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   border-radius: 1px;
   background: currentColor;
 }
-/* While it animates, a bar is full height and drawn shorter by a transform from its foot, so
-   the animation runs on the compositor. Animating `height` laid the document out and painted
-   it on every frame, for as long as a song played with its row on screen. */
+/* While playing, a bar is full height and drawn shorter by a transform from its foot, so
+   the finite entrance animation runs on the compositor. Once the 4.5s animation completes
+   (or immediately under prefers-reduced-motion), each bar settles into its staggered
+   playing pose rather than collapsing to the flat 35% paused height. */
 .mh-eq.is-playing > i {
   height: 100%;
   transform-origin: bottom;
-  animation: mh-eq 0.9s ease-in-out infinite;
+  animation: mh-eq 0.9s ease-in-out 5;
 }
-.mh-eq > i:nth-child(1) {
+.mh-eq.is-playing > i:nth-child(1) {
+  transform: scaleY(0.6);
   animation-delay: -0.5s;
 }
-.mh-eq > i:nth-child(2) {
+.mh-eq.is-playing > i:nth-child(2) {
+  transform: scaleY(1);
   animation-delay: -0.2s;
 }
-.mh-eq > i:nth-child(3) {
+.mh-eq.is-playing > i:nth-child(3) {
+  transform: scaleY(0.75);
   animation-delay: -0.7s;
 }
 @keyframes mh-eq {
@@ -820,10 +856,9 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     transform: scaleY(1);
   }
 }
-/* Belt-and-braces alongside the global reduced-motion clamp: a static three-bar pose. */
+/* Belt-and-braces alongside the global reduced-motion clamp: hold still in the staggered playing pose. */
 @media (prefers-reduced-motion: reduce) {
   .mh-eq.is-playing > i {
-    height: 35%;
     animation: none;
   }
 }
@@ -892,6 +927,9 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   --card: rgb(255 255 255 / 0.08);
   --separator: rgb(255 255 255 / 0.14);
   --border: rgb(255 255 255 / 0.16);
+  /* 6.78:1 on black, 3.10 on the 0.73 dim floor rgb(69,69,69), 3.05 on rgb(70,70,70), and 3.10
+     against white active fill. */
+  --slider-track: #929297;
   --segmented-thumb: rgb(255 255 255 / 0.28);
   /* Shared video scrim contrast floor tokens (0.73 matches DIM_UNKNOWN in cover-dim.ts,
      keeping pure white frames at <= 69/255 equivalent grey so white clears 9.4:1, secondary
@@ -942,6 +980,8 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     --np-fill: rgb(255 255 255 / 0.2);
     --separator: rgb(255 255 255 / 0.4);
     --border: rgb(255 255 255 / 0.45);
+    /* 5.71:1 on the 0.80 high-contrast dim floor rgb(51,51,51), 4.34 on rgb(69,69,69). */
+    --slider-track: #aeaeb2;
   }
 }
 /* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:

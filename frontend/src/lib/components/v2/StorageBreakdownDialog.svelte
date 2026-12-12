@@ -286,10 +286,8 @@
                 >{formatFileSize(snap.reclaimable.stagedSourceBytes)}</span
               >
               of staged downloads can be released now that their library copies are verified —
-              <a
-                href="/settings?tab=sources"
-                onclick={close}
-                class="text-primary underline-offset-2 hover:underline">release them in Settings</a
+              <a href="/settings?tab=sources" onclick={close} class="mh-inline-link"
+                >release them in Settings</a
               >.
             </p>
           </GroupedList.Row>

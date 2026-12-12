@@ -351,8 +351,8 @@
         The quality grader hasn't marked any tracks Wrong or Questionable.
       {:else}
         Run AI quality grading from the
-        <a href="/quality" class="text-primary hover:underline">AI quality</a> page to surface enrichments
-        that look wrong.
+        <a href="/quality" class="mh-inline-link">AI quality</a> page to surface enrichments that look
+        wrong.
       {/if}
     </InboxQueueStates>
   {/if}

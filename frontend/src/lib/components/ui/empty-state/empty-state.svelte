@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { AriaRole } from 'svelte/elements';
   import { Button } from '#lib/components/ui/button/index.js';
   import { cn } from '#lib/utils.js';
 
@@ -36,6 +37,8 @@
     action?: EmptyStateAction;
     /** Optional secondary capsule links or actions rendered below the primary action. */
     secondaryActions?: EmptyStateAction[];
+    /** Override the ARIA role; pass `null` to omit `role` when a persistent live region announces the state. */
+    role?: AriaRole | null;
     class?: string;
   };
   const {
@@ -45,11 +48,16 @@
     hint,
     action,
     secondaryActions,
+    role,
     class: className
   }: Props = $props();
+  const resolvedRole = $derived(role === undefined ? 'status' : (role ?? undefined));
 </script>
 
-<div role="status" class={cn('flex flex-col items-center gap-2 px-8 py-16 text-center', className)}>
+<div
+  role={resolvedRole}
+  class={cn('flex flex-col items-center gap-2 px-8 py-16 text-center', className)}
+>
   {#if Icon}
     <Icon class={cn('text-muted-foreground mb-1 size-7', iconClass)} aria-hidden="true" />
   {/if}

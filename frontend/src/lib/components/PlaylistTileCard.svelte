@@ -24,6 +24,8 @@
     actionTitle?: string;
     /** Shows a spinner on the corner action while a request is in flight. */
     isBusy?: boolean;
+    /** Heading element level for the playlist title. Defaults to `'h2'`. */
+    headingTag?: 'h2' | 'h3' | 'h4';
   };
 
   const {
@@ -37,7 +39,8 @@
     onAction,
     actionAriaLabel,
     actionTitle,
-    isBusy = false
+    isBusy = false,
+    headingTag = 'h2'
   }: Props = $props();
 </script>
 
@@ -62,7 +65,9 @@
       {/if}
     </div>
     <div class="mt-1.5 min-w-0">
-      <h3 class="text-subheadline truncate font-medium md:text-sm">{title}</h3>
+      <svelte:element this={headingTag} class="text-subheadline truncate font-medium md:text-sm">
+        {title}
+      </svelte:element>
       <p class="text-footnote text-muted-foreground truncate md:text-xs">{subtitle}</p>
     </div>
   </a>

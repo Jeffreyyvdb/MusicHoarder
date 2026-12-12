@@ -13,12 +13,12 @@
     acquirableReleases,
     availableFilters,
     canAcquire,
-    catalogAlbumHref,
     catalogArtistCaption,
     DISCOGRAPHY_FILTERS,
     discographySummary,
     filterReleases,
     releaseCaption,
+    releasePageHref,
     releaseState,
     releaseStatusLabel,
     type DiscographyFilter
@@ -122,7 +122,7 @@
         {:else}
           No catalog artist by this name is confirmed as this one yet, so there are no releases to
           show. To follow one of them,
-          <a href="/following" class="text-primary hover:underline">search the catalog</a>.
+          <a href="/following" class="mh-inline-link">search the catalog</a>.
         {/if}
       </p>
       <ul class="mt-3 flex flex-col">
@@ -149,7 +149,7 @@
   {:else if data && data.catalog.status === 'not-found'}
     <p class="text-muted-foreground text-subheadline px-4 md:px-0 md:text-sm">
       No catalog artist goes by this name, so there is no discography to show. Under another name?
-      <a href="/following" class="text-primary hover:underline">Search the catalog</a>.
+      <a href="/following" class="mh-inline-link">Search the catalog</a>.
     </p>
   {:else if data?.releasesUnavailable}
     <LoadErrorState
@@ -247,8 +247,7 @@
 
 {#snippet card(release: ArtistRelease)}
   {@const state = releaseState(release)}
-  {@const owned = state === 'complete' || state === 'partial' ? hrefFor(release) : null}
-  {@const href = owned ?? catalogAlbumHref(release)}
+  {@const href = releasePageHref(release, hrefFor)}
   {@const status = releaseStatusLabel(release)}
   {@const busy = page.acquiring.has(release.key)}
   <div class="group relative flex flex-col gap-1.5">

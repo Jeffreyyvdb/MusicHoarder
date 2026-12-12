@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QualityProgress } from '#lib/api-client.ts';
+import { createQualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
 import { createGradingRunController, type GradingUser } from './grading-run.svelte.ts';
 
 type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
@@ -381,5 +382,83 @@ describe('createGradingRunController', () => {
     expect(gradeAll).not.toHaveBeenCalled();
 
     controller.destroy();
+  });
+
+  it('shares one timer with qualityProgressStore during active /quality runs and steps back down on completion', async () => {
+    const fetchProgress = vi
+      .fn<() => Promise<QualityProgress>>()
+      .mockResolvedValueOnce({
+        active: false,
+        aiGradingConfigured: true,
+        aiGradingEnabled: true,
+        lastError: null
+      })
+      .mockResolvedValueOnce({
+        active: true,
+        processed: 10,
+        total: 50,
+        aiGradingConfigured: true,
+        aiGradingEnabled: true,
+        lastError: null
+      })
+      .mockResolvedValueOnce({
+        active: true,
+        processed: 35,
+        total: 50,
+        aiGradingConfigured: true,
+        aiGradingEnabled: true,
+        lastError: null
+      })
+      .mockResolvedValueOnce({
+        active: false,
+        processed: 50,
+        total: 50,
+        aiGradingConfigured: true,
+        aiGradingEnabled: true,
+        lastError: null
+      });
+
+    const store = createQualityProgressStore(fetchProgress);
+    // Simulate QualityGradingErrorBanner subscribed at 30s.
+    const unsubBanner = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fetchProgress).toHaveBeenCalledTimes(1);
+    expect(store.activeIntervalMs).toBe(30_000);
+
+    const onComplete = vi.fn();
+    const controller = createGradingRunController({
+      user: () => ADMIN_USER,
+      progressStore: store,
+      gradeAll: vi.fn(),
+      gradeOutdated: vi.fn(),
+      onComplete,
+      pollIntervalMs: 2_000
+    });
+
+    // Opening /quality refreshes progress, sees active run, and negotiates 2s cadence on the shared store.
+    await controller.loadProgress();
+    expect(fetchProgress).toHaveBeenCalledTimes(2);
+    expect(controller.active).toBe(true);
+    expect(store.activeIntervalMs).toBe(2_000);
+
+    // One 2s request serves both /quality and the shell banner.
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetchProgress).toHaveBeenCalledTimes(3);
+    expect(controller.progress).toEqual({ processed: 35, total: 50 });
+
+    // Next 2s tick sees completion -> calls onComplete and drops shared store back to banner's 30s.
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetchProgress).toHaveBeenCalledTimes(4);
+    expect(controller.active).toBe(false);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(store.activeIntervalMs).toBe(30_000);
+
+    // No extra 2s polls after completion.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchProgress).toHaveBeenCalledTimes(4);
+
+    controller.destroy();
+    unsubBanner();
   });
 });

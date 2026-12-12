@@ -685,6 +685,78 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.Equal(Day(1), saveDates.SaveDateFor(songId, "sp:liked", null));
     }
 
+    [Fact]
+    public async Task SyncLikedSongsMatches_MultiPageWithAutoLike_ClearsChangeTrackerBetweenPages()
+    {
+        const int totalTracks = 150;
+        const int matchedCount = 120;
+        const int pageSize = 50;
+
+        var interceptor = new RecordingChangeTrackerEntriesInterceptor();
+        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var db = new MusicHoarderDbContext(options);
+
+        var seedTracks = Enumerable.Range(0, matchedCount)
+            .Select(i => ((string?)$"sp:track:{i}", $"Artist {i}", $"Title {i}"))
+            .ToArray();
+        SeedTracks(db, seedTracks);
+
+        db.SpotifySettings.Add(new SpotifySettings
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+        });
+        await db.SaveChangesAsync();
+
+        // Clear seeding state and recorded counts so only SyncLikedSongsMatchesAsync saves are measured.
+        db.ChangeTracker.Clear();
+        interceptor.TrackedEntryCounts.Clear();
+
+        var feedItems = Enumerable.Range(0, totalTracks)
+            .Select(i => i < matchedCount
+                ? LikedAt($"sp:track:{i}", $"Artist {i}", $"Title {i}", Day(1).AddMinutes(i))
+                : LikedAt($"sp:unmatched:{i}", $"Unknown Band {i}", $"Unrelated Song {i}", Day(1).AddMinutes(i)))
+            .ToArray();
+        var api = new StubSpotifyApiService(Feed(feedItems));
+        var navidrome = new RecordingLikeEnqueuer();
+        var trackSync = new RecordingTrackSyncEnqueuer();
+        var service = CreateService(db, api, navidrome, trackSync, autoLike: true);
+
+        await service.SyncLikedSongsMatchesAsync();
+
+        // 3 pages * (1 match save + 1 auto-like save on pages with matches) + 1 SpotifySettings save.
+        Assert.Equal([pageSize, pageSize, pageSize, pageSize, pageSize, 20, 1], interceptor.TrackedEntryCounts);
+
+        var persistedMatches = await db.SpotifyTrackLibraryMatches
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .ToListAsync();
+        Assert.Equal(totalTracks, persistedMatches.Count);
+        Assert.Equal(matchedCount, persistedMatches.Count(m => m.MatchStatus == (int)ComparisonMatchStatus.InLibrary));
+        Assert.Equal(totalTracks - matchedCount, persistedMatches.Count(m => m.MatchStatus == (int)ComparisonMatchStatus.NotInLibrary));
+
+        var settings = await db.SpotifySettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .SingleAsync();
+        Assert.Equal(totalTracks, settings.SpotifyLikedMatchTotal);
+        Assert.Equal(matchedCount, settings.SpotifyLikedMatchInLibrary);
+        Assert.Equal(0, settings.SpotifyLikedMatchPossible);
+        Assert.Equal(totalTracks - matchedCount, settings.SpotifyLikedMatchNotInLibrary);
+        Assert.NotNull(settings.SpotifyLikedMatchStatsUpdatedAtUtc);
+
+        var likedSongs = await db.Songs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.LikedAtUtc != null)
+            .ToListAsync();
+        Assert.Equal(matchedCount, likedSongs.Count);
+        Assert.Equal(matchedCount, navidrome.Enqueued.Count);
+        Assert.Equal(matchedCount, trackSync.Enqueued.Count);
+    }
+
     private static DateTime Day(int n) => new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(n);
 
     private static SpotifyTrackItem LikedAt(string spotifyId, string artist, string title, DateTime addedAt) =>
@@ -694,6 +766,19 @@ public class SpotifyLibraryComparisonServiceTests
 
     /// <summary>The id of a feed entry Spotify no longer offers: it holds a place but has no track.</summary>
     private const string Unavailable = "";
+
+    private sealed class RecordingChangeTrackerEntriesInterceptor : SaveChangesInterceptor
+    {
+        public List<int> TrackedEntryCounts { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context is not null)
+                TrackedEntryCounts.Add(eventData.Context.ChangeTracker.Entries().Count());
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
 
     private sealed class BeforeFirstSave(Func<Task> action) : SaveChangesInterceptor
     {

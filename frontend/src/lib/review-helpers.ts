@@ -476,6 +476,27 @@ function candidateValue(c: EnrichmentCandidate | null | undefined, key: string):
   }
 }
 
+function fallbackTrackEmbeddedValue(
+  track: ReviewQueueSong | null | undefined,
+  key: EditableFieldKey
+): string {
+  if (!track) return '';
+  switch (key) {
+    case 'title':
+      return track.originalTitle || track.title || '';
+    case 'artist':
+      return track.originalArtist || track.artist || '';
+    case 'albumArtist':
+      return track.albumArtist || '';
+    case 'album':
+      return track.originalAlbum || track.album || '';
+    case 'year':
+      return track.year != null ? String(track.year) : '';
+    case 'trackNumber':
+      return track.trackNumber != null ? String(track.trackNumber) : '';
+  }
+}
+
 export interface BeforeAfterRow {
   key: EditableFieldKey;
   label: string;
@@ -492,7 +513,10 @@ export interface BeforeAfterRow {
  * page as an editable input bound to its own edit state; this provides the
  * read-only EMBEDDED value and SOURCE attribution per field.
  */
-export function beforeAfterRows(detail: EnrichmentDetail | null | undefined): BeforeAfterRow[] {
+export function beforeAfterRows(
+  detail: EnrichmentDetail | null | undefined,
+  track?: ReviewQueueSong | null
+): BeforeAfterRow[] {
   const src = detail?.source;
   return EDITABLE_FIELDS.map((f) => {
     // Latest applied change for this field gives the most reliable source attribution.
@@ -512,7 +536,7 @@ export function beforeAfterRows(detail: EnrichmentDetail | null | undefined): Be
     return {
       key: f.key,
       label: f.label,
-      embedded: candidateValue(src, f.key),
+      embedded: src ? candidateValue(src, f.key) : fallbackTrackEmbeddedValue(track, f.key),
       sourceLabel,
       sourceColor: sourceLabel ? providerColor(change?.source ?? detail?.matchedBy) : null,
       sourcePct

@@ -17,7 +17,7 @@
 <PublicPageShell>
   <article class="mx-auto max-w-[760px] px-4 pt-14 pb-20 md:px-10 md:pt-20 md:pb-28">
     {#if eyebrow}
-      <p class="text-muted-foreground text-body leading-[22px] font-semibold">{eyebrow}</p>
+      <p class="text-muted-foreground text-body font-semibold">{eyebrow}</p>
     {/if}
     <h1
       class={eyebrow
@@ -34,7 +34,7 @@
 
     {#each page.sections as section (section.heading)}
       <section class="mt-12">
-        <h2 class="text-2xl leading-[30px] font-bold tracking-[-0.02em]">{section.heading}</h2>
+        <h2 class="text-2xl leading-[1.25] font-bold tracking-[-0.02em]">{section.heading}</h2>
 
         {#each section.blocks as block, i (i)}
           {#if block.kind === 'paragraph'}
@@ -65,7 +65,7 @@
                     href={link.href}
                     target={link.href.startsWith('http') ? '_blank' : null}
                     rel={link.href.startsWith('http') ? 'noopener noreferrer' : null}
-                    class="text-primary font-medium hover:underline">{link.label}</a
+                    class="mh-inline-link font-medium">{link.label}</a
                   >{#if link.note}<span>&nbsp;— {link.note}</span>{/if}
                 </li>
               {/each}
@@ -75,7 +75,7 @@
       </section>
     {/each}
 
-    <p class="text-muted-foreground text-nav mt-14 leading-[18px]">
+    <p class="text-muted-foreground text-nav mt-14 leading-[1.38]">
       Last updated {page.updated} ·
       <a
         href={markdownPath}

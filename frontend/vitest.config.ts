@@ -21,8 +21,12 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const invariants = process.env.MH_INVARIANTS === '1';
 
 const SONGS_CLIENT_RE =
-  /\/(?:songs|library-feed|playlists|dedup-queue|queue-count|quality-detail-loader|pipeline-controls|overview-shelves)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
+  /\/(?:songs|library-feed|playlists|dedup-queue|queue-count|quality-detail-loader|tag-review-detail-loader|pipeline-controls|overview-shelves|viewport-fill)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
 const SVELTE_CLIENT_ENTRY = join(import.meta.dirname, 'node_modules/svelte/src/index-client.js');
+const SVELTE_REACTIVITY_CLIENT_ENTRY = join(
+  import.meta.dirname,
+  'node_modules/svelte/src/reactivity/index-client.js'
+);
 
 export default defineConfig({
   plugins: [
@@ -30,8 +34,9 @@ export default defineConfig({
       name: 'songs-svelte-client',
       enforce: 'pre',
       resolveId(source, importer) {
-        if (source === 'svelte' && importer && SONGS_CLIENT_RE.test(importer)) {
-          return SVELTE_CLIENT_ENTRY;
+        if (importer && SONGS_CLIENT_RE.test(importer)) {
+          if (source === 'svelte') return SVELTE_CLIENT_ENTRY;
+          if (source === 'svelte/reactivity') return SVELTE_REACTIVITY_CLIENT_ENTRY;
         }
         return null;
       }
