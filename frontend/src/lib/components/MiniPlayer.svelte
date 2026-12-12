@@ -361,8 +361,8 @@
   {#if playerStore.isMiniPlayerDismissed}
     {#if isMobile.current}
       <!-- Compact restore pill: frosted glass capsule docked above the trailing Search circle
-           (--mh-player-bottom). Keeps a >=44x44px touch target without claiming full-bar
-           bottom padding (--mh-player-space remains 0). -->
+           (--mh-player-bottom). Keeps a >=44x44px touch target and reserves compact clearance via
+           data-mh-player="minimized" (--mh-player-space: 52px). -->
       <button
         bind:this={compactRestoreEl}
         type="button"
@@ -398,7 +398,8 @@
       </button>
     {:else}
       <!-- Desktop restore pill: bottom-right glass capsule with thumbnail, Show player trigger,
-           and quick play/pause toggle. Leaves --mh-content-pad reclaimed at 0px. -->
+           and quick play/pause toggle. Reserves compact clearance via data-mh-player="minimized"
+           (--mh-content-pad: 64px when the pipeline drawer is closed). -->
       <div
         bind:this={wideRestoreEl}
         role="group"

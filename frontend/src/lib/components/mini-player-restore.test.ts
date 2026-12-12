@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const MINI_PLAYER_PATH = resolve(import.meta.dirname, 'MiniPlayer.svelte');
 const COMMAND_PALETTE_PATH = resolve(import.meta.dirname, 'CommandPalette.svelte');
 const APP_SHELL_PATH = resolve(import.meta.dirname, 'v2/AppShellV2.svelte');
+const APP_CSS_PATH = resolve(import.meta.dirname, '../../app.css');
 
 describe('MiniPlayer restore pill and CommandPalette restore action contracts', () => {
   it('wires both mobile and desktop restore triggers as native buttons calling playerStore.restoreMiniPlayer()', () => {
@@ -54,11 +55,20 @@ describe('MiniPlayer restore pill and CommandPalette restore action contracts', 
     expect(recentPos).toBeGreaterThan(showPlayerPos);
   });
 
-  it('AppShellV2 keeps data-mh-player="0" when isMiniPlayerDismissed is true so bottom reading space is reclaimed', () => {
+  it('AppShellV2 emits data-mh-player="minimized" when isMiniPlayerDismissed is true and app.css reserves restore pill clearance', () => {
     const source = readFileSync(APP_SHELL_PATH, 'utf8');
-
+    expect(source).toContain('playerStore.currentSong && !playerStore.isPanelMounted');
     expect(source).toContain(
-      'playerStore.currentSong && !playerStore.isPanelMounted && !playerStore.isMiniPlayerDismissed'
+      "playerStore.isMiniPlayerDismissed\n        ? 'minimized'\n        : '1'"
+    );
+    expect(source).toContain('data-mh-player={playerState}');
+
+    const css = readFileSync(APP_CSS_PATH, 'utf8');
+    expect(css).toMatch(
+      /\[data-slot='sidebar-wrapper'\]\[data-mh-player='minimized'\]\s*\{\s*--mh-player-space:\s*52px;/
+    );
+    expect(css).toMatch(
+      /\[data-slot='sidebar-wrapper'\]\[data-mh-player='minimized'\]:not\(\[data-mh-drawer='1'\]\)\s*\{\s*--mh-content-pad:\s*64px;/
     );
   });
 });

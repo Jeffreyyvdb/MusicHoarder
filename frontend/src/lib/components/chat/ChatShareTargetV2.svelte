@@ -6,6 +6,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { fetchChatPeople, sendChatToPeople, type ChatPerson } from '#lib/api-client.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isDemo } from '#lib/auth/capabilities.ts';
@@ -97,7 +98,7 @@
 </script>
 
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
-  <div class="min-h-0 flex-1 overflow-y-auto pb-(--mh-content-pad)">
+  <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2 title="Send to" grouped back={{ label: 'Chats', href: '/chats' }} />
 
     <div class="mx-auto flex w-full max-w-2xl flex-col gap-5 pt-2 pb-6 md:px-4">
@@ -161,5 +162,5 @@
         </div>
       {/if}
     </div>
-  </div>
+  </ScrollArea>
 </div>
