@@ -387,6 +387,39 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(
       historySummaryAnnouncement({
         count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: true,
+        hasSelectedCategories: false,
+        anythingInWindow: true,
+        range: '7'
+      })
+    ).toBe('Nothing went wrong in this range.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: true,
+        hasSelectedCategories: true,
+        anythingInWindow: true,
+        range: '7'
+      })
+    ).toBe('No problems in the categories you picked.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: true,
+        hasSelectedCategories: true,
+        anythingInWindow: false,
+        range: '30'
+      })
+    ).toBe('Nothing went wrong in this range.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
         totalEvents: 5,
         problemCount: 0,
         problemsOnly: false,
@@ -396,10 +429,43 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(
       historySummaryAnnouncement({
         count: 0,
+        totalEvents: 5,
+        problemCount: 0,
+        problemsOnly: false,
+        hasSelectedCategories: true,
+        anythingInWindow: true,
+        range: '7'
+      })
+    ).toBe('Nothing in the categories you picked.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: false,
+        hasSelectedCategories: false,
+        anythingInWindow: true,
+        range: '7'
+      })
+    ).toBe('Nothing happened in this range.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
         totalEvents: 0,
         problemCount: 0,
         problemsOnly: false,
         anythingInWindow: false
+      })
+    ).toBe('Nothing happened in this range.');
+    expect(
+      historySummaryAnnouncement({
+        count: 0,
+        totalEvents: 0,
+        problemCount: 0,
+        problemsOnly: false,
+        hasSelectedCategories: true,
+        anythingInWindow: false,
+        range: 'custom'
       })
     ).toBe('Nothing happened in this range.');
     expect(
@@ -500,8 +566,12 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(qualityList).toContain("channel: 'quality-list-status'");
 
     const historyV2 = readSrc('lib/components/v2/HistoryV2.svelte');
+    expect(historyV2).toContain('resolveHistoryEmptyState(');
     expect(historyV2).toContain('historySummaryAnnouncement(');
     expect(historyV2).toContain("channel: 'history-status'");
+    expect(historyV2).toContain('announceChannel="history-load-error"');
+    expect(historyV2).toContain('announceChannel="history-load-more-error"');
+    expect(historyV2).not.toContain('role="alert"');
   });
 
   it('wires inline action feedback in NowPlayingInfo, MusicVideoAuditCard, YouTubeCookiesCard, SettingsV2, and PeopleCard', () => {
