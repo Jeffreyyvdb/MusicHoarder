@@ -4,6 +4,7 @@
     EyeOff,
     Heart,
     HeartOff,
+    Loader2,
     Maximize2,
     Mic2,
     MonitorSpeaker,
@@ -129,9 +130,15 @@
   // or remembered from one ("Last played on iPhone"). The line is its own target and opens the
   // device picker; tinted only while the music is live somewhere. With the music here and no
   // other device open, nothing about devices shows at all.
-  const deviceLine = $derived(playbackSync.line);
-  const DeviceIcon = $derived(DEVICE_ICONS[playbackSync.activeKind]);
-  const deviceTone = $derived(playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground');
+  const transferring = $derived(Boolean(playbackSync.transferringTo));
+  const deviceLine = $derived(playbackSync.transferringLine ?? playbackSync.line);
+  const devicePlace = $derived(playbackSync.transferringPlace ?? playbackSync.place);
+  const DeviceIcon = $derived(
+    DEVICE_ICONS[transferring ? playbackSync.transferringKind : playbackSync.activeKind]
+  );
+  const deviceTone = $derived(
+    transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+  );
 
   // ── compact: long-press menu ──────────────────────────────────────────────
   // iOS never sends `contextmenu` for a touch-and-hold, so the menu opens from the longpress action
@@ -474,12 +481,21 @@
                 {...props}
                 type="button"
                 aria-label={`${deviceLine}. Choose a device`}
+                aria-busy={transferring ? 'true' : undefined}
+                aria-live={transferring ? 'polite' : undefined}
                 class={cn(
                   'text-footnote focus-visible:ring-ring flex min-w-0 items-start gap-1 rounded-md text-left focus-visible:ring-2 focus-visible:outline-hidden',
                   deviceTone
                 )}
               >
-                <DeviceIcon class="mt-0.5 size-3.5 shrink-0" />
+                {#if transferring}
+                  <Loader2
+                    class="mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                {:else}
+                  <DeviceIcon class="mt-0.5 size-3.5 shrink-0" />
+                {/if}
                 <span class="truncate">{deviceLine}</span>
               </button>
             {/snippet}
@@ -811,14 +827,23 @@
                     {...props}
                     type="button"
                     aria-label={`${deviceLine}. Choose a device`}
+                    aria-busy={transferring ? 'true' : undefined}
                     title={deviceLine}
                     class={cn(
                       'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
+                      transferring && 'bg-primary/10',
                       deviceTone
                     )}
                   >
-                    <DeviceIcon class="size-4 shrink-0" />
-                    <span class="truncate">{playbackSync.place}</span>
+                    {#if transferring}
+                      <Loader2
+                        class="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
+                    {:else}
+                      <DeviceIcon class="size-4 shrink-0" />
+                    {/if}
+                    <span class="truncate">{devicePlace}</span>
                   </button>
                 {/snippet}
               </DevicePicker>
@@ -845,7 +870,7 @@
             <div
               class={cn(
                 'hidden items-center gap-1.5',
-                !playbackSync.showsSession && 'pointer-fine:flex'
+                !playbackSync.showsSession && !transferring && 'pointer-fine:flex'
               )}
             >
               <Button
