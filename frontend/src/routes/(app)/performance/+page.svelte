@@ -11,7 +11,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Sparkline from '#lib/components/performance/Sparkline.svelte';
   import { describeSeriesDelta } from '#lib/components/performance/delta.ts';
@@ -297,7 +297,11 @@
       {/if}
 
       {#if loading}
-        <div class="mx-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0 xl:grid-cols-3">
+        <SkeletonRegion
+          label="Loading performance snapshots…"
+          announceChannel="performance-loading"
+          contentClass="mx-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0 xl:grid-cols-3"
+        >
           {#each Array(5) as _, i (i)}
             <div class="bg-card rounded-xl p-4">
               <Skeleton class="h-4 w-24" />
@@ -305,7 +309,7 @@
               <Skeleton class="mt-3 h-14 w-full" />
             </div>
           {/each}
-        </div>
+        </SkeletonRegion>
       {:else if snapshots.length === 0 && !error}
         <div class="mx-auto flex max-w-md flex-col items-center px-6 py-14 text-center">
           <p class="text-headline md:text-sm md:font-medium">No snapshots yet</p>

@@ -40,6 +40,8 @@ public sealed class AudioAssetRegistry(
 {
     private const int ReadBufferSize = 1024 * 1024;
     private static readonly SemaphoreSlim Claims = new(1, 1);
+    private static readonly Lock RestampLock = new();
+    private static readonly Dictionary<string, int> ReservedRestampPaths = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Held by anything that links songs to assets and saves, or deletes a file an asset could store:
@@ -52,6 +54,73 @@ public sealed class AudioAssetRegistry(
     {
         await Claims.WaitAsync(ct);
         return new Claim();
+    }
+
+    /// <summary>
+    /// Reserves <paramref name="paths"/> while an in-flight restamp rewrites tags or embeds artwork
+    /// outside <see cref="ClaimAsync"/>. Acquire the reservation while holding <see cref="ClaimAsync"/>
+    /// after verifying no active <see cref="AudioAsset"/> exists for those paths; linkers check
+    /// <see cref="IsRestampReserved"/> and skip reserved paths until the reservation is disposed.
+    /// </summary>
+    public static IDisposable ReserveRestampPaths(IEnumerable<string> paths)
+    {
+        var normalized = paths
+            .Where(p => !string.IsNullOrEmpty(p))
+            .Select(NormalizePath)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (normalized.Length == 0)
+            return EmptyDisposable.Instance;
+
+        lock (RestampLock)
+        {
+            foreach (var path in normalized)
+                ReservedRestampPaths[path] = ReservedRestampPaths.GetValueOrDefault(path) + 1;
+        }
+        return new RestampReservation(normalized);
+    }
+
+    /// <summary>Reserves a single path for an in-flight restamp.</summary>
+    public static IDisposable ReserveRestampPath(string path) => ReserveRestampPaths([path]);
+
+    /// <summary>True when a restamp is currently rewriting tags or embedding artwork at <paramref name="path"/>.</summary>
+    public static bool IsRestampReserved(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        var normalized = NormalizePath(path);
+        lock (RestampLock)
+            return ReservedRestampPaths.ContainsKey(normalized);
+    }
+
+    private sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    private sealed class RestampReservation(string[] paths) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+                return;
+
+            lock (RestampLock)
+            {
+                foreach (var path in paths)
+                {
+                    if (!ReservedRestampPaths.TryGetValue(path, out var count))
+                        continue;
+                    if (count <= 1)
+                        ReservedRestampPaths.Remove(path);
+                    else
+                        ReservedRestampPaths[path] = count - 1;
+                }
+            }
+        }
     }
 
     private sealed class Claim : IDisposable
@@ -130,6 +199,39 @@ public sealed class AudioAssetRegistry(
             ?? await db.AudioAssets.FirstOrDefaultAsync(a => a.Sha256 == sha256, ct);
 
     /// <summary>
+    /// Batch-loads assets for <paramref name="sha256s"/> in a single database query, preferring any
+    /// instances already tracked in <paramref name="db"/>'s local view.
+    /// </summary>
+    public static async Task<Dictionary<string, AudioAsset>> FindManyAsync(
+        MusicHoarderDbContext db, IEnumerable<string> sha256s, CancellationToken ct)
+    {
+        var result = new Dictionary<string, AudioAsset>(StringComparer.Ordinal);
+        var missing = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var sha in sha256s)
+        {
+            if (string.IsNullOrEmpty(sha) || result.ContainsKey(sha))
+                continue;
+            var local = db.AudioAssets.Local.FirstOrDefault(a => a.Sha256 == sha);
+            if (local is not null)
+                result[sha] = local;
+            else
+                missing.Add(sha);
+        }
+
+        if (missing.Count > 0)
+        {
+            var found = await db.AudioAssets
+                .Where(a => missing.Contains(a.Sha256))
+                .ToListAsync(ct);
+            foreach (var asset in found)
+                result[asset.Sha256] = asset;
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Points <paramref name="song"/> at the asset for <paramref name="facts"/>, registering the file
     /// where it is when no asset has these bytes yet. Does not save; call it under <see cref="ClaimAsync"/>
     /// and save before letting go.
@@ -147,12 +249,54 @@ public sealed class AudioAssetRegistry(
     }
 
     /// <summary>
+    /// Lock-safe counterpart to <see cref="LinkAsync"/> for batch callers: uses pre-loaded
+    /// <paramref name="knownAssets"/> and pre-verified <paramref name="verifiedStorage"/> so zero
+    /// per-song DB queries, SHA-256 hashes, or filesystem checks run while holding <see cref="ClaimAsync"/>.
+    /// </summary>
+    public AudioAsset LinkPrepared(
+        MusicHoarderDbContext db,
+        IDictionary<string, AudioAsset> knownAssets,
+        IReadOnlyDictionary<string, bool> verifiedStorage,
+        SongMetadata song,
+        AudioFileFacts facts)
+    {
+        knownAssets.TryGetValue(facts.Sha256, out var asset);
+        var storageKnownPresent = true;
+        if (asset is { PurgedAtUtc: null, Id: > 0 })
+        {
+            // If verifiedStorage has a result for this asset's storage path, honor it without touching
+            // disk under Claims. If a concurrent linker just inserted this asset between our pre-query
+            // and ClaimAsync, treat its freshly-verified storage path as holding.
+            if (verifiedStorage.TryGetValue(asset.StoragePath, out var holds) && !holds)
+            {
+                asset.StoragePath = facts.Path;
+            }
+        }
+        else if (asset is null)
+        {
+            asset = Add(db, facts, facts.Path);
+            knownAssets[facts.Sha256] = asset;
+        }
+
+        Link(song, asset, facts.Path, storageKnownPresent);
+        return asset;
+    }
+
+    /// <summary>
     /// Points <paramref name="song"/> at an asset whose bytes are those of <paramref name="filePath"/>.
     /// A purged asset, or one whose file has gone, is stored at that file from now on. Does not save.
     /// </summary>
     public void Link(SongMetadata song, AudioAsset asset, string filePath)
+        => Link(song, asset, filePath, storageKnownPresent: File.Exists(asset.StoragePath));
+
+    /// <summary>
+    /// Points <paramref name="song"/> at <paramref name="asset"/> using a pre-checked
+    /// <paramref name="storageKnownPresent"/> flag so callers under <see cref="ClaimAsync"/> avoid
+    /// synchronous disk I/O. Does not save.
+    /// </summary>
+    public void Link(SongMetadata song, AudioAsset asset, string filePath, bool storageKnownPresent)
     {
-        if (asset.PurgedAtUtc is not null || !File.Exists(asset.StoragePath))
+        if (asset.PurgedAtUtc is not null || !storageKnownPresent)
         {
             asset.PurgedAtUtc = null;
             asset.StoragePath = NormalizePath(filePath);
@@ -163,6 +307,34 @@ public sealed class AudioAssetRegistry(
         asset.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
         if (asset.Fingerprint is null && !string.IsNullOrEmpty(song.Fingerprint))
             asset.Fingerprint = song.Fingerprint;
+    }
+
+    /// <summary>Updates <see cref="AudioAsset.LastReferencedAtUtc"/> to now without touching disk.</summary>
+    public void TouchReferenced(AudioAsset asset)
+        => asset.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// Registers or revives an <see cref="AudioAsset"/> pointing at <paramref name="storedPath"/> in
+    /// the change tracker without touching disk or issuing DB queries. Callers park or verify files
+    /// outside <see cref="ClaimAsync"/> and invoke this inside the short commit window.
+    /// </summary>
+    public AudioAsset RegisterStoredAsset(
+        MusicHoarderDbContext db,
+        IDictionary<string, AudioAsset> knownAssets,
+        AudioFileFacts staged,
+        string storedPath)
+    {
+        if (knownAssets.TryGetValue(staged.Sha256, out var existing))
+        {
+            existing.StoragePath = storedPath;
+            existing.PurgedAtUtc = null;
+            existing.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+            return existing;
+        }
+
+        var added = Add(db, staged, storedPath);
+        knownAssets[staged.Sha256] = added;
+        return added;
     }
 
     /// <summary>
@@ -233,24 +405,58 @@ public sealed class AudioAssetRegistry(
     }
 
     /// <summary>
-    /// Whether the asset's file still has its bytes. A content-store file is never written to, so being
-    /// there is enough; a file registered in place may have been changed since, so it is hashed again.
+    /// Verifies in parallel (outside <see cref="ClaimAsync"/>) whether each active asset's
+    /// <see cref="AudioAsset.StoragePath"/> still holds its expected SHA-256 bytes.
     /// </summary>
-    private async Task<bool> StillHoldsAsync(AudioAsset asset, CancellationToken ct)
+    public async Task<Dictionary<string, bool>> VerifyStorageAsync(
+        IEnumerable<(string StoragePath, string Sha256)> assets, int maxConcurrency, CancellationToken ct)
     {
-        if (!File.Exists(asset.StoragePath))
+        var distinct = assets
+            .GroupBy(a => a.StoragePath, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToList();
+        var verified = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+        if (distinct.Count == 0)
+            return new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        await Parallel.ForEachAsync(
+            distinct,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxConcurrency), CancellationToken = ct },
+            async (entry, token) =>
+            {
+                verified[entry.StoragePath] = await StillHoldsAsync(entry.StoragePath, entry.Sha256, token);
+            });
+
+        return new Dictionary<string, bool>(verified, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="storagePath"/> still holds <paramref name="sha256"/>. A content-store
+    /// file is never written to, so being there is enough; a file registered in place may have been
+    /// changed since, so its bytes are hashed with <see cref="HashAsync"/> (without TagLib probing).
+    /// </summary>
+    public async Task<bool> StillHoldsAsync(string storagePath, string sha256, CancellationToken ct)
+    {
+        if (!File.Exists(storagePath))
             return false;
-        if (ContentStoreSha(asset.StoragePath) == asset.Sha256)
+        if (ContentStoreSha(storagePath) == sha256)
             return true;
         try
         {
-            return (await ReadAsync(asset.StoragePath, ct))?.Sha256 == asset.Sha256;
+            var (actualSha, _) = await HashAsync(storagePath, ct);
+            return string.Equals(actualSha, sha256, StringComparison.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }
     }
+
+    /// <summary>
+    /// Whether the asset's file still has its bytes.
+    /// </summary>
+    private Task<bool> StillHoldsAsync(AudioAsset asset, CancellationToken ct)
+        => StillHoldsAsync(asset.StoragePath, asset.Sha256, ct);
 
     /// <summary>Where the content store keeps a file with this hash.</summary>
     public string ContentPath(string sha256, string container)
@@ -320,7 +526,7 @@ public sealed class AudioAssetRegistry(
     private static string ContainerOf(string path)
         => System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant() is { Length: > 0 and <= 16 } ext ? ext : "";
 
-    private static string NormalizePath(string path) => path.Replace('\\', '/');
+    internal static string NormalizePath(string path) => path.Replace('\\', '/');
 
     private static string? Clip(string? value, int max) => value is null || value.Length <= max ? value : value[..max];
 }

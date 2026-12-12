@@ -179,7 +179,7 @@
           variant="ghost"
           size="icon"
           class={cn(transportGlyphClass, 'shrink-0', expanded ? 'size-11' : 'size-10')}
-          aria-label={pip.active ? 'Exit picture-in-picture' : 'Picture-in-picture'}
+          aria-label="Picture-in-picture"
           aria-pressed={pip.active}
           title="Picture-in-picture (I)"
           onclick={(e) => {

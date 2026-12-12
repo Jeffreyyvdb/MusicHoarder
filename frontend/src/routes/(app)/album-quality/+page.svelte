@@ -9,7 +9,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import GradingNotices from '#lib/components/quality/GradingNotices.svelte';
   import { isAdmin } from '#lib/auth/capabilities.ts';
@@ -207,14 +207,16 @@
           retrying={loading}
         />
       {:else if loading}
-        <GroupedList.Section>
-          {#each Array(5) as _, i (i)}
-            <div class="flex items-center justify-between px-4 py-3">
-              <Skeleton class="h-4 w-24" />
-              <Skeleton class="h-4 w-10" />
-            </div>
-          {/each}
-        </GroupedList.Section>
+        <SkeletonRegion label="Loading album grades…" announceChannel="album-quality-loading">
+          <GroupedList.Section>
+            {#each Array(5) as _, i (i)}
+              <div class="flex items-center justify-between px-4 py-3">
+                <Skeleton class="h-4 w-24" />
+                <Skeleton class="h-4 w-10" />
+              </div>
+            {/each}
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if !overview || lib === undefined}
         <p class="text-body text-muted-foreground px-8 py-14 text-center md:text-sm">
           No album grades yet.

@@ -39,7 +39,7 @@
           // surface it lands on, #2C2C2E dialogs included (4.64 dark, 5.10 light over grouped).
           destructive:
             'bg-destructive/10 hover:bg-destructive/15 focus-ring-destructive dark:bg-destructive/12 text-destructive-text dark:hover:bg-destructive/18 aria-expanded:bg-destructive/15',
-          link: 'text-primary underline-offset-4 hover:underline'
+          link: 'text-primary underline underline-offset-4 decoration-1 hover:decoration-2 focus-visible:decoration-2'
         },
         size: {
           default:
