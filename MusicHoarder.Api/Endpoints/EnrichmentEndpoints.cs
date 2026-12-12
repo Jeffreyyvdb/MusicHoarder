@@ -546,7 +546,7 @@ public static class EnrichmentEndpoints
                     && s.DeletedAtUtc == null && !s.IsManuallyApproved)
                 .ToListAsync(ct);
 
-            var batchRequeued = new List<int>();
+            var candidates = new List<(SongMetadata Song, string Artist, string Title, string? Album, string? Isrc, string? AlbumArt, string? ResolvedAlbum)>();
             foreach (var song in songs)
             {
                 if (!identityLookup.TryGetValue(song.Id, out var id))
@@ -558,39 +558,97 @@ public static class EnrichmentEndpoints
                 // filed as a single named after the track — this is also what heals a download that
                 // already landed in a shared "Unknown Album" folder. File and DB get the same value.
                 var album = DownloadTagWriter.ResolveAlbum(id.Album, id.Title);
+                candidates.Add((song, id.Artist, id.Title, id.Album, id.Isrc, id.AlbumArt, album));
+            }
 
-                // Rewrite the file tags (durable). Tolerant — a missing file (e.g. a prior build
-                // "file not found") still gets its DB identity fixed below. A stored audio asset is
-                // never written to: its bytes are its name, and other songs may play it. The claim,
-                // per song, stops the file becoming an asset between this check and the writes.
-                using (await Assets.AudioAssetRegistry.ClaimAsync(ct))
+            if (candidates.Count == 0)
+                continue;
+
+            // A stored audio asset is never written to: its bytes are its name, and other songs may
+            // play it. Take ClaimAsync once per chunk to batch-check active assets and reserve the
+            // remaining paths in memory so adoption and hosted builds skip them while tag writes and
+            // HTTP artwork downloads run completely lock-free.
+            var unstoredSongIds = new HashSet<int>();
+            IDisposable restampReservation;
+            using (await Assets.AudioAssetRegistry.ClaimAsync(ct))
+            {
+                var unlinkedCandidates = candidates
+                    .Where(c => c.Song.AudioAssetId is null
+                        && assetRegistry?.ContentStoreSha(c.Song.SourcePath) is null)
+                    .ToList();
+
+                var linkedNow = new HashSet<int>();
+                var activeAssetPaths = new HashSet<string>(StringComparer.Ordinal);
+                if (unlinkedCandidates.Count > 0)
                 {
-                    var sourcePath = song.SourcePath;
-                    // A content-store file is named by its hash even before its asset row is saved.
-                    var stored = song.AudioAssetId is not null
-                        || assetRegistry?.ContentStoreSha(sourcePath) is not null
-                        || await db.AudioAssets.AnyAsync(a => a.PurgedAtUtc == null && a.StoragePath == sourcePath, ct);
-                    if (!stored && DownloadTagWriter.Stamp(song.SourcePath, id.Artist, id.Title, album, id.Isrc, logger))
+                    var candidateIds = unlinkedCandidates.Select(c => c.Song.Id).ToList();
+                    linkedNow = (await db.Songs
+                            .IgnoreQueryFilters()
+                            .AsNoTracking()
+                            .Where(s => candidateIds.Contains(s.Id) && s.AudioAssetId != null)
+                            .Select(s => s.Id)
+                            .ToListAsync(ct))
+                        .ToHashSet();
+
+                    var lookupPaths = unlinkedCandidates
+                        .SelectMany(c => new[] { c.Song.SourcePath, Assets.AudioAssetRegistry.NormalizePath(c.Song.SourcePath) })
+                        .Distinct(StringComparer.Ordinal)
+                        .ToList();
+                    activeAssetPaths = (await db.AudioAssets
+                            .AsNoTracking()
+                            .Where(a => a.PurgedAtUtc == null && lookupPaths.Contains(a.StoragePath))
+                            .Select(a => a.StoragePath)
+                            .ToListAsync(ct))
+                        .Select(Assets.AudioAssetRegistry.NormalizePath)
+                        .ToHashSet(StringComparer.Ordinal);
+                }
+
+                var pathsToReserve = new List<string>();
+                foreach (var c in unlinkedCandidates)
+                {
+                    if (linkedNow.Contains(c.Song.Id))
+                        continue;
+                    if (activeAssetPaths.Contains(Assets.AudioAssetRegistry.NormalizePath(c.Song.SourcePath)))
+                        continue;
+                    unstoredSongIds.Add(c.Song.Id);
+                    pathsToReserve.Add(c.Song.SourcePath);
+                }
+
+                restampReservation = Assets.AudioAssetRegistry.ReserveRestampPaths(pathsToReserve);
+            }
+
+            var batchRequeued = new List<int>();
+            using (restampReservation)
+            {
+                foreach (var c in candidates)
+                {
+                    var song = c.Song;
+                    var stored = !unstoredSongIds.Contains(song.Id);
+
+                    // Rewrite the file tags (durable). Tolerant — a missing file (e.g. a prior build
+                    // "file not found") still gets its DB identity fixed below.
+                    if (!stored && DownloadTagWriter.Stamp(song.SourcePath, c.Artist, c.Title, c.ResolvedAlbum, c.Isrc, logger))
                         fileStamped++;
 
                     // Backfill cover art for files downloaded before the downloader embedded any (no-op
                     // when the file already has art, the item has no image, or the file is gone).
-                    if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, id.AlbumArt, ownerId, ct))
+                    if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, c.AlbumArt, ownerId, ct))
                         song.HasCoverArt = true;
+
+                    song.Artist = NullIfEmpty(c.Artist);
+                    song.Title = NullIfEmpty(c.Title);
+                    song.Album = c.ResolvedAlbum;
+                    song.AlbumArtist = ArtistCreditNormalizer.GetPrimaryArtist(c.Artist);
+                    song.Isrc = NullIfEmpty(c.Isrc);
+
+                    song.ResetEnrichment(restoreOriginal: false);
+                    song.ResetLibraryBuild();
+                    batchRequeued.Add(song.Id);
                 }
 
-                song.Artist = NullIfEmpty(id.Artist);
-                song.Title = NullIfEmpty(id.Title);
-                song.Album = album;
-                song.AlbumArtist = ArtistCreditNormalizer.GetPrimaryArtist(id.Artist);
-                song.Isrc = NullIfEmpty(id.Isrc);
-
-                song.ResetEnrichment(restoreOriginal: false);
-                song.ResetLibraryBuild();
-                batchRequeued.Add(song.Id);
+                await db.SaveChangesAsync(ct);
             }
 
-            await db.SaveChangesAsync(ct);
             if (batchRequeued.Count > 0)
             {
                 enqueue(batchRequeued);

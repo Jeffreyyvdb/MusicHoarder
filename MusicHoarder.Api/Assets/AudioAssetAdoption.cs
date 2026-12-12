@@ -56,6 +56,8 @@ public sealed class AudioAssetAdoptionService(
     TimeProvider time,
     ILogger<AudioAssetAdoptionService> logger)
 {
+    internal const int CommitSubBatchSize = 25;
+
     /// <summary>Adopts the next page of songs after <paramref name="afterSongId"/>. Null when none are left.</summary>
     public async Task<AudioAssetAdoptionPage?> AdoptNextPageAsync(int afterSongId, CancellationToken ct)
     {
@@ -77,7 +79,8 @@ public sealed class AudioAssetAdoptionService(
             new ParallelOptions { MaxDegreeOfParallelism = opts.AudioAssetAdoptionConcurrency, CancellationToken = ct },
             async (song, token) =>
             {
-                if (!IsSettledAndIndexed(song, settledBefore))
+                if (AudioAssetRegistry.IsRestampReserved(song.SourcePath)
+                    || !IsSettledAndIndexed(song, settledBefore))
                     return;
                 try
                 {
@@ -91,34 +94,69 @@ public sealed class AudioAssetAdoptionService(
                 }
             });
 
-        // Hashing a page over a network mount takes a while; the release sweep, an upgrade or a scan
-        // may have moved a row on meanwhile. Re-read under the claim, which the release also holds.
         var linked = 0;
-        using (await AudioAssetRegistry.ClaimAsync(ct))
+        var readySongs = page.Where(s => read.ContainsKey(s.Id)).ToList();
+        if (readySongs.Count > 0)
         {
-            var ids = read.Keys.ToList();
-            var stillAdoptable = (await db.Songs
-                    .IgnoreQueryFilters()
-                    .AsNoTracking()
-                    .WhereAdoptable(opts, db.UpgradeRequests.IgnoreQueryFilters())
-                    .Where(s => ids.Contains(s.Id))
-                    .Select(s => new { s.Id, s.SourcePath, s.FileSizeBytes, s.LastModifiedUtc })
-                    .ToListAsync(ct))
-                .ToDictionary(s => s.Id);
-            foreach (var song in page)
+            // Pre-query and verify existing in-place assets outside Claims so no hashing runs under the lock.
+            var candidateShas = readySongs
+                .Select(s => read[s.Id].Sha256)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var activeExisting = await db.AudioAssets
+                .AsNoTracking()
+                .Where(a => a.PurgedAtUtc == null && candidateShas.Contains(a.Sha256))
+                .Select(a => new { a.StoragePath, a.Sha256 })
+                .ToListAsync(ct);
+            var verifiedStorage = await registry.VerifyStorageAsync(
+                activeExisting.Select(a => (a.StoragePath, a.Sha256)),
+                opts.AudioAssetAdoptionConcurrency,
+                ct);
+
+            // Hashing a page over a network mount takes a while; the release sweep, an upgrade or a scan
+            // may have moved a row on meanwhile. Re-read and commit in small sub-batches under Claims,
+            // keeping FileInfo checks outside the lock.
+            foreach (var subBatch in readySongs.Chunk(CommitSubBatchSize))
             {
-                if (read.TryGetValue(song.Id, out var facts)
-                    && stillAdoptable.TryGetValue(song.Id, out var now)
-                    && string.Equals(now.SourcePath, song.SourcePath, StringComparison.Ordinal)
-                    && now.FileSizeBytes == song.FileSizeBytes
-                    && now.LastModifiedUtc == song.LastModifiedUtc
-                    && AudioAssetRegistry.Unchanged(facts))
+                var unchangedSongs = new List<(SongMetadata Song, AudioFileFacts Facts)>(subBatch.Length);
+                foreach (var song in subBatch)
                 {
-                    await registry.LinkAsync(db, song, facts, ct);
-                    linked++;
+                    var facts = read[song.Id];
+                    if (AudioAssetRegistry.Unchanged(facts))
+                        unchangedSongs.Add((song, facts));
+                }
+                if (unchangedSongs.Count == 0)
+                    continue;
+
+                using (await AudioAssetRegistry.ClaimAsync(ct))
+                {
+                    var ids = unchangedSongs.Select(x => x.Song.Id).ToList();
+                    var stillAdoptable = (await db.Songs
+                            .IgnoreQueryFilters()
+                            .AsNoTracking()
+                            .WhereAdoptable(opts, db.UpgradeRequests.IgnoreQueryFilters())
+                            .Where(s => ids.Contains(s.Id))
+                            .Select(s => new { s.Id, s.SourcePath, s.FileSizeBytes, s.LastModifiedUtc })
+                            .ToListAsync(ct))
+                        .ToDictionary(s => s.Id);
+                    var knownAssets = await AudioAssetRegistry.FindManyAsync(
+                        db, unchangedSongs.Select(x => x.Facts.Sha256), ct);
+
+                    foreach (var (song, facts) in unchangedSongs)
+                    {
+                        if (stillAdoptable.TryGetValue(song.Id, out var now)
+                            && string.Equals(now.SourcePath, song.SourcePath, StringComparison.Ordinal)
+                            && now.FileSizeBytes == song.FileSizeBytes
+                            && now.LastModifiedUtc == song.LastModifiedUtc
+                            && !AudioAssetRegistry.IsRestampReserved(song.SourcePath))
+                        {
+                            registry.LinkPrepared(db, knownAssets, verifiedStorage, song, facts);
+                            linked++;
+                        }
+                    }
+                    await db.SaveChangesAsync(ct);
                 }
             }
-            await db.SaveChangesAsync(ct);
         }
 
         if (linked < page.Count)
