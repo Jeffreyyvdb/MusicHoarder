@@ -3,6 +3,7 @@ import {
   isLocalFile,
   isSpotifyLiked,
   mapEnrichmentStatus,
+  songAddedTime,
   type AlbumSummary,
   type ApiSong,
   type GroupSummary,
@@ -25,7 +26,7 @@ import {
  * desktop sidebar. Pure TypeScript with no store imports so it stays trivially unit-testable.
  */
 
-export type LibraryFilter = 'playlists' | 'albums' | 'artists' | 'local' | 'synced';
+export type LibraryFilter = 'playlists' | 'albums' | 'artists' | 'downloaded' | 'local' | 'synced';
 export type LibrarySort = 'recents' | 'added' | 'alphabetical';
 export type LibraryViewMode = 'list' | 'grid';
 
@@ -33,6 +34,7 @@ export const LIBRARY_FILTER_LABELS: Record<LibraryFilter, string> = {
   playlists: 'Playlists',
   albums: 'Albums',
   artists: 'Artists',
+  downloaded: 'Downloaded',
   local: 'Local',
   synced: 'Synced'
 };
@@ -107,6 +109,20 @@ export type LibraryCollectionItem =
       subtitle: string;
       href: string;
       album: AlbumSummary;
+      isSynced: false;
+      hasLocal: boolean;
+      lastPlayedAtMs: number;
+      addedAtMs: number;
+      searchTerms: string[];
+    }
+  | {
+      kind: 'downloaded-songs';
+      id: 'virtual:downloaded-songs';
+      title: 'Downloaded Songs';
+      subtitle: string;
+      href: '/tracks?f=downloaded';
+      trackCount: number;
+      songIds: readonly number[];
       isSynced: false;
       hasLocal: boolean;
       lastPlayedAtMs: number;
@@ -609,13 +625,55 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
 }
 
 /**
+ * Builds the synthetic "Downloaded Songs" virtual collection for individually downloaded tracks
+ * (the `PICKED` collection in `downloadsStore`).
+ */
+export function buildDownloadedSongsItem(
+  songIds: readonly number[],
+  songsById: ReadonlyMap<number, ApiSong>,
+  playStatsOf?: PlayStatsLookup
+): Extract<LibraryCollectionItem, { kind: 'downloaded-songs' }> {
+  let lastPlayedAtMs = 0;
+  let addedAtMs = 0;
+  let hasLocal = false;
+  for (const id of songIds) {
+    const song = songsById.get(id);
+    if (!song) continue;
+    const played = parseUtcMs(
+      playStatsOf ? playStatsOf(song).lastPlayedAtUtc : baseLastPlayedAtUtc(song)
+    );
+    if (played > lastPlayedAtMs) lastPlayedAtMs = played;
+    const added = songAddedTime(song);
+    if (added > addedAtMs) addedAtMs = added;
+    if (isLocalFile(song)) hasLocal = true;
+  }
+  const count = songIds.length;
+  return {
+    kind: 'downloaded-songs',
+    id: 'virtual:downloaded-songs',
+    title: 'Downloaded Songs',
+    subtitle: `${count.toLocaleString()} individual ${count === 1 ? 'song' : 'songs'}`,
+    href: '/tracks?f=downloaded',
+    trackCount: count,
+    songIds,
+    isSynced: false,
+    hasLocal,
+    lastPlayedAtMs,
+    addedAtMs,
+    searchTerms: ['Downloaded Songs', 'Downloaded', 'Offline', 'Songs']
+  };
+}
+
+/**
  * Filter pills available for this user's Library. Non-admins never see `local`.
  */
 export function availableLibraryFilters(opts: {
   isAdmin: boolean;
   hasSynced: boolean;
+  hasDownloaded?: boolean;
 }): LibraryFilter[] {
   const pills: LibraryFilter[] = ['playlists', 'albums', 'artists'];
+  if (opts.hasDownloaded) pills.push('downloaded');
   if (opts.isAdmin) pills.push('local');
   if (opts.hasSynced) pills.push('synced');
   return pills;
@@ -629,15 +687,26 @@ export function toggleLibraryFilter(
   return current === clicked ? null : clicked;
 }
 
-function pinnedMatchesFilter(item: LibraryPinnedItem, filter: LibraryFilter | null): boolean {
+function pinnedMatchesFilter(
+  item: LibraryPinnedItem,
+  filter: LibraryFilter | null,
+  downloadedCollectionIds?: ReadonlySet<string>
+): boolean {
   if (filter === null) return true;
   if (filter === 'playlists') return item.kind === 'pinned-liked';
   if (filter === 'local') return item.kind === 'pinned-local';
+  if (filter === 'downloaded') {
+    return item.kind === 'pinned-liked' && Boolean(downloadedCollectionIds?.has('favourites'));
+  }
   return false;
 }
 
-function itemMatchesFilter(item: LibraryCollectionItem, filter: LibraryFilter | null): boolean {
-  if (filter === null) return true;
+function itemMatchesFilter(
+  item: LibraryCollectionItem,
+  filter: LibraryFilter | null,
+  downloadedCollectionIds?: ReadonlySet<string>
+): boolean {
+  if (filter === null) return item.kind !== 'downloaded-songs';
   switch (filter) {
     case 'playlists':
       return item.kind === 'playlist' || item.kind === 'spotify-liked';
@@ -645,6 +714,12 @@ function itemMatchesFilter(item: LibraryCollectionItem, filter: LibraryFilter | 
       return item.kind === 'album';
     case 'artists':
       return item.kind === 'artist';
+    case 'downloaded':
+      if (item.kind === 'downloaded-songs') return true;
+      if (item.kind === 'album' || item.kind === 'playlist') {
+        return Boolean(downloadedCollectionIds?.has(item.id));
+      }
+      return false;
     case 'local':
       return item.hasLocal;
     case 'synced':
@@ -695,6 +770,7 @@ export function compareLibraryItems(
 export type QueryLibraryPinnedOptions = {
   filter: LibraryFilter | null;
   query: string;
+  downloadedCollectionIds?: ReadonlySet<string>;
 };
 
 export type QueryLibraryFeedOptions = QueryLibraryPinnedOptions & {
@@ -704,9 +780,12 @@ export type QueryLibraryFeedOptions = QueryLibraryPinnedOptions & {
 function queryLibraryPinnedWithTerms(
   pinned: readonly LibraryPinnedItem[],
   filter: LibraryFilter | null,
-  terms: readonly string[]
+  terms: readonly string[],
+  downloadedCollectionIds?: ReadonlySet<string>
 ): LibraryPinnedItem[] {
-  const filteredPinned = pinned.filter((item) => pinnedMatchesFilter(item, filter));
+  const filteredPinned = pinned.filter((item) =>
+    pinnedMatchesFilter(item, filter, downloadedCollectionIds)
+  );
   return terms.length === 0
     ? filteredPinned
     : filterBySearch(indexForSearch(filteredPinned, pinnedSearchFields, pinnedSearchCache), terms);
@@ -716,9 +795,12 @@ function queryLibraryItemsWithTerms(
   items: readonly LibraryCollectionItem[],
   filter: LibraryFilter | null,
   sort: LibrarySort,
-  terms: readonly string[]
+  terms: readonly string[],
+  downloadedCollectionIds?: ReadonlySet<string>
 ): LibraryCollectionItem[] {
-  const filteredItems = items.filter((item) => itemMatchesFilter(item, filter));
+  const filteredItems = items.filter((item) =>
+    itemMatchesFilter(item, filter, downloadedCollectionIds)
+  );
   const matchedItems =
     terms.length === 0
       ? filteredItems
@@ -734,7 +816,12 @@ export function queryLibraryPinned(
   pinned: readonly LibraryPinnedItem[],
   options: QueryLibraryPinnedOptions
 ): LibraryPinnedItem[] {
-  return queryLibraryPinnedWithTerms(pinned, options.filter, searchTerms(options.query));
+  return queryLibraryPinnedWithTerms(
+    pinned,
+    options.filter,
+    searchTerms(options.query),
+    options.downloadedCollectionIds
+  );
 }
 
 /**
@@ -748,7 +835,8 @@ export function queryLibraryItems(
     items,
     options.filter,
     options.sort,
-    searchTerms(options.query)
+    searchTerms(options.query),
+    options.downloadedCollectionIds
   );
 }
 
@@ -761,8 +849,19 @@ export function queryLibraryFeed(
   options: QueryLibraryFeedOptions
 ): { pinned: LibraryPinnedItem[]; items: LibraryCollectionItem[]; totalCount: number } {
   const terms = searchTerms(options.query);
-  const pinned = queryLibraryPinnedWithTerms(feed.pinned, options.filter, terms);
-  const items = queryLibraryItemsWithTerms(feed.items, options.filter, options.sort, terms);
+  const pinned = queryLibraryPinnedWithTerms(
+    feed.pinned,
+    options.filter,
+    terms,
+    options.downloadedCollectionIds
+  );
+  const items = queryLibraryItemsWithTerms(
+    feed.items,
+    options.filter,
+    options.sort,
+    terms,
+    options.downloadedCollectionIds
+  );
 
   return {
     pinned,

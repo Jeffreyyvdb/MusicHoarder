@@ -36,9 +36,31 @@ export type DownloadState = 'waiting' | 'ready' | 'failed';
 const FAILURES = ['space', 'auth', 'gone', 'server', 'network'] as const;
 export type DownloadFailure = (typeof FAILURES)[number];
 
+/** Synthetic collection id where songs downloaded one by one are kept together. */
+export const PICKED_COLLECTION_ID = 'songs';
+/** Collection id used when downloading Favourites. */
+export const FAVOURITES_COLLECTION_ID = 'favourites';
+
+export interface DownloadLibrarySong {
+  state: DownloadState;
+  failure: DownloadFailure | null;
+  /** Stored file size in bytes when reported by the native plugin (`null` on older iOS builds). */
+  bytes: number | null;
+  title: string;
+  artist: string;
+  album: string;
+}
+
+export interface DownloadLibraryCollection {
+  id: string;
+  title: string;
+  subtitle: string;
+  songIds: readonly number[];
+}
+
 export interface DownloadLibrary {
-  songs: ReadonlyMap<number, { state: DownloadState; failure: DownloadFailure | null }>;
-  collections: readonly { id: string; title: string; songIds: readonly number[] }[];
+  songs: ReadonlyMap<number, DownloadLibrarySong>;
+  collections: readonly DownloadLibraryCollection[];
   bytes: number;
   /** Songs are waiting, and the phone is on mobile data, which downloads never use. */
   waitsForWifi: boolean;
@@ -107,22 +129,30 @@ function list(value: unknown): Record<string, unknown>[] {
 /** The boundary: what the app answers is read field by field, never trusted as a shape. */
 export function parseDownloads(raw: unknown): DownloadLibrary {
   const { songs, collections, bytes, waitsForWifi } = (raw ?? {}) as Record<string, unknown>;
-  const byId = new Map<number, { state: DownloadState; failure: DownloadFailure | null }>();
-  for (const { id, state, failure } of list(songs)) {
+  const byId = new Map<number, DownloadLibrarySong>();
+  for (const { id, state, failure, bytes: songBytes, title, artist, album } of list(songs)) {
     if (typeof id !== 'number') continue;
     byId.set(id, {
       state: state === 'ready' || state === 'failed' ? state : 'waiting',
-      failure: FAILURES.find((known) => known === failure) ?? null
+      failure: FAILURES.find((known) => known === failure) ?? null,
+      bytes:
+        typeof songBytes === 'number' && Number.isFinite(songBytes) && songBytes >= 0
+          ? songBytes
+          : null,
+      title: typeof title === 'string' ? title : '',
+      artist: typeof artist === 'string' ? artist : '',
+      album: typeof album === 'string' ? album : ''
     });
   }
   return {
     songs: byId,
-    collections: list(collections).flatMap(({ id, title, songIds }) =>
+    collections: list(collections).flatMap(({ id, title, subtitle, songIds }) =>
       typeof id === 'string'
         ? [
             {
               id,
               title: typeof title === 'string' ? title : '',
+              subtitle: typeof subtitle === 'string' ? subtitle : '',
               songIds: Array.isArray(songIds)
                 ? songIds.filter((each): each is number => typeof each === 'number')
                 : []

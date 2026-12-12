@@ -61,9 +61,23 @@ function setLibrary(
   songIds = entries.map((e) => e.id)
 ) {
   mockLibrary = {
-    songs: new Map(entries.map((e) => [e.id, { state: e.state, failure: e.failure ?? null }])),
+    songs: new Map(
+      entries.map((e) => [
+        e.id,
+        {
+          state: e.state,
+          failure: e.failure ?? null,
+          bytes: null,
+          title: '',
+          artist: '',
+          album: ''
+        }
+      ])
+    ),
     collections:
-      songIds.length > 0 ? [{ id: collection.id, title: collection.title, songIds }] : [],
+      songIds.length > 0
+        ? [{ id: collection.id, title: collection.title, subtitle: '', songIds }]
+        : [],
     bytes: 0,
     waitsForWifi
   };

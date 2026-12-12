@@ -487,6 +487,13 @@
                 dprCap={2}
                 class="shrink-0"
               />
+            {:else if item.kind === 'downloaded-songs'}
+              <span
+                aria-hidden="true"
+                class="bg-primary/15 text-primary grid size-9 shrink-0 place-items-center rounded-[5px]"
+              >
+                <Download class="size-4" />
+              </span>
             {:else}
               <Cover
                 artist={item.artist.coverArtist}

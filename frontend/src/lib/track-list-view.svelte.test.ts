@@ -766,4 +766,29 @@ describe('text and null-last sorting', () => {
     expect(v.sortDir).toBe('asc');
     expect(v.sorted.map((s) => s.id)).toEqual([2, 3, 1, 4]);
   });
+
+  it('filters and counts tracks using the live isDownloaded predicate for the downloaded chip', () => {
+    expect(parseChips('downloaded')).toEqual(['downloaded']);
+    const downloadedIds = new Set([2, 3]);
+    let activeChips: ChipKey[] = [];
+    const rows = [song(1), song(2), song(3)];
+    const v = createTrackListView({
+      songs: () => rows,
+      searchQuery: () => '',
+      chips: () => activeChips,
+      onChipsChange: (next) => {
+        activeChips = next;
+      },
+      isDownloaded: (s) => downloadedIds.has(s.id)
+    });
+
+    expect(v.countFor('downloaded')).toBe(2);
+    activeChips = ['downloaded'];
+    expect(v.filtered.map((s) => s.id)).toEqual([2, 3]);
+    expect(v.countFor('downloaded')).toBe(2);
+
+    downloadedIds.delete(2);
+    expect(v.filtered.map((s) => s.id)).toEqual([3]);
+    expect(v.countFor('downloaded')).toBe(1);
+  });
 });

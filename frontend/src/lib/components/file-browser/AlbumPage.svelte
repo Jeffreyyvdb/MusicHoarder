@@ -121,6 +121,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
+  import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -1166,6 +1167,7 @@
                         aria-label="In favourites"
                       />
                     {/if}
+                    <DownloadStateBadge songId={song.id} />
                     <span class={cn('text-body truncate', isLoaded && 'text-primary')}>
                       {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{(
                         song.title ?? song.fileName
@@ -1341,6 +1343,7 @@
                         aria-label="In favourites"
                       />
                     {/if}
+                    <DownloadStateBadge songId={song.id} class="size-3" />
                     <button
                       type="button"
                       data-row-main=""

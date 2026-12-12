@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { hasReviewQueue } from '#lib/auth/capabilities.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
+  import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import { mapEnrichmentStatus, type ApiSong } from '#lib/api-client.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
@@ -69,6 +70,7 @@
         aria-label="In favourites"
       />
     {/if}
+    <DownloadStateBadge songId={song.id} />
     <span class="truncate">{line}</span>
     {#if songsStore.hasMixedSources}
       <SharedByBadge {song} variant="icon" class="shrink-0" />
