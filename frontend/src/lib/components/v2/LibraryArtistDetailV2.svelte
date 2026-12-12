@@ -502,7 +502,7 @@
                   type="button"
                   class="hover:bg-accent focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-xl p-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
                   onclick={() => playAll(likedArtistSongs, playbackSource)}
-                  aria-label={`Play the ${formatCount(likedArtistSongs.length, 'song')} you liked by ${artistName}`}
+                  aria-label={`${formatCount(likedArtistSongs.length, 'song')} by ${artistName}, play liked songs`}
                 >
                   <span class="relative shrink-0">
                     <Cover
@@ -521,7 +521,7 @@
                   </span>
                   <span class="min-w-0">
                     <span class="text-headline block md:text-sm md:font-semibold">
-                      {likedArtistSongs.length} song{likedArtistSongs.length === 1 ? '' : 's'}
+                      {formatCount(likedArtistSongs.length, 'song')}
                     </span>
                     <span class="text-muted-foreground text-subheadline block truncate md:text-xs"
                       >By {artistName}</span
