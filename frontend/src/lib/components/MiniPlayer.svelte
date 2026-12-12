@@ -38,6 +38,7 @@
   import { artistOf } from '#lib/track-list-view.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
@@ -78,6 +79,10 @@
   const playbackStatus = $derived(playerStore.playbackStatus);
   const isBusy = $derived(isPlaybackBusy(playbackStatus));
   const statusLabel = $derived(playbackStatusLabel(playbackStatus));
+  const restorePillLabel = $derived.by(() => {
+    const song = playerStore.currentSong;
+    return song ? `Show player, ${song.title} by ${song.artist}` : 'Show player';
+  });
 
   // Apple-Music-style subtitle: "Artist — Album" when the album is known, artist
   // alone otherwise (em dash, matching the macOS now-playing bar).
@@ -136,6 +141,7 @@
   let menuOpen = $state(false);
   let menuPoint = $state({ x: 0, y: 0 });
   let barEl: HTMLDivElement | null = $state(null);
+  let menuReturnTarget: HTMLElement | null = null;
 
   let trackEl: HTMLButtonElement | null = $state(null);
 
@@ -171,15 +177,35 @@
 
   // At the finger's x but on the capsule's top edge, so the menu rises above the whole bar (as an
   // iOS context menu clears the thing it was opened on) instead of covering its titles.
-  function openMenuAt(point: LongPressPoint) {
+  function openMenuAt(point: LongPressPoint, returnTarget: HTMLElement | null = null) {
     const rect = barEl?.getBoundingClientRect();
     menuPoint = { x: rect ? point.x - rect.left : 0, y: 0 };
+    menuReturnTarget = returnTarget;
     menuOpen = true;
+  }
+
+  function openMenuFromButton(e: MouseEvent) {
+    const button = e.currentTarget as HTMLElement;
+    const rect = button.getBoundingClientRect();
+    openMenuAt({ x: rect.left + rect.width / 2, y: rect.top }, button);
   }
 
   function onContextMenu(e: MouseEvent) {
     e.preventDefault();
-    openMenuAt({ x: e.clientX, y: e.clientY });
+    const target =
+      (document.activeElement instanceof HTMLElement && barEl?.contains(document.activeElement)
+        ? document.activeElement
+        : null) ??
+      barEl?.querySelector<HTMLElement>('[data-mh-np-opener]') ??
+      null;
+    // The keyboard's Menu key (or Shift+F10) sends a contextmenu with no pointer position: open it
+    // above the focused control (or capsule) instead of at the corner of the window.
+    if (e.clientX === 0 && e.clientY === 0) {
+      const rect = (target ?? barEl)?.getBoundingClientRect();
+      openMenuAt({ x: rect ? rect.left + rect.width / 2 : 0, y: rect ? rect.top : 0 }, target);
+      return;
+    }
+    openMenuAt({ x: e.clientX, y: e.clientY }, target);
   }
 
   const albumHref = $derived(
@@ -277,9 +303,110 @@
   }
 </script>
 
-{#if playerStore.currentSong && !playerStore.isPanelMounted && !playerStore.isMiniPlayerDismissed}
+{#if playerStore.currentSong && !playerStore.isPanelMounted}
   {@const song = playerStore.currentSong}
-  {#if isMobile.current}
+  {#if playerStore.isMiniPlayerDismissed}
+    {#if isMobile.current}
+      <!-- Compact restore pill: frosted glass capsule docked above the trailing Search circle
+           (--mh-player-bottom). Keeps a >=44x44px touch target without claiming full-bar
+           bottom padding (--mh-player-space remains 0). -->
+      <button
+        type="button"
+        data-mh-mini-restore="compact"
+        aria-label={restorePillLabel}
+        onclick={(e) => {
+          blurAfterPointerClick(e);
+          playerStore.restoreMiniPlayer();
+        }}
+        class="mh-mini-enter mh-glass mh-chrome focus-ring text-foreground fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) z-40 inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full pr-3.5 pl-2.5 transition-transform active:scale-[0.98] motion-reduce:transition-none"
+        out:fly={miniExit()}
+      >
+        <Cover
+          artist={song.artist}
+          title={song.title}
+          coverUrl={song.coverUrl ?? null}
+          size={24}
+          corner={6}
+          class="size-6 shrink-0"
+        />
+        {#if isBusy}
+          <PlaybackSpinner class="text-primary size-3.5 shrink-0" />
+        {:else if playbackStatus === 'playing'}
+          <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
+            <i></i><i></i><i></i>
+          </span>
+        {:else}
+          <Pause
+            class="text-muted-foreground size-3.5 shrink-0"
+            fill="currentColor"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        {/if}
+        <span class="text-footnote font-medium whitespace-nowrap">Show player</span>
+      </button>
+    {:else}
+      <!-- Desktop restore pill: bottom-right glass capsule with thumbnail, Show player trigger,
+           and quick play/pause toggle. Leaves --mh-content-pad reclaimed at 0px. -->
+      <div
+        role="group"
+        aria-label="Minimized player"
+        data-mh-mini-restore="wide"
+        class="mh-mini-enter mh-glass mh-chrome fixed right-4 bottom-3 z-40 flex h-11 items-center gap-1 rounded-full p-1 pr-1.5 select-none"
+        out:fly={miniExit()}
+      >
+        <button
+          type="button"
+          data-mh-mini-restore-trigger
+          aria-label={restorePillLabel}
+          onclick={(e) => {
+            blurAfterPointerClick(e);
+            playerStore.restoreMiniPlayer();
+          }}
+          class="focus-ring hover:bg-accent text-foreground flex h-9 items-center gap-2 rounded-full pr-2.5 pl-1.5 text-left transition-colors active:scale-[0.98] motion-reduce:transition-none"
+        >
+          <Cover
+            artist={song.artist}
+            title={song.title}
+            coverUrl={song.coverUrl ?? null}
+            size={24}
+            corner={6}
+            class="size-6 shrink-0"
+          />
+          {#if playbackStatus === 'playing'}
+            <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
+              <i></i><i></i><i></i>
+            </span>
+          {/if}
+          <span class="text-xs font-medium whitespace-nowrap">Show player</span>
+        </button>
+        <span aria-hidden="true" class="bg-border h-4 w-px shrink-0"></span>
+        <button
+          type="button"
+          data-mh-mini-restore-toggle
+          class={cn(
+            transportGlyphClass,
+            'focus-ring hover:bg-accent flex size-9 shrink-0 items-center justify-center rounded-full transition-colors motion-reduce:transition-none'
+          )}
+          onclick={(e) => {
+            blurAfterPointerClick(e);
+            playerStore.togglePlay();
+          }}
+          aria-label={transportPlayAriaLabel(playbackStatus)}
+        >
+          {#if isBusy}
+            <PlaybackSpinner class="size-4" />
+          {:else if playbackStatus === 'failed'}
+            <RotateCw class="size-4" strokeWidth={2} />
+          {:else if playbackStatus === 'playing'}
+            <Pause class="size-4" fill="currentColor" />
+          {:else}
+            <Play class="size-4 translate-x-px" fill="currentColor" />
+          {/if}
+        </button>
+      </div>
+    {/if}
+  {:else if isMobile.current}
     <!-- Compact: a glass capsule, 56px, docked 8px above the tab bar / decision toolbar
          (--mh-player-bottom). No progress line and no close button — Hide player is in the
          long-press menu and in Now Playing's ⋯ menu. touch-none so a swipe up reaches us instead
@@ -288,7 +415,10 @@
       bind:this={barEl}
       role="group"
       aria-label="Now playing"
-      use:longpress={{ onlongpress: openMenuAt }}
+      use:longpress={{
+        onlongpress: (p) =>
+          openMenuAt(p, barEl?.querySelector<HTMLElement>('[data-mh-np-opener]') ?? null)
+      }}
       oncontextmenu={onContextMenu}
       use:playerSwipe={{
         disabled: menuOpen,
@@ -433,9 +563,16 @@
       >
         <FastForward class="size-6" fill="currentColor" strokeWidth={1.5} />
       </Button>
+      <MoreActionsButton
+        label="More actions"
+        expanded={menuOpen}
+        onclick={openMenuFromButton}
+        class={cn(transportGlyphClass, 'mr-1 size-9 shrink-0')}
+        iconClass="size-5"
+      />
 
       <DropdownMenu.Root bind:open={menuOpen}>
-        <!-- Invisible anchor at the finger; never a tap target of its own. -->
+        <!-- Invisible anchor at the finger or overflow button; never a tap target of its own. -->
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
             <span
@@ -452,6 +589,11 @@
           align="center"
           sideOffset={8}
           class="w-60 pointer-coarse:w-72"
+          onCloseAutoFocus={(e) => {
+            if (!menuReturnTarget?.isConnected) return;
+            e.preventDefault();
+            menuReturnTarget.focus({ preventScroll: true });
+          }}
         >
           {#if librarySong}
             <DropdownMenu.Group>

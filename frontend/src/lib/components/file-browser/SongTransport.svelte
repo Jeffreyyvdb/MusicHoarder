@@ -1,14 +1,9 @@
 <script lang="ts">
   import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
-  import type { Snippet } from 'svelte';
-  import { mediaAppearance, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
+  import type { Component, Snippet } from 'svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
-  import {
-    formatSpeedLabel,
-    PLAYBACK_SPEED_OPTIONS
-  } from '#lib/components/file-browser/now-playing/playback-speed.ts';
+  import { formatSpeedLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import Scrubber from './Scrubber.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import {
@@ -81,7 +76,6 @@
   // in the player unless the parent supplies pre-play callbacks (e.g. an album share before first
   // play). Previous is otherwise always live (it restarts the first item), next while the queue or
   // the radio can supply.
-  const skinForced = useSkinOverride();
   const canGoPrevious = $derived(isActive ? playerStore.hasPrevious : onPrevious != null);
   const canGoNext = $derived(isActive ? playerStore.hasNext : onNext != null);
   // Shuffle reorders this device's queue, so like prev/next it acts only on the loaded track
@@ -108,6 +102,28 @@
   const isBusy = $derived(isPlaybackBusy(effectiveStatus));
   const statusLabel = $derived(playbackStatusLabel(effectiveStatus));
 
+  let SpeedMenuComponent = $state.raw<Component<{ media?: boolean; open?: boolean }> | null>(null);
+  let speedMenuOpen = $state(false);
+  let speedMenuLoading = false;
+
+  function openSpeedMenu() {
+    if (SpeedMenuComponent) {
+      speedMenuOpen = true;
+      return;
+    }
+    if (speedMenuLoading) return;
+    speedMenuLoading = true;
+    void import('./SongTransportSpeedMenu.svelte')
+      .then((mod) => {
+        SpeedMenuComponent = mod.default;
+        speedMenuOpen = true;
+      })
+      .catch(() => {})
+      .finally(() => {
+        speedMenuLoading = false;
+      });
+  }
+
   function formatTime(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const m = Math.floor(seconds / 60);
@@ -117,46 +133,34 @@
 </script>
 
 {#snippet speedMenu()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <!-- A capsule: 20px visual, the hit area grown by the after: pseudo-element — 44pt wide
-             (the times either side leave the room) and 32pt tall, growing downward only: upward
-             is the scrubber's hit area, which must win the few pixels they share. -->
-        <button
-          {...props}
-          type="button"
-          class={cn(
-            "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
-            playerStore.playbackRate === 1
-              ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
-              : 'bg-primary/15 text-primary'
-          )}
-          aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
-          title="Playback speed"
-        >
-          {playerStore.playbackRate}×
-        </button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <!-- z-[70]: this menu can open from inside Now Playing (z-[60]); the default z-50 would render
-         it invisibly behind the overlay. -->
-    <DropdownMenu.Content
-      align="center"
-      class={cn('z-[70] min-w-36', media && mediaAppearance(skinForced()))}
+  {#if SpeedMenuComponent}
+    <SpeedMenuComponent {media} bind:open={speedMenuOpen} />
+  {:else}
+    <!-- Lightweight trigger rendered until first click/keyboard open so bits-ui DropdownMenu
+         stays out of initial route bundles (e.g. /share/[token]). -->
+    <button
+      type="button"
+      class={cn(
+        "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
+        playerStore.playbackRate === 1
+          ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
+          : 'bg-primary/15 text-primary'
+      )}
+      aria-haspopup="menu"
+      aria-expanded="false"
+      aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
+      title="Playback speed"
+      onclick={openSpeedMenu}
+      onkeydown={(e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          openSpeedMenu();
+        }
+      }}
     >
-      <DropdownMenu.RadioGroup
-        value={String(playerStore.playbackRate)}
-        onValueChange={(v) => playerStore.setPlaybackRate(Number(v))}
-      >
-        {#each PLAYBACK_SPEED_OPTIONS as rate (rate)}
-          <DropdownMenu.RadioItem value={String(rate)} class="tabular-nums">
-            {formatSpeedLabel(rate)}
-          </DropdownMenu.RadioItem>
-        {/each}
-      </DropdownMenu.RadioGroup>
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+      {playerStore.playbackRate}×
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet scrubber()}

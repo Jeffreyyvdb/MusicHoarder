@@ -24,6 +24,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     activityBuckets,
+    activityBucketUnit,
     dayKeyAt,
     DEFAULT_LISTENING_RANGE,
     formatDayKey,
@@ -63,19 +64,24 @@
   let stats = $state<ListeningStats | null>(null);
   let loadedRange = $state<ListeningRange | null>(null);
   let error = $state<string | null>(null);
+  let loading = $state(false);
   let request = 0;
 
-  async function load(target: ListeningRange) {
+  async function load(target: ListeningRange, { preserveError = false } = {}) {
     const mine = ++request;
-    error = null;
+    loading = true;
+    if (!preserveError) error = null;
     try {
       const next = await fetchListeningStats(target, offsetMinutes);
       if (mine !== request) return;
       stats = next;
       loadedRange = target;
+      error = null;
     } catch (err) {
       if (mine !== request) return;
       error = err instanceof Error ? err.message : 'Could not load your listening stats';
+    } finally {
+      if (mine === request) loading = false;
     }
   }
 
@@ -83,8 +89,11 @@
     void load(range);
   });
 
-  const busy = $derived(loadedRange !== range && !error);
+  const busy = $derived(loading || (loadedRange !== range && !error));
   const rangeInfo = $derived(LISTENING_RANGES.find((r) => r.value === range)!);
+  const loadedRangeInfo = $derived(
+    LISTENING_RANGES.find((r) => r.value === (loadedRange ?? stats?.range)) ?? rangeInfo
+  );
 
   function selectRange(value: string) {
     const next = parseListeningRange(value);
@@ -102,7 +111,7 @@
   // dropping it when the answer was "nothing yet" pulled the period picker up under the finger.
   const meta = $derived(
     stats
-      ? `${formatCount(stats.totals.streams, 'stream')} · ${rangeInfo.long}`
+      ? `${formatCount(stats.totals.streams, 'stream')} · ${loadedRangeInfo.long}`
       : !error
         ? null
         : undefined
@@ -112,15 +121,7 @@
   const buckets = $derived(
     stats ? activityBuckets(stats.days, stats.range, todayKey, stats.days[0]?.date) : []
   );
-  const bucketUnit = $derived(
-    range === '4w'
-      ? 'day'
-      : range === '6m'
-        ? 'week'
-        : range === '1y' || buckets.length > 6
-          ? 'month'
-          : 'year'
-  );
+  const bucketUnit = $derived(stats ? activityBucketUnit(stats.range, buckets.length) : 'day');
   const recentGroups = $derived(stats ? groupRecentByDay(stats.recent, offsetMinutes) : []);
 
   function coverOf(songId: number): string | null {
@@ -298,162 +299,78 @@
       </div>
       <Skeleton class="h-48 rounded-xl" />
       <Skeleton class="h-64 rounded-xl" />
-    {:else if isEmpty}
-      <EmptyState
-        icon={AudioLines}
-        title="No streams recorded yet"
-        hint="MusicHoarder keeps a history of what you play from now on. Play a few tracks and your stats show up here."
-      />
     {:else}
+      {#if error}
+        <LoadErrorState
+          variant="banner"
+          title="Couldn't load listening stats for {rangeInfo.long}"
+          detail={error}
+          retrying={busy}
+          onRetry={() => load(range, { preserveError: true })}
+          class="mx-0"
+        />
+      {/if}
+
       {#if busy}
         <p class="text-footnote text-muted-foreground flex items-center gap-2" role="status">
           <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Updating…
         </p>
       {/if}
 
-      <section aria-label="Totals">
-        <dl class="grid grid-cols-2 gap-3 md:grid-cols-3">
-          {#each tiles as tile (tile.label)}
-            <div class="bg-secondary flex flex-col-reverse gap-1 rounded-xl px-4 py-3.5">
-              <dt class="text-footnote text-muted-foreground">{tile.label}</dt>
-              <dd class="text-title-1 tabular-nums">{tile.value}</dd>
-            </div>
-          {/each}
-        </dl>
-        {#if stats.trackingSinceUtc}
-          <p class="text-footnote text-muted-foreground mt-2.5 px-1">
-            Tracking since {formatDayKey(dayKeyAt(stats.trackingSinceUtc, offsetMinutes))}
+      {#if isEmpty}
+        <EmptyState
+          icon={AudioLines}
+          title="No streams recorded yet"
+          hint="MusicHoarder keeps a history of what you play from now on. Play a few tracks and your stats show up here."
+        />
+      {:else}
+        <section aria-label="Totals">
+          <dl class="grid grid-cols-2 gap-3 md:grid-cols-3">
+            {#each tiles as tile (tile.label)}
+              <div class="bg-secondary flex flex-col-reverse gap-1 rounded-xl px-4 py-3.5">
+                <dt class="text-footnote text-muted-foreground">{tile.label}</dt>
+                <dd class="text-title-1 tabular-nums">{tile.value}</dd>
+              </div>
+            {/each}
+          </dl>
+          {#if stats.trackingSinceUtc}
+            <p class="text-footnote text-muted-foreground mt-2.5 px-1">
+              Tracking since {formatDayKey(dayKeyAt(stats.trackingSinceUtc, offsetMinutes))}
+            </p>
+          {/if}
+        </section>
+
+        {#if stats.totals.streams === 0}
+          <p class="text-subheadline text-muted-foreground px-1">
+            No streams in {loadedRangeInfo.long}.{stats.recent.length > 0
+              ? ' Your latest ones are at the bottom.'
+              : ''}
           </p>
         {/if}
-      </section>
 
-      {#if stats.totals.streams === 0}
-        <p class="text-subheadline text-muted-foreground px-1">
-          No streams in {rangeInfo.long}.{stats.recent.length > 0
-            ? ' Your latest ones are at the bottom.'
-            : ''}
-        </p>
-      {/if}
-
-      {#if stats.topGenres.length > 0}
-        <section aria-labelledby="listening-genres">
-          {@render sectionTitle('listening-genres', 'Top genres')}
-          <ul class="flex flex-wrap gap-2">
-            {#each stats.topGenres as genre (genre.name)}
-              <li
-                class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
-              >
-                <span>{genre.name}</span>
-                <span class="text-muted-foreground tabular-nums"
-                  >{genre.streams.toLocaleString()}</span
+        {#if stats.topGenres.length > 0}
+          <section aria-labelledby="listening-genres">
+            {@render sectionTitle('listening-genres', 'Top genres')}
+            <ul class="flex flex-wrap gap-2">
+              {#each stats.topGenres as genre (genre.name)}
+                <li
+                  class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
                 >
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-
-      {#if stats.topTracks.length > 0}
-        <section aria-labelledby="listening-tracks">
-          {@render sectionTitle('listening-tracks', 'Top tracks')}
-          <ol class="flex flex-col">
-            {#each stats.topTracks as track, i (track.songId)}
-              <li class="flex items-center gap-2">
-                <span
-                  class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
-                  >{i + 1}</span
-                >
-                <div class="min-w-0 flex-1">
-                  {@render trackRow(
-                    track.songId,
-                    track.title,
-                    [track.artist, track.album].filter(Boolean).join(' · '),
-                    streamsLabel(track.streams, track.minutes),
-                    () => playFrom(topTrackIds, i)
-                  )}
-                </div>
-              </li>
-            {/each}
-          </ol>
-        </section>
-      {/if}
-
-      {#if stats.topArtists.length > 0}
-        <section aria-labelledby="listening-artists">
-          {@render sectionTitle('listening-artists', 'Top artists')}
-          <ol
-            data-scroll-x=""
-            class="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-4 overflow-x-auto overflow-y-hidden px-4 pb-1 md:-mx-7 md:scroll-px-7 md:px-7"
-          >
-            {#each stats.topArtists as artist, i (artist.name)}
-              <li class="w-[120px] shrink-0 snap-start md:w-[136px]">
-                <a
-                  href="/library?artist={encodeURIComponent(artist.name)}"
-                  class="focus-visible:ring-ring flex flex-col items-center gap-2 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden"
-                  aria-label="{i + 1}. {artist.name}, {streamsLabel(
-                    artist.streams,
-                    artist.minutes
-                  )}"
-                >
-                  <Cover
-                    artist={artist.name}
-                    title={artist.name}
-                    coverUrl={coverOf(artist.songId)}
-                    size={136}
-                    class="aspect-square h-auto! w-full! rounded-full!"
-                  />
-                  <span class="w-full min-w-0 text-center">
-                    <span class="text-subheadline block truncate font-semibold md:text-xs"
-                      >{i + 1}. {artist.name}</span
-                    >
-                    <span class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
-                      >{artist.streams.toLocaleString()} streams</span
-                    >
-                  </span>
-                </a>
-              </li>
-            {/each}
-          </ol>
-        </section>
-      {/if}
-
-      {#if stats.topAlbums.length > 0}
-        <section aria-labelledby="listening-albums">
-          {@render sectionTitle('listening-albums', 'Top albums')}
-          <ol
-            data-scroll-x=""
-            class="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-4 overflow-x-auto overflow-y-hidden px-4 pb-1 md:-mx-7 md:scroll-px-7 md:px-7"
-          >
-            {#each stats.topAlbums as album, i (`${album.album}\u0000${album.albumArtist ?? ''}`)}
-              {@const href = albumHref(album.songId)}
-              <li class="w-[136px] shrink-0 snap-start md:w-[152px]">
-                {#if href}
-                  <a
-                    {href}
-                    class="focus-visible:ring-ring flex flex-col gap-2 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden"
+                  <span>{genre.name}</span>
+                  <span class="text-muted-foreground tabular-nums"
+                    >{genre.streams.toLocaleString()}</span
                   >
-                    {@render albumTile(album, i)}
-                  </a>
-                {:else}
-                  <div class="flex flex-col gap-2">{@render albumTile(album, i)}</div>
-                {/if}
-              </li>
-            {/each}
-          </ol>
-        </section>
-      {/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
 
-      {#if skips}
-        <section aria-labelledby="listening-skips">
-          {@render sectionTitle('listening-skips', 'Skipped')}
-          <p class="text-subheadline text-muted-foreground -mt-2 mb-3 md:text-sm">
-            You pressed Next {skips.total.toLocaleString()}
-            {skips.total === 1 ? 'time' : 'times'} in {rangeInfo.long}. A song that plays to its end
-            is not counted.
-          </p>
-          {#if skips.topTracks.length > 0}
+        {#if stats.topTracks.length > 0}
+          <section aria-labelledby="listening-tracks">
+            {@render sectionTitle('listening-tracks', 'Top tracks')}
             <ol class="flex flex-col">
-              {#each skips.topTracks as track, i (track.songId)}
+              {#each stats.topTracks as track, i (track.songId)}
                 <li class="flex items-center gap-2">
                   <span
                     class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
@@ -463,92 +380,190 @@
                     {@render trackRow(
                       track.songId,
                       track.title,
-                      skippedTrackLine(track),
-                      skipsLabel(track.skips, track.plays),
-                      () => playFrom(skippedIds, i)
+                      [track.artist, track.album].filter(Boolean).join(' · '),
+                      streamsLabel(track.streams, track.minutes),
+                      () => playFrom(topTrackIds, i)
                     )}
                   </div>
                 </li>
               {/each}
             </ol>
-          {/if}
-          {#if skips.topArtists.length > 0}
-            <h3 class="text-footnote text-muted-foreground mt-4 mb-2 px-1 font-semibold">
-              Most skipped artists
-            </h3>
-            <ul class="flex flex-wrap gap-2">
-              {#each skips.topArtists as artist (artist.name)}
-                <li
-                  class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
-                >
-                  <span>{artist.name}</span>
-                  <span class="text-muted-foreground tabular-nums"
-                    >{skipsLabel(artist.skips, artist.plays)}</span
+          </section>
+        {/if}
+
+        {#if stats.topArtists.length > 0}
+          <section aria-labelledby="listening-artists">
+            {@render sectionTitle('listening-artists', 'Top artists')}
+            <ol
+              data-scroll-x=""
+              class="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-4 overflow-x-auto overflow-y-hidden px-4 pb-1 md:-mx-7 md:scroll-px-7 md:px-7"
+            >
+              {#each stats.topArtists as artist, i (artist.name)}
+                <li class="w-[120px] shrink-0 snap-start md:w-[136px]">
+                  <a
+                    href="/library?artist={encodeURIComponent(artist.name)}"
+                    class="focus-visible:ring-ring flex flex-col items-center gap-2 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden"
+                    aria-label="{i + 1}. {artist.name}, {streamsLabel(
+                      artist.streams,
+                      artist.minutes
+                    )}"
                   >
+                    <Cover
+                      artist={artist.name}
+                      title={artist.name}
+                      coverUrl={coverOf(artist.songId)}
+                      size={136}
+                      class="aspect-square h-auto! w-full! rounded-full!"
+                    />
+                    <span class="w-full min-w-0 text-center">
+                      <span class="text-subheadline block truncate font-semibold md:text-xs"
+                        >{i + 1}. {artist.name}</span
+                      >
+                      <span
+                        class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
+                        >{artist.streams.toLocaleString()} streams</span
+                      >
+                    </span>
+                  </a>
                 </li>
               {/each}
-            </ul>
-          {/if}
-        </section>
-      {/if}
+            </ol>
+          </section>
+        {/if}
 
-      <section aria-labelledby="listening-clock">
-        {@render sectionTitle('listening-clock', 'Listening clock')}
-        <ListeningClock
-          clock={stats.clock}
-          weekdays={stats.weekdays}
-          peakHour={stats.facts.peakHour}
-        />
-      </section>
+        {#if stats.topAlbums.length > 0}
+          <section aria-labelledby="listening-albums">
+            {@render sectionTitle('listening-albums', 'Top albums')}
+            <ol
+              data-scroll-x=""
+              class="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-4 overflow-x-auto overflow-y-hidden px-4 pb-1 md:-mx-7 md:scroll-px-7 md:px-7"
+            >
+              {#each stats.topAlbums as album, i (`${album.album}\u0000${album.albumArtist ?? ''}`)}
+                {@const href = albumHref(album.songId)}
+                <li class="w-[136px] shrink-0 snap-start md:w-[152px]">
+                  {#if href}
+                    <a
+                      {href}
+                      class="focus-visible:ring-ring flex flex-col gap-2 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden"
+                    >
+                      {@render albumTile(album, i)}
+                    </a>
+                  {:else}
+                    <div class="flex flex-col gap-2">{@render albumTile(album, i)}</div>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          </section>
+        {/if}
 
-      <section aria-labelledby="listening-activity">
-        {@render sectionTitle('listening-activity', 'Activity')}
-        <ListeningActivity {buckets} unit={bucketUnit} />
-      </section>
-
-      {#if facts.length > 0}
-        <section aria-labelledby="listening-facts">
-          {@render sectionTitle('listening-facts', 'Fun facts')}
-          <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {#each facts as fact (fact.label)}
-              <div class="bg-secondary flex min-w-0 flex-col gap-0.5 rounded-xl px-4 py-3.5">
-                <dt class="text-footnote text-muted-foreground">{fact.label}</dt>
-                <dd class="text-title-2 truncate">{fact.value}</dd>
-                {#if fact.detail}
-                  <dd class="text-footnote text-muted-foreground">{fact.detail}</dd>
-                {/if}
-              </div>
-            {/each}
-          </dl>
-        </section>
-      {/if}
-
-      {#if recentGroups.length > 0}
-        <section aria-labelledby="listening-recent">
-          {@render sectionTitle('listening-recent', 'Recent streams')}
-          <div class="flex flex-col gap-4">
-            {#each recentGroups as group (group.key)}
-              <div>
-                <h3 class="text-footnote text-muted-foreground mb-1 px-1 font-semibold">
-                  {group.label}
-                </h3>
-                <ul class="flex flex-col">
-                  {#each group.items as item, i (`${item.songId}-${item.playedAtUtc}-${i}`)}
-                    <li>
+        {#if skips}
+          <section aria-labelledby="listening-skips">
+            {@render sectionTitle('listening-skips', 'Skipped')}
+            <p class="text-subheadline text-muted-foreground -mt-2 mb-3 md:text-sm">
+              You pressed Next {skips.total.toLocaleString()}
+              {skips.total === 1 ? 'time' : 'times'} in {loadedRangeInfo.long}. A song that plays to
+              its end is not counted.
+            </p>
+            {#if skips.topTracks.length > 0}
+              <ol class="flex flex-col">
+                {#each skips.topTracks as track, i (track.songId)}
+                  <li class="flex items-center gap-2">
+                    <span
+                      class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
+                      >{i + 1}</span
+                    >
+                    <div class="min-w-0 flex-1">
                       {@render trackRow(
-                        item.songId,
-                        item.title,
-                        [item.artist, item.album].filter(Boolean).join(' • '),
-                        formatRelativeTime(item.playedAtUtc),
-                        () => playFrom(recentIds, recentIds.indexOf(item.songId))
+                        track.songId,
+                        track.title,
+                        skippedTrackLine(track),
+                        skipsLabel(track.skips, track.plays),
+                        () => playFrom(skippedIds, i)
                       )}
-                    </li>
-                  {/each}
-                </ul>
-              </div>
-            {/each}
-          </div>
+                    </div>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+            {#if skips.topArtists.length > 0}
+              <h3 class="text-footnote text-muted-foreground mt-4 mb-2 px-1 font-semibold">
+                Most skipped artists
+              </h3>
+              <ul class="flex flex-wrap gap-2">
+                {#each skips.topArtists as artist (artist.name)}
+                  <li
+                    class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
+                  >
+                    <span>{artist.name}</span>
+                    <span class="text-muted-foreground tabular-nums"
+                      >{skipsLabel(artist.skips, artist.plays)}</span
+                    >
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+        {/if}
+
+        <section aria-labelledby="listening-clock">
+          {@render sectionTitle('listening-clock', 'Listening clock')}
+          <ListeningClock
+            clock={stats.clock}
+            weekdays={stats.weekdays}
+            peakHour={stats.facts.peakHour}
+          />
         </section>
+
+        <section aria-labelledby="listening-activity">
+          {@render sectionTitle('listening-activity', 'Activity')}
+          <ListeningActivity {buckets} unit={bucketUnit} />
+        </section>
+
+        {#if facts.length > 0}
+          <section aria-labelledby="listening-facts">
+            {@render sectionTitle('listening-facts', 'Fun facts')}
+            <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {#each facts as fact (fact.label)}
+                <div class="bg-secondary flex min-w-0 flex-col gap-0.5 rounded-xl px-4 py-3.5">
+                  <dt class="text-footnote text-muted-foreground">{fact.label}</dt>
+                  <dd class="text-title-2 truncate">{fact.value}</dd>
+                  {#if fact.detail}
+                    <dd class="text-footnote text-muted-foreground">{fact.detail}</dd>
+                  {/if}
+                </div>
+              {/each}
+            </dl>
+          </section>
+        {/if}
+
+        {#if recentGroups.length > 0}
+          <section aria-labelledby="listening-recent">
+            {@render sectionTitle('listening-recent', 'Recent streams')}
+            <div class="flex flex-col gap-4">
+              {#each recentGroups as group (group.key)}
+                <div>
+                  <h3 class="text-footnote text-muted-foreground mb-1 px-1 font-semibold">
+                    {group.label}
+                  </h3>
+                  <ul class="flex flex-col">
+                    {#each group.items as item, i (`${item.songId}-${item.playedAtUtc}-${i}`)}
+                      <li>
+                        {@render trackRow(
+                          item.songId,
+                          item.title,
+                          [item.artist, item.album].filter(Boolean).join(' • '),
+                          formatRelativeTime(item.playedAtUtc),
+                          () => playFrom(recentIds, recentIds.indexOf(item.songId))
+                        )}
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/each}
+            </div>
+          </section>
+        {/if}
       {/if}
     {/if}
   </div>

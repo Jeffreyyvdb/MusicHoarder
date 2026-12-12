@@ -21,6 +21,6 @@
   color={color === null ? undefined : color}
   stroke={stroke === null ? undefined : stroke}
   aria-label={ariaLabel}
-  class={cn('size-4 animate-spin', className)}
+  class={cn('size-4 animate-spin motion-reduce:animate-none motion-reduce:opacity-65', className)}
   {...restProps}
 />

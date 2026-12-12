@@ -9,7 +9,7 @@ vi.mock('$app/state', () => ({
   page: { data: {} }
 }));
 
-vi.mock('#lib/components/v2/AccountPanel.svelte', () => ({
+vi.mock('#lib/components/v2/AccountAvatar.svelte', () => ({
   avatar: createRawSnippet(() => ({ render: () => '<span></span>' }))
 }));
 
@@ -259,14 +259,18 @@ describe('Settings forms ARIA wiring', () => {
     expect(src).toContain('clearGrantErrors(friend.id)');
   });
 
-  it('wires SettingsV2 Spotify, account name, and passkey inputs to section StatusLine IDs', () => {
-    const src = readFileSync(resolve(HERE, '../v2/SettingsV2.svelte'), 'utf8');
-    expect(src).toContain("saveResult && !saveResult.success ? 'spotify-save-error' : undefined");
-    expect(src).toContain("spotifyError ? 'spotify-error' : undefined");
-    expect(src).toContain('<StatusLine id="account-name-error" tone="error">');
-    expect(src).toContain('<StatusLine id="passkey-name-error" tone="error">');
-    expect(src).toContain('oninput={() => (nameError = null)}');
-    expect(src).toContain('oninput={() => (passkeyError = null)}');
+  it('wires Settings Spotify, account name, and passkey inputs to section StatusLine IDs', () => {
+    const sourcesSrc = readFileSync(resolve(HERE, 'SourcesSection.svelte'), 'utf8');
+    expect(sourcesSrc).toContain(
+      "saveResult && !saveResult.success ? 'spotify-save-error' : undefined"
+    );
+    expect(sourcesSrc).toContain("spotifyError ? 'spotify-error' : undefined");
+
+    const accountSrc = readFileSync(resolve(HERE, 'AccountSection.svelte'), 'utf8');
+    expect(accountSrc).toContain('<StatusLine id="account-name-error" tone="error">');
+    expect(accountSrc).toContain('<StatusLine id="passkey-name-error" tone="error">');
+    expect(accountSrc).toContain('oninput={() => (nameError = null)}');
+    expect(accountSrc).toContain('oninput={() => (passkeyError = null)}');
   });
 
   it('renders Configure links in ProviderModulesPanel for admins and omits them for non-admins', () => {

@@ -12,9 +12,12 @@ import type { PlayerSong } from './player.svelte';
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock('#lib/api-client.ts', () => ({
-  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   fetchRadio: vi.fn(async () => []),
-  reportSongPlayed: vi.fn(async () => {}),
+  reportSongPlayed: vi.fn(async () => {})
+}));
+vi.mock('#lib/media-urls.ts', () => ({
+  artistOfSong: vi.fn(() => ''),
+  coverThumbUrl: (url: string | null | undefined) => url ?? null,
   toPlayerSong: vi.fn()
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({

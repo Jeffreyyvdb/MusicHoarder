@@ -78,9 +78,10 @@ public sealed class ArtistDuplicateService(
 {
     /// <summary>
     /// Every song column <see cref="Detect"/> reads: the three places a row names an artist and the
-    /// MusicBrainz ids that travel with them. Nothing else is loaded for detection — so a property
-    /// read there (or in a helper it shares with merge and split, which load whole rows) that is
-    /// not in this list is always blank.
+    /// MusicBrainz ids that travel with them. Nothing else is loaded for detection — and merge and
+    /// split also scan with <see cref="ScanColumns"/> (these columns plus <see cref="SongMetadata.Id"/>)
+    /// before loading tracked rows only for matches — so a property read there or in a shared helper
+    /// that is not in this list is always blank.
     /// </summary>
     internal static readonly SongColumnSet DetectColumns = new(
         nameof(SongMetadata.Artist),
@@ -88,6 +89,12 @@ public sealed class ArtistDuplicateService(
         nameof(SongMetadata.Artists),
         nameof(SongMetadata.ArtistMusicBrainzIds),
         nameof(SongMetadata.AlbumArtistMusicBrainzId));
+
+    /// <summary>
+    /// Columns loaded untracked in phase 1 of <see cref="MergeAsync"/> and
+    /// <see cref="SplitCreditAsync"/> to build credit evidence and identify matching song ids.
+    /// </summary>
+    internal static readonly SongColumnSet ScanColumns = DetectColumns.With(nameof(SongMetadata.Id));
 
     public async Task<ArtistDuplicateReport> DetectAsync(Guid ownerUserId, CancellationToken ct = default)
     {
@@ -365,8 +372,8 @@ public sealed class ArtistDuplicateService(
         if (ArtistCreditEvidence.IsPlaceholderName(canonical))
             throw new ArgumentException($"'{canonical}' is a placeholder, not an artist.", nameof(canonicalName));
 
-        var songs = await QueryEligible(ownerUserId).ToListAsync(ct);
-        var credits = ArtistCreditEvidence.Build(songs, CollectNameStats(songs).Keys);
+        var scanned = await QueryEligible(ownerUserId).WithOnly(db, ScanColumns).ToListAsync(ct);
+        var credits = ArtistCreditEvidence.Build(scanned, CollectNameStats(scanned).Keys);
 
         // Merging onto a collab credit would rewrite the lead's own rows to it ("Hef" → "Hef met
         // Jayh"): bug 3 run backwards. A combined credit is split, never merged onto.
@@ -401,7 +408,26 @@ public sealed class ArtistDuplicateService(
         // variants' ids. Leaving them behind is what made the last merge self-perpetuating: the
         // canonical name ended up holding every variant's MusicBrainz id, and the next detect run
         // proposed the very same merge again.
-        var canonicalMbid = ResolveCanonicalMbid(songs, canonicalKey);
+        var canonicalMbid = ResolveCanonicalMbid(scanned, canonicalKey);
+
+        var matchedIds = new List<int>();
+        foreach (var song in scanned)
+        {
+            var discrete = ArtistCreditEvidence.DiscreteArtists(song);
+            if (MatchesWholeField(song.Artist, matchKeys, canonical, discrete)
+                || MatchesWholeField(song.AlbumArtist, matchKeys, canonical, discrete)
+                || MapArtistsList(song, matchKeys, canonical, canonicalMbid).Artists is not null)
+            {
+                matchedIds.Add(song.Id);
+            }
+        }
+
+        // Phase 2: load tracked entities only for matching songs so non-matching rows stay untracked.
+        // Re-applying QueryEligible and re-evaluating changes on fresh rows safely handles any song
+        // concurrently soft-deleted or modified between phases.
+        var songs = matchedIds.Count > 0
+            ? await QueryEligible(ownerUserId).Where(s => matchedIds.Contains(s.Id)).ToListAsync(ct)
+            : [];
 
         var now = DateTime.UtcNow;
         var updated = 0;
@@ -506,8 +532,8 @@ public sealed class ArtistDuplicateService(
         // Every row, not only blank-Artists ones: the album-artist fix applies to rows that already
         // have a discrete list, and the rest of the library is the evidence that "+"/"and"/"met"
         // join two artists here rather than belong to one name.
-        var songs = await QueryEligible(ownerUserId).ToListAsync(ct);
-        var credits = ArtistCreditEvidence.Build(songs, CollectNameStats(songs).Keys);
+        var scanned = await QueryEligible(ownerUserId).WithOnly(db, ScanColumns).ToListAsync(ct);
+        var credits = ArtistCreditEvidence.Build(scanned, CollectNameStats(scanned).Keys);
         if (!credits.CanSplit(credit))
         {
             throw new ArgumentException(
@@ -517,7 +543,17 @@ public sealed class ArtistDuplicateService(
                 nameof(creditName));
         }
 
-        var plan = credits.PlanSplit(credit, songs);
+        var scannedPlan = credits.PlanSplit(credit, scanned);
+        if (scannedPlan.Count == 0)
+            return new ArtistSplitCreditResult(0, 0);
+
+        // Phase 2: load tracked entities only for matching songs and re-plan against fresh rows so
+        // concurrent soft-deletes or updates between phases cannot write stale audit values.
+        var matchedIds = scannedPlan.Select(e => e.Song.Id).ToList();
+        var trackedSongs = await QueryEligible(ownerUserId)
+            .Where(s => matchedIds.Contains(s.Id))
+            .ToListAsync(ct);
+        var plan = credits.PlanSplit(credit, trackedSongs);
 
         // One stamp for the whole call: (Source, CreatedAtUtc) IS the batch the dedup history lists
         // and reverts, and SongFieldReverter both applies and restores each field, so a revert puts

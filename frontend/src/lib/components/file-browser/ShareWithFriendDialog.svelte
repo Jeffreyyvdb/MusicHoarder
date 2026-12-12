@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { Loader2, UserRoundPlus } from '@lucide/svelte';
+  import { UserRoundPlus } from '@lucide/svelte';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { toast } from 'svelte-sonner';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
+  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     createFriendGrant,
     listFriends,
@@ -81,19 +83,55 @@
     return friend.grants.some((g) => g.scope === 'Library');
   }
 
+  let announcedEmpty = false;
+  $effect(() => {
+    const isEmpty =
+      open &&
+      !friendsResource.isError &&
+      !friendsResource.isRetrying &&
+      !friendsResource.isLoading &&
+      !friendsResource.isIdle &&
+      friends.length === 0;
+    if (isEmpty && !announcedEmpty) {
+      liveAnnouncer.announce("You haven't invited anyone yet.", {
+        politeness: 'polite',
+        channel: 'share-friends-empty'
+      });
+    }
+    announcedEmpty = isEmpty;
+  });
+
   async function toggle(friend: FriendView) {
     if (busyId) return;
+    const friendLabel = friend.displayName ?? friend.email;
+    const existing = albumGrantOf(friend);
     busyId = friend.id;
+    liveAnnouncer.announce(
+      existing
+        ? `Removing ${album} share for ${friendLabel}…`
+        : `Sharing ${album} with ${friendLabel}…`,
+      { politeness: 'polite', channel: 'share-friends-save' }
+    );
     try {
-      const existing = albumGrantOf(friend);
       if (existing) {
         await revokeFriendGrant(friend.id, existing.id);
       } else {
         await createFriendGrant(friend.id, { scope: 'album', artist, album });
       }
       friendsResource.setData((await listFriends()).filter((f) => !f.isDisabled));
+      liveAnnouncer.announce(
+        existing
+          ? `Stopped sharing ${album} with ${friendLabel}.`
+          : `Shared ${album} with ${friendLabel}.`,
+        { politeness: 'polite', channel: 'share-friends-save' }
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update that share.');
+      const message = err instanceof Error ? err.message : 'Could not update that share.';
+      liveAnnouncer.announce(message, {
+        politeness: 'assertive',
+        channel: 'share-friends-save-error'
+      });
+      toast.error(message);
     } finally {
       busyId = null;
     }
@@ -119,15 +157,24 @@
       title="Couldn't load your friends"
       detail="MusicHoarder couldn't reach the server. Try again in a moment."
       retrying={friendsResource.isRetrying}
+      announceChannel="share-friends-error"
       onRetry={() => void friendsResource.retry()}
     />
   {:else if friendsResource.isLoading || friendsResource.isIdle}
-    <div class="flex items-center justify-center py-8">
-      <Loader2 class="text-muted-foreground size-5 animate-spin" aria-label="Loading" />
-    </div>
+    <SheetStatusNotice
+      kind="loading"
+      message="Loading friends…"
+      srOnlyMessage
+      spinnerClass="size-5"
+      announce={open}
+      announceChannel="share-friends-loading"
+      class="py-8"
+    />
   {:else if friends.length === 0}
     <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
-      <p class="text-body text-muted-foreground md:text-sm">You haven't invited anyone yet.</p>
+      <p role="status" aria-live="off" class="text-body text-muted-foreground md:text-sm">
+        You haven't invited anyone yet.
+      </p>
       <Button
         variant="gray"
         size="pill"
@@ -153,27 +200,19 @@
         {@const covered = hasLibraryGrant(friend)}
         {@const viaArtist = !covered && Boolean(artistGrantOf(friend))}
         {@const shared = Boolean(albumGrantOf(friend))}
-        <GroupedList.Row
+        <SwitchRow
           label={friend.displayName ?? friend.email}
           sublabel={covered
             ? 'Already has your entire library'
             : viaArtist
               ? 'Already has this artist'
               : undefined}
-        >
-          {#snippet trailing()}
-            {#if busyId === friend.id}
-              <Loader2 class="text-muted-foreground size-5 animate-spin" aria-label="Saving" />
-            {:else}
-              <Switch
-                checked={covered || viaArtist || shared}
-                disabled={covered || viaArtist}
-                aria-label={`Share ${album} with ${friend.displayName ?? friend.email}`}
-                onCheckedChange={() => toggle(friend)}
-              />
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
+          checked={covered || viaArtist || shared}
+          disabled={covered || viaArtist}
+          busy={busyId === friend.id}
+          ariaLabel={`Share ${album} with ${friend.displayName ?? friend.email}`}
+          onCheckedChange={() => toggle(friend)}
+        />
       {/each}
     </GroupedList.Section>
   {/if}

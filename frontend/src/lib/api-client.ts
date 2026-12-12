@@ -6,15 +6,28 @@ import {
   type AssertionMode,
   type PasskeySignalInfo
 } from '#lib/webauthn-client.ts';
-import { formatOf } from '#lib/audio-formats.ts';
 import type {
   BackgroundJobDetail,
   BackgroundJobId,
   BackgroundWorkSummary
 } from '#lib/background-work/types.ts';
+import {
+  catalogFullUrl,
+  coverThumbUrl,
+  coverUrlForSong,
+  coverVersionOf,
+  getCoverVersion,
+  getSongCoverUrl,
+  getSongStreamUrl,
+  getSongVideoStreamUrl,
+  isOwnCoverUrl,
+  resetCoverVersions,
+  setCoverVersions,
+  toPlayerSong
+} from '#lib/media-urls.ts';
+import { fetchChatShareContext } from '#lib/share-client.ts';
 import { API_PREFIX, LIBRARY_ALBUMS_PATH, LIBRARY_SONGS_PATH } from '#lib/library-requests.ts';
 import { isRefusal } from '#lib/refusal.ts';
-import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
   parseCommandEvent,
@@ -32,6 +45,18 @@ import {
   type PlaybackStateReport,
   type PlaybackStateResponse
 } from '#lib/playback-sync/wire.ts';
+
+export {
+  catalogFullUrl,
+  coverThumbUrl,
+  coverUrlForSong,
+  fetchChatShareContext,
+  getSongCoverUrl,
+  getSongStreamUrl,
+  getSongVideoStreamUrl,
+  isOwnCoverUrl,
+  toPlayerSong
+};
 
 export interface ApiStats {
   tracks?: {
@@ -485,8 +510,30 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
     'Your account does not have access to that. Ask an administrator to enable it.',
   admin_required: 'Only an administrator can do that.',
   unauthenticated: 'Please sign in to continue.',
-  rate_limited: 'Too many requests. Please wait a moment and try again.'
+  rate_limited: 'Too many requests. Please wait a moment and try again.',
+  // People invites and capability management (FriendsEndpoints).
+  email_required: 'Enter a valid email address.',
+  email_is_owner_or_demo:
+    'That email belongs to the server owner or demo account and cannot be invited.',
+  frontend_base_url_not_configured:
+    'The server does not have a public web address configured for invite links.',
+  invite_state_changed:
+    'This invite was already accepted, revoked, or replaced. Refresh and try again.',
+  send_failed: 'Could not send the email. Check your email configuration and try again.',
+  last_admin: 'Someone has to stay an administrator.',
+  cannot_change_own_capabilities: 'You cannot change your own access.',
+  cannot_promote_disabled_account: 'A removed account cannot be made an administrator.',
+  unknown_capability: 'That permission is not recognized by this server.',
+  invalid_scope: 'Choose a valid share scope.',
+  artist_required: 'Enter the artist name.',
+  album_required: 'Enter the album title.'
 };
+
+/** Look up the plain-language user message for a known API error code, if one is cataloged. */
+export function knownErrorMessage(code: string | null | undefined): string | null {
+  if (!code || !Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) return null;
+  return KNOWN_ERROR_MESSAGES[code];
+}
 
 function statusFallbackMessage(status: number): string {
   switch (status) {
@@ -935,23 +982,135 @@ export function sortAlbums(albums: AlbumSummary[], key: AlbumSortKey): AlbumSumm
 // exactly what calling the key function from the comparator gave, just without redoing the work.
 
 /**
+ * Shared 32-bit Murmur3-finalized djb2 hash used by {@link seededOrder} and
+ * {@link topKSeededOrder}.
+ */
+function seededHash(s: string): number {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
  * A seeded "random" order that stays stable across silent background refetches and back
  * navigations: hashing the seed before each item's key and running a 32-bit Murmur3 finalizer
  * ensures consecutive seeds (such as adjacent calendar days) and prefix-sharing keys produce
  * independent shuffles while staying deterministic for the same seed.
  */
 export function seededOrder<T>(items: readonly T[], keyOf: (item: T) => string, seed: string): T[] {
-  const hash = (s: string): number => {
-    let h = 5381;
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-    return (h ^ (h >>> 16)) >>> 0;
-  };
   return items
-    .map((item) => ({ item, k: hash(`${seed}\0${keyOf(item)}`) }))
+    .map((item) => ({ item, k: seededHash(`${seed}\0${keyOf(item)}`) }))
     .sort((a, b) => a.k - b.k)
     .map((d) => d.item);
+}
+
+/**
+ * Bounded top-K equivalent of `seededOrder(items, keyOf, seed).slice(0, limit)`.
+ * Preserves exact hash order and stable tie-breaking (earlier input index wins) in O(N) average
+ * time without allocating or sorting the full array.
+ */
+export function topKSeededOrder<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  seed: string,
+  limit: number
+): T[] {
+  if (limit <= 0 || items.length === 0) return [];
+  const top: { item: T; k: number }[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const k = seededHash(`${seed}\0${keyOf(item)}`);
+    if (top.length === limit && k >= top[limit - 1].k) continue;
+    let pos = top.length;
+    while (pos > 0 && k < top[pos - 1].k) pos--;
+    if (top.length < limit) {
+      top.splice(pos, 0, { item, k });
+    } else {
+      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = { item, k };
+    }
+  }
+  return top.map((d) => d.item);
+}
+
+/**
+ * Bounded top-K equivalent of `sortAlbumsByRecency(albums.filter(predicate)).slice(0, limit)`.
+ * Preserves exact `addedAtUtc` descending order, artist-then-title tie-breaking, and input-order
+ * stability without sorting the entire album list.
+ */
+export function topAlbumsByRecency(
+  albums: readonly AlbumSummary[],
+  limit: number,
+  predicate?: (album: AlbumSummary) => boolean
+): AlbumSummary[] {
+  if (limit <= 0 || albums.length === 0) return [];
+  const top: { album: AlbumSummary; added: number }[] = [];
+  const compare = (
+    a: { album: AlbumSummary; added: number },
+    b: { album: AlbumSummary; added: number }
+  ): number => b.added - a.added || byArtistThenTitle(a.album, b.album);
+
+  for (let i = 0; i < albums.length; i++) {
+    const album = albums[i];
+    if (predicate && !predicate(album)) continue;
+    const added = album.addedAtUtc ? Date.parse(album.addedAtUtc) : 0;
+    if (top.length === limit) {
+      const worst = top[limit - 1];
+      if (added < worst.added) continue;
+      if (added === worst.added && byArtistThenTitle(album, worst.album) >= 0) continue;
+      if (Number.isNaN(added) && compare({ album, added }, worst) >= 0) continue;
+    }
+    const entry = { album, added };
+    let pos = top.length;
+    while (pos > 0 && compare(entry, top[pos - 1]) < 0) pos--;
+    if (top.length < limit) {
+      top.splice(pos, 0, entry);
+    } else {
+      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = entry;
+    }
+  }
+  return top.map((d) => d.album);
+}
+
+type SongLikedAtReader = (song: ApiSong) => string | null | undefined;
+
+/**
+ * Server-fetched liked timestamp reader for building base shelf indexes before live
+ * `likeOverrides` are layered on top.
+ */
+export const baseSongLikedAt: SongLikedAtReader = (song) => song.likedAtUtc;
+
+/**
+ * Bounded top-K equivalent of
+ * `sortSongsByRecentlyLiked(songs.filter((s) => Boolean(likedAtOf(s))), likedAtOf).slice(0, limit)`.
+ * Preserves exact descending timestamp order and input-order stability on ties.
+ */
+export function topSongsByRecentlyLiked(
+  songs: readonly ApiSong[],
+  limit: number,
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): ApiSong[] {
+  if (limit <= 0 || songs.length === 0) return [];
+  const top: { song: ApiSong; at: number }[] = [];
+  for (let i = 0; i < songs.length; i++) {
+    const song = songs[i];
+    const likedAt = likedAtOf(song);
+    if (!likedAt) continue;
+    const at = Date.parse(likedAt);
+    if (top.length === limit && !(at > top[limit - 1].at)) continue;
+    let pos = top.length;
+    while (pos > 0 && at > top[pos - 1].at) pos--;
+    if (top.length < limit) {
+      top.splice(pos, 0, { song, at });
+    } else {
+      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
+      top[pos] = { song, at };
+    }
+  }
+  return top.map((d) => d.song);
 }
 
 /** Most recent `lastPlayedAtUtc` across an album's songs, epoch ms (0 = never played). */
@@ -2800,10 +2959,6 @@ export async function translateSongLyrics(songId: number): Promise<TranslateLyri
   );
 }
 
-export function getSongStreamUrl(songId: number): string {
-  return `${API_PREFIX}/songs/${songId}/stream`;
-}
-
 // ── Music videos (muted clip behind the full-screen player, slaved to the audio clock) ─────
 
 export interface SongVideoInfo {
@@ -2874,10 +3029,6 @@ export async function getSongVideoInfoUntilSettled(
       if (opts.signal.aborted) throw err;
     }
   }
-}
-
-export function getSongVideoStreamUrl(songId: number): string {
-  return `${API_PREFIX}/songs/${songId}/video/stream`;
 }
 
 /**
@@ -3010,27 +3161,6 @@ export async function deleteSongVideo(songId: number): Promise<void> {
 }
 
 /**
- * Proxy URL for a track's album artwork. The endpoint 404s when the track has no art. Pass `size`
- * (CSS px) to get a small cached WebP thumbnail instead of the full-resolution original — the backend
- * clamps to its nearest size bucket. Omit `size` for the original (downloads / full-screen).
- */
-export function getSongCoverUrl(songId: number, size?: number, version?: string | null): string {
-  const base = `${API_PREFIX}/songs/${songId}/cover`;
-  const params = new URLSearchParams();
-  if (size) params.set('size', String(Math.round(size)));
-  // The cover's content version: when present, the API answers with an immutable Cache-Control,
-  // so a changed cover (new version) is a new URL and never a stale cached one.
-  if (version) params.set('v', version);
-  const qs = params.size > 0 ? `?${params.toString()}` : '';
-  return `${base}${qs}`;
-}
-
-/** Marks our cover-endpoint URLs so {@link coverThumbUrl} only appends a size to those. */
-function isOwnCoverUrl(url: string): boolean {
-  return url.startsWith(`${API_PREFIX}/songs/`) && url.includes('/cover');
-}
-
-/**
  * Artist portrait endpoint: redirects to a verified Spotify/Deezer portrait (cached server-side by
  * normalized name) or 404s — callers fall back to an album cover / initials tile on error.
  */
@@ -3104,26 +3234,6 @@ export async function fetchArtistImages(
     })
   );
   return map;
-}
-
-/**
- * Appends a `?size=` thumbnail request to a cover URL **only** when it points at our own cover
- * endpoint; external URLs (e.g. a Spotify CDN image) are returned unchanged.
- */
-export function coverThumbUrl(url: string | null | undefined, size: number): string | null {
-  if (!url) return null;
-  if (!isOwnCoverUrl(url)) return url;
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}size=${Math.round(size)}`;
-}
-
-/**
- * Cover URL for a song: an explicit {@link ApiSong.albumArt} (Spotify pages), else the lazy
- * cover endpoint when the backend flagged {@link ApiSong.hasCoverArt}, else null (initials tile).
- */
-export function coverUrlForSong(song: ApiSong): string | null {
-  if (song.albumArt) return song.albumArt;
-  return song.hasCoverArt ? getSongCoverUrl(song.id, undefined, coverVersionOf(song)) : null;
 }
 
 // ── One cover per album folder, for track rows ───────────────────────────────
@@ -3217,27 +3327,19 @@ export function electFolderCovers(songs: readonly ApiSong[]): Map<number, number
  */
 let folderCoverIds: ReadonlyMap<number, number> = new Map();
 
-/** Cover version token per song id, from the last songs list — used when a row borrows another track's cover URL. */
-let coverVersionById: ReadonlyMap<number, string> = new Map();
-
-/** The row's own cover version, falling back to the id-keyed map (shared rows carry the field; older lists may not). */
-function coverVersionOf(song: ApiSong): string | null | undefined {
-  return song.coverVersion ?? coverVersionById.get(song.id);
-}
-
 function rememberFolderCovers(songs: readonly ApiSong[]): void {
   folderCoverIds = electFolderCovers(songs);
   const versions = new Map<number, string>();
   for (const song of songs) {
     if (song.coverVersion) versions.set(song.id, song.coverVersion);
   }
-  coverVersionById = versions;
+  setCoverVersions(versions);
 }
 
 /** Forget the shared row covers. Called from sign-out alongside the other client-side resets. */
 export function resetFolderCovers(): void {
   folderCoverIds = new Map();
-  coverVersionById = new Map();
+  resetCoverVersions();
 }
 
 /**
@@ -3253,7 +3355,7 @@ export function rowCoverUrlForSong(song: ApiSong): string | null {
   if (song.albumArt) return song.albumArt;
   if (!song.hasCoverArt) return null;
   const standInId = folderCoverIds.get(song.id) ?? song.id;
-  return getSongCoverUrl(standInId, undefined, coverVersionById.get(standInId));
+  return getSongCoverUrl(standInId, undefined, getCoverVersion(standInId));
 }
 
 /**
@@ -3265,23 +3367,6 @@ export function rowCoverUrlForSong(song: ApiSong): string | null {
 export function rowCoverFallbackForSong(song: ApiSong): string | null {
   if (song.albumArt || !song.hasCoverArt || !folderCoverIds.has(song.id)) return null;
   return getSongCoverUrl(song.id, undefined, coverVersionOf(song));
-}
-
-/**
- * Map an {@link ApiSong} to the minimal {@link PlayerSong} the audio store
- * needs, applying the same title/artist fallbacks used across the play call
- * sites. `fallbackArtist` is typically the owning album's artist.
- */
-export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong {
-  return {
-    id: song.id,
-    title: (song.title ?? song.fileName).trim() || song.fileName,
-    artist: (song.artist ?? fallbackArtist).trim() || fallbackArtist,
-    streamUrl: getSongStreamUrl(song.id),
-    coverUrl: coverUrlForSong(song),
-    album: song.album ?? null,
-    format: formatOf(song.extension)
-  };
 }
 
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
@@ -3527,19 +3612,6 @@ export async function markChatRead(conversationId: string): Promise<void> {
   });
 }
 
-/** The conversation a share link you opened was put in, and who shared it; null when there is none. */
-export async function fetchChatShareContext(
-  token: string
-): Promise<{ conversationId: string; ownerName: string } | null> {
-  try {
-    return await requestJson<{ conversationId: string; ownerName: string }>(
-      `/api/chat/share-links/${encodeURIComponent(token)}`
-    );
-  } catch {
-    return null;
-  }
-}
-
 /** The chat stream (server-sent events), through the same-origin proxy. */
 export const CHAT_STREAM_URL = `${API_PREFIX}/api/chat/stream`;
 
@@ -3689,6 +3761,7 @@ export interface FriendInviteView {
   expiresAtUtc: string;
   emailSent?: boolean;
   emailInLogs?: boolean;
+  emailSendFailed?: boolean;
 }
 
 export interface FriendGrantView {
@@ -4518,10 +4591,6 @@ export function catalogPreviewUrl(deezerId: string): string {
 }
 
 /** An `<audio>` source: the whole song. Only after {@link resolveCatalogFullSong} succeeded. */
-export function catalogFullUrl(deezerId: string): string {
-  return `${API_PREFIX}/api/catalog/full/${encodeURIComponent(deezerId)}`;
-}
-
 /** Finds the YouTube audio for a catalog track (about 4 s cold, instant once warm). */
 export async function resolveCatalogFullSong(deezerId: string): Promise<CatalogFullSong> {
   return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`);

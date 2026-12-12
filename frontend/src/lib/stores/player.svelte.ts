@@ -1,15 +1,8 @@
 import { untrack } from 'svelte';
 import { browser } from '$app/env';
 import { toast } from 'svelte-sonner';
-import {
-  ApiError,
-  coverThumbUrl,
-  fetchRadio,
-  reportSongPlayed,
-  resolveCatalogFullSong,
-  toPlayerSong,
-  type ApiSong
-} from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api-client.ts';
+import { artistOfSong, coverThumbUrl, toPlayerSong } from '#lib/media-urls.ts';
 import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import {
@@ -57,8 +50,6 @@ import {
   type SkipPress,
   type SkipSource
 } from '#lib/skip-outbox.ts';
-import { songsStore } from '#lib/stores/songs.svelte.ts';
-import { artistOf } from '#lib/track-list-view.svelte.ts';
 import type { PlaybackStatus } from '#lib/playback-status.ts';
 import {
   appliesTo,
@@ -69,6 +60,40 @@ import {
 } from '#lib/wake-guard.ts';
 
 export type { PlaybackStatus };
+
+type PlayerApiClient = Pick<
+  typeof import('#lib/api-client.ts'),
+  'ApiError' | 'fetchRadio' | 'reportSongPlayed' | 'resolveCatalogFullSong'
+>;
+type PlayerSongsStore = (typeof import('#lib/stores/songs.svelte.ts'))['songsStore'];
+
+let cachedPlayerApi: PlayerApiClient | null = null;
+let playerApiPromise: Promise<PlayerApiClient> | null = null;
+let cachedSongsStore: PlayerSongsStore | null = null;
+let songsStorePromise: Promise<PlayerSongsStore> | null = null;
+
+function loadPlayerApi(): Promise<PlayerApiClient> {
+  if (cachedPlayerApi) return Promise.resolve(cachedPlayerApi);
+  playerApiPromise ??= import('#lib/api-client.ts').then((mod) => {
+    cachedPlayerApi = mod;
+    return mod;
+  });
+  return playerApiPromise;
+}
+
+function loadSongsStore(): Promise<PlayerSongsStore> {
+  if (cachedSongsStore) return Promise.resolve(cachedSongsStore);
+  songsStorePromise ??= import('#lib/stores/songs.svelte.ts').then((mod) => {
+    cachedSongsStore = mod.songsStore;
+    return mod.songsStore;
+  });
+  return songsStorePromise;
+}
+
+/** Preload the authenticated library/API helpers used by signed-in playback paths. */
+export async function preloadPlayerLibraryDeps(): Promise<void> {
+  await Promise.all([loadPlayerApi(), loadSongsStore()]);
+}
 
 /** How the loaded song replaced the one before: a step forward or back through the queue, or any other change. */
 export type TrackStep = 'next' | 'previous' | 'swap';
@@ -244,6 +269,10 @@ let sync = $state.raw<PlaybackSyncHooks | null>(null);
 /** Plug the account's session in (the app layout), or take it out again (null). */
 export function setPlaybackSync(hooks: PlaybackSyncHooks | null): void {
   sync = hooks;
+  if (hooks) {
+    void loadPlayerApi();
+    void loadSongsStore();
+  }
 }
 
 /** The session being shown instead of the local element, or null in local mode. */
@@ -1175,6 +1204,7 @@ async function loadAndPlay(
 async function catalogPreflight(
   song: PlayerSong & { catalogId: string }
 ): Promise<{ title: string; description?: string } | null> {
+  const { ApiError, resolveCatalogFullSong } = cachedPlayerApi ?? (await loadPlayerApi());
   try {
     await resolveCatalogFullSong(song.catalogId);
     return null;
@@ -1208,11 +1238,22 @@ function warmNextCatalogSong() {
   if (!next || !isCatalogSong(next) || warming !== null) return;
   const id = next.catalogId;
   warming = id;
-  void resolveCatalogFullSong(id)
-    .catch(() => {})
-    .finally(() => {
-      if (warming === id) warming = null;
-    });
+  const run = (api: PlayerApiClient) =>
+    api
+      .resolveCatalogFullSong(id)
+      .catch(() => {})
+      .finally(() => {
+        if (warming === id) warming = null;
+      });
+  if (cachedPlayerApi) {
+    void run(cachedPlayerApi);
+  } else {
+    void loadPlayerApi()
+      .then(run)
+      .catch(() => {
+        if (warming === id) warming = null;
+      });
+  }
 }
 
 /**
@@ -1279,8 +1320,17 @@ function dropPendingLoad() {
  */
 function reportPlay(song: PlayerSong) {
   if (isCatalogSong(song)) return;
-  songsStore.notePlayed(song.id);
-  void reportSongPlayed(song.id).catch(() => {});
+  if (cachedSongsStore && cachedPlayerApi) {
+    cachedSongsStore.notePlayed(song.id);
+    void cachedPlayerApi.reportSongPlayed(song.id).catch(() => {});
+    return;
+  }
+  void Promise.all([loadSongsStore(), loadPlayerApi()])
+    .then(([songsStore, api]) => {
+      songsStore.notePlayed(song.id);
+      return api.reportSongPlayed(song.id);
+    })
+    .catch(() => {});
 }
 
 /**
@@ -1748,8 +1798,10 @@ async function topUpRadio(): Promise<boolean> {
   const seed = radioSeedId;
   radioTopUp = (async () => {
     try {
+      const api = cachedPlayerApi ?? (await loadPlayerApi());
+      const songsStore = cachedSongsStore ?? (await loadSongsStore());
       const heard = librarySongIds(queue);
-      const ids = await fetchRadio(seed, heard.slice(-RADIO_EXCLUDE_CAP), RADIO_BATCH);
+      const ids = await api.fetchRadio(seed, heard.slice(-RADIO_EXCLUDE_CAP), RADIO_BATCH);
       // The user may have picked something else while this was in flight; those ids are for a
       // station nobody is listening to any more.
       if (radioSeedId !== seed) return false;
@@ -1761,7 +1813,7 @@ async function topUpRadio(): Promise<boolean> {
         if (queued.has(id)) continue;
         const row = rows.get(id);
         if (!row) continue; // not in this account's library view — skip rather than guess a URL
-        additions.push(toPlayerSong(row, artistOf(row)));
+        additions.push(toPlayerSong(row, artistOfSong(row)));
         queued.add(id);
       }
 
@@ -1981,6 +2033,14 @@ function toggleMute() {
  */
 function dismissMiniPlayer() {
   miniPlayerDismissed = true;
+}
+
+/**
+ * Restore a dismissed MiniPlayer bar without disturbing playback, queue position,
+ * Media Session state, or cross-device sync.
+ */
+function restoreMiniPlayer() {
+  miniPlayerDismissed = false;
 }
 
 function stop() {
@@ -2345,7 +2405,7 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
     queue.forEach((item, i) => {
       const row = item.standIn ? rows.get(item.id) : undefined;
       if (!item.standIn) next.push(item);
-      else if (row) next.push(toPlayerSong(row, artistOf(row)));
+      else if (row) next.push(toPlayerSong(row, artistOfSong(row)));
       else if (i === queueIndex) next.push(item);
       else if (i < queueIndex) index -= 1;
     });
@@ -2359,7 +2419,7 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
     }
     const loaded = currentSong?.standIn ? rows.get(currentSong.id) : undefined;
     if (loaded) {
-      currentSong = toPlayerSong(loaded, artistOf(loaded));
+      currentSong = toPlayerSong(loaded, artistOfSong(loaded));
       updateMediaMetadata(currentSong);
     }
   });
@@ -2492,6 +2552,8 @@ export const localPlayback = {
  * share token and belong to nobody's library.
  */
 export function initPlayer(userId?: string): void {
+  void loadPlayerApi();
+  void loadSongsStore();
   ensureAudioEl();
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
@@ -2641,6 +2703,7 @@ export const playerStore = {
   toggleMute,
   showAirPlayPicker,
   dismissMiniPlayer,
+  restoreMiniPlayer,
   stop,
   registerPanel
 };

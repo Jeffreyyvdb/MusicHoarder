@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -18,22 +19,30 @@
     isLocalFile,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    seededOrder,
-    sortAlbumsByRecency,
-    sortSongsByRecentlyLiked,
     toPlayerSong,
+    topAlbumsByRecency,
+    topKSeededOrder,
     triggerEnrichmentScan,
-    type AlbumSummary,
     type ApiSong,
-    type GroupSummary,
-    type LibraryPlaylist
+    type GroupSummary
   } from '#lib/api-client.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
-  import { compareLibraryItems } from '#lib/library-feed.ts';
   import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
   import { albumHref } from '#lib/library/last-played.ts';
   import { overviewDailySeed } from '#lib/library/overview-seed.ts';
+  import {
+    applyDiscoverAlbumsOverlay,
+    applyFavoriteTracksOverlay,
+    applyNewToYouAlbumsOverlay,
+    applyRecentPlayablesOverlay,
+    buildDiscoverAlbumsBase,
+    buildFavoriteTracksBase,
+    buildNewToYouAlbumsBase,
+    buildQuickResumeTiles,
+    buildRecentPlayablesBase,
+    buildSongToAlbumKeys
+  } from '#lib/library/overview-shelves.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
@@ -129,6 +138,7 @@
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
 
   const libraryFeed = $derived(libraryFeedStore.feedFor(admin));
+  const libraryFeedBase = $derived(libraryFeedStore.baseFor(admin));
 
   // ── daily deterministic order that stays stable across navigation & refetches ──
   const seed = $derived(overviewDailySeed(user?.id));
@@ -136,59 +146,32 @@
   const SHELF_SIZE = 12;
   const FAVOURITE_ROWS = 4;
   const FAVOURITE_COLUMNS = 3;
+  const FAVOURITE_LIMIT = FAVOURITE_ROWS * FAVOURITE_COLUMNS;
+
+  // ── base shelf indexes (recompute only when structural library data or seed changes) ──
+  const songToAlbumKeys = $derived(buildSongToAlbumKeys(allAlbums));
+  const recentPlayablesBase = $derived(buildRecentPlayablesBase(libraryFeedBase, SHELF_SIZE));
+  const favoriteTracksBase = $derived(buildFavoriteTracksBase(builtSongs, FAVOURITE_LIMIT));
+  const discoverAlbumsBase = $derived(buildDiscoverAlbumsBase(allAlbums, seed));
+  const newToYouAlbumsBase = $derived(buildNewToYouAlbumsBase(allAlbums, seed));
 
   // ── quick-resume grid (6 tiles: 2×3 mobile, 3×2 desktop) ────────────────────
-  type QuickResumeTile =
-    | { kind: 'liked'; id: string; title: string; href: string }
-    | { kind: 'local'; id: string; title: string; href: string; needsReview: number }
-    | { kind: 'playlist'; id: string; title: string; href: string; playlist: LibraryPlaylist }
-    | { kind: 'album'; id: string; title: string; href: string; album: AlbumSummary };
-
-  const recentPlayables = $derived.by(() =>
-    libraryFeed.items
-      .filter(
-        (item): item is Extract<typeof item, { kind: 'album' | 'playlist' }> =>
-          item.kind === 'album' || item.kind === 'playlist'
-      )
-      .sort((a, b) => compareLibraryItems(a, b, 'recents'))
+  const recentPlayables = $derived(
+    applyRecentPlayablesOverlay(
+      recentPlayablesBase,
+      libraryFeedBase,
+      songsStore.playsShown,
+      SHELF_SIZE
+    )
   );
 
-  const quickResumeTiles = $derived.by(() => {
-    const tiles: QuickResumeTile[] = [
-      { kind: 'liked', id: 'qr:liked', title: 'Liked Songs', href: '/tracks?f=mh-liked' }
-    ];
-    if (admin && libraryFeed.localTrackCount > 0) {
-      tiles.push({
-        kind: 'local',
-        id: 'qr:local',
-        title: 'Local Files',
-        href: '/tracks?f=local',
-        needsReview: libraryFeed.localNeedsReviewCount
-      });
-    }
-    const maxTiles = 6;
-    for (const item of recentPlayables) {
-      if (tiles.length >= maxTiles) break;
-      if (item.kind === 'playlist') {
-        tiles.push({
-          kind: 'playlist',
-          id: `qr:${item.id}`,
-          title: item.title,
-          href: item.href,
-          playlist: item.playlist
-        });
-      } else {
-        tiles.push({
-          kind: 'album',
-          id: `qr:${item.id}`,
-          title: item.title,
-          href: item.href,
-          album: item.album
-        });
-      }
-    }
-    return tiles;
-  });
+  const quickResumeTiles = $derived(
+    buildQuickResumeTiles(recentPlayables, {
+      admin,
+      localTrackCount: libraryFeed.localTrackCount,
+      localNeedsReviewCount: libraryFeed.localNeedsReviewCount
+    })
+  );
 
   // ── shelves ─────────────────────────────────────────────────────────────────
   // Wait for playlists on the initial load so prepending recently-played playlists doesn't
@@ -201,48 +184,44 @@
   );
 
   const localAlbums = $derived(
-    admin
-      ? sortAlbumsByRecency(allAlbums.filter((a) => a.songs.some(isLocalFile))).slice(0, SHELF_SIZE)
-      : []
+    admin ? topAlbumsByRecency(allAlbums, SHELF_SIZE, (a) => a.songs.some(isLocalFile)) : []
   );
 
   const favoriteTracks = $derived(
-    sortSongsByRecentlyLiked(
-      builtSongs.filter((s) => Boolean(songsStore.likedAtOf(s))),
-      (s) => songsStore.likedAtOf(s)
-    ).slice(0, FAVOURITE_ROWS * FAVOURITE_COLUMNS)
+    applyFavoriteTracksOverlay(
+      favoriteTracksBase,
+      builtSongs,
+      songsStore.likeOverrides,
+      FAVOURITE_LIMIT
+    )
   );
 
-  const recentAlbums = $derived(sortAlbumsByRecency(allAlbums).slice(0, SHELF_SIZE));
-
-  function neverPlayed(a: AlbumSummary): boolean {
-    return a.songs.every((s) => !songsStore.playStatsOf(s).playCount);
-  }
+  const recentAlbums = $derived(topAlbumsByRecency(allAlbums, SHELF_SIZE));
 
   const discoverAlbums = $derived(
-    seededOrder(allAlbums.filter(neverPlayed), (a) => a.key, `${seed}:discover`).slice(
-      0,
+    applyDiscoverAlbumsOverlay(
+      discoverAlbumsBase,
+      songToAlbumKeys,
+      songsStore.playsShown,
       SHELF_SIZE
     )
   );
 
   const newToYouAlbums = $derived(
-    seededOrder(
-      allAlbums.filter(
-        (a) =>
-          a.songs.some((s) => s.acquisitionIntent === 'AlbumFill' && !songsStore.likedAtOf(s)) &&
-          neverPlayed(a)
-      ),
-      (a) => a.key,
-      `${seed}:new-to-you`
-    ).slice(0, SHELF_SIZE)
+    applyNewToYouAlbumsOverlay(
+      newToYouAlbumsBase,
+      songToAlbumKeys,
+      songsStore.playsShown,
+      songsStore.likeOverrides,
+      SHELF_SIZE
+    )
   );
 
   const randomArtists = $derived(
-    seededOrder(artistGroups, (g) => g.key, `${seed}:artists`).slice(0, SHELF_SIZE)
+    topKSeededOrder(artistGroups, (g) => g.key, `${seed}:artists`, SHELF_SIZE)
   );
   const randomAlbums = $derived(
-    seededOrder(allAlbums, (a) => a.key, `${seed}:shelves`).slice(0, SHELF_SIZE)
+    topKSeededOrder(allAlbums, (a) => a.key, `${seed}:shelves`, SHELF_SIZE)
   );
 
   // Filter visibility helpers
@@ -363,16 +342,17 @@
     <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-7 pt-2 pb-6 md:gap-8 md:pt-4">
       {#if pipelineRunning}
         <div class="px-4 md:px-7">
-          <a
+          <Button
+            variant="bordered"
             href="/pipeline"
             data-mh-live-pipeline-pill=""
-            class="border-border bg-card hover:bg-accent focus-visible:ring-ring md:text-nav inline-flex max-w-full items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            class="bg-card dark:bg-card hover:bg-accent md:text-nav h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs"
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
             ></span>
             <span class="truncate">Pipeline running</span>
             <ChevronRight class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
-          </a>
+          </Button>
         </div>
       {/if}
 

@@ -6,6 +6,7 @@
   // bar carry "active" instead.
   import type { Component } from 'svelte';
   import { Loader2, Pause, Play } from '@lucide/svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import { Progress } from '#lib/components/ui/progress/index.ts';
   import { cn } from '#lib/utils.ts';
@@ -88,12 +89,13 @@
         <span></span>
       {/if}
       {#if showControl}
-        <button
-          type="button"
+        <Button
+          variant="bordered"
+          size="sm"
           onclick={onTogglePause}
           disabled={pauseBusy}
           aria-label={isPaused ? `Resume ${label.toLowerCase()}` : `Pause ${label.toLowerCase()}`}
-          class="border-border bg-background hover:bg-muted text-foreground text-nav-xs inline-flex h-7 items-center gap-1 rounded-md border px-2 font-medium transition-colors disabled:opacity-60"
+          class="text-nav-xs rounded-md px-2 disabled:opacity-60"
         >
           {#if pauseBusy}
             <Loader2 class="size-3 animate-spin" />
@@ -103,7 +105,7 @@
             <Pause class="size-3" />
           {/if}
           <StableLabel labels={PAUSE_LABELS} current={isPaused ? 'Resume' : 'Pause'} />
-        </button>
+        </Button>
       {/if}
     </div>
   {/if}
