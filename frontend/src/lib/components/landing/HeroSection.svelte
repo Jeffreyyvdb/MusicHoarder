@@ -10,7 +10,7 @@
 
 <section class="bg-background px-4 pt-14 pb-16 md:px-10 md:pt-24 md:pb-24">
   <div class="mx-auto max-w-[1200px] text-center">
-    <p class="text-muted-foreground text-body leading-[22px] font-semibold md:text-[1.1875rem]">
+    <p class="text-muted-foreground text-body font-semibold md:text-[1.1875rem] md:leading-[1.26]">
       Self-hosted · Open source · Free
     </p>
     <h1
@@ -51,7 +51,7 @@
       />
     </div>
 
-    <p class="text-muted-foreground text-nav mt-6 leading-[18px]">
+    <p class="text-muted-foreground text-nav mt-6 leading-[1.38]">
       Runs on your hardware · Your originals stay read-only · Plain files on disk
     </p>
   </div>
