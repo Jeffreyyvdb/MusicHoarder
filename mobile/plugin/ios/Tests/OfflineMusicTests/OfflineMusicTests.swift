@@ -153,4 +153,202 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(song(1, ext: "/../x").fileName, "1.mp3")
         XCTAssertEqual(song(1, ext: "").fileName, "1.mp3")
     }
+
+    func testArtworkCacheConsistencyAcrossTakeArtDiscardRemoveAllAndRestart() throws {
+        let sharedCover = "https://music.example.com/cover/shared"
+        let uniqueCover = "https://music.example.com/cover/unique"
+        let first = store()
+        first.keep(album("a"), songs: [song(1, art: uniqueCover), song(2, art: sharedCover)], appending: false)
+        first.keep(album("b"), songs: [song(3, art: sharedCover)], appending: false)
+        XCTAssertEqual(first.missingArt(), [sharedCover, uniqueCover])
+
+        for (name, cover) in [("shared", sharedCover), ("unique", uniqueCover)] {
+            let tmp = parent.appendingPathComponent("cover-\(name)")
+            try Data("img-\(name)".utf8).write(to: tmp)
+            try first.takeArt(tmp, cover: cover)
+        }
+        XCTAssertTrue(first.missingArt().isEmpty)
+        let uniqueFile = try XCTUnwrap(first.localArt(for: uniqueCover))
+        XCTAssertNotNil(first.localArt(for: sharedCover))
+        XCTAssertEqual(Set(first.snapshot().artByCoverURL.keys), [sharedCover, uniqueCover])
+
+        // Removing collection "a" discards uniqueCover from disk and the in-memory index,
+        // while keeping sharedCover referenced by collection "b".
+        first.remove(collection: "a")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: uniqueFile.path))
+        XCTAssertNil(first.localArt(for: uniqueCover))
+        XCTAssertNotNil(first.localArt(for: sharedCover))
+        XCTAssertEqual(Set(first.snapshot().artByCoverURL.keys), [sharedCover])
+
+        // Restarting repopulates the artwork index from disk once at init.
+        let reloaded = store()
+        XCTAssertNotNil(reloaded.localArt(for: sharedCover))
+        XCTAssertNil(reloaded.localArt(for: uniqueCover))
+        XCTAssertTrue(reloaded.missingArt().isEmpty)
+
+        // removeAll clears the in-memory index as well as disk.
+        reloaded.removeAll()
+        XCTAssertNil(reloaded.localArt(for: sharedCover))
+        XCTAssertTrue(reloaded.snapshot().artByCoverURL.isEmpty)
+    }
+
+    func testSnapshotReflectsReadySongsArtBytesAndWifiFlag() throws {
+        XCTAssertNil(DownloadSnapshot.empty.owner)
+        XCTAssertFalse(DownloadSnapshot.empty.hasReadySongs)
+        XCTAssertTrue(DownloadSnapshot.empty.readyAudioByURL.isEmpty)
+        XCTAssertTrue(DownloadSnapshot.empty.artByCoverURL.isEmpty)
+
+        let cover = "https://music.example.com/cover/album-1"
+        let collection = DownloadCollection(id: "a", title: "Album A", subtitle: "Artist", artwork: cover, songIds: [])
+        let store = store()
+        store.keep(collection, songs: [song(1, art: cover), song(2, art: cover)], appending: false)
+        try deliver(1, to: store)
+        let tmpCover = parent.appendingPathComponent("cover-a")
+        try Data("webp".utf8).write(to: tmpCover)
+        try store.takeArt(tmpCover, cover: cover)
+
+        let snap = store.snapshot(waitsForWifi: true)
+        XCTAssertEqual(snap.owner, "server|me")
+        XCTAssertTrue(snap.hasReadySongs)
+        XCTAssertEqual(snap.songs.count, 2)
+        XCTAssertEqual(snap.collections.count, 1)
+        XCTAssertEqual(snap.readyBytes, 7)
+        XCTAssertTrue(snap.waitsForWifi)
+        XCTAssertEqual(snap.readyAudioByURL[url(1)], store.localAudio(for: url(1)))
+        XCTAssertNil(snap.readyAudioByURL[url(2)])
+        XCTAssertEqual(snap.artByCoverURL[cover], store.localArt(for: cover))
+
+        store.remove(collection: "a")
+        let cleared = store.snapshot(waitsForWifi: false)
+        XCTAssertFalse(cleared.hasReadySongs)
+        XCTAssertTrue(cleared.readyAudioByURL.isEmpty)
+        XCTAssertTrue(cleared.artByCoverURL.isEmpty)
+        XCTAssertEqual(cleared.readyBytes, 0)
+        XCTAssertFalse(cleared.waitsForWifi)
+    }
+
+    func testDownloadJobStrictWeakOrderingAndRoundTrip() {
+        let jobs: [DownloadJob] = [
+            .song(owner: "b", id: 2, url: url(2)),
+            .art(owner: "b", cover: "https://music.example.com/c/2"),
+            .song(owner: "a", id: 10, url: url(10)),
+            .art(owner: "a", cover: "https://music.example.com/c/2"),
+            .art(owner: "a", cover: "https://music.example.com/c/1"),
+            .song(owner: "a", id: 2, url: url(2)),
+            .song(owner: "a", id: 2, url: url(2) + "?alt=1")
+        ]
+
+        // Round-trip Codable taskDescription
+        for job in jobs {
+            XCTAssertEqual(DownloadJob(taskDescription: job.taskDescription), job)
+        }
+
+        // Strict weak ordering axioms: irreflexivity, asymmetry, transitivity
+        for a in jobs {
+            XCTAssertFalse(DownloadJob.isOrderedBefore(a, a))
+            for b in jobs {
+                if DownloadJob.isOrderedBefore(a, b) {
+                    XCTAssertFalse(DownloadJob.isOrderedBefore(b, a))
+                    for c in jobs where DownloadJob.isOrderedBefore(b, c) {
+                        XCTAssertTrue(DownloadJob.isOrderedBefore(a, c))
+                    }
+                }
+            }
+        }
+
+        // Art strictly precedes songs, with deterministic tie-breaking
+        let sorted = jobs.sorted(by: DownloadJob.isOrderedBefore)
+        let firstSongIndex = sorted.firstIndex {
+            if case .song = $0 { return true }
+            return false
+        }
+        XCTAssertEqual(firstSongIndex, 3)
+        XCTAssertEqual(sorted[0], .art(owner: "a", cover: "https://music.example.com/c/1"))
+        XCTAssertEqual(sorted[1], .art(owner: "a", cover: "https://music.example.com/c/2"))
+        XCTAssertEqual(sorted[2], .art(owner: "b", cover: "https://music.example.com/c/2"))
+        XCTAssertEqual(sorted[3], .song(owner: "a", id: 2, url: url(2)))
+        XCTAssertEqual(sorted[4], .song(owner: "a", id: 2, url: url(2) + "?alt=1"))
+        XCTAssertEqual(sorted[5], .song(owner: "a", id: 10, url: url(10)))
+        XCTAssertEqual(sorted[6], .song(owner: "b", id: 2, url: url(2)))
+    }
+
+    func testDownloadSchedulerBoundsConcurrencyAndRefillsSlots() {
+        var wanted: Set<DownloadJob> = []
+        for i in 1...500 {
+            wanted.insert(.song(owner: "me", id: i, url: url(i)))
+        }
+        for i in 1...50 {
+            wanted.insert(.art(owner: "me", cover: String(format: "https://music.example.com/cover/%03d", i)))
+        }
+
+        var scheduler = DownloadScheduler(maxConcurrent: 6)
+        scheduler.reconcile(wanted: wanted, active: [])
+
+        let initial = scheduler.takeNextBatch()
+        XCTAssertEqual(initial.count, 6)
+        XCTAssertEqual(scheduler.active.count, 6)
+        XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
+
+        var dispatched = initial
+        var peakActive = scheduler.active.count
+        var inFlight = initial
+        while !inFlight.isEmpty {
+            let finished = inFlight.removeFirst()
+            scheduler.complete(finished)
+            let next = scheduler.takeNextBatch()
+            inFlight.append(contentsOf: next)
+            dispatched.append(contentsOf: next)
+            peakActive = max(peakActive, scheduler.active.count)
+        }
+
+        XCTAssertEqual(peakActive, 6)
+        XCTAssertEqual(dispatched.count, 550)
+        XCTAssertTrue(scheduler.active.isEmpty)
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        // All 50 artwork jobs must be dispatched before the first song job.
+        for job in dispatched.prefix(50) {
+            if case .song = job { XCTFail("Expected artwork before songs, got \(job)") }
+        }
+        for job in dispatched.dropFirst(50) {
+            if case .art = job { XCTFail("Expected songs after artwork, got \(job)") }
+        }
+
+        // Pruning drops unwanted pending and active jobs.
+        let kept = Set(wanted.prefix(10))
+        scheduler.reconcile(wanted: wanted, active: [])
+        _ = scheduler.takeNextBatch()
+        scheduler.prune(wanted: kept)
+        XCTAssertTrue(scheduler.active.isSubset(of: kept))
+        XCTAssertTrue(scheduler.pending.allSatisfy { kept.contains($0) })
+    }
+
+    func testSnapshotAndCachedArtworkPerformanceOn500SongLibrary() throws {
+        let store = store()
+        let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
+        let songs = (1...500).map { id in
+            song(id, art: covers[(id - 1) % covers.count])
+        }
+        let playlist = DownloadCollection(
+            id: "big-playlist", title: "Big Playlist", subtitle: "500 tracks",
+            artwork: covers[0], songIds: songs.map(\.id)
+        )
+        store.keep(playlist, songs: songs, appending: false)
+        for (index, cover) in covers.enumerated() {
+            let tmp = parent.appendingPathComponent("bench-cover-\(index)")
+            try Data("img".utf8).write(to: tmp)
+            try store.takeArt(tmp, cover: cover)
+        }
+
+        let start = ProcessInfo.processInfo.systemUptime
+        var lastSnapshot = DownloadSnapshot.empty
+        for _ in 0..<20 {
+            lastSnapshot = store.snapshot()
+        }
+        let elapsedPerSnapshotMs = ((ProcessInfo.processInfo.systemUptime - start) / 20.0) * 1000.0
+
+        XCTAssertEqual(lastSnapshot.songs.count, 500)
+        XCTAssertEqual(lastSnapshot.artByCoverURL.count, 25)
+        XCTAssertTrue(store.missingArt().isEmpty)
+        XCTAssertLessThan(elapsedPerSnapshotMs, 50.0)
+    }
 }

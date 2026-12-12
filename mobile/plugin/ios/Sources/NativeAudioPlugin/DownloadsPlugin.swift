@@ -33,12 +33,16 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     override public func load() {
         DispatchQueue.main.async {
             let center = DownloadCenter.shared
-            center.onChange = { [weak self] in self?.announceChange() }
-            center.cookies = { [weak self] done in
-                guard let store = self?.bridge?.webView?.configuration.websiteDataStore.httpCookieStore
-                else { return done([]) }
-                store.getAllCookies(done)
-            }
+            center.setCallbacks(
+                onChange: { [weak self] in self?.announceChange() },
+                cookies: { [weak self] done in
+                    DispatchQueue.main.async {
+                        guard let store = self?.bridge?.webView?.configuration.websiteDataStore.httpCookieStore
+                        else { return done([]) }
+                        store.getAllCookies(done)
+                    }
+                }
+            )
             // What finished while the app was away is handed over now.
             center.wake()
         }
@@ -52,8 +56,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     private func giveUpOnFirstPage() {
         guard let webView = bridge?.webView, webView.isLoading,
               webView.backForwardList.currentItem == nil,
-              let songs = DownloadCenter.shared.store?.manifest.songs.values,
-              songs.contains(where: { $0.state == .ready }) else { return }
+              DownloadCenter.shared.snapshot.hasReadySongs else { return }
         webView.stopLoading()
     }
 
@@ -76,14 +79,17 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("An owner is needed.")
             return
         }
-        DispatchQueue.main.async {
-            DownloadCenter.shared.open(owner: owner)
-            call.resolve(self.library())
+        DownloadCenter.shared.open(owner: owner) { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
         }
     }
 
     @objc func library(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { call.resolve(self.library()) }
+        DownloadCenter.shared.library { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
+        }
     }
 
     /// Keep `collection` with these songs: exactly these, or these as well with `append`.
@@ -97,43 +103,50 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             id: id, title: raw["title"] as? String ?? "", subtitle: raw["subtitle"] as? String ?? "",
             artwork: Self.webAddress(raw["artwork"]), songIds: songs.map(\.id))
         let append = call.getBool("append") ?? false
-        DispatchQueue.main.async {
-            DownloadCenter.shared.keep(collection, songs: songs, appending: append)
-            call.resolve(self.library())
+        DownloadCenter.shared.keep(collection, songs: songs, appending: append) { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
         }
     }
 
     @objc func removeCollection(_ call: CAPPluginCall) {
         let id = call.getString("id") ?? ""
-        DispatchQueue.main.async {
-            DownloadCenter.shared.remove(collection: id)
-            call.resolve(self.library())
+        DownloadCenter.shared.remove(collection: id) { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
         }
     }
 
     @objc func removeSong(_ call: CAPPluginCall) {
         let id = call.getInt("id") ?? -1
-        DispatchQueue.main.async {
-            DownloadCenter.shared.remove(song: id)
-            call.resolve(self.library())
+        DownloadCenter.shared.remove(song: id) { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
         }
     }
 
     @objc func removeAll(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            DownloadCenter.shared.removeAll()
-            call.resolve(self.library())
+        DownloadCenter.shared.removeAll { [weak self] snapshot in
+            guard let self else { return }
+            call.resolve(self.library(from: snapshot))
         }
     }
 
     // MARK: - Helpers
 
-    private func library() -> JSObject {
-        let center = DownloadCenter.shared
-        guard let store = center.store else {
+    private func library(from snapshot: DownloadSnapshot) -> JSObject {
+        guard snapshot.owner != nil else {
             return ["songs": JSArray(), "collections": JSArray(), "bytes": 0, "waitsForWifi": false]
         }
-        let songs = store.manifest.songs.values.map { song -> JSValue in
+        var portableCoverCache: [String: String] = [:]
+        func cover(_ artwork: String?) -> String? {
+            guard let artwork, let file = snapshot.artByCoverURL[artwork] else { return nil }
+            if let cached = portableCoverCache[artwork] { return cached }
+            guard let portable = bridge?.portablePath(fromLocalURL: file)?.absoluteString else { return nil }
+            portableCoverCache[artwork] = portable
+            return portable
+        }
+        let songs = snapshot.songs.map { song -> JSValue in
             var entry: JSObject = [
                 "id": song.id, "url": song.url, "title": song.title, "artist": song.artist,
                 "album": song.album, "state": song.state.rawValue
@@ -141,27 +154,21 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             if let duration = song.duration { entry["duration"] = duration }
             if let failure = song.failure { entry["failure"] = failure.rawValue }
             if let artwork = song.artwork { entry["artwork"] = artwork }
-            if let cover = cover(song.artwork, in: store) { entry["cover"] = cover }
+            if let cover = cover(song.artwork) { entry["cover"] = cover }
             return entry
         }
-        let collections = store.manifest.collections.map { collection -> JSValue in
+        let collections = snapshot.collections.map { collection -> JSValue in
             var entry: JSObject = [
                 "id": collection.id, "title": collection.title, "subtitle": collection.subtitle,
                 "songIds": collection.songIds.map { $0 as JSValue }
             ]
-            if let cover = cover(collection.artwork, in: store) { entry["cover"] = cover }
+            if let cover = cover(collection.artwork) { entry["cover"] = cover }
             return entry
         }
         return [
             "songs": songs, "collections": collections,
-            "bytes": Double(store.manifest.readyBytes), "waitsForWifi": center.waitsForWifi
+            "bytes": Double(snapshot.readyBytes), "waitsForWifi": snapshot.waitsForWifi
         ]
-    }
-
-    /// A stored cover as an address the bundled page can draw.
-    private func cover(_ artwork: String?, in store: DownloadStore) -> String? {
-        guard let file = artwork.flatMap(store.localArt(for:)) else { return nil }
-        return bridge?.portablePath(fromLocalURL: file)?.absoluteString
     }
 
     private static func webAddress(_ raw: Any?) -> String? {
