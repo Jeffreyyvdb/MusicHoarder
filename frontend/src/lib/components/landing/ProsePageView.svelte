@@ -17,32 +17,34 @@
 <PublicPageShell>
   <article class="mx-auto max-w-[760px] px-4 pt-14 pb-20 md:px-10 md:pt-20 md:pb-28">
     {#if eyebrow}
-      <p class="text-muted-foreground text-[17px] leading-[22px] font-semibold">{eyebrow}</p>
+      <p class="text-muted-foreground text-body leading-[22px] font-semibold">{eyebrow}</p>
     {/if}
     <h1
       class={eyebrow
-        ? 'mt-2 text-[clamp(34px,5vw,48px)] leading-[1.08] font-bold tracking-[-0.03em] text-balance'
-        : 'text-[clamp(34px,5vw,48px)] leading-[1.08] font-bold tracking-[-0.03em] text-balance'}
+        ? 'mt-2 text-[2.125rem] leading-[1.08] font-bold tracking-[-0.03em] text-balance md:text-[3rem]'
+        : 'text-[2.125rem] leading-[1.08] font-bold tracking-[-0.03em] text-balance md:text-[3rem]'}
     >
       {page.title}
     </h1>
-    <p class="text-muted-foreground mt-5 text-[19px] leading-[1.5] text-pretty md:text-[21px]">
+    <p
+      class="text-muted-foreground mt-5 text-[1.1875rem] leading-[1.5] text-pretty md:text-[1.3125rem]"
+    >
       {page.description}
     </p>
 
     {#each page.sections as section (section.heading)}
       <section class="mt-12">
-        <h2 class="text-[24px] leading-[30px] font-bold tracking-[-0.02em]">{section.heading}</h2>
+        <h2 class="text-2xl leading-[30px] font-bold tracking-[-0.02em]">{section.heading}</h2>
 
         {#each section.blocks as block, i (i)}
           {#if block.kind === 'paragraph'}
-            <p class="text-muted-foreground mt-4 text-[17px] leading-[1.6] text-pretty">
+            <p class="text-muted-foreground text-body mt-4 leading-[1.6] text-pretty">
               {block.text}
             </p>
           {:else if block.kind === 'list'}
             <ul class="mt-5 flex flex-col gap-3">
               {#each block.items as item (item)}
-                <li class="text-muted-foreground flex gap-3 text-[17px] leading-[1.55]">
+                <li class="text-muted-foreground text-body flex gap-3 leading-[1.55]">
                   <span
                     class="bg-muted-foreground-dim mt-[10px] size-1.5 shrink-0 rounded-full"
                     aria-hidden="true"
@@ -57,7 +59,7 @@
             >
               {#each block.items as link (link.href)}
                 <li
-                  class="border-separator text-muted-foreground border-b py-3 text-[17px] leading-[1.5] last:border-b-0"
+                  class="border-separator text-muted-foreground text-body border-b py-3 leading-[1.5] last:border-b-0"
                 >
                   <a
                     href={link.href}
@@ -73,7 +75,7 @@
       </section>
     {/each}
 
-    <p class="text-muted-foreground mt-14 text-[13px] leading-[18px]">
+    <p class="text-muted-foreground text-nav mt-14 leading-[18px]">
       Last updated {page.updated} ·
       <a
         href={markdownPath}

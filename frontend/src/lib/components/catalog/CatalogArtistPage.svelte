@@ -213,7 +213,7 @@
             <h2
               bind:this={heroTitleEl}
               data-mh-hero-title=""
-              class="max-w-full truncate text-[34px] leading-tight font-black tracking-tight md:text-5xl lg:text-7xl"
+              class="text-large-title max-w-full truncate leading-tight font-black tracking-tight md:text-5xl lg:text-7xl"
             >
               {artist.name}
             </h2>

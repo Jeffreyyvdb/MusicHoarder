@@ -72,15 +72,15 @@
     <div class="min-w-0 flex-1">
       <div
         class={cn(
-          'text-body truncate md:text-[13px] md:leading-5 md:font-medium',
-          titleMono && 'font-mono md:text-[12px]',
+          'text-body md:text-nav truncate md:leading-5 md:font-medium',
+          titleMono && 'font-mono md:text-xs',
           muted && 'text-muted-foreground'
         )}
       >
         {title}
       </div>
       <div
-        class="text-subheadline text-muted-foreground flex min-w-0 items-center gap-1.5 md:text-[11.5px] md:leading-4"
+        class="text-subheadline text-muted-foreground flex min-w-0 items-center gap-1.5 md:text-[0.71875rem] md:leading-4"
       >
         {@render detail()}
       </div>

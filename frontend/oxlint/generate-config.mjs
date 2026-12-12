@@ -176,6 +176,11 @@ function buildConfig(off) {
       },
       {
         files: SOURCES,
+        excludeFiles: ['src/**/*.spec.ts', ...TESTS],
+        rules: { 'local/no-px-font-size': 'error' }
+      },
+      {
+        files: SOURCES,
         excludeFiles: [`${TAILWIND_V3_EXEMPT_PREFIX}**`, 'src/**/*.spec.ts', ...TESTS],
         rules: { 'local/no-tailwind-v3-utilities': 'error' }
       },

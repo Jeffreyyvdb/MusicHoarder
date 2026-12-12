@@ -430,7 +430,7 @@
             bind:this={artistHeroTitle}
             data-mh-hero-title=""
             title={artistName}
-            class="line-clamp-3 max-w-full text-[34px] leading-tight font-black tracking-tight text-balance [overflow-wrap:anywhere] md:text-5xl lg:text-7xl"
+            class="text-large-title line-clamp-3 max-w-full leading-tight font-black tracking-tight text-balance [overflow-wrap:anywhere] md:text-5xl lg:text-7xl"
           >
             {artistName}
           </h2>

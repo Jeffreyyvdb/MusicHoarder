@@ -761,7 +761,7 @@
         >
           <span class="text-subheadline text-muted-foreground md:text-xs">{summaryOf(friend)}</span>
           {#snippet leading()}
-            {@render avatar(name, friend.email, 'size-10 text-[15px]')}
+            {@render avatar(name, friend.email, 'size-10 text-subheadline')}
           {/snippet}
           {#snippet trailing()}
             {@render badges(friend)}

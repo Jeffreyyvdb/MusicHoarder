@@ -50,11 +50,11 @@
     <h2
       tabindex="-1"
       data-queue-empty=""
-      class="text-headline focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-[15px]"
+      class="text-headline focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-[0.9375rem]"
     >
       {props.title}
     </h2>
-    <p class="text-subheadline text-muted-foreground max-w-sm text-balance md:text-[12.5px]">
+    <p class="text-subheadline text-muted-foreground md:text-nav-sm max-w-sm text-balance">
       {@render props.children()}
     </p>
   </div>

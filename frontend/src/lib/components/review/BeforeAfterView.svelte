@@ -104,21 +104,21 @@
     <!-- From → will write to (paths stay monospace — genuinely technical strings). -->
     <div class="grid grid-cols-[1fr_auto_1fr] items-stretch gap-3">
       <div class="bg-muted rounded-lg p-4">
-        <div class="text-muted-foreground text-[11px] font-medium">From</div>
-        <div class="text-muted-foreground mt-2 font-mono text-[11px] break-all">{fromFolder}/</div>
-        <div class="mt-0.5 font-mono text-[13px] font-semibold break-all">{fileName}</div>
-        <div class="text-muted-foreground mt-2 text-[11px]">{fromMeta}</div>
+        <div class="text-muted-foreground text-nav-xs font-medium">From</div>
+        <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{fromFolder}/</div>
+        <div class="text-nav mt-0.5 font-mono font-semibold break-all">{fileName}</div>
+        <div class="text-muted-foreground text-nav-xs mt-2">{fromMeta}</div>
       </div>
       <div class="text-muted-foreground flex items-center justify-center">
         <ArrowRight class="size-5" aria-hidden="true" />
       </div>
       <div class="border-primary bg-primary/10 rounded-lg border p-4">
-        <div class="text-primary text-[11px] font-medium">Will write to</div>
-        <div class="text-muted-foreground mt-2 font-mono text-[11px] break-all">{destDir}</div>
-        <div class="text-primary mt-0.5 font-mono text-[13px] font-semibold break-all">
+        <div class="text-primary text-nav-xs font-medium">Will write to</div>
+        <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{destDir}</div>
+        <div class="text-primary text-nav mt-0.5 font-mono font-semibold break-all">
           {destFile}
         </div>
-        <div class="text-muted-foreground mt-2 text-[11px]">{destFormat}</div>
+        <div class="text-muted-foreground text-nav-xs mt-2">{destFormat}</div>
       </div>
     </div>
 
@@ -129,7 +129,7 @@
       <Table.Root class="table-fixed">
         <Table.Caption visuallyHidden>Tag comparison</Table.Caption>
         <Table.Header>
-          <Table.Row class="bg-muted text-muted-foreground hover:bg-muted text-[11px]">
+          <Table.Row class="bg-muted text-muted-foreground hover:bg-muted text-nav-xs">
             <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal"
               >Field</Table.Head
             >
@@ -147,14 +147,14 @@
         <Table.Body>
           {#each rows as row (row.key)}
             <Table.Row class="hover:bg-transparent">
-              <Table.Head scope="row" class="h-auto w-20 px-4 py-2.5 text-[13px] font-medium"
+              <Table.Head scope="row" class="text-nav h-auto w-20 px-4 py-2.5 font-medium"
                 >{row.label}</Table.Head
               >
               <Table.Cell class="px-4 py-2.5">
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span
                     class={cn(
-                      'truncate text-[13px]',
+                      'text-nav truncate',
                       !row.embedded && 'text-muted-foreground-dim italic'
                     )}
                   >
@@ -178,7 +178,7 @@
               <Table.Cell class="px-4 py-2.5">
                 <div class="min-w-0">
                   {#if readonly}
-                    <span class="text-[13px] break-words whitespace-normal"
+                    <span class="text-nav break-words whitespace-normal"
                       >{values[row.key] || '—'}</span
                     >
                   {:else}
@@ -201,7 +201,7 @@
                 <div class="flex justify-end">
                   {#if row.sourceLabel}
                     <span
-                      class="text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-[11px] whitespace-nowrap"
+                      class="text-muted-foreground text-nav-xs inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap"
                     >
                       <span
                         class="size-1.5 shrink-0 rounded-full"

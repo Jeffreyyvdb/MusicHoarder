@@ -19,7 +19,7 @@
       height={1376}
       alt="Tag review on the desktop: a file named 63 (Dagger) (feat. MadeInTYO).mp3 identified by its fingerprint as Lean Wit Me at 100%, next to the other providers' candidates and a From to Will-write-to diff of the file's path"
     />
-    <figcaption class="text-muted-foreground mt-4 text-center text-[15px] leading-[20px]">
+    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center leading-[20px]">
       A file with a meaningless name, recognised by its sound — with every provider’s answer and
       exactly what will be written.
     </figcaption>
@@ -32,11 +32,11 @@
   >
     <div class="text-center lg:order-first lg:text-left">
       <h3
-        class="text-[clamp(26px,3vw,34px)] leading-[1.12] font-bold tracking-[-0.025em] text-balance"
+        class="text-[1.625rem] leading-[1.12] font-bold tracking-[-0.025em] text-balance lg:text-[2.125rem]"
       >
         Clear the Inbox from your phone.
       </h3>
-      <p class="text-muted-foreground mt-4 text-[17px] leading-[1.5] text-pretty">
+      <p class="text-muted-foreground text-body mt-4 leading-[1.5] text-pretty">
         Every queue opens as a list with pushed details and a bottom Accept · Skip · Reject toolbar,
         and the whole pipeline is a tap away under Manage.
       </p>

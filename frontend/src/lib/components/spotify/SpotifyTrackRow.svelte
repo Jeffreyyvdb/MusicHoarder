@@ -127,14 +127,14 @@
       <!-- Once the track is in the library the "In library" affordance is primary; the wishlist
            pill is redundant there and crowds the narrow container, so only show it otherwise. -->
       <span
-        class="bg-secondary text-foreground inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium"
+        class="bg-secondary text-foreground text-nav-xs inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium"
       >
         <Gift class="size-3.5 shrink-0" aria-hidden="true" />
         Wishlist
       </span>
     {/if}
     {#if !hasMatchInfo && !inWishlist}
-      <span class="text-muted-foreground text-[11px] whitespace-nowrap">
+      <span class="text-muted-foreground text-nav-xs whitespace-nowrap">
         <span aria-hidden="true">—</span><span class="sr-only">Match pending</span>
       </span>
     {/if}
@@ -168,7 +168,7 @@
     {#if status === 'NotInLibrary' && !inWishlist}
       <!-- Was a permanently disabled Download button explained only by a hover tooltip — a tap on
            a phone did nothing at all. Until per-track download exists, state the fact instead. -->
-      <span class="text-muted-foreground text-[11px] whitespace-nowrap">Not in library</span>
+      <span class="text-muted-foreground text-nav-xs whitespace-nowrap">Not in library</span>
     {/if}
   </div>
 {/snippet}

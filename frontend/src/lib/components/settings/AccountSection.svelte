@@ -484,7 +484,7 @@
           aria-label={account.isActive ? undefined : `Switch to ${accountName}`}
         >
           {#snippet leading()}
-            {@render avatar(accountName, account.email, 'size-8 text-[13px]')}
+            {@render avatar(accountName, account.email, 'size-8 text-nav')}
           {/snippet}
           {#snippet trailing()}
             {#if account.isActive}

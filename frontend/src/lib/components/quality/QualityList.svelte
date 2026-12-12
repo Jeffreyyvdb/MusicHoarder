@@ -90,8 +90,8 @@
 <!-- The row's text and status capsules, shared by both presentations. Every capsule pairs its
      colour with a word or a number. -->
 {#snippet rowBody(s: QualitySongRow)}
-  <span class="text-body truncate md:text-[12.5px] md:font-medium">{rowTitle(s)}</span>
-  <span class="text-subheadline text-muted-foreground truncate md:text-[11px]">
+  <span class="text-body md:text-nav-sm truncate md:font-medium">{rowTitle(s)}</span>
+  <span class="text-subheadline text-muted-foreground md:text-nav-xs truncate">
     {s.artist ?? 'Unknown artist'}{#if s.album}<span aria-hidden="true" class="mx-1">·</span><span
         class="sr-only"
         >,
@@ -99,18 +99,18 @@
   </span>
   <span class="mt-1 flex flex-wrap items-center gap-1.5">
     {#if s.bucket === 'flagged'}
-      <Badge variant="warning" glass={false} class="md:text-[11px]"
+      <Badge variant="warning" glass={false} class="md:text-nav-xs"
         ><TriangleAlert aria-hidden="true" /> Flagged</Badge
       >
     {:else if s.bucket === 'silent'}
-      <Badge variant="destructive" glass={false} class="md:text-[11px]"
+      <Badge variant="destructive" glass={false} class="md:text-nav-xs"
         ><EarOff aria-hidden="true" /> Silent failure</Badge
       >
     {/if}
 
     <span
       class={cn(
-        'text-caption-1 inline-flex min-h-5 items-center gap-1 rounded-full border px-2 font-semibold md:text-[11px]',
+        'text-caption-1 md:text-nav-xs inline-flex min-h-5 items-center gap-1 rounded-full border px-2 font-semibold',
         verdictBadge(s.verdict)
       )}
     >
@@ -123,7 +123,7 @@
       <!-- The words, not the grader's snake_case code (that stays in the hover title). Foreground
            text: 11–12px on a fill is where a muted grey loses too much. -->
       <span
-        class="text-caption-1 bg-muted text-foreground rounded-full px-2 py-px md:text-[11px]"
+        class="text-caption-1 bg-muted text-foreground md:text-nav-xs rounded-full px-2 py-px"
         title={s.issues[0].code}>{issueLabel(s.issues[0].code)}</span
       >
     {/if}
@@ -132,7 +132,7 @@
       <Badge
         variant="warning"
         glass={false}
-        class="md:text-[11px]"
+        class="md:text-nav-xs"
         title="Graded with an older prompt or model — re-grade to refresh."
       >
         <History aria-hidden="true" /> Outdated
@@ -154,7 +154,7 @@
     />
   {:else if loading && songs.length === 0}
     <div
-      class="text-muted-foreground text-body flex h-32 items-center justify-center gap-2 md:text-[12px]"
+      class="text-muted-foreground text-body flex h-32 items-center justify-center gap-2 md:text-xs"
     >
       <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading…
     </div>
@@ -163,8 +163,8 @@
       class="text-muted-foreground flex h-40 flex-col items-center justify-center gap-1.5 px-4 text-center"
     >
       <Check class="text-muted-foreground-dim size-6" aria-hidden="true" />
-      <div class="text-body text-foreground md:text-[12.5px] md:font-medium">Nothing to show</div>
-      <div class="text-subheadline md:text-[11.5px]">No tracks in this bucket.</div>
+      <div class="text-body text-foreground md:text-nav-sm md:font-medium">Nothing to show</div>
+      <div class="text-subheadline md:text-[0.71875rem]">No tracks in this bucket.</div>
     </div>
   {/if}
 {/snippet}
@@ -199,7 +199,7 @@
     class="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-xl"
   >
     <div
-      class="border-separator text-muted-foreground flex shrink-0 items-center border-b px-3.5 py-2.5 text-[11.5px]"
+      class="border-separator text-muted-foreground flex shrink-0 items-center border-b px-3.5 py-2.5 text-[0.71875rem]"
     >
       {(error || retrying) && songs.length === 0 ? '—' : countLine}
     </div>

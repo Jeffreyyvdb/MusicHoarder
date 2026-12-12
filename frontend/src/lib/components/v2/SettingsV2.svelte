@@ -322,7 +322,7 @@
           {@render avatar(
             displayName,
             user.email,
-            pane ? 'size-9 text-[14px]' : 'size-12 text-headline'
+            pane ? 'size-9 text-sm' : 'size-12 text-headline'
           )}
         {/snippet}
       </GroupedList.Row>
@@ -444,7 +444,7 @@
     >
       <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:49px]" viewportClass="overscroll-contain">
         <div class="border-separator bg-background-grouped sticky top-0 z-10 shrink-0 border-b">
-          <p class="flex h-12 items-center px-4 text-[17px] leading-[22px] font-semibold lg:px-5">
+          <p class="text-body flex h-12 items-center px-4 leading-[22px] font-semibold lg:px-5">
             Settings
           </p>
         </div>

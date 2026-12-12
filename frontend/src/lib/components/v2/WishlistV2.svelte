@@ -1482,7 +1482,7 @@
                 Details
               </summary>
               <pre
-                class="bg-muted text-muted-foreground mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+                class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
             </details>
           {:else}
             {@const why = describeDownloadError(item.lastError)}

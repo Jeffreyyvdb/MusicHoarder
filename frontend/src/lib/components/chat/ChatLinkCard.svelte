@@ -71,7 +71,7 @@
         {@const songId = link.librarySongId}
         <button
           type="button"
-          class="bg-secondary text-primary hover:bg-secondary-hover focus-visible:ring-ring inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium focus-visible:ring-2 focus-visible:outline-hidden md:h-8 md:px-3 md:text-sm"
+          class="bg-secondary text-primary hover:bg-secondary-hover focus-visible:ring-ring text-subheadline inline-flex h-11 items-center gap-1.5 rounded-full px-4 font-medium focus-visible:ring-2 focus-visible:outline-hidden md:h-8 md:px-3 md:text-sm"
           onclick={() => void playLibrarySong(songId)}
         >
           <Play class="size-4 fill-current" aria-hidden="true" /> Play from your library
@@ -79,7 +79,7 @@
       {:else if canAdd}
         <button
           type="button"
-          class="bg-secondary text-primary hover:bg-secondary-hover focus-visible:ring-ring inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium focus-visible:ring-2 focus-visible:outline-hidden md:h-8 md:px-3 md:text-sm"
+          class="bg-secondary text-primary hover:bg-secondary-hover focus-visible:ring-ring text-subheadline inline-flex h-11 items-center gap-1.5 rounded-full px-4 font-medium focus-visible:ring-2 focus-visible:outline-hidden md:h-8 md:px-3 md:text-sm"
           onclick={() => onadd?.(link.url)}
         >
           <Download class="size-4" aria-hidden="true" /> Add to library

@@ -269,11 +269,11 @@
       corner={6}
     />
     <div class="min-w-0 flex-1">
-      <div class={cn('text-footnote font-semibold md:text-[12px]', eyebrowTone)}>{eyebrow}</div>
-      <div class="text-title-3 mt-0.5 line-clamp-2 md:truncate md:text-[17px] md:font-semibold">
+      <div class={cn('text-footnote font-semibold md:text-xs', eyebrowTone)}>{eyebrow}</div>
+      <div class="text-title-3 md:text-headline mt-0.5 line-clamp-2 md:truncate md:font-semibold">
         {cleanDisplayName(title)}
       </div>
-      <div class="text-subheadline text-muted-foreground truncate md:text-[12px]">
+      <div class="text-subheadline text-muted-foreground truncate md:text-xs">
         {artist || 'Unknown artist'}{#if album}<span aria-hidden="true" class="mx-1">·</span><span
             class="sr-only"
             >,
@@ -292,10 +292,10 @@
       )}
     >
       <div>
-        <div class="text-footnote text-muted-foreground font-medium md:text-[11px]">Algorithm</div>
+        <div class="text-footnote text-muted-foreground md:text-nav-xs font-medium">Algorithm</div>
         <div
           class={cn(
-            'text-headline mt-1 inline-flex items-center gap-1.5 md:text-[15px]',
+            'text-headline mt-1 inline-flex items-center gap-1.5 md:text-[0.9375rem]',
             toneText(algoTone)
           )}
         >
@@ -306,15 +306,15 @@
           {/if}
           {algoLabel}
         </div>
-        <div class="text-subheadline text-muted-foreground mt-1 md:text-[12px]">{algoSub}</div>
+        <div class="text-subheadline text-muted-foreground mt-1 md:text-xs">{algoSub}</div>
       </div>
       <div class="grid place-items-center self-stretch sm:pt-3">
         {#if marker === 'disagree'}
-          <span class="text-destructive-text text-footnote font-semibold md:text-[11px]"
+          <span class="text-destructive-text text-footnote md:text-nav-xs font-semibold"
             >≠ Disagree</span
           >
         {:else if marker === 'agree'}
-          <span class="text-muted-foreground text-footnote font-semibold md:text-[11px]"
+          <span class="text-muted-foreground text-footnote md:text-nav-xs font-semibold"
             >= Agree</span
           >
         {:else}
@@ -322,10 +322,10 @@
         {/if}
       </div>
       <div>
-        <div class="text-footnote text-muted-foreground font-medium md:text-[11px]">AI grader</div>
+        <div class="text-footnote text-muted-foreground md:text-nav-xs font-medium">AI grader</div>
         <div
           class={cn(
-            'text-headline mt-1 flex items-baseline gap-2 md:text-[15px]',
+            'text-headline mt-1 flex items-baseline gap-2 md:text-[0.9375rem]',
             toneText(aiTone)
           )}
         >
@@ -340,11 +340,11 @@
             {verdict}
           </span>
           {#if score != null}<span
-              class="text-muted-foreground text-subheadline font-normal tabular-nums md:text-[12px]"
+              class="text-muted-foreground text-subheadline font-normal tabular-nums md:text-xs"
               >{score}/100</span
             >{/if}
         </div>
-        {#if summary}<div class="text-subheadline text-muted-foreground mt-1 md:text-[12px]">
+        {#if summary}<div class="text-subheadline text-muted-foreground mt-1 md:text-xs">
             {summary}
           </div>{/if}
       </div>
@@ -356,25 +356,23 @@
   {#if verdict && (summary || issues.length > 0)}
     <div class={cn('bg-card rounded-xl border-l-[3px] p-4', toneBorder(aiTone))}>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-subheadline font-semibold md:text-[12px]"
-          >Why the AI graded it this way</span
-        >
-        <span class="text-footnote text-muted-foreground ml-auto md:text-[11px]">
+        <span class="text-subheadline font-semibold md:text-xs">Why the AI graded it this way</span>
+        <span class="text-footnote text-muted-foreground md:text-nav-xs ml-auto">
           {#if grade?.model}<span class="font-mono">{grade.model}</span>{/if}{#if grade?.durationMs}
             · <span class="tabular-nums">{grade.durationMs} ms</span>{/if}{#if grade?.promptVersion}
             · prompt v{grade.promptVersion}{/if}
         </span>
       </div>
-      {#if summary}<p class="text-callout text-muted-foreground mt-2 md:text-[12.5px]">
+      {#if summary}<p class="text-callout text-muted-foreground md:text-nav-sm mt-2">
           {summary}
         </p>{/if}
       {#if issues.length > 0}
         <ul class="mt-2.5 flex flex-col gap-1.5">
           {#each issues as issue (issue.code)}
             <!-- The detail used to be a hover tooltip; a finger never hovers, so it is text. -->
-            <li class="text-subheadline md:text-[12px]">
+            <li class="text-subheadline md:text-xs">
               <span
-                class="bg-muted text-foreground rounded-full px-2 py-0.5 text-[12px] md:text-[11px]"
+                class="bg-muted text-foreground md:text-nav-xs rounded-full px-2 py-0.5 text-xs"
                 title={issue.code}
                 >{issueLabel(issue.code)}{#if issue.severity}<span class="text-muted-foreground"
                     >{` · ${issue.severity}`}</span
@@ -393,7 +391,7 @@
   {#if detail}
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-footnote text-muted-foreground font-semibold md:text-[12px]">
+        <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
           Provenance dossier
         </h3>
         <SegmentedControl
@@ -445,7 +443,7 @@
     <div
       role="status"
       aria-live="off"
-      class="text-muted-foreground text-subheadline flex items-center gap-2 py-8 md:text-[12.5px]"
+      class="text-muted-foreground text-subheadline md:text-nav-sm flex items-center gap-2 py-8"
     >
       <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading provenance dossier…
     </div>
@@ -507,7 +505,7 @@
 {:else}
   <div class="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-xl">
     {#if !row}
-      <div class="text-muted-foreground grid flex-1 place-items-center p-6 text-[13px]">
+      <div class="text-muted-foreground text-nav grid flex-1 place-items-center p-6">
         Pick a track from the list.
       </div>
     {:else}
@@ -529,8 +527,8 @@
         class="border-separator bg-card flex shrink-0 flex-wrap items-center gap-3 border-t px-[18px] py-3"
       >
         <div class="min-w-0 flex-1">
-          <div class="text-muted-foreground text-[11px] font-medium">{writeLabel}</div>
-          <div class="text-muted-foreground truncate font-mono text-[11px]" title={destinationPath}>
+          <div class="text-muted-foreground text-nav-xs font-medium">{writeLabel}</div>
+          <div class="text-muted-foreground text-nav-xs truncate font-mono" title={destinationPath}>
             {destinationPath || '—'}
           </div>
         </div>

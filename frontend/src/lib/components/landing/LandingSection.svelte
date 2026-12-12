@@ -38,18 +38,18 @@
   <div class="mx-auto max-w-[1200px]">
     <header class="mx-auto max-w-[820px] text-center">
       {#if eyebrow}
-        <p class="text-muted-foreground text-[17px] leading-[22px] font-semibold md:text-[19px]">
+        <p class="text-muted-foreground text-body leading-[22px] font-semibold md:text-[1.1875rem]">
           {eyebrow}
         </p>
       {/if}
       <h2
-        class="mt-2 text-[clamp(32px,5vw,56px)] leading-[1.07] font-bold tracking-[-0.03em] text-balance"
+        class="mt-2 text-[2rem] leading-[1.07] font-bold tracking-[-0.03em] text-balance md:text-[2.75rem] lg:text-[3.5rem]"
       >
         {title}
       </h2>
       {#if lead}
         <p
-          class="text-muted-foreground mx-auto mt-5 max-w-[680px] text-[17px] leading-[1.5] text-pretty md:text-[21px]"
+          class="text-muted-foreground text-body mx-auto mt-5 max-w-[680px] leading-[1.5] text-pretty md:text-[1.3125rem]"
         >
           {lead}
         </p>

@@ -264,7 +264,7 @@
     aria-pressed={view.sortKey === k}
     onclick={() => handleSort(k, label)}
     class={cn(
-      'relative flex min-h-5 items-center gap-1 text-[11px] font-medium transition-colors',
+      'text-nav-xs relative flex min-h-5 items-center gap-1 font-medium transition-colors',
       // Text-hugging buttons in a short header row: grow the tap height invisibly on touch
       // (an iPad at md+) rather than the visible row.
       "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
@@ -316,7 +316,7 @@
           GRID
         )}
       >
-        <span class="text-right text-[11px] font-medium">#</span>
+        <span class="text-nav-xs text-right font-medium">#</span>
         <span></span>
         {@render sortHead('title', 'Title')}
         <span class="hidden @4xl:block">{@render sortHead('artist', 'Artist')}</span>
@@ -491,7 +491,7 @@
                   )}
                 {:else}
                   <span
-                    class="pointer-events-none text-[11px] tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
+                    class="text-nav-xs pointer-events-none tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
                   >
                     {i + 1}
                   </span>
@@ -522,7 +522,7 @@
                     aria-current={isLoaded ? 'true' : undefined}
                     aria-pressed={isSelected}
                     class={cn(
-                      "focus-visible:ring-ring flex min-w-0 items-center rounded-sm text-left text-[15px] font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
+                      "focus-visible:ring-ring text-subheadline flex min-w-0 items-center rounded-sm text-left font-medium after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
                       isLoaded && 'text-primary'
                     )}
                   >
@@ -540,7 +540,7 @@
                   {/if}
                 </div>
                 <div
-                  class="text-muted-foreground mt-0.5 flex min-w-0 items-center gap-2 text-[13px] @4xl:mt-0"
+                  class="text-muted-foreground text-nav mt-0.5 flex min-w-0 items-center gap-2 @4xl:mt-0"
                 >
                   <a
                     href={artistHref(song)}
@@ -555,7 +555,7 @@
                   {#if hasLyrics(song)}
                     <span
                       class={cn(
-                        'bg-muted text-foreground shrink-0 rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
+                        'bg-muted text-foreground text-nav-xs shrink-0 rounded px-1 py-px font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
                         isSelected && 'opacity-100'
                       )}
                     >
@@ -574,12 +574,12 @@
               {#if song.album}
                 <a
                   href={albumHref(song)}
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring relative z-10 hidden truncate rounded-xs text-[13px] hover:underline focus-visible:ring-2 focus-visible:outline-hidden @xl:block"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-nav relative z-10 hidden truncate rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden @xl:block"
                 >
                   {song.album}
                 </a>
               {:else}
-                <span class="text-muted-foreground hidden truncate text-[13px] @xl:block">—</span>
+                <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>
               {/if}
               <!-- like -->
               <button
@@ -604,7 +604,7 @@
                 />
               </button>
               <!-- duration -->
-              <span class="text-muted-foreground text-right text-[13px] tabular-nums">
+              <span class="text-muted-foreground text-nav text-right tabular-nums">
                 {formatDuration(song.durationSeconds)}
               </span>
               <!-- ⋯: hover-revealed, resting on touch, and kept up while its menu is open -->

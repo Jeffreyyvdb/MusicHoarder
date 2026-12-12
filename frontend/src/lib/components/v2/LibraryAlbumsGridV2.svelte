@@ -226,18 +226,18 @@
 {#snippet tileMeta(album: AlbumSummary)}
   <div class="min-w-0 px-0.5">
     <p
-      class="text-subheadline truncate font-semibold md:text-[12.5px] md:leading-snug md:font-medium"
+      class="text-subheadline md:text-nav-sm truncate font-semibold md:leading-snug md:font-medium"
     >
       {album.title}
     </p>
-    <p class="text-footnote text-muted-foreground truncate md:text-[11.5px]">
+    <p class="text-footnote text-muted-foreground truncate md:text-[0.71875rem]">
       {album.artist}{album.year ? ` · ${album.year}` : ''}
     </p>
     {#if album.folderKeys.length > 1}
       <!-- The card folds together several destination folders — say so rather than silently
            hiding that this album is split on disk. -->
       <p
-        class="text-footnote text-muted-foreground-dim md:text-[11px]"
+        class="text-footnote text-muted-foreground-dim md:text-nav-xs"
         title={album.folderKeys.join('\n')}
       >
         {album.folderKeys.length} editions

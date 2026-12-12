@@ -45,7 +45,7 @@
             data-open={props['data-state'] === 'open' ? '' : undefined}
             data-closed={props['data-state'] === 'closed' ? '' : undefined}
             class={cn(
-              'group/glass relative z-50 flex min-w-44 flex-col rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
+              'group/glass relative z-50 flex min-w-44 flex-col rounded-3xl p-1.5 text-[0.9375rem] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
               className
             )}
             {@attach glassMenuContent(glass)}

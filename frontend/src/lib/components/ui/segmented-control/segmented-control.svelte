@@ -154,7 +154,7 @@
         disabled={item.disabled}
         data-state={selected ? 'active' : 'inactive'}
         class={cn(
-          'text-foreground focus-visible:ring-ring text-subheadline relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold after:absolute after:inset-x-0 after:inset-y-0 focus-visible:ring-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:text-[13px] md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
+          'text-foreground focus-visible:ring-ring text-subheadline md:text-nav relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold after:absolute after:inset-x-0 after:inset-y-0 focus-visible:ring-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
           selected && 'forced-colors:border-2'
         )}
         onclick={() => select(i)}

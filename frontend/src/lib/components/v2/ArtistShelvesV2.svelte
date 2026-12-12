@@ -188,13 +188,13 @@
                   )}
                 >
                   <span
-                    class="text-subheadline block truncate font-semibold md:text-[12.5px] md:font-medium"
+                    class="text-subheadline md:text-nav-sm block truncate font-semibold md:font-medium"
                   >
                     {f.name}
                   </span>
                   <span
                     class={cn(
-                      'text-footnote block truncate md:text-[11px]',
+                      'text-footnote md:text-nav-xs block truncate',
                       f.newReleaseCount > 0
                         ? 'text-foreground font-medium'
                         : 'text-muted-foreground'
@@ -239,12 +239,12 @@
                 />
                 <span class="w-full min-w-0 text-center">
                   <span
-                    class="text-subheadline block truncate font-semibold md:text-[12.5px] md:font-medium"
+                    class="text-subheadline md:text-nav-sm block truncate font-semibold md:font-medium"
                   >
                     {s.artist}
                   </span>
                   <span
-                    class="text-footnote text-muted-foreground block truncate tabular-nums md:text-[11px]"
+                    class="text-footnote text-muted-foreground md:text-nav-xs block truncate tabular-nums"
                   >
                     {plural(s.plays, 'play')} · {plural(s.songs, 'song')}
                   </span>

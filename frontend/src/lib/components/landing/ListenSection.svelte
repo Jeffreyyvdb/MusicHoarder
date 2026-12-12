@@ -31,7 +31,7 @@
       height={1376}
       alt="Now Playing on the desktop: Sade's Kiss of Life with its time-synced lyrics over the song's muted music video, the current line highlighted, and the cover and transport controls on the left"
     />
-    <figcaption class="text-muted-foreground mt-4 text-center text-[15px] leading-[20px]">
+    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center leading-[20px]">
       On a bigger screen, Now Playing puts the lyrics beside the cover — here over the song’s own
       music video, playing in sync.
     </figcaption>

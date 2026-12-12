@@ -387,55 +387,56 @@
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', monospace;
-  /* Chrome type scale. These are the sizes the shell already used as arbitrary
-     `text-[Npx]` utilities — named here, at the same values, so the surfaces that share
-     an idiom can't drift apart: the nav ones (sidebar, mobile bottom bar, section tab
-     strip, top bar) plus PageToolbarV2 / FilterChip, which every page's header is now
-     built from. Page *bodies* still use arbitrary sizes. Desktop keeps these; compact
-     surfaces use the iOS text styles below. */
-  --text-nav: 13px; /* sidebar rows, section title, tab labels */
-  --text-nav-sm: 12.5px; /* top-bar buttons, filter chips */
-  --text-nav-xs: 11px; /* sidebar footer meta */
-  --text-nav-count: 11px; /* counts, mobile tab labels — 11pt is Apple's minimum */
-  --text-nav-badge: 11px; /* attention badge, kbd hint */
-  /* iOS text styles (Large, the default Text Size), each with its own leading and weight. They
-     scale with --mh-dt, the iPhone's Text Size setting, so the installed app honours Dynamic
-     Type; spacing stays px, so the layout does not zoom. No letter-spacing: SF tracks itself at
-     every size. `font-*` and `leading-*` utilities still override the weight and leading.
-     caption-2 does not scale: it is the tab-bar label, which iOS keeps fixed too. Registered
-     with tailwind-merge in $lib/utils.ts, so they are sizes, not colours, to `cn()`. */
-  --text-large-title: calc(34px * var(--mh-dt, 1));
-  --text-large-title--line-height: calc(41px * var(--mh-dt, 1));
+  /* Chrome type scale. These are the sizes the shell uses in `rem` (16px root base) so
+     surfaces that share an idiom can't drift apart: the nav ones (sidebar, mobile bottom bar,
+     section tab strip, top bar) plus PageToolbarV2 / FilterChip, which every page's header is
+     built from. Desktop and Android scale these via browser root font size; compact surfaces
+     use the iOS text styles below. */
+  --text-nav: 0.8125rem; /* 13px at 16px root: sidebar rows, section title, tab labels */
+  --text-nav-sm: 0.78125rem; /* 12.5px at 16px root: top-bar buttons, filter chips */
+  --text-nav-xs: 0.6875rem; /* 11px at 16px root: sidebar footer meta */
+  --text-nav-count: 0.6875rem; /* 11px at 16px root: counts, mobile tab labels — 11pt is Apple's minimum */
+  --text-nav-badge: 0.6875rem; /* 11px at 16px root: attention badge, kbd hint */
+  /* iOS text styles (Large, the default Text Size), each with its own leading and weight,
+     defined in rem so desktop and Android scale them with browser font size and multiplied by
+     --mh-dt so the installed iOS app honours Dynamic Type without double-scaling. Spacing stays
+     px, so the layout does not zoom. No letter-spacing: SF tracks itself at every size.
+     `font-*` and `leading-*` utilities still override the weight and leading.
+     caption-2 omits --mh-dt: it is the tab-bar label, which iOS keeps fixed too, while still
+     using rem so desktop/Android users can scale it. Registered with tailwind-merge in
+     $lib/utils.ts, so they are sizes, not colours, to `cn()`. */
+  --text-large-title: calc(2.125rem * var(--mh-dt, 1));
+  --text-large-title--line-height: calc(2.5625rem * var(--mh-dt, 1));
   --text-large-title--font-weight: 700;
-  --text-title-1: calc(28px * var(--mh-dt, 1));
-  --text-title-1--line-height: calc(34px * var(--mh-dt, 1));
+  --text-title-1: calc(1.75rem * var(--mh-dt, 1));
+  --text-title-1--line-height: calc(2.125rem * var(--mh-dt, 1));
   --text-title-1--font-weight: 700;
-  --text-title-2: calc(22px * var(--mh-dt, 1));
-  --text-title-2--line-height: calc(28px * var(--mh-dt, 1));
+  --text-title-2: calc(1.375rem * var(--mh-dt, 1));
+  --text-title-2--line-height: calc(1.75rem * var(--mh-dt, 1));
   --text-title-2--font-weight: 700;
-  --text-title-3: calc(20px * var(--mh-dt, 1));
-  --text-title-3--line-height: calc(25px * var(--mh-dt, 1));
+  --text-title-3: calc(1.25rem * var(--mh-dt, 1));
+  --text-title-3--line-height: calc(1.5625rem * var(--mh-dt, 1));
   --text-title-3--font-weight: 600;
-  --text-headline: calc(17px * var(--mh-dt, 1));
-  --text-headline--line-height: calc(22px * var(--mh-dt, 1));
+  --text-headline: calc(1.0625rem * var(--mh-dt, 1));
+  --text-headline--line-height: calc(1.375rem * var(--mh-dt, 1));
   --text-headline--font-weight: 600;
-  --text-body: calc(17px * var(--mh-dt, 1));
-  --text-body--line-height: calc(22px * var(--mh-dt, 1));
+  --text-body: calc(1.0625rem * var(--mh-dt, 1));
+  --text-body--line-height: calc(1.375rem * var(--mh-dt, 1));
   --text-body--font-weight: 400;
-  --text-callout: calc(16px * var(--mh-dt, 1));
-  --text-callout--line-height: calc(21px * var(--mh-dt, 1));
+  --text-callout: calc(1rem * var(--mh-dt, 1));
+  --text-callout--line-height: calc(1.3125rem * var(--mh-dt, 1));
   --text-callout--font-weight: 400;
-  --text-subheadline: calc(15px * var(--mh-dt, 1));
-  --text-subheadline--line-height: calc(20px * var(--mh-dt, 1));
+  --text-subheadline: calc(0.9375rem * var(--mh-dt, 1));
+  --text-subheadline--line-height: calc(1.25rem * var(--mh-dt, 1));
   --text-subheadline--font-weight: 400;
-  --text-footnote: calc(13px * var(--mh-dt, 1));
-  --text-footnote--line-height: calc(18px * var(--mh-dt, 1));
+  --text-footnote: calc(0.8125rem * var(--mh-dt, 1));
+  --text-footnote--line-height: calc(1.125rem * var(--mh-dt, 1));
   --text-footnote--font-weight: 400;
-  --text-caption-1: calc(12px * var(--mh-dt, 1));
-  --text-caption-1--line-height: calc(16px * var(--mh-dt, 1));
+  --text-caption-1: calc(0.75rem * var(--mh-dt, 1));
+  --text-caption-1--line-height: calc(1rem * var(--mh-dt, 1));
   --text-caption-1--font-weight: 500;
-  --text-caption-2: 11px;
-  --text-caption-2--line-height: 13px;
+  --text-caption-2: 0.6875rem;
+  --text-caption-2--line-height: 0.8125rem;
   --text-caption-2--font-weight: 500;
   --color-background: var(--background);
   --color-background-grouped: var(--background-grouped);
@@ -590,9 +591,10 @@
    edge; --mh-vv-bottom is the browser's bottom chrome in a tab (0 in the installed app). */
 [data-slot='sidebar-wrapper'] {
   --mh-tabbar-h: 62px;
-  /* 56px at the default Text Size, growing with Dynamic Type (--mh-dt): its two lines of text
-     (15/20 + 13/18) plus 18px of padding, so a larger setting never presses them to the edges. */
-  --mh-player-h: max(56px, calc(18px + 38px * var(--mh-dt, 1)));
+  /* 56px at the default Text Size, growing with browser root font size and Dynamic Type (--mh-dt):
+     its two lines of text (1.25rem + 1.125rem = 2.375rem) plus 18px of padding, so a larger
+     setting never presses them to the edges. */
+  --mh-player-h: max(56px, calc(18px + 2.375rem * var(--mh-dt, 1)));
   --mh-bottom-inset: max(env(safe-area-inset-bottom), var(--mh-vv-bottom, 0px));
   --mh-tabbar-offset: max(8px, calc(var(--mh-bottom-inset) - 10px));
   --mh-bar-h: var(--mh-tabbar-h);
@@ -636,7 +638,7 @@
   --mh-toast-bar: 0px;
 }
 :root:has([data-slot='sidebar-wrapper'][data-mh-player='1']) {
-  --mh-toast-player: calc(max(56px, calc(18px + 38px * var(--mh-dt, 1))) + 8px);
+  --mh-toast-player: calc(max(56px, calc(18px + 2.375rem * var(--mh-dt, 1))) + 8px);
 }
 
 /* Public marketing and prose routes (PublicPageShell) scroll the document behind the sticky

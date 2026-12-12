@@ -325,7 +325,7 @@
                       <span class="flex items-center gap-2">
                         <span
                           class={cn(
-                            'text-subheadline min-w-0 flex-1 truncate md:text-[13px]',
+                            'text-subheadline md:text-nav min-w-0 flex-1 truncate',
                             unreadHere ? 'text-foreground' : 'text-muted-foreground'
                           )}
                         >

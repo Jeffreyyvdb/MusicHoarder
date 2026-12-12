@@ -494,7 +494,7 @@
         <div
           data-mh-list-head=""
           data-mh-tray-head={visibleChildren.length > 0 ? '' : undefined}
-          class="bg-background border-separator text-muted-foreground sticky top-(--mh-navbar-h,0px) z-10 flex items-center gap-2 border-b px-6 pt-1 pb-1.5 text-[11px] font-medium"
+          class="bg-background border-separator text-muted-foreground text-nav-xs sticky top-(--mh-navbar-h,0px) z-10 flex items-center gap-2 border-b px-6 pt-1 pb-1.5 font-medium"
           aria-hidden="true"
         >
           <span class="w-3.5 shrink-0"></span>

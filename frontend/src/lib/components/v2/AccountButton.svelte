@@ -124,7 +124,7 @@
       )}
       {@attach glassSurface(chromeGlass)}
     >
-      {@render avatar(name, user.email, 'size-8 text-[13px]')}
+      {@render avatar(name, user.email, 'size-8 text-nav')}
       {#if running}
         <span
           data-mh-account-status="running"
@@ -156,7 +156,7 @@
           className
         )}
       >
-        {@render avatar(name, user.email, 'size-7 text-[11px]')}
+        {@render avatar(name, user.email, 'size-7 text-nav-xs')}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="w-72" {onCloseAutoFocus}>
         {@render accountPanel('menu')}

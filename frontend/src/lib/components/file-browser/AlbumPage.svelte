@@ -910,7 +910,7 @@
             bind:this={heroTitleEl}
             data-mh-hero-title=""
             title={album.title}
-            class="text-title-2 line-clamp-4 max-w-full text-balance [overflow-wrap:anywhere] md:line-clamp-3 md:text-[28px] md:leading-tight"
+            class="text-title-2 md:text-title-1 line-clamp-4 max-w-full text-balance [overflow-wrap:anywhere] md:line-clamp-3 md:leading-tight"
           >
             {album.title}
           </h2>
@@ -1204,7 +1204,7 @@
         <div
           data-mh-list-head=""
           class={cn(
-            'border-border text-muted-foreground grid items-center gap-4 border-b px-3 py-2 text-[11px] font-medium',
+            'border-border text-muted-foreground text-nav-xs grid items-center gap-4 border-b px-3 py-2 font-medium',
             DESKTOP_GRID
           )}
         >
@@ -1306,7 +1306,9 @@
                       </span>
                     </button>
                   </div>
-                  <div class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[11.5px]">
+                  <div
+                    class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[0.71875rem]"
+                  >
                     <span class="truncate">{artist ?? album.artist}</span>
                     {#if showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
                       <Badge
@@ -1320,7 +1322,7 @@
                     {#if song.hasSyncedLyrics || song.lrclibId}
                       <span
                         class={cn(
-                          'bg-muted text-foreground rounded px-1 py-px text-[11px] font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
+                          'bg-muted text-foreground text-nav-xs rounded px-1 py-px font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100',
                           isSelected && 'opacity-100'
                         )}
                       >
@@ -1331,11 +1333,11 @@
                 </div>
 
                 <span
-                  class="text-muted-foreground hidden truncate text-[11px] tabular-nums @xl:block"
+                  class="text-muted-foreground text-nav-xs hidden truncate tabular-nums @xl:block"
                 >
                   {trackBitrateLabel(song)}
                 </span>
-                <span class="text-muted-foreground hidden text-[11px] tabular-nums @3xl:block">
+                <span class="text-muted-foreground text-nav-xs hidden tabular-nums @3xl:block">
                   {formatFileSize(song.fileSizeBytes)}
                 </span>
                 <span class="hidden items-center gap-2 @3xl:flex">
@@ -1347,20 +1349,20 @@
                       ></span>
                     </span>
                     <span
-                      class="text-muted-foreground min-w-[28px] text-right text-[11px] tabular-nums"
+                      class="text-muted-foreground text-nav-xs min-w-[28px] text-right tabular-nums"
                     >
                       {matchValue.toFixed(2)}
                     </span>
                   {:else}
                     <span
-                      class="text-muted-foreground flex-1 text-right text-[11px]"
+                      class="text-muted-foreground text-nav-xs flex-1 text-right"
                       title="No match confidence recorded for this track"
                     >
                       —
                     </span>
                   {/if}
                 </span>
-                <span class="text-muted-foreground text-right text-[11px] tabular-nums">
+                <span class="text-muted-foreground text-nav-xs text-right tabular-nums">
                   {formatDuration(row.durationSeconds)}
                 </span>
 
@@ -1390,7 +1392,7 @@
                     <!-- Narrow table: the Missing / Bonus? tag rides with the title (its column is
                        hidden), so the state still reads in words. -->
                     <span
-                      class="bg-muted text-foreground shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold @3xl:hidden"
+                      class="bg-muted text-foreground text-nav-xs shrink-0 rounded px-1.5 py-0.5 font-semibold @3xl:hidden"
                     >
                       {row.contested ? 'Bonus?' : 'Missing'}
                     </span>
@@ -1432,11 +1434,11 @@
                     </Button>
                   </div>
                 </div>
-                <span class="text-muted-foreground-dim hidden text-[11px] @xl:block">—</span>
-                <span class="text-muted-foreground-dim hidden text-[11px] @3xl:block">—</span>
+                <span class="text-muted-foreground-dim text-nav-xs hidden @xl:block">—</span>
+                <span class="text-muted-foreground-dim text-nav-xs hidden @3xl:block">—</span>
                 <span class="hidden items-center @3xl:flex">
                   <span
-                    class="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                    class="bg-muted text-foreground text-nav-xs rounded px-1.5 py-0.5 font-semibold"
                     title={row.contested
                       ? 'Only some providers list this track — it may be a bonus/edition-specific track'
                       : 'Not in your library'}
@@ -1444,7 +1446,7 @@
                     {row.contested ? 'Bonus?' : 'Missing'}
                   </span>
                 </span>
-                <span class="text-muted-foreground-dim text-right text-[11px] tabular-nums">
+                <span class="text-muted-foreground-dim text-nav-xs text-right tabular-nums">
                   {formatDuration(row.durationSeconds)}
                 </span>
                 <span></span>
@@ -1468,30 +1470,30 @@
     >
       <div>
         <dt class="text-footnote text-muted-foreground">Released</dt>
-        <dd class="text-subheadline md:text-[13px]">
+        <dd class="text-subheadline md:text-nav">
           {formatReleaseDate(album.releaseDate ?? album.year)}
         </dd>
       </div>
       <div>
         <dt class="text-footnote text-muted-foreground">Genre</dt>
-        <dd class="text-subheadline md:text-[13px]">{album.genre ?? '—'}</dd>
+        <dd class="text-subheadline md:text-nav">{album.genre ?? '—'}</dd>
       </div>
       {#if album.label}
         <div>
           <dt class="text-footnote text-muted-foreground">Label</dt>
-          <dd class="text-subheadline md:text-[13px]">{album.label}</dd>
+          <dd class="text-subheadline md:text-nav">{album.label}</dd>
         </div>
       {/if}
       {#if album.catalogNumber}
         <div>
           <dt class="text-footnote text-muted-foreground">Catalog #</dt>
-          <dd class="text-subheadline font-mono md:text-[12px]">{album.catalogNumber}</dd>
+          <dd class="text-subheadline font-mono md:text-xs">{album.catalogNumber}</dd>
         </div>
       {/if}
       {#if album.upc}
         <div>
           <dt class="text-footnote text-muted-foreground">Barcode</dt>
-          <dd class="text-subheadline font-mono md:text-[12px]">{album.upc}</dd>
+          <dd class="text-subheadline font-mono md:text-xs">{album.upc}</dd>
         </div>
       {/if}
       <div class="col-span-2 min-w-0 sm:col-span-1">
@@ -1503,14 +1505,14 @@
             <button
               type="button"
               onclick={() => copyText(mbid, 'MusicBrainz ID')}
-              class="text-muted-foreground hover:text-foreground relative flex max-w-full items-center gap-1.5 font-mono text-[12px] after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-['']"
+              class="text-muted-foreground hover:text-foreground relative flex max-w-full items-center gap-1.5 font-mono text-xs after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-['']"
               aria-label="Copy MusicBrainz ID {mbid}"
             >
               <span class="truncate">{mbid}</span>
               <Copy class="size-3.5 shrink-0" aria-hidden="true" />
             </button>
           {:else}
-            <span class="text-muted-foreground font-mono text-[12px]">—</span>
+            <span class="text-muted-foreground font-mono text-xs">—</span>
           {/if}
         </dd>
       </div>
@@ -1521,7 +1523,7 @@
             <button
               type="button"
               onclick={revealInDestination}
-              class="text-muted-foreground hover:text-foreground relative flex max-w-full items-center gap-1.5 text-left font-mono text-[12px] after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-['']"
+              class="text-muted-foreground hover:text-foreground relative flex max-w-full items-center gap-1.5 text-left font-mono text-xs after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-['']"
               aria-label="Copy destination folder path {destinationFolder}"
             >
               <HardDrive class="size-3.5 shrink-0" aria-hidden="true" />

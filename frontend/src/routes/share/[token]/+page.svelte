@@ -904,7 +904,7 @@
         )}
       >
         <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-2 pb-1.5">
-          <h2 class="text-headline md:text-[15px] md:font-semibold">
+          <h2 class="text-headline md:text-[0.9375rem] md:font-semibold">
             {payload?.album.title ?? 'Tracklist'}
           </h2>
           {#if isShuffleActive}
@@ -945,7 +945,7 @@
                   >
                     {activeTrack.title}
                   </span>
-                  <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">
+                  <span class="text-subheadline text-muted-foreground md:text-nav truncate">
                     {activeTrack.artist ?? albumArtist}
                   </span>
                 </span>
@@ -992,7 +992,7 @@
                       <span class="text-body truncate md:text-sm md:font-medium">
                         {entry.title}
                       </span>
-                      <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">
+                      <span class="text-subheadline text-muted-foreground md:text-nav truncate">
                         {match?.artist ?? entry.artist ?? albumArtist}
                       </span>
                     </span>
@@ -1041,7 +1041,7 @@
                     >
                       {track.title}
                     </span>
-                    <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">
+                    <span class="text-subheadline text-muted-foreground md:text-nav truncate">
                       {track.artist ?? albumArtist}
                     </span>
                   </span>

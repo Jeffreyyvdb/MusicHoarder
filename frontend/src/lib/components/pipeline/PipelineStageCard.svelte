@@ -65,15 +65,15 @@
     >
       <Icon class="size-3.5" />
     </div>
-    <div class="min-w-0 flex-1 truncate text-[12px] font-medium">{label}</div>
-    <div class="text-[11px] font-semibold tabular-nums">
+    <div class="min-w-0 flex-1 truncate text-xs font-medium">{label}</div>
+    <div class="text-nav-xs font-semibold tabular-nums">
       {rateLabel}<span class="text-muted-foreground font-normal"> files/s</span>
     </div>
   </div>
   <!-- A progressbar needs a name of its own (axe: aria-progressbar-name); the card's label is the
        one on screen. -->
   <Progress value={pct} class="h-[3px]" aria-label="{label} progress" />
-  <div class="text-muted-foreground mt-1.5 flex justify-between text-[11px] tabular-nums">
+  <div class="text-muted-foreground text-nav-xs mt-1.5 flex justify-between tabular-nums">
     <span>{count.toLocaleString()}{total > 0 ? ` / ${total.toLocaleString()}` : ''}</span>
     {#if total > 0}
       <span>{Math.round(pct)}%</span>
@@ -82,7 +82,7 @@
   {#if isPaused || showControl}
     <div class="mt-1.5 flex min-h-7 items-center justify-between gap-2">
       {#if isPaused}
-        <span class="text-warning-text inline-flex items-center gap-1 text-[11px] font-semibold">
+        <span class="text-warning-text text-nav-xs inline-flex items-center gap-1 font-semibold">
           <Pause class="size-3" aria-hidden="true" /> Paused
         </span>
       {:else}
@@ -95,7 +95,7 @@
           onclick={onTogglePause}
           disabled={pauseBusy}
           aria-label={isPaused ? `Resume ${label.toLowerCase()}` : `Pause ${label.toLowerCase()}`}
-          class="rounded-md px-2 text-[11px] disabled:opacity-60"
+          class="text-nav-xs rounded-md px-2 disabled:opacity-60"
         >
           {#if pauseBusy}
             <Loader2 class="size-3 animate-spin" />

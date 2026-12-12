@@ -590,7 +590,7 @@
         <!-- The title never shrinks for the meta: the meta truncates (to nothing if it must)
              first, and only a title wider than the whole cap truncates itself. -->
         <div class="flex min-w-0 items-baseline gap-2">
-          <h1 class="max-w-full shrink-0 truncate text-[17px] leading-[22px] font-semibold">
+          <h1 class="text-body max-w-full shrink-0 truncate leading-[22px] font-semibold">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
           </h1>
           {#if shownMeta}
