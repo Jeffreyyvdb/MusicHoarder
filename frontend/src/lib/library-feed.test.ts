@@ -3,6 +3,7 @@ import type { AlbumSummary, ApiSong, GroupSummary, LibraryPlaylist } from '#lib/
 import {
   applyLibraryFeedPlayStats,
   availableLibraryFilters,
+  buildDownloadedSongsItem,
   buildLibraryFeed,
   buildLibraryFeedBase,
   buildLibraryPinned,
@@ -785,5 +786,75 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
       const items = queryLibraryItems(feed.items, opts);
       expect({ pinned, items, totalCount: pinned.length + items.length }).toEqual(combined);
     }
+  });
+
+  it('exposes the Downloaded filter pill only when hasDownloaded is true and filters downloaded collections', () => {
+    expect(
+      availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: true })
+    ).toEqual(['playlists', 'albums', 'artists', 'downloaded']);
+    expect(
+      availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: false })
+    ).not.toContain('downloaded');
+
+    const feed = buildLibraryFeed({
+      isAdmin: true,
+      trackListSongs: [s1, s2, s3, s4],
+      albums,
+      artists,
+      playlists,
+      songsById,
+      playStatsOf: defaultPlayStats
+    });
+
+    const pickedItem = buildDownloadedSongsItem([s1.id, s4.id], songsById);
+    expect(pickedItem).toMatchObject({
+      kind: 'downloaded-songs',
+      id: 'virtual:downloaded-songs',
+      title: 'Downloaded Songs',
+      subtitle: '2 individual songs',
+      href: '/tracks?f=downloaded',
+      trackCount: 2,
+      songIds: [s1.id, s4.id]
+    });
+
+    const allItems = [...feed.items, pickedItem];
+    const downloadedCollectionIds = new Set([
+      'favourites',
+      `album:${albums[0].key}`,
+      `playlist:${playlists[0].id}`,
+      'songs'
+    ]);
+
+    // Unfiltered feed hides the synthetic Downloaded Songs entry.
+    const unfiltered = queryLibraryItems(allItems, {
+      filter: null,
+      sort: 'alphabetical',
+      query: '',
+      downloadedCollectionIds
+    });
+    expect(unfiltered.some((i) => i.kind === 'downloaded-songs')).toBe(false);
+
+    // Downloaded filter shows downloaded Favourites (pinned), album, playlist, and Downloaded Songs.
+    const dlPinned = queryLibraryPinned(feed.pinned, {
+      filter: 'downloaded',
+      query: '',
+      downloadedCollectionIds
+    });
+    expect(dlPinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+
+    const dlItems = queryLibraryItems(allItems, {
+      filter: 'downloaded',
+      sort: 'alphabetical',
+      query: '',
+      downloadedCollectionIds
+    });
+    expect(dlItems.map((i) => i.id)).toEqual(
+      [`album:${albums[0].key}`, `playlist:${playlists[0].id}`, 'virtual:downloaded-songs'].sort(
+        (a, b) => {
+          const titleOf = (id: string) => allItems.find((i) => i.id === id)!.title;
+          return titleOf(a).localeCompare(titleOf(b));
+        }
+      )
+    );
   });
 });

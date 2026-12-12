@@ -136,7 +136,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         let songs = store.manifest.songs.values.map { song -> JSValue in
             var entry: JSObject = [
                 "id": song.id, "url": song.url, "title": song.title, "artist": song.artist,
-                "album": song.album, "state": song.state.rawValue
+                "album": song.album, "state": song.state.rawValue, "bytes": Double(song.bytes)
             ]
             if let duration = song.duration { entry["duration"] = duration }
             if let failure = song.failure { entry["failure"] = failure.rawValue }

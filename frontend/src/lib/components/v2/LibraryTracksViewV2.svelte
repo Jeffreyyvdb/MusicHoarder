@@ -5,6 +5,7 @@
   import { isFavouritesView } from '#lib/nav.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
+    ArrowDownToLine,
     ArrowUpDown,
     ChevronRight,
     FileText,
@@ -63,6 +64,7 @@
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -83,11 +85,21 @@
 
   // ── URL state ───────────────────────────────────────────────────────────────
   const browse = $derived(parseBrowseFilter(page.url.searchParams));
-  const chips = $derived(parseChips(page.url.searchParams.get('f')));
+  const rawChips = $derived(parseChips(page.url.searchParams.get('f')));
+  const chips = $derived(
+    downloadsStore.available ? rawChips : rawChips.filter((key) => key !== 'downloaded')
+  );
   const favouritesView = $derived(isFavouritesView(page.url));
   const localFilesView = $derived(chips.length === 1 && chips[0] === 'local');
+  const downloadedView = $derived(chips.length === 1 && chips[0] === 'downloaded');
   const tracksTitle = $derived(
-    favouritesView ? CHIP_LABELS['mh-liked'] : localFilesView ? 'Local Files' : 'My tracks'
+    favouritesView
+      ? CHIP_LABELS['mh-liked']
+      : downloadedView
+        ? CHIP_LABELS.downloaded
+        : localFilesView
+          ? 'Local Files'
+          : 'My tracks'
   );
   const localNeedsReviewCount = $derived(
     !isFriend && chips.includes('local')
@@ -121,7 +133,21 @@
   });
 
   // ── track-list state ───────────────────────────────────────────────────────
-  const trackListBase = $derived(songsStore.trackListSongs);
+  // Resolve downloaded songs in O(|downloaded|) via `songsStore.songsById` so opening the
+  // Downloaded chip includes albums, playlists, and single tracks saved via `keepSong` even when
+  // they sit outside `trackListSongs`.
+  const downloadedSongs = $derived.by(() => {
+    if (!downloadsStore.available || downloadsStore.library.songs.size === 0) return [];
+    const list: ApiSong[] = [];
+    for (const id of downloadsStore.library.songs.keys()) {
+      const song = songsStore.songsById.get(id);
+      if (song) list.push(song);
+    }
+    return list;
+  });
+  const trackListBase = $derived(
+    chips.includes('downloaded') ? downloadedSongs : songsStore.trackListSongs
+  );
   const tracksScoped = $derived(applyBrowseFilter(trackListBase, browse));
   const unreleased = createUnreleasedFilter();
 
@@ -129,7 +155,7 @@
   const favourites = $derived.by(() => {
     if (!favouritesView) return [];
     const likedAt = (song: ApiSong) => songsStore.likedAtOf(song) ?? '';
-    return trackListBase
+    return songsStore.trackListSongs
       .filter((song) => likedAt(song) !== '')
       .toSorted((a, b) => likedAt(b).localeCompare(likedAt(a)));
   });
@@ -139,7 +165,8 @@
     searchQuery: () => query,
     chips: () => chips,
     onChipsChange: setChips,
-    likedAtOf: (s) => songsStore.likedAtOf(s)
+    likedAtOf: (s) => songsStore.likedAtOf(s),
+    isDownloaded: (s) => downloadsStore.stateOf(s.id) !== null
   });
 
   const playbackSource = $derived.by(() => {
@@ -179,6 +206,7 @@
   const CHIP_ICON: Record<ChipKey, typeof Heart> = {
     'spotify-liked': Music2,
     'mh-liked': Heart,
+    downloaded: ArrowDownToLine,
     local: HardDrive,
     added: Link2,
     video: Video,
@@ -188,6 +216,7 @@
   const CHIP_TITLE = $derived<Record<ChipKey, string>>({
     'spotify-liked': 'Tracks you own that are saved in your Spotify Liked Songs, newest save first',
     'mh-liked': 'Tracks you added to your favourites here — independent of Spotify',
+    downloaded: 'Tracks downloaded to this iPhone for offline listening',
     local:
       'Files a scan found already sitting in your source library, rather than something MusicHoarder downloaded. Includes ones still waiting on review.',
     added: 'Tracks you imported yourself from a URL',
@@ -196,7 +225,20 @@
     unreleased: `Unreleased tracks — ${unreleased.detail}`
   });
 
-  const visibleChipKeys = $derived(isFriend ? FRIEND_CHIP_KEYS : CHIP_KEYS);
+  const visibleChipKeys = $derived.by((): readonly ChipKey[] => {
+    if (isFriend) {
+      return downloadsStore.available
+        ? ['mh-liked', 'downloaded', 'video', 'lyrics']
+        : FRIEND_CHIP_KEYS;
+    }
+    return downloadsStore.available ? CHIP_KEYS : CHIP_KEYS.filter((key) => key !== 'downloaded');
+  });
+  function chipCountFor(key: ChipKey): number {
+    if (key === 'downloaded' && !listView.hasFilters && !browse && !query.trim()) {
+      return downloadedSongs.length;
+    }
+    return listView.countFor(key);
+  }
   const visibleSortKeys = $derived(isFriend ? SORT_KEYS.filter((k) => k !== 'spotify') : SORT_KEYS);
   const sharedBySuffix = $derived(formatSharedBySuffix(songsStore.grantors));
 
@@ -288,7 +330,7 @@
           <DropdownMenu.GroupHeading>Filter</DropdownMenu.GroupHeading>
           {#each visibleChipKeys as key (key)}
             {@const active = listView.isChipActive(key)}
-            {@const count = listView.countFor(key)}
+            {@const count = chipCountFor(key)}
             <DropdownMenu.CheckboxItem
               checked={active}
               onCheckedChange={() => listView.toggleChip(key)}
@@ -318,7 +360,7 @@
       pressed={listView.isChipActive(key)}
       onclick={() => listView.toggleChip(key)}
       icon={CHIP_ICON[key]}
-      count={listView.countFor(key)}
+      count={chipCountFor(key)}
       title={CHIP_TITLE[key]}
     >
       {CHIP_LABELS[key]}
@@ -472,6 +514,13 @@
       icon={Heart}
       title="No favourites yet"
       hint="Heart a track to add it here. My tracks holds everything you chose, hearted or not."
+      action={{ label: 'Show My tracks', onclick: () => listView.clearFilters() }}
+    />
+  {:else if downloadedView}
+    <EmptyState
+      icon={ArrowDownToLine}
+      title="No downloaded tracks"
+      hint="Download an album, playlist, or song to play it on this iPhone without a connection."
       action={{ label: 'Show My tracks', onclick: () => listView.clearFilters() }}
     />
   {:else if listView.hasFilters}

@@ -9,13 +9,17 @@ import { formatOf } from '#lib/audio-formats.ts';
 import {
   downloadsPlugin,
   EMPTY_DOWNLOADS,
+  FAVOURITES_COLLECTION_ID,
   parseDownloads,
+  PICKED_COLLECTION_ID,
   type DownloadCollection,
   type DownloadLibrary,
   type DownloadRequest,
   type DownloadState
 } from '#lib/native/downloads.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
+
+export { FAVOURITES_COLLECTION_ID, PICKED_COLLECTION_ID };
 
 export type DownloadStatus =
   | { kind: 'none' }
@@ -26,7 +30,12 @@ export type DownloadStatus =
   | { kind: 'ready' };
 
 /** Where songs downloaded one by one are kept together. */
-const PICKED: DownloadCollection = { id: 'songs', title: 'Songs', subtitle: '', artwork: null };
+const PICKED: DownloadCollection = {
+  id: PICKED_COLLECTION_ID,
+  title: 'Songs',
+  subtitle: '',
+  artwork: null
+};
 
 /** 16-bit stereo at 48 kHz, which is what the server converts to. */
 const WAV_BYTES_PER_SECOND = 192_000;

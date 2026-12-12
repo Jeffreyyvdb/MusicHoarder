@@ -1,11 +1,21 @@
 <script lang="ts">
+  import { Folder, Heart } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import {
+    buildDownloadCollectionRows,
+    type DownloadCollectionRow
+  } from '#lib/components/settings/downloads-list.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
+  import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
+  import { songsStore } from '#lib/stores/songs.svelte.ts';
 
-  // What is kept on this phone, and the way to take it all off. Only in the iPhone app.
+  // What is kept on this phone, sorted largest first, with selective and remove-all actions.
+  // Only in the iPhone app.
   const library = $derived(downloadsStore.library);
   const states = $derived([...library.songs.values()].map((song) => song.state));
   const ready = $derived(states.filter((state) => state === 'ready').length);
@@ -13,6 +23,7 @@
   const failed = $derived(states.filter((state) => state === 'failed').length);
 
   const songs = (count: number) => (count === 1 ? '1 song' : `${count.toLocaleString()} songs`);
+  const summaryLabel = $derived(ready > 0 ? `${songs(ready)} on this iPhone` : songs(ready));
   const detail = $derived(
     [
       waiting > 0 &&
@@ -22,8 +33,36 @@
       .filter(Boolean)
       .join(' · ')
   );
+  const summarySublabel = $derived(detail || (ready > 0 ? 'All downloads ready' : undefined));
 
-  let removeOpen = $state(false);
+  const collections = $derived(
+    buildDownloadCollectionRows({
+      library,
+      albums: songsStore.albums,
+      playlists: playlistsStore.playlists,
+      songsById: songsStore.songsById,
+      estimateSongBytes: (song) => downloadsStore.sizeOf([song])
+    })
+  );
+
+  let removeAllOpen = $state(false);
+  let pendingRemove = $state<DownloadCollectionRow | null>(null);
+  let removeOneOpen = $state(false);
+
+  function askRemoveCollection(row: DownloadCollectionRow) {
+    pendingRemove = row;
+    removeOneOpen = true;
+  }
+
+  async function removeCollection() {
+    const target = pendingRemove;
+    if (!target) return;
+    try {
+      await downloadsStore.remove(target.id);
+    } catch {
+      toast.error('Couldn’t remove this download');
+    }
+  }
 
   async function removeAll() {
     try {
@@ -38,23 +77,112 @@
   <GroupedList.Section
     headingLevel={2}
     header="Downloads"
-    footer="Music on this iPhone plays without a connection. Download an album, a playlist or your favourites with the arrow beside Play. If your server can’t be reached when the app opens, it shows your downloads. Signing out removes them."
+    footer="Music on this iPhone plays without a connection. Removing a download keeps it in your library."
   >
-    <GroupedList.Row label={songs(ready)} sublabel={detail || undefined}>
+    <GroupedList.Row label={summaryLabel} sublabel={summarySublabel}>
       {#snippet trailing()}
-        <span class="text-muted-foreground">{formatBytesShort(library.bytes)}</span>
+        <span class="text-muted-foreground tabular-nums">{formatBytesShort(library.bytes)}</span>
       {/snippet}
     </GroupedList.Row>
+
+    {#each collections as row (row.id)}
+      <div
+        data-slot="grouped-list-row"
+        data-mh-download-row={row.id}
+        class="hover:bg-accent after:bg-separator relative flex min-h-14 items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-100 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
+      >
+        <a
+          href={row.href}
+          class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:outline-hidden"
+        >
+          {#if row.kind === 'songs'}
+            <span
+              aria-hidden="true"
+              class="bg-primary/15 text-primary grid size-11 shrink-0 place-items-center rounded-lg"
+            >
+              <Folder class="size-5" />
+            </span>
+          {:else if row.kind === 'favourites'}
+            <span
+              aria-hidden="true"
+              class="grid size-11 shrink-0 place-items-center rounded-lg bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
+            >
+              <Heart class="size-5" fill="currentColor" />
+            </span>
+          {:else if row.kind === 'playlist' && row.playlist}
+            <PlaylistCover
+              playlist={row.playlist}
+              size={44}
+              corner={8}
+              dprCap={2}
+              class="shrink-0"
+            />
+          {:else}
+            <Cover
+              artist={row.coverArtist}
+              title={row.coverTitle}
+              coverUrl={row.coverUrl}
+              size={44}
+              corner={8}
+              dprCap={2}
+              class="shrink-0"
+            />
+          {/if}
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="text-body text-foreground truncate font-medium md:text-sm">
+              {row.title}
+            </span>
+            <span class="text-subheadline text-muted-foreground truncate md:text-xs">
+              {row.subtitle}
+            </span>
+          </span>
+        </a>
+        <div class="flex shrink-0 items-center gap-2">
+          <span class="text-subheadline text-muted-foreground tabular-nums md:text-xs">
+            {formatBytesShort(row.bytes)}
+          </span>
+          <button
+            type="button"
+            onclick={() => askRemoveCollection(row)}
+            aria-label={`Remove ${row.title} from downloads`}
+            class="text-destructive-text text-subheadline hover:bg-secondary focus-visible:ring-ring relative rounded-lg px-2 py-1 font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-1.5 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97] md:text-xs"
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+    {/each}
+
     {#if library.songs.size > 0}
       <GroupedList.Row
-        onclick={() => (removeOpen = true)}
+        onclick={() => (removeAllOpen = true)}
         label="Remove all downloads…"
         destructive
       />
     {/if}
   </GroupedList.Section>
 
-  <AlertDialog.Root bind:open={removeOpen}>
+  <AlertDialog.Root bind:open={removeOneOpen}>
+    <AlertDialog.Content>
+      {#if pendingRemove}
+        <AlertDialog.Header>
+          <AlertDialog.Title>Remove “{pendingRemove.title}”?</AlertDialog.Title>
+          <AlertDialog.Description>
+            {songs(pendingRemove.songCount)} ({formatBytesShort(pendingRemove.bytes)}) will need a
+            connection to play unless kept in another download. Your library keeps them.
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer>
+          <AlertDialog.Cancel>Keep</AlertDialog.Cancel>
+          <AlertDialog.Action variant="destructive" onclick={() => void removeCollection()}>
+            Remove
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      {/if}
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+
+  <AlertDialog.Root bind:open={removeAllOpen}>
     <AlertDialog.Content>
       <AlertDialog.Header>
         <AlertDialog.Title>Remove all downloads?</AlertDialog.Title>
