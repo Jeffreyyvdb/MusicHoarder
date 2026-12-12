@@ -181,3 +181,4 @@ jobs:
           name: musichoarder-shell-debug-apk
           path: mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          overwrite: true
