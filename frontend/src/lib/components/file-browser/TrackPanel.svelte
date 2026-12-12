@@ -4,6 +4,7 @@
     Heart,
     Info,
     ListMusic,
+    Loader2,
     MessageSquareQuote,
     MonitorPlay,
     MonitorSpeaker
@@ -392,8 +393,11 @@
   // feature is on (signed in, not the demo), with or without another device open — the rule on
   // both clients; alone, its picker says where other devices come from. (The mini player is the
   // quiet one: nothing about devices there while the music is here and no other device is open.)
-  const elsewhere = $derived(isCurrentlyLoaded && playbackSync.showsSession);
-  const deviceLine = $derived(isCurrentlyLoaded ? playbackSync.line : null);
+  const transferring = $derived(isCurrentlyLoaded && Boolean(playbackSync.transferringTo));
+  const elsewhere = $derived(isCurrentlyLoaded && (playbackSync.showsSession || transferring));
+  const deviceLine = $derived(
+    isCurrentlyLoaded ? (playbackSync.transferringLine ?? playbackSync.line) : null
+  );
   const showDevices = $derived(playbackSync.enabled);
   // The art rests at full size for a browsed song (nothing is paused — it just isn't playing).
   const artPlaying = $derived(!isCurrentlyLoaded || playerStore.isPlaying);
@@ -618,16 +622,24 @@
                 : 'text-muted-foreground pointer-fine:hover:text-foreground'
             )}
             aria-label={deviceLine ? `Devices. ${deviceLine}` : 'Devices'}
-            title="Devices"
+            aria-busy={transferring ? 'true' : undefined}
+            title={deviceLine ?? 'Devices'}
           >
-            <!-- Lit like a selected mode while the music is on another device. -->
+            <!-- Lit like a selected mode while the music is on another device or transferring. -->
             <span
               class={cn(
                 'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
                 elsewhere && 'bg-[var(--np-fill)]'
               )}
             >
-              <MonitorSpeaker class="size-[22px]" />
+              {#if transferring}
+                <Loader2
+                  class="size-[22px] animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              {:else}
+                <MonitorSpeaker class="size-[22px]" />
+              {/if}
             </span>
           </button>
         {/snippet}
@@ -661,7 +673,8 @@
     {/if}
   </div>
   {#if deviceLine}
-    {@const DeviceIcon = DEVICE_ICONS[playbackSync.activeKind]}
+    {@const DeviceIcon =
+      DEVICE_ICONS[transferring ? playbackSync.transferringKind : playbackSync.activeKind]}
     <DevicePicker nested>
       {#snippet trigger(props)}
         <!-- 32pt tall (above the 28pt floor) so the footer does not grow by a full 44. -->
@@ -670,11 +683,20 @@
           type="button"
           class={cn(
             'text-footnote focus-visible:ring-ring mx-auto flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 focus-visible:ring-2 focus-visible:outline-hidden',
-            playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+            transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
           )}
           aria-label={`${deviceLine}. Choose a device`}
+          aria-busy={transferring ? 'true' : undefined}
+          aria-live="polite"
         >
-          <DeviceIcon class="size-4 shrink-0" />
+          {#if transferring}
+            <Loader2
+              class="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          {:else}
+            <DeviceIcon class="size-4 shrink-0" />
+          {/if}
           <span class="truncate">{deviceLine}</span>
         </button>
       {/snippet}

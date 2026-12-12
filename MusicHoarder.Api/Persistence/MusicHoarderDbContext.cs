@@ -48,6 +48,13 @@ public class MusicHoarderDbContext : DbContext
     private Guid FilterUserId => _currentUser?.UserId ?? Guid.Empty;
 
     /// <summary>
+    /// The owner id enforced by the EF global query filter on this context, or <c>null</c> when the
+    /// context was constructed without an <see cref="ICurrentUserAccessor"/> (unfiltered). Used by
+    /// raw SQL queries that must mirror the exact tenancy scope of LINQ queries.
+    /// </summary>
+    internal Guid? CurrentFilterUserId => _currentUser is null ? null : FilterUserId;
+
+    /// <summary>
     /// Used by <see cref="UserAwareModelCacheKeyFactory"/> to vary the compiled-model cache by exactly what
     /// <see cref="OnModelCreating"/> captures for the query filters: whether there is an accessor. A context
     /// with no accessor sees every row; one with an accessor sees the rows of <see cref="FilterUserId"/>
@@ -275,6 +282,21 @@ public class MusicHoarderDbContext : DbContext
                 .HasFilter("\"LibraryBuildLastAttemptedAtUtc\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.LikedAtUtc })
                 .HasFilter("\"LikedAtUtc\" IS NOT NULL");
+
+            // PipelineSnapshot.ComputeRecentActivityAsync top-K partial indexes: each activity
+            // branch performs a bounded index-ordered scan instead of a full-table COALESCE sort.
+            entity.HasIndex(e => new { e.OwnerUserId, e.EnrichedAtUtc, e.IndexedAtUtc }, "IX_Songs_Activity_EnrichmentFailed")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 3");
+            entity.HasIndex(e => new { e.OwnerUserId, e.LibraryBuildLastAttemptedAtUtc, e.IndexedAtUtc }, "IX_Songs_Activity_BuildFailed")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND \"LibraryBuildStatus\" = 4");
+            entity.HasIndex(e => new { e.OwnerUserId, e.EnrichedAtUtc, e.IndexedAtUtc }, "IX_Songs_Activity_NeedsReview")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 2");
+            entity.HasIndex(e => new { e.OwnerUserId, e.AcquiredAtUtc }, "IX_Songs_Activity_InLibrary")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND \"DestinationPath\" IS NOT NULL AND \"AcquiredAtUtc\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.IndexedAtUtc }, "IX_Songs_Activity_InLibraryLegacy")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND \"DestinationPath\" IS NOT NULL AND \"AcquiredAtUtc\" IS NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.EnrichedAtUtc }, "IX_Songs_Activity_MatchedUnbuilt")
+                .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 1 AND \"DestinationPath\" IS NULL AND \"PreviousDestinationPath\" IS NULL AND \"EnrichedAtUtc\" IS NOT NULL");
 
             entity.HasOne(e => e.DuplicateOf)
                 .WithMany()

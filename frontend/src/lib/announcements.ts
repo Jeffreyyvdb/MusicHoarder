@@ -1,4 +1,5 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
 
 /**
@@ -165,15 +166,16 @@ export function historySummaryAnnouncement(opts: {
   problemCount: number;
   problemsOnly: boolean;
   anythingInWindow: boolean;
+  hasSelectedCategories?: boolean;
+  range?: HistoryRangeKey;
 }): string {
   if (opts.count === 0) {
-    if (opts.problemsOnly && !opts.anythingInWindow) {
-      return 'Nothing went wrong in this range.';
-    }
-    if (opts.anythingInWindow) {
-      return 'Nothing in the categories you picked.';
-    }
-    return 'Nothing happened in this range.';
+    return resolveHistoryEmptyState({
+      problemsOnly: opts.problemsOnly,
+      hasSelectedCategories: opts.hasSelectedCategories ?? opts.anythingInWindow,
+      anythingInWindow: opts.anythingInWindow,
+      range: opts.range ?? '7'
+    }).announcement;
   }
   const eventLabel = `${opts.totalEvents.toLocaleString()} ${opts.totalEvents === 1 ? 'event' : 'events'}`;
   if (opts.problemCount > 0 && !opts.problemsOnly) {
@@ -181,4 +183,46 @@ export function historySummaryAnnouncement(opts: {
     return `${eventLabel}, ${opts.problemCount.toLocaleString()} ${verb} a look.`;
   }
   return `${eventLabel}.`;
+}
+
+export function albumProviderMatchAnnouncement(
+  status: 'linked' | 'localOnly' | 'pending' | 'error'
+): string {
+  switch (status) {
+    case 'linked':
+      return 'Album linked to providers.';
+    case 'localOnly':
+      return 'No provider match found. Album is local only.';
+    case 'error':
+      return 'Could not check provider matches.';
+    case 'pending':
+      return 'Still checking provider matches.';
+  }
+}
+
+export function albumGradeAnnouncement(grade: {
+  graded?: boolean;
+  verdict?: string | null;
+  score?: number | null;
+}): string {
+  if (grade.graded && grade.verdict) {
+    return grade.score != null
+      ? `Graded ${grade.verdict}, score ${grade.score}.`
+      : `Graded ${grade.verdict}.`;
+  }
+  return 'Grading complete.';
+}
+
+export function peoplePickerStatusAnnouncement(
+  query: string,
+  shown: number,
+  total: number
+): string {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    if (total <= 0) return '';
+    return `Showing all ${total.toLocaleString()} ${total === 1 ? 'person' : 'people'}.`;
+  }
+  if (shown === 0) return `No people match "${trimmed}".`;
+  return `${shown.toLocaleString()} ${shown === 1 ? 'person' : 'people'} matching "${trimmed}".`;
 }

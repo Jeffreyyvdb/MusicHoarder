@@ -12,6 +12,7 @@ import {
   followSummary,
   popularSongs,
   releaseCaption,
+  releasePageHref,
   releaseState,
   releaseStatusLabel,
   toggleReleaseKind
@@ -127,6 +128,51 @@ describe('catalogAlbumHref', () => {
   it('is nothing for a release with no edition, or an id that is not a catalog id', () => {
     expect(catalogAlbumHref(release({ editionIds: [] }))).toBeNull();
     expect(catalogAlbumHref(release({ editionIds: ['../settings'] }))).toBeNull();
+  });
+});
+
+describe('releasePageHref', () => {
+  const libraryHref = (r: ArtistRelease) => `/library/album/${r.key}`;
+
+  it('links complete and partial owned releases to the library album page', () => {
+    expect(
+      releasePageHref(
+        release({ key: 'complete', ownedTracks: 10, totalTracks: 10, editionIds: ['302127'] }),
+        libraryHref
+      )
+    ).toBe('/library/album/complete');
+    expect(
+      releasePageHref(
+        release({ key: 'partial', ownedTracks: 3, totalTracks: 10, editionIds: ['302127'] }),
+        libraryHref
+      )
+    ).toBe('/library/album/partial');
+  });
+
+  it('falls back to the catalog album page when an owned release has no library link', () => {
+    expect(
+      releasePageHref(
+        release({ ownedTracks: 10, totalTracks: 10, editionIds: ['302127'] }),
+        () => null
+      )
+    ).toBe('/catalog/album/302127');
+  });
+
+  it('links unowned and queued releases to their catalog album page', () => {
+    expect(releasePageHref(release({ editionIds: ['302127'] }), libraryHref)).toBe(
+      '/catalog/album/302127'
+    );
+    expect(
+      releasePageHref(
+        release({ ownedTracks: 2, totalTracks: 10, queuedTracks: 8, editionIds: ['302127'] }),
+        libraryHref
+      )
+    ).toBe('/catalog/album/302127');
+  });
+
+  it('returns null for unowned releases with missing or invalid edition ids', () => {
+    expect(releasePageHref(release({ editionIds: [] }), libraryHref)).toBeNull();
+    expect(releasePageHref(release({ editionIds: ['../settings'] }), libraryHref)).toBeNull();
   });
 });
 

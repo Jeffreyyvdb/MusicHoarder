@@ -26,6 +26,8 @@
     historyFilterSummary,
     historyIcon,
     isDefaultHistoryFilter,
+    resolveHistoryEmptyState,
+    type HistoryEmptyActionId,
     type HistoryRangeKey
   } from '#lib/history.ts';
   import { cn } from '#lib/utils.ts';
@@ -62,6 +64,7 @@
   let loading = $state(true);
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
+  let loadMoreError = $state<string | null>(null);
   /** The endpoint is admin-only while the nav deliberately shows this page to the demo account. */
   let forbidden = $state(false);
   let expanded = $state<Set<string>>(new Set());
@@ -91,6 +94,14 @@
 
   const filterState = $derived({ range, customFrom, customTo, problemsOnly, categories });
   const filtersActive = $derived(!isDefaultHistoryFilter(filterState));
+  const emptyState = $derived(
+    resolveHistoryEmptyState({
+      problemsOnly,
+      hasSelectedCategories: categories.size > 0,
+      anythingInWindow,
+      range
+    })
+  );
 
   // Phones carry the filters in a sheet, so the subtitle names them; the desktop's chips already
   // show them, so its meta is just the count. An account the feed refuses (the demo) gets no
@@ -138,6 +149,7 @@
       totalEvents = res.totalEventsInWindow;
       expanded = new Set();
       error = null;
+      loadMoreError = null;
       forbidden = false;
     },
     onEmptyWindow: () => {
@@ -147,9 +159,13 @@
       forbidden = true;
       summaries = [];
       error = null;
+      loadMoreError = null;
     },
     onError: (message) => {
       error = message;
+    },
+    onLoadMoreErrorChange: (message) => {
+      loadMoreError = message;
     },
     onAppendPage: (nextSummaries, cursor) => {
       summaries = nextSummaries;
@@ -189,6 +205,27 @@
     categories = new Set();
   }
 
+  function handleEmptyAction(id: HistoryEmptyActionId) {
+    switch (id) {
+      case 'clear-categories':
+        categories = new Set();
+        break;
+      case 'disable-problems':
+        problemsOnly = false;
+        break;
+      case 'show-all-activity':
+        problemsOnly = false;
+        categories = new Set();
+        break;
+      case 'show-30-days':
+        range = '30';
+        break;
+      case 'reset-filters':
+        resetFilters();
+        break;
+    }
+  }
+
   // Reload whenever any part of the query changes.
   $effect(() => {
     void dateWindow;
@@ -203,9 +240,10 @@
       lastHistoryStatusKey = 'suppressed';
       return;
     }
+    const hasSelectedCategories = categories.size > 0;
     const nextKey = loading
       ? 'loading'
-      : `ready:${summaries.length}:${totalEvents}:${problemCount}:${problemsOnly}:${anythingInWindow}`;
+      : `ready:${summaries.length}:${totalEvents}:${problemCount}:${problemsOnly}:${hasSelectedCategories}:${anythingInWindow}:${range}`;
     if (nextKey === lastHistoryStatusKey) return;
     const isFirstRender = lastHistoryStatusKey === null;
     lastHistoryStatusKey = nextKey;
@@ -221,7 +259,9 @@
           totalEvents,
           problemCount,
           problemsOnly,
-          anythingInWindow
+          hasSelectedCategories,
+          anythingInWindow,
+          range
         }),
         {
           politeness: 'polite',
@@ -393,6 +433,7 @@
           detail={error}
           onRetry={load}
           retrying={loading}
+          announceChannel="history-load-error"
         />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
@@ -422,22 +463,23 @@
           {/each}
         </GroupedList.Section>
       {:else if summaries.length === 0}
-        {#if problemsOnly && !anythingInWindow}
-          {@render message(
-            'Nothing went wrong in this range',
-            'No failed downloads, builds, lookups or syncs. Turn off Problems to see everything else.'
-          )}
-        {:else if anythingInWindow}
-          {@render message(
-            'Nothing in the categories you picked',
-            'There is activity in this range, just not of this kind. Choose All to see it.'
-          )}
-        {:else}
-          {@render message(
-            'Nothing happened in this range',
-            'History covers everything MusicHoarder does on its own — downloading, identifying, building, fetching lyrics and videos — as well as what you do by hand. Try a wider range.'
-          )}
-        {/if}
+        <div class="flex flex-col items-center">
+          {@render message(emptyState.title, emptyState.body)}
+          {#if emptyState.actions.length > 0}
+            <div class="-mt-8 flex flex-wrap justify-center gap-2 px-6">
+              {#each emptyState.actions as action (action.id)}
+                <Button
+                  variant="gray"
+                  size="pill"
+                  class="text-primary"
+                  onclick={() => handleEmptyAction(action.id)}
+                >
+                  {action.label}
+                </Button>
+              {/each}
+            </div>
+          {/if}
+        </div>
       {:else}
         {#if problemCount > 0 && !problemsOnly}
           <GroupedList.Section>
@@ -566,16 +608,28 @@
 
         {#if nextCursor != null}
           <GroupedList.Section>
-            <GroupedList.Row onclick={loadMore} disabled={loadingMore}>
-              <span
-                class="text-body flex items-center gap-2 md:text-sm {loadingMore
-                  ? 'text-muted-foreground'
-                  : 'text-primary'}"
-              >
-                {#if loadingMore}<Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading…{:else}Load
-                  older{/if}
-              </span>
-            </GroupedList.Row>
+            {#if loadMoreError}
+              <LoadErrorState
+                variant="row"
+                grouped={false}
+                title="Couldn't load older history"
+                detail={loadMoreError}
+                onRetry={loadMore}
+                retrying={loadingMore}
+                announceChannel="history-load-more-error"
+              />
+            {:else}
+              <GroupedList.Row onclick={loadMore} disabled={loadingMore}>
+                <span
+                  class="text-body flex items-center gap-2 md:text-sm {loadingMore
+                    ? 'text-muted-foreground'
+                    : 'text-primary'}"
+                >
+                  {#if loadingMore}<Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading…{:else}Load
+                    older{/if}
+                </span>
+              </GroupedList.Row>
+            {/if}
           </GroupedList.Section>
         {/if}
       {/if}

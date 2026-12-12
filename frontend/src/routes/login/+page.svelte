@@ -5,11 +5,11 @@
   import { Input } from '#lib/components/ui/input/index.ts';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import {
-    requestMagicLink,
-    signInAsDemo,
     loginWithPasskey,
-    PasskeyRefusedError
-  } from '#lib/api-client.ts';
+    PasskeyRefusedError,
+    requestMagicLink
+  } from '#lib/auth/login-client.ts';
+  import { signInAsDemo } from '#lib/auth/demo-login.ts';
   import { isPasskeyAutofillSupported, isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isHomeScreenWebApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { isNativeShell } from '#lib/native/shell.ts';

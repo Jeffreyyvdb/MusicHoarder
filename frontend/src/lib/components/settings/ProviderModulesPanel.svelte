@@ -552,7 +552,7 @@
               disabled={resetting ||
                 orderBusy ||
                 category.providers.some((provider) => savingModules[provider.id])}
-              aria-label={`Reset ${category.label} to defaults`}
+              aria-label={`Reset defaults for ${category.label}`}
               onclick={() => void handleResetCategory(category.id)}
             >
               {#if resetting}

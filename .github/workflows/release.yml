@@ -322,6 +322,10 @@ jobs:
         with:
           node-version: '26'
 
+      - name: Test the offline page's player
+        working-directory: mobile
+        run: bun run test
+
       # The Capacitor project: generate the config and web assets inside mobile/android
       # (JS deps were installed above). No MH_SERVER_URL — see above.
       - name: Sync Capacitor project

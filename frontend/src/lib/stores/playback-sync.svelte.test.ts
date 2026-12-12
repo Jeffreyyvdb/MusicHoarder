@@ -1293,3 +1293,140 @@ describe('the demo account', () => {
     expect(playbackSync.entries).toEqual([]);
   });
 });
+
+describe('reactive pending transfer state', () => {
+  const tabletDevice = {
+    deviceId: 'tablet-0001',
+    installId: 'inst-tablet',
+    name: 'MusicHoarder on iPad',
+    kind: 'tablet' as const,
+    client: 'web' as const,
+    online: true,
+    isActive: false
+  };
+
+  it('exposes reactive pending fields and marks the target entry as transferring immediately', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice, tabletDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+
+    let resolveCmd!: (id: string) => void;
+    api.sendPlaybackCommand.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (resolveCmd = resolve))
+    );
+
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(playbackSync.transferringLine).toBeNull();
+    expect(playbackSync.transferringPlace).toBeNull();
+    expect(playbackSync.transferringKind).toBe('unknown');
+
+    const phoneEntry = playbackSync.entries.find((e) => e.deviceId === PHONE)!;
+    playbackSync.choose(phoneEntry);
+
+    // Synchronous within the same tick — before the HTTP command even responds.
+    expect(playbackSync.transferringTo).toBe(PHONE);
+    expect(playbackSync.transferringLine).toBe('Switching to Safari on iPhone…');
+    expect(playbackSync.transferringPlace).toBe('iPhone');
+    expect(playbackSync.transferringKind).toBe('phone');
+    expect(playbackSync.entries.find((e) => e.deviceId === PHONE)?.status).toBe('transferring');
+    expect(
+      playbackSync.entries.find((e) => e.deviceId === tabletDevice.deviceId)?.status
+    ).toBeNull();
+
+    // Handoff completes when the phone claims the session.
+    resolveCmd('cmd-phone');
+    await flush();
+    api.handlers!.onSession(remoteSession({ activeDeviceId: PHONE, isPlaying: true }));
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(playbackSync.transferringLine).toBeNull();
+    expect(playbackSync.transferringPlace).toBeNull();
+    expect(playbackSync.entries.find((e) => e.deviceId === PHONE)?.status).toBe('playing');
+  });
+
+  it('ignores duplicate transferTo and choose calls to the same in-flight target', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    api.sendPlaybackCommand.mockResolvedValue('cmd-1');
+
+    playbackSync.transferTo(PHONE);
+    playbackSync.transferTo(PHONE);
+    playbackSync.choose(playbackSync.entries.find((e) => e.deviceId === PHONE)!);
+    await flush();
+
+    expect(api.sendPlaybackCommand).toHaveBeenCalledTimes(1);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+  });
+
+  it('clears transferringTo when playHere is invoked', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    api.sendPlaybackCommand.mockResolvedValue('cmd-1');
+
+    playbackSync.transferTo(PHONE);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+
+    playbackSync.playHere();
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(playbackSync.transferringLine).toBeNull();
+    expect(playbackSync.entries.find((e) => e.deviceId === PHONE)?.status).toBeNull();
+  });
+
+  it('switches to a second target and ignores stale HTTP error from the first target', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice, tabletDevice] });
+    api.fetchPlayback.mockResolvedValue({ session: null, devices: [phoneDevice, tabletDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+
+    let rejectFirst!: (err: unknown) => void;
+    api.sendPlaybackCommand
+      .mockImplementationOnce(
+        () => new Promise<string>((_resolve, reject) => (rejectFirst = reject))
+      )
+      .mockResolvedValueOnce('cmd-tablet');
+
+    playbackSync.transferTo(PHONE);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+
+    // User switches to the tablet before the first request fails.
+    playbackSync.transferTo(tabletDevice.deviceId);
+    expect(playbackSync.transferringTo).toBe(tabletDevice.deviceId);
+    expect(playbackSync.transferringLine).toBe('Switching to MusicHoarder on iPad…');
+    expect(playbackSync.transferringPlace).toBe('iPad');
+    expect(playbackSync.transferringKind).toBe('tablet');
+
+    // First request fails with an HTTP error: must NOT clear the tablet's pending state.
+    rejectFirst(new Error('network error'));
+    await flush();
+    expect(playbackSync.transferringTo).toBe(tabletDevice.deviceId);
+    expect(playbackSync.entries.find((e) => e.deviceId === tabletDevice.deviceId)?.status).toBe(
+      'transferring'
+    );
+    expect(playbackSync.entries.find((e) => e.deviceId === PHONE)?.status).toBeNull();
+
+    // Active target timeout clears pending state after COMMAND_TIMEOUT_MS.
+    await flush(5_000);
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith('Couldn’t reach MusicHoarder on iPad', undefined);
+  });
+
+  it('clears transferringTo on HTTP error for the active target', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+
+    api.sendPlaybackCommand.mockRejectedValueOnce(new Error('unreachable'));
+    playbackSync.transferTo(PHONE);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+
+    await flush();
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(playbackSync.transferringLine).toBeNull();
+  });
+});

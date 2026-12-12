@@ -19,7 +19,7 @@
   } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import BackgroundWork from '#lib/components/background-work/BackgroundWork.svelte';
-  import type { Component } from 'svelte';
+  import { untrack, type Component } from 'svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -29,7 +29,6 @@
   import {
     fetchDuplicates,
     fetchQualityOverview,
-    fetchQualityProgress,
     fetchStats,
     sortAlbumsByRecency,
     triggerEnrichmentScan,
@@ -37,10 +36,10 @@
     type ApiOverviewActivity,
     type ApiStats,
     type DuplicatesResponse,
-    type QualityOverview,
-    type QualityProgress
+    type QualityOverview
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
@@ -77,7 +76,8 @@
   // every 8 seconds for as long as the tab stayed open.
   let stats = $state<ApiStats | null>(null);
   let quality = $state<QualityOverview | null>(null);
-  let qualityProgress = $state<QualityProgress | null>(null);
+  const admin = $derived(isAdmin(page.data.user));
+  const qualityProgress = $derived(admin ? qualityProgressStore.data : null);
   let duplicates = $state<DuplicatesResponse | null>(null);
   let liveLoaded = $state(false);
   let countsLoaded = $state(false);
@@ -103,20 +103,19 @@
     };
   }
 
-  // What moves while a job runs: two small reads.
+  // What moves while a job runs: stats + library revalidation (quality progress is shared via
+  // qualityProgressStore below so this page and the shell banner do not run duplicate timers).
   const loadLive = skipWhileBusy(async () => {
     // Asks for the library again once the copy held is over 30s old; "unchanged" costs a 304.
     // Deliberately not the store's live stream: during a build that refetches the whole library
     // every few seconds, and the conveyor already shows a running build's counts from its own.
     songsStore.revalidate();
-    const [stRes, qpRes] = await Promise.allSettled([
-      fetchStats(),
-      // Admin only on the server; anyone else would poll a 403.
-      isAdmin(page.data.user) ? fetchQualityProgress() : null
-    ]);
-    if (stRes.status === 'fulfilled') stats = stRes.value;
-    if (qpRes.status === 'fulfilled') qualityProgress = qpRes.value;
-    statsFailed = stRes.status === 'rejected';
+    try {
+      stats = await fetchStats();
+      statsFailed = false;
+    } catch {
+      statsFailed = true;
+    }
     liveLoaded = true;
   });
 
@@ -140,11 +139,18 @@
   function retryAll() {
     loadLive();
     loadCounts();
+    if (admin) void qualityProgressStore.refresh();
   }
 
   // Both pause while the page is hidden. The SSE-backed conveyor updates independently.
   $effect(() => poll(loadLive, 8_000, { immediate: true }));
   $effect(() => poll(loadCounts, 30_000, { immediate: true }));
+  // Admin only on the server; anyone else would poll a 403. Shares the store's single timer with
+  // QualityGradingErrorBanner so /pipeline never runs a second `/api/quality/progress` loop.
+  $effect(() => {
+    if (!admin) return;
+    return untrack(() => qualityProgressStore.subscribe({ intervalMs: 8_000 }));
+  });
 
   // ── live pipeline (SSE) ────────────────────────────────────────────────────
   const snap = $derived(pipelineOverlay.snapshot);

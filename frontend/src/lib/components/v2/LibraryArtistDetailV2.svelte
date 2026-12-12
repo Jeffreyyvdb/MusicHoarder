@@ -15,7 +15,7 @@
   import ArtistActionsV2 from '#lib/components/v2/ArtistActionsV2.svelte';
   import ArtistDiscographyV2 from '#lib/components/v2/ArtistDiscographyV2.svelte';
   import { ArtistPageState } from '#lib/stores/artist-page.svelte.ts';
-  import { popularSongs, releaseCaption } from '#lib/artist-discography.ts';
+  import { popularSongs, releaseCaption, releasePageHref } from '#lib/artist-discography.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
@@ -502,7 +502,7 @@
                   type="button"
                   class="hover:bg-accent focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-xl p-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
                   onclick={() => playAll(likedArtistSongs, playbackSource)}
-                  aria-label={`Play the ${formatCount(likedArtistSongs.length, 'song')} you liked by ${artistName}`}
+                  aria-label={`${formatCount(likedArtistSongs.length, 'song')} by ${artistName}, play liked songs`}
                 >
                   <span class="relative shrink-0">
                     <Cover
@@ -521,7 +521,7 @@
                   </span>
                   <span class="min-w-0">
                     <span class="text-headline block md:text-sm md:font-semibold">
-                      {likedArtistSongs.length} song{likedArtistSongs.length === 1 ? '' : 's'}
+                      {formatCount(likedArtistSongs.length, 'song')}
                     </span>
                     <span class="text-muted-foreground text-subheadline block truncate md:text-xs"
                       >By {artistName}</span
@@ -532,15 +532,19 @@
             {/if}
 
             {#if latestRelease}
-              {@const href = releaseHref(latestRelease)}
+              {@const href = releasePageHref(latestRelease, releaseHref)}
               <section aria-labelledby="artist-latest-heading">
                 <h2 id="artist-latest-heading" class="text-title-2 mb-3 md:text-lg">
                   Latest release
                 </h2>
                 <svelte:element
                   this={href ? 'a' : 'div'}
-                  {href}
-                  class="hover:bg-accent focus-visible:ring-ring -mx-2 flex items-center gap-4 rounded-xl p-2 focus-visible:ring-2 focus-visible:outline-hidden"
+                  href={href ?? undefined}
+                  class={cn(
+                    '-mx-2 flex items-center gap-4 rounded-xl p-2',
+                    href &&
+                      'hover:bg-accent focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden'
+                  )}
                 >
                   <Cover
                     artist={artistName}
