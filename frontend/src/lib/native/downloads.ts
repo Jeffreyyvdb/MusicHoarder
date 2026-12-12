@@ -10,7 +10,7 @@
  * is null there, and nothing offers a download.
  */
 
-import { nativePlugin, type NativePlugin } from './shell.ts';
+import { hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
 
 /** A song to keep. `url` is the address the player streams it from: how the player finds the file. */
 export interface DownloadRequest {
@@ -53,6 +53,44 @@ export const EMPTY_DOWNLOADS: DownloadLibrary = {
 
 export function downloadsPlugin(): NativePlugin | null {
   return nativePlugin('Downloads');
+}
+
+/**
+ * Whether this build's `Downloads` plugin supports `openOffline`, which loads the bundled offline
+ * Downloads view without stopping playback.
+ */
+export function canOpenOfflineDownloads(): boolean {
+  return hasMethod('Downloads', 'openOffline');
+}
+
+/**
+ * Switch the web view to the app's bundled offline Downloads view. Returns false without calling
+ * the plugin on builds that lack `openOffline` (Capacitor hangs forever on unknown methods).
+ */
+export async function openOfflineDownloads(): Promise<boolean> {
+  if (!canOpenOfflineDownloads()) return false;
+  await downloadsPlugin()?.call('openOffline');
+  return true;
+}
+
+/** Whether at least one downloaded song is ready to play offline. */
+export function hasReadyDownload(library: DownloadLibrary): boolean {
+  for (const song of library.songs.values()) {
+    if (song.state === 'ready') return true;
+  }
+  return false;
+}
+
+/** Whether the in-app offline banner offering "Open Downloads" should be shown. */
+export function shouldShowOfflineDownloadsBanner(state: {
+  offline: boolean;
+  available: boolean;
+  canOpenOffline: boolean;
+  library: DownloadLibrary;
+}): boolean {
+  return (
+    state.offline && state.available && state.canOpenOffline && hasReadyDownload(state.library)
+  );
 }
 
 function list(value: unknown): Record<string, unknown>[] {

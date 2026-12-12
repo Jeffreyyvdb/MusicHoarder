@@ -30,6 +30,11 @@
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
+  import {
+    canOpenOfflineDownloads,
+    openOfflineDownloads,
+    shouldShowOfflineDownloadsBanner
+  } from '#lib/native/downloads.ts';
   import { onPushOpened } from '#lib/native/push.ts';
   import { watchNativeSkips } from '#lib/native/skips.ts';
   import { startSkipOutbox } from '#lib/skip-outbox.ts';
@@ -339,6 +344,46 @@
     });
   });
 
+  // Mid-session offline switch (iPhone app with Downloads.openOffline): when connectivity drops
+  // after the web app has already loaded, offer a one-tap switch to the bundled offline Downloads
+  // view without stopping active audio. Automatically dismissed when connectivity returns.
+  let isOffline = $state(typeof navigator !== 'undefined' && navigator.onLine === false);
+  let openingOffline = $state(false);
+  const canSwitchOffline = canOpenOfflineDownloads();
+  const showOfflineDownloadsBanner = $derived(
+    shouldShowOfflineDownloadsBanner({
+      offline: isOffline,
+      available: downloadsStore.available,
+      canOpenOffline: canSwitchOffline,
+      library: downloadsStore.library
+    })
+  );
+  $effect(() => {
+    if (!downloadsStore.available || !canSwitchOffline) return;
+    isOffline = !navigator.onLine;
+    const onOffline = () => {
+      isOffline = true;
+    };
+    const onOnline = () => {
+      isOffline = false;
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  });
+  async function handleOpenOfflineDownloads(): Promise<void> {
+    if (openingOffline) return;
+    openingOffline = true;
+    try {
+      await openOfflineDownloads();
+    } finally {
+      openingOffline = false;
+    }
+  }
+
   const drawerOpen = $derived(pipelineOverlay.isOpen);
 
   // One-time admin prompt for background AI-timed lyrics. Checked after the library's cold load
@@ -371,6 +416,30 @@
 </svelte:head>
 
 <AppShellV2>
+  {#snippet topBanner()}
+    {#if showOfflineDownloadsBanner}
+      <div
+        data-mh-banner=""
+        role="status"
+        class="border-separator text-muted-foreground text-nav flex min-h-9 shrink-0 items-center gap-2.5 border-b px-4 py-1.5 sm:px-7"
+      >
+        <span class="bg-warning size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
+        <p class="min-w-0 flex-1 truncate">
+          <span class="text-foreground font-medium">You’re offline</span>
+          <span class="mx-1 hidden sm:inline" aria-hidden="true">—</span>
+          <span class="hidden sm:inline">play your downloaded music without a connection.</span>
+        </p>
+        <button
+          type="button"
+          disabled={openingOffline}
+          onclick={() => void handleOpenOfflineDownloads()}
+          class="text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
+        >
+          Open Downloads
+        </button>
+      </div>
+    {/if}
+  {/snippet}
   {@render children()}
 </AppShellV2>
 

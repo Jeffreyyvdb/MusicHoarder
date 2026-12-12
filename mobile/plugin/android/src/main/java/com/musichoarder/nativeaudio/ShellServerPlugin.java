@@ -113,11 +113,11 @@ public class ShellServerPlugin extends Plugin {
 
     /** On the network thread: verify `origin`, then keep it and load it. */
     private void take(PluginCall call, Uri origin) {
-        String failure = verify(origin);
-        if (failure != null) {
+        String status = verify(origin);
+        if (!"ok".equals(status)) {
             call.reject(
-                failure.equals("unreachable") ? "Could not reach that address." : "That address is not a MusicHoarder server.",
-                failure
+                "unreachable".equals(status) ? "Could not reach that address." : "That address is not a MusicHoarder server.",
+                status
             );
             return;
         }
@@ -126,6 +126,34 @@ public class ShellServerPlugin extends Plugin {
         result.put("url", origin.toString());
         call.resolve(result);
         reload();
+    }
+
+    /**
+     * Check whether the active server is reachable and still answers as MusicHoarder, without
+     * mutating stored preferences or reloading the web view. Resolves `{ status }` with `ok`,
+     * `unreachable`, `not_musichoarder`, or `local_network`.
+     */
+    @PluginMethod
+    public void checkServer(PluginCall call) {
+        String loaded = getBridge().getServerUrl();
+        Uri origin = loaded == null ? null : origin(Uri.parse(loaded));
+        if (origin == null) {
+            resolveStatus(call, "unreachable");
+            return;
+        }
+        network.execute(() -> {
+            if (LocalNetwork.blocks(getContext(), origin.getHost())) {
+                resolveStatus(call, "local_network");
+                return;
+            }
+            resolveStatus(call, verify(origin));
+        });
+    }
+
+    private static void resolveStatus(PluginCall call, String status) {
+        JSObject result = new JSObject();
+        result.put("status", status);
+        call.resolve(result);
     }
 
     /** Forget the choice: the app loads the build's own server again, or asks for one. */
@@ -186,9 +214,9 @@ public class ShellServerPlugin extends Plugin {
     }
 
     /**
-     * Null when the server's web app manifest names MusicHoarder; else why not. Anything else (a
-     * typo that happens to load, a captive portal) would leave the app on a page with no way back
-     * to the one that asks.
+     * `"ok"` when the server's web app manifest names MusicHoarder; else `"unreachable"` or
+     * `"not_musichoarder"`. Anything else (a typo that happens to load, a captive portal) would
+     * leave the app on a page with no way back to the one that asks.
      */
     private static String verify(Uri origin) {
         HttpURLConnection connection = null;
@@ -205,8 +233,12 @@ public class ShellServerPlugin extends Plugin {
                 byte[] buffer = new byte[8192];
                 int read;
                 while ((read = in.read(buffer)) != -1 && body.size() < 256 * 1024) body.write(buffer, 0, read);
-                JSONObject manifest = new JSONObject(body.toString(StandardCharsets.UTF_8.name()));
-                return "MusicHoarder".equals(manifest.optString("name")) ? null : "not_musichoarder";
+                return evaluateManifestResponse(
+                    status,
+                    origin.toString(),
+                    landed.toString(),
+                    body.toString(StandardCharsets.UTF_8.name())
+                );
             }
         } catch (java.io.IOException e) {
             return "unreachable";
@@ -214,6 +246,30 @@ public class ShellServerPlugin extends Plugin {
             return "not_musichoarder";
         } finally {
             if (connection != null) connection.disconnect();
+        }
+    }
+
+    /**
+     * Evaluate a manifest HTTP response into the typed status returned by {@link #checkServer} and
+     * {@link #setServer}. Package-private so plain JUnit tests can verify captive-portal, 5xx,
+     * redirect, and manifest-name handling without Android framework stubs.
+     */
+    static String evaluateManifestResponse(int status, String expectedOrigin, String landedOrigin, String body) {
+        if (
+            status < 200 ||
+            status >= 300 ||
+            expectedOrigin == null ||
+            landedOrigin == null ||
+            !landedOrigin.equals(expectedOrigin) ||
+            body == null
+        ) {
+            return "not_musichoarder";
+        }
+        try {
+            JSONObject manifest = new JSONObject(body);
+            return "MusicHoarder".equals(manifest.optString("name")) ? "ok" : "not_musichoarder";
+        } catch (Exception e) {
+            return "not_musichoarder";
         }
     }
 }
