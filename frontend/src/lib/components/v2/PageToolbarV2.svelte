@@ -597,7 +597,7 @@
         <div class="flex min-w-0 items-baseline gap-2">
           <svelte:element
             this={headingTag}
-            class="text-body max-w-full shrink-0 truncate leading-[22px] font-semibold"
+            class="text-body max-w-full shrink-0 truncate font-semibold"
           >
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
           </svelte:element>

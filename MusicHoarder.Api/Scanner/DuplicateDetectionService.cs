@@ -57,6 +57,32 @@ public class DuplicateDetectionService(
     IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<DuplicateDetectionService> logger) : IDuplicateDetectionService
 {
+    /// <summary>
+    /// Every song column read across candidate generation, pair confirmation, keeper ranking,
+    /// audio quality scoring, and duplicate flag diffing. Loaded untracked in phase one; only
+    /// rows whose duplicate flags actually change are reloaded as tracked entities in phase two.
+    /// </summary>
+    internal static readonly SongColumnSet DetectColumns = new(
+        nameof(SongMetadata.Id),
+        nameof(SongMetadata.OwnerUserId),
+        nameof(SongMetadata.Fingerprint),
+        nameof(SongMetadata.AcoustIdTrackId),
+        nameof(SongMetadata.Isrc),
+        nameof(SongMetadata.Artist),
+        nameof(SongMetadata.Title),
+        nameof(SongMetadata.DurationSeconds),
+        nameof(SongMetadata.DuplicateKeeperPinnedAtUtc),
+        nameof(SongMetadata.Extension),
+        nameof(SongMetadata.Bitrate),
+        nameof(SongMetadata.EnrichmentStatus),
+        nameof(SongMetadata.LibraryBuildStatus),
+        nameof(SongMetadata.DestinationPath),
+        nameof(SongMetadata.AudioAssetId),
+        nameof(SongMetadata.FileSizeBytes),
+        nameof(SongMetadata.IsDuplicate),
+        nameof(SongMetadata.DuplicateOfId),
+        nameof(SongMetadata.DuplicateFlaggedBy));
+
     public async Task<DuplicateDetectionResult> DetectDuplicatesAsync(CancellationToken ct = default)
     {
         var startedAt = DateTime.UtcNow;
@@ -73,6 +99,7 @@ public class DuplicateDetectionService(
             // sweep hard-deletes it; a link to it would outlive it by one save at most.
             .ExcludingUpgradeProvisionals(db.UpgradeRequests.IgnoreQueryFilters())
             .OrderBy(s => s.Id)
+            .WithOnly(db, DetectColumns)
             .ToListAsync(ct);
 
         var allLinks = await db.SongDuplicateLinks
@@ -83,18 +110,34 @@ public class DuplicateDetectionService(
             .GroupBy(l => l.OwnerUserId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var linksChanged = false;
+        var referencedSongIds = new HashSet<int>();
+
         // Owners whose every song vanished still have link rows; their Active links are all stale.
         var ownersWithSongs = songs.Select(s => s.OwnerUserId).ToHashSet();
         foreach (var (owner, ownerLinks) in linksByOwner)
         {
             if (!ownersWithSongs.Contains(owner))
-                db.SongDuplicateLinks.RemoveRange(ownerLinks.Where(l => l.Status == DuplicateLinkStatus.Active));
+            {
+                var staleLinks = ownerLinks.Where(l => l.Status == DuplicateLinkStatus.Active).ToList();
+                if (staleLinks.Count > 0)
+                {
+                    db.SongDuplicateLinks.RemoveRange(staleLinks);
+                    linksChanged = true;
+                    foreach (var link in staleLinks)
+                    {
+                        referencedSongIds.Add(link.SongIdLow);
+                        referencedSongIds.Add(link.SongIdHigh);
+                    }
+                }
+            }
         }
 
         var groupsFound = 0;
         var duplicatesFlagged = 0;
         var duplicatesCleared = 0;
         var suspectedPairs = 0;
+        var plannedFlagChanges = new Dictionary<int, SongFlagChange>();
 
         foreach (var ownerGroup in songs.GroupBy(s => s.OwnerUserId))
         {
@@ -105,15 +148,48 @@ public class DuplicateDetectionService(
                 ownerGroup.Key,
                 ownerGroup.ToList(),
                 linksByOwner.GetValueOrDefault(ownerGroup.Key) ?? [],
-                opts);
+                opts,
+                plannedFlagChanges,
+                referencedSongIds);
 
             groupsFound += outcome.Groups;
             duplicatesFlagged += outcome.Flagged;
             duplicatesCleared += outcome.Cleared;
             suspectedPairs += outcome.Suspected;
+            linksChanged |= outcome.LinksChanged;
         }
 
-        if (!await db.TrySaveUnlessSongsDeletedAsync(songs.Select(s => s.Id).ToList(), ct))
+        if (plannedFlagChanges.Count > 0)
+        {
+            var changedIds = plannedFlagChanges.Keys.ToList();
+            var trackedSongs = await db.Songs
+                .IgnoreQueryFilters()
+                .Where(s => changedIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, ct);
+
+            if (trackedSongs.Count != plannedFlagChanges.Count)
+            {
+                db.ChangeTracker.Clear();
+                logger.LogInformation("Duplicate detection skipped: a song was deleted while it ran; the next run re-detects");
+                return new DuplicateDetectionResult(0, 0, 0, 0, DateTime.UtcNow - startedAt);
+            }
+
+            foreach (var change in plannedFlagChanges.Values)
+            {
+                var song = trackedSongs[change.SongId];
+                if (change.IsDuplicate)
+                    song.MarkAsDuplicate(change.DuplicateOfId!.Value, change.DuplicateFlaggedBy);
+                else
+                    song.ClearDuplicate();
+
+                referencedSongIds.Add(change.SongId);
+                if (change.DuplicateOfId is int duplicateOfId)
+                    referencedSongIds.Add(duplicateOfId);
+            }
+        }
+
+        if ((linksChanged || plannedFlagChanges.Count > 0)
+            && !await db.TrySaveUnlessSongsDeletedAsync(referencedSongIds.ToList(), ct))
         {
             // A song was hard-deleted while this pass ran (an upgrade merge); the next pass re-detects.
             logger.LogInformation("Duplicate detection skipped: a song was deleted while it ran; the next run re-detects");
@@ -129,14 +205,22 @@ public class DuplicateDetectionService(
         return new DuplicateDetectionResult(groupsFound, duplicatesFlagged, duplicatesCleared, suspectedPairs, duration);
     }
 
-    private sealed record OwnerOutcome(int Groups, int Flagged, int Cleared, int Suspected);
+    private sealed record SongFlagChange(
+        int SongId,
+        bool IsDuplicate,
+        int? DuplicateOfId,
+        DuplicateFlagOwner DuplicateFlaggedBy);
+
+    private sealed record OwnerOutcome(int Groups, int Flagged, int Cleared, int Suspected, bool LinksChanged);
 
     private OwnerOutcome ProcessOwner(
         MusicHoarderDbContext db,
         Guid ownerId,
         List<SongMetadata> ownerSongs,
         List<SongDuplicateLink> existingLinks,
-        MusicEnricherOptions opts)
+        MusicEnricherOptions opts,
+        Dictionary<int, SongFlagChange> plannedFlagChanges,
+        HashSet<int> referencedSongIds)
     {
         var byId = ownerSongs.ToDictionary(s => s.Id);
         var candidates = candidateGenerator.Generate(ownerId, ownerSongs, opts);
@@ -144,6 +228,7 @@ public class DuplicateDetectionService(
 
         // --- Upsert links (never touch Dismissed rows; drop Active rows no longer detected) ---
         var existingByPair = existingLinks.ToDictionary(l => SongIdPair.Of(l));
+        var linksChanged = false;
 
         foreach (var (pair, verdict) in verdicts)
         {
@@ -151,9 +236,17 @@ public class DuplicateDetectionService(
             {
                 if (link.Status == DuplicateLinkStatus.Dismissed)
                     continue;
-                link.Reasons = verdict.Reasons;
-                link.Confidence = verdict.Confidence;
-                link.Similarity = verdict.Similarity;
+                if (link.Reasons != verdict.Reasons
+                    || link.Confidence != verdict.Confidence
+                    || !Nullable.Equals(link.Similarity, verdict.Similarity))
+                {
+                    link.Reasons = verdict.Reasons;
+                    link.Confidence = verdict.Confidence;
+                    link.Similarity = verdict.Similarity;
+                    linksChanged = true;
+                    referencedSongIds.Add(pair.Low);
+                    referencedSongIds.Add(pair.High);
+                }
             }
             else
             {
@@ -168,13 +261,21 @@ public class DuplicateDetectionService(
                     Status = DuplicateLinkStatus.Active,
                     DetectedAtUtc = DateTime.UtcNow,
                 });
+                linksChanged = true;
+                referencedSongIds.Add(pair.Low);
+                referencedSongIds.Add(pair.High);
             }
         }
 
         foreach (var link in existingLinks)
         {
             if (link.Status == DuplicateLinkStatus.Active && !verdicts.ContainsKey(SongIdPair.Of(link)))
+            {
                 db.SongDuplicateLinks.Remove(link);
+                linksChanged = true;
+                referencedSongIds.Add(link.SongIdLow);
+                referencedSongIds.Add(link.SongIdHigh);
+            }
         }
 
         // --- Project Confirmed clusters onto IsDuplicate via union-find + keeper election ---
@@ -209,7 +310,7 @@ public class DuplicateDetectionService(
 
             if (OwnedByDetection(best))
             {
-                best.ClearDuplicate();
+                plannedFlagChanges[best.Id] = new SongFlagChange(best.Id, false, null, DuplicateFlagOwner.Detection);
                 cleared++;
             }
 
@@ -223,19 +324,19 @@ public class DuplicateDetectionService(
 
                 if (!dup.IsDuplicate || dup.DuplicateOfId != best.Id)
                 {
-                    dup.MarkAsDuplicate(best.Id, DuplicateFlagOwner.Detection);
+                    plannedFlagChanges[dup.Id] = new SongFlagChange(dup.Id, true, best.Id, DuplicateFlagOwner.Detection);
                     flagged++;
                 }
             }
         }
 
-        foreach (var song in ownerSongs.Where(s => OwnedByDetection(s) && !currentDuplicateIds.Contains(s.Id)))
+        foreach (var song in ownerSongs.Where(s => OwnedByDetection(s) && !currentDuplicateIds.Contains(s.Id) && !plannedFlagChanges.ContainsKey(s.Id)))
         {
-            song.ClearDuplicate();
+            plannedFlagChanges[song.Id] = new SongFlagChange(song.Id, false, null, DuplicateFlagOwner.Detection);
             cleared++;
         }
 
         var suspected = verdicts.Count(v => v.Value.Confidence == DuplicateConfidence.Suspected);
-        return new OwnerOutcome(clusters.Count, flagged, cleared, suspected);
+        return new OwnerOutcome(clusters.Count, flagged, cleared, suspected, linksChanged);
     }
 }
