@@ -167,64 +167,6 @@ public sealed class ClaimLockNarrowingTests : IDisposable
     }
 
     [Fact]
-    public async Task ReportAsync_ReleasesClaimAsync_BeforeDeletingSourceAndDestinationFiles()
-    {
-        const string staged = "/downloads/wrong.opus";
-        const string library = "/dest/Artist/Album/01 - Wrong.opus";
-        var inner = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [staged] = new("staged-bytes"),
-            [library] = new("library-bytes"),
-        });
-
-        var enteredSourceDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var allowSourceDelete = new ManualResetEventSlim(false);
-        var fs = new PausingFileSystem(inner, staged, enteredSourceDelete, allowSourceDelete);
-
-        var dbName = Guid.NewGuid().ToString("N");
-        await using var db = NewDb(dbName);
-        var song = NewSong(staged);
-        song.MarkBuildDone(library);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-            DownloadDirectory = "/downloads",
-        });
-        var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
-        var service = new SongReportService(
-            db, fs, new LibraryDestinationCleaner(fs), opts,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry,
-            NullLogger<SongReportService>.Instance);
-
-        var reportTask = Task.Run(() => service.ReportAsync(
-            Owner, song.Id, SongReportReason.WrongSong, null, remove: true, CancellationToken.None));
-        try
-        {
-            await enteredSourceDelete.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-            // ClaimAsync must be immediately acquirable while File.Delete is executing.
-            using var claimCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            using (await AudioAssetRegistry.ClaimAsync(claimCts.Token))
-            {
-            }
-
-            allowSourceDelete.Set();
-            var result = await reportTask.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(SongReportOutcome.Reported, result.Outcome);
-            Assert.False(inner.File.Exists(staged));
-            Assert.False(inner.File.Exists(library));
-        }
-        finally
-        {
-            allowSourceDelete.Set();
-        }
-    }
-
-    [Fact]
     public async Task ReportAsync_RollsBackPurgeMarkAndSong_WhenSourceDeleteFails()
     {
         const string staged = "/downloads/locked.opus";
@@ -541,41 +483,6 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         public T CurrentValue => value;
         public T Get(string? name) => value;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
-    private sealed class PausingFileSystem(
-        MockFileSystem inner,
-        string pausePath,
-        TaskCompletionSource enteredDelete,
-        ManualResetEventSlim allowDelete) : FileSystemBase
-    {
-        public override IFile File { get; } = new PausingFile(inner, pausePath, enteredDelete, allowDelete);
-        public override IDirectory Directory => inner.Directory;
-        public override IFileInfoFactory FileInfo => inner.FileInfo;
-        public override IFileStreamFactory FileStream => inner.FileStream;
-        public override IFileVersionInfoFactory FileVersionInfo => inner.FileVersionInfo;
-        public override IPath Path => inner.Path;
-        public override IDirectoryInfoFactory DirectoryInfo => inner.DirectoryInfo;
-        public override IDriveInfoFactory DriveInfo => inner.DriveInfo;
-        public override IFileSystemWatcherFactory FileSystemWatcher => inner.FileSystemWatcher;
-        public override IRandomAccess RandomAccess => inner.RandomAccess;
-
-        private sealed class PausingFile(
-            MockFileSystem inner,
-            string pausePath,
-            TaskCompletionSource enteredDelete,
-            ManualResetEventSlim allowDelete) : MockFile(inner)
-        {
-            public override void Delete(string path)
-            {
-                if (string.Equals(path.Replace('\\', '/'), pausePath, StringComparison.Ordinal))
-                {
-                    enteredDelete.TrySetResult();
-                    allowDelete.Wait(TimeSpan.FromSeconds(10));
-                }
-                base.Delete(path);
-            }
-        }
     }
 
     private sealed class FailingDeleteFileSystem(MockFileSystem inner, string failPath) : FileSystemBase

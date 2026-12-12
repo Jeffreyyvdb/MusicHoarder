@@ -51,53 +51,38 @@ public class SongReportService(
 {
     public const string WishlistReportedError = "Reported as a wrong download and removed from the library.";
 
-    private readonly record struct WishlistItemSnapshot(
-        WishlistItem Item,
-        WishlistItemStatus Status,
-        DateTime? NextAttemptAtUtc,
-        string? LastError,
-        int? DownloadedSongId,
-        string? DownloadedFilePath,
-        string? DownloadedVideoFilePath,
-        DateTime UpdatedAtUtc);
-
     public async Task<SongReportResult> ReportAsync(
         Guid ownerId, int songId, SongReportReason reason, string? note, bool remove, CancellationToken ct)
     {
-        if (!remove)
-            return await ReportOnlyAsync(ownerId, songId, reason, note, ct);
+        // Removal may delete a file an asset stores. The claim is held from before the requests are read
+        // until the purge mark is saved, so a download of the same bytes cannot save a request for the
+        // file in between and outlive the removal.
+        using var assetClaim = remove ? await Assets.AudioAssetRegistry.ClaimAsync(ct) : null;
 
-        // Removal may delete a file an asset stores. Hold ClaimAsync only for the DB reads, purge
-        // check, and state commit so concurrent downloads cannot save a request for the file in
-        // between and outlive the removal, then perform all disk deletions outside the lock.
-        SongMetadata? song;
-        SongReport report;
-        string? destinationPath = null;
-        string? videoFilePath = null;
-        SongMusicVideo? removedVideo = null;
-        var purgedAssets = new List<AudioAsset>();
-        var itemSnapshots = new List<WishlistItemSnapshot>();
-        bool needsSourceDelete;
+        var song = await db.Songs
+            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
+        if (song is null)
+            return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
 
-        using (await Assets.AudioAssetRegistry.ClaimAsync(ct))
+        // A request that fetched the same file but is not linked to a song yet goes too: still naming
+        // the file, it would claim the bytes back for this library once anyone stores them there again.
+        var items = await db.WishlistItems
+            .Where(w => w.OwnerUserId == ownerId
+                && (w.DownloadedSongId == song.Id
+                    || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
+            .ToListAsync(ct);
+        // The item that fetched this file, when several point at the song (one Downloaded, others
+        // SkippedOwned because the track was already here when they synced).
+        var fetcher = items.FirstOrDefault(w => w.DownloadedSongId == song.Id && w.DownloadedFilePath == song.SourcePath)
+            ?? items.FirstOrDefault(w => w.DownloadedFilePath == song.SourcePath)
+            ?? items.FirstOrDefault(w => w.Status == WishlistItemStatus.Downloaded)
+            ?? items.OrderBy(w => w.Id).FirstOrDefault();
+
+        var now = DateTime.UtcNow;
+        var report = Snapshot(ownerId, song, fetcher, reason, note, now);
+
+        if (remove)
         {
-            song = await db.Songs
-                .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
-            if (song is null)
-                return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
-
-            // A request that fetched the same file but is not linked to a song yet goes too: still naming
-            // the file, it would claim the bytes back for this library once anyone stores them there again.
-            var items = await db.WishlistItems
-                .Where(w => w.OwnerUserId == ownerId
-                    && (w.DownloadedSongId == song.Id
-                        || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
-                .ToListAsync(ct);
-            var fetcher = PickFetcher(song, items);
-
-            var now = DateTime.UtcNow;
-            report = Snapshot(ownerId, song, fetcher, reason, note, now);
-
             var sourceIsManaged = IsManaged(song.SourcePath);
             if (song.SourceReleasedAtUtc is null && !sourceIsManaged)
             {
@@ -108,22 +93,45 @@ public class SongReportService(
 
             // A stored file another song plays stays, and so does this song: deleting the row alone
             // would only have the next scan bring it back.
-            if (song.SourceReleasedAtUtc is null
-                && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, purgedAssets, ct))
+            if (song.SourceReleasedAtUtc is null && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, ct))
             {
                 return new SongReportResult(SongReportOutcome.NotRemovable, Message:
                     "Another song plays this same stored file, so it was left in the library.");
             }
 
-            needsSourceDelete = song.SourceReleasedAtUtc is null;
-            destinationPath = song.DestinationPath;
+            // The staged download first: if it stays, the next scan brings the song back, so a failure
+            // here changes nothing at all.
+            if (song.SourceReleasedAtUtc is null && !TryDelete(song.SourcePath))
+            {
+                return new SongReportResult(SongReportOutcome.DeleteFailed, Message:
+                    "The downloaded file could not be deleted, so the song was left in the library.");
+            }
+
+            // The library copy. Only ever under the destination root (the cleaner refuses anything
+            // else), and a failure leaves an orphan file rather than a song that comes back.
+            if (!string.IsNullOrWhiteSpace(song.DestinationPath))
+            {
+                try
+                {
+                    destinationCleaner.DeleteManagedPathAndPrune(song.DestinationPath, options.Value.DestinationDirectory);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(ex, "Report of song {SongId}: could not delete the library copy {Path}",
+                        song.Id, LogSanitizer.ForLog(song.DestinationPath));
+                }
+            }
 
             // Its music video was fetched for the same wrong download.
-            removedVideo = await db.SongMusicVideos.FirstOrDefaultAsync(v => v.SongId == song.Id, ct);
-            if (removedVideo is not null)
+            var video = await db.SongMusicVideos.FirstOrDefaultAsync(v => v.SongId == song.Id, ct);
+            if (video is not null)
             {
-                videoFilePath = removedVideo.FilePath;
-                db.SongMusicVideos.Remove(removedVideo);
+                if (video.FilePath is not null)
+                {
+                    TryDelete(video.FilePath);
+                    TryDelete(fileSystem.Path.ChangeExtension(video.FilePath, ".jpg"));
+                }
+                db.SongMusicVideos.Remove(video);
             }
 
             song.SoftDelete();
@@ -131,10 +139,6 @@ public class SongReportService(
 
             foreach (var item in items)
             {
-                itemSnapshots.Add(new WishlistItemSnapshot(
-                    item, item.Status, item.NextAttemptAtUtc, item.LastError,
-                    item.DownloadedSongId, item.DownloadedFilePath, item.DownloadedVideoFilePath,
-                    item.UpdatedAtUtc));
                 item.Status = WishlistItemStatus.Failed;
                 item.NextAttemptAtUtc = null;
                 item.LastError = WishlistReportedError;
@@ -143,88 +147,7 @@ public class SongReportService(
                 item.DownloadedVideoFilePath = null;
                 item.UpdatedAtUtc = now;
             }
-
-            db.SongReports.Add(report);
-            await db.SaveChangesAsync(ct);
         }
-
-        // Delete the staged/stored source file outside ClaimAsync. If deletion fails, restore the
-        // purge mark, song, wishlist items, and video row so nothing was changed.
-        if (needsSourceDelete && !TryDelete(song.SourcePath))
-        {
-            using (await Assets.AudioAssetRegistry.ClaimAsync(CancellationToken.None))
-            {
-                foreach (var asset in purgedAssets)
-                    asset.PurgedAtUtc = null;
-                song.DeletedAtUtc = null;
-                foreach (var snap in itemSnapshots)
-                {
-                    snap.Item.Status = snap.Status;
-                    snap.Item.NextAttemptAtUtc = snap.NextAttemptAtUtc;
-                    snap.Item.LastError = snap.LastError;
-                    snap.Item.DownloadedSongId = snap.DownloadedSongId;
-                    snap.Item.DownloadedFilePath = snap.DownloadedFilePath;
-                    snap.Item.DownloadedVideoFilePath = snap.DownloadedVideoFilePath;
-                    snap.Item.UpdatedAtUtc = snap.UpdatedAtUtc;
-                }
-                if (removedVideo is not null)
-                {
-                    removedVideo.Id = 0;
-                    db.SongMusicVideos.Add(removedVideo);
-                }
-                db.SongReports.Remove(report);
-                await db.SaveChangesAsync(CancellationToken.None);
-            }
-
-            return new SongReportResult(SongReportOutcome.DeleteFailed, Message:
-                "The downloaded file could not be deleted, so the song was left in the library.");
-        }
-
-        // The library copy. Only ever under the destination root (the cleaner refuses anything
-        // else), and a failure leaves an orphan file rather than a song that comes back.
-        if (!string.IsNullOrWhiteSpace(destinationPath))
-        {
-            try
-            {
-                destinationCleaner.DeleteManagedPathAndPrune(destinationPath, options.Value.DestinationDirectory);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(ex, "Report of song {SongId}: could not delete the library copy {Path}",
-                    song.Id, LogSanitizer.ForLog(destinationPath));
-            }
-        }
-
-        if (videoFilePath is not null)
-        {
-            TryDelete(videoFilePath);
-            TryDelete(fileSystem.Path.ChangeExtension(videoFilePath, ".jpg"));
-        }
-
-        logger.LogInformation(
-            "Song {SongId} reported as {Reason} (provider {Provider}, removed {Removed})",
-            song.Id, reason, report.DownloadProvider ?? "none", report.RemovedAtUtc is not null);
-
-        return new SongReportResult(SongReportOutcome.Reported, report);
-    }
-
-    private async Task<SongReportResult> ReportOnlyAsync(
-        Guid ownerId, int songId, SongReportReason reason, string? note, CancellationToken ct)
-    {
-        var song = await db.Songs
-            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
-        if (song is null)
-            return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
-
-        var items = await db.WishlistItems
-            .Where(w => w.OwnerUserId == ownerId
-                && (w.DownloadedSongId == song.Id
-                    || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
-            .ToListAsync(ct);
-        var fetcher = PickFetcher(song, items);
-
-        var now = DateTime.UtcNow;
-        var report = Snapshot(ownerId, song, fetcher, reason, note, now);
 
         db.SongReports.Add(report);
         await db.SaveChangesAsync(ct);
@@ -235,14 +158,6 @@ public class SongReportService(
 
         return new SongReportResult(SongReportOutcome.Reported, report);
     }
-
-    // The item that fetched this file, when several point at the song (one Downloaded, others
-    // SkippedOwned because the track was already here when they synced).
-    private static WishlistItem? PickFetcher(SongMetadata song, List<WishlistItem> items) =>
-        items.FirstOrDefault(w => w.DownloadedSongId == song.Id && w.DownloadedFilePath == song.SourcePath)
-        ?? items.FirstOrDefault(w => w.DownloadedFilePath == song.SourcePath)
-        ?? items.FirstOrDefault(w => w.Status == WishlistItemStatus.Downloaded)
-        ?? items.OrderBy(w => w.Id).FirstOrDefault();
 
     private static SongReport Snapshot(
         Guid ownerId, SongMetadata song, WishlistItem? item, SongReportReason reason, string? note, DateTime now) => new()

@@ -308,15 +308,13 @@ public class UpgradeMergeService(
     /// </summary>
     private async Task DeleteUnlessSharedAsync(string path, int songId, string what, CancellationToken ct)
     {
-        using (await Assets.AudioAssetRegistry.ClaimAsync(ct))
+        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+        if (!await assetRegistry.TryPurgeForSongAsync(db, path, songId, ct))
         {
-            if (!await assetRegistry.TryPurgeForSongAsync(db, path, songId, ct))
-            {
-                logger.LogInformation("Left {What} in place: another song plays the same stored file {Path}", what, LogSanitizer.ForLog(path));
-                return;
-            }
-            await db.SaveChangesAsync(ct);
+            logger.LogInformation("Left {What} in place: another song plays the same stored file {Path}", what, LogSanitizer.ForLog(path));
+            return;
         }
+        await db.SaveChangesAsync(ct);
 
         try
         {

@@ -573,10 +573,11 @@ public class WishlistDownloadProcessor(
                             stagedToDelete.Add(staged.Path);
                         filePath = NormalizePath(existing.StoragePath);
                     }
-                    else if (prep.ExistingVerified)
+                    else if (prep.ExistingVerified || (!prep.Parked && !File.Exists(prep.StoredPath)))
                     {
-                        // Rare race: the pre-verified in-place asset was purged before we acquired
-                        // Claims. Park outside the lock and commit in a tiny follow-up window.
+                        // Rare race: the file seen before the claim was purged and deleted since (a
+                        // reported download, a finished upgrade). Store the staged copy after all.
+                        stagedToDelete.Remove(staged.Path);
                         deferredForPark.Add((item, entry, prep.StoredPath));
                         continue;
                     }
@@ -604,6 +605,8 @@ public class WishlistDownloadProcessor(
         // 4. Handle any rare deferred items whose pre-verified asset was purged mid-flight.
         if (deferredForPark.Count > 0)
         {
+            // Files are only deleted under the claim, so hold it from the check to the save.
+            using var assetClaim = await AudioAssetRegistry.ClaimAsync(CancellationToken.None);
             var deferredPrepared = new List<(WishlistItem Item, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read) Entry, string StoredPath, bool Parked, bool Failed)>();
             foreach (var (item, entry, storedPath) in deferredForPark)
             {
@@ -629,36 +632,33 @@ public class WishlistDownloadProcessor(
                 }
             }
 
-            using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
+            var deferredShas = deferredPrepared
+                .Where(d => !d.Failed)
+                .Select(d => d.Entry.Staged!.Sha256)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var knownAssets = await AudioAssetRegistry.FindManyAsync(db, deferredShas, CancellationToken.None);
+
+            foreach (var (item, entry, storedPath, isParked, failed) in deferredPrepared)
             {
-                var deferredShas = deferredPrepared
-                    .Where(d => !d.Failed)
-                    .Select(d => d.Entry.Staged!.Sha256)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToList();
-                var knownAssets = await AudioAssetRegistry.FindManyAsync(db, deferredShas, CancellationToken.None);
-
-                foreach (var (item, entry, storedPath, isParked, failed) in deferredPrepared)
+                if (failed)
                 {
-                    if (failed)
-                    {
-                        item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
-                        progressTracker.IncrementFailed();
-                        continue;
-                    }
-
-                    assetRegistry.RegisterStoredAsset(db, knownAssets, entry.Staged!, storedPath);
-                    var filePath = NormalizePath(storedPath);
-                    if (isParked)
-                        parked.Add((item, filePath));
-
-                    ApplyDownloadedItem(
-                        item, entry.Result, entry.UnavailableProvider, entry.Video, filePath, entry.Read,
-                        forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
+                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                    progressTracker.IncrementFailed();
+                    continue;
                 }
 
-                await db.SaveChangesAsync(CancellationToken.None);
+                assetRegistry.RegisterStoredAsset(db, knownAssets, entry.Staged!, storedPath);
+                var filePath = NormalizePath(storedPath);
+                if (isParked)
+                    parked.Add((item, filePath));
+
+                ApplyDownloadedItem(
+                    item, entry.Result, entry.UnavailableProvider, entry.Video, filePath, entry.Read,
+                    forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
             }
+
+            await db.SaveChangesAsync(CancellationToken.None);
         }
 
         // 5. Delete duplicate staged files and publish parked files outside Claims.

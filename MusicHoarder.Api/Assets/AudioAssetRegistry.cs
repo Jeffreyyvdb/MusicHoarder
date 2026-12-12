@@ -383,16 +383,7 @@ public sealed class AudioAssetRegistry(
     /// through an asset stored there or as its own source. Otherwise every asset stored at the path is
     /// marked purged, to be saved with the caller's other changes, and the caller may delete the file.
     /// </summary>
-    public Task<bool> TryPurgeForSongAsync(MusicHoarderDbContext db, string path, int songId, CancellationToken ct)
-        => TryPurgeForSongAsync(db, path, songId, purgedAssets: null, ct);
-
-    /// <summary>
-    /// Overload of <see cref="TryPurgeForSongAsync(MusicHoarderDbContext, string, int, CancellationToken)"/>
-    /// that appends every asset marked purged to <paramref name="purgedAssets"/> so callers that delete
-    /// the file outside <see cref="ClaimAsync"/> can roll back the purge mark if deletion fails.
-    /// </summary>
-    public async Task<bool> TryPurgeForSongAsync(
-        MusicHoarderDbContext db, string path, int songId, List<AudioAsset>? purgedAssets, CancellationToken ct)
+    public async Task<bool> TryPurgeForSongAsync(MusicHoarderDbContext db, string path, int songId, CancellationToken ct)
     {
         var normalized = NormalizePath(path);
         var assets = await db.AudioAssets
@@ -409,10 +400,7 @@ public sealed class AudioAssetRegistry(
 
         var now = time.GetUtcNow().UtcDateTime;
         foreach (var asset in assets)
-        {
             asset.PurgedAtUtc = now;
-            purgedAssets?.Add(asset);
-        }
         return true;
     }
 
