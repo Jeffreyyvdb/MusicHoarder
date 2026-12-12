@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-          fetch-depth: 2
+          fetch-depth: 50
           persist-credentials: false
 
       - name: Evaluate deploy eligibility
@@ -84,8 +84,19 @@ jobs:
             exit 1
           fi
 
+          # Queued CI and deploy runs on main are superseded by newer ones, so the commits before this
+          # one may never have been built. Compare with the last commit that has an edge image; if none
+          # is found, the diff starts at the oldest commit fetched.
+          base=""
+          for sha in $(git rev-list --first-parent "${WORKFLOW_RUN_SHA}^"); do
+            base="$sha"
+            if docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/frontend:sha-${sha}" > /dev/null 2>&1; then
+              break
+            fi
+          done
+
           changed_files="${RUNNER_TEMP}/deploy-changed-files.bin"
-          git -c core.quotepath=false diff-tree --no-commit-id --name-only -r -z --root -m --first-parent "$WORKFLOW_RUN_SHA" > "$changed_files"
+          git -c core.quotepath=false diff --name-only -z "$base" "$WORKFLOW_RUN_SHA" > "$changed_files"
 
           should_deploy=false
           while IFS= read -r -d '' file; do
@@ -107,9 +118,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           if [ "$should_deploy" = "true" ]; then
-            echo "Verified commit ${WORKFLOW_RUN_SHA} changed deployable paths — proceeding."
+            echo "Deployable paths changed in ${base}..${WORKFLOW_RUN_SHA} — proceeding."
           else
-            echo "Verified commit ${WORKFLOW_RUN_SHA} only changed ignored paths (*.md, docs/**, mobile/**, perf/**) — skipping deploy."
+            echo "Only ignored paths changed in ${base}..${WORKFLOW_RUN_SHA} (*.md, docs/**, mobile/**, perf/**) — skipping deploy."
           fi
 
   push:
