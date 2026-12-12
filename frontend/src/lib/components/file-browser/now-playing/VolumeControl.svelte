@@ -124,7 +124,7 @@
   >
     <div
       class={cn(
-        'bg-foreground/25 relative h-1 w-full overflow-hidden rounded-full transition-[height] duration-150 group-hover/vol:h-1.5 group-focus-visible/vol:h-1.5',
+        'bg-slider-track relative h-1 w-full overflow-hidden rounded-full transition-[height] duration-150 group-hover/vol:h-1.5 group-focus-visible/vol:h-1.5 motion-reduce:transition-none forced-colors:border forced-colors:border-[CanvasText]',
         dragging && 'h-1.5'
       )}
     >
@@ -133,6 +133,16 @@
         style="transform: scaleX({level})"
       ></div>
     </div>
+    {#if feel === 'slide'}
+      <div
+        aria-hidden="true"
+        class={cn(
+          'border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-sm transition-transform duration-150 group-hover/vol:scale-125 group-focus-visible/vol:scale-125 motion-reduce:transition-none',
+          dragging && 'scale-125'
+        )}
+        style="left: {level * 100}%"
+      ></div>
+    {/if}
   </div>
   {#if feel === 'turn'}
     <div class="flex shrink-0 flex-col gap-1.5" data-mh-vol-steps>

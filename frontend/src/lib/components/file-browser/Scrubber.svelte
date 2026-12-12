@@ -117,11 +117,9 @@
 
 <!-- The iOS Now Playing scrubber: a 4px capsule that grows to 8px while it is being dragged (and
      on hover/focus with a mouse), filled in the label colour — Apple fills progress with the text
-     colour, not the tint, which stays reserved for things you tap. No thumb on touch-only
-     interactions, as on iOS: the finger is the thumb and the bar's growth is the feedback. A fine
-     pointer gets a thumb on hover/drag so a click target is visible, and keyboard `:focus-visible`
-     always reveals both the focus ring and the thumb (including on coarse-pointer tablets paired
-     with an external keyboard). The root is 16px tall; an invisible `after:`
+     colour, not the tint, which stays reserved for things you tap. A compact bordered thumb stays
+     visible at rest (WCAG 2.2 SC 1.4.11) and scales up on fine-pointer hover, drag, or keyboard
+     `:focus-visible` alongside the bar's growth. The root is 16px tall; an invisible `after:`
      pseudo-element grows the hit area to 44px without moving the bar: 20px up, 8px down, because
      the times row sits 6px under it and the speed capsule there is a control of its own. The
      pseudo-element needs its horizontal insets too — with only `inset-y` it has no width and
@@ -153,7 +151,7 @@
 >
   <div
     class={cn(
-      'bg-foreground/25 relative h-1 w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-focus-visible/seek:h-2 motion-reduce:transition-none pointer-fine:group-hover/seek:h-2',
+      'bg-slider-track relative h-1 w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-focus-visible/seek:h-2 motion-reduce:transition-none forced-colors:border forced-colors:border-[CanvasText] pointer-fine:group-hover/seek:h-2',
       dragging && 'h-2'
     )}
   >
@@ -169,9 +167,10 @@
     {/if}
   </div>
   <div
+    aria-hidden="true"
     class={cn(
-      'pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-opacity group-focus-visible/seek:opacity-100 pointer-fine:group-hover/seek:opacity-100',
-      dragging && 'pointer-fine:opacity-100'
+      'border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-[0_1px_4px_rgb(0_0_0/0.35)] transition-transform duration-150 group-focus-visible/seek:scale-125 motion-reduce:transition-none pointer-fine:group-hover/seek:scale-125',
+      dragging && 'scale-125'
     )}
     style="left: {progress * 100}%"
   ></div>
