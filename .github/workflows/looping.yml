@@ -328,9 +328,12 @@ jobs:
         if: steps.validate.outputs.pr_create == 'true'
         with:
           working-directory: frontend
+          read-only-cache: 'true'
 
       - uses: ./.github/actions/setup-dotnet-cached
         if: steps.validate.outputs.pr_create == 'true'
+        with:
+          read-only-cache: 'true'
 
       - name: Apply patch and run verification checks
         if: steps.validate.outputs.pr_create == 'true'
