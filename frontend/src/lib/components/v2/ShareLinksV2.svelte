@@ -10,7 +10,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import {
     ApiError,
     fetchShareStatsList,
@@ -165,18 +165,20 @@
             retrying={loading}
           />
         {:else if !loaded}
-          <GroupedList.Section>
-            {#each Array(4) as _, i (i)}
-              <div class="flex items-center gap-3 px-4 py-2.5">
-                <Skeleton class="size-11 shrink-0 rounded-md" />
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <Skeleton class="h-4 w-1/2" />
-                  <Skeleton class="h-3 w-2/3" />
+          <SkeletonRegion label="Loading share links…" announceChannel="share-links-loading">
+            <GroupedList.Section>
+              {#each Array(4) as _, i (i)}
+                <div class="flex items-center gap-3 px-4 py-2.5">
+                  <Skeleton class="size-11 shrink-0 rounded-md" />
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton class="h-4 w-1/2" />
+                    <Skeleton class="h-3 w-2/3" />
+                  </div>
+                  <Skeleton class="h-4 w-14 shrink-0" />
                 </div>
-                <Skeleton class="h-4 w-14 shrink-0" />
-              </div>
-            {/each}
-          </GroupedList.Section>
+              {/each}
+            </GroupedList.Section>
+          </SkeletonRegion>
         {:else if shown.length === 0}
           {#if view === 'revoked'}
             <EmptyState

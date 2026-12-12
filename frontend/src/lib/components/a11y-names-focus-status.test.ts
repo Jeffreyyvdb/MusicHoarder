@@ -12,6 +12,8 @@ import type {
 } from '#lib/api-client.ts';
 import { formatCount } from '#lib/formatters.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
+import { FavouriteButton } from './ui/favourite-button/index.ts';
+import VideoControlBar from './file-browser/VideoControlBar.svelte';
 
 const mockState = {
   isMobile: false,
@@ -39,6 +41,7 @@ const mockState = {
   isPlaying: true,
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
+  isCurrentSongLiked: false,
   playbackStatus: 'playing' as
     | 'playing'
     | 'paused'
@@ -137,12 +140,19 @@ vi.mock('#lib/stores/playback-sync.svelte.ts', () => ({
   }
 }));
 
+const mockSongsById = new Map<number, { id: number; likedAtUtc?: string | null }>();
+
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: {
-    songsById: new Map(),
-    toggleLike: vi.fn(),
-    likedAtOf: (song: { likedAtUtc?: string | null }) => song.likedAtUtc ?? null,
-    playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null })
+    songsById: mockSongsById,
+    likedAtOf: (song?: { likedAtUtc?: string | null }) =>
+      song && 'likedAtUtc' in song
+        ? (song.likedAtUtc ?? null)
+        : mockState.isCurrentSongLiked
+          ? '2026-01-01T00:00:00Z'
+          : null,
+    playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
+    toggleLike: vi.fn()
   }
 }));
 
@@ -195,6 +205,8 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.duration = 210;
     mockState.isPanelMounted = false;
     mockState.isMiniPlayerDismissed = false;
+    mockState.isCurrentSongLiked = false;
+    mockSongsById.clear();
     mockState.playbackStatus = 'playing';
     mockState.currentSong = {
       id: 42,
@@ -532,6 +544,170 @@ describe('InstanceSettingsCard remove/undo button accessibility', () => {
     expect(snippetBody).toContain('`Undo removing ${labelOf(s.key)}`');
     expect(snippetBody).toContain('`Remove saved ${labelOf(s.key)}`');
     expect(snippetBody).toContain("{draft.clear ? 'Undo' : 'Remove'}");
+  });
+});
+
+describe('Toggle primitives and binary controls ARIA name/state contract', () => {
+  it('FavouriteButton renders a native button with data-slot="button", static aria-label="Favourite", and dynamic aria-pressed', () => {
+    const unliked = render(FavouriteButton, { props: { liked: false } }).body;
+    expect(unliked).toMatch(/<button\b[^>]*data-slot="button"/);
+    expect(unliked).toContain('aria-label="Favourite"');
+    expect(unliked).toContain('aria-pressed="false"');
+    expect(unliked).toContain('title="Add to favourites"');
+    expect(unliked).not.toContain('aria-label="Add to favourites"');
+    expect(unliked).not.toContain('aria-label="Remove from favourites"');
+    expect(unliked).toMatch(
+      /<button\b[^>]*data-slot="button"[^>]*>[\s\S]*?<svg\b[^>]*aria-hidden="true"/
+    );
+
+    const liked = render(FavouriteButton, { props: { liked: true } }).body;
+    expect(liked).toMatch(/<button\b[^>]*data-slot="button"/);
+    expect(liked).toContain('aria-label="Favourite"');
+    expect(liked).toContain('aria-pressed="true"');
+    expect(liked).toContain('title="Remove from favourites"');
+    expect(liked).not.toContain('aria-label="Remove from favourites"');
+  });
+
+  it('MiniPlayer desktop favourite button uses FavouriteButton with static aria-label="Favourite" and dynamic aria-pressed', () => {
+    mockState.isMobile = false;
+    mockState.isPanelMounted = false;
+    mockState.isMiniPlayerDismissed = false;
+    mockState.currentSong = {
+      id: 42,
+      title: 'Midnight Drive',
+      artist: 'The Neon Echoes',
+      album: 'Night Tapes',
+      coverUrl: null
+    };
+    mockSongsById.clear();
+    mockSongsById.set(42, { id: 42 });
+
+    mockState.isCurrentSongLiked = false;
+    const unlikedBody = render(MiniPlayer).body;
+    const unlikedFav = unlikedBody.match(/<button\b[^>]*aria-label="Favourite"[^>]*>/);
+    expect(unlikedFav).not.toBeNull();
+    expect(unlikedFav![0]).toContain('data-slot="button"');
+    expect(unlikedFav![0]).toContain('aria-pressed="false"');
+    expect(unlikedBody).not.toContain('aria-label="Add to favourites"');
+    expect(unlikedBody).not.toContain('aria-label="Remove from favourites"');
+
+    mockState.isCurrentSongLiked = true;
+    const likedBody = render(MiniPlayer).body;
+    const likedFav = likedBody.match(/<button\b[^>]*aria-label="Favourite"[^>]*>/);
+    expect(likedFav).not.toBeNull();
+    expect(likedFav![0]).toContain('data-slot="button"');
+    expect(likedFav![0]).toContain('aria-pressed="true"');
+    expect(likedBody).not.toContain('aria-label="Remove from favourites"');
+  });
+
+  it('TrackPanel and TrackList use shared FavouriteButton and preserve hardware skin selector compatibility', () => {
+    for (const file of ['file-browser/TrackPanel.svelte', 'file-browser/TrackList.svelte']) {
+      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
+      expect(source).toContain('<FavouriteButton');
+      expect(source).not.toContain(
+        "aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}"
+      );
+    }
+
+    const appSkinCss = readFileSync(
+      resolve(import.meta.dirname, '../hardware/app-skin.css'),
+      'utf8'
+    );
+    expect(appSkinCss).toContain(
+      "[data-mh-console-like] > [data-slot='button'][aria-pressed='true']"
+    );
+  });
+
+  it('VideoControlBar keeps static aria-label="Picture-in-picture" with aria-pressed={pip.active}', () => {
+    const baseProps = {
+      expanded: false,
+      visible: true,
+      isCurrent: true,
+      playing: true,
+      fallbackDuration: 180,
+      duration: 180,
+      previewSrc: '',
+      offsetS: 0,
+      lyrics: null,
+      onToggleFullscreen: null,
+      onTogglePlayback: vi.fn(),
+      onScrub: vi.fn()
+    };
+
+    const inactive = render(VideoControlBar, {
+      props: {
+        ...baseProps,
+        pip: { active: false, toggle: vi.fn(() => Promise.resolve()) }
+      }
+    }).body;
+    const inactivePip = inactive.match(/<button\b[^>]*aria-label="Picture-in-picture"[^>]*>/);
+    expect(inactivePip).not.toBeNull();
+    expect(inactivePip![0]).toContain('aria-pressed="false"');
+
+    const active = render(VideoControlBar, {
+      props: {
+        ...baseProps,
+        pip: { active: true, toggle: vi.fn(() => Promise.resolve()) }
+      }
+    }).body;
+    const activePip = active.match(/<button\b[^>]*aria-label="Picture-in-picture"[^>]*>/);
+    expect(activePip).not.toBeNull();
+    expect(activePip![0]).toContain('aria-pressed="true"');
+    expect(active).not.toContain('Exit picture-in-picture');
+  });
+
+  it('YourLibraryV2 compact search button uses static aria-label="Search library" with aria-expanded and no aria-pressed', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'v2/YourLibraryV2.svelte'), 'utf8');
+    const searchBlock = source.match(/\{#if compact\}([\s\S]*?)\{\/if\}/);
+    expect(searchBlock).not.toBeNull();
+    const markup = searchBlock![1];
+
+    expect(markup).toContain('aria-label="Search library"');
+    expect(markup).toContain('aria-expanded={compactSearchOpen}');
+    expect(markup).not.toContain('aria-pressed');
+    expect(markup).not.toContain('Close search');
+  });
+
+  it('SourcesSection Spotify Client Secret toggle omits aria-pressed and starts aria-label with visible Show/Hide text', () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, 'settings/SourcesSection.svelte'),
+      'utf8'
+    );
+    const secretButton = source.match(
+      /<Button\b[\s\S]*?showSecret = !showSecret[\s\S]*?<\/Button>/
+    );
+    expect(secretButton).not.toBeNull();
+    const markup = secretButton![0];
+
+    expect(markup).not.toContain('aria-pressed');
+    expect(markup).toContain(
+      "aria-label={showSecret ? 'Hide Spotify Client Secret' : 'Show Spotify Client Secret'}"
+    );
+    expect(markup).toContain("{showSecret ? 'Hide' : 'Show'}");
+  });
+
+  it('ArtistActionsV2 and FollowingV2 omit aria-pressed on Follow/Following StableLabel buttons', () => {
+    const artistActions = readFileSync(
+      resolve(import.meta.dirname, 'v2/ArtistActionsV2.svelte'),
+      'utf8'
+    );
+    const artistFollowBtn = artistActions.match(
+      /<Button\b[\s\S]*?page\.toggleFollow\(\)[\s\S]*?<\/Button>/
+    );
+    expect(artistFollowBtn).not.toBeNull();
+    expect(artistFollowBtn![0]).not.toContain('aria-pressed');
+    expect(artistFollowBtn![0]).toContain("current={follow ? 'Following' : 'Follow'}");
+
+    const followingView = readFileSync(
+      resolve(import.meta.dirname, 'v2/FollowingV2.svelte'),
+      'utf8'
+    );
+    const followingBtn = followingView.match(
+      /<Button\b[\s\S]*?onclick=\{\(\) => follow\(artist\)\}[\s\S]*?<\/Button>/
+    );
+    expect(followingBtn).not.toBeNull();
+    expect(followingBtn![0]).not.toContain('aria-pressed');
+    expect(followingBtn![0]).toContain("current={following ? 'Following' : 'Follow'}");
   });
 });
 

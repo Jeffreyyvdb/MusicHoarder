@@ -547,10 +547,17 @@ for (const forcedColors of ['none', 'active'] as const) {
     .evaluate((el) => (el as HTMLElement).click());
   await page.waitForURL(`**${swipeTarget.path}`);
   await page.getByRole('heading', { name: swipeTarget.heading, exact: true }).first().waitFor();
+  // The loading skeleton can be taller than the page that replaces it, which would move the
+  // scroll offset under the gesture.
+  await page.waitForFunction(
+    () => !document.querySelector('[data-mh-content] [data-slot="skeleton"]')
+  );
   const outgoingTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
     .evaluate((el) => {
+      // A demo account's page may fit the screen, and then there is no offset to keep.
+      (el.firstElementChild as HTMLElement).style.minHeight = '1600px';
       el.scrollTop = el.scrollHeight;
       return el.scrollTop;
     });
@@ -599,7 +606,7 @@ for (const forcedColors of ['none', 'active'] as const) {
   const leavingTop = await touch('touchend', 220);
   check(
     'outgoing swipe copy keeps the bottom scroll offset',
-    leavingTop === outgoingTop,
+    outgoingTop > 0 && leavingTop === outgoingTop,
     `${leavingTop} vs ${outgoingTop}`
   );
   await page.waitForURL('**/overview');

@@ -162,6 +162,47 @@ public sealed class HostedStorageTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(WishlistDownloadProcessor.StagingDirectory(options.Value)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_download_keeps_its_own_copy_when_the_stored_file_is_removed_before_it_commits(bool purgedBeforeItStarts)
+    {
+        var options = Options(StorageMode.Hosted);
+        var provider = new CopyingProvider("silence.opus");
+        await using (var db = NewContext())
+        {
+            db.WishlistItems.Add(Pending("track-1"));
+            await db.SaveChangesAsync();
+            await Processor(provider, options).ProcessBatchAsync(db, Owner, default);
+            db.WishlistItems.Add(Pending("track-2"));
+            await db.SaveChangesAsync();
+        }
+
+        await using var removing = NewContext();
+        var stored = await removing.AudioAssets.SingleAsync();
+        stored.PurgedAtUtc = DateTime.UtcNow;
+        if (purgedBeforeItStarts)
+            await removing.SaveChangesAsync();
+
+        await using var downloading = NewContext();
+        Task second;
+        using (await AudioAssetRegistry.ClaimAsync(default))
+        {
+            second = Task.Run(() => Processor(provider, options).ProcessBatchAsync(downloading, Owner, default));
+            // Long enough to fetch, hash and see the stored file; then it waits for the claim held here.
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            Assert.False(second.IsCompleted);
+            File.Delete(stored.StoragePath);
+            await removing.SaveChangesAsync();
+        }
+        await second.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await using var check = NewContext();
+        var asset = await check.AudioAssets.SingleAsync();
+        Assert.Null(asset.PurgedAtUtc);
+        Assert.True(File.Exists(asset.StoragePath));
+    }
+
     [Fact]
     public async Task A_hosted_build_registers_the_file_in_place_and_never_copies_or_tags_it()
     {

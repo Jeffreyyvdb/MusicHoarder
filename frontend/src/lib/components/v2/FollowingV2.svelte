@@ -284,7 +284,6 @@
                     !following && 'hover:border-foreground'
                   )}
                   disabled={following || busy.has(artist.id)}
-                  aria-pressed={following ? 'true' : 'false'}
                   onclick={() => follow(artist)}
                 >
                   <StableLabel

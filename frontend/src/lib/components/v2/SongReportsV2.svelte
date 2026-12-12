@@ -7,7 +7,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { listSongReports, type SongReport } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
   import {
@@ -87,14 +87,16 @@
           retrying={loading}
         />
       {:else if !loaded}
-        <GroupedList.Section>
-          {#each Array(4) as _, i (i)}
-            <div class="space-y-1.5 px-4 py-2.5">
-              <Skeleton class="h-4 w-1/2" />
-              <Skeleton class="h-3 w-2/3" />
-            </div>
-          {/each}
-        </GroupedList.Section>
+        <SkeletonRegion label="Loading reported downloads…" announceChannel="song-reports-loading">
+          <GroupedList.Section>
+            {#each Array(4) as _, i (i)}
+              <div class="space-y-1.5 px-4 py-2.5">
+                <Skeleton class="h-4 w-1/2" />
+                <Skeleton class="h-3 w-2/3" />
+              </div>
+            {/each}
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if rows.length === 0}
         <EmptyState
           icon={Flag}

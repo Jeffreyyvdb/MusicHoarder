@@ -34,6 +34,7 @@
   import { playerSwipe } from '#lib/actions/player-swipe.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { albumKeyForSong } from '#lib/api-client.ts';
   import { isCatalogSong } from '#lib/catalog-song.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
@@ -54,6 +55,7 @@
     mediaFocusRingClass,
     transportGlyphClass
   } from '#lib/utils.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
 
   // Two layouts. Compact (below md): an iOS mini player — a glass capsule docked above the tab bar
   // (or whatever owns the bottom slot), art · title/artist · play · next, the whole bar opening
@@ -148,7 +150,12 @@
   let menuOpen = $state(false);
   let menuPoint = $state({ x: 0, y: 0 });
   let barEl: HTMLDivElement | null = $state(null);
+  let wideBarEl: HTMLDivElement | null = $state(null);
+  let compactRestoreEl: HTMLButtonElement | null = $state(null);
+  let wideRestoreEl: HTMLDivElement | null = $state(null);
+  let menuContentEl: HTMLDivElement | null = $state(null);
   let menuReturnTarget: HTMLElement | null = null;
+  let dismissingFromMenu = false;
 
   let trackEl: HTMLButtonElement | null = $state(null);
 
@@ -188,7 +195,46 @@
     const rect = barEl?.getBoundingClientRect();
     menuPoint = { x: rect ? point.x - rect.left : 0, y: 0 };
     menuReturnTarget = returnTarget;
+    dismissingFromMenu = false;
     menuOpen = true;
+  }
+
+  function restoreCompactMiniPlayer(e: MouseEvent) {
+    blurAfterPointerClick(e);
+    const handoff = captureFocusHandoff(compactRestoreEl);
+    playerStore.restoreMiniPlayer();
+    void handoff.moveAfterTick([
+      () => barEl?.querySelector<HTMLElement>('[data-mh-np-opener]:not([tabindex="-1"])'),
+      () => barEl?.querySelector<HTMLElement>('button:not([tabindex="-1"])')
+    ]);
+  }
+
+  function restoreDesktopMiniPlayer(e: MouseEvent) {
+    blurAfterPointerClick(e);
+    const handoff = captureFocusHandoff(wideRestoreEl);
+    playerStore.restoreMiniPlayer();
+    void handoff.moveAfterTick([
+      () => wideBarEl?.querySelector<HTMLElement>('button[aria-label="Hide player"]'),
+      () => wideBarEl?.querySelector<HTMLElement>('[data-mh-np-opener]:not([tabindex="-1"])')
+    ]);
+  }
+
+  function dismissCompactMiniPlayer() {
+    dismissingFromMenu = true;
+    const handoff = captureFocusHandoff([barEl, menuContentEl]);
+    playerStore.dismissMiniPlayer();
+    void handoff.moveAfterTick([
+      () => document.querySelector<HTMLElement>('[data-mh-mini-restore="compact"]')
+    ]);
+  }
+
+  function dismissDesktopMiniPlayer(e: MouseEvent) {
+    blurAfterPointerClick(e);
+    const handoff = captureFocusHandoff(wideBarEl);
+    playerStore.dismissMiniPlayer();
+    void handoff.moveAfterTick([
+      () => document.querySelector<HTMLElement>('[data-mh-mini-restore-trigger]')
+    ]);
   }
 
   function openMenuFromButton(e: MouseEvent) {
@@ -315,16 +361,14 @@
   {#if playerStore.isMiniPlayerDismissed}
     {#if isMobile.current}
       <!-- Compact restore pill: frosted glass capsule docked above the trailing Search circle
-           (--mh-player-bottom). Keeps a >=44x44px touch target without claiming full-bar
-           bottom padding (--mh-player-space remains 0). -->
+           (--mh-player-bottom). Keeps a >=44x44px touch target and reserves compact clearance via
+           data-mh-player="minimized" (--mh-player-space: 52px). -->
       <button
+        bind:this={compactRestoreEl}
         type="button"
         data-mh-mini-restore="compact"
         aria-label={restorePillLabel}
-        onclick={(e) => {
-          blurAfterPointerClick(e);
-          playerStore.restoreMiniPlayer();
-        }}
+        onclick={restoreCompactMiniPlayer}
         class="mh-mini-enter mh-glass mh-chrome focus-ring text-foreground fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) z-40 inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full pr-3.5 pl-2.5 transition-transform active:scale-[0.98] motion-reduce:transition-none"
         out:fly={miniExit()}
       >
@@ -354,8 +398,10 @@
       </button>
     {:else}
       <!-- Desktop restore pill: bottom-right glass capsule with thumbnail, Show player trigger,
-           and quick play/pause toggle. Leaves --mh-content-pad reclaimed at 0px. -->
+           and quick play/pause toggle. Reserves compact clearance via data-mh-player="minimized"
+           (--mh-content-pad: 64px when the pipeline drawer is closed). -->
       <div
+        bind:this={wideRestoreEl}
         role="group"
         aria-label="Minimized player"
         data-mh-mini-restore="wide"
@@ -366,10 +412,7 @@
           type="button"
           data-mh-mini-restore-trigger
           aria-label={restorePillLabel}
-          onclick={(e) => {
-            blurAfterPointerClick(e);
-            playerStore.restoreMiniPlayer();
-          }}
+          onclick={restoreDesktopMiniPlayer}
           class="focus-ring hover:bg-accent text-foreground flex h-9 items-center gap-2 rounded-full pr-2.5 pl-1.5 text-left transition-colors active:scale-[0.98] motion-reduce:transition-none"
         >
           <Cover
@@ -601,11 +644,16 @@
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content
+          bind:ref={menuContentEl}
           side="top"
           align="center"
           sideOffset={8}
           class="w-60 pointer-coarse:w-72"
           onCloseAutoFocus={(e) => {
+            if (dismissingFromMenu) {
+              e.preventDefault();
+              return;
+            }
             if (!menuReturnTarget?.isConnected) return;
             e.preventDefault();
             menuReturnTarget.focus({ preventScroll: true });
@@ -633,7 +681,7 @@
             </DropdownMenu.Group>
             <DropdownMenu.Separator />
           {/if}
-          <DropdownMenu.Item onSelect={() => playerStore.dismissMiniPlayer()}>
+          <DropdownMenu.Item onSelect={dismissCompactMiniPlayer}>
             <EyeOff /> Hide player
           </DropdownMenu.Item>
         </DropdownMenu.Content>
@@ -643,6 +691,7 @@
     <!-- md+: the macOS Music bar — transport leading, now-playing centre with a seek line,
          actions trailing — centred over the page, 12px off the bottom. -->
     <div
+      bind:this={wideBarEl}
       data-mh-mini="wide"
       class="mh-mini-enter mh-glass mh-chrome fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 overflow-hidden rounded-2xl"
       out:fly={miniExit()}
@@ -923,19 +972,14 @@
           {#if !streamsFromCatalog}
             <!-- Disabled, not missing, until the song's library row arrives (a session picked up
                  before the library loaded): its arrival must not move the buttons beside it. -->
-            <Button
-              variant="ghost"
-              size="icon"
+            <FavouriteButton
+              liked={isLiked}
               class="{isLiked
                 ? 'text-primary hover:text-primary'
                 : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
               disabled={!librarySong}
               onclick={toggleLike}
-              aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-              aria-pressed={isLiked}
-            >
-              <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
-            </Button>
+            />
             <Button
               variant="ghost"
               size="icon"
@@ -952,7 +996,7 @@
             variant="ghost"
             size="icon"
             class="text-muted-foreground hover:text-foreground size-8 shrink-0"
-            onclick={() => playerStore.dismissMiniPlayer()}
+            onclick={dismissDesktopMiniPlayer}
             aria-label="Hide player"
           >
             <X class="size-4" />
