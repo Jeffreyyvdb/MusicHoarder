@@ -64,6 +64,8 @@ import {
   shouldApplySession,
   showsSession,
   snapshotReportFor,
+  transferLine,
+  transferPlace,
   trimQueue,
   withLocalClaim,
   type PendingCommand,
@@ -124,7 +126,7 @@ export interface DeviceEntry {
   isThis: boolean;
   /** Where the music is: this device in local mode, else the device holding the session. */
   current: boolean;
-  status: 'playing' | 'paused' | null;
+  status: 'playing' | 'paused' | 'transferring' | null;
 }
 
 // ── state ─────────────────────────────────────────────────────────────────────
@@ -161,8 +163,8 @@ let lastVersion: number | null = null;
 let hasSnapshot = false;
 let gateWaiters: ((ok: boolean) => void)[] = [];
 let claimSince = 0;
-/** A transfer this tab asked for: the session moving there is not news worth a toast. */
-let transferringTo: string | null = null;
+/** A transfer this tab asked for: drives inline switching UI and suppresses the superseded toast. */
+let transferringTo = $state<string | null>(null);
 /**
  * A session sent here (a transfer) is being picked up: `play()` has been called and has not
  * answered. The claim goes out only once it plays, so until then the session still names the
@@ -263,6 +265,22 @@ const sameBrowserActive = $derived(isSameBrowser(activeDevice, deviceId, install
 const line = $derived(showing ? sessionLine(mode, view, sameBrowserActive) : null);
 const place = $derived(showing ? sessionPlace(mode, view, sameBrowserActive) : null);
 
+const transferringDevice = $derived(
+  transferringTo ? (devices.find((d) => d.deviceId === transferringTo) ?? null) : null
+);
+const sameBrowserTransferring = $derived(isSameBrowser(transferringDevice, deviceId, installId));
+const transferringName = $derived(
+  transferringDevice?.name ??
+    (transferringTo && session?.activeDeviceId === transferringTo ? session.activeDeviceName : null)
+);
+const transferringLine = $derived(
+  transferringTo ? transferLine(transferringName, sameBrowserTransferring) : null
+);
+const transferringPlace = $derived(
+  transferringTo ? transferPlace(transferringName, sameBrowserTransferring) : null
+);
+const transferringKind = $derived<DeviceKind>(transferringDevice?.kind ?? 'unknown');
+
 const entries = $derived.by((): DeviceEntry[] => {
   if (!enabled || !deviceId) return [];
   const s = effective;
@@ -282,6 +300,7 @@ const entries = $derived.by((): DeviceEntry[] => {
     .filter((d) => d.deviceId !== deviceId && d.online)
     .map((d): DeviceEntry => {
       const holds = mode === 'remote' && s?.activeDeviceId === d.deviceId;
+      const switching = transferringTo === d.deviceId;
       return {
         deviceId: d.deviceId,
         label: deviceLabel(d, deviceId, installId),
@@ -289,7 +308,7 @@ const entries = $derived.by((): DeviceEntry[] => {
         kind: d.kind,
         isThis: false,
         current: holds,
-        status: holds ? (view?.isPlaying ? 'playing' : 'paused') : null
+        status: switching ? 'transferring' : holds ? (view?.isPlaying ? 'playing' : 'paused') : null
       };
     })
     .sort((a, b) => Number(b.current) - Number(a.current) || a.label.localeCompare(b.label));
@@ -480,7 +499,13 @@ function settleCommands(): void {
     // A transfer away from a device that was not playing leaves nothing to step aside from. The
     // same test the step-aside uses: a pick in its pre-flight (after an `ended`, with the element
     // paused) is still stepped aside from, and the toast it would bring is this tab's own move.
-    if (entry.command.command === 'transfer' && !playsSessionHere()) transferringTo = null;
+    if (
+      entry.command.command === 'transfer' &&
+      !playsSessionHere() &&
+      transferringTo === entry.command.targetDeviceId
+    ) {
+      transferringTo = null;
+    }
   }
   if (pending.size === 0 && seekTimer === null) optimistic = null;
 }
@@ -697,6 +722,7 @@ function claim(inResponseTo?: string): void {
   claimSince = Date.now();
   optimistic = null;
   rememberedSeekMs = null;
+  transferringTo = null;
   scheduleReport({ claim: true, inResponseTo });
 }
 
@@ -768,6 +794,7 @@ function adoptHere(s: PlaybackSession, step: StepAction): Promise<PlayOutcome> |
 /** "This device", Play here, Play on a remembered session, a media key here. */
 function playHere(step: StepAction = 'none'): Promise<PlayOutcome> {
   if (!enabled) return Promise.resolve('failed');
+  transferringTo = null;
   if (mode === 'local' && localPlayback.song) {
     // Already here: just make sure it plays.
     if (localPlayback.playing()) return Promise.resolve('played');
@@ -825,7 +852,7 @@ async function send(
       disable();
       return;
     }
-    if (command === 'transfer') transferringTo = null;
+    if (command === 'transfer' && transferringTo === targetDeviceId) transferringTo = null;
     optimistic = null;
     // The session moved or ended since this screen last heard: catch up rather than complain.
     const stale =
@@ -893,7 +920,9 @@ function seekRemote(seconds: number): void {
 }
 
 function transferTo(targetDeviceId: string): void {
-  if (!enabled || !deviceId || targetDeviceId === deviceId) return;
+  if (!enabled || !deviceId || targetDeviceId === deviceId || transferringTo === targetDeviceId) {
+    return;
+  }
   transferringTo = targetDeviceId;
   void send('transfer', targetDeviceId, null);
 }
@@ -1184,6 +1213,22 @@ export const playbackSync = {
   get activeKind(): DeviceKind {
     return activeDevice?.kind ?? 'unknown';
   },
+  /** Device id of an in-flight transfer requested by this tab, or null. */
+  get transferringTo() {
+    return transferringTo;
+  },
+  /** "Switching to iPhone…" / "Switching to another tab…" while a transfer is in flight, else null. */
+  get transferringLine() {
+    return transferringLine;
+  },
+  /** Short target place ("iPhone" / "Another tab") while a transfer is in flight, else null. */
+  get transferringPlace() {
+    return transferringPlace;
+  },
+  /** What kind of device a transfer is heading to; 'unknown' when not listed or idle. */
+  get transferringKind(): DeviceKind {
+    return transferringKind;
+  },
   /** The picker's rows: this device first, then the other reachable ones. */
   get entries() {
     return entries;
@@ -1199,6 +1244,6 @@ export const playbackSync = {
   /** A picker row was chosen. */
   choose(entry: DeviceEntry): void {
     if (entry.isThis) void playHere();
-    else if (!entry.current) transferTo(entry.deviceId);
+    else if (!entry.current && entry.status !== 'transferring') transferTo(entry.deviceId);
   }
 };
