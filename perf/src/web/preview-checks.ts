@@ -125,12 +125,12 @@ async function backAfterDeployStaysInDocument(
   const phone = await context.newPage();
   await phone.setViewportSize({ width: 393, height: 852 });
   await phone.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-  const overview = phone.locator('[data-mh-content] a[href="/tracks"]').first();
+  const overview = phone.locator('[data-mh-content] a[href="/library"]').first();
   let deployNoticed = false;
   const result = await (async () => {
     await phone.goto(base + '/overview', { waitUntil: 'networkidle' });
     await overview.evaluate((el) => (el as HTMLElement).click());
-    await phone.waitForURL('**/tracks');
+    await phone.waitForURL('**/library');
     await phone.route('**/_app/version.json', (route) =>
       route.fulfill({ json: { version: 'newer-deploy' } })
     );

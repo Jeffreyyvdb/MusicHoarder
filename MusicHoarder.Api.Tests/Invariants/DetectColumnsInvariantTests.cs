@@ -3,6 +3,7 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Scanner;
 using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Invariants;
@@ -183,4 +184,11 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
                 [nameof(SongMetadata.LibraryBuildStatus)] = "RestoreForeignAlbumArtistsAsync reads it after `if (!persist) continue;`, never in the dry run",
                 [nameof(SongMetadata.DestinationPath)] = "RequeueForRetag, persist branch only",
             });
+
+    [Fact]
+    public void Song_duplicate_detection_reads_only_its_detect_columns() =>
+        AssertCovered(
+            Named(typeof(DuplicateDetectionService), nameof(DuplicateDetectionService.DetectDuplicatesAsync), BindingFlags.Instance),
+            DuplicateDetectionService.DetectColumns,
+            new Dictionary<string, string>());
 }
