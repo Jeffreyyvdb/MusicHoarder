@@ -5,7 +5,9 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { readPendingShare, toSearchParams } from '#lib/chat/pending-share.ts';
   import { setAppBadge, syncPush } from '#lib/push/web-push.ts';
@@ -188,6 +190,11 @@
     const user = page.data.user;
     playbackSync.start(user);
     initPlayer(user?.id);
+  });
+  // The music kept on this phone belongs to an account (iPhone app only).
+  $effect(() => {
+    const userId = page.data.user?.id;
+    if (userId) void downloadsStore.open(userId);
   });
   // Leaving the app shell (signing out, the share page) closes the stream and unplugs the player.
   $effect(() => () => playbackSync.stop());
@@ -376,6 +383,11 @@
   active={sendTo.open}
   load={() => import('#lib/components/chat/SendToSheet.svelte')}
   onError={() => (sendTo.open = false)}
+/>
+<LazyOverlay
+  active={signOutPrompt.songs !== null}
+  load={() => import('#lib/components/v2/SignOutPrompt.svelte')}
+  onError={() => signOutPrompt.answer(false)}
 />
 {#if canRequest}
   <LazyOverlay

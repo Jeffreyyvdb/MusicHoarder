@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ArrowDownToLine,
     ChevronDown,
     ChevronsUp,
     ChevronUp,
@@ -19,6 +20,7 @@
     Play,
     Send,
     Share,
+    Trash2,
     UsersRound
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -28,6 +30,7 @@
   import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -40,7 +43,8 @@
   // phone, both drawn from the one `groups` list below. iOS context-menu rules: at most
   // three groups by frequency, unavailable items hidden rather than disabled, destructive last.
   //   1. Play · Play next · Add to queue (a row's swipe right is the twin of the last)
-  //   2. Add to / Remove from favourites · Add to playlist… · Go to album · Go to artist
+  //   2. Add to / Remove from favourites · Add to playlist… · Download (iPhone app) · Go to album ·
+  //      Go to artist
   //   3. Song info · Share link… · Send to… · Share with a friend… · View timeline
   // and, on a playlist's own page, Remove from playlist — destructive, so last and on its own; for
   // the owner, on a track MusicHoarder downloaded, Report wrong download… (it removes the track).
@@ -160,6 +164,15 @@
     }
   }
 
+  async function changeDownload(change: 'keep' | 'remove') {
+    try {
+      if (change === 'keep') await downloadsStore.keepSong(song);
+      else await downloadsStore.removeSong(song.id);
+    } catch {
+      toast.error('Couldn’t change your downloads');
+    }
+  }
+
   // Song info opens the Now Playing sheet on its info page rather than the player.
   function songInfo() {
     songDetail.open(song.id, albumKey, { mode: 'info' });
@@ -196,6 +209,23 @@
         : { label: 'Add to favourites', icon: Heart, run: toggleLike },
       { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
     ];
+    if (downloadsStore.available) {
+      const download = downloadsStore.stateOf(song.id);
+      if (download === null || download === 'failed') {
+        library.push({
+          label: download ? 'Try download again' : 'Download',
+          icon: ArrowDownToLine,
+          run: () => changeDownload('keep')
+        });
+      }
+      if (download) {
+        library.push({
+          label: 'Remove download',
+          icon: Trash2,
+          run: () => changeDownload('remove')
+        });
+      }
+    }
     if (showAlbum && albumHref) {
       const href = albumHref;
       library.push({ label: 'Go to album', icon: Disc3, run: () => void goto(href) });

@@ -21,6 +21,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
@@ -330,6 +331,20 @@
   }
 </script>
 
+{#snippet downloadButton()}
+  {#if playlist}
+    <DownloadButton
+      collection={{
+        id: `playlist:${playlist.id}`,
+        title: playlist.name,
+        subtitle: playlistKindLabel(playlist),
+        artwork: songs[0] ? rowCoverUrlForSong(songs[0]) : null
+      }}
+      {songs}
+    />
+  {/if}
+{/snippet}
+
 {#snippet playButtons()}
   {#if compact}
     <div class="flex w-full gap-3">
@@ -337,6 +352,7 @@
         <Play fill="currentColor" /> Play
       </Button>
       <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
+      {@render downloadButton()}
     </div>
   {:else}
     <div class="flex shrink-0 gap-2">
@@ -344,6 +360,7 @@
         <Play class="size-4" fill="currentColor" /> Play
       </Button>
       <ShuffleToggle scope={shuffleScope} appearance="sm" />
+      {@render downloadButton()}
     </div>
   {/if}
 {/snippet}

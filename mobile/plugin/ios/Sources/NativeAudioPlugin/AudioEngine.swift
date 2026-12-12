@@ -34,17 +34,22 @@ final class AudioEngine: NSObject {
     private final class Entry {
         var track: Track
         let item: AVPlayerItem
+        /// The item plays the downloaded file rather than the stream.
+        let isLocal: Bool
         var failed = false
         var statusObservation: NSKeyValueObservation?
 
-        init(track: Track, item: AVPlayerItem) {
+        init(track: Track, item: AVPlayerItem, isLocal: Bool) {
             self.track = track
             self.item = item
+            self.isLocal = isLocal
         }
     }
 
     /// How many tracks past the current one are kept in the queue player.
-    static let maxUpcoming = 20
+    /// The web app sends 20; the offline page sends as many as this takes, since nothing has to be
+    /// fetched for them and a locked phone must play on for a whole flight.
+    static let maxUpcoming = 100
     /// How long the page has to pick up a lock-screen command before it is carried out here.
     private static let remoteAckTimeout: TimeInterval = 0.5
     /// How long a widget's Play may take to become audible before it is reported as failed.
@@ -117,6 +122,8 @@ final class AudioEngine: NSObject {
                            name: AVAudioSession.interruptionNotification, object: nil)
         center.addObserver(self, selector: #selector(routeChanged(_:)),
                            name: AVAudioSession.routeChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(downloadsChanged),
+                           name: DownloadCenter.filesChanged, object: nil)
 
         configureSession()
         registerRemoteCommands()
@@ -155,7 +162,8 @@ final class AudioEngine: NSObject {
 
         // The track asked for is the one already waiting behind the current one (Next, or a song's
         // end the page saw first): step onto it, buffered as it is, instead of loading it again.
-        if position < 0.01, let next = upcoming.first, !next.failed, next.track.url == track.url {
+        if position < 0.01, let next = upcoming.first, !next.failed, next.track.url == track.url,
+           !hasMoved(next) {
             let items = player.items()
             // Already there when the song before it ended a moment ago, one behind otherwise.
             let arrived = items.first === next.item
@@ -198,7 +206,8 @@ final class AudioEngine: NSObject {
             // Keep what already matches: the next item is usually buffered by now.
             var keep = 0
             while keep < wanted.count, keep < self.upcoming.count,
-                  self.upcoming[keep].track.url == wanted[keep].url, !self.upcoming[keep].failed {
+                  self.upcoming[keep].track.url == wanted[keep].url, !self.upcoming[keep].failed,
+                  !self.hasMoved(self.upcoming[keep]) {
                 keep += 1
             }
             for entry in self.upcoming[keep...] {
@@ -334,6 +343,7 @@ final class AudioEngine: NSObject {
             "seq": seq,
             "index": max(0, trail.count - 1),
             "trail": trail,
+            "upcoming": upcoming.map(\.track.url.absoluteString),
             "status": status,
             "position": position.isFinite ? max(0, position) : 0,
             "duration": duration.isFinite && duration > 0 ? duration : 0,
@@ -371,12 +381,16 @@ final class AudioEngine: NSObject {
     }
 
     private func makeEntry(_ track: Track, cookies: [HTTPCookie]) -> Entry {
-        let asset = AVURLAsset(url: track.url, options: [
-            AVURLAssetHTTPCookiesKey: Self.cookies(cookies, for: track.url)
-        ])
+        // A downloaded track plays from the device, and keeps its stream's address as its name:
+        // the page never has to know which of the two it hears.
+        let file = DownloadCenter.shared.localAudio(for: track.url)
+        let asset = file.map { AVURLAsset(url: $0) }
+            ?? AVURLAsset(url: track.url, options: [
+                AVURLAssetHTTPCookiesKey: Self.cookies(cookies, for: track.url)
+            ])
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain // a slowed song keeps its pitch
-        let entry = Entry(track: track, item: item)
+        let entry = Entry(track: track, item: item, isLocal: file != nil)
         entry.statusObservation = item.observe(\.status) { [weak self, weak entry] item, _ in
             DispatchQueue.main.async {
                 guard let self, let entry else { return }
@@ -389,6 +403,17 @@ final class AudioEngine: NSObject {
             }
         }
         return entry
+    }
+
+    /// Whether the track's download arrived, or was removed, since its item was made. One that still
+    /// streams would fail the moment the connection goes, with its file right here.
+    private func hasMoved(_ entry: Entry) -> Bool {
+        entry.isLocal != (DownloadCenter.shared.localAudio(for: entry.track.url) != nil)
+    }
+
+    @objc private func downloadsChanged() {
+        guard !loadPending, upcoming.contains(where: hasMoved) else { return }
+        setUpcoming(upcoming.map(\.track), loadId: loadId, after: trail.count - 1)
     }
 
     private func forget(_ entry: Entry) {
@@ -832,6 +857,10 @@ final class AudioEngine: NSObject {
         }
         if artwork?.url == url { return }
         artworkTask?.cancel()
+        if let image = DownloadCenter.shared.localArt(for: url).flatMap({ UIImage(contentsOfFile: $0.path) }) {
+            artwork = (url, MPMediaItemArtwork(boundsSize: image.size) { _ in image }, image)
+            return // `trackChanged`, the caller, publishes it
+        }
         withCookies { [weak self] cookies in
             guard let self, self.current?.track.artworkUrl == url else { return }
             var request = URLRequest(url: url)

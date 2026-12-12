@@ -96,6 +96,9 @@ The Home Screen widgets change no answer: they keep the last track, the "Last pl
 their covers on the device only, nothing of it leaves the phone, and it is wiped on sign-out and
 on a change of server.
 
+Downloads for offline listening (iPhone only) change no answer: the songs the user picks are copied
+from their own server to their own phone, and nothing new is sent or stored on the server.
+
 Server telemetry changes no answer either: the instance's logs, request traces and metrics are
 stored for seven days in a Loki, Tempo and Prometheus that run on the same host, and the logs also
 stay in the host's system journal until newer logs push them out (a few months at the current

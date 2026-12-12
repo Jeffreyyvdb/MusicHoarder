@@ -1,0 +1,169 @@
+import Foundation
+
+/// A song kept, or about to be kept, on the device.
+public struct DownloadSong: Codable, Equatable {
+    public enum State: String, Codable {
+        /// Asked for, and not here yet. Also what a stopped transfer goes back to.
+        case waiting
+        case ready
+        /// Given up on until it is asked for again; `failure` says why.
+        case failed
+    }
+
+    public enum Failure: String, Codable {
+        /// The phone has no room for it.
+        case space
+        /// The server no longer has it, or this account may no longer play it.
+        case gone
+        /// The server answered with an error, or with something that is not audio.
+        case server
+        case network
+    }
+
+    public let id: Int
+    /// The address the player streams it from. The player knows a track by this, so it is also
+    /// how a downloaded one is found.
+    public var url: String
+    public var title: String
+    public var artist: String
+    public var album: String
+    public var artwork: String?
+    public var duration: Double?
+    /// AVFoundation goes by a local file's extension to know what it holds.
+    public var fileExtension: String
+    public var state: State
+    public var failure: Failure?
+    public var bytes: Int64
+
+    public init(id: Int, url: String, title: String, artist: String, album: String,
+                artwork: String?, duration: Double?, fileExtension: String) {
+        self.id = id
+        self.url = url
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.artwork = artwork
+        self.duration = duration
+        self.fileExtension = Self.safeExtension(fileExtension)
+        state = .waiting
+        failure = nil
+        bytes = 0
+    }
+
+    public var fileName: String { "\(id).\(fileExtension)" }
+
+    /// It becomes part of a file name, and arrives from a web page.
+    static func safeExtension(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        let plain = lower.unicodeScalars.allSatisfy {
+            ("a"..."z").contains($0) || ("0"..."9").contains($0)
+        }
+        return plain && (1...5).contains(lower.count) ? lower : "mp3"
+    }
+}
+
+/// What the user asked to keep: an album, a playlist, the favourites, or songs picked one by one.
+public struct DownloadCollection: Codable, Equatable {
+    public let id: String
+    public var title: String
+    public var subtitle: String
+    public var artwork: String?
+    public var songIds: [Int]
+
+    public init(id: String, title: String, subtitle: String, artwork: String?, songIds: [Int]) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.artwork = artwork
+        self.songIds = songIds
+    }
+}
+
+/// One account's downloads. A song is here for as long as a collection names it, so an album and a
+/// playlist that share one share its file too.
+public struct DownloadManifest: Codable, Equatable {
+    public private(set) var songs: [Int: DownloadSong]
+    public private(set) var collections: [DownloadCollection]
+
+    public init() {
+        songs = [:]
+        collections = []
+    }
+
+    public var readyBytes: Int64 {
+        songs.values.reduce(0) { $0 + ($1.state == .ready ? $1.bytes : 0) }
+    }
+
+    public var waiting: [DownloadSong] {
+        songs.values.filter { $0.state == .waiting }.sorted { $0.id < $1.id }
+    }
+
+    /// Keep `collection`, holding exactly these songs, or these as well when `appending`. Asking
+    /// again is how a changed playlist is brought up to date and a failed song retried: what is
+    /// here already stays. Returns the files nothing names any more.
+    public mutating func keep(_ collection: DownloadCollection, songs wanted: [DownloadSong],
+                              appending: Bool) -> [String] {
+        var obsolete: [String] = []
+        for song in wanted {
+            guard let held = songs[song.id], held.url == song.url,
+                  held.fileExtension == song.fileExtension else {
+                if let old = songs[song.id] { obsolete.append(old.fileName) }
+                songs[song.id] = song
+                continue
+            }
+            var updated = song
+            updated.state = held.state == .ready ? .ready : .waiting
+            updated.bytes = held.bytes
+            songs[song.id] = updated
+        }
+
+        var next = collection
+        var seen = Set<Int>()
+        let at = collections.firstIndex { $0.id == collection.id }
+        let before = appending ? at.map { collections[$0].songIds } ?? [] : []
+        next.songIds = (before + wanted.map(\.id)).filter { seen.insert($0).inserted }
+        if let at { collections[at] = next } else { collections.append(next) }
+        return obsolete + dropUnnamed()
+    }
+
+    /// Returns the files nothing names any more.
+    public mutating func remove(collection id: String) -> [String] {
+        collections.removeAll { $0.id == id }
+        return dropUnnamed()
+    }
+
+    /// Take one song out of every collection. Returns the files nothing names any more.
+    public mutating func remove(song id: Int) -> [String] {
+        for index in collections.indices { collections[index].songIds.removeAll { $0 == id } }
+        collections.removeAll { $0.songIds.isEmpty }
+        return dropUnnamed()
+    }
+
+    public mutating func arrived(song id: Int, from url: String, bytes: Int64) {
+        guard var song = songs[id], song.url == url else { return }
+        song.state = .ready
+        song.failure = nil
+        song.bytes = bytes
+        songs[id] = song
+    }
+
+    public mutating func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) {
+        guard var song = songs[id], song.url == url, song.state == .waiting else { return }
+        song.state = .failed
+        song.failure = failure
+        songs[id] = song
+    }
+
+    /// A file that should be there is not: fetch it again.
+    public mutating func lost(song id: Int) {
+        songs[id]?.state = .waiting
+        songs[id]?.bytes = 0
+    }
+
+    private mutating func dropUnnamed() -> [String] {
+        let named = Set(collections.flatMap(\.songIds))
+        let gone = songs.values.filter { !named.contains($0.id) }
+        for song in gone { songs[song.id] = nil }
+        return gone.map(\.fileName)
+    }
+}

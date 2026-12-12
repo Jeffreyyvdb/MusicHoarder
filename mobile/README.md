@@ -22,12 +22,12 @@ to a page reaches the apps with the next deploy of the frontend, with no app rel
 | Path | What |
 | --- | --- |
 | `capacitor.config.ts` | The shell's config. Reads the optional `MH_SERVER_URL`. |
-| `plugin/ios` | The plugins for iOS (Swift): `NativeAudio` (an `AVQueuePlayer`), `ShellServer`, `Widgets` and `Push`. `Sources/WidgetBridge` is the part the app shares with its Home Screen widgets. |
+| `plugin/ios` | The plugins for iOS (Swift): `NativeAudio` (an `AVQueuePlayer`), `Downloads`, `ShellServer`, `Widgets` and `Push`. `Sources/WidgetBridge` is the part the app shares with its Home Screen widgets, and `Sources/OfflineMusic` the record of what is downloaded. |
 | `plugin/android` | The plugins for Android (Java): `NativeAudio` (Media3 in a media session service) and `ShellServer`. |
 | `ios/` | The Xcode project. `ios/App/App.xcodeproj` is what you open. `ios/App/Widgets` is the widget extension, and `ios/App/Shared` the one file both it and the app compile. |
 | `scripts/add-widget-target.rb` | Wrote the widget extension into the Xcode project, without Xcode. Kept so the change can be read and made again. |
 | `android/` | The Gradle project. |
-| `www/` | The one bundled page: it asks for the server, and says when it cannot be reached. |
+| `www/` | The one bundled page: it asks for the server, says when it cannot be reached, and then plays what is downloaded. |
 | `store/` | What the app has declared to Google Play and what Apple will need, with the reasons, and the Data safety export. Check it before a change that alters what the app collects or shows. |
 
 The web side of the plugins lives in the frontend: `frontend/src/lib/native/`. It and the two
@@ -322,6 +322,51 @@ Sign-out and an account switch empty the file (`forgetSkips`), and so does Chang
 widget's Next says so (`source: "widget"` on the `remote` event and in the entry). A build from
 before this has neither method, and the page asks `Capacitor.PluginHeaders` before calling them: a
 call to a method a build lacks never answers.
+
+## Listening offline
+
+On an iPhone, an album, a playlist or the favourites can be kept on the phone with the round arrow
+button beside Play and Shuffle, and one song from its row menu. What is kept plays without a
+connection. **Settings**, under your account, shows how much there is and removes it all. A browser and the Android app
+have no `Downloads` plugin, so the web app offers no downloads there.
+
+| Part | Does |
+| --- | --- |
+| `frontend/src/lib/native/downloads.ts`, `stores/downloads.svelte.ts` | Ask for downloads, and show how far they are. |
+| `DownloadsPlugin`, `DownloadCenter` | Fetch the files in a background `URLSession`, which carries on with the phone locked. Wi-Fi only: the files are the originals, often lossless. |
+| `Sources/OfflineMusic` | The manifest (which songs, in which collections, in what state) and the folder it lives in. Its tests run in the `Mobile` workflow. |
+| `AudioEngine` | Looks each track's stream address up among the downloads and plays the file instead. The page does not know the difference, and neither does the lock screen. |
+| `www/offline.js`, `www/offline-player.js` | The list and the player on the bundled page, for a start without a connection. |
+
+**Where it is kept.** `Application Support/downloads/<hash>/`, one folder per account per server,
+left out of the phone's backups. A song in two collections is stored once, and goes when the last
+collection that holds it goes. Signing out removes the account's downloads, after asking.
+Switching accounts and Change server leave them for when the account is back.
+
+**A list is a snapshot.** Songs added to a playlist later are not fetched by themselves: the button
+turns into "Download the missing songs". A song whose file was replaced in the library keeps its
+old download.
+
+**Starting without a connection.** The web app comes from the server, so it cannot load. Capacitor
+shows the bundled page instead (`errorPath`), and that page lists the downloads. On a network that
+leads nowhere (a plane's Wi-Fi before paying) the first page would hang for a minute, so the plugin
+stops it after 10 seconds when there is something to play. While the app is already open, the
+downloaded songs of the current queue keep playing, also those that arrived after it was queued, but
+a page that was not loaded yet cannot open.
+
+**What is missing offline.** Listens and skips are not counted, there are no lyrics or videos, and
+the queue of the bundled page is its own: opening the library again stops the music.
+
+### What only an iPhone proves about downloads
+
+| Do | Expect |
+| --- | --- |
+| Download an album on Wi-Fi, lock the phone, and come back after a few minutes | The button is a check mark |
+| Start a download on mobile data | "Waiting for Wi-Fi", and it starts by itself on Wi-Fi |
+| Turn on airplane mode, swipe the app away, open it | The list of downloads, within a second or two |
+| Play an album there and lock the phone | Song after song, with the title and cover on the lock screen |
+| Turn airplane mode off and press "Open library" | The web app, signed in |
+| Join a Wi-Fi network without internet and open the app | The list, after about 10 seconds |
 
 ## Home Screen widgets
 

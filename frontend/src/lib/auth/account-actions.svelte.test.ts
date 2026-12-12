@@ -48,6 +48,18 @@ vi.mock('#lib/stores/chat.svelte.ts', () => ({
   chatStore: { stop: () => chatStopMock() }
 }));
 
+const downloadedSongs = new Map<number, unknown>();
+const forgetDownloadsMock = vi.fn<() => Promise<void>>(async () => {});
+vi.mock('#lib/stores/downloads.svelte.ts', () => ({
+  downloadsStore: {
+    get library() {
+      return { songs: downloadedSongs };
+    },
+    forget: () => forgetDownloadsMock()
+  }
+}));
+
+import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
 import { accountActions } from './account-actions.svelte.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -70,6 +82,8 @@ describe('accountActions', () => {
     accountActions.reset();
     liveAnnouncer.reset();
     toastError.mockReset();
+    downloadedSongs.clear();
+    forgetDownloadsMock.mockReset().mockResolvedValue(undefined);
     gotoMock.mockReset().mockResolvedValue(undefined);
     forgetPushMock.mockReset().mockResolvedValue(undefined);
     clearWidgetsMock.mockReset().mockResolvedValue(undefined);
@@ -283,6 +297,30 @@ describe('accountActions', () => {
     // Soft navigation to /login completed, so the store resets for subsequent logins in this tab.
     expect(accountActions.signingOut).toBe(false);
     expect(accountActions.busy).toBe(false);
+  });
+
+  it('asks before a sign-out takes downloaded music, and keeping it changes nothing', async () => {
+    downloadedSongs.set(1, {}).set(2, {});
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    const onBeforeNavigate = vi.fn();
+
+    const kept = accountActions.signOutWithFeedback(false, { onBeforeNavigate });
+    await vi.waitFor(() => expect(signOutPrompt.songs).toBe(2));
+    signOutPrompt.answer(false);
+    await kept;
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(forgetDownloadsMock).not.toHaveBeenCalled();
+    expect(onBeforeNavigate).not.toHaveBeenCalled();
+    expect(accountActions.busy).toBe(false);
+
+    const left = accountActions.signOutWithFeedback(false, { onBeforeNavigate });
+    await vi.waitFor(() => expect(signOutPrompt.songs).toBe(2));
+    signOutPrompt.answer(true);
+    await left;
+    expect(fetchMock).toHaveBeenCalled();
+    expect(forgetDownloadsMock).toHaveBeenCalledOnce();
+    expect(onBeforeNavigate).toHaveBeenCalledOnce();
   });
 
   it('reloads into APP_HOME when sign-out promotes a fallback parked account', async () => {

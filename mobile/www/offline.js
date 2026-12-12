@@ -1,0 +1,173 @@
+// The downloads, shown by the bundled page (index.html) when the server cannot be reached: pick an
+// album or playlist, play it. The web app that asked for them is not here to do it; it lives on the
+// server. The native side is the `Downloads` and `NativeAudio` plugins (mobile/plugin), and the
+// playing is offline-player.js.
+import { OfflinePlayer, playable, shuffled } from './offline-player.js';
+
+const cap = window.Capacitor;
+const byId = (id) => document.getElementById(id);
+
+function plugin(name) {
+  if (!cap?.PluginHeaders?.some((header) => header.name === name)) return null;
+  return {
+    call: (method, options) => cap.nativePromise(name, method, options ?? {}),
+    listen: (event, handler) => void cap.addListener(name, event, handler)
+  };
+}
+
+/** @type {OfflinePlayer | null} */
+let player = null;
+/** @type {ReturnType<typeof playable>} */
+let collections = [];
+let openId = null;
+let scrubbing = false;
+
+/** Whether music is loaded here, which a reload of the page would interrupt. */
+export const isInUse = () => player?.current != null;
+
+/** Shows the downloads. False when there are none to show, or this build cannot have any. */
+export async function showDownloads() {
+  const downloads = plugin('Downloads');
+  const audio = plugin('NativeAudio');
+  if (!downloads || !audio) return false;
+  const read = async () => {
+    collections = playable(await downloads.call('library').catch(() => null));
+  };
+  await read();
+  if (collections.length === 0) return false;
+
+  if (!player) {
+    player = new OfflinePlayer(audio, drawPlayer);
+    downloads.listen('changed', () => void read().then(draw));
+    wirePlayer();
+    await player.adopt(collections.flatMap((collection) => collection.songs));
+  }
+  draw();
+  drawPlayer();
+  return true;
+}
+
+function draw() {
+  const open = collections.find((collection) => collection.id === openId);
+  byId('collections-page').hidden = Boolean(open);
+  byId('collection').hidden = !open;
+  if (!open) {
+    byId('collections').replaceChildren(
+      ...collections.map((collection) =>
+        row(collection.cover, collection.title, count(collection.songs.length), () => {
+          openId = collection.id;
+          draw();
+          window.scrollTo(0, 0);
+          byId('back').focus({ preventScroll: true });
+        })
+      )
+    );
+    return;
+  }
+  byId('collection-title').textContent = open.title;
+  byId('collection-meta').textContent = [open.subtitle, count(open.songs.length)]
+    .filter(Boolean)
+    .join(' · ');
+  byId('songs').replaceChildren(
+    ...open.songs.map((song, index) => {
+      const item = row(song.cover, song.title, song.artist, () => player.start(open.songs, index));
+      item.dataset.song = String(song.id);
+      return item;
+    })
+  );
+  markPlaying();
+}
+
+function row(cover, title, subtitle, onclick) {
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'row';
+  const words = document.createElement('span');
+  words.className = 'words';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = title;
+  const detail = document.createElement('span');
+  detail.className = 'detail';
+  detail.textContent = subtitle;
+  words.append(name, detail);
+  button.append(picture(cover), words);
+  button.addEventListener('click', onclick);
+  item.append(button);
+  return item;
+}
+
+function picture(cover) {
+  const image = document.createElement('img');
+  image.alt = '';
+  image.loading = 'lazy';
+  setCover(image, cover);
+  return image;
+}
+
+/** One transparent pixel: an image with no source is drawn with a border. */
+const NO_COVER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+
+function setCover(image, cover) {
+  const src = cover ?? NO_COVER;
+  if (image.getAttribute('src') !== src) image.src = src;
+}
+
+const count = (songs) => (songs === 1 ? '1 song' : `${songs} songs`);
+
+function wirePlayer() {
+  byId('back').addEventListener('click', () => {
+    openId = null;
+    draw();
+  });
+  const songs = () => collections.find((collection) => collection.id === openId)?.songs ?? [];
+  byId('play-all').addEventListener('click', () => player.start(songs()));
+  byId('shuffle-all').addEventListener('click', () => player.start(shuffled(songs())));
+  byId('previous').addEventListener('click', () => player.previous());
+  byId('toggle').addEventListener('click', () => player.toggle());
+  byId('next').addEventListener('click', () => player.next());
+  const scrubber = byId('scrubber');
+  scrubber.addEventListener('input', () => {
+    scrubbing = true;
+  });
+  scrubber.addEventListener('change', () => {
+    scrubbing = false;
+    player.seek(Number(scrubber.value));
+  });
+}
+
+function drawPlayer() {
+  const song = player?.current;
+  byId('player').hidden = !song;
+  document.body.classList.toggle('has-player', Boolean(song));
+  if (!song) return;
+  byId('now-title').textContent = song.title;
+  byId('now-artist').textContent = song.artist;
+  setCover(byId('now-cover'), song.cover);
+  byId('toggle').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+  byId('icon-play').toggleAttribute('hidden', player.playing);
+  byId('icon-pause').toggleAttribute('hidden', !player.playing);
+  byId('next').disabled = !player.hasNext;
+  if (!scrubbing) {
+    const scrubber = byId('scrubber');
+    scrubber.max = String(Math.max(1, Math.round(player.duration)));
+    scrubber.value = String(Math.round(player.position));
+    scrubber.setAttribute('aria-valuetext', `${clock(player.position)} of ${clock(player.duration)}`);
+  }
+  markPlaying();
+}
+
+function markPlaying() {
+  const id = String(player?.current?.id ?? '');
+  for (const item of byId('songs').children) {
+    const button = item.firstElementChild;
+    if (item.dataset.song === id) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function clock(seconds) {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}

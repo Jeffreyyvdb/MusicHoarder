@@ -2565,6 +2565,11 @@ export function initPlayer(userId?: string): void {
 // The song, state and position getters (and the transport above) follow the account's session
 // while it plays elsewhere — see PlayerRemote. Volume, speed and the panel/bar flags stay local.
 export const playerStore = {
+  /** The stream this device plays `song` from: the original, or decoded where it cannot play that. */
+  sourceFor(song: PlayerSong): { url: string; converted: boolean } {
+    ensureAudioEl(); // what can be played is the player's to say, so there has to be one
+    return streamSourceFor(song);
+  },
   get playbackSource(): PlaybackSource | null {
     if (remoteView() || !currentSong || queue[queueIndex]?.id !== currentSong.id) return null;
     return queueSource;

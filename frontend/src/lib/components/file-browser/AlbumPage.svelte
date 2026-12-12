@@ -118,6 +118,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
+  import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -740,6 +741,20 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+{#snippet downloadButton()}
+  {#if album}
+    <DownloadButton
+      collection={{
+        id: `album:${album.key}`,
+        title: album.title,
+        subtitle: album.artist,
+        artwork: album.coverUrl
+      }}
+      songs={tracks}
+    />
+  {/if}
+{/snippet}
+
 {#snippet albumMenu()}
   <!-- The page's own ⋯ (not the bar's `more`) so it can look up the album's share link as it
        opens. Add to playlist… for everyone; then, for the admin, three groups: share · files ·
@@ -961,6 +976,7 @@
               {#if shuffleScope}
                 <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
               {/if}
+              {@render downloadButton()}
             </div>
           {:else}
             <div class="mt-4 flex gap-2">
@@ -984,6 +1000,7 @@
               {#if shuffleScope}
                 <ShuffleToggle scope={shuffleScope} appearance="sm" />
               {/if}
+              {@render downloadButton()}
             </div>
           {/if}
 

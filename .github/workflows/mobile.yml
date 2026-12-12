@@ -100,14 +100,15 @@ jobs:
           set -euo pipefail
           CONFIG="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app/capacitor.config.json"
           [ -f "$CONFIG" ] || { echo "::error title=Mobile::The built app has no capacitor.config.json."; exit 1; }
-          for plugin in NativeAudioPlugin ShellServerPlugin WidgetsPlugin PushPlugin; do
+          for plugin in NativeAudioPlugin ShellServerPlugin WidgetsPlugin PushPlugin DownloadsPlugin; do
             jq -e --arg plugin "$plugin" 'any(.packageClassList[]; . == $plugin)' "$CONFIG" > /dev/null \
               || { echo "::error title=Mobile::$plugin is missing from the app's plugin list, so the page would not find it."; exit 1; }
           done
 
       # What the app and the widgets share (the stored documents, when a widget stops offering a
-      # background button, which links are accepted) needs no device, so it is tested here.
-      - name: Test the widgets' shared module
+      # background button, which links are accepted) and what is kept for offline listening need no
+      # device, so they are tested here.
+      - name: Test the shared modules
         working-directory: mobile/plugin
         run: |
           set -euo pipefail
@@ -157,6 +158,9 @@ jobs:
 
       - name: Type-check Capacitor config
         run: bun run check
+
+      - name: Test the offline page's player
+        run: bun run test
 
       - run: bun run sync
 

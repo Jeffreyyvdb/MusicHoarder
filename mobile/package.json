@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "bun test test",
     "lint": "oxfmt --check && oxlint",
     "format": "oxfmt",
     "sync": "node scripts/prepare-www.mjs && cap sync",
