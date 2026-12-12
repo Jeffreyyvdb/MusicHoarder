@@ -125,12 +125,12 @@ async function backAfterDeployStaysInDocument(
   const phone = await context.newPage();
   await phone.setViewportSize({ width: 393, height: 852 });
   await phone.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-  const overview = phone.locator('[data-mh-content] a[href="/tracks"]').first();
+  const overview = phone.locator('[data-mh-content] a[href="/library"]').first();
   let deployNoticed = false;
   const result = await (async () => {
     await phone.goto(base + '/overview', { waitUntil: 'networkidle' });
     await overview.evaluate((el) => (el as HTMLElement).click());
-    await phone.waitForURL('**/tracks');
+    await phone.waitForURL('**/library');
     await phone.route('**/_app/version.json', (route) =>
       route.fulfill({ json: { version: 'newer-deploy' } })
     );
@@ -424,14 +424,14 @@ for (const forcedColors of ['none', 'active'] as const) {
     });
     const nowPlaying = (width: number, height: number, playing: boolean) => async () => {
       await page.setViewportSize({ width: 1280, height: 900 });
-      const row = page.locator('[data-mh-tracks="wide"] > [role="button"]').first();
+      const row = page.locator('[data-mh-tracks="wide"] > [role="listitem"]').first();
       if (playing) {
         await row.hover();
         await row.getByRole('button', { name: 'Play track', exact: true }).click();
         await row.getByRole('button', { name: 'Pause track', exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Open now playing', exact: true }).click();
+        await page.getByRole('button', { name: /Open now playing/ }).click();
       } else {
-        await row.press('Enter');
+        await row.locator('[data-row-main]').press('Enter');
       }
       await page.locator('[data-mh-np="keys"]').first().waitFor();
       await page.setViewportSize({ width, height });
@@ -519,10 +519,11 @@ for (const forcedColors of ['none', 'active'] as const) {
     });
   // Playwright's click would scroll this link back into view, changing the saved offset.
   await page
-    .locator('[data-mh-content] a[href="/playlists"]')
+    .locator('[data-mh-content] a[href^="/library?album="]')
+    .first()
     .evaluate((el) => (el as HTMLElement).click());
-  await page.waitForURL('**/playlists');
-  await page.getByRole('heading', { name: 'Playlists', exact: true }).first().waitFor();
+  await page.waitForURL('**/library?album=*');
+  await page.locator('[data-mh-content] h1').first().waitFor();
   const outgoingTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
@@ -569,7 +570,10 @@ for (const forcedColors of ['none', 'active'] as const) {
   );
   await touch('touchcancel', 180);
   await page.waitForFunction(() => !document.querySelector('[data-mh-back-preview]'));
-  check('cancelled swipe Back keeps the page', new URL(page.url()).pathname === '/playlists');
+  check(
+    'cancelled swipe Back keeps the page',
+    new URL(page.url()).pathname === '/library' && new URL(page.url()).searchParams.has('album')
+  );
   await touch('touchstart', 5);
   await touch('touchmove', 220);
   const leavingTop = await touch('touchend', 220);
