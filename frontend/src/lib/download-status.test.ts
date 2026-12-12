@@ -23,12 +23,23 @@ function makeLibrary(
 ): DownloadLibrary {
   return {
     songs: new Map(
-      entries.map((entry) => [entry.id, { state: entry.state, failure: entry.failure ?? null }])
+      entries.map((entry) => [
+        entry.id,
+        {
+          state: entry.state,
+          failure: entry.failure ?? null,
+          bytes: null,
+          title: '',
+          artist: '',
+          album: ''
+        }
+      ])
     ),
     collections: [
       {
         id: 'album:1',
         title: 'In Rainbows',
+        subtitle: '',
         songIds: collectionSongIds ?? entries.map((entry) => entry.id)
       }
     ],

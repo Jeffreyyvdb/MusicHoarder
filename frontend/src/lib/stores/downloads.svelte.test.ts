@@ -36,12 +36,19 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
       extension: string;
       state: string;
       failure?: string | null;
+      bytes?: number;
     }[],
     collections: [] as { id: string; title: string; songIds: number[] }[],
     owner: null as string | null,
     changed: () => {}
   };
-  const answer = () => ({ ...structuredClone({ ...device, changed: null }), bytes: 0 });
+  const answer = () => ({
+    ...structuredClone({ ...device, changed: null }),
+    bytes: device.songs.reduce(
+      (sum, each) => sum + (each.state === 'ready' ? (each.bytes ?? 0) : 0),
+      0
+    )
+  });
   vi.stubGlobal('location', new URL('https://music.example.com/overview'));
   vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
   vi.stubGlobal('window', {
@@ -72,6 +79,12 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
             }
           ];
         }
+        if (method === 'removeCollection') {
+          const targetId = (options as unknown as { id: string }).id;
+          device.collections = device.collections.filter((each) => each.id !== targetId);
+          const named = new Set(device.collections.flatMap((each) => each.songIds));
+          device.songs = device.songs.filter((each) => named.has(each.id));
+        }
         if (method === 'removeAll') Object.assign(device, { songs: [], collections: [] });
         if (method === 'retryFailed') {
           for (const each of device.songs) {
@@ -87,11 +100,12 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
   });
   return {
     device,
-    finish: async (id: number, state = 'ready', failure: string | null = null) => {
+    finish: async (id: number, state = 'ready', failure: string | null = null, bytes = 0) => {
       for (const each of device.songs) {
         if (each.id === id) {
           each.state = state;
           each.failure = failure;
+          each.bytes = bytes;
         }
       }
       device.changed();
@@ -180,11 +194,33 @@ describe('downloadsStore', () => {
     await finish(1, 'ready');
     await finish(2, 'failed', 'auth');
 
-    expect(store.library.songs.get(2)).toEqual({ state: 'failed', failure: 'auth' });
+    expect(store.library.songs.get(2)).toMatchObject({ state: 'failed', failure: 'auth' });
     expect(store.statusOf(album.id, songs)).toEqual({ kind: 'partial', ready: 1, total: 2 });
 
     await store.retryFailed();
-    expect(store.library.songs.get(2)).toEqual({ state: 'waiting', failure: null });
+    expect(store.library.songs.get(2)).toMatchObject({ state: 'waiting', failure: null });
     expect(store.statusOf(album.id, songs)).toEqual({ kind: 'working', ready: 1, total: 2 });
+  });
+
+  it('removes a single collection, updates total bytes, and keeps songs shared by another collection', async () => {
+    const { finish } = phone();
+    const store = await load();
+    await store.open('me');
+
+    const playlist = { id: 'playlist:7', title: 'Drive', subtitle: 'Playlist', artwork: null };
+    await store.keep(album, [song(1), song(2)]);
+    await store.keep(playlist, [song(2), song(3)]);
+    await finish(1, 'ready', null, 10_000_000);
+    await finish(2, 'ready', null, 20_000_000);
+    await finish(3, 'ready', null, 30_000_000);
+
+    expect(store.library.bytes).toBe(60_000_000);
+    await store.remove(album.id);
+
+    expect(store.library.collections.map((c) => c.id)).toEqual(['playlist:7']);
+    expect(store.library.bytes).toBe(50_000_000);
+    expect(store.stateOf(1)).toBeNull();
+    expect(store.stateOf(2)).toBe('ready');
+    expect(store.stateOf(3)).toBe('ready');
   });
 });

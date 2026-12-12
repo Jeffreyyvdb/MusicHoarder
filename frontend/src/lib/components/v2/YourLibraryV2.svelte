@@ -20,6 +20,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ArrowDownToLine,
     ArrowUpDown,
     ExternalLink,
     FolderOpen,
@@ -56,6 +57,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     availableLibraryFilters,
+    buildDownloadedSongsItem,
     isLibrarySort,
     LIBRARY_FILTER_LABELS,
     LIBRARY_SORT_KEYS,
@@ -79,6 +81,7 @@
     type LibraryFeedItem
   } from '#lib/library-playback.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { downloadsStore, PICKED_COLLECTION_ID } from '#lib/stores/downloads.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
@@ -107,6 +110,7 @@
     'playlists',
     'albums',
     'artists',
+    'downloaded',
     'local',
     'synced'
   ]);
@@ -192,8 +196,30 @@
 
   const feed = $derived(libraryFeedStore.feedFor(admin));
 
+  const hasDownloaded = $derived(
+    downloadsStore.available &&
+      (downloadsStore.library.collections.length > 0 || downloadsStore.library.songs.size > 0)
+  );
+  const downloadedCollectionIds = $derived(
+    hasDownloaded
+      ? new Set(downloadsStore.library.collections.map((collection) => collection.id))
+      : undefined
+  );
+  const downloadedSongsItem = $derived.by(() => {
+    if (!hasDownloaded) return null;
+    const picked = downloadsStore.library.collections.find(
+      (collection) => collection.id === PICKED_COLLECTION_ID
+    );
+    // Playing this collection must work offline, so a song still on its way is not part of it yet.
+    const ready = (picked?.songIds ?? []).filter((id) => downloadsStore.stateOf(id) === 'ready');
+    if (ready.length === 0) return null;
+    return buildDownloadedSongsItem(ready, songsStore.songsById, (song) =>
+      songsStore.playStatsOf(song)
+    );
+  });
+
   const filterPills = $derived(
-    availableLibraryFilters({ isAdmin: admin, hasSynced: feed.hasSynced })
+    availableLibraryFilters({ isAdmin: admin, hasSynced: feed.hasSynced, hasDownloaded })
   );
 
   // If the active filter is no longer available (e.g. non-admin deep-linking `?filter=local`), drop it.
@@ -204,14 +230,16 @@
   const queriedPinned = $derived(
     queryLibraryPinned(feed.pinned, {
       filter: effectiveFilter,
-      query
+      query,
+      downloadedCollectionIds
     })
   );
   const queriedItems = $derived(
-    queryLibraryItems(feed.items, {
+    queryLibraryItems(downloadedSongsItem ? [...feed.items, downloadedSongsItem] : feed.items, {
       filter: effectiveFilter,
       sort,
-      query
+      query,
+      downloadedCollectionIds
     })
   );
   const queriedTotalCount = $derived(queriedPinned.length + queriedItems.length);
@@ -474,6 +502,16 @@
         ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
         : 'shrink-0'}
     />
+  {:else if item.kind === 'downloaded-songs'}
+    <div
+      aria-hidden="true"
+      class={cn(
+        'bg-primary/15 text-primary grid shrink-0 place-items-center shadow-sm',
+        mode === 'list' ? 'size-14 rounded-[6px]' : 'aspect-square w-full rounded-[8px]'
+      )}
+    >
+      <ArrowDownToLine class={mode === 'list' ? 'size-6' : 'size-12'} />
+    </div>
   {:else}
     <Cover
       artist={item.artist.coverArtist}

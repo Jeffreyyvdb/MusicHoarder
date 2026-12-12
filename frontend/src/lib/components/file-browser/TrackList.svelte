@@ -9,6 +9,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
@@ -531,6 +532,7 @@
                       {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
                     </span>
                   </button>
+                  <DownloadStateBadge songId={song.id} />
                   {#if needsReview}
                     <Badge
                       variant="warning"

@@ -183,6 +183,7 @@ export function tapActionFor(songId: number, loadedId: number | null | undefined
 export type ChipKey =
   | 'spotify-liked'
   | 'mh-liked'
+  | 'downloaded'
   | 'local'
   | 'added'
   | 'video'
@@ -193,6 +194,7 @@ export type ChipKey =
 export const CHIP_KEYS: readonly ChipKey[] = [
   'spotify-liked',
   'mh-liked',
+  'downloaded',
   'local',
   'added',
   'video',
@@ -211,6 +213,7 @@ export const CHIP_KEYS: readonly ChipKey[] = [
 export const CHIP_LABELS: Record<ChipKey, string> = {
   'spotify-liked': 'Spotify liked',
   'mh-liked': 'Favourites',
+  downloaded: 'Downloaded',
   local: 'Local files',
   added: 'Manually added',
   video: 'Has video',
@@ -227,6 +230,7 @@ export const FRIEND_CHIP_KEYS: readonly ChipKey[] = ['mh-liked', 'video', 'lyric
 export const CHIP_PREDICATES: Record<ChipKey, (s: ApiSong) => boolean> = {
   'spotify-liked': isSpotifyLiked,
   'mh-liked': (s) => Boolean(s.likedAtUtc),
+  downloaded: () => false,
   local: isLocalFile,
   added: isAddedByLink,
   video: hasMusicVideo,
@@ -394,6 +398,8 @@ export function createTrackListView(opts: {
   onChipsChange?: (next: ChipKey[]) => void;
   /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
   likedAtOf?: (song: ApiSong) => string | null | undefined;
+  /** Live device-download predicate (iOS Downloads plugin); defaults to `false`. */
+  isDownloaded?: (song: ApiSong) => boolean;
   initialSortKey?: SortKey;
 }) {
   const initialSortKey = opts.initialSortKey ?? 'added';
@@ -424,10 +430,15 @@ export function createTrackListView(opts: {
     return filterBySearch(searchIndex, terms);
   });
 
-  // The liked chip reads the live overlay, not the row's own (possibly stale) stamp.
-  const predicates: Record<ChipKey, (s: ApiSong) => boolean> = opts.likedAtOf
-    ? { ...CHIP_PREDICATES, 'mh-liked': (s) => Boolean(likedAtOf(s)) }
-    : CHIP_PREDICATES;
+  // The liked and downloaded chips read live overlays, not the row's own (possibly stale) fields.
+  const predicates: Record<ChipKey, (s: ApiSong) => boolean> =
+    opts.likedAtOf || opts.isDownloaded
+      ? {
+          ...CHIP_PREDICATES,
+          ...(opts.likedAtOf ? { 'mh-liked': (s) => Boolean(likedAtOf(s)) } : {}),
+          ...(opts.isDownloaded ? { downloaded: opts.isDownloaded } : {})
+        }
+      : CHIP_PREDICATES;
 
   const filtered = $derived(applyChips(searched, chips, predicates));
 
@@ -441,11 +452,12 @@ export function createTrackListView(opts: {
    * `filtered.length` (excluding itself and re-applying is a no-op), and every inactive chip is
    * counted against `filtered` once. Memoized on `(songs, searchQuery, chips)` in addition to
    * `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by` does not
-   * memoize outside a render context) also compute counts once. Not with a `likedAtOf` overlay:
-   * a local like changes what the liked chip matches without replacing `songs`, so that key would
-   * go stale, and only `$derived.by` (which tracks the overlay's reads) memoizes.
+   * memoize outside a render context) also compute counts once. Not with a `likedAtOf` or
+   * `isDownloaded` overlay: a live state change alters what those chips match without replacing
+   * `songs`, so that key would go stale, and only `$derived.by` (which tracks the overlay's reads)
+   * memoizes.
    */
-  const countsMemoizable = opts.likedAtOf === undefined;
+  const countsMemoizable = opts.likedAtOf === undefined && opts.isDownloaded === undefined;
   const chipCounts = $derived.by((): Record<ChipKey, number> => {
     const currentSongs = songs;
     const currentQuery = searchQuery;
@@ -465,6 +477,7 @@ export function createTrackListView(opts: {
     const counts: Record<ChipKey, number> = {
       'spotify-liked': 0,
       'mh-liked': 0,
+      downloaded: 0,
       local: 0,
       added: 0,
       video: 0,

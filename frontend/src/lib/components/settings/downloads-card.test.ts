@@ -1,6 +1,6 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DownloadLibrary } from '#lib/native/downloads.ts';
+import type { DownloadFailure, DownloadLibrary, DownloadState } from '#lib/native/downloads.ts';
 
 let mockLibrary: DownloadLibrary = {
   songs: new Map(),
@@ -12,6 +12,10 @@ let mockLibrary: DownloadLibrary = {
 let canRetryFailed = true;
 
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('#lib/stores/songs.svelte.ts', () => ({
+  songsStore: { albums: [], songsById: new Map() }
+}));
+vi.mock('#lib/stores/playlists.svelte.ts', () => ({ playlistsStore: { playlists: [] } }));
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({
   downloadsStore: {
     get available() {
@@ -24,11 +28,22 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
       return canRetryFailed;
     },
     retryFailed: vi.fn(),
-    removeAll: vi.fn()
+    removeAll: vi.fn(),
+    remove: vi.fn(),
+    sizeOf: () => 0
   }
 }));
 
 import DownloadsCard from '#lib/components/settings/DownloadsCard.svelte';
+
+const entry = (state: DownloadState, failure: DownloadFailure | null) => ({
+  state,
+  failure,
+  bytes: null,
+  title: '',
+  artist: '',
+  album: ''
+});
 
 beforeEach(() => {
   canRetryFailed = true;
@@ -39,11 +54,11 @@ describe('DownloadsCard', () => {
   it('shows failure summary and interactive Retry failed downloads row when failed > 0', () => {
     mockLibrary = {
       songs: new Map([
-        [1, { state: 'ready', failure: null }],
-        [2, { state: 'failed', failure: 'auth' }],
-        [3, { state: 'failed', failure: 'auth' }]
+        [1, entry('ready', null)],
+        [2, entry('failed', 'auth')],
+        [3, entry('failed', 'auth')]
       ]),
-      collections: [{ id: 'album:1', title: 'In Rainbows', songIds: [1, 2, 3] }],
+      collections: [{ id: 'album:1', title: 'In Rainbows', subtitle: '', songIds: [1, 2, 3] }],
       bytes: 42_000_000,
       waitsForWifi: false
     };
@@ -57,8 +72,8 @@ describe('DownloadsCard', () => {
 
   it('omits Retry failed downloads row when no songs have failed', () => {
     mockLibrary = {
-      songs: new Map([[1, { state: 'ready', failure: null }]]),
-      collections: [{ id: 'album:1', title: 'In Rainbows', songIds: [1] }],
+      songs: new Map([[1, entry('ready', null)]]),
+      collections: [{ id: 'album:1', title: 'In Rainbows', subtitle: '', songIds: [1] }],
       bytes: 42_000_000,
       waitsForWifi: false
     };
@@ -71,7 +86,7 @@ describe('DownloadsCard', () => {
   it('offers no retry on an app build whose plugin cannot do it', () => {
     canRetryFailed = false;
     mockLibrary = {
-      songs: new Map([[2, { state: 'failed', failure: 'space' }]]),
+      songs: new Map([[2, entry('failed', 'space')]]),
       collections: [],
       bytes: 0,
       waitsForWifi: false
