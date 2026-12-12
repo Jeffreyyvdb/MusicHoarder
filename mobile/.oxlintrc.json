@@ -8,7 +8,16 @@
     "builtin": true,
     "node": true
   },
-  "ignorePatterns": ["android/", "ios/", "node_modules/", "plugin/", "store/", "www/"],
+  "ignorePatterns": ["android/", "ios/", "node_modules/", "plugin/", "store/"],
+  "overrides": [
+    {
+      "files": ["www/**/*.js"],
+      "env": {
+        "browser": true,
+        "node": false
+      }
+    }
+  ],
   "options": {
     "reportUnusedDisableDirectives": "error"
   }

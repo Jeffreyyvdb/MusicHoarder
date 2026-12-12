@@ -7,6 +7,7 @@
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { peoplePickerStatusAnnouncement } from '#lib/announcements.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
@@ -36,6 +37,8 @@
   }: Props = $props();
 
   let query = $state('');
+  let liveStatus = $state('');
+  let hasFiltered = false;
 
   const peopleIndex = $derived(indexForSearch(people, (p) => [p.name, p.email]));
   const ordered = $derived.by(() => {
@@ -48,6 +51,28 @@
         (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
           (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
     );
+  });
+
+  // Settle rapid keystrokes into a single polite count update, and announce immediately when
+  // the query clears so screen readers report restored results without moving focus.
+  $effect(() => {
+    const trimmed = query.trim();
+    const shown = ordered.length;
+    const total = people.length;
+
+    if (!trimmed) {
+      if (!hasFiltered) return;
+      hasFiltered = false;
+      liveStatus = peoplePickerStatusAnnouncement('', shown, total);
+      return;
+    }
+
+    hasFiltered = true;
+    const next = peoplePickerStatusAnnouncement(trimmed, shown, total);
+    const timer = setTimeout(() => {
+      liveStatus = next;
+    }, 250);
+    return () => clearTimeout(timer);
   });
 </script>
 
@@ -83,6 +108,7 @@
     />
   {:else if ordered.length === 0}
     <EmptyState
+      role={null}
       icon={Users}
       title="No one by that name"
       action={{ label: 'Clear search', onclick: () => (query = '') }}
@@ -119,4 +145,7 @@
       {/each}
     </GroupedList.Section>
   {/if}
+
+  <!-- Keep the status region mounted before typing so assistive technologies announce match counts reliably. -->
+  <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 </div>

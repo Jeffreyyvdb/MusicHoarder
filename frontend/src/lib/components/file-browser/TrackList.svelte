@@ -538,14 +538,12 @@
                     >
                   {/if}
                 </div>
-                <div
-                  class="text-muted-foreground text-nav mt-0.5 flex min-w-0 items-center gap-2 @4xl:mt-0"
-                >
+                <div class="text-muted-foreground text-nav flex min-w-0 items-center gap-2">
                   <a
                     href={artistHref(song)}
-                    class="hover:text-foreground focus-visible:ring-ring relative z-10 truncate rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+                    class="hover:text-foreground focus-visible:ring-ring mh-target-min relative z-10 max-w-full rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
                   >
-                    {artistOf(song)}
+                    <span class="truncate">{artistOf(song)}</span>
                   </a>
                   <!-- On hover or selection only: nearly every row has lyrics, so at rest the
                        badge was a column of "LRC" that said nothing (the With lyrics filter is
@@ -573,9 +571,9 @@
               {#if song.album}
                 <a
                   href={albumHref(song)}
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-nav relative z-10 hidden truncate rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden @xl:block"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-nav @xl:mh-target-min relative z-10 hidden max-w-full rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
                 >
-                  {song.album}
+                  <span class="truncate">{song.album}</span>
                 </a>
               {:else}
                 <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>

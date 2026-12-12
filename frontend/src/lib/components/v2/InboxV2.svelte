@@ -1,15 +1,24 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
+  import { Loader2 } from '@lucide/svelte';
   import { page } from '$app/state';
   import { isInboxHub, navGroupsFor } from '#lib/nav.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import GroupHubV2 from './GroupHubV2.svelte';
-  import InboxTagReviewV2 from './inbox/InboxTagReviewV2.svelte';
-  import InboxDuplicatesV2 from './inbox/InboxDuplicatesV2.svelte';
-  import InboxArtistsV2 from './inbox/InboxArtistsV2.svelte';
-  import InboxAlbumsV2 from './inbox/InboxAlbumsV2.svelte';
-  import InboxAiFlaggedV2 from './inbox/InboxAiFlaggedV2.svelte';
   import { publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
 
   type TabId = 'review' | 'dupes' | 'artists' | 'albums' | 'ai';
+  type QueueComponent = Component<{ oncount?: (n: number | null) => void }>;
+  type QueueLoader = () => Promise<{ default: QueueComponent }>;
+
+  const QUEUE_LOADERS: Record<TabId, QueueLoader> = {
+    review: () => import('./inbox/InboxTagReviewV2.svelte'),
+    dupes: () => import('./inbox/InboxDuplicatesV2.svelte'),
+    artists: () => import('./inbox/InboxArtistsV2.svelte'),
+    albums: () => import('./inbox/InboxAlbumsV2.svelte'),
+    ai: () => import('./inbox/InboxAiFlaggedV2.svelte')
+  };
 
   // The active queue is driven by ?tab= so the Inbox hub and
   // browser back/forward all stay in sync. The queues are NAV_GROUPS items (with `inboxTab()`
@@ -36,21 +45,46 @@
   const showHub = $derived(isInboxHub(page.url));
 </script>
 
+{#snippet loadingQueue()}
+  <div
+    class="bg-background-grouped flex min-h-0 flex-1 items-center justify-center py-16"
+    role="status"
+    aria-label="Loading"
+  >
+    <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
+  </div>
+{/snippet}
+
+{#snippet queueLoadError(retry: () => void)}
+  <div class="bg-background-grouped flex min-h-0 flex-1 items-center justify-center p-6">
+    <LoadErrorState
+      variant="empty"
+      title="Couldn’t load this queue"
+      retryLabel="Try again"
+      onRetry={retry}
+    />
+  </div>
+{/snippet}
+
 <!-- No page toolbar here: the hub and each queue draw their own nav bar. The counts on the tab
      bar, the sidebar and the hub come from nav-badges.svelte.ts; the mounted queue reports its
      own size there as soon as it loads and after every decision, so the badge follows an Accept,
      Reject, Keep or Merge at once instead of waiting for the next refresh. -->
-<!-- Body: the hub, or only the active queue (keyed so switching resets state). -->
+<!-- Body: the hub, or only the active queue (keyed so switching unmounts and resets state). -->
 {#if showHub}
   <GroupHubV2 group="inbox" />
-{:else if tab === 'review'}
-  <InboxTagReviewV2 oncount={(n) => publishInboxQueueCount('review', n)} />
-{:else if tab === 'dupes'}
-  <InboxDuplicatesV2 oncount={(n) => publishInboxQueueCount('dupes', n)} />
-{:else if tab === 'artists'}
-  <InboxArtistsV2 oncount={(n) => publishInboxQueueCount('artists', n)} />
-{:else if tab === 'albums'}
-  <InboxAlbumsV2 oncount={(n) => publishInboxQueueCount('albums', n)} />
 {:else}
-  <InboxAiFlaggedV2 oncount={(n) => publishInboxQueueCount('ai', n)} />
+  {#key tab}
+    <LazyOverlay
+      active={true}
+      keepMounted={false}
+      load={QUEUE_LOADERS[tab]}
+      fallback={loadingQueue}
+      error={queueLoadError}
+    >
+      {#snippet children(QueueView)}
+        <QueueView oncount={(n) => publishInboxQueueCount(tab, n)} />
+      {/snippet}
+    </LazyOverlay>
+  {/key}
 {/if}

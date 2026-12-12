@@ -38,7 +38,9 @@
   <div class="mx-auto max-w-[1200px]">
     <header class="mx-auto max-w-[820px] text-center">
       {#if eyebrow}
-        <p class="text-muted-foreground text-body leading-[22px] font-semibold md:text-[1.1875rem]">
+        <p
+          class="text-muted-foreground text-body font-semibold md:text-[1.1875rem] md:leading-[1.26]"
+        >
           {eyebrow}
         </p>
       {/if}
