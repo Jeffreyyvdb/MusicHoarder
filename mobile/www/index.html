@@ -381,17 +381,67 @@
           input.focus();
         }
 
+        function hasMethod(pluginName, methodName) {
+          var headers = (cap && cap.PluginHeaders) || [];
+          var header = headers.find(function (entry) {
+            return entry.name === pluginName;
+          });
+          return Boolean(
+            header &&
+              Array.isArray(header.methods) &&
+              header.methods.some(function (entry) {
+                return entry.name === methodName;
+              })
+          );
+        }
+
+        function verifyServer() {
+          if (!hasMethod('ShellServer', 'checkServer')) return null;
+          return plugin('checkServer').then(
+            function (answer) {
+              return (answer && answer.status) || 'unreachable';
+            },
+            function () {
+              return 'unreachable';
+            }
+          );
+        }
+
+        function statusMessage(status, inDownloads) {
+          var host = new URL(server).host;
+          if (status === 'local_network') return MESSAGES.local_network;
+          if (status === 'not_musichoarder') {
+            return inDownloads
+              ? 'The network answered with a non-MusicHoarder page instead of ' +
+                  host +
+                  '. These play without it.'
+              : 'The network answered with a non-MusicHoarder page instead of ' +
+                  host +
+                  ' (such as a Wi-Fi sign-in page or proxy error).';
+          }
+          return inDownloads
+            ? 'Still can’t reach ' + host + '. These play without it.'
+            : 'Still can’t reach ' + host + '. Check your connection.';
+        }
+
         function showOffline() {
           form.hidden = true;
           offline.hidden = false;
-          document.getElementById('server-name').textContent = new URL(server).host;
+          var host = new URL(server).host;
+          var offlineReason = document.getElementById('offline-reason');
+          var retryButton = document.getElementById('retry');
+          retryButton.disabled = false;
           if (localNetworkBlocked) {
-            document.getElementById('offline-reason').textContent =
+            offlineReason.textContent =
               'Your server is on this network, and MusicHoarder needs your permission to reach devices on it.';
-            document.getElementById('retry').textContent = 'Allow';
+            retryButton.textContent = 'Allow';
+          } else {
+            offlineReason.textContent =
+              'Check your connection. MusicHoarder plays from ' + host + '.';
+            retryButton.textContent = 'Try again';
           }
           document.getElementById('downloads-reason').textContent =
-            'Can’t reach ' + new URL(server).host + '. These play without it.';
+            'Can’t reach ' + host + '. These play without it.';
           loadMusic().then(function (shown) {
             if (!shown || offline.hidden) return;
             offline.hidden = true;
@@ -401,12 +451,26 @@
         }
 
         // From the downloads the server is asked first: leaving this page for one that does not
-        // load would stop the music and come straight back.
+        // load (or is a captive portal) would stop the music and strand the app.
         function openLibrary() {
           var button = document.getElementById('downloads-retry');
-          if (button.disabled) return;
+          if (!server || button.disabled) return;
           button.disabled = true;
           button.textContent = 'Connecting…';
+          var checked = verifyServer();
+          if (checked) {
+            checked.then(function (status) {
+              if (status === 'ok') {
+                location.replace(server + '/overview');
+                return;
+              }
+              if (status === 'local_network') localNetworkBlocked = true;
+              button.disabled = false;
+              button.textContent = 'Open library';
+              document.getElementById('downloads-reason').textContent = statusMessage(status, true);
+            });
+            return;
+          }
           fetch(server + '/manifest.webmanifest', {
             mode: 'no-cors',
             cache: 'no-store',
@@ -418,8 +482,10 @@
             function () {
               button.disabled = false;
               button.textContent = 'Open library';
-              document.getElementById('downloads-reason').textContent =
-                'Still can’t reach ' + new URL(server).host + '. These play without it.';
+              document.getElementById('downloads-reason').textContent = statusMessage(
+                'unreachable',
+                true
+              );
             }
           );
         }
@@ -456,16 +522,38 @@
         });
         document.getElementById('downloads-retry').addEventListener('click', openLibrary);
 
+        function finishRetry() {
+          var button = document.getElementById('retry');
+          var checked = verifyServer();
+          if (!checked) {
+            location.replace(server + '/overview');
+            return;
+          }
+          if (button.disabled) return;
+          button.disabled = true;
+          button.textContent = 'Connecting…';
+          checked.then(function (status) {
+            if (status === 'ok') {
+              location.replace(server + '/overview');
+              return;
+            }
+            if (status === 'local_network') localNetworkBlocked = true;
+            button.disabled = false;
+            button.textContent = localNetworkBlocked ? 'Allow' : 'Try again';
+            document.getElementById('offline-reason').textContent = statusMessage(status, false);
+          });
+        }
+
         function retry() {
           if (!server) return;
           if (!localNetworkBlocked) {
-            location.replace(server + '/overview');
+            finishRetry();
             return;
           }
           plugin('allowLocalNetwork').then(function (answer) {
             if (answer && answer.granted) {
               localNetworkBlocked = false;
-              location.replace(server + '/overview');
+              finishRetry();
             } else {
               document.getElementById('offline-reason').textContent = MESSAGES.local_network;
             }
@@ -475,7 +563,7 @@
         window.addEventListener('online', function () {
           if (!offline.hidden) retry();
           // Back by itself only when that interrupts nothing.
-          else if (!downloads.hidden && !music.isInUse()) openLibrary();
+          else if (!downloads.hidden && music && !music.isInUse()) openLibrary();
         });
 
         plugin('getServer').then(

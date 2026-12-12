@@ -14,7 +14,8 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setServer", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "checkServer", returnType: CAPPluginReturnPromise)
     ]
 
     /// UserDefaults key of the chosen server's origin. Read by the app's ServerBridgeViewController (CapacitorView.swift).
@@ -61,6 +62,29 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
             UserDefaults.standard.removeObject(forKey: Self.storageKey)
             call.resolve()
             Self.announceChange()
+        }
+    }
+
+    /// Check whether the active server is reachable and still answers as MusicHoarder, without
+    /// mutating stored preferences or reloading the web view. Resolves `{ status }` with `ok`,
+    /// `unreachable`, or `not_musichoarder`.
+    @objc func checkServer(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let loaded = self.bridge?.config.serverURL
+            guard let origin = loaded.flatMap({ Self.origin(of: $0) }) else {
+                call.resolve(["status": "unreachable"])
+                return
+            }
+            Self.verify(origin) { result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success:
+                        call.resolve(["status": "ok"])
+                    case .failure(let error):
+                        call.resolve(["status": error.code])
+                    }
+                }
+            }
         }
     }
 

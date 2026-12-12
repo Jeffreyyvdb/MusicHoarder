@@ -29,8 +29,8 @@
   import { navGroupsFor, surfaceFor } from '#lib/nav.ts';
   import { refreshInboxQueueCounts } from '#lib/stores/nav-badges.svelte.ts';
 
-  type Props = { children: Snippet };
-  const { children }: Props = $props();
+  type Props = { children: Snippet; topBanner?: Snippet };
+  const { children, topBanner }: Props = $props();
 
   // The three banners report pipeline/grading/update state — owner concerns their endpoints would
   // just 403/empty for anyone else. Demo counts as "anyone else" here even though it keeps the
@@ -154,6 +154,7 @@
     )}
   >
     <AppTopBarV2 />
+    {@render topBanner?.()}
     {#if !isFriend}
       <LibraryOfflineBanner bind:visible={offlineVisible} />
       <QualityGradingErrorBanner bind:visible={gradingErrorVisible} suppressed={offlineVisible} />
