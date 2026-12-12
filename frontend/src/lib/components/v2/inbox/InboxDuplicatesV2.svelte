@@ -251,7 +251,7 @@
       {/snippet}
       {#snippet trailing()}
         <div class="flex shrink-0 flex-col items-end gap-1 md:gap-0.5">
-          <span class="text-footnote text-muted-foreground tabular-nums md:text-[11px]">
+          <span class="text-footnote text-muted-foreground md:text-nav-xs tabular-nums">
             {g.members.length} copies
           </span>
           {#if g.confidence === 'suspected'}
@@ -428,13 +428,13 @@
             <h2
               tabindex="-1"
               data-queue-detail-heading=""
-              class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
+              class="focus-visible:ring-ring rounded-sm text-sm font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
             >
               Duplicate group
             </h2>
             {@render confidenceBadge(selectedGroup)}
           </div>
-          <div class="text-muted-foreground truncate text-[12px]">
+          <div class="text-muted-foreground truncate text-xs">
             {selectedGroup.members.length} copies of the same recording
           </div>
         </div>
@@ -453,7 +453,7 @@
               <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div
                   class={cn(
-                    'flex items-center gap-1.5 text-[11px] font-medium',
+                    'text-nav-xs flex items-center gap-1.5 font-medium',
                     keeper ? 'text-primary' : 'text-muted-foreground'
                   )}
                 >
@@ -482,14 +482,14 @@
                   </Button>
                 {/if}
               </div>
-              <div class="truncate text-[15px] font-medium">{m.title || m.fileName}</div>
-              <div class="text-muted-foreground truncate text-[12px]">
+              <div class="text-subheadline truncate font-medium">{m.title || m.fileName}</div>
+              <div class="text-muted-foreground truncate text-xs">
                 {subtitleOf(m) || '—'}
               </div>
               {#if reasonChips(m).length > 0}
                 <div class="mt-2 flex flex-wrap gap-1">
                   {#each reasonChips(m) as chip, chipIdx (chipIdx)}
-                    <span class="bg-muted text-foreground rounded-sm px-1.5 py-px text-[11px]"
+                    <span class="bg-muted text-foreground text-nav-xs rounded-sm px-1.5 py-px"
                       >{chip}</span
                     >
                   {/each}
@@ -498,11 +498,11 @@
               <div class="mt-3 grid grid-cols-2 gap-3 @min-[30rem]:grid-cols-4">
                 {#each statsOf(m) as stat (stat.l)}
                   <div>
-                    <div class="text-muted-foreground text-[11px]">{stat.l}</div>
+                    <div class="text-muted-foreground text-nav-xs">{stat.l}</div>
                     <div
                       class={cn(
-                        'text-[12.5px] tabular-nums',
-                        stat.mono && 'font-mono text-[11.5px]'
+                        'text-nav-sm tabular-nums',
+                        stat.mono && 'font-mono text-[0.71875rem]'
                       )}
                     >
                       {stat.v}
@@ -511,12 +511,12 @@
                 {/each}
               </div>
               <div
-                class="text-muted-foreground mt-3 font-mono text-[11px] leading-relaxed break-all"
+                class="text-muted-foreground text-nav-xs mt-3 font-mono leading-relaxed break-all"
               >
                 {m.sourcePath}
               </div>
               {#if !keeper && m.isBuilt}
-                <p class="text-muted-foreground mt-2 text-[11px]">
+                <p class="text-muted-foreground text-nav-xs mt-2">
                   Already built — its destination file is left in place (nothing is deleted).
                 </p>
               {/if}
@@ -548,9 +548,9 @@
           Not duplicates
         </Button>
         {#if actionError}
-          <span role="alert" class="text-destructive-text text-[12px]">{actionError}</span>
+          <span role="alert" class="text-destructive-text text-xs">{actionError}</span>
         {:else}
-          <span class="text-muted-foreground text-[11.5px]">{FOOTNOTE}</span>
+          <span class="text-muted-foreground text-[0.71875rem]">{FOOTNOTE}</span>
         {/if}
       </div>
     {/if}

@@ -160,7 +160,7 @@
       onclick={toggle}
       class={cn(
         'focus-ring-inset flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left md:min-h-9',
-        'text-body md:text-[13px]',
+        'text-body md:text-nav',
         // Below md the indent stops growing after three levels and steps 14px, not 18px: a
         // folder four deep on a phone otherwise starts its name 80px in.
         'pl-[calc(min(var(--depth),3)*14px_+_8px)] md:pl-[calc(var(--depth)*18px_+_8px)]',

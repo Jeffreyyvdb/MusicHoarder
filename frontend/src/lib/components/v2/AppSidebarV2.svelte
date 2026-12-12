@@ -222,7 +222,7 @@
                 <BrandMark class="size-[30px]" aria-hidden="true" data-mh-decor="brand" />
                 <div data-mh-brand="" class="grid min-w-0 flex-1 text-left leading-tight">
                   <span class="truncate text-sm font-semibold">MusicHoarder</span>
-                  <span class="text-muted-foreground truncate text-[11px]">
+                  <span class="text-muted-foreground text-nav-xs truncate">
                     {version ? `v${version} · ` : ''}self-hosted
                   </span>
                 </div>
@@ -389,7 +389,7 @@
               aria-pressed={active}
               onclick={() => (libraryFilter = toggleLibraryFilter(libraryFilter, pill.id))}
               class={cn(
-                'focus-visible:ring-sidebar-ring inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+                'focus-visible:ring-sidebar-ring text-nav-xs inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
                 active
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'bg-secondary text-foreground hover:bg-secondary-hover'

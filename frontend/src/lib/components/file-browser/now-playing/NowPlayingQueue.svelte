@@ -171,7 +171,7 @@
 
 {#snippet sectionHeader(section: Section)}
   <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-4 pb-1.5">
-    <h3 class="text-headline md:text-[15px] md:font-semibold">
+    <h3 class="text-headline md:text-[0.9375rem] md:font-semibold">
       {section.kind === 'added' ? 'Next in queue' : 'Up next'}
     </h3>
     {#if section.kind === 'added' && editable}
@@ -189,8 +189,7 @@
 {#snippet songText(song: PlayerSong)}
   <span class="flex min-w-0 flex-1 flex-col">
     <span class="text-body truncate md:text-sm md:font-medium">{song.title}</span>
-    <span class="text-subheadline text-muted-foreground truncate md:text-[13px]">{song.artist}</span
-    >
+    <span class="text-subheadline text-muted-foreground md:text-nav truncate">{song.artist}</span>
   </span>
 {/snippet}
 
@@ -204,7 +203,7 @@
 >
   {#if current}
     <div class="flex min-h-11 items-end px-4 pt-2 pb-1.5">
-      <h3 class="text-headline md:text-[15px] md:font-semibold">Now playing</h3>
+      <h3 class="text-headline md:text-[0.9375rem] md:font-semibold">Now playing</h3>
     </div>
     <div class="flex h-16 items-center gap-3 px-4 md:h-14">
       <Cover

@@ -77,11 +77,11 @@
           />
           <div class="min-w-0 px-0.5">
             <p
-              class="text-subheadline truncate font-semibold md:text-[12.5px] md:leading-snug md:font-medium"
+              class="text-subheadline md:text-nav-sm truncate font-semibold md:leading-snug md:font-medium"
             >
               {playlist.name}
             </p>
-            <p class="text-footnote text-muted-foreground truncate md:text-[11.5px]">
+            <p class="text-footnote text-muted-foreground truncate md:text-[0.71875rem]">
               {playlistSubtitle(playlist)}
             </p>
           </div>

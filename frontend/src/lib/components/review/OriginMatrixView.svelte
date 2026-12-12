@@ -21,7 +21,7 @@
     <Table.Header>
       <Table.Row class="bg-muted">
         <Table.Head
-          class="border-border text-muted-foreground border-r border-b px-3 py-2.5 align-bottom text-[12px] font-medium"
+          class="border-border text-muted-foreground border-r border-b px-3 py-2.5 align-bottom text-xs font-medium"
         >
           Field / Provider
         </Table.Head>
@@ -30,7 +30,7 @@
             <div class="flex items-center gap-1.5">
               <span class="size-2 rounded-full" style="background: {col.color}" aria-hidden="true"
               ></span>
-              <span class="text-[12px] font-semibold">{col.label}</span>
+              <span class="text-xs font-semibold">{col.label}</span>
             </div>
           </Table.Head>
         {/each}
@@ -43,9 +43,9 @@
             scope="row"
             class="border-border bg-muted border-r px-3 py-2.5 align-middle font-medium"
           >
-            <span class="text-[13px]">{row.label}</span>
+            <span class="text-nav">{row.label}</span>
             {#if row.missing}
-              <span class="text-muted-foreground-dim ml-1.5 text-[11px]">missing</span>
+              <span class="text-muted-foreground-dim text-nav-xs ml-1.5">missing</span>
             {/if}
           </Table.Head>
           {#each row.cells as cell, ci (matrix.columns[ci].key)}
@@ -57,7 +57,7 @@
               {:else}
                 <div
                   class={cn(
-                    'relative rounded-md px-2.5 py-2 text-[13px] break-words',
+                    'text-nav relative rounded-md px-2.5 py-2 break-words',
                     cell.winning && 'border-primary bg-primary/10 border forced-colors:border-2'
                   )}
                 >
@@ -65,7 +65,7 @@
                     <div class="mb-0.5 flex items-center justify-between gap-1.5">
                       {#if cell.winning}
                         <span
-                          class="text-primary inline-flex items-center gap-1 text-[11px] font-semibold"
+                          class="text-primary text-nav-xs inline-flex items-center gap-1 font-semibold"
                         >
                           <Check class="size-3 shrink-0" aria-hidden="true" />
                           <span aria-hidden="true">Selected</span>
@@ -75,11 +75,11 @@
                         <span></span>
                       {/if}
                       {#if cell.pct != null}
-                        <span class="text-primary text-[11px] tabular-nums">{cell.pct}%</span>
+                        <span class="text-primary text-nav-xs tabular-nums">{cell.pct}%</span>
                       {/if}
                     </div>
                   {/if}
-                  <span class={cn(cell.value.length > 18 && 'font-mono text-[11px]')}
+                  <span class={cn(cell.value.length > 18 && 'text-nav-xs font-mono')}
                     >{cell.value}</span
                   >
                 </div>

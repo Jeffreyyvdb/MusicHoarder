@@ -421,6 +421,49 @@ describe('no-tailwind-v3-utilities in .svelte markup', () => {
   });
 });
 
+tester.run('no-px-font-size', rules['no-px-font-size'], {
+  valid: [
+    "const c = 'text-nav text-nav-sm text-nav-xs text-footnote text-subheadline text-body';",
+    "const c = 'text-xs text-sm text-base md:text-[0.9375rem] text-[1.1875rem]';",
+    "const c = 'text-[#111111] text-[var(--foreground)]';",
+    'const c = `text-body ${extra}`;'
+  ],
+  invalid: [
+    { code: "const c = 'text-[13px]';", errors: 1 },
+    { code: "const c = 'md:text-[11px] font-medium';", errors: 1 },
+    { code: "const c = 'text-[12.5px]';", errors: 1 },
+    { code: "const c = 'text-[length:14px]';", errors: 1 },
+    { code: "const c = 'text-[13px]/5';", errors: 1 },
+    { code: 'const c = `flex text-[15px] ${extra}`;', errors: 1 }
+  ]
+});
+
+describe('no-px-font-size in .svelte markup', () => {
+  const source = [
+    '<script>',
+    "  const ok = 'text-nav';",
+    '</script>',
+    '',
+    '<div class="text-[13px] font-medium">text-[13px] as prose is fine</div>',
+    '<div class="text-nav md:text-[11px]"></div>',
+    '<div class="text-body md:text-[0.9375rem]"></div>',
+    "<div class={cn('flex', 'text-[12.5px]')}></div>",
+    '<button aria-label="Use text-[13px]">a</button>',
+    '<div class={`sm:text-[15px] ${ok}`}></div>'
+  ].join('\n');
+
+  it('reports pixel font-size utilities in class attributes and cn() calls without false positives', () => {
+    expect(
+      checkSvelteMarkup('Chip.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Chip.svelte:5:13: local(no-px-font-size)',
+      'Chip.svelte:6:13: local(no-px-font-size)',
+      'Chip.svelte:8:24: local(no-px-font-size)',
+      'Chip.svelte:10:14: local(no-px-font-size)'
+    ]);
+  });
+});
+
 describe('no-empty-state-load-error in .svelte markup', () => {
   const source = [
     '<script>',

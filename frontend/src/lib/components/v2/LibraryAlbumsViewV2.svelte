@@ -425,7 +425,7 @@
         empty={albumsEmpty}
       />
       {#if filteredAlbums.length > 0}
-        <div class="text-muted-foreground text-footnote text-center tabular-nums md:text-[11px]">
+        <div class="text-muted-foreground text-footnote md:text-nav-xs text-center tabular-nums">
           {filteredAlbums.length.toLocaleString()} album{filteredAlbums.length === 1 ? '' : 's'}
         </div>
       {/if}

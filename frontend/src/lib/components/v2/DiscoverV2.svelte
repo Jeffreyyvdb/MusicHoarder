@@ -363,7 +363,7 @@
           <div class="mt-4 min-w-0 md:mt-0 md:pb-1">
             <h2
               use:heroTitle={(v) => (heroVisible = v)}
-              class="text-title-2 text-balance break-words md:text-[26px] md:leading-8"
+              class="text-title-2 text-balance break-words md:text-[1.625rem] md:leading-8"
             >
               {p.title}
             </h2>
@@ -372,7 +372,7 @@
             </p>
             {#if p.description}
               <p
-                class="text-footnote text-muted-foreground mx-auto mt-2 max-w-md text-pretty md:mx-0 md:max-w-2xl md:text-[13px]"
+                class="text-footnote text-muted-foreground md:text-nav mx-auto mt-2 max-w-md text-pretty md:mx-0 md:max-w-2xl"
               >
                 {p.description}
               </p>

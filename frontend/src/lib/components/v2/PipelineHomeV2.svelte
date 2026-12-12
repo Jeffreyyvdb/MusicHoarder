@@ -626,13 +626,13 @@
     {:else}
       <div class={cn('text-xl leading-tight font-semibold tabular-nums', opts?.tone)}>{value}</div>
     {/if}
-    <div class="text-muted-foreground mt-1 text-[12.5px] leading-snug">{label}</div>
+    <div class="text-muted-foreground text-nav-sm mt-1 leading-snug">{label}</div>
     {#if sub}
-      <div class="text-muted-foreground text-[12.5px] leading-snug tabular-nums">{sub}</div>
+      <div class="text-muted-foreground text-nav-sm leading-snug tabular-nums">{sub}</div>
     {:else if opts?.loading}
       <!-- The strip is as tall as its tallest tile, and Source files gains a size line once it
            loads: every loading tile holds that line, so the strip does not grow under the page. -->
-      <div aria-hidden="true" class="text-[12.5px] leading-snug">&nbsp;</div>
+      <div aria-hidden="true" class="text-nav-sm leading-snug">&nbsp;</div>
     {/if}
   </div>
 {/snippet}
@@ -788,7 +788,7 @@
                   <Button
                     variant="gray"
                     size="sm"
-                    class="relative h-8 rounded-full px-3 text-[13px] pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
+                    class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
                     onclick={() => confirm.togglePause(j.key)}
                     disabled={j.busy}
                     aria-label={j.paused
@@ -898,7 +898,7 @@
               </div>
             {/if}
             <div
-              class="text-muted-foreground group-hover:text-foreground mt-1 flex items-center gap-0.5 text-[12.5px]"
+              class="text-muted-foreground group-hover:text-foreground text-nav-sm mt-1 flex items-center gap-0.5"
             >
               Awaiting you <ChevronRight class="size-3" aria-hidden="true" />
             </div>
@@ -974,9 +974,7 @@
                   {@render stageNode(st)}
                   <!-- Label and count on their own lines: seven nodes share the column, and "Fingerprint
                        75" on one line truncated before 1280px. -->
-                  <span
-                    class="flex max-w-full flex-col items-center px-1 text-[13px] leading-tight"
-                  >
+                  <span class="text-nav flex max-w-full flex-col items-center px-1 leading-tight">
                     <span
                       class={cn(
                         'max-w-full truncate transition-colors',
@@ -991,12 +989,12 @@
                       {st.count == null ? '—' : st.count.toLocaleString()}
                     </span>
                   </span>
-                  <span class="-mt-1.5 min-h-4 text-[11px]">{@render stageState(st)}</span>
+                  <span class="text-nav-xs -mt-1.5 min-h-4">{@render stageState(st)}</span>
                 </button>
               {/each}
             </div>
           </div>
-          <p class="border-separator text-muted-foreground mx-3 mt-4 border-t pt-3 text-[12.5px]">
+          <p class="border-separator text-muted-foreground text-nav-sm mx-3 mt-4 border-t pt-3">
             <span class="text-foreground font-medium">{activeStageDef.label}</span>
             <span aria-hidden="true" class="mx-1">—</span>{@render stageDetailLine()}
           </p>
@@ -1163,7 +1161,7 @@
                     />
                   {:else}
                     <span
-                      class="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-sm text-[11px] font-semibold"
+                      class="bg-muted text-muted-foreground text-nav-xs grid size-10 shrink-0 place-items-center rounded-sm font-semibold"
                       aria-hidden="true"
                     >
                       {albumInitials(album.title)}

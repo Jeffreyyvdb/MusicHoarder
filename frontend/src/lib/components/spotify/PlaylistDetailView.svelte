@@ -187,7 +187,7 @@
         {:else}
           <div class="text-4xl font-bold tracking-[-0.04em] text-white">{initials}</div>
           <div
-            class="absolute right-[8%] bottom-[7%] left-[8%] truncate text-center text-[11px] font-medium text-white"
+            class="text-nav-xs absolute right-[8%] bottom-[7%] left-[8%] truncate text-center font-medium text-white"
           >
             {playlist.ownerName ?? 'Spotify'}
           </div>
@@ -196,14 +196,14 @@
       <div class="mt-4 min-w-0 md:mt-0 md:pb-1">
         <h2
           use:heroTitle={(v) => (heroVisible = v)}
-          class="text-title-2 text-balance break-words md:text-[26px] md:leading-8"
+          class="text-title-2 text-balance break-words md:text-[1.625rem] md:leading-8"
         >
           {playlist.name}
         </h2>
         <p class="text-subheadline text-muted-foreground mt-1 md:text-sm">{meta}</p>
         {#if playlist.description}
           <p
-            class="text-footnote text-muted-foreground mx-auto mt-2 max-w-md text-pretty md:mx-0 md:max-w-2xl md:text-[13px]"
+            class="text-footnote text-muted-foreground md:text-nav mx-auto mt-2 max-w-md text-pretty md:mx-0 md:max-w-2xl"
           >
             {playlist.description}
           </p>

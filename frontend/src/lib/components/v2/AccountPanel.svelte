@@ -321,7 +321,7 @@
               aria-label={account.isActive ? undefined : `Switch to ${accountName}`}
             >
               {#snippet leading()}
-                {@render avatar(accountName, account.email, 'size-8 text-[13px]')}
+                {@render avatar(accountName, account.email, 'size-8 text-nav')}
               {/snippet}
               {#snippet trailing()}
                 {#if account.isActive}
@@ -478,10 +478,10 @@
             aria-busy={accountActions.switchingTo === account.userId ? 'true' : undefined}
             class="gap-2.5"
           >
-            {@render avatar(accountName, account.email, 'size-7 text-[11px]')}
+            {@render avatar(accountName, account.email, 'size-7 text-nav-xs')}
             <span class="flex min-w-0 flex-1 flex-col">
-              <span class="truncate text-[13px] font-medium">{accountName}</span>
-              <span class="text-muted-foreground truncate text-[11px]"
+              <span class="text-nav truncate font-medium">{accountName}</span>
+              <span class="text-muted-foreground text-nav-xs truncate"
                 >{accountSubtitle(account)}</span
               >
             </span>
@@ -519,7 +519,7 @@
           <DropdownMenuPrimitive.RadioItem
             value={item.value}
             closeOnSelect={false}
-            class="data-highlighted:ring-ring data-[state=checked]:bg-segmented-thumb flex h-7 cursor-default items-center justify-center rounded-[7px] text-[13px] font-medium select-none focus-visible:outline-hidden data-highlighted:ring-2 data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] pointer-coarse:h-9"
+            class="data-highlighted:ring-ring data-[state=checked]:bg-segmented-thumb text-nav flex h-7 cursor-default items-center justify-center rounded-[7px] font-medium select-none focus-visible:outline-hidden data-highlighted:ring-2 data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] pointer-coarse:h-9"
           >
             {item.label}
           </DropdownMenuPrimitive.RadioItem>
@@ -623,7 +623,7 @@
 {#snippet versionLine()}
   {@const text = version ? `v${version}` : null}
   {#if admin && presentation === 'menu'}
-    <DropdownMenu.Item class="text-muted-foreground text-[11px]">
+    <DropdownMenu.Item class="text-muted-foreground text-nav-xs">
       {#snippet child({ props })}
         <a href="/settings?tab=updates" {...props}
           >MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if} · self-hosted</a
@@ -641,7 +641,7 @@
     <p
       class={cn(
         'text-muted-foreground text-center',
-        presentation === 'menu' ? 'px-2 py-1.5 text-[11px]' : 'text-footnote px-4 py-3'
+        presentation === 'menu' ? 'text-nav-xs px-2 py-1.5' : 'text-footnote px-4 py-3'
       )}
     >
       MusicHoarder{text ? ` ${text}` : ''} · self-hosted

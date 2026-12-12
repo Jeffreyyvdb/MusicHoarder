@@ -43,7 +43,7 @@
 <div
   class="hover:bg-accent grid grid-cols-[80px_60px_1fr] items-baseline gap-2 rounded px-1.5 py-0.5"
 >
-  <span class="text-muted-foreground-dim font-mono text-[11px] tabular-nums">{activity.time}</span>
-  <span class={cn('font-mono text-[11px] font-semibold', t.tone)}>[{t.tag}]</span>
-  <span class={cn('truncate font-mono text-[11px]', msgTone)}>{subject}</span>
+  <span class="text-muted-foreground-dim text-nav-xs font-mono tabular-nums">{activity.time}</span>
+  <span class={cn('text-nav-xs font-mono font-semibold', t.tone)}>[{t.tag}]</span>
+  <span class={cn('text-nav-xs truncate font-mono', msgTone)}>{subject}</span>
 </div>

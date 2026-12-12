@@ -321,7 +321,7 @@
   <div
     role="group"
     aria-label="Filter by letter"
-    class="border-border mb-4 flex flex-wrap items-center gap-0.5 border-b pb-3.5 text-[11px]"
+    class="border-border text-nav-xs mb-4 flex flex-wrap items-center gap-0.5 border-b pb-3.5"
   >
     <button
       type="button"
@@ -407,10 +407,10 @@
             <div class="bg-muted aspect-square w-full rounded-full" aria-hidden="true"></div>
           {/if}
           <div class="w-full min-w-0 px-0.5 text-center">
-            <p class="truncate text-[12.5px] font-medium">{group.label}</p>
+            <p class="text-nav-sm truncate font-medium">{group.label}</p>
             <!-- No `truncate` here on purpose (vis-10): the album count alone reads as the whole
                  story when the track count clips off, so this wraps to a second line instead. -->
-            <p class="text-muted-foreground text-[11.5px] tabular-nums">
+            <p class="text-muted-foreground text-[0.71875rem] tabular-nums">
               {group.albumCount} album{group.albumCount === 1 ? '' : 's'} · {group.trackCount} track{group.trackCount ===
               1
                 ? ''

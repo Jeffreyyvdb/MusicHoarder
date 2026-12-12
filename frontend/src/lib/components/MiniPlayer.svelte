@@ -723,10 +723,10 @@
                   </span>
                 </span>
                 <span data-mh-lcd class="flex min-w-0 flex-col">
-                  <span class="truncate text-[13px] leading-tight font-medium">{song.title}</span>
+                  <span class="text-nav truncate leading-tight font-medium">{song.title}</span>
                   <span
                     class={cn(
-                      'truncate text-[11px] leading-tight',
+                      'text-nav-xs truncate leading-tight',
                       playbackStatus === 'failed'
                         ? 'text-destructive-text'
                         : 'text-muted-foreground'

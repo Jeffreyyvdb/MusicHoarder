@@ -53,9 +53,9 @@
   {#if Icon}
     <Icon class={cn('text-muted-foreground mb-1 size-7', iconClass)} aria-hidden="true" />
   {/if}
-  <p class="text-headline text-foreground md:text-[15px]">{title}</p>
+  <p class="text-headline text-foreground md:text-[0.9375rem]">{title}</p>
   {#if hint}
-    <p class="text-subheadline text-muted-foreground max-w-sm text-balance md:text-[13px]">
+    <p class="text-subheadline text-muted-foreground md:text-nav max-w-sm text-balance">
       {#if typeof hint === 'string'}{hint}{:else}{@render hint()}{/if}
     </p>
   {/if}

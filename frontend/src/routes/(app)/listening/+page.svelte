@@ -420,7 +420,7 @@
                         >{i + 1}. {artist.name}</span
                       >
                       <span
-                        class="text-footnote text-muted-foreground block truncate md:text-[11px]"
+                        class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
                         >{artist.streams.toLocaleString()} streams</span
                       >
                     </span>
@@ -584,7 +584,7 @@
     <span class="text-subheadline block truncate font-semibold md:text-xs"
       >{i + 1}. {album.album}</span
     >
-    <span class="text-footnote text-muted-foreground block truncate md:text-[11px]"
+    <span class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
       >{album.albumArtist ?? 'Unknown artist'} · {album.streams.toLocaleString()}</span
     >
   </span>

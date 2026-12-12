@@ -230,7 +230,7 @@
                 <Button
                   variant="outline"
                   size="sm"
-                  class="h-11 gap-1.5 rounded-full px-4 text-[15px] md:h-7 md:rounded-lg md:px-2.5 md:text-[12px]"
+                  class="h-11 gap-1.5 rounded-full px-4 text-[0.9375rem] md:h-7 md:rounded-lg md:px-2.5 md:text-[0.75rem]"
                   busy={controller.actingKey != null}
                   data-queue-focus="split"
                   onclick={() => split(credit.credit)}

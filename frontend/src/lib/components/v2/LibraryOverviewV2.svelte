@@ -346,7 +346,7 @@
             variant="bordered"
             href="/pipeline"
             data-mh-live-pipeline-pill=""
-            class="bg-card dark:bg-card hover:bg-accent h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs md:text-[13px]"
+            class="bg-card dark:bg-card hover:bg-accent md:text-nav h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs"
           >
             <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
             ></span>
@@ -458,10 +458,10 @@
                   <FolderOpen class="size-6" />
                 </div>
                 <div class="min-w-0 flex-1">
-                  <p class="text-body truncate font-semibold md:text-[15px]">
+                  <p class="text-body truncate font-semibold md:text-[0.9375rem]">
                     Watched folder files
                   </p>
-                  <p class="text-footnote text-muted-foreground truncate md:text-[13px]">
+                  <p class="text-footnote text-muted-foreground md:text-nav truncate">
                     {formatCount(libraryFeed.localTrackCount, 'scanned file')}
                   </p>
                 </div>
@@ -538,10 +538,10 @@
                       />
                     {/if}
                     <div class="min-w-0 px-0.5">
-                      <p class="text-subheadline truncate font-semibold md:text-[13px]">
+                      <p class="text-subheadline md:text-nav truncate font-semibold">
                         {item.title}
                       </p>
-                      <p class="text-footnote text-muted-foreground truncate md:text-[12px]">
+                      <p class="text-footnote text-muted-foreground truncate md:text-xs">
                         {item.subtitle}
                       </p>
                     </div>
@@ -560,10 +560,10 @@
                     <AudioLines class="size-11" />
                   </div>
                   <div class="min-w-0 px-0.5">
-                    <p class="text-subheadline truncate font-semibold md:text-[13px]">
+                    <p class="text-subheadline md:text-nav truncate font-semibold">
                       Listening stats
                     </p>
-                    <p class="text-footnote text-muted-foreground truncate md:text-[12px]">
+                    <p class="text-footnote text-muted-foreground truncate md:text-xs">
                       Top tracks &amp; history
                     </p>
                   </div>
@@ -595,10 +595,10 @@
                       class="aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                     />
                     <div class="min-w-0 px-0.5">
-                      <p class="text-subheadline truncate font-semibold md:text-[13px]">
+                      <p class="text-subheadline md:text-nav truncate font-semibold">
                         {playlist.name}
                       </p>
-                      <p class="text-footnote text-muted-foreground truncate md:text-[12px]">
+                      <p class="text-footnote text-muted-foreground truncate md:text-xs">
                         {playlistSubtitle(playlist)}
                       </p>
                     </div>
@@ -671,11 +671,11 @@
                     />
                     <div class="w-full min-w-0 text-center">
                       <p
-                        class="text-subheadline truncate font-semibold md:text-[12.5px] md:font-medium"
+                        class="text-subheadline md:text-nav-sm truncate font-semibold md:font-medium"
                       >
                         {group.label}
                       </p>
-                      <p class="text-footnote text-muted-foreground truncate md:text-[11px]">
+                      <p class="text-footnote text-muted-foreground md:text-nav-xs truncate">
                         {group.albumCount} album{group.albumCount === 1 ? '' : 's'}
                       </p>
                     </div>

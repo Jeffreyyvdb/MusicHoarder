@@ -554,7 +554,7 @@
       <!-- Sticky album header: below the phone's nav bar, at the top of the desktop pane. -->
       <div
         id="{listUid}-album-{gi}"
-        class="bg-background md:bg-surface-sunken text-footnote sticky top-[var(--mh-navbar-h,0px)] z-10 flex items-baseline gap-2 px-4 pt-4 pb-1 md:top-0 md:px-2.5 md:pt-1.5 md:pb-1.5 md:text-[11px] md:leading-4"
+        class="bg-background md:bg-surface-sunken text-footnote md:text-nav-xs sticky top-[var(--mh-navbar-h,0px)] z-10 flex items-baseline gap-2 px-4 pt-4 pb-1 md:top-0 md:px-2.5 md:pt-1.5 md:pb-1.5 md:leading-4"
       >
         <div class="min-w-0 flex-1 truncate">
           <span class="font-semibold">{group.album}</span>
@@ -679,7 +679,7 @@
   nextLabel="Next track"
   showCompactStates={loading || tracks.length === 0}
   showDesktopStates={!loading && tracks.length === 0}
-  compactListClass="[--mh-subheader-h:calc(20px_+_18px_*_var(--mh-dt,1))]"
+  compactListClass="[--mh-subheader-h:calc(20px_+_1.125rem_*_var(--mh-dt,1))]"
   desktopListClass="[--mh-subheader-h:28px]"
   desktopListInnerClass="px-1.5 pb-1.5"
   {queueList}
@@ -827,14 +827,14 @@
           corner={8}
         />
         <div class="min-w-0 flex-1">
-          <div class="text-muted-foreground text-[11px]">Original file</div>
+          <div class="text-muted-foreground text-nav-xs">Original file</div>
           <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
             <h2
               tabindex="-1"
               data-queue-detail-heading=""
               class={cn(
-                'focus-visible:ring-ring my-0.5 max-w-full min-w-0 truncate rounded-sm text-[20px] font-semibold tracking-tight focus-visible:ring-2 focus-visible:outline-hidden',
-                original.titleFromFilename && 'font-mono text-[16px]'
+                'focus-visible:ring-ring my-0.5 max-w-full min-w-0 truncate rounded-sm text-xl font-semibold tracking-tight focus-visible:ring-2 focus-visible:outline-hidden',
+                original.titleFromFilename && 'font-mono text-base'
               )}
             >
               {original.title}
@@ -843,7 +843,7 @@
               <Tooltip.Root>
                 <Tooltip.Trigger
                   type="button"
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1.5 rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                 >
                   {@render statusDot(banner.tone)}
                   {banner.title}
@@ -854,14 +854,14 @@
               </Tooltip.Root>
             </Tooltip.Provider>
           </div>
-          {#if original.subtitle}<div class="text-muted-foreground truncate text-[12.5px]">
+          {#if original.subtitle}<div class="text-muted-foreground text-nav-sm truncate">
               {original.subtitle}
             </div>{/if}
-          <div class="text-muted-foreground-dim truncate font-mono text-[11px]">
+          <div class="text-muted-foreground-dim text-nav-xs truncate font-mono">
             {original.fileName}
           </div>
           {#if guess.title && guess.title !== original.title}
-            <div class="text-muted-foreground mt-1.5 truncate text-[12px]">
+            <div class="text-muted-foreground mt-1.5 truncate text-xs">
               Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
                 ? ' · ' + guess.subtitle
                 : ''}
@@ -891,8 +891,8 @@
       <ScrollArea class="min-h-0 flex-1" data-mh-no-clearance="">
         <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
           <div class="flex items-baseline gap-2">
-            <span class="text-foreground text-[13px] font-semibold">Candidates</span>
-            <span class="text-muted-foreground text-[11.5px]"
+            <span class="text-foreground text-nav font-semibold">Candidates</span>
+            <span class="text-muted-foreground text-[0.71875rem]"
               >Pick a provider's answer, or override fields below.</span
             >
           </div>
@@ -904,8 +904,8 @@
           />
 
           <div class="flex items-baseline gap-2 pt-1">
-            <span class="text-foreground text-[13px] font-semibold">Tags to write</span>
-            <span class="text-muted-foreground text-[11.5px]"
+            <span class="text-foreground text-nav font-semibold">Tags to write</span>
+            <span class="text-muted-foreground text-[0.71875rem]"
               >Embedded tags → what we'll write.</span
             >
           </div>
@@ -941,7 +941,7 @@
                   {...props}
                   variant="bordered"
                   size="icon-sm"
-                  class="text-muted-foreground hover:bg-accent hover:text-foreground rounded-full text-[12px]"
+                  class="text-muted-foreground hover:bg-accent hover:text-foreground rounded-full text-[0.75rem]"
                   aria-label="Keyboard shortcuts"
                 >
                   ?

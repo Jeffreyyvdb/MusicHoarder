@@ -487,17 +487,17 @@
             <h2
               tabindex="-1"
               data-queue-detail-heading=""
-              class="focus-visible:ring-ring rounded-sm text-[14px] font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
+              class="focus-visible:ring-ring rounded-sm text-sm font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
             >
               AI flagged
             </h2>
             <span
-              class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums"
+              class="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
             >
               {@render verdictLine(selected, true)}
             </span>
           </div>
-          <div class="text-muted-foreground truncate text-[12px]">
+          <div class="text-muted-foreground truncate text-xs">
             {selected.title ?? selected.fileName}{selected.artist ? ` — ${selected.artist}` : ''}
           </div>
         </div>
@@ -508,16 +508,16 @@
           <!-- Verdict -->
           <div>
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-foreground text-[13px] font-semibold">AI grader’s verdict</span>
-              <span class="text-muted-foreground text-[11.5px]"
+              <span class="text-foreground text-nav font-semibold">AI grader’s verdict</span>
+              <span class="text-muted-foreground text-[0.71875rem]"
                 >Graded {formatDate(selected.gradedAtUtc)}</span
               >
             </div>
             <div class="mt-2">
               {#if selected.summary}
-                <p class="text-foreground text-[13px] leading-relaxed">{selected.summary}</p>
+                <p class="text-foreground text-nav leading-relaxed">{selected.summary}</p>
               {:else}
-                <p class="text-muted-foreground text-[13px]">No summary provided by the grader.</p>
+                <p class="text-muted-foreground text-nav">No summary provided by the grader.</p>
               {/if}
               {#if selected.issues.length > 0}
                 <Tooltip.Provider delayDuration={150}>
@@ -528,7 +528,7 @@
                       <Tooltip.Root>
                         <Tooltip.Trigger
                           type="button"
-                          class="mh-target-min text-muted-foreground hover:text-foreground focus-visible:ring-ring gap-1.5 rounded-sm text-[12px] transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                          class="mh-target-min text-muted-foreground hover:text-foreground focus-visible:ring-ring gap-1.5 rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                         >
                           <sev.icon class="{sev.text} size-3.5" aria-hidden="true" />
                           {issueLabel(issue.code)}
@@ -547,15 +547,15 @@
 
           <!-- What the algorithm did — plain definition list, spacing not borders. -->
           <div class="border-separator border-t pt-4">
-            <div class="text-foreground text-[13px] font-semibold">What the algorithm did</div>
+            <div class="text-foreground text-nav font-semibold">What the algorithm did</div>
             <dl class="mt-3 space-y-3">
               {#each algorithmRows(selected) as row (row.l)}
                 <div>
-                  <dt class="text-muted-foreground text-[11px]">{row.l}</dt>
+                  <dt class="text-muted-foreground text-nav-xs">{row.l}</dt>
                   <dd
                     class={cn(
-                      'min-w-0 text-[13px] break-words',
-                      row.mono && 'font-mono text-[11.5px]'
+                      'text-nav min-w-0 break-words',
+                      row.mono && 'font-mono text-[0.71875rem]'
                     )}
                   >
                     {row.v}

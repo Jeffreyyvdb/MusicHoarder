@@ -36,8 +36,8 @@
   {:else}
     <div class="bg-card grid gap-4 rounded-xl p-5 lg:grid-cols-[280px_1fr]">
       <div class="flex flex-col gap-1.5">
-        <div class="text-[12px] font-semibold">Most common issues</div>
-        <div class="text-muted-foreground text-[13px] leading-snug">
+        <div class="text-xs font-semibold">Most common issues</div>
+        <div class="text-muted-foreground text-nav leading-snug">
           The {top.length} issues the AI grader flagged most often — open one to see every track it affects.
         </div>
       </div>
@@ -51,8 +51,8 @@
             class="bg-muted hover:bg-secondary-hover focus-ring block rounded-lg px-3 py-2 text-left transition-colors active:scale-[0.99]"
           >
             <div class="min-w-0">
-              <div class="truncate text-[12.5px] font-medium">{issueLabel(ins.code)}</div>
-              <div class="text-muted-foreground text-[11px]">
+              <div class="text-nav-sm truncate font-medium">{issueLabel(ins.code)}</div>
+              <div class="text-muted-foreground text-nav-xs">
                 <span class="text-foreground tabular-nums">{ins.count.toLocaleString()}</span>
                 {ins.count === 1 ? 'track' : 'tracks'} affected
               </div>

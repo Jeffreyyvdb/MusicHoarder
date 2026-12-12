@@ -20,14 +20,14 @@
       {#each quickstartSteps as step, i (step.title)}
         <li class="flex gap-4">
           <span
-            class="bg-muted text-foreground grid size-11 shrink-0 place-items-center rounded-full text-[17px] font-semibold"
+            class="bg-muted text-foreground text-body grid size-11 shrink-0 place-items-center rounded-full font-semibold"
             aria-hidden="true"
           >
             {i + 1}
           </span>
           <div class="min-w-0 pt-2">
-            <h3 class="text-[19px] leading-[24px] font-semibold">{step.title}</h3>
-            <p class="text-muted-foreground mt-2 text-[15px] leading-[21px] text-pretty">
+            <h3 class="text-[1.1875rem] leading-[24px] font-semibold">{step.title}</h3>
+            <p class="text-muted-foreground text-subheadline mt-2 leading-[21px] text-pretty">
               {step.body}
             </p>
           </div>
@@ -37,7 +37,7 @@
 
     <div class="min-w-0">
       <CommandBlock text={composeSnippet} label="docker-compose.yml" />
-      <p class="text-muted-foreground mt-4 text-[15px] leading-[21px]">
+      <p class="text-muted-foreground text-subheadline mt-4 leading-[21px]">
         Abridged — the full compose file, with Postgres, the environment and health checks, lives in
         the repository.
         <a
