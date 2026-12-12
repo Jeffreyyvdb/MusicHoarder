@@ -322,7 +322,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(scheduler.pending.allSatisfy { kept.contains($0) })
     }
 
-    func testSnapshotAndCachedArtworkPerformanceOn500SongLibrary() throws {
+    func testSnapshotOf500SongsFindsItsArtworkWithoutReadingTheDisk() throws {
         let store = store()
         let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
         let songs = (1...500).map { id in
@@ -334,22 +334,19 @@ final class OfflineMusicTests: XCTestCase {
         )
         store.keep(playlist, songs: songs, appending: false)
         for (index, cover) in covers.enumerated() {
-            let tmp = parent.appendingPathComponent("bench-cover-\(index)")
+            let tmp = parent.appendingPathComponent("cover-\(index)")
             try Data("img".utf8).write(to: tmp)
             try store.takeArt(tmp, cover: cover)
         }
 
-        let start = ProcessInfo.processInfo.systemUptime
-        var lastSnapshot = DownloadSnapshot.empty
-        for _ in 0..<20 {
-            lastSnapshot = store.snapshot()
-        }
-        let elapsedPerSnapshotMs = ((ProcessInfo.processInfo.systemUptime - start) / 20.0) * 1000.0
+        // With the files gone, only the store's own index can still name them. A time limit would
+        // measure the CI machine instead.
+        try FileManager.default.removeItem(at: store.artFile(covers[0]).deletingLastPathComponent())
+        let snapshot = store.snapshot()
 
-        XCTAssertEqual(lastSnapshot.songs.count, 500)
-        XCTAssertEqual(lastSnapshot.artByCoverURL.count, 25)
+        XCTAssertEqual(snapshot.songs.count, 500)
+        XCTAssertEqual(snapshot.artByCoverURL.count, 25)
         XCTAssertTrue(store.missingArt().isEmpty)
-        XCTAssertLessThan(elapsedPerSnapshotMs, 50.0)
     }
 
     func testAuthFailuresResetSelectivelyAndRetryFailedResetsAllFailures() throws {
