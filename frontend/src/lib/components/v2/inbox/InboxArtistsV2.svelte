@@ -162,7 +162,7 @@
                       <!-- The abbreviation is for the eye; assistive tech gets the words, and the
                          footer spells it out. Grey, not tinted: it is a fact about the spelling,
                          not something to tap. -->
-                      <Badge variant="secondary">
+                      <Badge variant="secondary" glass={false}>
                         <span aria-hidden="true">MBID</span><span class="sr-only"
                           >Has a MusicBrainz ID</span
                         >

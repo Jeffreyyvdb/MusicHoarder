@@ -24,6 +24,9 @@
   import { cubicOut } from 'svelte/easing';
   import { goto } from '$app/navigation';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { bareTrigger, glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { glassSeek, glassSlider } from '#lib/glass/glass-controls.svelte.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
@@ -320,6 +323,7 @@
         }}
         class="mh-mini-enter mh-glass mh-chrome focus-ring text-foreground fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) z-40 inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full pr-3.5 pl-2.5 transition-transform active:scale-[0.98] motion-reduce:transition-none"
         out:fly={miniExit()}
+        {@attach glassSurface(barGlass)}
       >
         <Cover
           artist={song.artist}
@@ -354,6 +358,7 @@
         data-mh-mini-restore="wide"
         class="mh-mini-enter mh-glass mh-chrome fixed right-4 bottom-3 z-40 flex h-11 items-center gap-1 rounded-full p-1 pr-1.5 select-none"
         out:fly={miniExit()}
+        {@attach glassSurface(barGlass)}
       >
         <button
           type="button"
@@ -433,6 +438,7 @@
       }}
       class="mh-mini-enter mh-glass mh-chrome fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] z-40 flex h-(--mh-player-h) touch-none items-center rounded-full pr-1 select-none"
       out:fly={miniExit()}
+      {@attach glassSurface(barGlass)}
     >
       {#if deviceLine}
         <!-- The music is on another device: the art and the title open Now Playing as usual, and
@@ -585,6 +591,7 @@
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content
+          detached
           side="top"
           align="center"
           sideOffset={8}
@@ -630,6 +637,7 @@
       data-mh-mini="wide"
       class="mh-mini-enter mh-glass mh-chrome fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 overflow-hidden rounded-2xl"
       out:fly={miniExit()}
+      {@attach glassSurface(barGlass)}
     >
       <div class="flex h-16 items-center gap-3 px-4">
         <!-- LEFT: transport. Apple Music bar style: naked solid glyphs, no hover
@@ -765,6 +773,7 @@
             onpointercancel={onSeekPointerUp}
             onlostpointercapture={onSeekPointerUp}
             onkeydown={onSeekKeyDown}
+            {@attach glassSeek(() => progress)}
           >
             <div
               class={cn(
@@ -812,6 +821,7 @@
                     type="button"
                     aria-label={`${deviceLine}. Choose a device`}
                     title={deviceLine}
+                    {...bareTrigger()}
                     class={cn(
                       'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
                       deviceTone
@@ -830,6 +840,7 @@
                     type="button"
                     aria-label="Devices"
                     title="Devices"
+                    {...bareTrigger()}
                     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
                   >
                     <MonitorSpeaker class="size-4" />
@@ -877,6 +888,7 @@
                 onpointerdown={onVolumePointerDown}
                 onpointermove={onVolumePointerMove}
                 onkeydown={onVolumeKeyDown}
+                {@attach glassSlider(() => playerStore.volume)}
               >
                 <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
                   <div

@@ -6,6 +6,7 @@
   import OctagonXIcon from '@lucide/svelte/icons/octagon-x';
   import InfoIcon from '@lucide/svelte/icons/info';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+  import { glassToasts } from '#lib/glass/glass-toasts.ts';
 
   let { ...restProps }: SonnerProps = $props();
 
@@ -62,6 +63,7 @@
 <!--
 	Token colours only. `richColors` is forced off after the spread: its green/red/amber toast
 	fills are neither the app's tokens nor contrast-checked; status reads from the tinted icon.
+	Under the Glass theme every toast that shows is glass (`glassToasts`, on each of Sonner's lists).
 -->
 <Sonner
   theme={mode.current}
@@ -69,6 +71,7 @@
   style="--normal-bg: var(--color-popover); --normal-text: var(--color-popover-foreground); --normal-border: var(--color-border); --border-radius: var(--radius-xl);"
   {...restProps}
   richColors={false}
+  {@attach glassToasts()}
 >
   {#snippet loadingIcon()}
     <Loader2Icon class="size-4 animate-spin motion-reduce:animate-none motion-reduce:opacity-65" />

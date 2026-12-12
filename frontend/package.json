@@ -36,6 +36,7 @@
     "bits-ui": "^2.24.0",
     "clsx": "^2.1.1",
     "import-in-the-middle": "^3.7.1",
+    "liquid-glass-svelte": "github:Jeffreyyvdb/liquid-glass-svelte#45be1d54d8d8487ab1e006742da0d074ca2296fd",
     "mode-watcher": "^1.1.0",
     "svelte-sonner": "^1.2.3",
     "tailwind-merge": "^3.7.3",

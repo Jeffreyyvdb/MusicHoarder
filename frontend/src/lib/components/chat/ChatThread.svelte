@@ -1,5 +1,7 @@
 <script lang="ts">
   import { isSubmitEnter } from '#lib/keyboard.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { ArrowUp, Loader2, MessageCircle, Reply, X } from '@lucide/svelte';
@@ -350,6 +352,7 @@
     )}
     style:bottom={compact ? composerBottom : undefined}
     onsubmit={send}
+    {@attach compact ? glassSurface(barGlass) : undefined}
   >
     {#if replyTo}
       {@const author = replyTo.mine ? 'yourself' : title}

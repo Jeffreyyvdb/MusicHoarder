@@ -88,8 +88,14 @@
     return { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) };
   });
 
+  // Outlives `anchor`, which the close clears: the menu's glass plays its close as it opened.
+  let openedAtPoint = $state(false);
+
   function setOpen(next: boolean) {
-    if (next) mounted = true;
+    if (next) {
+      mounted = true;
+      openedAtPoint = anchor !== null;
+    }
     open = next;
     if (!next) anchor = null;
     onOpenChange?.(next);
@@ -186,6 +192,7 @@
        taller than the space on either side, and it would run off the top, Play and all. -->
     <DropdownMenu.Content
       {customAnchor}
+      detached={openedAtPoint}
       side="bottom"
       align={anchor ? 'start' : 'end'}
       {onCloseAutoFocus}

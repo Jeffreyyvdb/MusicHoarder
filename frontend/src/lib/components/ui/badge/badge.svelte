@@ -37,18 +37,41 @@
 
 <script lang="ts">
   import type { HTMLAnchorAttributes } from 'svelte/elements';
+  import type { GlassMaterial } from 'liquid-glass-svelte';
   import { cn, type WithElementRef } from '#lib/utils.js';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
 
   let {
     ref = $bindable(null),
     href,
     class: className,
     variant = 'default',
+    glass = true,
     children,
     ...restProps
   }: WithElementRef<HTMLAnchorAttributes> & {
     variant?: BadgeVariant;
+    /**
+     * False for a badge in a list row: each glass badge in a scrolling list pictures the page again
+     * on every scroll, and a long list of them is what made /quality stutter on real GPUs.
+     */
+    glass?: boolean;
   } = $props();
+
+  // Under the Glass theme a solid badge is tinted glass (its colour is its own background) and a
+  // washed or outlined one is clear glass. Ghost and link badges have no surface to make glass.
+  const GLASS: Partial<Record<NonNullable<BadgeVariant>, GlassMaterial>> = {
+    default: 'tinted',
+    secondary: 'clear',
+    destructive: 'clear',
+    warning: 'clear',
+    tinted: 'clear',
+    outline: 'clear'
+  };
+  const material = $derived(glass ? GLASS[variant ?? 'default'] : undefined);
+  const surface = $derived(
+    material ? glassSurface({ material, swell: false, pull: false, tint: 0.5, blur: 6 }) : undefined
+  );
 </script>
 
 <svelte:element
@@ -58,6 +81,7 @@
   {href}
   class={cn(badgeVariants({ variant }), className)}
   {...restProps}
+  {@attach surface}
 >
   {@render children?.()}
 </svelte:element>

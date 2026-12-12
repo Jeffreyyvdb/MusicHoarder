@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cn } from '#lib/utils.ts';
+  import { glassControlsOn, glassTrack } from '#lib/glass/glass-controls.svelte.ts';
 
   /**
    * A thin determinate progress bar on the native `<progress>` element, which carries the
@@ -22,12 +23,28 @@
   const clamped = $derived(Math.min(Math.max(max > 0 ? value : 0, 0), range));
 </script>
 
-<progress
-  class={cn('mh-progress', tone === 'warning' && 'mh-progress-warning', className)}
-  value={clamped}
-  max={range}
-  aria-label={label}
-></progress>
+{#snippet bar(own: string)}
+  <progress
+    class={cn('mh-progress', tone === 'warning' && 'mh-progress-warning', own)}
+    value={clamped}
+    max={range}
+    aria-label={label}
+  ></progress>
+{/snippet}
+
+{#if glassControlsOn()}
+  <!-- The Glass theme: a <progress> takes no children, so the glass track's canvas goes in a box
+       around it (glass-controls.svelte.ts), which takes the caller's classes (a margin, a width). -->
+  <span
+    class={cn('relative block', className)}
+    style:--glass-fill={tone === 'warning' ? 'var(--warning)' : undefined}
+    {@attach glassTrack(() => clamped / range)}
+  >
+    {@render bar('')}
+  </span>
+{:else}
+  {@render bar(className)}
+{/if}
 
 <style>
   .mh-progress {

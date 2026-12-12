@@ -45,6 +45,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { glassSkip } from '#lib/glass/glass-overlay.svelte.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -955,6 +956,7 @@
                 sideOffset={8}
                 aria-label="Keyboard shortcuts"
                 class="bg-popover text-popover-foreground border-border z-50 w-64 rounded-xl border p-3 text-xs shadow-lg focus-visible:outline-hidden"
+                {@attach glassSkip()}
               >
                 <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
                 <dl class="space-y-1.5">

@@ -704,6 +704,13 @@
   --destructive-text: #ff8a82;
 }
 
+/* Under the Glass theme light chrome lets more of the page through than --chrome does, so its muted
+   text and the active tab take a darker tone there (4.5:1 and up over the darkest covers). */
+:root:not(.dark) .mh-chrome[data-glass-ready] {
+  --muted-foreground: #3a3a3c;
+  --tab-active: #004714;
+}
+
 /* The floating glass chrome (tab bar, search circle, MiniPlayer, nav-bar circles, the Inbox
    decision toolbar, the desktop sidebar panel) is translucent + blurred. Reduce Transparency and
    Increase Contrast both get it solid and bordered. Unlayered on purpose so it beats the Tailwind
@@ -826,6 +833,14 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     height: 35%;
     animation: none;
   }
+}
+
+html:not(.dark) [data-glass-slider][data-glass-ready] > canvas {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
+
+[data-glass-slider][data-glass-ready] .mh-buffer-shimmer {
+  visibility: visible;
 }
 
 /* Indeterminate buffering shimmer along the audio seek bar (MiniPlayer, Scrubber).

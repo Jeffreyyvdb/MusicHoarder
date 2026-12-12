@@ -9,6 +9,12 @@
   import { DISMISS_VELOCITY, EASE_PRESENT, prefersReducedMotion } from '#lib/motion.js';
   import { cn, type WithoutChildrenOrChild } from '#lib/utils.js';
   import { keepOpenForToasts } from '#lib/components/ui/sonner/index.js';
+  import {
+    glassOverlay,
+    glassSheet,
+    glassSkip,
+    PANE_SHADOW_CLASS
+  } from '#lib/glass/glass-overlay.svelte.ts';
 
   type Props = WithoutChildrenOrChild<DialogPrimitive.ContentProps> & {
     open?: boolean;
@@ -259,6 +265,7 @@
         'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 bg-black/40 [--tw-animation-duration:350ms] [--tw-ease:cubic-bezier(0.32,0.72,0,1)]',
         nested ? 'z-[70]' : 'z-50'
       )}
+      {@attach glassSkip()}
     />
     <DialogPrimitive.Content
       bind:ref
@@ -272,11 +279,27 @@
         compact
           ? 'data-open:animate-in data-closed:animate-out data-open:slide-in-from-bottom data-closed:slide-out-to-bottom inset-x-0 bottom-0 max-h-[calc(100svh-env(safe-area-inset-top)-12px)] rounded-t-3xl shadow-[0_-8px_32px_rgb(0_0_0/0.12)] [--tw-animation-duration:350ms] [--tw-ease:cubic-bezier(0.32,0.72,0,1)]'
           : 'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 top-1/2 left-1/2 max-h-[85svh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl shadow-[0_10px_40px_rgb(0_0_0/0.18)] ring-1 [--tw-animation-duration:200ms] [--tw-ease:cubic-bezier(0.23,1,0.32,1)]',
-        className
+        className,
+        // Under the Glass theme: text in the glass's tone, and a centred sheet in the pane's corners.
+        glassOverlay.on && [
+          'data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
+          compact &&
+            'after:pointer-events-none after:absolute after:inset-0 after:-z-1 after:rounded-[inherit] data-[glass-tone=dark]:after:bg-black/65 data-[glass-tone=light]:after:bg-white/65',
+          !compact && 'rounded-3xl'
+        ]
       )}
       onInteractOutside={nested ? keepOpenForToasts : undefined}
       {...restProps}
+      {@attach glassSheet(() => compact)}
     >
+      {#if glassOverlay.on}
+        <span
+          aria-hidden="true"
+          class={compact
+            ? 'pointer-events-none absolute inset-0 -z-[3] rounded-[inherit] shadow-[0_-8px_32px_rgb(0_0_0/0.12)]'
+            : PANE_SHADOW_CLASS}
+        ></span>
+      {/if}
       {#if compact}
         <!-- The drag zone. touch-action:none so the browser never claims the gesture for a
 				     scroll; select-none so a slow drag does not start a text selection. -->

@@ -10,6 +10,8 @@
   import { cn } from '#lib/utils.ts';
   import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
   import { untrack } from 'svelte';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { panelGlass } from '#lib/glass/surfaces.ts';
   import QueueRowMenu from './QueueRowMenu.svelte';
   import {
     formatQueueClearAnnouncement,
@@ -263,6 +265,7 @@
                   : reorder.isDragging && 'transition-transform duration-200 ease-out'
               )}
               style:transform={offset ? `translateY(${offset}px)` : undefined}
+              {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
             >
               <button
                 type="button"
