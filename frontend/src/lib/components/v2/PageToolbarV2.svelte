@@ -128,6 +128,8 @@
      * `role="status"` region (e.g. server-side search results where `shown === total`).
      */
     statusText?: string | null;
+    /** Heading element level for the toolbar title. Defaults to `'h1'`. */
+    headingTag?: 'h1' | 'h2' | 'h3';
   };
 
   /**
@@ -170,7 +172,8 @@
     collapseAfter,
     titleLabel,
     grouped,
-    statusText
+    statusText,
+    headingTag = 'h1'
   }: Props = $props();
 
   const matchCount = $derived(
@@ -461,9 +464,9 @@
               'opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[collapsed]/navbar:opacity-100'
           )}
         >
-          <h1 class="text-headline max-w-full truncate">
+          <svelte:element this={headingTag} class="text-headline max-w-full truncate">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
-          </h1>
+          </svelte:element>
           {#if shownMeta}
             <p
               aria-hidden={titleLabel && shownMeta === titleLabel ? 'true' : undefined}
@@ -504,7 +507,13 @@
        their own leading, so the block adds only a hair under them. -->
   {#if largeTitle}
     <div class="shrink-0 px-4 pb-0.5">
-      <h1 bind:this={titleEl} class="text-large-title line-clamp-2 break-words">{title}</h1>
+      <svelte:element
+        this={headingTag}
+        bind:this={titleEl}
+        class="text-large-title line-clamp-2 break-words"
+      >
+        {title}
+      </svelte:element>
       {#if shownMeta}
         <p class="text-subheadline text-muted-foreground tabular-nums">{shownMeta}</p>
       {:else if shownMeta === null}
@@ -586,9 +595,12 @@
         <!-- The title never shrinks for the meta: the meta truncates (to nothing if it must)
              first, and only a title wider than the whole cap truncates itself. -->
         <div class="flex min-w-0 items-baseline gap-2">
-          <h1 class="text-body max-w-full shrink-0 truncate leading-[22px] font-semibold">
+          <svelte:element
+            this={headingTag}
+            class="text-body max-w-full shrink-0 truncate leading-[22px] font-semibold"
+          >
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
-          </h1>
+          </svelte:element>
           {#if shownMeta}
             <span
               class={cn(
