@@ -11,8 +11,8 @@ export const signOutPrompt = {
   },
   ask(songs: number): Promise<boolean> {
     pending?.answer(false);
-    return new Promise((answer) => {
-      pending = { songs, answer };
+    return new Promise((resolve) => {
+      pending = { songs, answer: resolve };
     });
   },
   answer(go: boolean): void {
