@@ -1,11 +1,7 @@
-import {
-  fetchTrackLyrics,
-  lastFetchedTrackLyrics,
-  recheckSongLyrics,
-  verifyLyricsTiming,
-  type RecheckLyricsResponse,
-  type TrackLyricsResponse,
-  type VerifyLyricsTimingResponse
+import type {
+  RecheckLyricsResponse,
+  TrackLyricsResponse,
+  VerifyLyricsTimingResponse
 } from '#lib/api-client.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import { lyricsSourceLabel, parseLyricsOrigin, type LyricsOrigin } from '#lib/lyrics-source.ts';
@@ -23,12 +19,29 @@ export type LyricsDocApi = {
   lastFetchedTrackLyrics?: (trackId: number) => TrackLyricsResponse | undefined;
 };
 
-const realApi: LyricsDocApi = {
-  fetchTrackLyrics,
-  lastFetchedTrackLyrics,
-  recheckSongLyrics,
-  verifyLyricsTiming
-};
+let cachedRealApi: LyricsDocApi | null = null;
+let realApiPromise: Promise<LyricsDocApi> | null = null;
+
+function loadRealApi(): Promise<LyricsDocApi> {
+  if (cachedRealApi) return Promise.resolve(cachedRealApi);
+  realApiPromise ??= import('#lib/api-client.ts').then(
+    (mod) => {
+      cachedRealApi = {
+        fetchTrackLyrics: mod.fetchTrackLyrics,
+        lastFetchedTrackLyrics: mod.lastFetchedTrackLyrics,
+        recheckSongLyrics: mod.recheckSongLyrics,
+        verifyLyricsTiming: mod.verifyLyricsTiming
+      };
+      return cachedRealApi;
+    },
+    (err: unknown) => {
+      // Forgotten, or "Try again" would get this same failure back until a reload.
+      realApiPromise = null;
+      throw err;
+    }
+  );
+  return realApiPromise;
+}
 
 export type LyricsDoc = ReturnType<typeof createLyricsDoc>;
 
@@ -95,7 +108,9 @@ export function createLyricsDoc(opts: {
   source?: LyricsAnswerSource;
   api?: LyricsDocApi;
 }) {
-  const api = opts.api ?? realApi;
+  const injectedApi = opts.api;
+  const resolveApi = (): Promise<LyricsDocApi> =>
+    injectedApi ? Promise.resolve(injectedApi) : loadRealApi();
   const fetchable = opts.fetchable ?? true;
   const keyOf = () => (opts.key ? opts.key() : String(opts.songId()));
 
@@ -303,8 +318,9 @@ export function createLyricsDoc(opts: {
       };
       // A remembered answer stands in only when it has words to show; one without leaves the load
       // (and its failure, with a Retry) visible rather than a blank page.
-      const remembered = api.lastFetchedTrackLyrics?.(songId);
-      const last = remembered?.synced || remembered?.plain ? remembered : undefined;
+      const syncApi = injectedApi ?? cachedRealApi;
+      const remembered = syncApi?.lastFetchedTrackLyrics?.(songId);
+      let last = remembered?.synced || remembered?.plain ? remembered : undefined;
       if (last) apply(last);
       else loadState = 'loading';
       const editsBefore = edits;
@@ -312,23 +328,47 @@ export function createLyricsDoc(opts: {
       // Dropped when the song changed, a check wrote newer lyrics, or a newer load started, while
       // it was in flight.
       const stillWanted = () => syncedForKey === key && edits === editsBefore && loads === ticket;
-      api
-        .fetchTrackLyrics(songId)
-        .then((data) => {
-          if (!stillWanted()) return;
-          apply(data);
-          loadState = 'idle';
-        })
-        .catch((err: unknown) => {
-          if (!stillWanted()) return;
-          // A remembered answer covers a network blip, never a refusal (gone, or access revoked).
-          if (last && !isRefusal(err)) return;
-          loadedSynced = undefined;
-          loadedPlain = undefined;
-          // Nor does anything a remembered answer said about those lyrics (source, timing verdict).
-          applyLyricsMeta({});
-          loadState = 'error';
-        });
+      const runFetch = (api: LyricsDocApi) => {
+        if (!stillWanted()) return;
+        if (!last) {
+          const loadedRemembered = api.lastFetchedTrackLyrics?.(songId);
+          if (loadedRemembered?.synced || loadedRemembered?.plain) {
+            last = loadedRemembered;
+            apply(last);
+          }
+        }
+        void api
+          .fetchTrackLyrics(songId)
+          .then((data) => {
+            if (!stillWanted()) return;
+            apply(data);
+            loadState = 'idle';
+          })
+          .catch((err: unknown) => {
+            if (!stillWanted()) return;
+            // A remembered answer covers a network blip, never a refusal (gone, or access revoked).
+            if (last && !isRefusal(err)) return;
+            loadedSynced = undefined;
+            loadedPlain = undefined;
+            // Nor does anything a remembered answer said about those lyrics (source, timing verdict).
+            applyLyricsMeta({});
+            loadState = 'error';
+          });
+      };
+      if (syncApi) {
+        runFetch(syncApi);
+      } else {
+        void loadRealApi()
+          .then(runFetch)
+          .catch(() => {
+            if (!stillWanted()) return;
+            if (last) return;
+            loadedSynced = undefined;
+            loadedPlain = undefined;
+            applyLyricsMeta({});
+            loadState = 'error';
+          });
+      }
     },
 
     /** After a failed load: the source asks again, or back to idle so `ensureLoaded` does. */
@@ -343,6 +383,7 @@ export function createLyricsDoc(opts: {
       const key = keyOf();
       recheckState = 'checking';
       try {
+        const api = await resolveApi();
         const result = await api.recheckSongLyrics(songId);
         if (syncedForKey !== key) return;
         if (!result.updated) {
@@ -371,6 +412,7 @@ export function createLyricsDoc(opts: {
       verifyState = 'checking';
       verifyMessage = null;
       try {
+        const api = await resolveApi();
         const result = await api.verifyLyricsTiming(songId);
         if (syncedForKey !== key) return;
         detach();

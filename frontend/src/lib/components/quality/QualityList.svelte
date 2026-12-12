@@ -35,6 +35,8 @@
     onNavigate?: () => void;
     /** `inline`: the section header (the page's category picker). */
     header?: Snippet;
+    /** `pane`: accessible name for the desktop track list landmark. */
+    listLabel?: string;
   };
 
   const {
@@ -49,7 +51,8 @@
     layout = 'pane',
     hrefFor,
     onNavigate,
-    header
+    header,
+    listLabel = 'Quality tracks'
   }: Props = $props();
 
   const capped = $derived(total != null && total > songs.length);
@@ -191,7 +194,10 @@
     {/each}
   </GroupedList.Section>
 {:else}
-  <aside class="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-xl">
+  <aside
+    aria-label={listLabel}
+    class="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-xl"
+  >
     <div
       class="border-separator text-muted-foreground flex shrink-0 items-center border-b px-3.5 py-2.5 text-[11.5px]"
     >

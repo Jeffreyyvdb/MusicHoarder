@@ -5,8 +5,8 @@
  */
 export function withoutComments(html: string): string {
   for (;;) {
-    const next = html.replace(/<!--[\s\S]*?-->/g, '')
-    if (next === html) return html
-    html = next
+    const next = html.replace(/<!--[\s\S]*?-->/g, '');
+    if (next === html) return html;
+    html = next;
   }
 }

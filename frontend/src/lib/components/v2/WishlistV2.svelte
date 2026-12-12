@@ -85,6 +85,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -103,6 +104,7 @@
     ChevronRight,
     Music,
     ListVideo,
+    Link2,
     Lock,
     Disc3,
     Ellipsis,
@@ -111,7 +113,7 @@
     X
   } from '@lucide/svelte';
   import { page } from '$app/state';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import {
     hasRequestsInFlight,
     hasSourcesSyncing,
@@ -139,6 +141,7 @@
     type WishlistItemStatus,
     type ProgressSnapshot
   } from '#lib/api-client.ts';
+  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { wishlistFilterAnnouncement, wishlistLoadMoreAnnouncement } from '#lib/announcements.ts';
@@ -148,6 +151,14 @@
     wishlistCountLabel
   } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
+  import {
+    autoSyncFeedbackMessage,
+    feedbackAnnouncementPoliteness,
+    removeSourceFeedbackMessage,
+    resolveSettingsFeedbackTarget,
+    retryItemErrorToast,
+    type WishlistFeedback
+  } from './wishlist-feedback.ts';
   import { createWishlistItemsLoader, type WishlistPageSource } from './wishlist-items-loader.ts';
 
   type Filter = WishlistItemStatus | 'All';
@@ -187,6 +198,8 @@
   // Download now, the Auto-download and Complete-albums switches and the album-fill list act on the
   // whole instance, so they are the admin's; a member requests and retries their own items.
   const admin = $derived(isAdmin(page.data.user));
+  // The layout mounts the add-link dialog for requesters only, so the demo must not be offered it.
+  const canRequest = $derived(canRequestMusic(page.data.user));
 
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
@@ -234,18 +247,38 @@
   let errorIsPermission = $state(false);
   let triggering = $state(false);
   let retryingFailed = $state(false);
-  let banner = $state<{ type: 'success' | 'error'; message: string } | null>(null);
-  let lastBanner: { type: 'success' | 'error'; message: string } | null = null;
+  let banner = $state<WishlistFeedback | null>(null);
+  let lastBanner: WishlistFeedback | null = null;
   $effect(() => {
     const current = banner;
     if (current && current !== lastBanner) {
       liveAnnouncer.announce(current.message, {
-        politeness: current.type === 'error' ? 'assertive' : 'polite',
+        politeness: feedbackAnnouncementPoliteness(current),
         channel: 'wishlist-banner'
       });
     }
     lastBanner = current;
   });
+  let sheetBanner = $state<WishlistFeedback | null>(null);
+  let lastSheetBanner: WishlistFeedback | null = null;
+  $effect(() => {
+    const current = sheetBanner;
+    if (current && current !== lastSheetBanner) {
+      liveAnnouncer.announce(current.message, {
+        politeness: feedbackAnnouncementPoliteness(current),
+        channel: 'wishlist-sheet-banner'
+      });
+    }
+    lastSheetBanner = current;
+  });
+
+  function setSettingsFeedback(feedback: WishlistFeedback | null) {
+    if (resolveSettingsFeedbackTarget(compact, settingsOpen) === 'sheet') {
+      sheetBanner = feedback;
+    } else {
+      banner = feedback;
+    }
+  }
   let busyItems = $state(new Set<number>());
   let busySources = $state(new Set<number>());
   let progress = $state<ProgressSnapshot | null>(null);
@@ -300,17 +333,17 @@
     const next = !albumCompletion;
     albumCompletionBusy = true;
     albumCompletionPending = next;
-    banner = null;
+    setSettingsFeedback(null);
     try {
       await updateSettings({ downloads: { albumCompletion: next } });
       albumCompletion = next;
 
       if (!next) {
-        banner = {
+        setSettingsFeedback({
           type: 'success',
           message:
             'Album completion off — nothing new will be queued. Already-queued tracks still download.'
-        };
+        });
         return;
       }
 
@@ -318,10 +351,10 @@
       // feature on appears to do nothing at all for up to an hour.
       await runCompletionPass('Album completion on.');
     } catch (err) {
-      banner = {
+      setSettingsFeedback({
         type: 'error',
         message: err instanceof Error ? err.message : 'Failed to update album completion'
-      };
+      });
     } finally {
       albumCompletionPending = null;
       albumCompletionBusy = false;
@@ -331,7 +364,10 @@
   /** Runs one pass and reports the outcome — including, explicitly, a zero. */
   async function runCompletionPass(prefix = '') {
     const result = await runAlbumCompletion();
-    banner = { type: 'success', message: `${prefix} ${albumCompletionSummary(result)}`.trim() };
+    setSettingsFeedback({
+      type: 'success',
+      message: `${prefix} ${albumCompletionSummary(result)}`.trim()
+    });
     if (result.tracksQueued > 0) {
       albumFillOpen = true;
       await loadItems(true);
@@ -340,14 +376,14 @@
 
   async function onRunCompletionNow() {
     completionRunning = true;
-    banner = null;
+    setSettingsFeedback(null);
     try {
       await runCompletionPass();
     } catch (err) {
-      banner = {
+      setSettingsFeedback({
         type: 'error',
         message: err instanceof Error ? err.message : 'Failed to run album completion'
-      };
+      });
     } finally {
       completionRunning = false;
     }
@@ -358,21 +394,21 @@
     const next = !autoDownload;
     autoDownloadBusy = true;
     autoDownloadPending = next;
-    banner = null;
+    setSettingsFeedback(null);
     try {
       await updateSettings({ downloads: { autoDownload: next } });
       autoDownload = next;
-      banner = {
+      setSettingsFeedback({
         type: 'success',
         message: next
           ? 'Auto-download on — new liked tracks will download automatically.'
           : 'Auto-download off — use “Download now” to fetch pending tracks.'
-      };
+      });
     } catch (err) {
-      banner = {
+      setSettingsFeedback({
         type: 'error',
         message: err instanceof Error ? err.message : 'Failed to update auto-download'
-      };
+      });
     } finally {
       autoDownloadPending = null;
       autoDownloadBusy = false;
@@ -586,7 +622,8 @@
       await retryWishlistItem(item.id);
       await loadItems();
     } catch (err) {
-      banner = { type: 'error', message: err instanceof Error ? err.message : 'Retry failed' };
+      const retryError = retryItemErrorToast(item.title, err);
+      toast.error(retryError.message, { description: retryError.description });
     } finally {
       setBusyItem(item.id, false);
     }
@@ -663,11 +700,19 @@
   async function onToggleAutoSync(source: WishlistSource, on: boolean) {
     setBusySource(source.id, true);
     autoSyncPending = { ...autoSyncPending, [source.id]: on };
+    setSettingsFeedback(null);
     try {
       const result = await setWishlistSourceAutoSync(source.id, on);
       sources = sources.map((s) => (s.id === source.id ? { ...s, autoSync: result.autoSync } : s));
+      setSettingsFeedback({
+        type: 'success',
+        message: autoSyncFeedbackMessage(source.name, result.autoSync)
+      });
     } catch (err) {
-      banner = { type: 'error', message: err instanceof Error ? err.message : 'Update failed' };
+      setSettingsFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Update failed'
+      });
     } finally {
       const rest = { ...autoSyncPending };
       delete rest[source.id];
@@ -691,11 +736,19 @@
 
   async function onRemoveSource(source: WishlistSource) {
     setBusySource(source.id, true);
+    setSettingsFeedback(null);
     try {
       await removeWishlistSource(source.id);
       sources = sources.filter((s) => s.id !== source.id);
+      setSettingsFeedback({
+        type: 'success',
+        message: removeSourceFeedbackMessage(source.name)
+      });
     } catch (err) {
-      banner = { type: 'error', message: err instanceof Error ? err.message : 'Remove failed' };
+      setSettingsFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Remove failed'
+      });
     } finally {
       setBusySource(source.id, false);
     }
@@ -768,6 +821,9 @@
   $effect(() => {
     if (!compact) settingsOpen = false;
   });
+  $effect(() => {
+    if (!settingsOpen) sheetBanner = null;
+  });
   const hasDownloadsNote = $derived(
     (autoDownloadOff && !downloadingNow && !errorIsPermission) || albumCompletion === true
   );
@@ -797,6 +853,31 @@
     return parts.join(' · ');
   });
 </script>
+
+{#snippet feedbackBanner(feedback: WishlistFeedback, onDismiss: () => void)}
+  <div
+    class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 md:text-sm {feedback.type ===
+    'success'
+      ? 'bg-primary/10 text-foreground'
+      : 'bg-destructive/10 text-destructive-text'}"
+  >
+    {#if feedback.type === 'success'}
+      <CircleCheck class="text-primary mt-2.5 size-4 shrink-0" aria-hidden="true" />
+    {:else}
+      <AlertCircle class="mt-2.5 size-4 shrink-0" aria-hidden="true" />
+    {/if}
+    <p class="flex-1 py-2">{feedback.message}</p>
+    <Button
+      variant="ghost"
+      size="icon"
+      class="size-11 shrink-0 rounded-full md:size-8"
+      aria-label="Dismiss"
+      onclick={onDismiss}
+    >
+      <X />
+    </Button>
+  </div>
+{/snippet}
 
 {#snippet loadMoreRow(
   source: WishlistPageSource,
@@ -961,28 +1042,7 @@
 
     {#if banner}
       <div class="px-4 pt-2 md:px-7">
-        <div
-          class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 md:text-sm {banner.type ===
-          'success'
-            ? 'bg-primary/10 text-foreground'
-            : 'bg-destructive/10 text-destructive-text'}"
-        >
-          {#if banner.type === 'success'}
-            <CircleCheck class="text-primary mt-2.5 size-4 shrink-0" aria-hidden="true" />
-          {:else}
-            <AlertCircle class="mt-2.5 size-4 shrink-0" aria-hidden="true" />
-          {/if}
-          <p class="flex-1 py-2">{banner.message}</p>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-11 shrink-0 rounded-full md:size-8"
-            aria-label="Dismiss"
-            onclick={() => (banner = null)}
-          >
-            <X />
-          </Button>
-        </div>
+        {@render feedbackBanner(banner, () => (banner = null))}
       </div>
     {/if}
 
@@ -1038,14 +1098,30 @@
         <span class="sr-only">Loading the wishlist…</span>
       </div>
     {:else if visibleItems.length === 0 && visibleAlbumFillTotal === 0}
-      <div class="flex flex-col items-center justify-center py-12 text-center">
-        <Heart class="text-muted-foreground mb-3 size-10" aria-hidden="true" />
-        <p class="text-body text-muted-foreground md:text-sm">
-          No wishlist items{statusFilter === 'All'
-            ? ' yet'
-            : ` (${STATUS_LABEL[statusFilter].toLowerCase()})`}.
-        </p>
-      </div>
+      {#if statusFilter !== 'All'}
+        <EmptyState
+          icon={Heart}
+          title="No {STATUS_LABEL[statusFilter].toLowerCase()} wishlist items"
+          hint="Try another filter or show all wishlist items."
+          action={{ label: 'Show all', onclick: () => (statusFilter = 'All') }}
+        />
+      {:else}
+        <EmptyState
+          icon={Heart}
+          title="No wishlist items yet"
+          hint={canRequest
+            ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
+            : 'Requested tracks and followed playlists show up here.'}
+          action={canRequest
+            ? {
+                label: 'Add from link',
+                icon: Link2,
+                variant: 'default',
+                onclick: () => addLinkDialog.open()
+              }
+            : undefined}
+        />
+      {/if}
     {:else}
       {#if visibleItems.length > 0}
         <!-- No count: the subtitle already says how many. On a phone it is the first thing
@@ -1132,6 +1208,11 @@
       <BottomSheet.Action prominent onclick={() => (settingsOpen = false)}>Done</BottomSheet.Action>
     {/snippet}
     <div class="flex flex-col gap-7 pb-2">
+      {#if sheetBanner}
+        <div class="px-4">
+          {@render feedbackBanner(sheetBanner, () => (sheetBanner = null))}
+        </div>
+      {/if}
       {#if showAutoDownloadControl}
         <GroupedList.Section
           header="Downloads"

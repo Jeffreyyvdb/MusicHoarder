@@ -2,11 +2,6 @@
   import { cn } from '#lib/utils.ts';
   import { listAccounts, type AccountView } from '#lib/api-client.ts';
 
-  /** Two letters for an avatar — the display name's (or the email's) first two characters. */
-  export function initialsOf(name: string | null | undefined, email: string): string {
-    return (name?.trim() || email).slice(0, 2).toUpperCase();
-  }
-
   // Module scope, not component scope: the sheet and the menu mount this panel only while open,
   // and the desktop top bar and a phone's tab roots each carry their own AccountButton. One fetch
   // per page load serves all of them. The list only changes through a login, a switch or a
@@ -24,10 +19,6 @@
       .catch(() => (accountsError = true))
       .finally(() => (accountsLoading = false));
   }
-
-  // The initials avatar is shared with AccountButton's trigger (declared in the markup below; it
-  // touches only module scope, which is what lets it be exported).
-  export { avatar };
 </script>
 
 <script lang="ts">
@@ -68,6 +59,7 @@
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary, watchedFolders, watchingLabel } from '#lib/storage-usage-meta.ts';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
+  import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
   import { glassMode } from '#lib/glass/glass-mode.svelte.ts';
   import { looping } from '#lib/looping.svelte.ts';
@@ -212,17 +204,6 @@
     rel="noopener noreferrer"
     class="text-primary underline underline-offset-2">Liquid Glass UI</a
   > by Bilal Abdullah Gürşen (MIT). It needs WebGL2; without it, controls keep their usual look.
-{/snippet}
-
-{#snippet avatar(label: string, email: string, sizeClass: string)}
-  <!-- Solid high-contrast initials avatar used across account surfaces. -->
-  <span
-    aria-hidden="true"
-    class={cn(
-      'grid shrink-0 place-items-center rounded-full bg-cyan-800 font-semibold text-white select-none',
-      sizeClass
-    )}>{initialsOf(label, email)}</span
-  >
 {/snippet}
 
 {#snippet storageBar(heightClass: string)}

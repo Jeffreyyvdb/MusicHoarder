@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run fast, path-scoped local checks (compose drift, affected .NET builds & formatting, frontend
-# format/lint/typecheck, perf/ and mobile/ TypeScript checks, Python lint/format/typecheck, shell
+# format/lint/typecheck, perf/ and mobile/ format/lint/typecheck, Python lint/format/typecheck, shell
 # scripts, and GitHub Actions workflow permissions/timeouts/concurrency/pinning/lint) before pushing so common
 # failures show up before CI. CI still runs everything; this only fails earlier.
 # Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
@@ -42,8 +42,8 @@ check_dockerfile_pinning=0
 check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
-check_perf_typecheck=0
-check_mobile_typecheck=0
+check_perf=0
+check_mobile=0
 cs_sln=()
 cs_perf=()
 frontend=()
@@ -101,11 +101,11 @@ for file in "${changed[@]}"; do
   fi
 
   case "$file" in
-    perf/src/*|perf/tsconfig.json|perf/package.json|perf/bun.lock)
-      check_perf_typecheck=1
+    perf/src/*|perf/tsconfig.json|perf/package.json|perf/bun.lock|perf/.oxfmtrc.json|perf/.oxlintrc.json)
+      check_perf=1
       ;;
-    mobile/capacitor.config.ts|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock)
-      check_mobile_typecheck=1
+    mobile/capacitor.config.ts|mobile/scripts/*|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock|mobile/.oxfmtrc.json|mobile/.oxlintrc.json)
+      check_mobile=1
       ;;
   esac
 
@@ -150,10 +150,12 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_perf_typecheck || check_mobile_typecheck || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
+perf_format_failed=0
+mobile_format_failed=0
 dotnet_format_failed=0
 python_format_failed=0
 
@@ -250,25 +252,33 @@ fi
 
 run_ts_package_check() {
   local pkg=$1
-  local step_name=$2
   cd "$root/$pkg"
   if ! command -v bun >/dev/null 2>&1; then
     echo "pre-push: bun not found on PATH (run 'bun install' in $pkg/ first)" >&2
     failed=1
-  elif [[ ! -x node_modules/.bin/tsc ]]; then
+  elif [[ ! -x node_modules/.bin/tsc || ! -x node_modules/.bin/oxfmt || ! -x node_modules/.bin/oxlint ]]; then
     echo "pre-push: run 'bun install' in $pkg/ first" >&2
     failed=1
   else
-    step "$step_name" bun run check || true
+    if ! step "${pkg}-lint" bun run lint; then
+      if ! node_modules/.bin/oxfmt --check >/dev/null 2>&1; then
+        if [[ $pkg == perf ]]; then
+          perf_format_failed=1
+        elif [[ $pkg == mobile ]]; then
+          mobile_format_failed=1
+        fi
+      fi
+    fi
+    step "${pkg}-typecheck" bun run check || true
   fi
 }
 
-if ((check_perf_typecheck)); then
-  run_ts_package_check perf perf-typecheck
+if ((check_perf)); then
+  run_ts_package_check perf
 fi
 
-if ((check_mobile_typecheck)); then
-  run_ts_package_check mobile mobile-typecheck
+if ((check_mobile)); then
+  run_ts_package_check mobile
 fi
 
 cd "$root"
@@ -333,6 +343,8 @@ fi
 if ((failed)); then
   hints=()
   ((frontend_failed)) && hints+=("cd frontend && bun run format")
+  ((perf_format_failed)) && hints+=("cd perf && bun run format")
+  ((mobile_format_failed)) && hints+=("cd mobile && bun run format")
   ((dotnet_format_failed)) && hints+=("dotnet format whitespace MusicHoarder.slnx && dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj")
   ((python_format_failed)) && hints+=("ruff format sidecars/spotiflac invariants tools/yetracker-import")
   if ((${#hints[@]})); then

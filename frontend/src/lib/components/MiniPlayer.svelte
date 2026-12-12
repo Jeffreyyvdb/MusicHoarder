@@ -41,6 +41,7 @@
   import { artistOf } from '#lib/track-list-view.svelte.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
@@ -143,6 +144,7 @@
   let menuOpen = $state(false);
   let menuPoint = $state({ x: 0, y: 0 });
   let barEl: HTMLDivElement | null = $state(null);
+  let menuReturnTarget: HTMLElement | null = null;
 
   let trackEl: HTMLButtonElement | null = $state(null);
 
@@ -178,15 +180,35 @@
 
   // At the finger's x but on the capsule's top edge, so the menu rises above the whole bar (as an
   // iOS context menu clears the thing it was opened on) instead of covering its titles.
-  function openMenuAt(point: LongPressPoint) {
+  function openMenuAt(point: LongPressPoint, returnTarget: HTMLElement | null = null) {
     const rect = barEl?.getBoundingClientRect();
     menuPoint = { x: rect ? point.x - rect.left : 0, y: 0 };
+    menuReturnTarget = returnTarget;
     menuOpen = true;
+  }
+
+  function openMenuFromButton(e: MouseEvent) {
+    const button = e.currentTarget as HTMLElement;
+    const rect = button.getBoundingClientRect();
+    openMenuAt({ x: rect.left + rect.width / 2, y: rect.top }, button);
   }
 
   function onContextMenu(e: MouseEvent) {
     e.preventDefault();
-    openMenuAt({ x: e.clientX, y: e.clientY });
+    const target =
+      (document.activeElement instanceof HTMLElement && barEl?.contains(document.activeElement)
+        ? document.activeElement
+        : null) ??
+      barEl?.querySelector<HTMLElement>('[data-mh-np-opener]') ??
+      null;
+    // The keyboard's Menu key (or Shift+F10) sends a contextmenu with no pointer position: open it
+    // above the focused control (or capsule) instead of at the corner of the window.
+    if (e.clientX === 0 && e.clientY === 0) {
+      const rect = (target ?? barEl)?.getBoundingClientRect();
+      openMenuAt({ x: rect ? rect.left + rect.width / 2 : 0, y: rect ? rect.top : 0 }, target);
+      return;
+    }
+    openMenuAt({ x: e.clientX, y: e.clientY }, target);
   }
 
   const albumHref = $derived(
@@ -398,7 +420,10 @@
       bind:this={barEl}
       role="group"
       aria-label="Now playing"
-      use:longpress={{ onlongpress: openMenuAt }}
+      use:longpress={{
+        onlongpress: (p) =>
+          openMenuAt(p, barEl?.querySelector<HTMLElement>('[data-mh-np-opener]') ?? null)
+      }}
       oncontextmenu={onContextMenu}
       use:playerSwipe={{
         disabled: menuOpen,
@@ -544,9 +569,16 @@
       >
         <FastForward class="size-6" fill="currentColor" strokeWidth={1.5} />
       </Button>
+      <MoreActionsButton
+        label="More actions"
+        expanded={menuOpen}
+        onclick={openMenuFromButton}
+        class={cn(transportGlyphClass, 'mr-1 size-9 shrink-0')}
+        iconClass="size-5"
+      />
 
       <DropdownMenu.Root bind:open={menuOpen}>
-        <!-- Invisible anchor at the finger; never a tap target of its own. -->
+        <!-- Invisible anchor at the finger or overflow button; never a tap target of its own. -->
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
             <span
@@ -563,6 +595,11 @@
           align="center"
           sideOffset={8}
           class="w-60 pointer-coarse:w-72"
+          onCloseAutoFocus={(e) => {
+            if (!menuReturnTarget?.isConnected) return;
+            e.preventDefault();
+            menuReturnTarget.focus({ preventScroll: true });
+          }}
         >
           {#if librarySong}
             <DropdownMenu.Group>

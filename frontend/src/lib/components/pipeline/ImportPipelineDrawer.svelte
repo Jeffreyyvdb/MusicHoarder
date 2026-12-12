@@ -12,23 +12,22 @@
   } from '@lucide/svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import {
-    pipelineOverlay,
-    JOB_CONFIRM_COPY,
-    type JobConfirm,
-    type StageKey
-  } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import PipelineStageCard from './PipelineStageCard.svelte';
   import PipelineLogRow from './PipelineLogRow.svelte';
+  import PipelineConfirmDialog from './PipelineConfirmDialog.svelte';
+  import {
+    createPipelineConfirm,
+    usePipelineStateAnnouncements
+  } from './pipeline-controls.svelte.ts';
   import { fly } from '#lib/motion.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     pipelineActivityFailureAnnouncement,
-    pipelineActivityMilestoneAnnouncement,
-    pipelineStateAnnouncement,
-    type PipelineCoarseState
+    pipelineActivityMilestoneAnnouncement
   } from '#lib/announcements.ts';
+
+  const headingId = $props.id();
 
   const snap = $derived(pipelineOverlay.snapshot);
   const overview = $derived(pipelineOverlay.overview);
@@ -57,29 +56,7 @@
   const recent = $derived(overview?.recentActivity ?? []);
   /** Rows of the tail read at full strength; the rest step down a text tier (PipelineLogRow). */
   const LOG_FRESH_ROWS = 8;
-  const STAGE_KEYS: readonly StageKey[] = ['scan', 'fingerprint', 'enrich', 'build'];
-
-  const anyFlowing = $derived(
-    STAGE_KEYS.some((k) => pipelineOverlay.isStageRunning(k) && !pipelineOverlay.isStagePaused(k))
-  );
-  const anyPaused = $derived(STAGE_KEYS.some((k) => pipelineOverlay.isStagePaused(k)));
-  const coarseState = $derived<PipelineCoarseState>(
-    anyFlowing ? 'running' : anyPaused ? 'paused' : 'idle'
-  );
-
-  let previousCoarseState: PipelineCoarseState | null = null;
-  $effect(() => {
-    const next = coarseState;
-    const message = pipelineStateAnnouncement(previousCoarseState, next);
-    previousCoarseState = next;
-    if (message) {
-      liveAnnouncer.announce(message, {
-        politeness: 'polite',
-        channel: 'pipeline-status',
-        throttleMs: 1000
-      });
-    }
-  });
+  usePipelineStateAnnouncements();
 
   // Route throttled milestone summaries (<= 1 per 5s) and immediate failure notices through
   // liveAnnouncer while keeping the raw DOM log list aria-live="off" to prevent speech flooding.
@@ -117,36 +94,11 @@
   // Job control. Feedback is the stage itself changing (Paused badge, pulse stopping); the store
   // toasts only on failure. Confirm state is local so the conveyor page, when it is open under
   // this drawer, never pops a second dialog.
-  let confirmOpen = $state(false);
-  let confirmKind = $state<JobConfirm>('stop');
-  const confirmCopy = $derived(JOB_CONFIRM_COPY[confirmKind]);
-
-  function ask(kind: JobConfirm) {
-    confirmKind = kind;
-    confirmOpen = true;
-  }
-
-  function requestStop() {
-    if (pipelineOverlay.needsConfirm('stop')) ask('stop');
-    else void pipelineOverlay.cancelRunning();
-  }
-
-  function togglePause(key: StageKey) {
-    const paused = pipelineOverlay.isStagePaused(key);
-    if (!paused && key === 'build' && pipelineOverlay.needsConfirm('pause-build'))
-      ask('pause-build');
-    else void pipelineOverlay.setStagePaused(key, !paused);
-  }
-
-  function confirmAction() {
-    // Closed before the request starts rather than after the Action's own close.
-    confirmOpen = false;
-    if (confirmKind === 'stop') void pipelineOverlay.cancelRunning();
-    else void pipelineOverlay.setStagePaused('build', true);
-  }
+  const confirm = createPipelineConfirm();
 </script>
 
 <aside
+  aria-labelledby={headingId}
   class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t md:flex"
   transition:fly={{ y: 40, duration: 250, easing: cubicOut, opacity: 0 }}
 >
@@ -159,8 +111,8 @@
         ></span>
       {/if}
       <div class="min-w-0">
-        <div class="flex items-center gap-2 text-sm font-semibold">
-          <span>Import pipeline</span>
+        <div class="flex items-center gap-2">
+          <h2 id={headingId} class="text-sm font-semibold">Import pipeline</h2>
           {#if anyRunning}
             <span class="text-primary text-xs font-medium">Running</span>
           {/if}
@@ -193,7 +145,7 @@
         <Button
           variant="gray"
           class="text-destructive-text hover:text-destructive-text rounded-full"
-          onclick={requestStop}
+          onclick={confirm.requestStop}
           disabled={pipelineOverlay.cancelling}
         >
           {#if pipelineOverlay.cancelling}
@@ -225,7 +177,7 @@
           label="Scanning"
           status={snap?.scan?.status}
           isPaused={pipelineOverlay.isStagePaused('scan')}
-          onTogglePause={() => togglePause('scan')}
+          onTogglePause={() => confirm.togglePause('scan')}
           pauseBusy={pipelineOverlay.isStageBusy('scan')}
           count={snap?.scanned ?? 0}
           total={discovered}
@@ -236,7 +188,7 @@
           label="Fingerprinting"
           status={snap?.fingerprint?.status}
           isPaused={pipelineOverlay.isStagePaused('fingerprint')}
-          onTogglePause={() => togglePause('fingerprint')}
+          onTogglePause={() => confirm.togglePause('fingerprint')}
           pauseBusy={pipelineOverlay.isStageBusy('fingerprint')}
           count={snap?.fingerprinted ?? 0}
           total={discovered}
@@ -247,7 +199,7 @@
           label="Enrichment"
           status={snap?.enrich?.status}
           isPaused={pipelineOverlay.isStagePaused('enrich')}
-          onTogglePause={() => togglePause('enrich')}
+          onTogglePause={() => confirm.togglePause('enrich')}
           pauseBusy={pipelineOverlay.isStageBusy('enrich')}
           count={snap?.enriched ?? 0}
           total={discovered}
@@ -258,7 +210,7 @@
           label="Writing"
           status={snap?.build?.status}
           isPaused={pipelineOverlay.isStagePaused('build')}
-          onTogglePause={() => togglePause('build')}
+          onTogglePause={() => confirm.togglePause('build')}
           pauseBusy={pipelineOverlay.isStageBusy('build')}
           count={snap?.built ?? 0}
           total={buildTarget}
@@ -299,20 +251,7 @@
   </div>
 </aside>
 
-<AlertDialog.Root bind:open={confirmOpen}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>{confirmCopy.title}</AlertDialog.Title>
-      <AlertDialog.Description>{confirmCopy.description}</AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={confirmAction}
-        >{confirmCopy.action}</AlertDialog.Action
-      >
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+<PipelineConfirmDialog {confirm} />
 
 <style>
   /* Slightly softer top shadow than the default Tailwind shadow-lg —

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { AlertTriangle, Loader2 } from '@lucide/svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import type { SongProvenance } from '#lib/api-client.ts';
   import { formatDate } from '#lib/formatters.ts';
   import { PROVENANCE_ICON, seedSublabel, visibleProvenanceGroups } from '#lib/provenance.ts';
@@ -16,10 +17,11 @@
     provenance: SongProvenance | null;
     loading: boolean;
     error: string | null;
+    onRetry?: () => void | Promise<void>;
     /** Offer the way to album completion's switch (an admin surface). */
     canManage: boolean;
   };
-  let { open = $bindable(false), provenance, loading, error, canManage }: Props = $props();
+  let { open = $bindable(false), provenance, loading, error, onRetry, canManage }: Props = $props();
 
   const groups = $derived(visibleProvenanceGroups(provenance?.groups ?? []));
   const hasFill = $derived(groups.some((g) => g.reason === 'AlbumFill'));
@@ -32,25 +34,29 @@
   {/snippet}
 
   {#if loading && !provenance}
-    <div
-      class="text-muted-foreground text-subheadline mx-4 flex items-center justify-center gap-2 py-10 md:text-sm"
-    >
-      <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-      Tracing how it got here…
-    </div>
+    <SheetStatusNotice
+      kind="loading"
+      message="Tracing how it got here…"
+      announce={open}
+      announceChannel="provenance-loading"
+      class="mx-4"
+    />
   {:else if error}
-    <div
-      class="bg-card text-muted-foreground text-subheadline mx-4 flex items-center justify-center gap-2 rounded-xl px-4 py-8 md:text-sm"
-    >
-      <AlertTriangle class="text-warning-text size-4" aria-hidden="true" />
-      {error}
-    </div>
+    <LoadErrorState
+      variant="row"
+      title="Couldn't trace how it got here"
+      detail={error}
+      announceChannel="provenance-error"
+      onRetry={() => onRetry?.()}
+    />
   {:else if groups.length === 0}
-    <div
-      class="bg-card text-muted-foreground text-subheadline mx-4 rounded-xl px-4 py-8 text-center md:text-sm"
-    >
-      Nothing recorded about how these tracks arrived.
-    </div>
+    <SheetStatusNotice
+      kind="empty"
+      message="Nothing recorded about how these tracks arrived."
+      announce={open}
+      announceChannel="provenance-empty"
+      class="mx-4"
+    />
   {:else}
     <div class="flex flex-col gap-6 pt-2 pb-2">
       {#each groups as group, gi (gi)}
