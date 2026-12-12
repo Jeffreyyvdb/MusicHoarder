@@ -13,6 +13,8 @@ public struct DownloadSong: Codable, Equatable, Sendable {
     public enum Failure: String, Codable, Sendable {
         /// The phone has no room for it.
         case space
+        /// The session expired before the song finished.
+        case auth
         /// The server no longer has it, or this account may no longer play it.
         case gone
         /// The server answered with an error, or with something that is not audio.
@@ -158,6 +160,22 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
     public mutating func lost(song id: Int) {
         songs[id]?.state = .waiting
         songs[id]?.bytes = 0
+    }
+
+    /// Move failed songs back to waiting so they are fetched again. When `only` is given, only
+    /// songs that failed for that reason are reset (e.g. `.auth` once a valid session returns).
+    @discardableResult
+    public mutating func retryFailed(only reason: DownloadSong.Failure? = nil) -> Int {
+        var reset = 0
+        for id in songs.keys {
+            guard var song = songs[id], song.state == .failed else { continue }
+            if let reason, song.failure != reason { continue }
+            song.state = .waiting
+            song.failure = nil
+            songs[id] = song
+            reset += 1
+        }
+        return reset
     }
 
     private mutating func dropUnnamed() -> [String] {

@@ -351,4 +351,32 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(store.missingArt().isEmpty)
         XCTAssertLessThan(elapsedPerSnapshotMs, 50.0)
     }
+
+    func testAuthFailuresResetSelectivelyAndRetryFailedResetsAllFailures() throws {
+        let first = store()
+        first.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)
+        try deliver(1, to: first)
+        first.failed(song: 2, from: url(2), because: .auth)
+        first.failed(song: 3, from: url(3), because: .space)
+
+        XCTAssertEqual(first.manifest.songs[2]?.state, .failed)
+        XCTAssertEqual(first.manifest.songs[2]?.failure, .auth)
+        XCTAssertEqual(first.manifest.songs[3]?.failure, .space)
+
+        // Selective retry (used on open(owner:)) resets only .auth failures.
+        XCTAssertEqual(first.retryFailed(only: .auth), 1)
+        let afterAuthRetry = store()
+        XCTAssertEqual(afterAuthRetry.manifest.songs[1]?.state, .ready)
+        XCTAssertEqual(afterAuthRetry.manifest.songs[2]?.state, .waiting)
+        XCTAssertNil(afterAuthRetry.manifest.songs[2]?.failure)
+        XCTAssertEqual(afterAuthRetry.manifest.songs[3]?.state, .failed)
+        XCTAssertEqual(afterAuthRetry.manifest.songs[3]?.failure, .space)
+
+        // Full retryFailed resets remaining failed songs without touching ready ones.
+        XCTAssertEqual(afterAuthRetry.retryFailed(), 1)
+        let afterFullRetry = store()
+        XCTAssertEqual(afterFullRetry.manifest.songs[1]?.state, .ready)
+        XCTAssertEqual(afterFullRetry.manifest.songs[3]?.state, .waiting)
+        XCTAssertNil(afterFullRetry.manifest.songs[3]?.failure)
+    }
 }

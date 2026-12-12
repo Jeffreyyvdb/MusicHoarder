@@ -7,6 +7,7 @@
 import { coverThumbUrl, toPlayerSong, type ApiSong } from '#lib/api-client.ts';
 import { formatOf } from '#lib/audio-formats.ts';
 import {
+  canRetryFailedDownloads,
   downloadsPlugin,
   EMPTY_DOWNLOADS,
   parseDownloads,
@@ -138,6 +139,13 @@ export const downloadsStore = {
   /** Takes the song out of every list it was downloaded with. */
   removeSong: (songId: number) => ask('removeSong', { id: songId }),
   removeAll: () => ask('removeAll'),
+  /** False on an app build from before `retryFailed`. */
+  get canRetryFailed(): boolean {
+    return canRetryFailedDownloads();
+  },
+
+  /** Moves every failed song back to waiting so the device fetches them again. */
+  retryFailed: () => ask('retryFailed'),
 
   /** The account left this phone, and its music with it. */
   async forget(): Promise<void> {

@@ -30,7 +30,13 @@ interface Keep {
 /** The phone: keeps what it is asked to, and answers with what it has. */
 function phone(plugins = ['Downloads', 'NativeAudio']) {
   const device = {
-    songs: [] as { id: number; url: string; extension: string; state: string }[],
+    songs: [] as {
+      id: number;
+      url: string;
+      extension: string;
+      state: string;
+      failure?: string | null;
+    }[],
     collections: [] as { id: string; title: string; songIds: number[] }[],
     owner: null as string | null,
     changed: () => {}
@@ -67,14 +73,27 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
           ];
         }
         if (method === 'removeAll') Object.assign(device, { songs: [], collections: [] });
+        if (method === 'retryFailed') {
+          for (const each of device.songs) {
+            if (each.state === 'failed') {
+              each.state = 'waiting';
+              each.failure = null;
+            }
+          }
+        }
         return Promise.resolve(answer());
       }
     }
   });
   return {
     device,
-    finish: async (id: number, state = 'ready') => {
-      for (const each of device.songs) if (each.id === id) each.state = state;
+    finish: async (id: number, state = 'ready', failure: string | null = null) => {
+      for (const each of device.songs) {
+        if (each.id === id) {
+          each.state = state;
+          each.failure = failure;
+        }
+      }
       device.changed();
       await vi.waitFor(() => Promise.resolve());
     }
@@ -150,5 +169,22 @@ describe('downloadsStore', () => {
     await store.forget();
     expect(device.songs).toEqual([]);
     expect(store.stateOf(1)).toBeNull();
+  });
+
+  it('parses auth failures and retries failed downloads via retryFailed', async () => {
+    const { finish } = phone();
+    const store = await load();
+    await store.open('me');
+    const songs = [song(1), song(2)];
+    await store.keep(album, songs);
+    await finish(1, 'ready');
+    await finish(2, 'failed', 'auth');
+
+    expect(store.library.songs.get(2)).toEqual({ state: 'failed', failure: 'auth' });
+    expect(store.statusOf(album.id, songs)).toEqual({ kind: 'partial', ready: 1, total: 2 });
+
+    await store.retryFailed();
+    expect(store.library.songs.get(2)).toEqual({ state: 'waiting', failure: null });
+    expect(store.statusOf(album.id, songs)).toEqual({ kind: 'working', ready: 1, total: 2 });
   });
 });
