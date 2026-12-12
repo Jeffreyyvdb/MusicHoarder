@@ -3,6 +3,15 @@
   // scroll position. Scroll is kept per URL (the filter is in it): each view has its own place.
   let rememberedQuery = '';
   const rememberedScrollTop = new Map<string, number>();
+
+  /**
+   * Test helper for seeding or resetting the module-scoped query across remounts.
+   *
+   * @internal
+   */
+  export function setRememberedLibraryQuery(next: string): void {
+    rememberedQuery = next;
+  }
 </script>
 
 <script lang="ts">
@@ -141,7 +150,12 @@
     const el = viewport;
     if (el && scrollRestored) untrack(() => rememberedScrollTop.set(key, el.scrollTop));
   });
-  let searchOpen = $state(false);
+  let searchOpen = $state(rememberedQuery.trim().length > 0);
+  const hasActiveQuery = $derived(query.trim().length > 0);
+  const compactSearchOpen = $derived(searchOpen || hasActiveQuery);
+  $effect(() => {
+    if (compact && hasActiveQuery) searchOpen = true;
+  });
   let newPlaylistOpen = $state(false);
 
   $effect(() => {
@@ -259,8 +273,9 @@
   }
 
   function toggleSearch() {
-    if (searchOpen) {
+    if (compactSearchOpen) {
       query = '';
+      rememberedQuery = '';
       searchOpen = false;
     } else {
       searchOpen = true;
@@ -705,7 +720,7 @@
     title="Your Library"
     meta={toolbarMeta}
     metaFrom="lg"
-    search={!compact || searchOpen ? searchField : undefined}
+    search={!compact || compactSearchOpen ? searchField : undefined}
     matches={{ shown: queriedTotalCount, total: totalUnfiltered }}
     filters={filterStrip}
   >
@@ -714,11 +729,11 @@
         <Button
           variant="ghost"
           size="icon"
-          aria-label={searchOpen ? 'Close search' : 'Search library'}
-          aria-pressed={searchOpen}
+          aria-label={compactSearchOpen ? 'Close search' : 'Search library'}
+          aria-pressed={compactSearchOpen}
           onclick={toggleSearch}
         >
-          {#if searchOpen}
+          {#if compactSearchOpen}
             <X />
           {:else}
             <Search />

@@ -308,6 +308,47 @@ const noPxFontSize = {
   }
 };
 
+// Pixel-based line-height utilities (`leading-[22px]`, `sm:leading-[24px]`, `text-body/[22px]`, …)
+// do not scale with browser text resizing or iOS Dynamic Type (`--mh-dt`) and cause vertical text
+// overlap at 200% zoom (WCAG 2.2 SC 1.4.4 / Common Failure F69).
+export const pxLineHeightMessage =
+  'Do not use pixel-based line-height utilities (`leading-[...px]` or `text-*/[...px]`): fixed pixels do not scale with browser text resizing or Dynamic Type (WCAG 2.2 SC 1.4.4). Omit redundant `leading-*` overrides to inherit the token default from app.css, or use a unitless ratio (`leading-[1.4]`), relative unit (`leading-[1.375rem]`), or named utility (`leading-snug`, `leading-normal`).';
+
+const PX_LEADING = /^leading-\[(?:length:)?[^\]]*\b\d+(?:\.\d+)?px\b[^\]]*\]!?$/;
+const PX_TEXT_LINE_HEIGHT =
+  /^text-(?:[a-z0-9-]+|\[[^\]]+\])\/\[(?:length:)?[^\]]*\b\d+(?:\.\d+)?px\b[^\]]*\]!?$/;
+
+/** Whether a class string contains a pixel-based line-height utility (`leading-[...px]` or `text-<size>/[...px]`). */
+export function hasPxLineHeight(text) {
+  for (const token of text.split(/\s+/)) {
+    if (!token) continue;
+    const base = stripTailwindVariants(token);
+    if (PX_LEADING.test(base) || PX_TEXT_LINE_HEIGHT.test(base)) return true;
+  }
+  return false;
+}
+
+const noPxLineHeight = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Disallow pixel-based line-height utilities (leading-[...px] and text-*/[...px]).'
+    },
+    schema: []
+  },
+  create(context) {
+    const check = (node, text) => {
+      if (typeof text === 'string' && hasPxLineHeight(text))
+        context.report({ node, message: pxLineHeightMessage });
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      TemplateElement: (node) => check(node, node.value.raw)
+    };
+  }
+};
+
 // The app shell's web view shares the app's audio session, and WebKit manages it for the page as
 // soon as a page claims it: declaring `playback` took the session from the native player (Play
 // played nothing), and leaving it on `auto` let WebKit set it to ambient, so music stopped when the
@@ -499,6 +540,7 @@ const local = {
     'no-global-assignment-in-tests': noGlobalAssignmentInTests,
     'no-class-opacity': noClassOpacity,
     'no-px-font-size': noPxFontSize,
+    'no-px-line-height': noPxLineHeight,
     'no-tailwind-v3-utilities': noTailwindV3Utilities,
     'no-audio-session': noAudioSession,
     'no-silent-fetch-catch': noSilentFetchCatch,

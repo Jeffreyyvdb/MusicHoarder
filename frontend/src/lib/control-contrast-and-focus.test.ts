@@ -45,17 +45,33 @@ function contrastRatio(hexA: string, hexB: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+function compositeRgbaOverHex(rgba: string, backdropHex: string): string {
+  const match = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\/\s*([0-9.]+)\s*\)$/.exec(rgba.trim());
+  if (!match) {
+    throw new Error(`Expected modern rgb(r g b / a) color, got "${rgba}"`);
+  }
+  const fg: [number, number, number] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const alpha = Number(match[4]);
+  const bg = hexToRgb(backdropHex);
+  const blended = fg.map((channel, i) => Math.round(channel * alpha + bg[i] * (1 - alpha)));
+  return `#${blended.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
 function collectDecls(root: Container): {
   light: Record<string, string>;
   dark: Record<string, string>;
+  nowPlaying: Record<string, string>;
   lightHighContrast: Record<string, string>;
   darkHighContrast: Record<string, string>;
+  nowPlayingHighContrast: Record<string, string>;
   theme: Record<string, string>;
 } {
   const light: Record<string, string> = {};
   const dark: Record<string, string> = {};
+  const nowPlaying: Record<string, string> = {};
   const lightHighContrast: Record<string, string> = {};
   const darkHighContrast: Record<string, string> = {};
+  const nowPlayingHighContrast: Record<string, string> = {};
   const theme: Record<string, string> = {};
 
   const recordRule = (rule: Rule, target: Record<string, string>) => {
@@ -68,6 +84,7 @@ function collectDecls(root: Container): {
     if (node.type === 'rule') {
       if (node.selector === ':root') recordRule(node, light);
       if (node.selector === '.dark') recordRule(node, dark);
+      if (node.selector === '.dark.mh-np') recordRule(node, nowPlaying);
     } else if (node.type === 'atrule') {
       const atRule = node as AtRule;
       if (atRule.name === 'theme') {
@@ -80,6 +97,8 @@ function collectDecls(root: Container): {
             recordRule(child, lightHighContrast);
           } else if (child.type === 'rule' && child.selector === '.dark') {
             recordRule(child, darkHighContrast);
+          } else if (child.type === 'rule' && child.selector === '.dark.mh-np') {
+            recordRule(child, nowPlayingHighContrast);
           }
         });
       }
@@ -89,8 +108,15 @@ function collectDecls(root: Container): {
   return {
     light,
     dark,
+    nowPlaying: { ...dark, ...nowPlaying },
     lightHighContrast: { ...light, ...lightHighContrast },
     darkHighContrast: { ...dark, ...darkHighContrast },
+    nowPlayingHighContrast: {
+      ...dark,
+      ...darkHighContrast,
+      ...nowPlaying,
+      ...nowPlayingHighContrast
+    },
     theme
   };
 }
@@ -344,5 +370,262 @@ describe('shared control primitives render semantic borders and focus rings', ()
     expect(commandItemSrc).toContain('data-selected:ring-2');
     expect(commandItemSrc).toContain('data-selected:ring-inset');
     expect(commandItemSrc).toContain('data-selected:ring-ring');
+  });
+});
+
+function collectStaticStrings(node: unknown, out: string[]): void {
+  if (Array.isArray(node)) {
+    for (const item of node) collectStaticStrings(item, out);
+    return;
+  }
+  if (!node || typeof node !== 'object') return;
+  const record = node as Record<string, unknown>;
+  if (record.type === 'Text' && typeof record.data === 'string') {
+    out.push(record.data);
+    return;
+  }
+  if (record.type === 'Literal' && typeof record.value === 'string') {
+    out.push(record.value);
+    return;
+  }
+  if (
+    record.type === 'TemplateElement' &&
+    record.value &&
+    typeof (record.value as Record<string, unknown>).raw === 'string'
+  ) {
+    out.push((record.value as Record<string, unknown>).raw as string);
+    return;
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectStaticStrings(value, out);
+  }
+}
+
+function readStaticAttr(attributes: unknown[], name: string): string | null {
+  for (const attr of attributes) {
+    if (!attr || typeof attr !== 'object') continue;
+    const a = attr as Record<string, unknown>;
+    if (a.type !== 'Attribute' || a.name !== name) continue;
+    const parts: string[] = [];
+    collectStaticStrings(a.value, parts);
+    return parts.join(' ');
+  }
+  return null;
+}
+
+function hasToken(classText: string, token: string): boolean {
+  return classText.split(/\s+/).includes(token);
+}
+
+describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
+  it('exposes --color-slider-track in @theme inline', () => {
+    expect(tokens.theme['--color-slider-track']).toBe('var(--slider-track)');
+  });
+
+  it('clears 3.0:1 across light surfaces, worst-case light glass, and active fill', () => {
+    const track = tokens.light['--slider-track'];
+    expect(track).toBe('#76767a');
+
+    const worstLightGlass = compositeRgbaOverHex(tokens.light['--chrome'], '#000000');
+    for (const surface of [
+      tokens.light['--background'],
+      tokens.light['--background-grouped'],
+      tokens.light['--chrome-solid'],
+      worstLightGlass
+    ]) {
+      expect(contrastRatio(track, surface)).toBeGreaterThanOrEqual(3.0);
+    }
+    expect(contrastRatio(tokens.light['--foreground'], track)).toBeGreaterThanOrEqual(3.0);
+  });
+
+  it('clears 3.0:1 across dark surfaces, worst-case dark glass, and active fill', () => {
+    const track = tokens.dark['--slider-track'];
+    expect(track).toBe('#8e8e93');
+
+    const worstDarkGlass = compositeRgbaOverHex(tokens.dark['--chrome'], '#ffffff');
+    for (const surface of [
+      tokens.dark['--background'],
+      tokens.dark['--chrome-solid'],
+      tokens.dark['--card-elevated'],
+      worstDarkGlass
+    ]) {
+      expect(contrastRatio(track, surface)).toBeGreaterThanOrEqual(3.0);
+    }
+    expect(contrastRatio(tokens.dark['--foreground'], track)).toBeGreaterThanOrEqual(3.0);
+  });
+
+  it('clears 3.0:1 across Now Playing surfaces, dim floor, and active fill', () => {
+    const track = tokens.nowPlaying['--slider-track'];
+    expect(track).toBe('#929297');
+
+    // 0.73 dim scrim over pure white produces rgb(69,69,69) (#454545); cover-dim ceiling is ~70 (#464646).
+    for (const surface of [tokens.nowPlaying['--background'], '#454545', '#464646']) {
+      expect(contrastRatio(track, surface)).toBeGreaterThanOrEqual(3.0);
+    }
+    expect(contrastRatio(tokens.nowPlaying['--foreground'], track)).toBeGreaterThanOrEqual(3.0);
+  });
+
+  it('lifts --slider-track contrast under prefers-contrast: more for all three themes', () => {
+    const lightHc = tokens.lightHighContrast['--slider-track'];
+    expect(lightHc).toBe('#5f5f64');
+    expect(contrastRatio(lightHc, tokens.lightHighContrast['--background'])).toBeGreaterThanOrEqual(
+      6.0
+    );
+    expect(
+      contrastRatio(lightHc, tokens.lightHighContrast['--chrome-solid'])
+    ).toBeGreaterThanOrEqual(6.0);
+    expect(contrastRatio(tokens.lightHighContrast['--foreground'], lightHc)).toBeGreaterThanOrEqual(
+      3.0
+    );
+
+    const darkHc = tokens.darkHighContrast['--slider-track'];
+    expect(darkHc).toBe('#a1a1a6');
+    expect(contrastRatio(darkHc, tokens.darkHighContrast['--chrome-solid'])).toBeGreaterThanOrEqual(
+      6.0
+    );
+    expect(
+      contrastRatio(darkHc, tokens.darkHighContrast['--card-elevated'])
+    ).toBeGreaterThanOrEqual(5.0);
+
+    const npHc = tokens.nowPlayingHighContrast['--slider-track'];
+    expect(npHc).toBe('#aeaeb2');
+    // 0.80 high-contrast dim scrim over pure white produces rgb(51,51,51) (#333333).
+    expect(contrastRatio(npHc, '#333333')).toBeGreaterThanOrEqual(5.5);
+    expect(contrastRatio(npHc, '#454545')).toBeGreaterThanOrEqual(4.3);
+  });
+
+  it('renders bg-slider-track, forced-colors borders, bg-foreground fills, and resting thumbs across all four audio sliders', () => {
+    const sliderFiles: Array<{ rel: string; expectedSliders: number; requireSlideGuard: boolean }> =
+      [
+        { rel: 'components/MiniPlayer.svelte', expectedSliders: 2, requireSlideGuard: false },
+        {
+          rel: 'components/file-browser/Scrubber.svelte',
+          expectedSliders: 1,
+          requireSlideGuard: false
+        },
+        {
+          rel: 'components/file-browser/now-playing/VolumeControl.svelte',
+          expectedSliders: 1,
+          requireSlideGuard: true
+        }
+      ];
+
+    for (const { rel, expectedSliders, requireSlideGuard } of sliderFiles) {
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const sliders: Record<string, unknown>[] = [];
+
+      const findSliders = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) findSliders(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (record.type === 'RegularElement') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          if (readStaticAttr(attrs, 'role')?.trim() === 'slider') {
+            sliders.push(record);
+            return;
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          findSliders(value);
+        }
+      };
+
+      findSliders(ast.fragment);
+      expect(sliders.length, `${rel} slider count`).toBe(expectedSliders);
+
+      for (const slider of sliders) {
+        const descendants: Array<{
+          el: Record<string, unknown>;
+          insideSlideIf: boolean;
+        }> = [];
+
+        const walkSlider = (node: unknown, insideSlideIf: boolean): void => {
+          if (Array.isArray(node)) {
+            for (const item of node) walkSlider(item, insideSlideIf);
+            return;
+          }
+          if (!node || typeof node !== 'object') return;
+          const record = node as Record<string, unknown>;
+          if (record.type === 'IfBlock') {
+            const test = record.test as Record<string, unknown> | undefined;
+            const isSlideGuard =
+              test?.type === 'BinaryExpression' &&
+              (test.operator === '===' || test.operator === '==') &&
+              (test.left as Record<string, unknown> | undefined)?.name === 'feel' &&
+              (test.right as Record<string, unknown> | undefined)?.value === 'slide';
+            walkSlider(record.consequent, insideSlideIf || isSlideGuard);
+            walkSlider(record.alternate, insideSlideIf);
+            return;
+          }
+          if (record.type === 'RegularElement') {
+            descendants.push({ el: record, insideSlideIf });
+          }
+          for (const [key, value] of Object.entries(record)) {
+            if (key === 'metadata' || key === 'parent') continue;
+            walkSlider(value, insideSlideIf);
+          }
+        };
+
+        walkSlider(slider.fragment, false);
+
+        const trackEl = descendants.find(({ el }) => {
+          const attrs = Array.isArray(el.attributes) ? el.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          return hasToken(cls, 'bg-slider-track');
+        });
+        expect(trackEl, `${rel} track should use bg-slider-track`).toBeDefined();
+
+        const trackCls =
+          readStaticAttr(
+            Array.isArray(trackEl?.el.attributes) ? trackEl.el.attributes : [],
+            'class'
+          ) ?? '';
+        expect(hasToken(trackCls, 'forced-colors:border')).toBe(true);
+        expect(hasToken(trackCls, 'forced-colors:border-[CanvasText]')).toBe(true);
+        expect(trackCls).not.toMatch(/bg-foreground\/(15|20|25)/);
+
+        const fillEl = descendants.find(({ el }) => {
+          const attrs = Array.isArray(el.attributes) ? el.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          return hasToken(cls, 'bg-foreground') && hasToken(cls, 'origin-left');
+        });
+        expect(fillEl, `${rel} active fill should use bg-foreground`).toBeDefined();
+        const fillCls =
+          readStaticAttr(
+            Array.isArray(fillEl?.el.attributes) ? fillEl.el.attributes : [],
+            'class'
+          ) ?? '';
+        expect(fillCls).not.toMatch(/bg-foreground\/(45|55)/);
+
+        const thumbEl = descendants.find(({ el }) => {
+          const attrs = Array.isArray(el.attributes) ? el.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          return (
+            hasToken(cls, 'bg-white') && hasToken(cls, 'border') && hasToken(cls, 'border-ring')
+          );
+        });
+        expect(
+          thumbEl,
+          `${rel} resting thumb should render border border-ring bg-white`
+        ).toBeDefined();
+        const thumbAttrs = Array.isArray(thumbEl?.el.attributes) ? thumbEl.el.attributes : [];
+        const thumbCls = readStaticAttr(thumbAttrs, 'class') ?? '';
+        expect(hasToken(thumbCls, 'opacity-0')).toBe(false);
+        expect(readStaticAttr(thumbAttrs, 'aria-hidden')?.trim()).toBe('true');
+
+        if (requireSlideGuard) {
+          expect(
+            thumbEl?.insideSlideIf,
+            `${rel} thumb must be guarded by {#if feel === 'slide'} for hardware FlatKnob compatibility`
+          ).toBe(true);
+        }
+      }
+    }
   });
 });
