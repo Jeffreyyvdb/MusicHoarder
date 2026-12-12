@@ -18,7 +18,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "keep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeCollection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise)
     ]
 
     /// How long the first page gets to answer before the downloads are offered instead. With no
@@ -122,6 +123,13 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func removeAll(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             DownloadCenter.shared.removeAll()
+            call.resolve(self.library())
+        }
+    }
+
+    @objc func retryFailed(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            DownloadCenter.shared.retryFailed()
             call.resolve(self.library())
         }
     }

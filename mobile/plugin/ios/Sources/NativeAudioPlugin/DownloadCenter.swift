@@ -103,12 +103,22 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             store = DownloadStore(parent: parent, owner: owner)
             UserDefaults.standard.set(owner, forKey: Self.ownerKey)
         }
+        if (store?.retryFailed(only: .auth) ?? 0) > 0 {
+            onChange?()
+        }
         resume()
     }
 
     func keep(_ collection: DownloadCollection, songs: [DownloadSong], appending: Bool) {
         retries = [:] // asked for again, by hand
         store?.keep(collection, songs: songs, appending: appending)
+        resume()
+        onChange?()
+    }
+
+    func retryFailed() {
+        retries = [:]
+        store?.retryFailed()
         resume()
         onChange?()
     }
@@ -224,7 +234,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                     NotificationCenter.default.post(name: Self.filesChanged, object: nil)
                 } else if (status >= 500 || status == 429), retries[job, default: 0] < Self.serverRetries {
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
-                } else if status != 401 { // signed out: it stays waiting until the account is back
+                } else if status == 401 {
+                    store.failed(song: id, from: url, because: .auth)
+                } else {
                     store.failed(song: id, from: url, because: status == 403 || status == 404 ? .gone : .server)
                 }
             case .art(_, let cover):

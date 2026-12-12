@@ -98,6 +98,13 @@ public final class DownloadStore {
         save()
     }
 
+    @discardableResult
+    public func retryFailed(only reason: DownloadSong.Failure? = nil) -> Int {
+        let count = manifest.retryFailed(only: reason)
+        if count > 0 { save() }
+        return count
+    }
+
     public func removeAll() {
         manifest = DownloadManifest()
         try? FileManager.default.removeItem(at: root)

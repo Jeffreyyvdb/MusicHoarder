@@ -29,6 +29,7 @@
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
+  import { formatBytesShort } from '#lib/formatters.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
@@ -166,8 +167,17 @@
 
   async function changeDownload(change: 'keep' | 'remove') {
     try {
-      if (change === 'keep') await downloadsStore.keepSong(song);
-      else await downloadsStore.removeSong(song.id);
+      if (change === 'keep') {
+        await downloadsStore.keepSong(song);
+        const waitsForWifi = downloadsStore.library.waitsForWifi;
+        toast(waitsForWifi ? `Queued ${title}` : `Downloading ${title}`, {
+          description: waitsForWifi
+            ? 'Waiting for Wi-Fi to download.'
+            : `${formatBytesShort(downloadsStore.sizeOf([song]))}, over Wi-Fi only.`
+        });
+      } else {
+        await downloadsStore.removeSong(song.id);
+      }
     } catch {
       toast.error('Couldn’t change your downloads');
     }

@@ -33,7 +33,7 @@ export interface DownloadCollection {
 }
 
 export type DownloadState = 'waiting' | 'ready' | 'failed';
-const FAILURES = ['space', 'gone', 'server', 'network'] as const;
+const FAILURES = ['space', 'auth', 'gone', 'server', 'network'] as const;
 export type DownloadFailure = (typeof FAILURES)[number];
 
 export interface DownloadLibrary {

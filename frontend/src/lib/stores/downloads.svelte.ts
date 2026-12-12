@@ -138,6 +138,8 @@ export const downloadsStore = {
   /** Takes the song out of every list it was downloaded with. */
   removeSong: (songId: number) => ask('removeSong', { id: songId }),
   removeAll: () => ask('removeAll'),
+  /** Moves every failed song back to waiting so the device fetches them again. */
+  retryFailed: () => ask('retryFailed'),
 
   /** The account left this phone, and its music with it. */
   async forget(): Promise<void> {
