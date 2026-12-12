@@ -10,49 +10,152 @@ public static class SkipStatsCalculator
         if (skips.Count == 0)
             return SkipStats.None;
 
-        var playsBySong = plays.GroupBy(p => p.SongId).ToDictionary(g => g.Key, g => g.Count());
-        var playsByArtist = plays
-            .SelectMany(p => ListeningStatsCalculator.ArtistsOf(p.Artist))
-            .GroupBy(a => a, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        var artistCache = new ArtistCreditCache();
+        var playsBySong = new Dictionary<int, int>();
+        var playsByArtist = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in plays)
+        {
+            playsBySong[p.SongId] = playsBySong.GetValueOrDefault(p.SongId) + 1;
+            foreach (var artist in artistCache.GetArtists(p.Artist))
+                playsByArtist[artist] = playsByArtist.GetValueOrDefault(artist) + 1;
+        }
 
-        var topTracks = skips
+        var topSongGroups = skips
             .GroupBy(s => s.SongId)
             .Select(g => (Group: g, Latest: g.MaxBy(s => s.SkippedAtUtc)!))
             .OrderByDescending(x => x.Group.Count())
             .ThenByDescending(x => x.Latest.SkippedAtUtc)
             .ThenBy(x => x.Group.Key)
             .Take(TopTracksLimit)
-            .Select(x => new SkipTrack(
-                x.Group.Key, x.Latest.Title, x.Latest.Artist, x.Latest.Album,
-                x.Group.Count(),
-                playsBySong.GetValueOrDefault(x.Group.Key),
-                Median(x.Group.Where(s => s.PositionSeconds is not null).Select(s => s.PositionSeconds!.Value))))
             .ToList();
 
-        var topArtists = skips
-            .SelectMany(s => ListeningStatsCalculator.ArtistsOf(s.Artist).Select(a => (Artist: a, Skip: s)))
-            .GroupBy(x => x.Artist, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Group: g, Latest: g.Max(x => x.Skip.SkippedAtUtc)))
-            .OrderByDescending(x => x.Group.Count())
-            .ThenByDescending(x => x.Latest)
-            .ThenBy(x => x.Group.Key, StringComparer.OrdinalIgnoreCase)
-            .Take(TopArtistsLimit)
-            .Select(x => new SkipArtist(
-                ListeningStatsCalculator.MostCommon(x.Group.Select(g => g.Artist)),
-                x.Group.Count(),
-                playsByArtist.GetValueOrDefault(x.Group.Key)))
+        var topSongs = topSongGroups
+            .Select(x => new TopSkippedSongRollup(x.Group.Key, x.Group.Count(), x.Latest.SkippedAtUtc))
             .ToList();
 
-        return new SkipStats(skips.Count, topTracks, topArtists);
+        var topSongPositions = topSongGroups
+            .SelectMany(x => x.Group
+                .Where(s => s.PositionSeconds is not null)
+                .Select(s => new SkipPositionRow(x.Group.Key, s.PositionSeconds!.Value)))
+            .ToList();
+
+        var topSongMeta = topSongGroups.ToDictionary(
+            x => x.Group.Key,
+            x => new TrackMetadataSnapshot(x.Group.Key, x.Latest.Title, x.Latest.Artist, x.Latest.Album));
+
+        var artistRollups = skips
+            .Where(s => s.Artist is not null)
+            .GroupBy(s => s.Artist!, StringComparer.Ordinal)
+            .Select(g => new SkipArtistRollup(g.Key, g.Count(), g.Max(s => s.SkippedAtUtc)))
+            .ToList();
+
+        return ComputeFromRollups(
+            skips.Count,
+            topSongs,
+            topSongPositions,
+            topSongMeta,
+            artistRollups,
+            playsBySong,
+            playsByArtist,
+            artistCache);
     }
 
-    private static double? Median(IEnumerable<double> values)
+    internal static SkipStats ComputeFromRollups(
+        int totalSkips,
+        IReadOnlyList<TopSkippedSongRollup> topSongs,
+        IReadOnlyList<SkipPositionRow> topSongPositions,
+        IReadOnlyDictionary<int, TrackMetadataSnapshot> topSongMetadata,
+        IReadOnlyList<SkipArtistRollup> artistRollups,
+        IReadOnlyDictionary<int, int> playsBySong,
+        IReadOnlyDictionary<string, int> playsByArtist,
+        ArtistCreditCache artistCache)
     {
-        var sorted = values.Order().ToList();
-        if (sorted.Count == 0)
+        if (totalSkips == 0)
+            return SkipStats.None;
+
+        var positionsBySong = new Dictionary<int, List<double>>();
+        foreach (var row in topSongPositions)
+        {
+            if (!positionsBySong.TryGetValue(row.SongId, out var list))
+            {
+                list = [];
+                positionsBySong[row.SongId] = list;
+            }
+
+            list.Add(row.PositionSeconds);
+        }
+
+        var topTracks = topSongs
+            .Select(s =>
+            {
+                var meta = topSongMetadata.TryGetValue(s.SongId, out var snapshot)
+                    ? snapshot
+                    : new TrackMetadataSnapshot(s.SongId, string.Empty, null, null);
+                var median = positionsBySong.TryGetValue(s.SongId, out var positions)
+                    ? Median(positions)
+                    : null;
+                return new SkipTrack(
+                    s.SongId,
+                    meta.Title,
+                    meta.Artist,
+                    meta.Album,
+                    s.Skips,
+                    playsBySong.GetValueOrDefault(s.SongId),
+                    median);
+            })
+            .ToList();
+
+        var artists = new Dictionary<string, SkipArtistAccumulator>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rollup in artistRollups)
+        {
+            foreach (var artist in artistCache.GetArtists(rollup.Artist))
+            {
+                if (!artists.TryGetValue(artist, out var acc))
+                {
+                    acc = new SkipArtistAccumulator(artist);
+                    artists[artist] = acc;
+                }
+
+                acc.Add(artist, rollup.Skips, rollup.LatestSkippedAtUtc);
+            }
+        }
+
+        var topArtists = artists.Values
+            .OrderByDescending(a => a.Skips)
+            .ThenByDescending(a => a.Latest)
+            .ThenBy(a => a.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(TopArtistsLimit)
+            .Select(a => new SkipArtist(
+                ListeningStatsCalculator.MostCommonWeighted(a.Spellings),
+                a.Skips,
+                playsByArtist.GetValueOrDefault(a.Key)))
+            .ToList();
+
+        return new SkipStats(totalSkips, topTracks, topArtists);
+    }
+
+    private static double? Median(List<double> values)
+    {
+        if (values.Count == 0)
             return null;
-        var mid = sorted.Count / 2;
-        return sorted.Count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+        values.Sort();
+        var mid = values.Count / 2;
+        return values.Count % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+    }
+
+    private sealed class SkipArtistAccumulator(string key)
+    {
+        public string Key { get; } = key;
+        public int Skips { get; private set; }
+        public DateTime Latest { get; private set; } = DateTime.MinValue;
+        public Dictionary<string, int> Spellings { get; } = new(StringComparer.Ordinal);
+
+        public void Add(string spelling, int skips, DateTime latest)
+        {
+            Skips += skips;
+            if (latest > Latest)
+                Latest = latest;
+            Spellings[spelling] = Spellings.GetValueOrDefault(spelling) + skips;
+        }
     }
 }
