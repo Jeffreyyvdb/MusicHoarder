@@ -591,6 +591,7 @@
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content
+          detached
           side="top"
           align="center"
           sideOffset={8}

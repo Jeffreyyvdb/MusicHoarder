@@ -73,11 +73,12 @@
       class={cn(
         'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 bg-popover text-popover-foreground data-[side=inline-start]:slide-in-from-right-2 data-[side=inline-end]:slide-in-from-left-2 z-50 w-(--bits-dropdown-menu-anchor-width) min-w-32 origin-(--bits-floating-transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl p-1 shadow-[0_10px_40px_rgb(0_0_0/0.18)] ring-1 duration-100 focus-visible:outline-hidden data-closed:overflow-hidden pointer-coarse:min-w-60',
         glass?.on &&
-          'rounded-2xl data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
+          'rounded-3xl p-1.5 ring-0 data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
         className
       )}
       {children}
       {...restProps}
+      data-glass-keep-shadow={glass?.on ? '' : undefined}
       {@attach glassSubMenu(glass)}
     />
   </DropdownMenuPortal>

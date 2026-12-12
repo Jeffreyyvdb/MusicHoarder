@@ -10,15 +10,21 @@
  * plain MusicHoarder field, which is what it is before its first glass frame anyway.
  *
  * The library's `glassField` draws it (GlassInput's optics and its focus and invalid rings, from the
- * same `--ring` and `--destructive` the plain field uses). The rules below are for GlassField.svelte's
- * wrapper round a bare control only.
+ * same `--ring` and `--destructive` the plain field uses).
  */
 import type { Attachment } from 'svelte/attachments';
 import { glassActive } from './glass-mode.svelte.ts';
 import { withEngine } from './glass.svelte.ts';
 
-/** A disabled bare control fades as the plain field does: on the wrapper, which holds the glass. */
-const WRAPPER_CSS = `
+/**
+ * A disabled bare control fades as the plain field does: on the wrapper, which holds the glass. And
+ * the library rings the glass body on focus, so the plain field's own outline would be a second ring
+ * round (or, in a group, across) it: it goes clear rather than away, so forced colours still show it. A focused field that is also invalid keeps its red inside
+ * the focus ring, as the plain one does.
+ */
+const FIELD_CSS = `
+:is([data-glass-field][data-glass-ready],[data-glass-field][data-glass-ready]>:is(input,textarea)){outline-color:transparent!important}
+[data-glass-field][data-glass-ready]:has([aria-invalid=true]):has(:is(input,textarea):focus-visible)::after{box-shadow:0 0 0 1.5px var(--destructive),0 0 0 3.5px var(--ring)}
 [data-slot=glass-field]:has(>:is(input,textarea):disabled){opacity:.5}
 [data-slot=glass-field]:has(>:is(input,textarea):disabled)>:is(input,textarea){opacity:1!important}
 `;
@@ -37,7 +43,7 @@ export function glassField(): Attachment<HTMLElement> {
   return (host) => {
     if (!glassActive()) return;
     return withEngine(({ glassField: field, GLASS_FIELD, injectGlassCss }) => {
-      injectGlassCss('mh-glass-field', WRAPPER_CSS);
+      injectGlassCss('mh-glass-field', FIELD_CSS);
       return field({
         options: { ...GLASS_FIELD, optics: { ...GLASS_FIELD.optics, ...SHADOW } }
       })(host);

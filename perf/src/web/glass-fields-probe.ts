@@ -169,6 +169,19 @@ const glassState = (page: Page, name: string) =>
 const ring = (page: Page, name: string) =>
   page.evaluate((n) => getComputedStyle(window.__fieldsProbe.host(n)!, '::after').boxShadow, name);
 
+/** The colour of the app's own focus outline on a field's control and on its body, '' where none shows. */
+const outlines = (page: Page, name: string) =>
+  page.evaluate((n) => {
+    const [control = '', body = ''] = [
+      document.querySelector(`[data-probe=${n}]`)!,
+      window.__fieldsProbe.host(n)!
+    ].map((el) => {
+      const { outlineStyle, outlineColor } = getComputedStyle(el);
+      return outlineStyle === 'none' || outlineColor === 'rgba(0, 0, 0, 0)' ? '' : outlineColor;
+    });
+    return { control, body };
+  }, name);
+
 const allReady = (page: Page) =>
   until(
     page,
@@ -313,6 +326,12 @@ const allReady = (page: Page) =>
     `${run} (d): the focus ring shows on the glass (pseudo-element ring from --ring)`,
     focusRing !== 'none' && focusRing.includes('0px 0px 0px'),
     focusRing
+  );
+  const twice = await outlines(page, 'plain');
+  check(
+    `${run} (d): the glass ring is the only ring (the field's own outline is clear)`,
+    twice.control === '' && twice.body === '',
+    JSON.stringify(twice)
   );
   await shot(page, run, 'd-focus');
   await page.focus(probeSel('typed'));
@@ -558,19 +577,16 @@ const allReady = (page: Page) =>
     })
   );
   await page.focus(probeSel('plain'));
-  const own = await page.evaluate(
-    () => getComputedStyle(document.querySelector('[data-probe=plain]')!).boxShadow
-  );
+  const own = await outlines(page, 'plain');
   check(
     `${run} (k): focus shows the field's own ring, and no pseudo-element ring is added`,
-    own !== 'none' && (await ring(page, 'plain')) === 'none',
-    own
+    own.control !== '' && (await ring(page, 'plain')) === 'none',
+    JSON.stringify(own)
   );
   await page.focus(probeSel('group-input'));
   check(
     `${run} (k): a focused group keeps its own ring`,
-    (await page.evaluate(() => getComputedStyle(window.__fieldsProbe.host('group')!).boxShadow)) !==
-      'none' && (await ring(page, 'group')) === 'none'
+    (await outlines(page, 'group-input')).body !== '' && (await ring(page, 'group')) === 'none'
   );
   await page.click(probeSel('search'));
   await page.keyboard.type('x');
