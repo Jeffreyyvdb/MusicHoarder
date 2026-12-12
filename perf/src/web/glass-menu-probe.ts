@@ -83,7 +83,7 @@ async function open(
         const pixels = canvas
           .getContext('2d')
           ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 3; pixels && i < pixels.length; i += 4) if (pixels[i]) return true;
+        for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
         return false;
       },
       shown: (el) => !!el && parseFloat(getComputedStyle(el).opacity) > 0.98,
@@ -325,7 +325,7 @@ const triggerGlass = (page: Page, sel: string) =>
         background: getComputedStyle(el).backgroundColor,
         attrs: el
           .getAttributeNames()
-          .filter((a) => a.startsWith('data-glass'))
+          .filter((name) => name.startsWith('data-glass'))
           .join(' ')
       };
     },
@@ -433,7 +433,7 @@ const triggerGlass = (page: Page, sel: string) =>
   );
   await page.click(TI);
   await arrived(page, content('icon'));
-  const out = await until(
+  const shown = await until(
     page,
     (s) => {
       const canvas = document.querySelector(`${s} > canvas`);
@@ -443,7 +443,7 @@ const triggerGlass = (page: Page, sel: string) =>
   );
   check(
     `${run} (2): while its menu is out, its glass shows and carries the list`,
-    out,
+    shown,
     JSON.stringify(await bare(TI))
   );
   await shot(page, run, '2-icon-open');
@@ -541,7 +541,7 @@ async function detached(page: Page, run: Run): Promise<void> {
       document
         .querySelector(s)
         ?.getAttributeNames()
-        .filter((a) => a.startsWith('data-glass')),
+        .filter((name) => name.startsWith('data-glass')),
     D
   );
   check(

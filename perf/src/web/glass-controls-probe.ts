@@ -503,8 +503,8 @@ if (process.env.GLASS_PROBE_BASELINE) {
     const settled = await until(
       page,
       (s) => {
-        const [sel = '', n = ''] = s.split('|');
-        const root = document.querySelector(sel) as HTMLElement;
+        const [group = '', n = ''] = s.split('|');
+        const root = document.querySelector(group) as HTMLElement;
         const option = [...root.querySelectorAll('[role=radio]')].find((o) =>
           o.textContent?.includes(n)
         );

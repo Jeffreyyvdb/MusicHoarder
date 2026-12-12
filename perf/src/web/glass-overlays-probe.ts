@@ -105,7 +105,7 @@ async function open(
         const pixels = canvas
           .getContext('2d')
           ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 3; pixels && i < pixels.length; i += 4) if (pixels[i]) return true;
+        for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
         return false;
       },
       shown: (el) => !!el && parseFloat(getComputedStyle(el).opacity) > 0.98,
@@ -282,18 +282,19 @@ const markup = (page: Page, sel: string) =>
     return `${overlay}\n${el.outerHTML}`.replaceAll('><', '>\n<');
   }, sel);
 
+const strip = (text: string) =>
+  withoutComments(text)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+
 function compare(name: string, html: string): void {
   writeFileSync(join(out, `off-${name}.html`), `${html}\n`);
   if (!baseline) return;
   const file = join(baseline, `off-${name}.html`);
   if (!existsSync(file))
     return check(`off (f): ${name} markup matches the baseline`, false, `no ${file}`);
-  const strip = (text: string) =>
-    withoutComments(text)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .join('\n');
   const was = readFileSync(file, 'utf8');
   const same = strip(was) === strip(html);
   let at = '';
@@ -590,6 +591,17 @@ async function panes(page: Page, run: Run): Promise<void> {
   await page.setViewportSize(DESKTOP);
 }
 
+/** A straight finger path from `y0` to `y1` in `n` steps. */
+const line = (
+  x: number,
+  y0: number,
+  y1: number,
+  n = 12
+): [[number, number], ...[number, number][]] => [
+  [x, y0],
+  ...Array.from({ length: n }, (_, i): [number, number] => [x, y0 + ((y1 - y0) * (i + 1)) / n])
+];
+
 /** A bottom sheet on a phone: it slides up as glass, its list scrolls under a finger, a drag down dismisses it. */
 async function sheetOnPhone(run: Run): Promise<void> {
   const { page, errors, done } = await open(run, true);
@@ -606,18 +618,18 @@ async function sheetOnPhone(run: Run): Promise<void> {
     }
   );
   info(`${run}: the sheet slides up on a phone: ${opening}`);
-  const s = await pane(page, S);
+  const glass = await pane(page, S);
   if (run === 'on')
     check(
       `${run} (d): the sheet is glass on a phone (painted, left out of the picture, the dim too)`,
-      ready && s.canvases === 1 && s.skip && s.dimSkipped === true,
-      JSON.stringify(s)
+      ready && glass.canvases === 1 && glass.skip && glass.dimSkipped === true,
+      JSON.stringify(glass)
     );
   if (run === 'no-webgl2')
     check(
       `${run} (d): the sheet keeps its own look`,
-      !s.ready && s.fill !== 'rgba(0, 0, 0, 0)',
-      JSON.stringify(s)
+      !glass.ready && glass.fill !== 'rgba(0, 0, 0, 0)',
+      JSON.stringify(glass)
     );
   await shot(page, run, 'd-sheet-phone');
 
@@ -636,15 +648,6 @@ async function sheetOnPhone(run: Run): Promise<void> {
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
-  const line = (
-    x: number,
-    y0: number,
-    y1: number,
-    n = 12
-  ): [[number, number], ...[number, number][]] => [
-    [x, y0],
-    ...Array.from({ length: n }, (_, i): [number, number] => [x, y0 + ((y1 - y0) * (i + 1)) / n])
-  ];
   const viewport = `${S} [data-slot=scroll-area-viewport]`;
   const box = await page.evaluate((v) => {
     const r = document.querySelector(v)!.getBoundingClientRect();

@@ -103,7 +103,7 @@ async function open(
         const pixels = canvas
           .getContext('2d')
           ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let i = 3; pixels && i < pixels.length; i += 4) if (pixels[i]) return true;
+        for (let i = 3; i < (pixels?.length ?? 0); i += 4) if (pixels?.[i]) return true;
         return false;
       },
       host: (name) => {
@@ -136,6 +136,9 @@ const until = (
     .waitForFunction(fn, arg, { timeout })
     .then(() => true)
     .catch(() => false);
+
+/** Markup without Svelte's comment anchors or its line breaks, to compare two builds. */
+const strip = (html: string) => withoutComments(html).replace(/\s+/g, ' ').trim();
 
 const shot = (page: Page, run: Run, name: string) =>
   page.screenshot({ path: join(out, `${run}-${name}.png`) });
@@ -511,7 +514,6 @@ const allReady = (page: Page) =>
   );
   writeFileSync(join(out, 'off.html'), html);
   if (baseline && existsSync(baseline)) {
-    const strip = (s: string) => withoutComments(s).replace(/\s+/g, ' ').trim();
     const same = strip(html) === strip(readFileSync(baseline, 'utf8'));
     check(
       `${run} (j): the markup equals the baseline captured before the theme (comment anchors aside)`,
