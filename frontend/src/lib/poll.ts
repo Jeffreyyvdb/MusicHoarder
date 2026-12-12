@@ -16,6 +16,13 @@
 export interface PollOptions {
   /** Call `fn` once right away, whether or not the page is visible (a first load). */
   immediate?: boolean;
+  /**
+   * Minimum milliseconds since the last run before a visibility-return catch-up fires immediately.
+   * Defaults to `0` (always catch up on visibility return).
+   */
+  visibilityCooldownMs?: number;
+  /** Optional timestamp (ms since epoch) of the most recent run before this poll started. */
+  lastRunAt?: number | null;
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -29,16 +36,22 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 export function poll(
   fn: () => unknown,
   intervalMs: number,
-  { immediate = false }: PollOptions = {}
+  {
+    immediate = false,
+    visibilityCooldownMs = 0,
+    lastRunAt: initialLastRunAt = null
+  }: PollOptions = {}
 ): () => void {
   if (typeof document === 'undefined') return () => {};
 
   let timer: ReturnType<typeof setInterval> | null = null;
   let stopped = false;
   let inFlight = false;
+  let lastRunAt: number | null = initialLastRunAt;
 
   const run = () => {
     if (stopped || inFlight) return;
+    lastRunAt = Date.now();
     inFlight = true;
     let isAsync = false;
     try {
@@ -68,9 +81,15 @@ export function poll(
     if (document.visibilityState === 'hidden') {
       pause();
     } else if (timer === null) {
-      // Back in view: catch up now rather than up to a whole interval late.
+      // Back in view: resume the timer, and catch up now unless still inside the cooldown window.
       start();
-      run();
+      if (
+        visibilityCooldownMs <= 0 ||
+        lastRunAt === null ||
+        Date.now() - lastRunAt >= visibilityCooldownMs
+      ) {
+        run();
+      }
     }
   };
 

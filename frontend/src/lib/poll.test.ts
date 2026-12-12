@@ -273,4 +273,46 @@ describe('poll', () => {
     expect(maxConcurrent).toBe(1);
     stop();
   });
+
+  it('skips visibility-return catch-up inside visibilityCooldownMs and catches up once elapsed', () => {
+    const fn = vi.fn();
+    const stop = poll(fn, 30_000, { immediate: true, visibilityCooldownMs: 30_000 });
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    // Rapid tab switches within 30s do not trigger extra calls.
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(2_000);
+      setVisibility('hidden');
+      setVisibility('visible');
+    }
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    // Staying hidden past the 30s cooldown triggers a catch-up immediately on return.
+    setVisibility('hidden');
+    vi.advanceTimersByTime(30_000);
+    setVisibility('visible');
+    expect(fn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('honors initial lastRunAt when restarting a poll with visibilityCooldownMs', () => {
+    const fn = vi.fn();
+    const now = Date.now();
+    const stop = poll(fn, 60_000, {
+      immediate: false,
+      visibilityCooldownMs: 60_000,
+      lastRunAt: now
+    });
+
+    vi.advanceTimersByTime(5_000);
+    setVisibility('hidden');
+    setVisibility('visible');
+    expect(fn).not.toHaveBeenCalled();
+
+    setVisibility('hidden');
+    vi.advanceTimersByTime(55_000);
+    setVisibility('visible');
+    expect(fn).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });
