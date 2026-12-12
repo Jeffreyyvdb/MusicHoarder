@@ -1278,6 +1278,60 @@ export function buildArtistGroups(
   return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** Lightweight artist summary used by the command palette (skips album sets, sizes, and covers). */
+export interface PaletteArtistSummary {
+  /** URL param value: first-seen artist name, matching {@link buildArtistGroups}. */
+  key: string;
+  /** Display text. */
+  label: string;
+  trackCount: number;
+}
+
+const artistLabelCollator = new Intl.Collator();
+
+/**
+ * Accumulate `songs[start..end)` into an artist-summary map keyed by lowercased label.
+ * Used by both {@link buildPaletteArtistSummaries} and idle-slice pre-warming in the command palette.
+ */
+export function accumulatePaletteArtistSummaries(
+  songs: readonly ApiSong[],
+  map: Map<string, PaletteArtistSummary>,
+  start = 0,
+  end = songs.length
+): void {
+  const limit = Math.min(end, songs.length);
+  for (let i = start; i < limit; i++) {
+    for (const label of discreteArtistsForSong(songs[i])) {
+      const key = label.toLowerCase();
+      let entry = map.get(key);
+      if (!entry) {
+        entry = { key: label, label, trackCount: 0 };
+        map.set(key, entry);
+      }
+      entry.trackCount += 1;
+    }
+  }
+}
+
+/** Finalize and sort an accumulated artist-summary map using the shared {@link Intl.Collator}. */
+export function finalizePaletteArtistSummaries(
+  map: Map<string, PaletteArtistSummary>
+): PaletteArtistSummary[] {
+  return Array.from(map.values()).sort((a, b) => artistLabelCollator.compare(a.label, b.label));
+}
+
+/**
+ * Lightweight artist summary builder for the command palette. Returns `{ key, label, trackCount }`
+ * for each credited artist ({@link discreteArtistsForSong}) in the same alphabetical tie-breaking
+ * order as {@link buildArtistGroups}, without computing album keys, album sets, byte sizes,
+ * durations, or cover URLs.
+ */
+export function buildPaletteArtistSummaries(songs: readonly ApiSong[]): PaletteArtistSummary[] {
+  const map = new Map<string, PaletteArtistSummary>();
+  accumulatePaletteArtistSummaries(songs, map);
+  return finalizePaletteArtistSummaries(map);
+}
+
 export async function fetchStats(): Promise<ApiStats> {
   return requestJson<ApiStats>('/stats');
 }
