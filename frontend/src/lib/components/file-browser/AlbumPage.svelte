@@ -83,6 +83,8 @@
 </script>
 
 <script lang="ts">
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { albumGradeAnnouncement, albumProviderMatchAnnouncement } from '#lib/announcements.ts';
   import {
     ChevronRight,
     CircleCheck,
@@ -221,9 +223,16 @@
   let loadingDetail = $state(false);
   // Bumped by the Album info sheet's "Try again" row to re-run the detail effect after a failure.
   let detailRetry = $state(0);
+  // Set only when the user explicitly retries provider matching so background navigation loads stay quiet.
+  let announceDetailResult = false;
 
   function retryDetail() {
     if (loadingDetail) return;
+    announceDetailResult = true;
+    liveAnnouncer.announce('Checking provider matches…', {
+      politeness: 'polite',
+      channel: 'album-provider-match'
+    });
     detailRetry += 1;
   }
   // When true, collapse the tracklist to just the songs the user owns, hiding the greyed-out
@@ -275,6 +284,8 @@
   $effect(() => {
     const key = detailKey;
     void detailRetry;
+    const shouldAnnounce = announceDetailResult;
+    announceDetailResult = false;
     tracklist = null;
     linkStatus = 'pending';
     albumGrade = null;
@@ -295,11 +306,23 @@
         tracklist = d.tracklist;
         linkStatus = d.status;
         albumGrade = d.grade;
+        if (shouldAnnounce) {
+          liveAnnouncer.announce(albumProviderMatchAnnouncement(d.status), {
+            politeness: 'polite',
+            channel: 'album-provider-match'
+          });
+        }
       },
       onError: () => {
         // Keep the owned-only fallback and unset grade, but exit the pending state so the UI stops
         // pulsing and offers a retry in the Album info sheet.
         linkStatus = 'error';
+        if (shouldAnnounce) {
+          liveAnnouncer.announce(albumProviderMatchAnnouncement('error'), {
+            politeness: 'assertive',
+            channel: 'album-provider-match'
+          });
+        }
       },
       onFinally: () => {
         loadingDetail = false;
@@ -374,6 +397,13 @@
   async function gradeNow() {
     if (!album || grading) return;
     grading = true;
+    liveAnnouncer.announce(
+      albumGrade?.graded ? 'Re-grading album match…' : 'Grading album match…',
+      {
+        politeness: 'polite',
+        channel: 'album-grade'
+      }
+    );
     try {
       const r = await gradeAlbum(album.artist, album.title);
       albumGrade = {
@@ -384,9 +414,17 @@
         issues: r.issues,
         gradedAtUtc: r.gradedAtUtc ?? undefined
       };
+      liveAnnouncer.announce(albumGradeAnnouncement(albumGrade), {
+        politeness: 'polite',
+        channel: 'album-grade'
+      });
     } catch {
       // grading endpoint returns 503 when unconfigured/disabled — leave the prior grade as-is.
       toast.error('Could not grade this album');
+      liveAnnouncer.announce('Could not grade this album.', {
+        politeness: 'assertive',
+        channel: 'album-grade'
+      });
     } finally {
       grading = false;
     }

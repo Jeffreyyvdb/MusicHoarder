@@ -184,3 +184,45 @@ export function historySummaryAnnouncement(opts: {
   }
   return `${eventLabel}.`;
 }
+
+export function albumProviderMatchAnnouncement(
+  status: 'linked' | 'localOnly' | 'pending' | 'error'
+): string {
+  switch (status) {
+    case 'linked':
+      return 'Album linked to providers.';
+    case 'localOnly':
+      return 'No provider match found. Album is local only.';
+    case 'error':
+      return 'Could not check provider matches.';
+    case 'pending':
+      return 'Still checking provider matches.';
+  }
+}
+
+export function albumGradeAnnouncement(grade: {
+  graded?: boolean;
+  verdict?: string | null;
+  score?: number | null;
+}): string {
+  if (grade.graded && grade.verdict) {
+    return grade.score != null
+      ? `Graded ${grade.verdict}, score ${grade.score}.`
+      : `Graded ${grade.verdict}.`;
+  }
+  return 'Grading complete.';
+}
+
+export function peoplePickerStatusAnnouncement(
+  query: string,
+  shown: number,
+  total: number
+): string {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    if (total <= 0) return '';
+    return `Showing all ${total.toLocaleString()} ${total === 1 ? 'person' : 'people'}.`;
+  }
+  if (shown === 0) return `No people match "${trimmed}".`;
+  return `${shown.toLocaleString()} ${shown === 1 ? 'person' : 'people'} matching "${trimmed}".`;
+}
