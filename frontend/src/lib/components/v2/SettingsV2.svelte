@@ -444,7 +444,7 @@
     >
       <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:49px]" viewportClass="overscroll-contain">
         <div class="border-separator bg-background-grouped sticky top-0 z-10 shrink-0 border-b">
-          <p class="text-body flex h-12 items-center px-4 leading-[22px] font-semibold lg:px-5">
+          <p class="text-body flex min-h-12 items-center px-4 py-2 font-semibold lg:px-5">
             Settings
           </p>
         </div>

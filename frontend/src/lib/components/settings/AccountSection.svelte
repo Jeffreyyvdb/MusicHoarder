@@ -15,6 +15,7 @@
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
+  import { fetchAndCachePasskeys } from '#lib/components/settings/section-cache-loaders.ts';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import {
     defaultPasskeyName,
@@ -232,7 +233,11 @@
 
   let platform = $state<PasskeyPlatform>('other');
   let passkeys = $state<PasskeyView[]>(untrack(() => settingsState.account.passkeys));
+  let passkeysLoaded = $state(untrack(() => settingsState.account.passkeysLoaded));
+  let passkeysFailed = $state(untrack(() => settingsState.account.passkeysFailed));
   let passkeysLoading = $state(false);
+  // Not reactive on purpose: it only guards against a second request while one is in flight.
+  let passkeysInFlight = false;
   let isAddingPasskey = $state(false);
   let passkeyError = $state<string | null>(null);
   // The passkey whose Remove confirm is open: one confirm per row, so the rows share this id.
@@ -245,30 +250,35 @@
     platform = passkeyPlatform(navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0);
   });
 
-  $effect(() => {
-    if (!canUsePasskeys || settingsState.account.passkeysLoaded) return;
-    let cancelled = false;
+  function loadPasskeys() {
+    if (passkeysInFlight) return;
+    passkeysInFlight = true;
+    passkeysLoading = true;
     void (async () => {
-      passkeysLoading = true;
       try {
-        const list = await listPasskeys();
-        if (!cancelled) {
-          passkeys = list;
-          settingsState.account.passkeys = list;
-          settingsState.account.passkeysLoaded = true;
+        const ok = await fetchAndCachePasskeys(settingsState.account, listPasskeys);
+        if (ok) {
+          passkeys = settingsState.account.passkeys;
+          passkeysLoaded = true;
+          passkeysFailed = false;
+          // Opening the list is when a password manager can catch up with passkeys removed
+          // elsewhere (another browser, the phone).
+          void syncPasskeysWithPasswordManager();
+        } else {
+          passkeysFailed = settingsState.account.passkeysFailed;
         }
-        // Opening the list is when a password manager can catch up with passkeys removed
-        // elsewhere (another browser, the phone).
-        if (!cancelled) void syncPasskeysWithPasswordManager();
-      } catch {
-        // non-fatal; the section just shows none
       } finally {
-        if (!cancelled) passkeysLoading = false;
+        passkeysLoading = false;
+        passkeysInFlight = false;
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+  }
+
+  // Fetched lazily when the Account section mounts — and again after "Try again",
+  // which only clears the failure so this is the one place a fetch starts.
+  $effect(() => {
+    if (!canUsePasskeys || passkeysLoaded || passkeysFailed) return;
+    loadPasskeys();
   });
 
   async function handleAddPasskey() {
@@ -531,7 +541,18 @@
             : 'This browser doesn’t support passkeys'}
         />
       {:else}
-        {#if passkeysLoading}
+        {#if passkeysFailed}
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn’t load your passkeys"
+            retryLabel="Try again"
+            onRetry={() => {
+              passkeysFailed = false;
+              settingsState.account.passkeysFailed = false;
+            }}
+          />
+        {:else if passkeysLoading || !passkeysLoaded}
           <GroupedList.Row label="Loading passkeys…">
             {#snippet trailing()}
               <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />

@@ -54,21 +54,34 @@ describe('the shared now-playing equalizer in app.css', () => {
     expect(keyframes).toMatch(/scaleY\(/);
   });
 
-  it('scales the bars from their foot, and only while it plays', () => {
+  it('scales the bars from their foot for at most 5s and settles into a staggered playing pose', () => {
     const playing = blockAfter(css, '.mh-eq.is-playing >');
     expect(playing).toMatch(/animation:\s*mh-eq\b/);
+    expect(playing).not.toContain('infinite');
     expect(playing).toMatch(/transform-origin:\s*bottom/);
+
+    const match = playing.match(/animation:\s*mh-eq\s+([\d.]+)s\s+ease-in-out\s+(\d+)/);
+    expect(
+      match,
+      '.mh-eq.is-playing > i should have a finite duration and iteration count'
+    ).not.toBeNull();
+    const totalSeconds = Number(match![1]) * Number(match![2]);
+    expect(totalSeconds).toBeGreaterThan(0);
+    expect(totalSeconds).toBeLessThanOrEqual(5);
+
+    const barScales = [1, 2, 3].map((n) => {
+      const barBlock = blockAfter(css, `.mh-eq.is-playing > i:nth-child(${n})`);
+      const scaleMatch = barBlock.match(/transform:\s*scaleY\(([\d.]+)\)/);
+      expect(scaleMatch, `bar ${n} should define a static scaleY playing pose`).not.toBeNull();
+      return Number(scaleMatch![1]);
+    });
+    expect(new Set(barScales).size).toBeGreaterThan(1);
   });
 
-  it('holds still under Reduce Motion, in the pose it rests in', () => {
+  it('holds still under Reduce Motion in the staggered playing pose', () => {
     const reduced = blockAfter(css, '@media (prefers-reduced-motion: reduce)');
     const bars = blockAfter(reduced, '.mh-eq.is-playing >');
     expect(bars).toMatch(/animation:\s*none/);
-    // The resting height: a bar that stopped animating must not stay at the full height it has
-    // while a transform draws it shorter.
-    const resting = blockAfter(css, '.mh-eq >');
-    expect(bars).toContain(resting.match(/height:\s*[^;]+;/)?.[0]);
-    expect(bars).toMatch(/height:\s*35%/);
   });
 
   it.each(TRACK_COMPONENTS)('does not duplicate @keyframes mh-eq in %s', (file) => {

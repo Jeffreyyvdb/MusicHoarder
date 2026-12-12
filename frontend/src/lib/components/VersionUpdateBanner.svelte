@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { X } from '@lucide/svelte';
-  import { fetchLatestVersion, type LatestVersionInfo } from '#lib/api-client.ts';
   import { versionUpdateAnnouncement } from '#lib/announcements.ts';
+  import { createVersionUpdateController } from '#lib/components/version-update-controller.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // Shell banner policy: the AppShellV2 suppresses this notice while a
@@ -11,10 +11,23 @@
   type Props = { suppressed?: boolean };
   const { suppressed = false }: Props = $props();
 
-  let info = $state<LatestVersionInfo | null>(null);
   let dismissedVersion = $state<string | null>(null);
 
   const dismissKey = (version: string) => `mh:update-dismissed:${version}`;
+
+  const controller = createVersionUpdateController({
+    isSuppressed: () => suppressed,
+    onInfo: (next) => {
+      if (next?.latest) {
+        try {
+          dismissedVersion = localStorage.getItem(dismissKey(next.latest));
+        } catch {
+          dismissedVersion = null;
+        }
+      }
+    }
+  });
+  const info = $derived(controller.info);
 
   // Hidden unless the backend reports a strictly-newer release the user hasn't dismissed. A failed
   // fetch leaves `info` null → nothing shows (same graceful-degrade as the other banners).
@@ -34,21 +47,10 @@
     liveAnnouncer.announce(message, { politeness: 'polite', channel: 'banner-update' });
   });
 
-  async function refresh(): Promise<void> {
-    try {
-      const next = await fetchLatestVersion();
-      info = next;
-      if (next.latest) {
-        try {
-          dismissedVersion = localStorage.getItem(dismissKey(next.latest));
-        } catch {
-          dismissedVersion = null;
-        }
-      }
-    } catch {
-      info = null;
-    }
-  }
+  $effect(() => {
+    const isSuppressed = suppressed;
+    untrack(() => controller.onSuppressedChange(isSuppressed));
+  });
 
   function dismiss(): void {
     if (!info?.latest) return;
@@ -60,14 +62,7 @@
     }
   }
 
-  onMount(() => {
-    void refresh();
-    // The backend caches the GitHub result, so a re-check on tab focus is cheap and catches a release
-    // that landed while the tab sat in the background. No interval polling needed.
-    const onFocus = () => void refresh();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  });
+  onMount(() => controller.mount());
 </script>
 
 <!--

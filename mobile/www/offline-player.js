@@ -15,6 +15,10 @@ const RESTART_AFTER_S = 3;
  *   artwork?: string, cover?: string, duration?: number }} Song
  * @typedef {{ call(method: string, options?: object): Promise<any>,
  *   listen(event: string, handler: (data: any) => void): void }} Plugin
+ * @typedef {{ loadId: number, seq: number, index: number, status: string, position: number,
+ *   duration?: number, ended?: boolean, trail?: string[], upcoming?: string[] }} PlayerState
+ * @typedef {{ loadId: number, index: number }} PlaybackError
+ * @typedef {{ id: number, command: string, time?: number }} RemotePress
  */
 
 export class OfflinePlayer {
@@ -56,12 +60,15 @@ export class OfflinePlayer {
    * @param {Song[]} songs everything downloaded
    */
   async adopt(songs) {
-    const state = await this.#plugin.call('getState').catch(() => null);
+    const state = /** @type {PlayerState | null} */ (
+      await this.#plugin.call('getState').catch(() => null)
+    );
     if (!Array.isArray(state?.trail) || state.trail.length === 0 || this.current) return;
     const byUrl = new Map(songs.map((song) => [song.url, song]));
-    const current = byUrl.get(state.trail[state.index]);
+    const currentUrl = state.trail[state.index];
+    const current = currentUrl ? byUrl.get(currentUrl) : undefined;
     if (!current) return;
-    const after = (state.upcoming ?? []).map((url) => byUrl.get(url)).filter(Boolean);
+    const after = (state.upcoming ?? []).flatMap((url) => byUrl.get(url) ?? []);
     this.queue = [current, ...after];
     this.index = 0;
     this.#base = -state.index;
@@ -128,6 +135,7 @@ export class OfflinePlayer {
     this.#send('setCommands', { next: this.hasNext, previous: true });
   }
 
+  /** @param {PlayerState | null | undefined} state */
   #follow(state) {
     if (state?.loadId !== this.#loadId || state.seq < this.#seq || !this.current) return;
     const index = this.#base + state.index;
@@ -149,7 +157,10 @@ export class OfflinePlayer {
     this.#onchange();
   }
 
-  /** A file that will not play: on to the next one, until everything left has failed in a row. */
+  /**
+   * A file that will not play: on to the next one, until everything left has failed in a row.
+   * @param {PlaybackError | null | undefined} error
+   */
   #failed(error) {
     if (error?.loadId !== this.#loadId || this.#base + error.index !== this.index) return;
     this.#failures += 1;
@@ -162,7 +173,10 @@ export class OfflinePlayer {
     this.#onchange();
   }
 
-  /** The lock screen, a headset, a widget. Unanswered, the device carries the press out itself. */
+  /**
+   * The lock screen, a headset, a widget. Unanswered, the device carries the press out itself.
+   * @param {RemotePress} press
+   */
   async #pressed({ id, command, time }) {
     const answer = await this.#plugin.call('ackRemote', { id }).catch(() => null);
     if (answer?.expired) return;
@@ -172,6 +186,7 @@ export class OfflinePlayer {
     else if (command === 'toggle' || (command === 'play') !== this.playing) this.toggle();
   }
 
+  /** @param {string} method @param {object} [options] */
   #send(method, options) {
     this.#plugin.call(method, options).catch(() => {});
   }
@@ -199,12 +214,12 @@ export function playable(library) {
     .filter((collection) => collection.songs.length > 0);
 }
 
-/** @template T @param {T[]} list @returns {T[]} */
+/** @template T @param {T[]} list @param {() => number} [random] @returns {T[]} */
 export function shuffled(list, random = Math.random) {
   const out = [...list];
   for (let i = out.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
+    [out[i], out[j]] = [/** @type {T} */ (out[j]), /** @type {T} */ (out[i])];
   }
   return out;
 }

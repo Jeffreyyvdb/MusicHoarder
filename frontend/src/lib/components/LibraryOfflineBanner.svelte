@@ -1,18 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { poll } from '#lib/poll.ts';
-  import { fetchLibraryAvailability, type LibraryAvailability } from '#lib/api-client.ts';
   import { libraryOfflineAnnouncement } from '#lib/announcements.ts';
+  import { createLibraryOfflinePoller } from '#lib/components/library-offline-poll.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
-
-  const POLL_INTERVAL_MS = 15_000;
 
   // The shell binds `visible` to suppress lower-priority banners (update notice)
   // while this one shows — at most one banner renders at a time.
   type Props = { visible?: boolean };
   let { visible = $bindable(false) }: Props = $props();
 
-  let availability = $state<LibraryAvailability | null>(null);
+  const poller = createLibraryOfflinePoller();
+  const availability = $derived(poller.availability);
 
   // Hidden until we've confirmed a directory is actually offline. A failed fetch
   // (e.g. API down in standalone dev) leaves `availability` null → nothing shows.
@@ -44,15 +42,7 @@
     liveAnnouncer.announce(message, { politeness: 'assertive', channel: 'banner-offline' });
   });
 
-  async function refresh(): Promise<void> {
-    try {
-      availability = await fetchLibraryAvailability();
-    } catch {
-      availability = null;
-    }
-  }
-
-  onMount(() => poll(refresh, POLL_INTERVAL_MS, { immediate: true }));
+  onMount(() => poller.start());
 </script>
 
 <!--
