@@ -36,9 +36,11 @@
     active?: boolean;
     /** Bound by the parent to show an unsaved indicator and guard leaving /settings. */
     dirty?: boolean;
+    /** Measured height (px) of the active sticky save bar so the scrollport can reserve bottom scroll-padding. */
+    stickyBarHeight?: number;
   };
 
-  let { active = true, dirty = $bindable(false) }: Props = $props();
+  let { active = true, dirty = $bindable(false), stickyBarHeight = $bindable(0) }: Props = $props();
 
   /**
    * Keys and integrations an admin can set here instead of in the server's environment. The
@@ -107,8 +109,27 @@
   const hasChanges = $derived(changeCount > 0);
   const unsavedSummary = $derived(unsavedChangesLabel(changeCount, dirtyGroups.length));
 
+  let stickyBarEl = $state<HTMLElement | null>(null);
+
   $effect(() => {
     dirty = hasChanges;
+  });
+
+  $effect(() => {
+    const el = hasChanges ? stickyBarEl : null;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      stickyBarHeight = 0;
+      return;
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height);
+      if (stickyBarHeight !== next) stickyBarHeight = next;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      stickyBarHeight = 0;
+    };
   });
 
   /** After a save only that group's fields start over: another group's unsaved edits stay. */
@@ -425,6 +446,7 @@
 
   {#if hasChanges}
     <div
+      bind:this={stickyBarEl}
       role="region"
       aria-label="Unsaved changes"
       data-slot="instance-sticky-save-bar"
