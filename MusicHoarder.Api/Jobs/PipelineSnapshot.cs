@@ -88,14 +88,24 @@ public static class PipelineSnapshot
     {
         var noTrack = active.AsNoTracking();
 
-        var failed = await noTrack
-            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Failed || s.LibraryBuildStatus == LibraryBuildStatus.Failed)
-            .OrderByDescending(s => s.EnrichedAtUtc ?? s.EnrichmentLastAttemptedAtUtc ?? s.LibraryBuildLastAttemptedAtUtc ?? s.IndexedAtUtc)
+        // Split enrichment failures from library-build failures and avoid COALESCE sorts so each
+        // branch performs a bounded index-ordered scan on its partial composite index.
+        var enrichmentFailed = await noTrack
+            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Failed)
+            .OrderByDescending(s => s.EnrichedAtUtc)
+            .ThenByDescending(s => s.IndexedAtUtc)
+            .Take(CandidateCap).Select(ToFacts).ToListAsync(ct);
+
+        var buildFailed = await noTrack
+            .Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Failed)
+            .OrderByDescending(s => s.LibraryBuildLastAttemptedAtUtc)
+            .ThenByDescending(s => s.IndexedAtUtc)
             .Take(CandidateCap).Select(ToFacts).ToListAsync(ct);
 
         var review = await noTrack
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
-            .OrderByDescending(s => s.EnrichedAtUtc ?? s.EnrichmentLastAttemptedAtUtc ?? s.IndexedAtUtc)
+            .OrderByDescending(s => s.EnrichedAtUtc)
+            .ThenByDescending(s => s.IndexedAtUtc)
             .Take(CandidateCap).Select(ToFacts).ToListAsync(ct);
 
         // Split AcquiredAtUtc != null from legacy null rows so the primary query uses the
@@ -116,7 +126,12 @@ public static class PipelineSnapshot
             .OrderByDescending(s => s.EnrichedAtUtc)
             .Take(CandidateCap).Select(ToFacts).ToListAsync(ct);
 
-        var candidates = failed.Concat(review).Concat(inLibrary).Concat(inLibraryLegacy).Concat(matched)
+        var candidates = enrichmentFailed
+            .Concat(buildFailed)
+            .Concat(review)
+            .Concat(inLibrary)
+            .Concat(inLibraryLegacy)
+            .Concat(matched)
             .GroupBy(f => f.Id).Select(g => g.First());
 
         return RecentActivity.Derive(candidates, take);
