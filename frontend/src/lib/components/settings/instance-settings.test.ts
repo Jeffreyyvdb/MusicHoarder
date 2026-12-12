@@ -234,4 +234,18 @@ describe('SettingsV2 and InstanceSettingsCard draft preservation wiring', () => 
     expect(settingsSrc).toContain('Keep editing');
     expect(settingsSrc).toContain('Discard changes');
   });
+
+  it('hands focus off from the sticky save bar on Discard and successful Save all', () => {
+    expect(cardSrc).toContain(
+      "import { captureFocusHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';"
+    );
+    expect(cardSrc).toContain('bind:this={stickySaveBarEl}');
+    expect(cardSrc).toContain('captureFocusHandoff(stickySaveBarEl)');
+    expect(cardSrc).toContain(
+      'if (!hasChanges) {\n      await handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));'
+    );
+    expect(cardSrc).toContain('void handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));');
+    expect(cardSrc).toContain('headerTabIndex={-1}');
+    expect(cardSrc).toContain('blurAfterPointerClick(e);');
+  });
 });

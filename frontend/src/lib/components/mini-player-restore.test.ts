@@ -20,6 +20,22 @@ describe('MiniPlayer restore pill and CommandPalette restore action contracts', 
     expect(source).toContain('aria-label="Hide player"');
   });
 
+  it('hands keyboard focus off via captureFocusHandoff across all four dismiss and restore paths', () => {
+    const source = readFileSync(MINI_PLAYER_PATH, 'utf8');
+
+    expect(source).toContain("import { captureFocusHandoff } from '#lib/focus-handoff.ts';");
+    expect(source).toContain('captureFocusHandoff(compactRestoreEl)');
+    expect(source).toContain('captureFocusHandoff(wideRestoreEl)');
+    expect(source).toContain('captureFocusHandoff([barEl, menuContentEl])');
+    expect(source).toContain('captureFocusHandoff(wideBarEl)');
+    expect(source).toContain('[data-mh-np-opener]:not([tabindex="-1"])');
+    expect(source).toContain('button[aria-label="Hide player"]');
+    expect(source).toContain('[data-mh-mini-restore="compact"]');
+    expect(source).toContain('[data-mh-mini-restore-trigger]');
+    expect(source).toContain('if (dismissingFromMenu) {\n              e.preventDefault();');
+    expect(source).toContain('blurAfterPointerClick(e);');
+  });
+
   it('CommandPalette exposes a Show player command only when currentSong exists and isMiniPlayerDismissed is true', () => {
     const source = readFileSync(COMMAND_PALETTE_PATH, 'utf8');
 

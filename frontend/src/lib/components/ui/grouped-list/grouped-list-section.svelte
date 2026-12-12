@@ -23,6 +23,8 @@
      * lists, and wherever the headers are navigation rather than page structure.
      */
     headingLevel?: 2 | 3;
+    /** Optional tabindex for the section header (for example `-1` as a programmatic focus anchor). */
+    headerTabIndex?: number;
   };
 
   let {
@@ -35,6 +37,7 @@
     class: className,
     contentClass,
     headingLevel,
+    headerTabIndex,
     ...restProps
   }: Props = $props();
 
@@ -58,6 +61,7 @@
     <svelte:element
       this={headingLevel ? `h${headingLevel}` : 'div'}
       id={headerId}
+      tabindex={headerTabIndex}
       class="text-footnote text-muted-foreground px-4 pb-1.5"
     >
       {#if typeof header === 'string'}{header}{:else}{@render header()}{/if}
