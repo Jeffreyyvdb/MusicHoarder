@@ -729,8 +729,8 @@
         <Button
           variant="ghost"
           size="icon"
-          aria-label={compactSearchOpen ? 'Close search' : 'Search library'}
-          aria-pressed={compactSearchOpen}
+          aria-label="Search library"
+          aria-expanded={compactSearchOpen}
           onclick={toggleSearch}
         >
           {#if compactSearchOpen}
