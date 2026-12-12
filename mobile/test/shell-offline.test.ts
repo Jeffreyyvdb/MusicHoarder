@@ -2,9 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 const HTML = readFileSync(new URL('../www/index.html', import.meta.url), 'utf8');
-const SCRIPT_MATCH = /<script>([\s\S]*?)<\/script>/.exec(HTML);
-if (!SCRIPT_MATCH) throw new Error('index.html has no inline <script>');
-const INLINE_SCRIPT = SCRIPT_MATCH[1];
+const SCRIPT_OPEN = '<script>';
+const SCRIPT_CLOSE = '</script>';
+const scriptStart = HTML.indexOf(SCRIPT_OPEN);
+const scriptEnd =
+  scriptStart === -1 ? -1 : HTML.indexOf(SCRIPT_CLOSE, scriptStart + SCRIPT_OPEN.length);
+if (scriptStart === -1 || scriptEnd === -1) throw new Error('index.html has no inline <script>');
+const INLINE_SCRIPT = HTML.slice(scriptStart + SCRIPT_OPEN.length, scriptEnd);
 
 interface FakeElement {
   id: string;
