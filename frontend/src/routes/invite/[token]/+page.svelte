@@ -61,11 +61,7 @@
       <p class="text-footnote text-muted-foreground mt-4 md:text-xs">
         This link can be used once. Next time, sign in at
         <!-- The footnote stays 13pt; a pseudo-element makes the link a 44pt target. -->
-        <a
-          href="/login"
-          class="text-primary relative underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-3.5 hover:underline"
-          >the sign-in page</a
-        >
+        <a href="/login" class="mh-inline-link mh-inline-link-touch">the sign-in page</a>
         with your email.
       </p>
     {:else}

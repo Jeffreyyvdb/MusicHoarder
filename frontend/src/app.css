@@ -68,6 +68,42 @@
   min-width: 24px;
 }
 
+/* Shared inline prose link styling per WCAG 2.2 SC 1.4.1 (Technique G182): resting underline
+ * ensures links remain distinguishable from surrounding copy without relying on color alone,
+ * survives forced-colors (Windows High Contrast), and adds focus-ring + thicker decoration on
+ * hover (fine pointers) and :focus-visible. */
+@utility mh-inline-link {
+  color: var(--primary);
+  text-decoration-line: underline;
+  text-underline-offset: 0.15em;
+  text-decoration-thickness: 1px;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* Companion 44pt touch hit target for inline links in footnotes/compact copy without shifting
+ * line height (replaces repeated relative + ::after inset expansions). */
+@utility mh-inline-link-touch {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: -0.25rem;
+    inset-block: -0.875rem;
+  }
+}
+
 /*
  * MusicHoarder design tokens — Apple's system palette under shadcn's names.
  *

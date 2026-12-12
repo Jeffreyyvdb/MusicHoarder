@@ -308,8 +308,8 @@
         <div class="text-body px-4 py-6 md:px-7 md:text-sm">
           <p class="font-medium">Spotify isn’t connected.</p>
           <p class="text-muted-foreground mt-1">
-            Connect it on the <a href="/spotify" class="text-primary hover:underline">Spotify</a> page
-            to browse your Liked Songs and playlists and choose which to sync.
+            Connect it on the <a href="/spotify" class="mh-inline-link">Spotify</a> page to browse your
+            Liked Songs and playlists and choose which to sync.
           </p>
         </div>
       {:else if spotifyError}

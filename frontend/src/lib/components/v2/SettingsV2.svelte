@@ -219,10 +219,6 @@
   const UPDATE_CMD = 'docker compose pull && docker compose up -d';
   let updateCmdCopied = $state(false);
 
-  // A link inside running footer text: the type stays put and the hit area grows to 44pt.
-  const INLINE_LINK =
-    'text-primary relative underline-offset-2 hover:underline after:absolute after:-inset-x-1 after:-inset-y-3.5';
-
   async function copyUpdateCommand() {
     if (!(await copyText(UPDATE_CMD))) {
       toast.error(COPY_FAILED_MESSAGE);
@@ -404,7 +400,7 @@
         href="https://github.com/ofkm/arcane"
         target="_blank"
         rel="noopener noreferrer"
-        class={INLINE_LINK}>Arcane</a
+        class="mh-inline-link mh-inline-link-touch">Arcane</a
       >? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label to
       your compose stack to let it pull and redeploy new releases for you.
     </p>

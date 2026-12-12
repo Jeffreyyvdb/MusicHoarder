@@ -65,7 +65,7 @@
                     href={link.href}
                     target={link.href.startsWith('http') ? '_blank' : null}
                     rel={link.href.startsWith('http') ? 'noopener noreferrer' : null}
-                    class="text-primary font-medium hover:underline">{link.label}</a
+                    class="mh-inline-link font-medium">{link.label}</a
                   >{#if link.note}<span>&nbsp;— {link.note}</span>{/if}
                 </li>
               {/each}

@@ -498,3 +498,29 @@ describe('no-empty-state-load-error in .svelte markup', () => {
     expect(checkSvelteMarkup('View.svelte', benign)).toEqual([]);
   });
 });
+
+describe('no-color-only-inline-link in .svelte markup', () => {
+  const source = [
+    '<p>Connect on <a href="/spotify" class="text-primary hover:underline">Spotify</a>.</p>',
+    '<ul><li><a href="/docs" class="text-primary font-medium hover:underline">Docs</a></li></ul>',
+    '<Card>Open <a href="/settings" class={cn("text-primary", "underline-offset-2 hover:underline")}>Settings</a>.</Card>',
+    '<p>Read <a href="/guide" class="mh-inline-link">the guide</a>.</p>',
+    '<p>Read <a href="/faq" class="text-primary underline hover:decoration-2">the FAQ</a>.</p>',
+    '<div class="flex"><a href="/all" class="text-primary inline-flex items-center hover:underline">See all</a></div>'
+  ].join('\n');
+
+  it('reports inline prose <a> links combining text-primary and hover:underline without resting underline', () => {
+    expect(
+      checkSvelteMarkup('Copy.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Copy.svelte:1:15: local(no-color-only-inline-link)',
+      'Copy.svelte:2:9: local(no-color-only-inline-link)',
+      'Copy.svelte:3:12: local(no-color-only-inline-link)'
+    ]);
+  });
+
+  it('mentions mh-inline-link in the diagnostic message', () => {
+    const problems = checkSvelteMarkup('Copy.svelte', source);
+    expect(problems.every((p) => p.includes('mh-inline-link'))).toBe(true);
+  });
+});
