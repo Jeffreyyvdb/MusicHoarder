@@ -15,7 +15,7 @@
   import ArtistActionsV2 from '#lib/components/v2/ArtistActionsV2.svelte';
   import ArtistDiscographyV2 from '#lib/components/v2/ArtistDiscographyV2.svelte';
   import { ArtistPageState } from '#lib/stores/artist-page.svelte.ts';
-  import { popularSongs, releaseCaption } from '#lib/artist-discography.ts';
+  import { popularSongs, releaseCaption, releasePageHref } from '#lib/artist-discography.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
@@ -532,15 +532,19 @@
             {/if}
 
             {#if latestRelease}
-              {@const href = releaseHref(latestRelease)}
+              {@const href = releasePageHref(latestRelease, releaseHref)}
               <section aria-labelledby="artist-latest-heading">
                 <h2 id="artist-latest-heading" class="text-title-2 mb-3 md:text-lg">
                   Latest release
                 </h2>
                 <svelte:element
                   this={href ? 'a' : 'div'}
-                  {href}
-                  class="hover:bg-accent focus-visible:ring-ring -mx-2 flex items-center gap-4 rounded-xl p-2 focus-visible:ring-2 focus-visible:outline-hidden"
+                  href={href ?? undefined}
+                  class={cn(
+                    '-mx-2 flex items-center gap-4 rounded-xl p-2',
+                    href &&
+                      'hover:bg-accent focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden'
+                  )}
                 >
                   <Cover
                     artist={artistName}
