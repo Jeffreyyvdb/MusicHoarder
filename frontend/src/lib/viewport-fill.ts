@@ -39,6 +39,11 @@ export type NearViewportOptions = {
   /** Keys of the tiles that came within reach, or took focus. May name a tile already built. */
   onnear: (keys: string[]) => void;
   /**
+   * Optional predicate for tiles that are already built. When provided, `watchNearViewport` skips
+   * observing (and reporting on focus or fallback) elements whose key is already built.
+   */
+  isBuilt?: (key: string) => boolean;
+  /**
    * Hold tiles back while the scroller is flinging (default true). Off where every tile must
    * exist immediately.
    */
@@ -120,14 +125,16 @@ export function watchNearViewport(
   container: HTMLElement,
   options: NearViewportOptions
 ): NearViewportWatcher {
-  const { attribute, onnear } = options;
+  const { attribute, onnear, isBuilt } = options;
   const gate = options.gateOnVelocity ?? true;
   const selector = `[${attribute}]`;
   const tiles = Array.from(container.querySelectorAll<HTMLElement>(selector));
 
   // Nothing to watch with: build everything rather than leave tiles empty for good.
   if (typeof IntersectionObserver === 'undefined') {
-    const keys = tiles.map((el) => el.getAttribute(attribute)).filter((key) => key !== null);
+    const keys = tiles
+      .map((el) => el.getAttribute(attribute))
+      .filter((key): key is string => key !== null && !isBuilt?.(key));
     if (keys.length > 0) onnear(keys);
     return { destroy: () => {} };
   }
@@ -161,7 +168,11 @@ export function watchNearViewport(
     },
     { root, rootMargin: REACH }
   );
-  for (const el of tiles) observer.observe(el);
+  for (const el of tiles) {
+    const key = el.getAttribute(attribute);
+    if (key !== null && isBuilt?.(key)) continue;
+    observer.observe(el);
+  }
 
   // Held tiles: flushed when the scroll slows/stops, when they leave reach, or after the cap. The
   // flush timer runs only while something is held, so an idle list (a queue on screen while music
@@ -193,7 +204,7 @@ export function watchNearViewport(
     const tile = target?.closest?.(selector);
     if (!tile || !container.contains(tile)) return;
     const key = tile.getAttribute(attribute);
-    if (key === null) return;
+    if (key === null || isBuilt?.(key)) return;
     observer.unobserve(tile);
     held.delete(key);
     onnear([key]);

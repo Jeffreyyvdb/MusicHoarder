@@ -11,7 +11,8 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import {
     listAccounts,
     fetchChatPeople,
@@ -198,7 +199,7 @@
 {/snippet}
 
 {#snippet list()}
-  <div class="min-h-0 flex-1 overflow-y-auto pb-(--mh-content-pad)">
+  <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2
       title="Chats"
       meta={headerMeta}
@@ -261,7 +262,11 @@
 
         <div bind:this={chatListBodyRef} class="flex flex-col">
           {#if !chatStore.loaded}
-            <div class="flex flex-col" aria-busy="true">
+            <SkeletonRegion
+              label="Loading conversations…"
+              announceChannel="chats-loading"
+              contentClass="flex flex-col"
+            >
               {#each Array(5) as _, i (i)}
                 <div class="flex items-center gap-3 px-4 py-3 md:px-3">
                   <Skeleton class="size-12 shrink-0 rounded-full" />
@@ -271,7 +276,7 @@
                   </div>
                 </div>
               {/each}
-            </div>
+            </SkeletonRegion>
           {:else if chatStore.failed && conversations.length === 0}
             <LoadErrorState
               variant="empty"
@@ -349,7 +354,7 @@
         </div>
       {/if}
     </div>
-  </div>
+  </ScrollArea>
 {/snippet}
 
 <div class="flex min-h-0 flex-1">

@@ -10,6 +10,8 @@
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
   import { prefersReducedMotion } from '#lib/motion.ts';
+  import { captureFocusHandoff, type FocusTargetCandidate } from '#lib/focus-handoff.ts';
+  import { blurAfterPointerClick } from '#lib/utils.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import {
     fetchInstanceSettings,
@@ -37,9 +39,11 @@
     active?: boolean;
     /** Bound by the parent to show an unsaved indicator and guard leaving /settings. */
     dirty?: boolean;
+    /** Measured height (px) of the active sticky save bar so the scrollport can reserve bottom scroll-padding. */
+    stickyBarHeight?: number;
   };
 
-  let { active = true, dirty = $bindable(false) }: Props = $props();
+  let { active = true, dirty = $bindable(false), stickyBarHeight = $bindable(0) }: Props = $props();
 
   /**
    * Keys and integrations an admin can set here instead of in the server's environment. The
@@ -62,6 +66,7 @@
   let outcomes = $state<Record<string, Outcome>>({});
   let highlightedGroup = $state<string | null>(null);
   let lastScrolledGroup: string | null = null;
+  let stickySaveBarEl = $state<HTMLDivElement | null>(null);
 
   const groups = $derived(data ? groupSettings(data.settings) : []);
   const targetGroup = $derived(page.url.searchParams.get('group'));
@@ -112,6 +117,23 @@
 
   $effect(() => {
     dirty = hasChanges;
+  });
+
+  $effect(() => {
+    const el = hasChanges ? stickySaveBarEl : null;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      stickyBarHeight = 0;
+      return;
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height);
+      if (stickyBarHeight !== next) stickyBarHeight = next;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      stickyBarHeight = 0;
+    };
   });
 
   $effect(() => {
@@ -237,10 +259,40 @@
     }
   }
 
+  function settingsAnchorCandidates(affectedGroupIds: readonly string[]): FocusTargetCandidate[] {
+    if (typeof document === 'undefined') return [];
+    const candidates: FocusTargetCandidate[] = [];
+    for (const groupId of affectedGroupIds) {
+      candidates.push(
+        () =>
+          document
+            .getElementById(`instance-group-${groupId}`)
+            ?.querySelector<HTMLElement>('input:not(:disabled)') ?? null
+      );
+    }
+    candidates.push(
+      () =>
+        document.querySelector<HTMLElement>('[data-instance-group] input:not(:disabled)') ?? null
+    );
+    for (const groupId of affectedGroupIds) {
+      candidates.push(
+        () =>
+          document
+            .getElementById(`instance-group-${groupId}`)
+            ?.querySelector<HTMLElement>('h2[tabindex="-1"]') ?? null
+      );
+    }
+    candidates.push(
+      () => document.querySelector<HTMLElement>('[data-instance-group] h2[tabindex="-1"]') ?? null
+    );
+    return candidates;
+  }
+
   async function saveAll() {
     if (isSaving || !data) return;
     const pendingIds = dirtyGroups.map((g) => g.id);
     if (pendingIds.length === 0) return;
+    const handoff = captureFocusHandoff(stickySaveBarEl);
     savingAll = true;
     let savedCount = 0;
     const failedGroups: string[] = [];
@@ -274,12 +326,17 @@
         }
       );
     }
+    if (!hasChanges) {
+      await handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));
+    }
   }
 
   /** Reverts all unsaved edits and staged removals back to the last loaded server state. */
   export function discardAll() {
     if (!data || isSaving) return;
     const hadChanges = hasChanges;
+    const pendingIds = dirtyGroups.map((g) => g.id);
+    const handoff = captureFocusHandoff(stickySaveBarEl);
     drafts = initialDrafts(data.settings);
     outcomes = {};
     if (hadChanges) {
@@ -288,6 +345,7 @@
         channel: 'instance-settings-save'
       });
     }
+    void handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));
   }
 
   const fieldId = (key: string) => `instance-${key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
@@ -468,6 +526,7 @@
       id={`instance-group-${group.id}`}
       data-instance-group={group.id}
       headingLevel={2}
+      headerTabIndex={-1}
       header={group.title}
       {footer}
       class="scroll-mt-20"
@@ -506,6 +565,7 @@
 
   {#if hasChanges}
     <div
+      bind:this={stickySaveBarEl}
       role="region"
       aria-label="Unsaved changes"
       data-slot="instance-sticky-save-bar"
@@ -516,7 +576,15 @@
           {unsavedSummary}
         </p>
         <div class="flex items-center gap-2">
-          <Button type="button" variant="gray" disabled={isSaving} onclick={discardAll}>
+          <Button
+            type="button"
+            variant="gray"
+            disabled={isSaving}
+            onclick={(e) => {
+              blurAfterPointerClick(e);
+              discardAll();
+            }}
+          >
             Discard
           </Button>
           <Button
@@ -524,7 +592,10 @@
             variant="default"
             busy={savingAll}
             disabled={isSaving && !savingAll}
-            onclick={() => void saveAll()}
+            onclick={(e) => {
+              blurAfterPointerClick(e);
+              void saveAll();
+            }}
           >
             {#if savingAll}
               <Loader2 class="size-4 animate-spin" aria-hidden="true" />

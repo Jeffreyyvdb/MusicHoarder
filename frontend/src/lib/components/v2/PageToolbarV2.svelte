@@ -247,16 +247,21 @@
   // that pass is about to happen anyway.
   function scrollParentOf(el: HTMLElement): HTMLElement | null {
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-      if (p.hasAttribute('data-scroll-area-viewport')) return p;
+      if (p.hasAttribute('data-scroll-area-viewport') || p.hasAttribute('data-mh-scrollport')) {
+        return p;
+      }
       const { overflowY } = getComputedStyle(p);
       if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return p;
     }
     return null;
   }
 
-  /** The ScrollArea viewport around `el`, found by attribute alone: no style is asked for. */
+  /** The ScrollArea viewport or opted-in scrollport around `el`, found by attribute alone: no style is asked for. */
   function viewportAround(el: HTMLElement): HTMLElement | null {
-    return el.parentElement?.closest<HTMLElement>('[data-scroll-area-viewport]') ?? null;
+    return (
+      el.parentElement?.closest<HTMLElement>('[data-scroll-area-viewport], [data-mh-scrollport]') ??
+      null
+    );
   }
 
   // Passed at all (even while still null) means the page's heading, not the sentinel, decides.

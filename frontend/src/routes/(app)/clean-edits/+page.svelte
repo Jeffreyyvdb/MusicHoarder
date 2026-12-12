@@ -9,7 +9,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import {
     ApiError,
@@ -250,14 +250,16 @@
           retrying={loading}
         />
       {:else if loading}
-        <GroupedList.Section>
-          {#each Array(5) as _, i (i)}
-            <div class="flex items-center justify-between px-4 py-3">
-              <Skeleton class="h-4 w-32" />
-              <Skeleton class="h-4 w-10" />
-            </div>
-          {/each}
-        </GroupedList.Section>
+        <SkeletonRegion label="Loading clean edit check…" announceChannel="clean-edits-loading">
+          <GroupedList.Section>
+            {#each Array(5) as _, i (i)}
+              <div class="flex items-center justify-between px-4 py-3">
+                <Skeleton class="h-4 w-32" />
+                <Skeleton class="h-4 w-10" />
+              </div>
+            {/each}
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if list}
         <GroupedList.Section
           headingLevel={2}

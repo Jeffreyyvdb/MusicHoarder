@@ -116,6 +116,7 @@ vi.mock('#lib/components/ui/button/index.ts', () => ({
     renderer: unknown,
     props?: {
       'aria-label'?: string;
+      'aria-expanded'?: boolean;
       'aria-pressed'?: boolean;
       onclick?: () => void;
       children?: (r: unknown) => void;
@@ -126,12 +127,16 @@ vi.mock('#lib/components/ui/button/index.ts', () => ({
       capturedButtonOnclick.set(label, props.onclick);
     }
     const out = renderer as { push: (s: string) => void };
+    const expandedAttr =
+      props?.['aria-expanded'] !== undefined
+        ? ` aria-expanded="${String(props['aria-expanded'])}"`
+        : '';
     const pressedAttr =
       props?.['aria-pressed'] !== undefined
         ? ` aria-pressed="${String(props['aria-pressed'])}"`
         : '';
     const labelAttr = label ? ` aria-label="${label}"` : '';
-    out.push(`<button type="button"${labelAttr}${pressedAttr}>`);
+    out.push(`<button type="button"${labelAttr}${expandedAttr}${pressedAttr}>`);
     props?.children?.(renderer);
     out.push('</button>');
   }
@@ -200,7 +205,9 @@ describe('YourLibraryV2 compact search state persistence', () => {
   it('keeps compact search collapsed when rememberedQuery is empty', () => {
     const { body } = render(YourLibraryV2);
 
-    expect(body).toContain('aria-label="Search library" aria-pressed="false"');
+    expect(body).toContain(
+      '<button type="button" aria-label="Search library" aria-expanded="false">'
+    );
     expect(body).not.toContain('aria-label="Close search"');
     expect(body).not.toContain('aria-label="Search in Your Library"');
     expect(body).toContain('Circles');
@@ -212,8 +219,10 @@ describe('YourLibraryV2 compact search state persistence', () => {
 
     const { body } = render(YourLibraryV2);
 
-    expect(body).toContain('aria-label="Close search" aria-pressed="true"');
-    expect(body).not.toContain('aria-label="Search library"');
+    expect(body).toContain(
+      '<button type="button" aria-label="Search library" aria-expanded="true">'
+    );
+    expect(body).not.toContain('aria-label="Close search"');
     expect(body).toContain('aria-label="Search in Your Library"');
     expect(body).toContain('value="circles"');
     expect(body).toContain('Circles');
@@ -225,7 +234,9 @@ describe('YourLibraryV2 compact search state persistence', () => {
 
     const { body } = render(YourLibraryV2);
 
-    expect(body).toContain('aria-label="Search library" aria-pressed="false"');
+    expect(body).toContain(
+      '<button type="button" aria-label="Search library" aria-expanded="false">'
+    );
     expect(body).not.toContain('aria-label="Close search"');
     expect(body).not.toContain('aria-label="Search in Your Library"');
     expect(body).toContain('Circles');
@@ -236,16 +247,16 @@ describe('YourLibraryV2 compact search state persistence', () => {
     setRememberedLibraryQuery('circles');
 
     const openRender = render(YourLibraryV2);
-    expect(openRender.body).toContain('aria-label="Close search" aria-pressed="true"');
+    expect(openRender.body).toContain('aria-label="Search library" aria-expanded="true"');
 
-    const closeSearch = capturedButtonOnclick.get('Close search');
+    const closeSearch = capturedButtonOnclick.get('Search library');
     expect(closeSearch).toBeTypeOf('function');
     closeSearch!();
 
     capturedButtonOnclick.clear();
     const afterCloseRender = render(YourLibraryV2);
 
-    expect(afterCloseRender.body).toContain('aria-label="Search library" aria-pressed="false"');
+    expect(afterCloseRender.body).toContain('aria-label="Search library" aria-expanded="false"');
     expect(afterCloseRender.body).not.toContain('aria-label="Search in Your Library"');
     expect(afterCloseRender.body).toContain('Circles');
     expect(afterCloseRender.body).toContain('Blonde');

@@ -84,7 +84,8 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
 
   // Unified "Your Library" view at `/library`: pinned Liked Songs & Local Files (admin) above
   // an interleaved collection of playlists, albums, and artists with instant filtering, sorting,
@@ -221,30 +222,25 @@
   // scroll height, scroll restoration, find-in-page, and keyboard navigation stay unchanged.
   const FIRST_FILL = $derived(compact ? 20 : viewMode === 'grid' ? 36 : 24);
   let itemsContainer = $state<HTMLElement | null>(null);
-  let builtKeys = $state.raw<ReadonlySet<string>>(
-    carryBuiltTiles(
-      new Set(),
-      untrack(() => queriedItems),
-      untrack(() => FIRST_FILL),
-      (item) => item.id
-    )
+  const buildState = createViewportBuildState();
+  buildState.sync(
+    untrack(() => queriedItems),
+    untrack(() => FIRST_FILL),
+    (item) => item.id
   );
   $effect(() => {
     const container = itemsContainer;
     const list = queriedItems;
     const firstFill = FIRST_FILL;
     // Before the container check: a list that emptied has no container, and must still be forgotten.
-    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, list, firstFill, (item) => item.id)));
+    untrack(() => buildState.sync(list, firstFill, (item) => item.id));
     if (!container) return;
     // A new watcher per list or view-mode switch: a changed list or switched container can hold
     // items that did not exist a moment ago.
     const watcher = watchNearViewport(container, {
       attribute: 'data-library-key',
-      onnear: (keys) =>
-        untrack(() => {
-          const fresh = keys.filter((key) => !builtKeys.has(key));
-          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
-        })
+      isBuilt: (key) => buildState.peekBuilt(key),
+      onnear: (keys) => buildState.markBuilt(keys)
     });
     return () => watcher.destroy();
   });
@@ -733,8 +729,8 @@
         <Button
           variant="ghost"
           size="icon"
-          aria-label={compactSearchOpen ? 'Close search' : 'Search library'}
-          aria-pressed={compactSearchOpen}
+          aria-label="Search library"
+          aria-expanded={compactSearchOpen}
           onclick={toggleSearch}
         >
           {#if compactSearchOpen}
@@ -871,7 +867,7 @@
         {#each queriedItems as item, i (item.id)}
           {@render libraryListRow(
             item,
-            i < FIRST_FILL || builtKeys.has(item.id),
+            i < FIRST_FILL || buildState.isBuilt(item.id),
             i >= FIRST_FILL,
             item.id
           )}
@@ -889,7 +885,7 @@
         {#each queriedItems as item, i (item.id)}
           {@render libraryGridCard(
             item,
-            i < FIRST_FILL || builtKeys.has(item.id),
+            i < FIRST_FILL || buildState.isBuilt(item.id),
             i >= FIRST_FILL,
             item.id
           )}

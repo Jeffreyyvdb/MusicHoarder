@@ -67,9 +67,6 @@
   // so a pseudo-element grows the hit area to 44pt without spacing the footer out.
   const SUMMARY =
     'text-primary relative w-fit cursor-pointer py-2 select-none after:absolute after:inset-x-0 after:-inset-y-[5px]';
-  // A link inside running footer text: the type stays put and the hit area grows to 44pt.
-  const INLINE_LINK =
-    'text-primary relative underline-offset-2 hover:underline after:absolute after:-inset-x-1 after:-inset-y-3.5';
 
   // ── section loading state ──────────────────────────────────────────────────────
   let isLoading = $state(
@@ -645,7 +642,7 @@
               href="https://developer.spotify.com/dashboard"
               target="_blank"
               rel="noopener noreferrer"
-              class={INLINE_LINK}>Spotify Developer Dashboard</a
+              class="mh-inline-link mh-inline-link-touch">Spotify Developer Dashboard</a
             >.
           </li>
           <li>Create a new app (or use an existing one).</li>
@@ -741,8 +738,8 @@
             type="button"
             variant="gray"
             class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+            aria-label={showSecret ? 'Hide Spotify Client Secret' : 'Show Spotify Client Secret'}
             onclick={() => (showSecret = !showSecret)}
-            aria-pressed={showSecret}
           >
             {showSecret ? 'Hide' : 'Show'}
           </Button>

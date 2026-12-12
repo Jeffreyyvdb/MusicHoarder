@@ -149,6 +149,7 @@
   // container so pane switches preserve unsaved drafts and staged removals in memory.
   let instanceMounted = $state(untrack(() => section === 'instance' && canSee('instance')));
   let instanceDirty = $state(false);
+  let instanceStickyBarHeight = $state(0);
   let instanceCard = $state<{ discardAll: () => void } | null>(null);
   let instanceScrollViewport = $state<HTMLElement | null>(null);
   let leaveDialogOpen = $state(false);
@@ -166,6 +167,22 @@
       instanceScrollViewport.scrollTop = 0;
     }
     wasInstanceSection = isInstance;
+  });
+
+  $effect(() => {
+    const viewport = instanceScrollViewport;
+    if (!viewport) return;
+    if (instanceDirty && instanceStickyBarHeight > 0) {
+      viewport.style.setProperty(
+        '--mh-sticky-bar-pad',
+        `calc(${instanceStickyBarHeight}px + 0.75rem + 8px)`
+      );
+    } else {
+      viewport.style.setProperty('--mh-sticky-bar-pad', '0px');
+    }
+    return () => {
+      viewport.style.removeProperty('--mh-sticky-bar-pad');
+    };
   });
 
   function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -218,10 +235,6 @@
   // ── updates ──────────────────────────────────────────────────────────────────
   const UPDATE_CMD = 'docker compose pull && docker compose up -d';
   let updateCmdCopied = $state(false);
-
-  // A link inside running footer text: the type stays put and the hit area grows to 44pt.
-  const INLINE_LINK =
-    'text-primary relative underline-offset-2 hover:underline after:absolute after:-inset-x-1 after:-inset-y-3.5';
 
   async function copyUpdateCommand() {
     if (!(await copyText(UPDATE_CMD))) {
@@ -404,7 +417,7 @@
         href="https://github.com/ofkm/arcane"
         target="_blank"
         rel="noopener noreferrer"
-        class={INLINE_LINK}>Arcane</a
+        class="mh-inline-link mh-inline-link-touch">Arcane</a
       >? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label to
       your compose stack to let it pull and redeploy new releases for you.
     </p>
@@ -503,6 +516,7 @@
                 bind:this={instanceCard}
                 active={section === 'instance'}
                 bind:dirty={instanceDirty}
+                bind:stickyBarHeight={instanceStickyBarHeight}
               />
             {/snippet}
           </LazyOverlay>

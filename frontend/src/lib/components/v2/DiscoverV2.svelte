@@ -605,7 +605,7 @@
             href="https://spotifyplaylistarchive.com/"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-primary underline-offset-2 hover:underline">Spotify Playlist Archive</a
+            class="mh-inline-link mh-inline-link-touch">Spotify Playlist Archive</a
           >.
         </p>
       {/if}
